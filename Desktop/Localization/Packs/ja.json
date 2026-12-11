@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "完全に削除…",
     "mediaTrash.purgeFile": "{0}（{1}）を完全に削除しますか？",
+    "mediaTrash.purgeOnlyProtected": "確認済みのファイルはすべて保護されています。",
     "mediaTrash.purgeMany": "{0} 個のファイル（{1}）を完全に削除しますか？",
     "mediaTrash.purgeIrreversibleOne": "削除後、このファイルは復元できません。",
     "mediaTrash.purgeIrreversible": "削除後、これらのファイルは復元できません。",

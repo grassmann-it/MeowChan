@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "Удалить безвозвратно…",
     "mediaTrash.purgeFile": "Удалить {0} ({1}) безвозвратно?",
+    "mediaTrash.purgeOnlyProtected": "Все проверенные файлы защищены.",
     "mediaTrash.purgeMany": "Удалить {0} файлов ({1}) безвозвратно?",
     "mediaTrash.purgeIrreversibleOne": "После удаления файл нельзя будет восстановить.",
     "mediaTrash.purgeIrreversible": "После удаления файлы нельзя будет восстановить.",

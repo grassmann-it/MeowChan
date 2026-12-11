@@ -6,6 +6,7 @@ internal static class MediaTrashCatalog
     [
         ("mediaTrash.deleteAction", "Delete permanently…", "Endgültig löschen…"),
         ("mediaTrash.purgeFile", "Permanently delete {0} ({1})?", "{0} ({1}) endgültig löschen?"),
+        ("mediaTrash.purgeOnlyProtected", "All reviewed files are protected.", "Alle geprüften Dateien sind geschützt."),
         ("mediaTrash.purgeMany", "Permanently delete {0} files ({1})?", "{0} Dateien ({1}) endgültig löschen?"),
         ("mediaTrash.purgeIrreversibleOne", "The file cannot be restored after deletion.", "Die Datei lässt sich danach nicht wiederherstellen."),
         ("mediaTrash.purgeIrreversible", "The files cannot be restored after deletion.", "Die Dateien lassen sich danach nicht wiederherstellen."),

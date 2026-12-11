@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "永久删除…",
     "mediaTrash.purgeFile": "永久删除 {0}（{1}）？",
+    "mediaTrash.purgeOnlyProtected": "已检查的文件均受保护。",
     "mediaTrash.purgeMany": "永久删除 {0} 个文件（{1}）？",
     "mediaTrash.purgeIrreversibleOne": "删除后将无法还原此文件。",
     "mediaTrash.purgeIrreversible": "删除后将无法还原这些文件。",

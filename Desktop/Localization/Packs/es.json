@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "Eliminar definitivamente…",
     "mediaTrash.purgeFile": "¿Eliminar definitivamente {0} ({1})?",
+    "mediaTrash.purgeOnlyProtected": "Todos los archivos revisados están protegidos.",
     "mediaTrash.purgeMany": "¿Eliminar definitivamente {0} archivos ({1})?",
     "mediaTrash.purgeIrreversibleOne": "No podrás restaurar el archivo después de eliminarlo.",
     "mediaTrash.purgeIrreversible": "No podrás restaurar los archivos después de eliminarlos.",

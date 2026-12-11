@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "Usuń trwale…",
     "mediaTrash.purgeFile": "Czy trwale usunąć {0} ({1})?",
+    "mediaTrash.purgeOnlyProtected": "Wszystkie sprawdzone pliki są chronione.",
     "mediaTrash.purgeMany": "Czy trwale usunąć {0} plików ({1})?",
     "mediaTrash.purgeIrreversibleOne": "Po usunięciu nie będzie można przywrócić pliku.",
     "mediaTrash.purgeIrreversible": "Po usunięciu nie będzie można przywrócić tych plików.",

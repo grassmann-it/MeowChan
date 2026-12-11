@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "영구 삭제…",
     "mediaTrash.purgeFile": "{0}({1})을(를) 영구 삭제할까요?",
+    "mediaTrash.purgeOnlyProtected": "검토한 파일은 모두 보호되어 있습니다.",
     "mediaTrash.purgeMany": "파일 {0}개({1})를 영구 삭제할까요?",
     "mediaTrash.purgeIrreversibleOne": "삭제한 파일은 복원할 수 없습니다.",
     "mediaTrash.purgeIrreversible": "삭제한 파일은 복원할 수 없습니다.",

@@ -5,6 +5,7 @@
   "strings": {
     "mediaTrash.deleteAction": "Trvale odstranit…",
     "mediaTrash.purgeFile": "Trvale odstranit soubor {0} ({1})?",
+    "mediaTrash.purgeOnlyProtected": "Všechny zkontrolované soubory jsou chráněné.",
     "mediaTrash.purgeMany": "Trvale odstranit {0} souborů ({1})?",
     "mediaTrash.purgeIrreversibleOne": "Po odstranění nelze soubor obnovit.",
     "mediaTrash.purgeIrreversible": "Po odstranění nelze soubory obnovit.",
