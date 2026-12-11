@@ -1,6 +1,11 @@
+using System;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -16,6 +21,24 @@ public partial class DiagnosticsPage
     private void InitializeRowInteraction()
     {
         AddHandler(KeyDownEvent, (_, e) => RouteDiagnosticFilterKey(e), RoutingStrategies.Tunnel);
+        TextBox details = this.FindControl<TextBox>("DiagnosticDetails")!;
+        ScrollViewer detailScroll = this.FindControl<ScrollViewer>("DiagnosticDetailScroll")!;
+        ScrollViewer contentScroll = this.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+        detailScroll.AddHandler(RequestBringIntoViewEvent, (_, e) =>
+        {
+            if (!ReferenceEquals(e.TargetObject, details)) return;
+            // The inner presenter may already have handled the request. Reveal the editor in
+            // the page as well, once the inner offset and the page layout have been arranged.
+            e.Handled = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_ended || !details.IsAttachedToVisualTree() || !details.IsEffectivelyVisible
+                    || contentScroll.Presenter is not ScrollContentPresenter { Viewport.Height: > 0 } presenter) return;
+                // Keep the editor's leading edge reachable when the viewport is shorter than it.
+                double height = Math.Min(details.Bounds.Height, presenter.Viewport.Height);
+                presenter.BringDescendantIntoView(details, new Rect(0, 0, details.Bounds.Width, height));
+            }, DispatcherPriority.Loaded);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         foreach (string name in new[] { "DiagnosticsGrid", "PlatformGrid" })
         {
             DataGrid grid = this.FindControl<DataGrid>(name)!;
