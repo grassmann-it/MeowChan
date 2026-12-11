@@ -53,24 +53,26 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheReaderTitleTrimsBeforeTheMetadata() => BooruComponentDispatcher.Run(() =>
+    public void TheReaderDropsMetadataBeforeTrimmingTheTitleAndKeepsTheStatus() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ArchiveThreadFavoriteButton favorite = new() { UseTitlePresentation = true, Margin = new Thickness(0, 0, 4, 0) };
         TrimTipTextBlock title = new() { Text = new string('W', 80), MaxLines = 1 };
         Border metadata = new() { Width = 120 };
-        ReaderHeaderDetails row = new() { Children = { favorite, title, metadata } };
+        ThreadStatus status = new();
+        status.Present(1L, new(ThreadStatusKind.Watching, ThreadStatusTone.Quiet, ThreadStatusPresenter.Dot, "Watching", "64 of 64 saved"));
+        ReaderHeaderDetails row = new() { Children = { favorite, title, metadata, status } };
         Size available = new(200, 32);
         row.Measure(available);
         row.Arrange(new Rect(available));
 
         Assert.Equal(24, favorite.Bounds.Width);
         Assert.Equal(28, title.Bounds.Left);
-        Assert.InRange(title.Bounds.Width, 1, 52);
+        Assert.InRange(title.Bounds.Width, ReaderHeaderDetails.MinimumTitleWidth - 1, ReaderHeaderDetails.MinimumTitleWidth + 1);
         Assert.True(title.IsTrimmed);
-        Assert.Equal(title.Bounds.Right, metadata.Bounds.Left);
-        Assert.Equal(120, metadata.Bounds.Width);
-        Assert.True(metadata.Bounds.Right <= available.Width);
+        Assert.False(row.MetadataFits);
+        Assert.Equal(title.Bounds.Right, status.Bounds.Left);
+        Assert.InRange(status.Bounds.Right, title.Bounds.Right + 28, available.Width);
     });
 
     [Theory]
@@ -109,7 +111,9 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             HeaderBar header = Find<HeaderBar>("ReaderHeaderBar");
             ArchiveThreadFavoriteButton favorite = Find<ArchiveThreadFavoriteButton>("ArchiveReaderTitleFavorite");
             TrimTipTextBlock title = Find<TrimTipTextBlock>("ArchiveReaderTitle");
-            TextBlock status = Find<TextBlock>("ArchiveReaderStatus");
+            TextBlock metadata = Find<TextBlock>("ArchiveReaderStatus");
+            ThreadStatus status = Find<ThreadStatus>("ArchiveReaderThreadStatus");
+            var headerDetails = Assert.IsType<ReaderHeaderDetails>(status.Parent);
             ActionToolBar toolbar = Find<ActionToolBar>("ReaderToolbar");
             TabControl tabs = Find<TabControl>("ArchiveContentTabs");
             TabItem posts = Find<TabItem>("ArchivePostsTab"), media = Find<TabItem>("ArchiveMediaTab");
@@ -139,10 +143,10 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Rect tabsBox = Within(tabs, header);
                 if (width >= 776) Assert.False(tabRow.IsStacked);
                 if (!tabRow.IsStacked)
-                    Assert.True(header.Bounds.Height is >= 28 and <= 40,
+                    Assert.True(header.Bounds.Height == 48,
                         $"{language}, {width} DIP: header {header.Bounds.Height}, back {back.Bounds.Height}, title {titleBox.Height}, status {statusBox.Height}, tabs {tabsBox.Height}");
                 Assert.Single(title.TextLayout.TextLines);
-                Assert.Single(status.TextLayout.TextLines);
+                Assert.Single(status.LabelControl.TextLayout.TextLines);
                 double contentStart = back.IsVisible ? Within(back, header).Right + HeaderBar.BackGap : 0;
                 AssertHeartBeforeTitle(contentStart);
                 Assert.InRange(tabsBox.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
@@ -163,7 +167,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                     Assert.True(box.Bottom <= header.Bounds.Height + 1);
                 });
                 Assert.True(title.IsTrimmed);
-                Assert.Equal(title.Text, ToolTip.GetTip(title));
+                Assert.StartsWith(title.Text!, Assert.IsType<string>(ToolTip.GetTip(title)));
 
                 Rect bodyBox = Within(body, pane), toolbarBox = Within(toolbar, pane);
                 Assert.Equal(header.Bounds.Height + rows.Spacing, toolbarBox.Top, precision: 1);
@@ -171,7 +175,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 // In the old layout the title, toolbar, and metadata were three rows, with a separate tab header below.
                 double oldHeight = Math.Max(titleBox.Height, back.Bounds.Height) + statusBox.Height + tabsBox.Height
                     + toolbarBox.Height + 2 * rows.Spacing + pane.RowSpacing;
-                Assert.True(oldHeight - bodyBox.Top >= 24);
+                Assert.True(oldHeight - bodyBox.Top >= 8);
                 Assert.Same(posts.Content, body.Child);
                 AssertUnderline(posts, media);
 
@@ -247,8 +251,10 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             title.Text = "Fixture";
             Layout("short title");
             Assert.False(title.IsTrimmed);
-            Assert.Null(ToolTip.GetTip(title));
-            Assert.InRange(Within(status, header).Left - Within(title, header).Right, 7, 9);
+            Assert.StartsWith("Fixture", Assert.IsType<string>(ToolTip.GetTip(title)));
+            Assert.True(headerDetails.MetadataFits);
+            Assert.InRange(Within(metadata, header).Left - Within(title, header).Right, 7, 9);
+            Assert.True(Within(status, header).Left >= Within(metadata, header).Right);
             title.Text = subject;
 
             pane.Width = 400;

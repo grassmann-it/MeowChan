@@ -15,7 +15,7 @@ public sealed class DetailsDockRulesTests
         Assert.Equal(new DetailsDockFit(half, DetailsDockSize.Half, false), Fit(DetailsDockSize.Half));
         Assert.Equal(new DetailsDockFit(large, DetailsDockSize.Large, false), Fit(DetailsDockSize.Large));
         Assert.Equal(new DetailsDockFit(160, DetailsDockSize.Compact, false), Fit(DetailsDockSize.Compact));
-        Assert.Equal(new DetailsDockFit(44, DetailsDockSize.Bar, false), Fit(DetailsDockSize.Bar));
+        Assert.Equal(new DetailsDockFit(56, DetailsDockSize.Bar, false), Fit(DetailsDockSize.Bar));
         Assert.Equal(large, Fit(DetailsDockSize.Custom).Height);
 
         DetailsDockFit Fit(DetailsDockSize size) => DetailsDockRules.Fit(size, 4096, false, available, minimum);
@@ -24,7 +24,7 @@ public sealed class DetailsDockRulesTests
     [Fact]
     public void AShortWindowClampsTheWishAndStillAllowsFullHeight()
     {
-        Assert.Equal(new DetailsDockFit(44, DetailsDockSize.Bar, false),
+        Assert.Equal(new DetailsDockFit(56, DetailsDockSize.Bar, false),
             DetailsDockRules.Fit(DetailsDockSize.Custom, 260, false, 350, 205));
         Assert.Equal(new DetailsDockFit(350, DetailsDockSize.Custom, true),
             DetailsDockRules.Fit(DetailsDockSize.Custom, 260, true, 350, 205));
@@ -32,7 +32,7 @@ public sealed class DetailsDockRulesTests
     }
 
     [Theory]
-    [InlineData(60, true, DetailsDockSize.Bar, 44)]
+    [InlineData(60, true, DetailsDockSize.Bar, 56)]
     [InlineData(110, true, DetailsDockSize.Compact, 160)]
     [InlineData(150, true, DetailsDockSize.Compact, 160)]
     [InlineData(275, true, DetailsDockSize.Half, 286)]

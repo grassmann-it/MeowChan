@@ -91,7 +91,7 @@ public sealed class DownloadsWatcherPolishTests
         TabControl details = Find<TabControl>("InspectorPreviewTabs");
         TabItem info = Find<TabItem>("InspectorInfoTab");
         TabItem results = Find<TabItem>("InspectorMediaTab");
-        TextBlock status = Find<TextBlock>("InspectorStatus");
+        TextBlock status = Find<ThreadStatus>("InspectorThreadStatus").LabelControl;
         Button check = Find<Button>("DownloadsWatcherCheck");
         SelectableTextBlock title = Find<SelectableTextBlock>("InspectorTitle");
 
@@ -319,15 +319,16 @@ public sealed class DownloadsWatcherPolishTests
         Rect[] initial = Measure();
         Control title = fixture.Find<Control>("InspectorTitle");
         Rect initialTitle = BoundsIn(title, fixture.Window);
-        Border pill = fixture.Find<Border>("InspectorStatusChip");
-        TextBlock label = fixture.Find<TextBlock>("InspectorStatus");
-        double initialWidth = AssertPill();
+        ThreadStatus status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
+        Button button = status.MenuButton;
+        TextBlock label = status.LabelControl;
+        double initialWidth = AssertStatus();
         Control actionRow = fixture.Find<Control>("InspectorActionRow");
         Assert.All(controls.Skip(1).Take(6), action =>
             Assert.True(BoundsIn(actionRow, fixture.Window).Inflate(.5).Contains(BoundsIn(action, fixture.Window)),
                 $"{action.Name} is outside the {actionRow.Bounds.Width:0.#} DIP action row."));
         string? initialStatus = label.Text;
-        Assert.Equal(Texts.T("work.watching"), initialStatus);
+        Assert.Equal(Texts.T("reader.status.watching"), initialStatus);
         string? initialProgress = fixture.Find<TextBlock>("InspectorProgress").Text;
 
         fixture.ShowThreads([entry with
@@ -340,41 +341,42 @@ public sealed class DownloadsWatcherPolishTests
             }
         }]);
         Assert.False(fixture.Find<Button>("InspectorCheckButton").IsEnabled);
-        Assert.NotEqual(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
-        Assert.Equal(Texts.T("status.checking"), label.Text);
+        Assert.NotEqual(initialStatus, label.Text);
+        Assert.Equal(Texts.T("reader.status.checking"), label.Text);
         AssertBounds(initial, Measure(), names);
-        AssertPill();
+        AssertStatus();
 
         fixture.ShowThreads([entry with
         {
             Snapshot = entry.Snapshot with { Activity = ThreadActivity.Downloading, Work = null, KnownMedia = 2, CompletedMedia = 1 }
         }], 1);
-        Assert.Equal(Texts.T("status.downloading"), label.Text);
+        Assert.Equal(Texts.T("reader.status.saving", 1, 2), label.Text);
         Assert.NotEqual(initialProgress, fixture.Find<TextBlock>("InspectorProgress").Text);
         AssertBounds(initial, Measure(), names);
-        Assert.NotEqual(initialWidth, AssertPill());
+        Assert.NotEqual(initialWidth, AssertStatus());
 
         fixture.ShowThreads([entry], 1);
-        Assert.Equal(initialStatus, fixture.Find<TextBlock>("InspectorStatus").Text);
+        Assert.Equal(initialStatus, label.Text);
         AssertBounds(initial, Measure(), names);
-        Assert.Equal(initialWidth, AssertPill());
+        Assert.Equal(initialWidth, AssertStatus());
         Assert.Equal(initialTitle, BoundsIn(title, fixture.Window));
         return Task.CompletedTask;
 
-        double AssertPill()
+        double AssertStatus()
         {
-            double outerWidth = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
-            Assert.InRange(pill.Bounds.Width - outerWidth - label.TextLayout.Width, -1, 1);
+            Assert.True(button.Bounds.Height >= 28);
+            Assert.True(button.Bounds.Width > label.TextLayout.Width);
+            Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
             Rect source = BoundsIn(fixture.Find<TextBlock>("InspectorSource"), fixture.Window);
-            Rect badge = BoundsIn(pill, fixture.Window);
+            Rect badge = BoundsIn(button, fixture.Window);
             Rect titleBounds = BoundsIn(title, fixture.Window);
             Assert.Equal(initialTitle.Position, titleBounds.Position);
             Assert.Equal(initialTitle.Height, titleBounds.Height);
-            Assert.InRange(source.Left - titleBounds.Right, 0, 8);
+            Assert.True(source.Center.Y > titleBounds.Center.Y);
             Assert.InRange(Math.Abs(source.Center.Y - badge.Center.Y), 0, 1);
             Assert.InRange(badge.Left - source.Right, 0, 8);
-            AssertCenteredStatusText(pill, label);
-            return pill.Bounds.Width;
+            Assert.InRange(Math.Abs(BoundsIn(label, fixture.Window).Center.Y - badge.Center.Y), 0, 1);
+            return button.Bounds.Width;
         }
     });
 
@@ -634,7 +636,7 @@ public sealed class DownloadsWatcherPolishTests
         });
 
     [Fact]
-    public void WatcherStatusChipOmitsUnicodeDotAndMatchesInspectorStatusChipInLightAndDark() =>
+    public void WatcherStatusUsesTheSharedHeaderAndSemanticTonesInLightAndDark() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -662,17 +664,17 @@ public sealed class DownloadsWatcherPolishTests
 
                 window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
                 ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
-                Border chip = window.FindControl<Border>("InspectorStatusChip")!;
-                TextBlock status = window.FindControl<TextBlock>("InspectorStatus")!;
-                Assert.Same(chip, window.FindControl<SelectableTextBlock>("InspectorStatus")!.Parent);
+                ThreadStatus headerStatus = window.FindControl<ThreadStatus>("InspectorThreadStatus")!;
+                Button button = headerStatus.MenuButton;
+                TextBlock status = headerStatus.LabelControl;
                 SelectableTextBlock query = window.FindControl<SelectableTextBlock>("InspectorTitle")!;
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 3, "three watchers");
 
                 (int Index, string Query, DownloadsWatcherFilter Filter, string ToneClass, string ToneToken)[] cases =
                 [
-                    (0, "sky", DownloadsWatcherFilter.Waiting, "workspace-status-active", "Workspace.Accent"),
-                    (1, "landscape", DownloadsWatcherFilter.Paused, "workspace-status-warning", "Workspace.Warning"),
-                    (2, "clouds", DownloadsWatcherFilter.Blocked, "workspace-status-error", "Workspace.Error")
+                    (0, "sky", DownloadsWatcherFilter.Waiting, "tone-active", "Workspace.Text"),
+                    (1, "landscape", DownloadsWatcherFilter.Paused, "tone-warning", "Workspace.Warning"),
+                    (2, "clouds", DownloadsWatcherFilter.Blocked, "tone-error", "Workspace.Error")
                 ];
 
                 foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
@@ -688,14 +690,19 @@ public sealed class DownloadsWatcherPolishTests
                         string expectedText = Texts.T("downloads.watcher.state." + item.Filter);
                         Assert.Equal(expectedText, status.Text);
                         Assert.DoesNotContain("●", status.Text);
-                        Assert.Equal(expectedText, AutomationProperties.GetName(status));
-
-                        Assert.Contains("workspace-status-chip", chip.Classes);
-                        Assert.Contains(item.ToneClass, chip.Classes);
+                        Assert.Contains(expectedText, AutomationProperties.GetName(button));
+                        Assert.Contains("thread-status", button.Classes);
+                        Assert.Contains(item.ToneClass, button.Classes);
 
                         Color expectedTone = ReadBrushColor(window, item.ToneToken);
                         Assert.Equal(expectedTone, Assert.IsAssignableFrom<ISolidColorBrush>(status.Foreground).Color);
-                        Assert.Equal(expectedTone, Assert.IsAssignableFrom<ISolidColorBrush>(chip.BorderBrush).Color);
+                        if (item.Filter is DownloadsWatcherFilter.Paused or DownloadsWatcherFilter.Blocked)
+                        {
+                            button.Classes.Add("popup-open");
+                            Assert.Equal(expectedTone, Assert.IsAssignableFrom<ISolidColorBrush>(button.BorderBrush).Color);
+                            button.Classes.Remove("popup-open");
+                        }
+                        Assert.True(button.Bounds.Height >= 28);
                     }
                 }
             }

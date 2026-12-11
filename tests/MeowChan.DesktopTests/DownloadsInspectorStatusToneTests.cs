@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
@@ -25,30 +26,30 @@ public sealed class DownloadsInspectorStatusToneTests
             {
                 HttpStatus = null, Failure = null, DueAt = Now.AddMinutes(5)
             }));
-            Assert.Equal(MainWindow.InspectorStatusTone.Accent, MainWindow.ResolveInspectorStatusTone(false, true, waiting));
-            Assert.Equal(MainWindow.InspectorStatusTone.Neutral, MainWindow.ResolveInspectorStatusTone(true, true, waiting));
+            Assert.Equal(ThreadStatusTone.Active, ThreadStatusPresenter.Present(waiting, false).Tone);
+            Assert.Equal(ThreadStatusTone.Active, ThreadStatusPresenter.Present(waiting, true).Tone);
 
             using ThreadRow unconfirmed = Row(Work(WorkIntent.Watching, Media("u1", MediaWorkStatus.Succeeded) with { TargetVolume = null }));
-            Assert.Equal(MainWindow.InspectorStatusTone.Warning, MainWindow.ResolveInspectorStatusTone(false, true, unconfirmed));
+            Assert.Equal(ThreadStatusTone.Warning, ThreadStatusPresenter.Present(unconfirmed, false).Tone);
 
             using ThreadRow manual = Row(Work(WorkIntent.Watching, Media("m1", MediaWorkStatus.NeedsIntervention) with { HttpStatus = 404 }));
-            Assert.Equal(MainWindow.InspectorStatusTone.Warning, MainWindow.ResolveInspectorStatusTone(false, true, manual));
+            Assert.Equal(ThreadStatusTone.Warning, ThreadStatusPresenter.Present(manual, false).Tone);
 
             using ThreadRow expiredCompleted = Row(Work(WorkIntent.Completed, Media("x1", MediaWorkStatus.Expired) with { HttpStatus = 404 }));
-            Assert.Equal(MainWindow.InspectorStatusTone.Warning, MainWindow.ResolveInspectorStatusTone(false, true, expiredCompleted));
+            Assert.Equal(ThreadStatusTone.Warning, ThreadStatusPresenter.Present(expiredCompleted, false).Tone);
 
             using ThreadRow cleanCompleted = Row(Work(WorkIntent.Completed, Media("s1", MediaWorkStatus.Succeeded)));
-            Assert.Equal(MainWindow.InspectorStatusTone.Success, MainWindow.ResolveInspectorStatusTone(false, false, cleanCompleted));
+            Assert.Equal(ThreadStatusTone.Quiet, ThreadStatusPresenter.Present(cleanCompleted, false).Tone);
 
             using ThreadRow suppressed = Row(Work(WorkIntent.Suppressed, Media("p1", MediaWorkStatus.NeedsIntervention) with { HttpStatus = 404 }));
-            Assert.Equal(MainWindow.InspectorStatusTone.Neutral, MainWindow.ResolveInspectorStatusTone(false, false, suppressed));
+            Assert.Equal(ThreadStatusTone.Quiet, ThreadStatusPresenter.Present(suppressed, false).Tone);
 
             using ThreadRow checkFailed = Row(Work(WorkIntent.Watching, Media("w2", MediaWorkStatus.Waiting) with { HttpStatus = null, Failure = null }),
                 lastCheckFailure: new FailureInfo(FailureKind.Network, "Connection reset"));
-            Assert.Equal(MainWindow.InspectorStatusTone.Error, MainWindow.ResolveInspectorStatusTone(false, true, checkFailed));
+            Assert.Equal(ThreadStatusTone.Error, ThreadStatusPresenter.Present(checkFailed, false).Tone);
 
-            Assert.Equal(MainWindow.InspectorStatusTone.Error, MainWindow.ResolveInspectorStatusTone(false, true, null));
-            Assert.Equal(MainWindow.InspectorStatusTone.Neutral, MainWindow.ResolveInspectorStatusTone(false, false, null));
+            Assert.Equal(ThreadStatusKind.NotWatched, ThreadStatusPresenter.Present(null, false).Kind);
+            Assert.Equal(ThreadStatusTone.Passive, ThreadStatusPresenter.Present(null, false).Tone);
         }
         finally { Texts.SetLanguage(previous); }
     }
@@ -63,14 +64,14 @@ public sealed class DownloadsInspectorStatusToneTests
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
-        Border chip = fixture.Find<Border>("InspectorStatusChip");
+        Button menu = fixture.Find<ThreadStatus>("InspectorThreadStatus").MenuButton;
         TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
         TextBlock nextStep = fixture.Find<TextBlock>("InspectorNextStep");
         Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
 
-        Assert.Contains("workspace-status-accent", chip.Classes);
-        Assert.DoesNotContain("workspace-status-error", chip.Classes);
-        Assert.DoesNotContain("workspace-status-warning", chip.Classes);
+        Assert.Contains("tone-active", menu.Classes);
+        Assert.DoesNotContain("tone-error", menu.Classes);
+        Assert.DoesNotContain("tone-warning", menu.Classes);
         Assert.False(problems.IsVisible);
 
         DesktopThreadEntry unconfirmed = Thread(1, status: MediaWorkStatus.Succeeded, targetVolume: null);
@@ -79,8 +80,8 @@ public sealed class DownloadsInspectorStatusToneTests
         Assert.False(nextStep.IsEffectivelyVisible);
         fixture.SelectInspectorTab("InspectorProblemsTab");
 
-        Assert.Contains("workspace-status-warning", chip.Classes);
-        Assert.DoesNotContain("workspace-status-error", chip.Classes);
+        Assert.Contains("tone-warning", menu.Classes);
+        Assert.DoesNotContain("tone-error", menu.Classes);
         Assert.True(nextStep.IsEffectivelyVisible);
         Assert.Equal(Texts.T("work.guidance.confirmLocation"), ToolTip.GetTip(nextStep));
         Assert.StartsWith(Texts.T("detail.problemsRetry"), AutomationProperties.GetName(retry));
@@ -90,14 +91,14 @@ public sealed class DownloadsInspectorStatusToneTests
             Snapshot = waiting.Snapshot with { LastCheckFailure = new FailureInfo(FailureKind.Network, "Connection reset") }
         };
         fixture.ShowThreads([checkFailure], 1);
-        Assert.Contains("workspace-status-error", chip.Classes);
+        Assert.Contains("tone-error", menu.Classes);
         Assert.True(problems.IsEffectivelyVisible);
 
         DesktopThreadEntry capturePending = WithWork(Thread(1, status: MediaWorkStatus.Succeeded, targetVolume: "fixture:known"),
             work => work with { CapturePending = true });
         fixture.ShowThreads([capturePending], 1);
-        Assert.Contains("workspace-status-warning", chip.Classes);
-        Assert.DoesNotContain("workspace-status-error", chip.Classes);
+        Assert.Contains("tone-warning", menu.Classes);
+        Assert.DoesNotContain("tone-error", menu.Classes);
         Assert.True(nextStep.IsEffectivelyVisible);
         Assert.Equal(Texts.T("work.guidance.capturePending"), ToolTip.GetTip(nextStep));
         Assert.False(retry.IsEffectivelyVisible);
@@ -119,6 +120,6 @@ public sealed class DownloadsInspectorStatusToneTests
 
     private static ThreadRow Row(ThreadWorkSnapshot work, FailureInfo? lastCheckFailure = null) => new(
         new DesktopThreadEntry(1, new ThreadSnapshot(new ResourceId("fixture", "b", "1"), work.Url, "Fixture", "/fixture",
-            ThreadActivity.Downloading, ThreadSourceState.Active, null, work.Media.Count, work.SavedMedia,
+            ThreadActivity.Pending, ThreadSourceState.Active, null, work.Media.Count, work.SavedMedia,
             new Dictionary<string, FailureInfo>(), lastCheckFailure, new DownloadCounts(0, 0)) { Work = work }, "Fixture", "b"));
 }

@@ -258,7 +258,7 @@ public sealed class DownloadsDetailsDockTests
             Assert.Equal(2, Grid.GetRow(dock));
             Assert.DoesNotContain(body.GetVisualDescendants(), child => child is BottomDockHost);
             Assert.Equal(8, grip.Bounds.Height, 1);
-            Assert.InRange(dock.Bounds.Height + grip.Bounds.Height - content.Bounds.Height, 0, 80);
+            Assert.InRange(dock.Bounds.Height + grip.Bounds.Height - content.Bounds.Height, 0, DetailsDockRules.Chrome + 4);
             Assert.True(content.Bounds.Height >= minContent, content.Bounds.ToString());
             Assert.True(fixture.Threads.Bounds.Height >= fixture.Threads.ColumnHeaderHeight + 4 * fixture.Threads.RowHeight - 1);
             Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
@@ -271,15 +271,17 @@ public sealed class DownloadsDetailsDockTests
             Assert.StartsWith("0/0", progress.Text);
             Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
             Assert.InRange(progress.Bounds.Right, statistics.Bounds.Width - 1, statistics.Bounds.Width);
-            foreach (string name in new[] { "InspectorStatusChip", "InspectorActionRow", "InspectorCloseButton",
+            foreach (string name in new[] { "InspectorActionRow", "InspectorCloseButton",
                 "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton" })
             {
                 Control control = fixture.Find<Control>(name);
                 Assert.True(control.IsEffectivelyVisible, name);
-                Assert.InRange(Math.Abs(CenterY(control, dock) - CenterY(title, dock)), 0, 3);
+                Assert.InRange(CenterY(control, dock), CenterY(title, dock) - 4, CenterY(title, dock) + 24);
             }
-            Control pill = fixture.Find<Control>("InspectorStatusChip");
-            Assert.InRange(pill.Bounds.Width - fixture.Find<Control>("InspectorStatus").DesiredSize.Width, 0, 20);
+            var status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
+            Assert.True(status.MenuButton.IsEffectivelyVisible && status.MenuButton.Bounds.Height >= 28);
+            Assert.Equal(CenterY(fixture.Find<TextBlock>("InspectorSource"), dock), CenterY(status.MenuButton, dock), 0);
+            Assert.True(CenterY(status.MenuButton, dock) > CenterY(title, dock));
             if (width == 800)
             {
                 MenuFlyout menu = fixture.OpenInspectorMenu();
@@ -332,7 +334,7 @@ public sealed class DownloadsDetailsDockTests
         Assert.True(progress.IsEffectivelyVisible);
         Assert.StartsWith("0/0", progress.Text);
         Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
-        Assert.Equal(44, dock.Bounds.Height + grip.Bounds.Height, 1);
+        Assert.Equal(56, dock.Bounds.Height + grip.Bounds.Height, 1);
         Click(collapse);
         fixture.Layout();
         Assert.Equal(custom, dock.Bounds.Height, 1);
@@ -385,19 +387,20 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Fact]
-    public void RightDockKeepsTheSourceStatusAndCloseButtonBesideItsTitle() => RunWithGrid(fixture =>
+    public void RightDockKeepsStatusWithTheSourceBelowTheTitle() => RunWithGrid(fixture =>
     {
         Open(fixture, 1240, 820);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         Control title = fixture.Find<Control>("InspectorTitle");
         Button close = fixture.Find<Button>("InspectorCloseButton");
         Control source = fixture.Find<Control>("InspectorSource");
-        Control status = fixture.Find<Control>("InspectorStatusChip");
+        Button status = fixture.Find<ThreadStatus>("InspectorThreadStatus").MenuButton;
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), panel.GetVisualParent());
         Assert.False(fixture.Find<Control>("DownloadsDetailsGrip").IsEffectivelyVisible);
         Assert.InRange(Math.Abs(CenterY(close, panel) - CenterY(title, panel)), 0, 7);
-        Assert.InRange(Math.Abs(CenterY(source, panel) - CenterY(title, panel)), 0, 2);
-        Assert.InRange(Math.Abs(CenterY(status, panel) - CenterY(title, panel)), 0, 2);
+        Assert.True(CenterY(source, panel) > CenterY(title, panel));
+        Assert.InRange(Math.Abs(CenterY(status, panel) - CenterY(source, panel)), 0, 2);
+        Assert.True(status.Bounds.Height >= 28);
         Assert.Contains("ghost", close.Classes);
         Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(close.BorderBrush).Color);
         Assert.Equal("Close details", AutomationProperties.GetName(close));

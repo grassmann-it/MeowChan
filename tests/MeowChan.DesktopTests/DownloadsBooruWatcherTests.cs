@@ -1132,9 +1132,9 @@ public sealed class DownloadsBooruWatcherTests
         TextBlock reason = window.FindControl<TextBlock>("DownloadsWatcherReason")!;
         string why = Texts.T("booru.ui.watcher.why.SourceWithheld");
         await BooruTestSupport.WaitAsync(() => reason.Text!.Contains(why, StringComparison.Ordinal), "the withheld reason");
-        TextBlock status = window.FindControl<TextBlock>("InspectorStatus")!;
-        Border statusChip = window.FindControl<Border>("InspectorStatusChip")!;
-        Assert.Contains("workspace-status-error", statusChip.Classes);
+        ThreadStatus headerStatus = window.FindControl<ThreadStatus>("InspectorThreadStatus")!;
+        TextBlock status = headerStatus.LabelControl;
+        Assert.Contains("tone-error", headerStatus.MenuButton.Classes);
         Assert.DoesNotContain("workspace-status-chip", window.FindControl<Border>("DownloadsWatcherReasonBlock")!.Classes);
         Assert.True(status.IsEffectivelyVisible);
         Assert.Contains(Texts.T("downloads.watcher.state.Blocked"), status.Text);
@@ -1379,7 +1379,7 @@ public sealed class DownloadsBooruWatcherTests
                 .GetVisualDescendants().OfType<Button>(), button => button.Name == "DownloadsWatcherCopyQuery");
             Assert.False(queryCopy.IsEffectivelyEnabled);
             Assert.False(check.IsEnabled);
-            Assert.Equal(blocked, AutomationProperties.GetName(window.FindControl<TextBlock>("InspectorStatus")!));
+            Assert.Contains(blocked, AutomationProperties.GetName(window.FindControl<ThreadStatus>("InspectorThreadStatus")!.MenuButton));
             Assert.Contains(pauseHelp, reason.Text!, StringComparison.Ordinal);
             Assert.DoesNotContain(checkCall, harness.Watchers.Calls);
         }

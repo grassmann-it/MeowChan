@@ -7,6 +7,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Persistence;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
@@ -200,7 +201,7 @@ public sealed class InspectorMediaRetryTests
             Texts.T("detail.problemAttempts", "4") + " · " + Texts.T("detail.problemTime", TimestampText.Detail(failedAt)));
         Assert.Contains(list.GetVisualDescendants().OfType<Button>(), button =>
             Equals(button.Content, Texts.T("detail.infoRetry")));
-        Assert.Equal(Texts.T("work.intervention"), fixture.Find<SelectableTextBlock>("InspectorStatus").Text);
+        Assert.Equal(Texts.Count("reader.status.failed", 1), fixture.Find<ThreadStatus>("InspectorThreadStatus").Label);
 
         fixture.ShowThreads([healthy], 1);
         Assert.False(problems.IsEffectivelyVisible);
