@@ -1035,6 +1035,7 @@ public sealed class LegacyTrashWindowTests
 
     private static void AssertPurgePrompt(Window prompt, LegacyTrashEntry expected, bool all)
     {
+        Assert.Equal(all ? Texts.T("legacyTrash.emptyBin").TrimEnd('…') : Texts.T("legacyTrash.purge"), prompt.Title);
         const string id = "LegacyTrashPurgeConfirm";
         string size = SizeText.Format(expected.Snapshot.Evidence.Length);
         TextBlock message = Find<TextBlock>(prompt, id + ".message");
