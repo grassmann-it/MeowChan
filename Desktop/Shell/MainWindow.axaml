@@ -812,27 +812,26 @@
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
-                                    <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3">
-                                        <Grid ColumnDefinitions="*,Auto,Auto">
-                                            <Border x:Name="InspectorStatusChip" Grid.Column="2" Classes="workspace-status-chip status-pill status-neutral"
-                                                    Margin="4,0,0,0" VerticalAlignment="Center">
-                                                <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                     HorizontalAlignment="Center" TextAlignment="Center"
-                                                                     Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                            </Border>
-                                            <TextBlock x:Name="InspectorSource" Grid.Column="1" Classes="workspace-meta" Margin="4,0,0,0"
-                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                       Height="{DynamicResource Workspace.LineHeight.Small}" VerticalAlignment="Center"
-                                                       AutomationProperties.HelpText="{Binding #InspectorInfoBoard.Text}" />
-                                            <Grid ColumnDefinitions="Auto,*">
-                                                <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
-                                                            AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
-                                                            IsVisible="False" Margin="0,0,4,0" />
-                                                <SelectableTextBlock x:Name="InspectorTitle" Grid.Column="1" Classes="card-title" TextWrapping="NoWrap" MaxLines="1"
-                                                                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                                     LineHeight="{DynamicResource Workspace.LineHeight.Body}" />
-                                          </Grid>
-                                      </Grid>
+                                    <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto" MinHeight="48">
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
+                                                        AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
+                                                        IsVisible="False" Margin="0,0,4,0" />
+                                            <SelectableTextBlock x:Name="InspectorTitle" Grid.Column="1" Classes="card-title"
+                                                                 TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                                 FontSize="{DynamicResource Workspace.Type.BodyStrong.Size}"
+                                                                 FontWeight="{DynamicResource Workspace.Type.BodyStrong.Weight}"
+                                                                 LineHeight="{DynamicResource Workspace.Type.BodyStrong.LineHeight}"
+                                                                 VerticalAlignment="Center" />
+                                        </Grid>
+                                        <DockPanel x:Name="InspectorMetadata" Grid.Row="1" HorizontalAlignment="Left" Margin="0,-2">
+                                            <controls:ThreadStatus x:Name="InspectorThreadStatus" Classes="caption" DockPanel.Dock="Right" />
+                                            <TextBlock x:Name="InspectorSource" Classes="workspace-meta" Margin="0,0,4,0"
+                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                                       FontSize="{DynamicResource Workspace.Type.Caption.Size}"
+                                                       LineHeight="{DynamicResource Workspace.Type.Caption.LineHeight}"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
                                     </Grid>
                                     <TextBlock x:Name="InspectorInfoBoard" Classes="localized" Tag="detail.infoBoardSource" IsVisible="False" />
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />

@@ -109,15 +109,15 @@ public sealed class DownloadsLightModeThemingTests
     }
 
     [Fact]
-    public void TitlebarBadgesGraphAndInspectorPillsMeetWcagAaInLightAndDark() =>
+    public void TitlebarBadgesGraphAndInspectorStatusMeetWcagAaInLightAndDark() =>
         DownloadWindowFixture.Run(async fixture =>
         {
             MainWindow window = fixture.Window;
             ThemeVariant? previousVariant = Application.Current?.RequestedThemeVariant;
             try
             {
-                DesktopThreadEntry watching = DownloadWindowFixture.Thread(1, status: MediaWorkStatus.Waiting, targetVolume: "fixture:known");
-                DesktopThreadEntry failed = DownloadWindowFixture.Thread(2, status: MediaWorkStatus.NeedsIntervention);
+                DesktopThreadEntry watching = DownloadWindowFixture.Thread(1);
+                DesktopThreadEntry failed = DownloadWindowFixture.Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture:known");
                 fixture.ShowThreads([watching, failed], 1, 2);
                 fixture.Select(1);
                 fixture.CallWindow("OpenWorkspaceDetails");
@@ -129,8 +129,9 @@ public sealed class DownloadsLightModeThemingTests
                 IoGraph networkGraph = fixture.Find<IoGraph>("TransferSpeedGraph");
                 HeaderIoMarker downMarker = fixture.Find<HeaderIoMarker>("TransferDownMarker");
                 HeaderIoMarker upMarker = fixture.Find<HeaderIoMarker>("TransferUpMarker");
-                Border statusChip = fixture.Find<Border>("InspectorStatusChip");
-                SelectableTextBlock statusText = fixture.Find<SelectableTextBlock>("InspectorStatus");
+                ThreadStatus status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
+                Button statusButton = status.MenuButton;
+                TextBlock statusText = status.LabelControl;
 
                 await BooruTestSupport.WaitAsync(() => downloadCount.Text == "0" && problemCount.Text == "1", "titlebar status counts");
 
@@ -169,16 +170,25 @@ public sealed class DownloadsLightModeThemingTests
                     Assert.True(ContrastRules.Contrast(ThemePalette.Hex(statsNetwork), ThemePalette.Hex(panelBg)) >= 3.0,
                         $"{variant}: network graph stroke contrast below WCAG AA UI minimum.");
 
-                    // Inspector status pill uses semantic status-pill tokens with WCAG AA text & border contrast.
-                    Assert.Contains("status-pill", statusChip.Classes);
-                    Assert.Contains("status-watching", statusChip.Classes);
-                    Color chipBg = Assert.IsAssignableFrom<ISolidColorBrush>(statusChip.Background).Color;
-                    Color chipFg = Assert.IsAssignableFrom<ISolidColorBrush>(statusText.Foreground).Color;
-                    Color chipBorder = Assert.IsAssignableFrom<ISolidColorBrush>(statusChip.BorderBrush).Color;
-                    Assert.True(ContrastRules.Contrast(ThemePalette.Hex(chipFg), ThemePalette.Hex(chipBg)) >= 4.5,
-                        $"{variant}: InspectorStatusChip watching text contrast below 4.5:1.");
-                    Assert.True(ContrastRules.Contrast(ThemePalette.Hex(chipBorder), ThemePalette.Hex(panelBg)) >= 3.0,
-                        $"{variant}: InspectorStatusChip watching border contrast below 3.0:1.");
+                    fixture.Select(1);
+                    Assert.Contains("tone-quiet", statusButton.Classes);
+                    Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(statusButton.Background).Color);
+                    Color idleStatus = Assert.IsAssignableFrom<ISolidColorBrush>(statusText.Foreground).Color;
+                    Assert.Equal(mutedFg, idleStatus);
+                    Assert.True(ContrastRules.Contrast(ThemePalette.Hex(idleStatus), ThemePalette.Hex(panelBg)) >= 4.5);
+
+                    fixture.Select(2);
+                    Assert.Contains("tone-warning", statusButton.Classes);
+                    Color failureBackground = Assert.IsAssignableFrom<ISolidColorBrush>(statusButton.Background).Color;
+                    Color failureText = Assert.IsAssignableFrom<ISolidColorBrush>(statusText.Foreground).Color;
+                    Assert.Equal(warningBg, failureBackground);
+                    Assert.Equal(warningFg, failureText);
+                    Assert.True(ContrastRules.Contrast(ThemePalette.Hex(failureText), ThemePalette.Hex(failureBackground)) >= 4.5);
+                    statusButton.Classes.Add("popup-open");
+                    Assert.Equal(warningFg, Assert.IsAssignableFrom<ISolidColorBrush>(statusButton.BorderBrush).Color);
+                    Assert.True(ContrastRules.Contrast(ThemePalette.Hex(warningFg), ThemePalette.Hex(panelBg)) >= 3.0);
+                    statusButton.Classes.Remove("popup-open");
+                    fixture.Select(1);
 
                     // Jump buttons use the shared ghost style and the shared focus adorner.
                     Button posts = fixture.Find<Button>("InspectorInfoPostsTile");

@@ -1,29 +1,27 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.MediaActions;
 using MeowChan.Interfaces;
 
 namespace MeowChan;
 
 public partial class ArchivePage
 {
-    private DesktopSessionHost? _readerDownloadSession;
-    private Button? _readerDownloadButton;
-    private TextBlock? _readerDownloadLabel;
-    private Border? _readerWatchDot;
-    private MenuItem? _readerDownloadNote;
-    private long? _readerDownloadMenuWatchId;
+    private MainWindow? _readerStatusOwner;
+    private ThreadRow? _readerStatusRow;
+    private string? _readerStatusLanguage;
+    private IReadOnlyList<LanguageInfo>? _readerStatusLanguages;
+    private string _readerCaptureText = string.Empty;
 
     internal Action? MediaReturn { get; set; }
     private string _mediaReturnLabelKey = "nav.media";
@@ -72,14 +70,15 @@ public partial class ArchivePage
                 ? Texts.Count("archive.captured", count, TimestampText.Detail(timestamp), count)
                 : Texts.T("archive.mediaOnly");
             detail = exact + " · " + source + viewStatus;
-            if (_largeReader) RefreshLargeReaderPosition();
-            else ArchiveReaderStatus.Text = "· " + ReaderHeaderMetadata(count, captured, now) + viewStatus;
+            _readerCaptureText = ReaderHeaderMetadata(count, captured, now) + viewStatus;
         }
         else
         {
-            ArchiveReaderStatus.Text = string.Empty;
+            _readerCaptureText = string.Empty;
         }
+        RefreshLargeReaderPosition();
         ReaderHeaderMetadataLine.IsVisible = detail != null;
+        ArchiveReaderTitle.TipSuffix = detail == null ? null : "· " + _readerCaptureText + Environment.NewLine + detail;
         ToolTip.SetTip(ArchiveReaderStatus, detail == null ? null : detail + Environment.NewLine + Texts.T("archive.partial"));
         AutomationProperties.SetHelpText(ArchiveReaderStatus, detail ?? string.Empty);
         RefreshReaderDownloadStatus();
@@ -95,135 +94,91 @@ public partial class ArchivePage
 
     private void RefreshLargeReaderPosition()
     {
-        if (_largeReader) ArchiveReaderStatus.Text = _readerPostId is { } id ? "#" + id : string.Empty;
+        string position = _largeReader && _readerPostId is { } id ? "#" + id + " · " : string.Empty;
+        string metadata = _readerCaptureText.Length == 0 ? string.Empty : "· " + position + _readerCaptureText;
+        if (ArchiveReaderStatus.Text != metadata) ArchiveReaderStatus.Text = metadata;
     }
 
     private void InitializeReaderDownloadStatus()
     {
-        TextBlock label = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
-        label.Classes.Add("tnum");
-        Border dot = new() { Classes = { "reader-origin-watch-dot" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-        _readerWatchDot = dot;
-        StackPanel status = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { dot, label } };
-        Button button = new()
-        {
-            Content = WorkspaceIcons.WithFlyoutChevron(status, compact: true),
-            Classes = { "reader-origin-watch" },
-            Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false
-        };
-        PopupToggle.Prepare(button, "ReaderDownloadStatus");
-        button.Focusable = true;
-        button.Click += OnReaderDownloadStatusClick;
-        ReaderHeaderMetadataLine.Children.Insert(0, button);
-        DockPanel.SetDock(button, Dock.Right);
-        _readerDownloadButton = button;
-        _readerDownloadLabel = label;
-
+        ThreadStatus status = ArchiveReaderThreadStatus;
+        AutomationProperties.SetAutomationId(status.MenuButton, "ReaderDownloadStatus");
+        status.CreateMenu = BuildReaderDownloadMenu;
+        status.BeforeOpenMenu = () => CloseReaderThreadMenu();
+        bool observing = false;
+        int refreshQueued = 0;
+        ArchiveReaderPane.IsEffectivelyVisibleChanged += (_, _) => Observe();
         ArchiveReaderPane.AttachedToVisualTree += (_, _) =>
         {
             if (_ended || TopLevel.GetTopLevel(ArchiveReaderPane) is not MainWindow owner) return;
-            _readerDownloadSession = owner.SessionHost;
-            _readerDownloadSession.ProjectionPublished += OnProjectionPublished;
-            RefreshReaderDownloadStatus();
+            _readerStatusOwner = owner;
+            Observe();
         };
         ArchiveReaderPane.DetachedFromVisualTree += (_, _) => Detach();
         _lifetime.Token.Register(Detach);
 
-        void OnProjectionPublished() => Dispatcher.UIThread.Post(RefreshReaderDownloadStatus, DispatcherPriority.Background);
+        void OnProjectionPublished()
+        {
+            if (Interlocked.Exchange(ref refreshQueued, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                Interlocked.Exchange(ref refreshQueued, 0);
+                if (observing) RefreshReaderDownloadStatus();
+            }, DispatcherPriority.Background);
+        }
+
+        void Observe()
+        {
+            if (_readerStatusOwner is not { } owner) return;
+            bool visible = !_ended && ArchiveReaderPane.IsEffectivelyVisible;
+            if (visible == observing) return;
+            observing = visible;
+            if (visible)
+            {
+                owner.SessionHost.ProjectionPublished += OnProjectionPublished;
+                RefreshReaderDownloadStatus();
+            }
+            else owner.SessionHost.ProjectionPublished -= OnProjectionPublished;
+        }
 
         void Detach()
         {
-            if (_readerDownloadSession != null) _readerDownloadSession.ProjectionPublished -= OnProjectionPublished;
-            _readerDownloadSession = null;
-            button.IsVisible = false;
-            CloseReaderDownloadMenu();
+            if (observing && _readerStatusOwner is { } owner) owner.SessionHost.ProjectionPublished -= OnProjectionPublished;
+            observing = false;
+            _readerStatusOwner = null;
+            status.CloseMenu();
         }
     }
 
-    private DesktopThreadEntry? ReadReaderDownloadWatch(out bool paused)
+    private ThreadRow? ReaderStatusRow(DesktopSessionProjection? projection)
     {
-        DesktopSessionProjection? projection = _readerDownloadSession?.Projection;
-        paused = projection?.IsPaused == true;
-        return !_ended && _thread?.Summary.Id is { } id
-            ? projection?.View.Threads.FirstOrDefault(entry => entry.Snapshot.Id == id)
-            : null;
+        var entry = !_ended && _thread?.Summary.Id is { } id
+            ? projection?.View.Threads.FirstOrDefault(watch => watch.Snapshot.Id == id) : null;
+        if (entry == null)
+        {
+            _readerStatusRow = null;
+            return null;
+        }
+        if (_readerStatusOwner?.FindPublishedThreadStatusRow(entry) is { } published) return published;
+        if (_readerStatusRow?.WatchId != entry.WatchId) _readerStatusRow = new ThreadRow(entry, showsNextCheck: false);
+        else if (!ReferenceEquals(_readerStatusRow.Snapshot, entry.Snapshot)
+            || _readerStatusLanguage != Texts.Language || !ReferenceEquals(_readerStatusLanguages, Texts.Languages))
+            _readerStatusRow.UpdateSnapshot(entry);
+        _readerStatusLanguage = Texts.Language;
+        _readerStatusLanguages = Texts.Languages;
+        return _readerStatusRow;
     }
 
     private void RefreshReaderDownloadStatus()
     {
-        if (_readerDownloadButton is not { } button || _readerDownloadLabel is not { } label) return;
-        DesktopThreadEntry? watch = ReadReaderDownloadWatch(out bool paused);
-        bool hasSource = _largeReader && _thread != null;
-        button.IsVisible = watch != null || hasSource;
-        button.IsHitTestVisible = button.Focusable = watch != null;
-        if (_readerWatchDot is { } dot)
-        {
-            dot.IsVisible = _largeReader;
-            dot.Classes.Set("paused", paused);
-            dot.Classes.Set("neutral", watch == null);
-        }
-        if (_readerDownloadMenuWatchId != null && _readerDownloadMenuWatchId != watch?.WatchId) CloseReaderDownloadMenu();
-        if (watch == null)
-        {
-            if (hasSource && _thread is { } thread)
-            {
-                label.Text = ReaderSourceLabel(thread.Summary.SourceState);
-                AutomationProperties.SetName(button, label.Text);
-                ToolTip.SetTip(button, null);
-            }
-            return;
-        }
-
-        ThreadSnapshot snapshot = watch.Snapshot;
-        string progress = Texts.T("reader.download.progress", snapshot.Work?.SavedMedia ?? snapshot.CompletedMedia,
-            snapshot.Work?.ActiveMediaCount ?? snapshot.SelectedMedia);
-        string status = Texts.T(paused ? "downloads.early.paused" : "work.watching");
-        string visible = _largeReader ? status : progress;
-        if (label.Text != visible) label.Text = visible;
-        string name = _largeReader ? status + " · " + progress : progress;
-        if (AutomationProperties.GetName(button) != name) AutomationProperties.SetName(button, name);
-        if (!Equals(ToolTip.GetTip(button), progress)) ToolTip.SetTip(button, progress);
-        if (_readerDownloadNote is not { Header: TextBlock note } item) return;
-        string last = TimestampText.Detail(snapshot.LastCheckAtUtc) ?? Texts.T("readerThreadInfo.fact.never");
-        string? next = ThreadRow.FormatNextCheck(snapshot, paused, DateTimeOffset.UtcNow).Length > 0
-            ? TimestampText.Detail(snapshot.NextCheckAtUtc) : null;
-        string details = string.Join(Environment.NewLine, progress, Texts.T("detail.infoLastCheck") + " · " + last,
-            Texts.T("detail.infoNextCheck") + " · " + (next ?? "—"));
-        if (note.Text == details) return;
-        note.Text = details;
-        AutomationProperties.SetName(item, details);
-        ToolTip.SetTip(item, details);
+        if (_ended || !ArchiveReaderPane.IsEffectivelyVisible) return;
+        DesktopSessionProjection? projection = _readerStatusOwner?.SessionHost.Projection;
+        ThreadRow? row = ReaderStatusRow(projection);
+        var summary = _thread?.Summary;
+        bool loading = projection?.View.State == DesktopSessionState.Starting;
+        ArchiveReaderThreadStatus.Present(row != null ? (summary?.Id, row.WatchId) : (summary?.Id, 0L), summary == null ? null
+            : ThreadStatusPresenter.Present(row, projection?.IsPaused == true, summary.SourceState, summary.LastCapturedAt, loading));
     }
 
-    private bool CloseReaderDownloadMenu() => _readerDownloadButton is { } button && PopupToggle.Close(button);
-
-    private void OnReaderDownloadStatusClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button || PopupToggle.ConsumeActivation(button) || !ThreadMenuReady
-            || ReadReaderDownloadWatch(out _) is not { } watch) return;
-
-        CloseReaderThreadMenu();
-        MenuItem note = MediaMenuBuilder.Note(string.Empty);
-        _readerDownloadNote = note;
-        _readerDownloadMenuWatchId = watch.WatchId;
-        ContextMenu menu = new()
-        {
-            Placement = PlacementMode.BottomEdgeAlignedRight,
-            ItemsSource = new Control[] { note, new Separator() }.Concat(BuildReaderDownloadMenuItems(watch)).ToArray()
-        };
-        AutomationProperties.SetName(menu, Texts.T("detail.infoDownloadStatus"));
-        RefreshReaderDownloadStatus();
-        button.ContextMenu = menu;
-        PopupToggle.Track(button, menu);
-        menu.Closed += (_, _) =>
-        {
-            _readerDownloadNote = null;
-            _readerDownloadMenuWatchId = null;
-            if (ReferenceEquals(button.ContextMenu, menu)) button.ContextMenu = null;
-            ReturnFocusFromToolbarPopup(button, ReaderToolbar, ArchiveReaderPane, () => FocusReaderThreadMenu(button));
-        };
-        menu.Open(button);
-    }
+    private bool CloseReaderDownloadMenu() => ArchiveReaderThreadStatus.CloseMenu();
 }

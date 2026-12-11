@@ -332,7 +332,7 @@ public sealed class HeaderBarContractTests
         XElement content = Assert.Single(header.Elements(), element => element.Name.LocalName == "PageHeader");
         XElement details = content.Elements().First();
         Assert.Equal("ReaderHeaderDetails", details.Name.LocalName);
-        Assert.Equal(["ArchiveReaderTitleFavorite", "ArchiveReaderTitle", "ReaderHeaderMetadataLine"],
+        Assert.Equal(["ArchiveReaderTitleFavorite", "ArchiveReaderTitle", "ReaderHeaderMetadataLine", "ArchiveReaderThreadStatus"],
             details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
         XElement tabs = Assert.Single(content.Elements().Skip(1));
         Assert.Equal("TabControl", tabs.Name.LocalName);

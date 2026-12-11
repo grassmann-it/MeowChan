@@ -385,14 +385,13 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
-                    <controls:HeaderBar x:Name="ReaderHeaderBar">
+                    <controls:HeaderBar x:Name="ReaderHeaderBar" Classes="reader-thread-header">
                         <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Classes="reader-origin-button" Content="Media" IsVisible="False" Click="OnMediaReturnClick" />
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized reader-origin-button" IsVisible="False" Click="OnCloseReaderClick" />
                         <controls:PageHeader ToolbarContextMinWidth="160">
-                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True"
-                                                              AlignMetadataRight="{Binding #ReaderHeaderBar.UseOriginLayout}">
+                            <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
                                 <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveReaderTitleFavorite"
                                             AutomationProperties.AutomationId="ArchiveReaderTitleFavorite" UseTitlePresentation="True"
                                             IsVisible="False" Margin="0,0,4,0" />
@@ -416,6 +415,7 @@
                                         </Border>
                                     </DockPanel>
                                 </DockPanel>
+                                <controls:ThreadStatus x:Name="ArchiveReaderThreadStatus" />
                             </controls:ReaderHeaderDetails>
                             <!-- Keep the tabs at the right and present the selected page below the toolbar. -->
                             <TabControl x:Name="ArchiveContentTabs" controls:PageHeader.Role="TrailingTabs" AutomationProperties.AutomationId="ArchiveContentTabs"

@@ -100,7 +100,6 @@ public sealed class ThreadFavoriteHeaderTests
             var favorite = page.FindControl<ArchiveThreadFavoriteButton>("ArchiveReaderTitleFavorite")!;
             var readerTitle = page.FindControl<TrimTipTextBlock>("ArchiveReaderTitle")!;
             var readerHeader = page.FindControl<HeaderBar>("ReaderHeaderBar")!;
-            var metadata = page.FindControl<TextBlock>("ArchiveReaderStatus")!;
             Button downloadStatus = Assert.Single(readerHeader.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "ReaderDownloadStatus");
             Assert.True(downloadStatus.IsEffectivelyVisible && downloadStatus.Focusable);
@@ -111,7 +110,7 @@ public sealed class ThreadFavoriteHeaderTests
             AssertHeart(favorite, marked: false);
             Assert.True(readerTitle.IsTrimmed);
             AssertHeartBeforeTitle(readerHeader, favorite, readerTitle);
-            Assert.True(BoundsIn(readerTitle, readerHeader).Right <= BoundsIn(metadata, readerHeader).Left);
+            Assert.True(BoundsIn(readerTitle, readerHeader).Right <= BoundsIn(downloadStatus, readerHeader).Left);
 
             var back = page.FindControl<Button>("ArchiveCloseReader")!;
             Assert.True(BoundsIn(back, readerHeader).Right <= BoundsIn(favorite, readerHeader).Left);

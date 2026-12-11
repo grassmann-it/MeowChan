@@ -69,7 +69,6 @@ public partial class MainWindow
                 ActionLabelRow.SetOffered(action, false);
                 action.IsVisible = false;
             }
-            InspectorStatus.MinWidth = 0;
             InspectorProgressBar.IsIndeterminate = false;
             InspectorProgressBar.Opacity = 1;
             InspectorMoreActions.IsEnabled = true;
@@ -89,32 +88,8 @@ public partial class MainWindow
         SetInspectorTip(InspectorTitle, watcher.Query + Environment.NewLine + source);
         SetInspectorTip(InspectorSource, source);
         AutomationProperties.SetHelpText(InspectorSource, source);
-        bool retrying = DownloadsWatcherProjection.RetryAt(watcher, selected.Owner.Services.Clock.GetUtcNow()).HasValue;
-        string statusText = (watcher.PauseUntilUtc is not null || retrying) && selected.Next is { } timing ? timing : selected.Status;
-        InspectorStatusChip.IsVisible = true;
-        SetInspectorText(InspectorStatus, statusText);
-        AutomationProperties.SetName(InspectorStatus, statusText);
-        SetInspectorTip(InspectorStatusChip, statusText == selected.Next ? statusText
-            : statusText + (selected.Next is null ? string.Empty : " · " + selected.Next));
-        InspectorStatusChip.Classes.Set("workspace-status-success", false);
-        bool active = selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking;
-        bool pausedOrRetry = selected.State == DownloadsWatcherFilter.Paused || retrying;
-        bool blockedState = selected.State == DownloadsWatcherFilter.Blocked && !retrying;
-        bool neutralState = !active && !pausedOrRetry && !blockedState;
-        InspectorStatusChip.Classes.Set("workspace-status-active", active);
-        InspectorStatusChip.Classes.Set("workspace-status-accent", active);
-        InspectorStatusChip.Classes.Set("workspace-status-warning", pausedOrRetry);
-        InspectorStatusChip.Classes.Set("workspace-status-error", blockedState);
-        InspectorStatusChip.Classes.Set("status-success", false);
-        InspectorStatusChip.Classes.Set("status-watching", active);
-        InspectorStatusChip.Classes.Set("status-paused", pausedOrRetry);
-        InspectorStatusChip.Classes.Set("status-error", blockedState);
-        InspectorStatusChip.Classes.Set("status-neutral", neutralState);
-        var face = new Typeface(InspectorStatus.FontFamily, InspectorStatus.FontStyle, InspectorStatus.FontWeight, InspectorStatus.FontStretch);
-        InspectorStatus.MinWidth = Math.Min(96, Math.Ceiling(Enum.GetValues<DownloadsWatcherFilter>()
-            .Where(state => state != DownloadsWatcherFilter.All)
-            .Max(state => new FormattedText(Texts.T("downloads.watcher.state." + state), Texts.Culture, InspectorStatus.FlowDirection,
-                face, InspectorStatus.FontSize, InspectorStatus.Foreground).Width)));
+        InspectorThreadStatus.Present((selected.Owner, selected.Key), WatcherStatus(selected, row));
+        InspectorThreadStatus.Fit(compact: false, countOnly: false, separated: selected.Source.Length > 0);
 
         string? blocked = DownloadsWatcherUnavailable(selected, selected.Owner.Model.View);
         _downloadsWatcherPauseAction = DownloadsWatcherPauseAction(row);
@@ -177,6 +152,50 @@ public partial class MainWindow
             ActionLabelRow.SetOptional(button, !primary);
             SetInspectorCoreAction(button, !_downloadsDetailsBar || primary);
         }
+    }
+
+    private static ThreadStatusPresentation WatcherStatus(WatcherRow selected, BooruWatcherRowView row)
+    {
+        bool retrying = DownloadsWatcherProjection.RetryAt(row.Watcher, selected.Owner.Services.Clock.GetUtcNow()).HasValue;
+        (ThreadStatusTone tone, string icon) = (selected.State, retrying) switch
+        {
+            (_, true) => (ThreadStatusTone.Warning, "clock"),
+            (DownloadsWatcherFilter.Paused, _) => (ThreadStatusTone.Warning, "pause"),
+            (DownloadsWatcherFilter.Blocked, _) => (ThreadStatusTone.Error, WorkspaceIcons.SeverityError),
+            (DownloadsWatcherFilter.Checking, _) => (ThreadStatusTone.Active, WorkspaceIcons.Refresh),
+            (DownloadsWatcherFilter.Waiting, _) => (ThreadStatusTone.Active, "clock"),
+            _ => (ThreadStatusTone.Quiet, ThreadStatusPresenter.Dot)
+        };
+        string label = retrying ? selected.Next ?? selected.Status : selected.Status;
+        return new(ThreadStatusKind.Watcher, tone, icon, label, selected.Source + " · " + row.Watcher.Query,
+            Tip: selected.Next ?? selected.Status);
+    }
+
+    private ContextMenu? BuildWatcherStatusMenu()
+    {
+        if (SelectedDownloadsWatcher is not { } target || FindDownloadsWatcher(target, target.Owner.Model.View) is not { } row)
+            return null;
+        var builder = new ContextMenuBuilder();
+        bool Allowed(WatcherAction action) => DownloadsWatcherUnavailable(target, target.Owner.Model.View) == null
+            && FindDownloadsWatcher(target, target.Owner.Model.View) is { } current
+            && DownloadsWatcherActionProblem(target.Owner, current, action) == null;
+        void Add(WatcherAction action)
+        {
+            if (!Allowed(action)) return;
+            string key = DownloadsWatcherActionLabelKey(action);
+            builder.Item(key, Texts.T(key), () =>
+            {
+                if (SelectedDownloadsWatcher is { } selected && selected.Key == target.Key
+                    && ReferenceEquals(selected.Owner, target.Owner) && Allowed(action))
+                    RunDownloadsWatcherAction(target, action, fromDetails: true);
+            }, icon: action == WatcherAction.Resume ? "play" : CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
+        }
+
+        if (target.State == DownloadsWatcherFilter.Paused) Add(WatcherAction.Resume);
+        Add(WatcherAction.Check);
+        ThreadStatusPresentation status = WatcherStatus(target, row);
+        string related = target.Next == status.Label ? string.Empty : target.Next ?? string.Empty;
+        return ThreadStatus.BuildMenu(new(status.NoteLine1, related, null, status), builder.ComposeItems());
     }
 
     private void InitializeDownloadsWatcherInfo()

@@ -117,18 +117,19 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
         Assert.Equal(1, title.MaxLines);
         Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, title.TextWrapping);
-        Assert.InRange(Math.Abs(In(title).Center.Y - In(close).Center.Y), 0, 3);
+        Assert.InRange(Math.Abs(In(title).Center.Y - In(close).Center.Y), 0, 8);
         Assert.True(In(title).Right <= In(close).Left, $"{In(title)} / {In(close)}");
         Assert.Contains("Long thread title", ToolTip.GetTip(title) as string);
 
         Control source = fixture.Find<Control>("InspectorSource");
-        Border pill = fixture.Find<Border>("InspectorStatusChip");
-        TextBlock status = fixture.Find<TextBlock>("InspectorStatus");
-        Assert.InRange(Math.Abs(In(source).Center.Y - In(title).Center.Y), 0, 1);
-        Assert.InRange(Math.Abs(In(source).Center.Y - In(pill).Center.Y), 0, 1);
-        Assert.True(In(title).Right <= In(source).Left && In(source).Right <= In(pill).Left && In(pill).Right <= In(close).Left);
-        Assert.Equal(Avalonia.Media.TextAlignment.Center, status.TextAlignment);
-        Assert.InRange(pill.Bounds.Width - status.DesiredSize.Width, 0, 20);
+        ThreadStatus statusControl = fixture.Find<ThreadStatus>("InspectorThreadStatus");
+        Button statusButton = statusControl.MenuButton;
+        TextBlock status = statusControl.LabelControl;
+        Assert.True(In(source).Center.Y > In(title).Center.Y);
+        Assert.InRange(Math.Abs(In(source).Center.Y - In(statusButton).Center.Y), 0, 1);
+        Assert.True(In(source).Right <= In(statusButton).Left && In(statusButton).Right <= In(close).Left);
+        Assert.True(statusButton.Bounds.Height >= 28);
+        Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
 
         // Line 2 uses the whole width for the actions and progress.
         ActionLabelRow actions = fixture.Find<ActionLabelRow>("InspectorActionRow");
@@ -139,7 +140,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.StartsWith("96/", statistics);
         Assert.StartsWith("96/", progress.Text);
         Assert.Contains(statistics, ToolTip.GetTip(progress) as string);
-        Assert.True(In(progress).Top >= In(pill).Bottom);
+        Assert.True(In(progress).Top >= In(statusButton).Bottom);
         Assert.InRange(Math.Abs(In(progress).Center.Y - In(actions).Center.Y), 0, 2);
         Assert.True(In(actions).Right <= In(progress).Left);
         Assert.True(In(progress).Right > In(close).Left);
@@ -147,7 +148,7 @@ public sealed class InspectorMiniReaderHeaderTests
         // The thin bar and tabs share an edge and have a 4 DIP gap.
         Control bar = fixture.Find<Control>("InspectorProgressBar");
         Control tabsRow = fixture.Find<Control>("InspectorPreviewHeader");
-        Assert.True(In(actions).Top >= In(pill).Bottom);
+        Assert.True(In(actions).Top >= In(statusButton).Bottom);
         Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("InspectorMoreActions")).Center.Y, 1);
         Assert.InRange(In(bar).Top - In(actions).Bottom, 0, 8);
         Assert.Equal(4, In(tabsRow).Top - In(bar).Bottom, 0);
@@ -309,7 +310,7 @@ public sealed class InspectorMiniReaderHeaderTests
     [InlineData(320, ThreadPreviewPlacement.Bottom)]
     [InlineData(540, ThreadPreviewPlacement.Bottom)]
     [InlineData(1200, ThreadPreviewPlacement.Bottom)]
-    public void DetailsSourceAndStatusStayRightAlignedAsTheTitleTrims(int width, ThreadPreviewPlacement placement) => RunWithGrid(fixture =>
+    public void DetailsSourceAndStatusStayTogetherAsTheTitleTrims(int width, ThreadPreviewPlacement placement) => RunWithGrid(fixture =>
     {
         MainWindow window = fixture.Window;
         window.SessionHost.Config.ThreadPreviewPlacement = placement;
@@ -337,9 +338,9 @@ public sealed class InspectorMiniReaderHeaderTests
 
         var title = fixture.Find<SelectableTextBlock>("InspectorTitle");
         var source = fixture.Find<TextBlock>("InspectorSource");
-        var status = fixture.Find<SelectableTextBlock>("InspectorStatus");
+        var status = fixture.Find<ThreadStatus>("InspectorThreadStatus").LabelControl;
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
-        Control badge = fixture.Find<Control>("InspectorStatusChip");
+        Button badge = fixture.Find<ThreadStatus>("InspectorThreadStatus").MenuButton;
         Control anchor = fixture.Find<Control>(!bottom ? "InspectorCloseButton"
             : width >= DetailsDockRules.SingleLineHeadWidth ? "InspectorActionRow" : "InspectorHeaderButtons");
         Rect In(Control control) => new(control.TranslatePoint(default, layout)!.Value, control.Bounds.Size);
@@ -360,11 +361,12 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.True(control.IsEffectivelyVisible, control.Name);
                 Assert.True(control.Bounds.Width > 0, control.Name);
             });
-            Assert.True(In(favorite).Right <= In(title).Left && In(title).Right <= In(source).Left);
-            Assert.InRange(In(badge).Left - In(source).Right, 3, 5);
-            Assert.InRange(In(anchor).Left - In(badge).Right, 3, 5);
-            Assert.Equal("/hc/ #2578256", source.Text);
-            Assert.Equal(Texts.T("work.watching"), status.Text);
+            Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y);
+            Assert.InRange(In(badge).Left - In(source).Right, 3, 10);
+            Assert.True(In(badge).Right <= In(anchor).Left);
+            Assert.True(badge.Bounds.Height >= 28);
+            Assert.Equal("/hc/ · #2578256", source.Text);
+            Assert.Equal(Texts.T("reader.status.watching"), status.Text);
             Assert.Equal(trimmed, Assert.Single(title.TextLayout.TextLines).HasCollapsed);
             Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
         }
@@ -409,8 +411,9 @@ public sealed class InspectorMiniReaderHeaderTests
 
         SelectableTextBlock title = fixture.Find<SelectableTextBlock>("InspectorTitle");
         TextBlock source = fixture.Find<TextBlock>("InspectorSource");
-        Border pill = fixture.Find<Border>("InspectorStatusChip");
-        TextBlock status = fixture.Find<TextBlock>("InspectorStatus");
+        ThreadStatus statusControl = fixture.Find<ThreadStatus>("InspectorThreadStatus");
+        Button statusButton = statusControl.MenuButton;
+        TextBlock status = statusControl.LabelControl;
         Button close = fixture.Find<Button>("InspectorCloseButton");
         Control actions = fixture.Find<Control>("InspectorActionRow");
         TextBlock progress = fixture.Find<TextBlock>("InspectorCondensedStatistics");
@@ -419,27 +422,27 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(fullTitle, title.Text);
         Assert.StartsWith(fullTitle, Assert.IsType<string>(ToolTip.GetTip(title)));
         Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-        Assert.Equal("/a/ #22487243", source.Text);
+        Assert.Equal("/a/ · #22487243", source.Text);
         Assert.Equal("Offline fixture · /a/ · #22487243", ToolTip.GetTip(source));
-        Assert.Equal(Texts.T("work.watching"), status.Text);
+        Assert.Equal(Texts.T("reader.status.watching"), status.Text);
         Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
-        double pillChrome = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
-        Assert.InRange(pill.Bounds.Width - pillChrome - status.TextLayout.Width, -1, 1);
-        Assert.All(new Control[] { title, pill, close }, control =>
+        Assert.True(statusButton.Bounds.Height >= 28);
+        Assert.True(statusButton.Bounds.Width > status.TextLayout.Width);
+        Assert.All(new Control[] { title, statusButton, close }, control =>
         {
             Assert.True(control.IsEffectivelyVisible, control.Name);
             Assert.True(control.Bounds.Width > 0);
-            Assert.InRange(Math.Abs(In(control).Center.Y - In(close).Center.Y), 0, 2);
+            Assert.True(new Rect(layout.Bounds.Size).Inflate(0.5).Contains(In(control)));
         });
         Assert.True(source.IsEffectivelyVisible);
         Assert.False(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
         Assert.True(source.Bounds.Width > 0);
-        Assert.InRange(Math.Abs(In(source).Center.Y - In(close).Center.Y), 0, 2);
+        Assert.InRange(Math.Abs(In(source).Center.Y - In(statusButton).Center.Y), 0, 2);
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
         Assert.True(favorite.IsEffectivelyVisible);
         Assert.True(In(favorite).Right <= In(title).Left);
-        Assert.True(In(title).Right <= In(source).Left && In(source).Right <= In(pill).Left);
-        Assert.True(In(pill).Right <= In(close).Left);
+        Assert.True(In(title).Center.Y < In(source).Center.Y && In(source).Right <= In(statusButton).Left);
+        Assert.True(In(statusButton).Right <= In(close).Left);
         Assert.True(In(close).Right <= width);
         Assert.True(progress.IsEffectivelyVisible);
         Assert.StartsWith("151/151", progress.Text);
@@ -478,7 +481,7 @@ public sealed class InspectorMiniReaderHeaderTests
         DesktopThreadEntry thread = Thread(22487243, directory: directory);
         ThreadSnapshot snapshot = thread.Snapshot with
         {
-            Id = new("offline", "wide-board-label", "22487243"),
+            Id = new("offline", string.Concat(Enumerable.Repeat("wide-board-label", 16)), "22487243"),
             Title = string.Join(" ", Enumerable.Repeat("Long thread title", 16))
         };
         ShowProgress(saved);
@@ -496,8 +499,9 @@ public sealed class InspectorMiniReaderHeaderTests
         Grid header = fixture.Find<Grid>("InspectorSelectionHeader");
         TextBlock progress = fixture.Find<TextBlock>("InspectorCondensedStatistics");
         ActionLabelRow actions = fixture.Find<ActionLabelRow>("InspectorActionRow");
-        Border pill = fixture.Find<Border>("InspectorStatusChip");
-        TextBlock status = fixture.Find<TextBlock>("InspectorStatus");
+        ThreadStatus statusControl = fixture.Find<ThreadStatus>("InspectorThreadStatus");
+        Button statusButton = statusControl.MenuButton;
+        TextBlock status = statusControl.LabelControl;
         TabItem problems = fixture.Find<TabItem>("InspectorProblemsTab");
         Rect In(Control control) => new(control.TranslatePoint(default, header)!.Value, control.Bounds.Size);
 
@@ -530,11 +534,11 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.True(In(action).Right <= In(progress).Left, action.Name);
             });
 
-            Assert.True(pill.IsEffectivelyVisible);
-            if (total == 2518) Assert.Equal(Texts.T("work.intervention"), status.Text);
+            Assert.True(statusButton.IsEffectivelyVisible);
+            if (total == 2518) Assert.Equal(Texts.Count("reader.status.failed", 31), status.Text);
             Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
-            double pillChrome = pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right;
-            Assert.InRange(pill.Bounds.Width - pillChrome - NaturalWidth(status), -0.5, 1);
+            Assert.True(statusButton.Bounds.Width > NaturalWidth(status));
+            Assert.True(statusButton.Bounds.Height >= 28);
             Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
             var title = fixture.Find<SelectableTextBlock>("InspectorTitle");
             var source = fixture.Find<TextBlock>("InspectorSource");
@@ -542,7 +546,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(source.IsEffectivelyVisible);
             Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
             Assert.True(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
-            Assert.True(In(favorite).Right <= In(title).Left && In(title).Right <= In(source).Left && In(source).Right <= In(pill).Left);
+            Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y && In(source).Right <= In(statusButton).Left);
         }
 
         if (total == 2518)

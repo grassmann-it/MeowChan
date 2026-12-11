@@ -4,46 +4,57 @@ using Avalonia.Controls;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>Fits the favorite button, reader title and metadata into the space before the tabs.</summary>
+/// <summary>Fits the reader title and metadata before the tabs, with a stable title slot across status changes.</summary>
 internal sealed class ReaderHeaderDetails : Panel
 {
-    private const double TitleEllipsisRoom = 24;
-
-    public static readonly StyledProperty<bool> AlignMetadataRightProperty =
-        AvaloniaProperty.Register<ReaderHeaderDetails, bool>(nameof(AlignMetadataRight));
-
-    static ReaderHeaderDetails() => AffectsArrange<ReaderHeaderDetails>(AlignMetadataRightProperty);
-
-    public bool AlignMetadataRight
-    {
-        get => GetValue(AlignMetadataRightProperty);
-        set => SetValue(AlignMetadataRightProperty, value);
-    }
+    internal const double MinimumTitleWidth = 40;
+    private const double StatusRoom = 184;
+    private const double HideMetadataBelow = 1000;
+    internal const double CompactStatusBelow = 720;
+    internal bool MetadataFits { get; private set; }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         Control favorite = Children[0], title = Children[1], metadata = Children[2];
-        favorite.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-        double remaining = Math.Max(0, availableSize.Width - favorite.DesiredSize.Width);
-        metadata.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-        // Keep the metadata intact while the title can still show an ellipsis.
-        double titleRoom = Math.Max(remaining - metadata.DesiredSize.Width, Math.Min(TitleEllipsisRoom, remaining / 2));
+        ThreadStatus? status = Children.Count > 3 ? (ThreadStatus)Children[3] : null;
+        Size natural = new(double.PositiveInfinity, availableSize.Height);
+        favorite.Measure(natural);
+        title.Measure(natural);
+        metadata.Measure(natural);
+        double room = Math.Max(0, availableSize.Width - favorite.DesiredSize.Width);
+        double window = TopLevel.GetTopLevel(this)?.ClientSize.Width ?? availableSize.Width;
+        bool hasStatus = status?.IsVisible == true;
+        double reserved = hasStatus ? Math.Min(StatusRoom, Math.Max(0, room - MinimumTitleWidth)) : 0;
+        double titleRoom = Math.Max(0, room - reserved);
         title.Measure(new Size(titleRoom, availableSize.Height));
-        metadata.Measure(new Size(Math.Max(0, remaining - title.DesiredSize.Width), availableSize.Height));
-        return new Size(favorite.DesiredSize.Width + title.DesiredSize.Width + metadata.DesiredSize.Width,
-            Math.Max(favorite.DesiredSize.Height, Math.Max(title.DesiredSize.Height, metadata.DesiredSize.Height)));
+
+        MetadataFits = window >= HideMetadataBelow && metadata.IsVisible
+            && metadata.DesiredSize.Width <= titleRoom - title.DesiredSize.Width;
+        if (!MetadataFits) metadata.Measure(new Size(0, availableSize.Height));
+
+        if (status != null)
+        {
+            double statusWidth = Math.Max(0, room - title.DesiredSize.Width - (MetadataFits ? metadata.DesiredSize.Width : 0));
+            status.Fit(compact: window < CompactStatusBelow, countOnly: statusWidth < 105, separated: MetadataFits);
+            status.Measure(new Size(statusWidth, availableSize.Height));
+        }
+        double width = double.IsFinite(availableSize.Width) ? availableSize.Width
+            : favorite.DesiredSize.Width + title.DesiredSize.Width + (MetadataFits ? metadata.DesiredSize.Width : 0)
+                + (hasStatus ? StatusRoom : 0);
+        return new Size(width, Math.Max(Math.Max(favorite.DesiredSize.Height, title.DesiredSize.Height),
+                Math.Max(MetadataFits ? metadata.DesiredSize.Height : 0, status?.DesiredSize.Height ?? 0)));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        Control favorite = Children[0], title = Children[1], metadata = Children[2];
-        double favoriteWidth = Math.Min(favorite.DesiredSize.Width, finalSize.Width);
-        double titleWidth = Math.Min(title.DesiredSize.Width, finalSize.Width - favoriteWidth);
-        favorite.Arrange(new Rect(0, 0, favoriteWidth, finalSize.Height));
-        title.Arrange(new Rect(favoriteWidth, 0, titleWidth, finalSize.Height));
-        double metadataStart = favoriteWidth + titleWidth;
-        double metadataWidth = Math.Min(metadata.DesiredSize.Width, finalSize.Width - metadataStart);
-        metadata.Arrange(new Rect(AlignMetadataRight ? finalSize.Width - metadataWidth : metadataStart, 0, metadataWidth, finalSize.Height));
+        double x = 0;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            Control child = Children[i];
+            double width = i == 2 && !MetadataFits ? 0 : Math.Min(child.DesiredSize.Width, Math.Max(0, finalSize.Width - x));
+            child.Arrange(new Rect(x, 0, width, finalSize.Height));
+            x += width;
+        }
         return finalSize;
     }
 }

@@ -567,7 +567,8 @@ internal static class PresentationChecks
             && window.FindControl<TabItem>("InspectorProblemsTab")!.IsEffectivelyVisible == (thread.IssueDetails.Length > 0)
             && window.FindControl<SelectableTextBlock>("InspectorContext")!.Text == thread.ContextDetails,
             "The inspector did not display the selected snapshot's exact URL, assigned directory and error.");
-        Require(window.FindControl<SelectableTextBlock>("InspectorStatus")!.Text == thread.Status,
+        Require(window.FindControl<ThreadStatus>("InspectorThreadStatus")!.Label ==
+                ThreadStatusPresenter.Present(thread, window.SessionHost.Projection.IsPaused).Label,
             "The inspector hid or changed the selected thread's retained status.");
         await Program.WaitUntilAsync(() => ToolTip.GetTip(window.FindControl<Button>("TitleBarActiveDownloads")!) is string tip
             && tip.Split(Environment.NewLine).SequenceEqual(new[]
@@ -594,7 +595,7 @@ internal static class PresentationChecks
         await Program.WaitUntilAsync(() => window.FindControl<SelectableTextBlock>("InspectorTitle")!.Text == board.NiceName);
         Require(window.FindControl<SelectableTextBlock>("InspectorUrl")!.Text == board.Url
             && window.FindControl<SelectableTextBlock>("InspectorDirectory")!.Text == board.DownloadDirectory
-            && window.FindControl<SelectableTextBlock>("InspectorStatus")!.Text == board.Status,
+            && window.FindControl<ThreadStatus>("InspectorThreadStatus")!.Label == board.Status,
             "The board inspector reused a thread action target or displayed a different folder/status.");
         Require(!window.FindControl<StackPanel>("InspectorMediaSection")!.IsVisible,
             "The board inspector displayed the previous thread's media counts.");

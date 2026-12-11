@@ -150,16 +150,33 @@ internal sealed class TrimTipTextBlock : TextBlock
         set { if (_alwaysTip == value) return; _alwaysTip = value; InvalidateArrange(); }
     }
 
+    private string? _tipSuffix;
+    internal string? TipSuffix
+    {
+        get => _tipSuffix;
+        set
+        {
+            if (_tipSuffix == value) return;
+            _tipSuffix = value;
+            UpdateTip();
+        }
+    }
+
     /// <summary>Whether the text is shortened in the current layout (its last line collapsed by the ellipsis).</summary>
     internal bool IsTrimmed => !string.IsNullOrEmpty(Text) && TextLayout.TextLines.Any(line => line.HasCollapsed);
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         Size arranged = base.ArrangeOverride(finalSize);
-        bool trimmed = IsTrimmed;
-        // Recycled rows change the text, so the tip is compared with the current text, not only with the trimmed state.
-        object? tip = trimmed || (_alwaysTip && !string.IsNullOrEmpty(Text)) ? Text : null;
-        if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
+        UpdateTip();
         return arranged;
+    }
+
+    private void UpdateTip()
+    {
+        string? tip = string.IsNullOrEmpty(Text) ? null
+            : _tipSuffix != null ? Text + Environment.NewLine + _tipSuffix
+            : _alwaysTip || IsTrimmed ? Text : null;
+        if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
     }
 }

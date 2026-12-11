@@ -35,6 +35,12 @@ internal static class IconCatalog
 
     private static readonly Dictionary<string, Definition> Glyphs = new()
     {
+        ["archive"] = new("M2,2.5 L14,2.5 L14,5.5 L2,5.5 Z M3.5,5.5 L3.5,13.5 L12.5,13.5 L12.5,5.5 M6.5,8.5 L9.5,8.5"),
+        ["circle"] = new("M14,8 A6,6 0 1 1 2,8 A6,6 0 1 1 14,8 Z"),
+        ["pause"] = new("M5,3 L5,13 M11,3 L11,13"),
+        ["square"] = new("M3.5,3.5 L12.5,3.5 L12.5,12.5 L3.5,12.5 Z"),
+        ["clock"] = new("M14,8 A6,6 0 1 1 2,8 A6,6 0 1 1 14,8 Z M8,4.5 L8,8 L10.5,9.5"),
+        ["slash-circle"] = new("M14,8 A6,6 0 1 1 2,8 A6,6 0 1 1 14,8 Z M3.8,12.2 L12.2,3.8"),
         ["lock"] = new("M3.5,7.5 L12.5,7.5 L12.5,14 L3.5,14 Z M5.5,7.5 L5.5,4.5 A2.5,2.5 0 0 1 10.5,4.5 L10.5,7.5"),
         [Close] = new("M4,4 L12,12 M12,4 L4,12"),
         [CloseSmall] = new("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", SmallClass),

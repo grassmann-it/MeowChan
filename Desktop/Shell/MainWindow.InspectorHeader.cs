@@ -33,7 +33,7 @@ public partial class MainWindow
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
         bool formChanged = _inspectorSingleLineHead != singleLine;
         _inspectorSingleLineHead = singleLine;
-        InspectorHeader.Height = singleLine ? DetailsDockRules.Head - 2 : double.NaN;
+        InspectorHeader.Height = singleLine ? DetailsDockRules.Head : double.NaN;
         // The second row can also use the space beneath the close button.
         Size buttons = InspectorHeaderButtons.Bounds.Size;
         double buttonsWidth = buttons.Width > 0 ? buttons.Width : WorkspaceMetrics.InputHeight;
@@ -41,10 +41,8 @@ public partial class MainWindow
         InspectorSelection.Margin = singleLine ? default : new Thickness(0, 0, InspectorHeadEndInset, WorkspaceMetrics.Space4);
         InspectorTitleRow.Margin = singleLine ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
             : new Thickness(0, 0, Math.Max(0, buttonsWidth - InspectorHeadEndInset) + WorkspaceMetrics.Space4, 0);
-        // The title and status share one chrome row. Their changing text must not move the
-        // actions and tabs below it. The buttons still determine the height at each UI scale.
-        InspectorSelectionHeader.RowDefinitions[0].Height = singleLine ? GridLength.Auto
-            : new GridLength(Math.Max(buttons.Height, WorkspaceMetrics.InputHeight));
+        // The title and metadata share the head; status changes do not resize the action row.
+        InspectorSelectionHeader.RowDefinitions[0].Height = GridLength.Auto;
         Grid.SetColumnSpan(InspectorTitleRow, singleLine ? 1 : 3);
         Grid.SetRow(InspectorActionRow, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorActionRow, singleLine ? 2 : 0);
@@ -53,12 +51,10 @@ public partial class MainWindow
         Grid.SetRow(InspectorBarStatistics, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
         double chrome = Math.Max(buttonsWidth, _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32);
-        double source = singleLine && !_downloadsDetailsBar && !string.IsNullOrEmpty(InspectorSource.Text)
-            ? InspectorSourceMaximumWidth + InspectorSource.Margin.Left : 0;
         double barSummary = _downloadsDetailsBar && InspectorSelection.IsVisible ? 106 : 0;
         double favoriteWidth = InspectorFavoriteWidth();
-        double actionBudget = Math.Max(170, width - chrome - source - barSummary - 20 - InspectorTitleMinimumWidth
-            - InspectorStatusBudget - favoriteWidth - 24);
+        double actionBudget = Math.Max(170, width - chrome - barSummary - 20 - InspectorTitleMinimumWidth
+            - favoriteWidth - 24);
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
         bool coreActionsOptional = !singleLine || _downloadsDetailsBar;
         InspectorActionRow.PreferOptionalLabels = !coreActionsOptional;
@@ -74,47 +70,21 @@ public partial class MainWindow
 
         // The expanded one-line head leaves the numbers to the tab row.
         MoveInspectorControl(InspectorCondensedStatistics, singleLine && !_downloadsDetailsBar ? InspectorTabStatistics : InspectorBarStatistics);
-        ArrangeInspectorSource();
         ArrangeInspectorTabs();
         RefreshInspectorCondensedStatistics();
         if (_downloadsDetailsBar && InspectorCondensedStatistics.IsVisible)
         {
             double progressWidth = MeasureInspectorHeaderText(InspectorCondensedStatistics.Text!, InspectorCondensedStatistics);
-            double statusWidth = InspectorStatusChip.IsVisible ? InspectorStatusWidth() : 0;
             double room = width - InspectorHeader.Margin.Left - InspectorHeader.Margin.Right - buttonsWidth
-                - progressWidth - InspectorBarStatistics.Margin.Left - statusWidth - InspectorTitleRow.Margin.Right - favoriteWidth;
+                - progressWidth - InspectorBarStatistics.Margin.Left - InspectorTitleRow.Margin.Right - favoriteWidth;
             actionBudget = Math.Clamp(room, WorkspaceMetrics.InputHeight, actionBudget);
         }
         InspectorActionRow.MaxWidth = singleLine ? actionBudget : double.PositiveInfinity;
     }
 
     private const double InspectorHeadEndInset = 4, InspectorTabSegmentWidth = 112, InspectorTitleMinimumWidth = 120;
-    private const double InspectorStatusBudget = 180, InspectorSourceMaximumWidth = 112;
-
     private double InspectorFavoriteWidth() => InspectorThreadFavorite.IsVisible
         ? InspectorThreadFavorite.Width + InspectorThreadFavorite.Margin.Right : 0;
-
-    private void ArrangeInspectorSource()
-    {
-        TextBlock source = InspectorSource;
-        source.IsVisible = !_downloadsDetailsBar && !string.IsNullOrEmpty(source.Text);
-        double width = InspectorTitleRow.Bounds.Width;
-        // The title can shrink to an ellipsis. Keep some room for the source even with long localized statuses.
-        double metadataWidth = width > 0
-            ? Math.Max(0, width - InspectorFavoriteWidth() - MeasureInspectorHeaderText("…", InspectorTitle))
-            : double.PositiveInfinity;
-        double statusBudget = Math.Max(0, metadataWidth - (source.IsVisible ? WorkspaceMetrics.Space24 : 0));
-        InspectorStatusChip.MaxWidth = Math.Max(0, statusBudget - InspectorStatusChip.Margin.Left);
-        double statusWidth = InspectorStatusChip.IsVisible ? Math.Min(statusBudget, InspectorStatusWidth()) : 0;
-        source.MaxWidth = Math.Clamp(metadataWidth - statusWidth - source.Margin.Left, 0, InspectorSourceMaximumWidth);
-    }
-
-    private double InspectorStatusWidth()
-    {
-        Border pill = InspectorStatusChip;
-        double text = Math.Max(InspectorStatus.MinWidth, MeasureInspectorHeaderText(InspectorStatus.Text ?? string.Empty, InspectorStatus));
-        return text + pill.Padding.Left + pill.Padding.Right + pill.BorderThickness.Left + pill.BorderThickness.Right + pill.Margin.Left;
-    }
 
     /// <summary>
     /// Gives every visible detail tab the same width: the whole row beside the settings button under the stacked head, a fixed

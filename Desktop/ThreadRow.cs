@@ -12,6 +12,7 @@ namespace MeowChan.Desktop;
 /// <summary>Passive binding state. Its owner applies snapshots on the desktop dispatcher.</summary>
 public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
 {
+    private readonly bool _showsNextCheck;
     private bool _disposed;
     private bool _isPaused;
     private bool _presentedPaused;
@@ -184,9 +185,12 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ThreadRow(DesktopThreadEntry entry)
+    public ThreadRow(DesktopThreadEntry entry) : this(entry, showsNextCheck: true) { }
+
+    internal ThreadRow(DesktopThreadEntry entry, bool showsNextCheck)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        _showsNextCheck = showsNextCheck;
         WatchId = entry.WatchId;
         Snapshot = entry.Snapshot;
         UpdateSnapshot(entry);
@@ -213,7 +217,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         Snapshot = snapshot;
         if (unchanged)
         {
-            RefreshNextCheck(DateTimeOffset.UtcNow);
+            if (_showsNextCheck) RefreshNextCheck(DateTimeOffset.UtcNow);
             return;
         }
         _presentationLanguage = Texts.Language;
@@ -340,7 +344,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             CompactStatus = label + " · " + CompactStatus;
             ContextDetails = ContextDetails.Length == 0 ? endgameDetails : ContextDetails + Environment.NewLine + endgameDetails;
         }
-        NextCheckText = FormatNextCheck(Snapshot, _isPaused, DateTimeOffset.UtcNow);
+        if (_showsNextCheck) NextCheckText = FormatNextCheck(Snapshot, _isPaused, DateTimeOffset.UtcNow);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
     }
 

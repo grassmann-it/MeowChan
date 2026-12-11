@@ -73,7 +73,8 @@ public partial class MainWindow
         InspectorTabProblemActions.SizeChanged += (_, e) => { if (e.WidthChanged) fitInspectorTabs.Request(); };
         InspectorMediaSettings.SizeChanged += (_, e) => { if (e.WidthChanged) fitInspectorTabs.Request(); };
         InspectorHeaderButtons.SizeChanged += (_, _) => { if (!_inspectorSingleLineHead || _downloadsDetailsBar) QueueInspectorHeaderLayout(); };
-        InspectorTitleRow.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInspectorSource(); };
+        InspectorThreadStatus.CreateMenu = BuildInspectorThreadStatusMenu;
+        AutomationProperties.SetAutomationId(InspectorThreadStatus.MenuButton, "InspectorThreadStatusMenu");
         InspectorInfoStorage.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) RefreshInspectorCondensedStatistics();
@@ -578,6 +579,7 @@ public partial class MainWindow
         if (single && selected is BoardRow infoBoard) RefreshInspectorBoardInfo(infoBoard);
         if (selected == null)
         {
+            InspectorThreadStatus.Present(null, null);
             InspectorMediaSection.IsVisible = false;
             InspectorActionRow.IsVisible = false;
             BindInspectorCopyValues(null, null, null);
@@ -599,23 +601,21 @@ public partial class MainWindow
             _inspectorStatsShort = null;
             _inspectorStatsDetails = null;
         }
-        InspectorStatusChip.IsVisible = single;
         InspectorBrowserAction.IsEnabled = InspectorOpenBrowserButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
 
-        string title, source, sourceDetail, status, error, context, url, directory;
+        string title, source, sourceDetail, url, directory;
         if (selected is ThreadRow thread)
         {
             title = string.IsNullOrWhiteSpace(thread.Title) ? "#" + thread.ThreadId : thread.Title;
-            source = thread.BoardLabel + " #" + thread.ThreadId;
+            source = thread.BoardLabel + " · #" + thread.ThreadId;
             sourceDetail = thread.HostName + " · " + thread.BoardName + " · #" + thread.ThreadId;
-            (status, error, context, url, directory) = (thread.Status, thread.IssueDetails, thread.ContextDetails, thread.Url, thread.DownloadDirectory);
+            (url, directory) = (thread.Url, thread.DownloadDirectory);
             RefreshInspectorProgress(threads);
         }
         else
         {
             BoardRow board = (BoardRow)selected;
-            (title, source, status, error, context, url, directory) =
-                (board.NiceName, board.HostName, board.Status, board.ErrorDetails, string.Empty, board.Url, board.DownloadDirectory);
+            (title, source, url, directory) = (board.NiceName, board.HostName, board.Url, board.DownloadDirectory);
             sourceDetail = source;
         }
         InspectorFolderAction.IsEnabled = InspectorOpenFolderButton.IsEnabled =
@@ -625,17 +625,14 @@ public partial class MainWindow
         if (!single)
         {
             title = Texts.Count(isThread ? "detail.threadSelection" : "detail.boardSelection", count);
-            source = sourceDetail = status = error = context = string.Empty;
+            source = sourceDetail = string.Empty;
         }
-        if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
         SetInspectorText(InspectorTitle, title);
         SetInspectorTip(InspectorTitle, sourceDetail.Length == 0 ? title : title + Environment.NewLine + sourceDetail);
         SetInspectorText(InspectorSource, source);
         SetInspectorTip(InspectorSource, sourceDetail.Length == 0 ? null : sourceDetail);
-        SetInspectorText(InspectorStatus, status);
-        SetInspectorTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
+        PresentInspectorThreadStatus(selected, single);
         ArrangeInspectorHeader();
-        SetInspectorStatusTone(error.Length > 0, single ? selected as ThreadRow : null);
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
         WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (InspectorUrlRow.IsVisible || InspectorDirectoryRow.IsVisible));
 
@@ -685,41 +682,6 @@ public partial class MainWindow
     private static void SetInspectorTip(Control control, string? tip)
     {
         if (!Equals(ToolTip.GetTip(control), tip)) ToolTip.SetTip(control, tip);
-    }
-
-    internal enum InspectorStatusTone { Neutral, Accent, Success, Warning, Error }
-
-    internal static InspectorStatusTone ResolveInspectorStatusTone(bool paused, bool hasError, ThreadRow? thread)
-    {
-        if (paused) return InspectorStatusTone.Neutral;
-        if (thread == null) return hasError ? InspectorStatusTone.Error : InspectorStatusTone.Neutral;
-        if (thread.HasBlockingError) return InspectorStatusTone.Error;
-        if (thread.WorkSeverity is WorkStatusSeverity.Error or WorkStatusSeverity.Attention
-            || thread.NeedsIntervention || thread.Activity == ThreadActivity.SourceUnavailable)
-            return InspectorStatusTone.Warning;
-        if (thread.IsWaitingOnly) return InspectorStatusTone.Accent;
-        if (thread.Snapshot.Work?.Intent == MeowChan.Persistence.WorkIntent.Completed
-            || thread.Activity == ThreadActivity.Finished)
-            return InspectorStatusTone.Success;
-        if (thread.Activity != ThreadActivity.Stopped
-            && thread.Snapshot.Work?.Intent != MeowChan.Persistence.WorkIntent.Suppressed)
-            return InspectorStatusTone.Accent;
-        return InspectorStatusTone.Neutral;
-    }
-
-    private void SetInspectorStatusTone(bool error, ThreadRow? thread)
-    {
-        InspectorStatusTone tone = ResolveInspectorStatusTone(_session.Projection.IsPaused || _isClosing, error, thread);
-        InspectorStatusChip.Classes.Set("workspace-status-active", false);
-        InspectorStatusChip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
-        InspectorStatusChip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
-        InspectorStatusChip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
-        InspectorStatusChip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
-        InspectorStatusChip.Classes.Set("status-error", tone == InspectorStatusTone.Error);
-        InspectorStatusChip.Classes.Set("status-paused", tone == InspectorStatusTone.Warning);
-        InspectorStatusChip.Classes.Set("status-success", tone == InspectorStatusTone.Success);
-        InspectorStatusChip.Classes.Set("status-watching", tone == InspectorStatusTone.Accent);
-        InspectorStatusChip.Classes.Set("status-neutral", tone == InspectorStatusTone.Neutral);
     }
 
     private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();

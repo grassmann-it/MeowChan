@@ -1117,9 +1117,12 @@ public partial class ArchivePage : UserControl
 
     private void UpdateSavedMediaTabHeader()
     {
-        ArchiveMediaTab.Header = _thread?.MediaPositions.Count is > 0 and var total
-            ? Texts.T("archive.mediaCount", total.ToString("N0", Texts.Culture))
-            : Texts.T("archive.media");
+        double readerWidth = TopLevel.GetTopLevel(this)?.ClientSize.Width ?? Bounds.Width;
+        bool compact = readerWidth > 0 && readerWidth < ReaderHeaderDetails.CompactStatusBelow;
+        string header = _thread?.MediaPositions.Count is > 0 and var total
+            ? Texts.T(compact ? "detail.mediaCount" : "archive.mediaCount", total.ToString("N0", Texts.Culture))
+            : Texts.T(compact ? "detail.mediaTab" : "archive.media");
+        if (!Equals(ArchiveMediaTab.Header, header)) ArchiveMediaTab.Header = header;
     }
 
     private static MediaViewResult BuildMediaView(MediaViewInput input, ArchiveRatingSnapshot? cached,
@@ -1628,7 +1631,9 @@ public partial class ArchivePage : UserControl
     {
         (_archiveLayoutUpdate ??= new(() =>
         {
-            if (!_ended) UpdateLayoutMode();
+            if (_ended) return;
+            UpdateLayoutMode();
+            UpdateSavedMediaTabHeader();
         })).Request();
     }
     private bool CanShowArchivePreviewBesideList => Bounds.Width >= (_archiveLayout == "Table" ? 1450 : 1000);

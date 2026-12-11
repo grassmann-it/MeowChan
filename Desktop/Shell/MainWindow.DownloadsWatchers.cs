@@ -780,6 +780,7 @@ public partial class MainWindow
             _downloadsWatcherDetailsMenu?.Close();
             ClearDownloadsWatcherInfoScope();
             InspectorSelection.IsVisible = false;
+            InspectorThreadStatus.Present(null, null);
             ShowInspectorProblems([]);
             DownloadsWatcherInspector.IsVisible = DownloadsWatcherResultsBody.IsVisible = InspectorPreviewHeader.IsVisible = false;
             InspectorMediaSection.IsVisible = false;
