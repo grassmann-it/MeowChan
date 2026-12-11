@@ -191,8 +191,17 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(star);
         QuickTagPopover popup = await ReadyAsync();
         GalleryDecisionRow rating = Assert.IsType<GalleryDecisionRow>(popup.DecisionRow);
-        ContextGestures.Click(rating.StarButtons[2]);
-        await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 3, "the mouse rating to be stored");
+        ToggleButton mouseStar = rating.StarButtons[2];
+        Assert.True(mouseStar.IsEffectivelyVisible && mouseStar.IsEffectivelyEnabled);
+        TopLevel mouseRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(mouseStar));
+        ContextGestures.Settle(mouseRoot);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Point mousePoint = Assert.IsType<Point>(mouseStar.TranslatePoint(new Rect(mouseStar.Bounds.Size).Center, mouseRoot));
+        Assert.Contains(mouseStar, Assert.IsAssignableFrom<Visual>(mouseRoot.InputHitTest(mousePoint)).GetSelfAndVisualAncestors());
+        BooruComponentDispatcher.RecordPhase($"clicking rating for {prefix} asset {key} and tag subject {subject}");
+        ContextGestures.Click(mouseStar);
+        BooruComponentDispatcher.RecordPhase($"waiting for the mouse rating of {prefix} asset {key}");
+        await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 3, $"the mouse rating to be stored for {key}");
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popup.Surface);
         if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
         {
@@ -217,9 +226,12 @@ public sealed class DockedMediaFlyoutTests
         var stars = Assert.IsType<GalleryDecisionRow>(keyboard.DecisionRow);
         Assert.True(stars.FocusRating());
         TopLevel root = TopLevel.GetTopLevel(stars)!;
+        Assert.True(stars.IsKeyboardFocusWithin);
+        BooruComponentDispatcher.RecordPhase($"pressing Shift+5 for {prefix} asset {key} and tag subject {subject}");
         root.KeyPress(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
         root.KeyRelease(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
-        await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 5, "the keyboard rating to be stored");
+        BooruComponentDispatcher.RecordPhase($"waiting for the keyboard rating of {prefix} asset {key}");
+        await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 5, $"the keyboard rating to be stored for {key}");
         QuickTagSurface input = Assert.IsType<QuickTagSurface>(keyboard.Surface);
         input.Input.Text = keyboardTag;
         input.Input.Dismiss();
