@@ -83,10 +83,12 @@ internal static class WorkspaceChips
     /// <summary>A button whose content is a source-tag chip (I8: the chip is the action, e.g. "add to search").</summary>
     internal const string SourceButton = "chip-source-button";
 
-    /// <summary>Keeps the two buttons of an assigned tag the same height when its text grows.</summary>
+    /// <summary>Keeps the two halves of an assigned tag flush at their shared edge and at the same height.</summary>
     internal static Grid JoinTagPill(Button chip, Button remove)
     {
         chip.Margin = remove.Margin = default;
+        chip.HorizontalAlignment = HorizontalAlignment.Right;
+        remove.HorizontalAlignment = HorizontalAlignment.Left;
         Grid.SetColumn(remove, 1);
         return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), Children = { chip, remove } };
     }
