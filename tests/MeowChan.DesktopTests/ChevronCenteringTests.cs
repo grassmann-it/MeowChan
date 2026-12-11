@@ -288,6 +288,30 @@ public sealed class ChevronCenteringTests
         }
     });
 
+    [Theory, InlineData(1.25), InlineData(1.5)]
+    public void MediaInfoBarReservesTheRenderedEditLabelWidth(double scaling) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button edit = new();
+        var info = new MediaInfoBar(new GalleryDecisionRow("InfoBarFixture", sidebar: true), edit, _ => { }, () => { });
+        Window window = MakeWindow(info, width: 1000);
+        try
+        {
+            Show(window, scaling);
+            var label = Assert.Single(Assert.IsType<StackPanel>(edit.Content).Children.OfType<TextBlock>());
+            Assert.True(label.IsEffectivelyVisible);
+            double oldWidth = edit.Width;
+
+            label.LetterSpacing = 6;
+            ContextGestures.Settle(window);
+
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.True(edit.Width > oldWidth + 10);
+            Assert.InRange(label.TextLayout.WidthIncludingTrailingWhitespace, 1, label.Bounds.Width + 1);
+        }
+        finally { window.Close(); }
+    });
+
     private static void CheckDropDown(Window window, Button button, double chevronSize, Action open, Action close)
     {
         var glyph = FindGlyph(button);

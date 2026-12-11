@@ -65,6 +65,11 @@ internal sealed class MediaInfoBar : Grid
         // The tag icon of the count badge has the colour of its number (white on the accent, not the page's text colour).
         _toggle.Content = Horizontal(CommandBindings.FollowLabel(_tagIcon, _count), _count);
         _empty.Content = Horizontal(CommandBindings.FollowLabel(_emptyTagIcon, _zero), _zero, WorkspaceIcons.CreateChevron(compact: true));
+        foreach (TextBlock label in new[] { _editLabel, _count, _zero })
+            label.PropertyChanged += (_, change) =>
+            {
+                if (IconLabel.IsTextMetricProperty(change.Property)) InvalidateMeasure();
+            };
         foreach (Button button in new Button[] { _toggle, _empty })
         {
             button.Classes.Add("ghost");
@@ -224,13 +229,10 @@ internal sealed class MediaInfoBar : Grid
         _toggle.Padding = _empty.Padding = new Thickness(countInset, 0);
         double expandWidth = Expand.IsVisible ? Expand.Width + gap : 0;
         width = Math.Max(0, width - expandWidth);
-        var digits = new FormattedText(_count.Text ?? "0", Texts.Culture, FlowDirection,
-            new Typeface(_count.FontFamily, _count.FontStyle, _count.FontWeight), _count.FontSize, _count.Foreground);
-        double tagButtonWidth = 16 + gap + Math.Ceiling(digits.WidthIncludingTrailingWhitespace) + 2 * countInset + 2
+        double digitsWidth = MediaSidebarFacts.MeasureTextWidth(_empty.IsVisible ? _zero : _count);
+        double tagButtonWidth = 16 + gap + digitsWidth + 2 * countInset + 2
             + (_empty.IsVisible ? menuSegment : 0);
-        var text = new FormattedText(_editLabel.Text ?? "", Texts.Culture, FlowDirection,
-            new Typeface(_editLabel.FontFamily, _editLabel.FontStyle, _editLabel.FontWeight), _editLabel.FontSize, _editLabel.Foreground);
-        double editWidth = Math.Ceiling(text.WidthIncludingTrailingWhitespace) + 16 + 2 * WorkspaceMetrics.Space8 + 24 + 2
+        double editWidth = MediaSidebarFacts.MeasureTextWidth(_editLabel) + 16 + 2 * WorkspaceMetrics.Space8 + 24 + 2
             + WorkspaceMetrics.ChevronCompact;
         double countWidth = Math.Max(64, tagButtonWidth);
         bool label = width > 288 && width >= stars + countWidth + gap + editWidth + 8;
@@ -240,7 +242,7 @@ internal sealed class MediaInfoBar : Grid
         _edit.Width = label ? editWidth : 16 + menuSegment + 2;
         // Preserve the count and its pointer target when the icon and digits no longer fit together.
         double countMinimum = _empty.IsVisible
-            ? Math.Ceiling(digits.WidthIncludingTrailingWhitespace) + menuSegment + 2 * countInset + 2
+            ? digitsWidth + menuSegment + 2 * countInset + 2
             : WorkspaceMetrics.RatingStarMinWidth;
         double tagSpace = Math.Max(countMinimum, width - stars - gap - _edit.Width);
         _toggle.MaxWidth = _empty.MaxWidth = tagSpace;

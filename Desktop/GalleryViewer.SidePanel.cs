@@ -200,7 +200,8 @@ internal sealed partial class GalleryViewer
         ColumnDefinitions columns = _body.ColumnDefinitions;
         if (docked)
         {
-            columns[0].MinWidth = UseCompactTagSidebar
+            // The native fallback must keep the panel beside the video even in a narrow window.
+            columns[0].MinWidth = UseCompactTagSidebar || _nativeOverlayFallback
                 ? Math.Clamp(Bounds.Width - Config.GalleryPanelWidthMinimum - PanelSplitterWidth, 0, MinimumPictureWidth)
                 : MinimumPictureWidth;
             columns[0].MaxWidth = double.PositiveInfinity;

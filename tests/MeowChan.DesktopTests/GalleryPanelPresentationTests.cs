@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -270,6 +271,68 @@ public sealed class GalleryPanelPresentationTests
         });
 
     private static Color ColorOf(object? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+    [Theory]
+    [InlineData(520, false)]
+    [InlineData(760, true)]
+    public void NativeTransparencyFallbackKeepsThePostBesideThePictureInANarrowGallery(int width, bool overlayPost) =>
+        WithViewer("de", width, 320, (window, viewer, _) =>
+        {
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayPostContext: overlayPost));
+            Settle(window);
+            Assert.True(viewer.IsContextOverPicture);
+            Border frame = Assert.IsType<Border>(viewer.SidePanel.Parent);
+            Control picture = Assert.Single(viewer.GetVisualDescendants().OfType<Control>(), control => control.Name == "GalleryViewport");
+            SetNativeTransparencyFallback(viewer, true);
+            Settle(window);
+            Assert.False(viewer.IsContextOverPicture);
+            Assert.True(frame.IsEffectivelyVisible && viewer.PanelSplitter.IsEffectivelyVisible);
+            Assert.Same(picture.GetVisualParent(), frame.GetVisualParent());
+            Assert.Equal(2, Grid.GetColumn(frame));
+            Assert.True(picture.Bounds.Width > 0);
+            Assert.True(picture.Bounds.Right <= frame.Bounds.Left);
+            Assert.True(frame.Bounds.Right <= viewer.Bounds.Width + 0.5);
+
+            SetNativeTransparencyFallback(viewer, false);
+            Settle(window);
+            Assert.True(viewer.IsContextOverPicture);
+            Assert.Same(frame, viewer.SidePanel.Parent);
+        });
+
+    [Fact]
+    public void NativeTransparencyFallbackPlacesBackAndFavoriteConfirmationAboveThePicture() =>
+        WithViewer("de", 760, 320, (window, viewer, _) =>
+        {
+            SetNativeTransparencyFallback(viewer, true);
+            Settle(window);
+            Control picture = Assert.Single(viewer.GetVisualDescendants().OfType<Control>(), control => control.Name == "GalleryViewport");
+            Button back = Assert.Single(viewer.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryClose");
+            Assert.True(back.IsEffectivelyVisible && BoundsIn(back).Bottom <= BoundsIn(picture).Top + 0.5);
+            int closes = 0;
+            viewer.CloseRequested += () => closes++;
+            ContextGestures.Click(back);
+            Assert.Equal(1, closes);
+
+            viewer.SetFavorite(true);
+            viewer.FocusGallerySurface();
+            ContextGestures.KeyStroke(viewer, Key.F, PhysicalKey.F);
+            Settle(window);
+            Assert.True(viewer.IsFavoriteConfirmOpen);
+            Button keep = Assert.Single(viewer.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryFavoriteConfirmKeep");
+            Assert.True(keep.IsEffectivelyVisible && BoundsIn(keep).Bottom <= BoundsIn(picture).Top + 0.5);
+            ContextGestures.Click(keep);
+            Assert.False(viewer.IsFavoriteConfirmOpen);
+
+            Rect BoundsIn(Control control) => new(Assert.IsType<Point>(control.TranslatePoint(default, window)), control.Bounds.Size);
+        });
+
+    private static void SetNativeTransparencyFallback(GalleryViewer viewer, bool active)
+    {
+        // Exercise the real layout transition without opening a native VideoView in the headless test.
+        var fallback = typeof(GalleryViewer).GetMethod("SetVideoFallbackLayout", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(fallback);
+        fallback.Invoke(viewer, [active]);
+    }
 
     [Fact]
     public void ResizingTheTagPanelKeepsTheFieldFocusedAndEscapeReturnsToThePicture() =>

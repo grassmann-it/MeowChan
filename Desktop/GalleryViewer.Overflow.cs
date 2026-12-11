@@ -560,7 +560,8 @@ internal sealed partial class GalleryViewer
         PresentModeSwitch();
     }
 
-    private bool ContextOverPicture => !UseCompactTagSidebar && (PostOverlayEffective || Bounds.Width < CompactPostWidth);
+    private bool ContextOverPicture => !_nativeOverlayFallback && !UseCompactTagSidebar
+        && (PostOverlayEffective || Bounds.Width < CompactPostWidth);
 
     // The side panel's wished width (V2), fitted to the viewer: the overlay option only has to fit, the narrow placement keeps a strip
     // of the picture free as far as the panel's minimum width allows.
