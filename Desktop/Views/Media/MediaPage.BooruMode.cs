@@ -162,7 +162,8 @@ public sealed partial class MediaPage
                     try { sourceTags = cache.For(readBooru()); }
                     catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
                 PrivateTagStoreSnapshot? tags = data.TagSnapshot;
-                Func<MediaLibraryEntry, IEnumerable<Guid>>? ownTags = tags == null ? null : entry => data.TagsOf(entry);
+                // The index outlives this work item, so bind only the tag data, not the task's closure.
+                Func<MediaLibraryEntry, IEnumerable<Guid>>? ownTags = tags == null ? null : data.TagsOf;
                 // The names of the own tags by id, made once per count (the snapshot's own lookup is a scan per tag).
                 Dictionary<Guid, string> names = new();
                 foreach (PrivateTagDefinition tag in tags?.Tags ?? []) names.TryAdd(tag.Id.Value, tag.Name.Display);

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -24,6 +26,53 @@ public partial class ReaderAndRasterDeltaTests
         GridRowNavigationAssertions.CrossFirstRow(page.Grid, window);
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void ThePublishedTagResolverDoesNotKeepEarlierCountIndexesAlive() => RasterRun(32, async (page, _, library) =>
+    {
+        MediaLibraryEntry tagged = library.Entries[10];
+        library.Tag(tagged);
+        page.RefreshUserData();
+        await page.PresentTask;
+        page.RestoreBooruMode(true, MediaTagListSort.Count);
+        await page.TagCountTask;
+
+        var old = new List<WeakReference<MediaTagCountIndex>>();
+        MediaLibraryEntry[] entries = library.Entries;
+        for (int generation = 0; generation < 10; generation++)
+        {
+            old.Add(WeakCountIndex(page));
+            MediaLibraryEntry fresh = MediaTagCountsTests.Entry(100 + generation) with { Sha256 = (100 + generation).ToString("x64") };
+            entries = [.. entries.Skip(1), fresh];
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot(entries, [], [], complete: true));
+            await page.PresentTask;
+            await page.TagCountTask;
+            Assert.Equal(31, CountIndex(page).Reused);
+            Assert.Equal(32, page.TagCounts!.Media);
+            MediaTagCount tag = Assert.Single(page.TagCounts.Own);
+            Assert.Equal(("cat", 1), (tag.Name, tag.Count));
+        }
+
+        library.Tag(library.Entries[11]);
+        old.Add(WeakCountIndex(page));
+        page.RefreshUserData();
+        await page.PresentTask;
+        await page.TagCountTask;
+        Assert.Equal(0, CountIndex(page).Reused);
+        Assert.Equal(2, Assert.Single(page.TagCounts!.Own).Count);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.All(old, reference => Assert.False(reference.TryGetTarget(out _)));
+        GC.KeepAlive(page);
+    });
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<MediaTagCountIndex> WeakCountIndex(MediaPage page) => new(CountIndex(page));
+
+    private static MediaTagCountIndex CountIndex(MediaPage page) => Assert.IsType<MediaTagCountIndex>(
+        typeof(MediaPage).GetField("_tagCountIndex", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
 
     [Fact]
     public void RasterTenFastFilterChangesPublishOnlyTheLastResultAndCancelTheEarlierScans() => RasterRun(RasterLarge, async (page, _, library) =>
