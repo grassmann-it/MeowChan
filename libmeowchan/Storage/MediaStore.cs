@@ -422,7 +422,8 @@ public sealed partial class MediaStore
         string directory = Path.GetDirectoryName(destination)!;
         PrepareDownloadDirectory(item, cancellationToken, createForCommit: true);
         localSource?.BindStagingDirectory();
-        string temporaryPath = prefix?.Path ?? Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        string temporaryPath = prefix?.Path ?? Path.Combine(directory, NewDownloadPartName(
+            localSource == null && recordTemporary == null ? item : null, directory));
         bool ownsTemporary = false;
         RegularProfileFileIdentity? interruptedFile = null;
         FileDigest? interruptedDigest = null;
