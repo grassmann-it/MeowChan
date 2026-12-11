@@ -1088,12 +1088,14 @@ internal sealed partial class BooruWorkbenchView
         primary.Classes.Add(saved ? "booru-stage-saved" : save.Action == ResultAction.Cancel ? "subtle" : "primary");
         if (saved && primary.Content is IconLabel savedContent)
             savedContent.Icon[!Avalonia.Controls.Documents.TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Success");
-        if (!saved && save.Action == ResultAction.Cancel)
+        if (!saved && save.Action == ResultAction.Cancel && primary.Content is Control cancelLabel)
+        {
+            primary.Content = null;
             primary.Content = new Panel
             {
                 Children =
                 {
-                    (Control)primary.Content!,
+                    cancelLabel,
                     new ProgressBar
                     {
                         IsIndeterminate = true, Height = 2, MinHeight = 0, VerticalAlignment = VerticalAlignment.Bottom,
@@ -1101,6 +1103,7 @@ internal sealed partial class BooruWorkbenchView
                     }
                 }
             };
+        }
         AutomationProperties.SetName(primary, saved
             ? Texts.T("booru.ui.result.showInMediaFor", result.PostId) : save.Name);
         AutomationProperties.SetHelpText(primary, saved ? savedReason : save.Reason);
