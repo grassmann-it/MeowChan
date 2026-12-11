@@ -768,7 +768,7 @@ namespace MeowChan
         public bool UpdatesDisabled => Updates?.View.EnvironmentDisabled ?? Environment.GetEnvironmentVariable("MEOWCHAN_DISABLE_UPDATE_CHECK") == "1";
         public bool UpdatesEnabled => !UpdatesDisabled;
         public string ReserveLabel => Texts.T("budgets.reserve");
-        public string ReserveHint => Texts.T("budgets.reserveHint");
+        public string ReserveHint => NumberHint("budgets.reserveHint", ReserveInput, ResetDefaults.Values.MinimumFreeSpaceGiB);
         public string AdvancedBudgetsLabel => Texts.T("budgets.advanced");
         public string StorageLimitsLabel => Texts.T("settings.storageLimits");
         public string StorageLimitsIntro => Texts.T("budgets.intro");
@@ -785,16 +785,16 @@ namespace MeowChan
         public string FilterHeapMiBLabel => Texts.T("budgets.filterHeap");
         public decimal? FilterHeapMiB { get => _filterHeapMiB; set => SetField(ref _filterHeapMiB, value, nameof(FilterHeapMiB)); }
         public string BooruCatalogMiBLabel => Texts.T("budgets.booruCatalog");
-        public string BooruCatalogMiBHint => Texts.T("budgets.booruCatalogHint");
+        public string BooruCatalogMiBHint => NumberHint("budgets.booruCatalogHint", BooruCatalogMiBInput, ResetDefaults.Values.BooruCatalogLimitMiB);
         public decimal? BooruCatalogMiB { get => _booruCatalogMiB; set => SetField(ref _booruCatalogMiB, value, nameof(BooruCatalogMiB)); }
         public string BooruRetryAfterCooldownHoursLabel => Texts.T("budgets.booruRetryAfterCooldown");
         public string BooruRetryAfterCooldownHoursHint => Texts.T("budgets.booruRetryAfterCooldownHint");
         public decimal? BooruRetryAfterCooldownHours { get => _booruRetryAfterCooldownHours; set => SetField(ref _booruRetryAfterCooldownHours, value, nameof(BooruRetryAfterCooldownHours)); }
         public string PrivateTagLimitLabel => Texts.T("budgets.privateTags");
-        public string PrivateTagLimitHint => Texts.T("budgets.privateTagsHint");
+        public string PrivateTagLimitHint => NumberHint("budgets.privateTagsHint", PrivateTagLimitInput, ResetDefaults.Values.PrivateTagLimit);
         public decimal? PrivateTagLimit { get => _privateTagLimit; set => SetField(ref _privateTagLimit, value, nameof(PrivateTagLimit)); }
         public string PrivateTagFileMiBLabel => Texts.T("budgets.privateTagFile");
-        public string PrivateTagFileMiBHint => Texts.T("budgets.privateTagFileHint");
+        public string PrivateTagFileMiBHint => NumberHint("budgets.privateTagFileHint", PrivateTagFileMiBInput, ResetDefaults.Values.PrivateTagFileLimitMiB);
         public decimal? PrivateTagFileMiB { get => _privateTagFileMiB; set => SetField(ref _privateTagFileMiB, value, nameof(PrivateTagFileMiB)); }
         public string PrivateTagCustomKindLimitLabel => Texts.T("budgets.privateTagCustomKinds");
         public string PrivateTagParentLimitLabel => Texts.T("budgets.privateTagParentLimit");
@@ -815,22 +815,22 @@ namespace MeowChan
         public string JournalStartupCacheMiBHint => Texts.T("budgets.journalStartupCacheHint");
         public decimal? JournalStartupCacheMiB { get => _journalStartupCacheMiB; set => SetField(ref _journalStartupCacheMiB, value, nameof(JournalStartupCacheMiB)); }
         public string FavoriteEntryLimitLabel => Texts.T("budgets.favoriteEntries");
-        public string FavoriteEntryLimitHint => Texts.T("budgets.favoriteEntriesHint");
+        public string FavoriteEntryLimitHint => NumberHint("budgets.favoriteEntriesHint", FavoriteEntryLimitInput, ResetDefaults.Values.FavoriteEntryLimit);
         public decimal? FavoriteEntryLimit { get => _favoriteEntryLimit; set => SetField(ref _favoriteEntryLimit, value, nameof(FavoriteEntryLimit)); }
         public string FavoriteFileLimitMiBLabel => Texts.T("budgets.favoriteFile");
-        public string FavoriteFileLimitMiBHint => Texts.T("budgets.favoriteFileHint");
+        public string FavoriteFileLimitMiBHint => NumberHint("budgets.favoriteFileHint", FavoriteFileLimitMiBInput, ResetDefaults.Values.FavoriteFileLimitMiB);
         public decimal? FavoriteFileLimitMiB { get => _favoriteFileLimitMiB; set => SetField(ref _favoriteFileLimitMiB, value, nameof(FavoriteFileLimitMiB)); }
         public string PostBookmarkLimitLabel => Texts.T("budgets.postBookmarks");
-        public string PostBookmarkLimitHint => Texts.T("budgets.postBookmarksHint");
+        public string PostBookmarkLimitHint => NumberHint("budgets.postBookmarksHint", PostBookmarkLimitInput, ResetDefaults.Values.PostBookmarkLimit);
         public decimal? PostBookmarkLimit { get => _postBookmarkLimit; set => SetField(ref _postBookmarkLimit, value, nameof(PostBookmarkLimit)); }
         public string SavedSearchLimitLabel => Texts.T("budgets.savedSearches");
-        public string SavedSearchLimitHint => Texts.T("budgets.savedSearchesHint");
+        public string SavedSearchLimitHint => NumberHint("budgets.savedSearchesHint", SavedSearchLimitInput, ResetDefaults.Values.SavedSearchLimit);
         public decimal? SavedSearchLimit { get => _savedSearchLimit; set => SetField(ref _savedSearchLimit, value, nameof(SavedSearchLimit)); }
         public string ReaderGroupLimitLabel => Texts.T("budgets.readerGroups");
-        public string ReaderGroupLimitHint => Texts.T("budgets.readerGroupsHint");
+        public string ReaderGroupLimitHint => NumberHint("budgets.readerGroupsHint", ReaderGroupLimitInput, ResetDefaults.Values.ReaderGroupLimit);
         public decimal? ReaderGroupLimit { get => _readerGroupLimit; set => SetField(ref _readerGroupLimit, value, nameof(ReaderGroupLimit)); }
         public string ProfileRegistryLimitLabel => Texts.T("budgets.profileRegistry");
-        public string ProfileRegistryLimitHint => Texts.T("budgets.profileRegistryHint");
+        public string ProfileRegistryLimitHint => NumberHint("budgets.profileRegistryHint", ProfileRegistryLimitInput, ResetDefaults.Values.ProfileRegistryLimit);
         public decimal? ProfileRegistryLimit { get => _profileRegistryLimit; set => SetField(ref _profileRegistryLimit, value, nameof(ProfileRegistryLimit)); }
         // PR1: where this window's profile lives, read-only; other profiles open in their own window (⋯ › Profile).
         public string ProfileFolderLabel => Texts.T("settings.profileFolder");
@@ -838,44 +838,44 @@ namespace MeowChan
         public string ProfileFolderOpenLabel => Texts.T("settings.profileFolderOpen");
         public string ProfileFolderPath => _config.ProfileDirectory ?? string.Empty;
         public string SourcesWatchPreviewRowsLabel => Texts.T("budgets.sourcesWatchPreviewRows");
-        public string SourcesWatchPreviewRowsHint => Texts.T("budgets.sourcesWatchPreviewRowsHint");
+        public string SourcesWatchPreviewRowsHint => NumberHint("budgets.sourcesWatchPreviewRowsHint", SourcesWatchPreviewRowsInput, ResetDefaults.Values.SourcesWatchPreviewRows);
         public decimal? SourcesWatchPreviewRows { get => _sourcesWatchPreviewRows; set => SetField(ref _sourcesWatchPreviewRows, value, nameof(SourcesWatchPreviewRows)); }
         public string ExportConfirmFilesLabel => Texts.T("budgets.exportConfirmFiles");
-        public string ExportConfirmFilesHint => Texts.T("budgets.exportConfirmFilesHint");
+        public string ExportConfirmFilesHint => NumberHint("budgets.exportConfirmFilesHint", ExportConfirmFilesInput, ResetDefaults.Values.ExportConfirmFiles);
         public decimal? ExportConfirmFiles { get => _exportConfirmFiles; set => SetField(ref _exportConfirmFiles, value, nameof(ExportConfirmFiles)); }
         public string ExportConfirmGiBLabel => Texts.T("budgets.exportConfirmGiB");
-        public string ExportConfirmGiBHint => Texts.T("budgets.exportConfirmGiBHint");
+        public string ExportConfirmGiBHint => NumberHint("budgets.exportConfirmGiBHint", ExportConfirmGiBInput, ResetDefaults.Values.ExportConfirmGiB);
         public decimal? ExportConfirmGiB { get => _exportConfirmGiB; set => SetField(ref _exportConfirmGiB, value, nameof(ExportConfirmGiB)); }
         public string PosterCacheLimitMiBLabel => Texts.T("budgets.posterCacheMiB");
-        public string PosterCacheLimitMiBHint => Texts.T("budgets.posterCacheMiBHint");
+        public string PosterCacheLimitMiBHint => NumberHint("budgets.posterCacheMiBHint", PosterCacheLimitMiBInput, ResetDefaults.Values.PosterCacheLimitMiB);
         public decimal? PosterCacheLimitMiB { get => _posterCacheLimitMiB; set => SetField(ref _posterCacheLimitMiB, value, nameof(PosterCacheLimitMiB)); }
         public string PosterCacheFileLimitLabel => Texts.T("budgets.posterCacheFiles");
         public string ThumbnailCacheTilesLabel => Texts.T("budgets.thumbnailCacheTiles");
         public string GalleryImageCacheMiBLabel => Texts.T("budgets.galleryImageCacheMiB");
         public string GalleryPreloadAheadLabel => Texts.T("budgets.galleryPreloadAhead");
         public string GalleryPreloadBehindLabel => Texts.T("budgets.galleryPreloadBehind");
-        public string PosterCacheFileLimitHint => Texts.T("budgets.posterCacheFilesHint");
-        public string ThumbnailCacheTilesHint => Texts.T("budgets.thumbnailCacheTilesHint");
-        public string GalleryImageCacheMiBHint => Texts.T("budgets.galleryImageCacheMiBHint");
-        public string GalleryPreloadAheadHint => Texts.T("budgets.galleryPreloadAheadHint");
-        public string GalleryPreloadBehindHint => Texts.T("budgets.galleryPreloadBehindHint");
+        public string PosterCacheFileLimitHint => NumberHint("budgets.posterCacheFilesHint", PosterCacheFileLimitInput, ResetDefaults.Values.PosterCacheFileLimit);
+        public string ThumbnailCacheTilesHint => NumberHint("budgets.thumbnailCacheTilesHint", ThumbnailCacheTilesInput, ResetDefaults.Values.ThumbnailCacheTiles);
+        public string GalleryImageCacheMiBHint => NumberHint("budgets.galleryImageCacheMiBHint", GalleryImageCacheMiBInput, ResetDefaults.Values.GalleryImageCacheMiB);
+        public string GalleryPreloadAheadHint => NumberHint("budgets.galleryPreloadAheadHint", GalleryPreloadAheadInput, ResetDefaults.Values.GalleryPreloadAhead);
+        public string GalleryPreloadBehindHint => NumberHint("budgets.galleryPreloadBehindHint", GalleryPreloadBehindInput, ResetDefaults.Values.GalleryPreloadBehind);
         public string ImageTileDiskCacheMiBLabel => Texts.T("budgets.imageTileDiskCacheMiB");
-        public string ImageTileDiskCacheMiBHint => Texts.T("budgets.imageTileDiskCacheMiBHint");
+        public string ImageTileDiskCacheMiBHint => NumberHint("budgets.imageTileDiskCacheMiBHint", ImageTileDiskCacheMiBInput, ResetDefaults.Values.ImageTileDiskCacheMiB);
         public string PixelBufferReleaseSecondsLabel => Texts.T("budgets.pixelBufferReleaseSeconds");
-        public string PixelBufferReleaseSecondsHint => Texts.T("budgets.pixelBufferReleaseSecondsHint");
+        public string PixelBufferReleaseSecondsHint => NumberHint("budgets.pixelBufferReleaseSecondsHint", PixelBufferReleaseSecondsInput, ResetDefaults.Values.PixelBufferReleaseSeconds);
         public decimal? PosterCacheFileLimit { get => _posterCacheFileLimit; set => SetField(ref _posterCacheFileLimit, value, nameof(PosterCacheFileLimit)); }
         public string AudioProbeCacheLimitMiBLabel => Texts.T("budgets.audioCacheMiB");
-        public string AudioProbeCacheLimitMiBHint => Texts.T("budgets.audioCacheMiBHint");
+        public string AudioProbeCacheLimitMiBHint => NumberHint("budgets.audioCacheMiBHint", AudioProbeCacheLimitMiBInput, ResetDefaults.Values.AudioProbeCacheLimitMiB);
         public decimal? AudioProbeCacheLimitMiB { get => _audioProbeCacheLimitMiB; set => SetField(ref _audioProbeCacheLimitMiB, value, nameof(AudioProbeCacheLimitMiB)); }
         public string AudioProbeCacheEntriesLabel => Texts.T("budgets.audioCacheEntries");
-        public string AudioProbeCacheEntriesHint => Texts.T("budgets.audioCacheEntriesHint");
+        public string AudioProbeCacheEntriesHint => NumberHint("budgets.audioCacheEntriesHint", AudioProbeCacheEntriesInput, ResetDefaults.Values.AudioProbeCacheEntries);
         public decimal? AudioProbeCacheEntries { get => _audioProbeCacheEntries; set => SetField(ref _audioProbeCacheEntries, value, nameof(AudioProbeCacheEntries)); }
         public decimal? ThumbnailCacheTiles { get => _thumbnailCacheTiles; set => SetField(ref _thumbnailCacheTiles, value, nameof(ThumbnailCacheTiles)); }
         public string ClipboardUrlLimitLabel => Texts.T("budgets.clipboardUrls");
-        public string ClipboardUrlLimitHint => Texts.T("budgets.clipboardUrlsHint");
+        public string ClipboardUrlLimitHint => NumberHint("budgets.clipboardUrlsHint", ClipboardUrlLimitInput, ResetDefaults.Values.ClipboardUrlLimit);
         public decimal? ClipboardUrlLimit { get => _clipboardUrlLimit; set => SetField(ref _clipboardUrlLimit, value, nameof(ClipboardUrlLimit)); }
         public string ClipboardTextLimitKiBLabel => Texts.T("budgets.clipboardText");
-        public string ClipboardTextLimitKiBHint => Texts.T("budgets.clipboardTextHint");
+        public string ClipboardTextLimitKiBHint => NumberHint("budgets.clipboardTextHint", ClipboardTextLimitKiBInput, ResetDefaults.Values.ClipboardTextLimitKiB);
         public decimal? ClipboardTextLimitKiB { get => _clipboardTextLimitKiB; set => SetField(ref _clipboardTextLimitKiB, value, nameof(ClipboardTextLimitKiB)); }
         public decimal? GalleryImageCacheMiB { get => _galleryImageCacheMiB; set => SetField(ref _galleryImageCacheMiB, value, nameof(GalleryImageCacheMiB)); }
         public decimal? GalleryPreloadAhead { get => _galleryPreloadAhead; set => SetField(ref _galleryPreloadAhead, value, nameof(GalleryPreloadAhead)); }
@@ -883,31 +883,31 @@ namespace MeowChan
         public decimal? ImageTileDiskCacheMiB { get => _imageTileDiskCacheMiB; set => SetField(ref _imageTileDiskCacheMiB, value, nameof(ImageTileDiskCacheMiB)); }
         public decimal? PixelBufferReleaseSeconds { get => _pixelBufferReleaseSeconds; set => SetField(ref _pixelBufferReleaseSeconds, value, nameof(PixelBufferReleaseSeconds)); }
         public string ImportMaxFilesPerBatchLabel => Texts.T("budgets.importFiles");
-        public string ImportMaxFilesPerBatchHint => Texts.T("budgets.importFilesHint") + " " + Texts.T("drop.files.settingsHint");
+        public string ImportMaxFilesPerBatchHint => NumberHint("budgets.importFilesHint", ImportMaxFilesPerBatchInput, ResetDefaults.Values.ImportMaxFilesPerBatch) + " " + Texts.T("drop.files.settingsHint");
         public decimal? ImportMaxFilesPerBatch { get => _importMaxFilesPerBatch; set => SetField(ref _importMaxFilesPerBatch, value, nameof(ImportMaxFilesPerBatch)); }
         public string ImportMaxBatchGiBLabel => Texts.T("budgets.importBatchGiB");
-        public string ImportMaxBatchGiBHint => Texts.T("budgets.importBatchGiBHint");
+        public string ImportMaxBatchGiBHint => NumberHint("budgets.importBatchGiBHint", ImportMaxBatchGiBInput, ResetDefaults.Values.ImportMaxBatchGiB);
         public decimal? ImportMaxBatchGiB { get => _importMaxBatchGiB; set => SetField(ref _importMaxBatchGiB, value, nameof(ImportMaxBatchGiB)); }
         public string ImportMaxFileMiBLabel => Texts.T("budgets.importFileMiB");
-        public string ImportMaxFileMiBHint => Texts.T("budgets.importFileMiBHint");
+        public string ImportMaxFileMiBHint => NumberHint("budgets.importFileMiBHint", ImportMaxFileMiBInput, ResetDefaults.Values.ImportMaxFileMiB);
         public decimal? ImportMaxFileMiB { get => _importMaxFileMiB; set => SetField(ref _importMaxFileMiB, value, nameof(ImportMaxFileMiB)); }
         public string ImportMaxTotalFilesLabel => Texts.T("budgets.importTotal");
-        public string ImportMaxTotalFilesHint => Texts.T("budgets.importTotalHint");
+        public string ImportMaxTotalFilesHint => NumberHint("budgets.importTotalHint", ImportMaxTotalFilesInput, ResetDefaults.Values.ImportMaxTotalFiles);
         public decimal? ImportMaxTotalFiles { get => _importMaxTotalFiles; set => SetField(ref _importMaxTotalFiles, value, nameof(ImportMaxTotalFiles)); }
         public string ImportMaxTagsPerBatchLabel => Texts.T("budgets.importTags");
-        public string ImportMaxTagsPerBatchHint => Texts.T("budgets.importTagsHint");
+        public string ImportMaxTagsPerBatchHint => NumberHint("budgets.importTagsHint", ImportMaxTagsPerBatchInput, ResetDefaults.Values.ImportMaxTagsPerBatch);
         public decimal? ImportMaxTagsPerBatch { get => _importMaxTagsPerBatch; set => SetField(ref _importMaxTagsPerBatch, value, nameof(ImportMaxTagsPerBatch)); }
         public string ImportMaxBatchesLabel => Texts.T("budgets.importBatches");
-        public string ImportMaxBatchesHint => Texts.T("budgets.importBatchesHint");
+        public string ImportMaxBatchesHint => NumberHint("budgets.importBatchesHint", ImportMaxBatchesInput, ResetDefaults.Values.ImportMaxBatches);
         public decimal? ImportMaxBatches { get => _importMaxBatches; set => SetField(ref _importMaxBatches, value, nameof(ImportMaxBatches)); }
         public string MediaIndexMaxEntriesLabel => Texts.T("budgets.mediaIndexEntries");
-        public string MediaIndexMaxEntriesHint => Texts.T("budgets.mediaIndexEntriesHint");
+        public string MediaIndexMaxEntriesHint => NumberHint("budgets.mediaIndexEntriesHint", MediaIndexMaxEntriesInput, ResetDefaults.Values.MediaIndexMaxEntries);
         public decimal? MediaIndexMaxEntries { get => _mediaIndexMaxEntries; set => SetField(ref _mediaIndexMaxEntries, value, nameof(MediaIndexMaxEntries)); }
         public string MediaIndexMaxThreadsLabel => Texts.T("budgets.mediaIndexThreads");
-        public string MediaIndexMaxThreadsHint => Texts.T("budgets.mediaIndexThreadsHint");
+        public string MediaIndexMaxThreadsHint => NumberHint("budgets.mediaIndexThreadsHint", MediaIndexMaxThreadsInput, ResetDefaults.Values.MediaIndexMaxThreads);
         public decimal? MediaIndexMaxThreads { get => _mediaIndexMaxThreads; set => SetField(ref _mediaIndexMaxThreads, value, nameof(MediaIndexMaxThreads)); }
         public string ImportCatalogLimitMiBLabel => Texts.T("budgets.importCatalogMiB");
-        public string ImportCatalogLimitMiBHint => Texts.T("budgets.importCatalogMiBHint");
+        public string ImportCatalogLimitMiBHint => NumberHint("budgets.importCatalogMiBHint", ImportCatalogLimitMiBInput, ResetDefaults.Values.ImportCatalogLimitMiB);
         public decimal? ImportCatalogLimitMiB { get => _importCatalogLimitMiB; set => SetField(ref _importCatalogLimitMiB, value, nameof(ImportCatalogLimitMiB)); }
         public string ListsGroupLabel => Texts.T("budgets.group.lists");
         public string PreviewsGroupLabel => Texts.T("budgets.group.previews");
@@ -969,8 +969,8 @@ namespace MeowChan
         public string ParallelSafetyLabel => Texts.T("settings.parallelSafetyLimit");
         public string ParallelSafetyHint => Texts.T("settings.parallelSafetyHint");
         public string ParallelDownloadsPerSourceLabel => Texts.T("settings.parallelDownloadsPerSource");
-        public string ParallelDownloadsPerSourceHint => Texts.T("settings.parallelDownloadsPerSourceHint");
-        public string ParallelHint => Texts.T("settings.parallelHint");
+        public string ParallelDownloadsPerSourceHint => NumberHint("settings.parallelDownloadsPerSourceHint", ParallelDownloadsPerSourceInput, ResetDefaults.Values.ParallelDownloadsPerSource);
+        public string ParallelHint => NumberHint("settings.parallelHint", ParallelDownloadsInput, ResetDefaults.Values.MaxParallelDownloads);
         public string BandwidthHint => Texts.T("settings.bandwidthHint");
         // Live from the two drafts: the smaller value is what the queue applies. Empty while
         // either draft is not a valid whole number (the field errors already say why).

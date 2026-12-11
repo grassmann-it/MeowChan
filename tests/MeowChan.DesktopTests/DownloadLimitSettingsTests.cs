@@ -150,8 +150,8 @@ public sealed class DownloadLimitSettingsTests
                 Assert.Matches("0[–～~]100000", Texts.T("settings.bandwidthHint"));
                 Assert.StartsWith("0 = ", Texts.T("settings.bandwidthUnlimited"));
                 Assert.Contains(Texts.T("settings.bandwidthUnlimited"), Texts.T("settings.bandwidthHint"));
-                Assert.Contains("256", Texts.T("settings.parallelHint"));
-                Assert.Contains("65536", Texts.T("budgets.reserveHint"));
+                Assert.Contains("256", Texts.T("settings.parallelHint", new Config().MaxParallelDownloads, Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum));
+                Assert.Contains("65536", Texts.T("budgets.reserveHint", new Config().MinimumFreeSpaceGiB, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum));
                 Assert.Contains("256", Texts.T("setup.positiveLimits"));
                 Assert.Contains("100000", Texts.T("setup.positiveLimits"));
                 foreach (string key in new[] { "settings.bandwidthHint", "settings.bandwidthUnlimited", "settings.parallelHint" })

@@ -116,8 +116,8 @@ internal static class ProfileCatalog
         ("profile.backup.startupFailed", "The scheduled profile backup failed. The request is still pending. Check the available space and restart MeowChan.",
             "Die Profilsicherung beim Start ist fehlgeschlagen. Der Auftrag bleibt bestehen. Prüfe den freien Speicherplatz und starte MeowChan erneut."),
         ("budgets.profileRegistry", "Known profiles", "Bekannte Profile"),
-        ("budgets.profileRegistryHint", "How many profiles “Switch profile…” lists. The list is shared by all profiles; lowering the limit keeps every entry, only new profiles are no longer listed. Allowed: 1 to 256.",
-            "Wie viele Profile „Profil wechseln…“ aufführt. Die Liste teilen sich alle Profile; eine niedrigere Grenze behält jeden Eintrag, nur neue Profile werden nicht mehr aufgeführt. Erlaubt: 1 bis 256."),
+        ("budgets.profileRegistryHint", "How many profiles “Switch profile…” lists. The list is shared by all profiles; lowering the limit keeps every entry, only new profiles are no longer listed. Default: {0}. Allowed: {1} to {2}.",
+            "Wie viele Profile „Profil wechseln…“ aufführt. Die Liste teilen sich alle Profile; eine niedrigere Grenze behält jeden Eintrag, nur neue Profile werden nicht mehr aufgeführt. Standard: {0}. Erlaubt: {1} bis {2}."),
 
         ("profile.new.media.option", "Add a media folder", "Medienordner hinzufügen"),
         ("profile.new.media.folder", "Media folder", "Medienordner"),

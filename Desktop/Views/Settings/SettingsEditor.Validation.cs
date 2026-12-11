@@ -150,6 +150,9 @@ public partial class SettingsEditor
     private Control? _firstInvalidInput;
     private readonly Dictionary<string, Func<string>> _fieldHelpErrors = new();
     private string FieldHelp(string field, string baseline) => _fieldHelpErrors.TryGetValue(field, out Func<string>? error) ? error() : baseline;
+    private static string NumberHint(string key, NumericUpDown input, decimal defaultValue) =>
+        Texts.T(key, defaultValue, input.Minimum, input.Maximum);
+
     private static string DefaultAndRange(decimal value, decimal minimum, decimal maximum, string? unit = null)
     {
         string Format(decimal number) => number.ToString(Texts.Culture) + (unit == null ? string.Empty : " " + unit);

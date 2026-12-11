@@ -297,8 +297,8 @@ public sealed class ClipboardLimitSettingsTests
                 Assert.Contains(Texts.T("budgets.clipboardText"), text);
                 Assert.Contains("12", text);
                 Assert.Contains(Texts.T("settings.storageLimits"), Texts.T("settings.monitorClipboardHint"));
-                Assert.Contains("500", Texts.T("budgets.clipboardUrlsHint"));
-                Assert.Contains("4096", Texts.T("budgets.clipboardTextHint"));
+                Assert.Contains("500", Texts.T("budgets.clipboardUrlsHint", new Config().ClipboardUrlLimit, Config.ClipboardUrlLimitMinimum, Config.ClipboardUrlLimitMaximum));
+                Assert.Contains("4096", Texts.T("budgets.clipboardTextHint", new Config().ClipboardTextLimitKiB, Config.ClipboardTextLimitKiBMinimum, Config.ClipboardTextLimitKiBMaximum));
                 Assert.NotEqual("settings.unitKiB", Texts.T("settings.unitKiB"));
             }
             Texts.SetLanguage("de");

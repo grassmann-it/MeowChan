@@ -14,37 +14,37 @@ public partial class SettingsEditor
     public bool FolderSourceBackgroundHashing { get => _folderSourceBackgroundHashing; set => SetField(ref _folderSourceBackgroundHashing, value, nameof(FolderSourceBackgroundHashing)); }
     private decimal? _folderSourceMaxFiles;
     public string FolderSourceMaxFilesLabel => Texts.T("budgets.folderSourceFiles");
-    public string FolderSourceMaxFilesHint => Texts.T("budgets.folderSourceFilesHint");
+    public string FolderSourceMaxFilesHint => NumberHint("budgets.folderSourceFilesHint", FolderSourceMaxFilesInput, ResetDefaults.Values.FolderSourceMaxFiles);
     public decimal? FolderSourceMaxFiles { get => _folderSourceMaxFiles; set => SetField(ref _folderSourceMaxFiles, value, nameof(FolderSourceMaxFiles)); }
     public string FolderSourceMaxFilesHelp => FieldHelp(nameof(FolderSourceMaxFilesInput), Texts.T("settings.unitCount") + ". " + FolderSourceMaxFilesHint);
     private decimal? _folderSourceMaxRoots;
     public string FolderSourceMaxRootsLabel => Texts.T("budgets.folderSourceRoots");
-    public string FolderSourceMaxRootsHint => Texts.T("budgets.folderSourceRootsHint");
+    public string FolderSourceMaxRootsHint => NumberHint("budgets.folderSourceRootsHint", FolderSourceMaxRootsInput, ResetDefaults.Values.FolderSourceMaxRoots);
     public decimal? FolderSourceMaxRoots { get => _folderSourceMaxRoots; set => SetField(ref _folderSourceMaxRoots, value, nameof(FolderSourceMaxRoots)); }
     public string FolderSourceMaxRootsHelp => FieldHelp(nameof(FolderSourceMaxRootsInput), Texts.T("settings.unitCount") + ". " + FolderSourceMaxRootsHint);
     private decimal? _folderSourceHashParallelism;
     public string FolderSourceHashParallelismLabel => Texts.T("budgets.folderSourceParallelism");
-    public string FolderSourceHashParallelismHint => Texts.T("budgets.folderSourceParallelismHint");
+    public string FolderSourceHashParallelismHint => NumberHint("budgets.folderSourceParallelismHint", FolderSourceHashParallelismInput, ResetDefaults.Values.FolderSourceHashParallelism);
     public decimal? FolderSourceHashParallelism { get => _folderSourceHashParallelism; set => SetField(ref _folderSourceHashParallelism, value, nameof(FolderSourceHashParallelism)); }
     public string FolderSourceHashParallelismHelp => FieldHelp(nameof(FolderSourceHashParallelismInput), Texts.T("settings.unitCount") + ". " + FolderSourceHashParallelismHint);
     private decimal? _folderSourceHashMaxFileGiB;
     public string FolderSourceHashMaxFileGiBLabel => Texts.T("budgets.folderSourceHashMaxFile");
-    public string FolderSourceHashMaxFileGiBHint => Texts.T("budgets.folderSourceHashMaxFileHint");
+    public string FolderSourceHashMaxFileGiBHint => NumberHint("budgets.folderSourceHashMaxFileHint", FolderSourceHashMaxFileGiBInput, ResetDefaults.Values.FolderSourceHashMaxFileGiB);
     public decimal? FolderSourceHashMaxFileGiB { get => _folderSourceHashMaxFileGiB; set => SetField(ref _folderSourceHashMaxFileGiB, value, nameof(FolderSourceHashMaxFileGiB)); }
     public string FolderSourceHashMaxFileGiBHelp => FieldHelp(nameof(FolderSourceHashMaxFileGiBInput), Texts.T("settings.unitGiB") + ". " + FolderSourceHashMaxFileGiBHint);
     private decimal? _folderSourceRescanMinutes;
     public string FolderSourceRescanMinutesLabel => Texts.T("budgets.folderSourceRescan");
-    public string FolderSourceRescanMinutesHint => Texts.T("budgets.folderSourceRescanHint");
+    public string FolderSourceRescanMinutesHint => NumberHint("budgets.folderSourceRescanHint", FolderSourceRescanMinutesInput, ResetDefaults.Values.FolderSourceRescanMinutes);
     public decimal? FolderSourceRescanMinutes { get => _folderSourceRescanMinutes; set => SetField(ref _folderSourceRescanMinutes, value, nameof(FolderSourceRescanMinutes)); }
     public string FolderSourceRescanMinutesHelp => FieldHelp(nameof(FolderSourceRescanMinutesInput), Texts.T("settings.unitMinutes") + ". " + FolderSourceRescanMinutesHint);
     private decimal? _folderSourceCatalogLimitMiB;
     public string FolderSourceCatalogLimitMiBLabel => Texts.T("budgets.folderSourceCatalog");
-    public string FolderSourceCatalogLimitMiBHint => Texts.T("budgets.folderSourceCatalogHint");
+    public string FolderSourceCatalogLimitMiBHint => NumberHint("budgets.folderSourceCatalogHint", FolderSourceCatalogLimitMiBInput, ResetDefaults.Values.FolderSourceCatalogLimitMiB);
     public decimal? FolderSourceCatalogLimitMiB { get => _folderSourceCatalogLimitMiB; set => SetField(ref _folderSourceCatalogLimitMiB, value, nameof(FolderSourceCatalogLimitMiB)); }
     public string FolderSourceCatalogLimitMiBHelp => FieldHelp(nameof(FolderSourceCatalogLimitMiBInput), Texts.T("settings.unitMiB") + ". " + FolderSourceCatalogLimitMiBHint);
     private decimal? _folderSourceGalleryHashWindow;
     public string FolderSourceGalleryHashWindowLabel => Texts.T("budgets.folderSourceGalleryWindow");
-    public string FolderSourceGalleryHashWindowHint => Texts.T("budgets.folderSourceGalleryWindowHint");
+    public string FolderSourceGalleryHashWindowHint => NumberHint("budgets.folderSourceGalleryWindowHint", FolderSourceGalleryHashWindowInput, ResetDefaults.Values.FolderSourceGalleryHashWindow);
     public decimal? FolderSourceGalleryHashWindow { get => _folderSourceGalleryHashWindow; set => SetField(ref _folderSourceGalleryHashWindow, value, nameof(FolderSourceGalleryHashWindow)); }
     public string FolderSourceGalleryHashWindowHelp => FieldHelp(nameof(FolderSourceGalleryHashWindowInput), Texts.T("settings.unitCount") + ". " + FolderSourceGalleryHashWindowHint);
 

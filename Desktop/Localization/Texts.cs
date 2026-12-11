@@ -513,6 +513,22 @@ public static class Texts
     // of the user pack still loads. Shipped packs and all other mismatches must pass the current contract.
     private static bool HasHistoricalPlaceholderContract(string key, HashSet<string> placeholders) => key switch
     {
+        "budgets.audioCacheEntriesHint" or "budgets.audioCacheMiBHint" or "budgets.booruCatalogHint"
+            or "budgets.clipboardTextHint" or "budgets.clipboardUrlsHint" or "budgets.exportConfirmFilesHint"
+            or "budgets.exportConfirmGiBHint" or "budgets.favoriteEntriesHint" or "budgets.favoriteFileHint"
+            or "budgets.folderSourceCatalogHint" or "budgets.folderSourceFilesHint"
+            or "budgets.folderSourceGalleryWindowHint" or "budgets.folderSourceHashMaxFileHint"
+            or "budgets.folderSourceParallelismHint" or "budgets.folderSourceRescanHint"
+            or "budgets.folderSourceRootsHint" or "budgets.galleryImageCacheMiBHint"
+            or "budgets.galleryPreloadAheadHint" or "budgets.galleryPreloadBehindHint"
+            or "budgets.imageTileDiskCacheMiBHint" or "budgets.importBatchGiBHint" or "budgets.importBatchesHint"
+            or "budgets.importCatalogMiBHint" or "budgets.importFileMiBHint" or "budgets.importFilesHint"
+            or "budgets.importTagsHint" or "budgets.importTotalHint" or "budgets.mediaIndexEntriesHint"
+            or "budgets.mediaIndexThreadsHint" or "budgets.pixelBufferReleaseSecondsHint" or "budgets.postBookmarksHint"
+            or "budgets.posterCacheFilesHint" or "budgets.posterCacheMiBHint" or "budgets.privateTagFileHint"
+            or "budgets.privateTagsHint" or "budgets.profileRegistryHint" or "budgets.readerGroupsHint"
+            or "budgets.reserveHint" or "budgets.savedSearchesHint" or "budgets.sourcesWatchPreviewRowsHint"
+            or "budgets.thumbnailCacheTilesHint" or "settings.parallelDownloadsPerSourceHint" or "settings.parallelHint" => placeholders.Count == 0,
         "savedSearch.error" or "savedSearch.readonly" or "readerGroups.loadFailed" or "readerGroups.saveFailed" =>
             placeholders.SetEquals(["{0}"]),
         "readerGroups.futureVersion" or "readerGroups.recoveryAvailable" or "readerGroups.unavailable" =>
