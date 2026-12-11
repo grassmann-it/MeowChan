@@ -30,7 +30,8 @@ public partial class MainWindow
                 return (config.MediaIndexCacheLimitMiB * 1024L * 1024, config.MediaIndexMaxEntries, config.MediaIndexMaxThreads);
             }, _archiveIndexLifetime.Token,
             // A prefix serves any configured page size, including a change between runs.
-            previewLimits: new ArchiveIndexPreviewLimits(threadLimit: Config.ArchivePageSizeMaximum));
+            previewLimits: new ArchiveIndexPreviewLimits(threadLimit: Config.ArchivePageSizeMaximum),
+            retryLimitSeconds: () => _session.Config.ArchiveIndexRetryMaxSeconds);
         _archiveIndex.Changed += OnArchiveIndexChanged;
         _archiveIndex.FirstTilesReady += OnArchiveIndexFirstTiles;
         _session.CatalogReadableChanged += OnArchiveIndexCatalogReadable;

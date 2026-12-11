@@ -25,6 +25,13 @@ internal sealed partial class ArchiveIndexSession
     internal const int ManifestChecksPerPoll = 64;
     private const int BatchSize = ArchiveReader.MediaIndexPageSize;
     private const int MinProbeSeconds = 2;
+    internal const int RetryMinSeconds = 2;
+    internal const int RetryMaxSeconds = 30 * 60;
+    internal const int RetryDefaultSeconds = RetryMaxSeconds;
+
+    private readonly Dictionary<ResourceId, BlockRetry> _blockRetries = new();
+    private readonly record struct BlockRetry(long AttemptedAt, int DelaySeconds);
+
     private const int MaxProbeSeconds = 30;
 
     private readonly HashSet<ResourceId> _pendingThreads = new();
@@ -127,6 +134,7 @@ internal sealed partial class ArchiveIndexSession
             return;
         }
 
+        foreach (ResourceId id in affected) _blockRetries.Remove(id);
         try
         {
             if (external || affected.Count != 0) _manifests.Invalidate();
@@ -165,14 +173,28 @@ internal sealed partial class ArchiveIndexSession
                         ArchiveThreadBlock? prior = projection.ById.GetValueOrDefault(summary.Id);
                         if (prior is { State: { } state } && prior.Summary == summary
                             && state.Manifests.Select(manifest => manifest.Directory).SequenceEqual(directories, StringComparer.Ordinal)
-                            && MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime)) continue;
+                            && MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime))
+                        {
+                            _blockRetries.Remove(summary.Id);
+                            continue;
+                        }
 
                         Interlocked.Increment(ref _deltaThreads);
                         var updated = await ReadBlockAsync(reader, summary, prior).ConfigureAwait(false);
-                        if (updated != null) blocks[summary.Id] = updated;
-                        else missing.Add(summary.Id);
+                        if (updated == null)
+                        {
+                            missing.Add(summary.Id);
+                            continue;
+                        }
+                        blocks[summary.Id] = updated;
+                        if (ReferenceEquals(updated, prior)) DelayBlockRetry(summary.Id);
+                        else _blockRetries.Remove(summary.Id);
                     }
-                    foreach (ResourceId id in missing) blocks.Remove(id);
+                    foreach (ResourceId id in missing)
+                    {
+                        blocks.Remove(id);
+                        _blockRetries.Remove(id);
+                    }
                 }
 
                 var updatedBlocks = blocks.ToImmutable();
@@ -226,6 +248,9 @@ internal sealed partial class ArchiveIndexSession
         {
             _lifetime.ThrowIfCancellationRequested();
             ArchiveThreadBlock block = threads[_manifestOffset];
+            if (_blockRetries.TryGetValue(block.Summary.Id, out BlockRetry retry)
+                && _retryClock.GetElapsedTime(retry.AttemptedAt) < TimeSpan.FromSeconds(Math.Min(retry.DelaySeconds, BlockRetryLimit)))
+                continue;
             if (block.State is not { } state || !MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime))
                 affected.Add(block.Summary.Id);
         }
@@ -263,6 +288,15 @@ internal sealed partial class ArchiveIndexSession
         _checkedVersion = sweep.Version;
         _lastCatalogCheck = Stopwatch.GetTimestamp();
         _catalogSweep = null;
+    }
+
+    private int BlockRetryLimit => Math.Clamp(_retryLimitSeconds(), RetryMinSeconds, RetryMaxSeconds);
+
+    private void DelayBlockRetry(ResourceId id)
+    {
+        int delay = _blockRetries.TryGetValue(id, out BlockRetry retry)
+            ? Math.Min(BlockRetryLimit, retry.DelaySeconds * 2) : RetryMinSeconds;
+        _blockRetries[id] = new(_retryClock.GetTimestamp(), delay);
     }
 
     private void BackOffProbe() => _probeSeconds = Math.Min(MaxProbeSeconds, _probeSeconds * 2);

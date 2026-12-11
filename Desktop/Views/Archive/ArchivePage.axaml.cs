@@ -1605,7 +1605,7 @@ public partial class ArchivePage : UserControl
     }
     private async void OnRefreshClick(object? sender, RoutedEventArgs e)
     {
-        if (CanRefreshArchive) await ActivateAsync();
+        if (CanRefreshArchive) await RefreshArchiveAsync();
     }
     private async void OnPreviousThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / _archivePageSize);
     private async void OnNextThreads(object? sender, RoutedEventArgs e) => await NavigateResultsPage(_listOffset / _archivePageSize + 2);

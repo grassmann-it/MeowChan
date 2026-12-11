@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
@@ -18,6 +20,19 @@ public partial class ArchivePage
     private object? _archiveRefreshTip;
     private bool _archiveListProvisional;
     internal ArchiveIndexSession? ArchiveIndex { get; set; }
+
+    private Task RefreshArchiveAsync()
+    {
+        if (ArchiveIndex is { } index) OpenActions.Start(() => RefreshIndexAsync(index), "archive.index.refresh");
+        return ActivateAsync();
+    }
+
+    private static async Task RefreshIndexAsync(ArchiveIndexSession index)
+    {
+        try { await index.RefreshAsync(force: true); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
+    }
 
     internal void ArchiveIndexChanged(MediaLibrarySnapshot? snapshot, bool visible = true)
     {

@@ -458,6 +458,7 @@ public static class SettingsTransfer
             PrivateTagParentLimit = source.PrivateTagParentLimit,
             SavedMediaFilterLimit = source.SavedMediaFilterLimit,
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB,
+            ArchiveIndexRetryMaxSeconds = source.ArchiveIndexRetryMaxSeconds,
             WriterManifestCacheMiB = source.WriterManifestCacheMiB,
             JournalStartupCacheMiB = source.JournalStartupCacheMiB,
             WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB,

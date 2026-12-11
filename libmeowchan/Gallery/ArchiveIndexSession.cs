@@ -28,6 +28,8 @@ internal sealed partial class ArchiveIndexSession
     private readonly ArchiveIndexPreviewLimits _previewLimits;
     private ProfileDatabaseGate? _databaseGate;
     private readonly Action<CancellationToken>? _beforeCacheBody;
+    private readonly Func<int> _retryLimitSeconds;
+    private readonly TimeProvider _retryClock;
     private IndexContext? _context;
     private volatile MediaLibrarySnapshot? _firstTiles;
     private volatile ArchiveIndexProjection? _projection;
@@ -55,7 +57,7 @@ internal sealed partial class ArchiveIndexSession
     internal ArchiveIndexSession(string profile, Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<string> mediaRoot, Func<(long Bytes, int Entries, int Threads)> limits, CancellationToken lifetime,
         MediaManifestCache? manifests = null, ArchiveIndexPreviewLimits? previewLimits = null,
-        Action<CancellationToken>? beforeCacheBody = null)
+        Action<CancellationToken>? beforeCacheBody = null, Func<int>? retryLimitSeconds = null, TimeProvider? retryClock = null)
     {
         _previewLimits = previewLimits ?? ArchiveIndexPreviewLimits.Default;
         _cache = new(profile, _previewLimits);
@@ -67,6 +69,8 @@ internal sealed partial class ArchiveIndexSession
         _lifetime = lifetime;
         _manifests = manifests ?? new(profileDirectory: profile, lifetime: lifetime);
         _beforeCacheBody = beforeCacheBody;
+        _retryLimitSeconds = retryLimitSeconds ?? (static () => RetryDefaultSeconds);
+        _retryClock = retryClock ?? TimeProvider.System;
         Initial = Task.Run(LoadPreview, CancellationToken.None);
     }
 
@@ -234,6 +238,7 @@ internal sealed partial class ArchiveIndexSession
 
             built ??= new(ImmutableDictionary<ResourceId, ArchiveThreadBlock>.Empty);
             _catalogSweep = null;
+            _blockRetries.Clear();
             _checkedVersion = built.Snapshot.Complete && version.CanVerify && version == afterVersion ? version : null;
             _lastCatalogCheck = Stopwatch.GetTimestamp();
             Publish(built, context);
@@ -347,6 +352,7 @@ internal sealed partial class ArchiveIndexSession
         _catalogSweep = null;
         _checkedVersion = null;
         _manifestOffset = 0;
+        _blockRetries.Clear();
         _firstTiles = null;
         _refusedGeneration = 0;
         _savedGeneration = 0;

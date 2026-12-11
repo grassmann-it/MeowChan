@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Tests.PersistenceCorruption;
 
 namespace MeowChan.DesktopTests;
@@ -23,6 +24,7 @@ public sealed class ConfigCorruptionTests
         (nameof(Config.PrivateTagFileLimitMiB), Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB),
         (nameof(Config.PrivateTagCustomKindLimit), Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum),
         (nameof(Config.MediaIndexCacheLimitMiB), Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB),
+        (nameof(Config.ArchiveIndexRetryMaxSeconds), ArchiveIndexSession.RetryMinSeconds, ArchiveIndexSession.RetryMaxSeconds),
         (nameof(Config.FavoriteEntryLimit), Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum),
         (nameof(Config.FavoriteFileLimitMiB), Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum),
         (nameof(Config.PostBookmarkLimit), Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum),
