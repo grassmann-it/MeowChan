@@ -317,7 +317,7 @@ public sealed class ToolbarGapPatternTests
     }
 
     [Fact]
-    public void BothMediaMoreButtonsHideInsteadOfOpeningAnEmptyMenu() =>
+    public void MediaMoreButtonsFollowTheirRemainingActionsWhenMovingToolsToTheBar() =>
         RateAndTagWindowFixture.RunMediaPage((window, page, _) =>
         {
             ToolbarLayoutSet previous = ToolbarCustomization.Current;
@@ -330,17 +330,24 @@ public sealed class ToolbarGapPatternTests
                 SetLayout(ToolbarPlacement.Menu);
                 Assert.Contains(pageAction, page.HeaderMoreIds);
                 Assert.Contains(selectionAction, page.SelectionMoreIds);
+                Assert.Contains("media.toolbar.queue-walk", page.HeaderMoreIds);
+                string[] remainingHeader = page.HeaderMoreIds.Where(id => id != pageAction).ToArray();
+                string[] remainingSelection = page.SelectionMoreIds.Where(id => id != selectionAction).ToArray();
                 AssertMenu(header);
                 AssertMenu(selection);
 
                 SetLayout(ToolbarPlacement.Bar);
-                Assert.Empty(page.HeaderMoreIds);
-                Assert.Empty(page.SelectionMoreIds);
-                foreach (Button button in new[] { header, selection })
+                Assert.Equal(remainingHeader, page.HeaderMoreIds);
+                Assert.Equal(remainingSelection, page.SelectionMoreIds);
+                Assert.True(Find("MediaRefresh").IsEffectivelyVisible);
+                Assert.True(Find("MediaSelectionContactSheet").IsEffectivelyVisible);
+                AssertMenu(header);
+                if (remainingSelection.Length > 0) AssertMenu(selection);
+                else
                 {
-                    Assert.False(button.IsEffectivelyVisible);
-                    MenuFlyout menu = Assert.IsType<MenuFlyout>(button.Flyout);
-                    menu.ShowAt(button);
+                    Assert.False(selection.IsEffectivelyVisible);
+                    MenuFlyout menu = Assert.IsType<MenuFlyout>(selection.Flyout);
+                    menu.ShowAt(selection);
                     Assert.False(menu.IsOpen);
                 }
             }

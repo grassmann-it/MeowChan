@@ -5,6 +5,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop;
+using MeowChan.Gallery;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -455,6 +457,35 @@ public sealed class MediaFilterGridTests : IDisposable
     }
 
     [Fact]
+    public void EmptyResetClearsTheSearchBeforeRemovingTheRemainingFilter() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Source("other")));
+            await page.PresentTask;
+            page.NameFilter.Text = "nonexistent-file";
+            page.NameFilter.FlushQuery();
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            var reset = page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MediaEmptyReset");
+            Assert.Empty(page.ShownEntries);
+            Assert.True(reset.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("viewer.favorites.clearSearch"), Avalonia.Automation.AutomationProperties.GetName(reset));
+            ContextGestures.Click(reset);
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            Assert.True(string.IsNullOrEmpty(page.NameFilter.Text));
+            Assert.Equal(MediaFilterTerm.Source("other"), Assert.Single(page.FilterTerms));
+            Assert.Empty(page.ShownEntries);
+            Assert.Equal(Texts.T("media.filter.reset"), Avalonia.Automation.AutomationProperties.GetName(reset));
+            ContextGestures.Click(reset);
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            Assert.Empty(page.FilterTerms);
+            Assert.Single(page.ShownEntries);
+            Assert.False(reset.IsEffectivelyVisible);
+        });
+
+    [Fact]
     public void TheSectionHasNoResetButtonAndTheChipRowKeepsResetAll()
     {
         foreach (string file in FilterFiles.Append("Desktop/Views/Media/MediaPage.FilterChips.cs"))
@@ -469,7 +500,8 @@ public sealed class MediaFilterGridTests : IDisposable
         Assert.Contains("WorkspaceChips.MarkRowItem(_filterResetAll)", chips); // F05: the chips' height (was MinHeight = 32)
         Assert.Contains("_filterResetAll.Content = Texts.T(\"media.filter.resetAll\");", chips);
         // The grid's empty state keeps its own reset (a filter that matches nothing).
-        Assert.Contains("_emptyReset.Content = Texts.T(\"media.filter.reset\");", chips);
+        Assert.Contains("string resetLabel = Texts.T(namedSearch ? \"viewer.favorites.clearSearch\" : \"media.filter.reset\");", chips);
+        Assert.Contains("_emptyReset.Content = resetLabel;", chips);
     }
 
     [Fact]
@@ -515,8 +547,7 @@ public sealed class MediaFilterGridTests : IDisposable
     [Fact]
     public void TheFocusGroupsStillFindTheSurfaceAndTheSectionStaysAnInlineBorderWithCycleTabbing()
     {
-        string focus = Source("Desktop/Views/Media/MediaPage.Focus.cs"), surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
-        Assert.Contains("Control[] bottom = { _queryHint, _statusContext, _filterSurface! };", focus);
+        string surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
         Assert.Contains("Name = \"MediaFilterSurface\"", surface);
         Assert.Contains("KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);", surface);
         Assert.Contains("return _filterSurface = surface;", surface);

@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Desktop;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
@@ -217,6 +218,36 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.DoesNotContain("AllowInTextInput", registration);
     }
 
+    [Fact]
+    public void FocusHidesTheSummaryAndPreservesSelectionErrorAndFilter() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            await page.PresentTask;
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
+            await page.PresentTask;
+            page.Grid.SelectedIndex = 0;
+            var tile = Assert.Single(page.SelectedTiles);
+            var terms = page.FilterTerms.ToArray();
+            Assert.NotEmpty(terms);
+            var controls = page.GetVisualDescendants().OfType<Control>().ToArray();
+            var error = controls.OfType<TextBlock>().Single(c => c.Name == "MediaFilterError");
+            var summary = controls.Single(c => c.Name == "MediaHeaderStatus");
+            var selection = controls.Single(c => c.Name == "MediaSelectionRow");
+            error.Text = "Filter unavailable";
+            error.IsVisible = true;
+            foreach (bool on in new[] { false, true, false })
+            {
+                page.SetFocusMode(on);
+                ContextGestures.Settle(window);
+                Assert.Equal(!on, summary.IsEffectivelyVisible);
+                Assert.True(selection.IsEffectivelyVisible);
+                Assert.True(error.IsEffectivelyVisible);
+                Assert.Equal("Filter unavailable", page.FilterError);
+                Assert.Same(tile, Assert.Single(page.SelectedTiles));
+                Assert.Equal(terms, page.FilterTerms);
+            }
+        });
+
     // ---- what the mode hides, what stays ----
 
     [Fact]
@@ -226,8 +257,9 @@ public sealed class MediaFocusModeTests : IDisposable
         // The header row (search, order, view tools, page menu) sits above the body and is hidden as a whole with its page actions.
         Assert.Contains("_toolbar!.IsVisible = _mediaTitleBar.IsVisible = !on;", focus);
         Assert.Contains("Control[] top = { _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
-        Assert.Contains("Control[] bottom = { _queryHint, _statusContext, _filterSurface! };", focus);
-        // The two groups are the only things hidden; the filter error stays between them, the selection bar and the grid are not in them.
+        Assert.Contains("Control[] bottom = { _queryHint, _filterSurface! };", focus);
+        Assert.Contains("TrackHeaderGroupVisibility(_summaryGroup, () => !_focusMode);", focus);
+        Assert.Contains("_refreshSummaryVisibility();", focus);
         Assert.Contains("TrackHeaderGroupVisibility(_topRows, () => !_focusMode);", focus);
         Assert.Contains("_refreshTopRowsVisibility();", focus);
         Assert.Contains("TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);", focus);
@@ -237,7 +269,7 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.DoesNotContain("_grid.IsVisible", focus);
         Assert.DoesNotContain("_selectionRow", focus);
         Assert.Contains("StackPanel selectionBar = BuildSelectionBar();", page);
-        Assert.Contains("_headerBody.Children.Add(selectionBar);", page);
+        Assert.Contains("_secondToolbar.Children.Insert(0, selectionBar);", page);
         // The groups wrap the rows in their old order and spacing, so the header looks as before while the mode is off.
         Assert.Contains("Spacing = _headerBody.Spacing", focus);
         // The filter model, the chips and the term set are not touched by the mode.
