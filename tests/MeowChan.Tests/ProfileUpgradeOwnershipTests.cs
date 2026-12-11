@@ -9,6 +9,41 @@ public sealed class ProfileUpgradeOwnershipTests
     private const string LegacyEpochName = ".meowchan-relocation-owner-v1";
     private const string LegacyPayload = "0123456789abcdef0123456789abcdef";
 
+    [Fact]
+    public void UpgradeReclaimsOnlyItsInterruptedAttemptBeforeCheckingFreeSpace()
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "legacy")).FullName;
+        File.WriteAllText(Path.Combine(source, "settings.json"), "{}");
+        File.WriteAllText(Path.Combine(source, "legacy-data.txt"), LegacyPayload);
+        string prefix = source + ".1.2.0.pending-";
+        string interrupted = prefix + Guid.NewGuid().ToString("N");
+        IOException stop = new("Simulated interruption before publication.");
+        Assert.Same(stop, Assert.Throws<IOException>(() => ProfileUpgrade.Open(source, temp.Path,
+            availableBytes: _ => long.MaxValue, beforePublish: () =>
+            {
+                string staging = Assert.Single(Directory.EnumerateDirectories(temp.Path, "legacy.1.2.0.pending-*"));
+                Directory.Move(staging, interrupted); // Leave the staged data behind the normal exception cleanup.
+                throw stop;
+            }).Dispose()));
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
+        string snapshot = Path.Combine(interrupted, ProfileUpgrade.SnapshotDirectoryName);
+        Assert.True(File.Exists(Path.Combine(snapshot, ProfileSnapshot.DataName, "legacy-data.txt")));
+
+        string foreign = Directory.CreateDirectory(prefix + Guid.NewGuid().ToString("N")).FullName;
+        File.WriteAllText(Path.Combine(foreign, "keep.txt"), "foreign");
+        // Even a copy of the marker doesn't confer ownership of a different staging directory.
+        foreach (string file in Directory.EnumerateFiles(interrupted))
+            File.Copy(file, Path.Combine(foreign, Path.GetFileName(file)));
+
+        using ProfileLease upgraded = ProfileUpgrade.Open(source, temp.Path,
+            availableBytes: _ => Directory.Exists(interrupted) ? 0 : long.MaxValue);
+        Assert.False(Directory.Exists(interrupted));
+        Assert.Equal("foreign", File.ReadAllText(Path.Combine(foreign, "keep.txt")));
+        Assert.Equal(LegacyPayload, File.ReadAllText(Path.Combine(source, "legacy-data.txt")));
+        Assert.Equal(LegacyPayload, File.ReadAllText(Path.Combine(upgraded.ProfileDirectory, "legacy-data.txt")));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

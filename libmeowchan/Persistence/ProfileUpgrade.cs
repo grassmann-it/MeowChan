@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using MeowChan.Archive;
 
@@ -12,6 +13,8 @@ internal static class ProfileUpgrade
     internal const string SnapshotDirectoryName = "before-upgrade";
     internal const string WorkingDirectoryName = "profile";
     private const string GenerationSuffix = ".1.2.0";
+    private const string PendingSuffix = ".pending-";
+    private const string PendingOwnerFileName = ".meowchan-upgrade-owner-v1";
 
     internal enum StartupWork { Open, Upgrade, Backup }
 
@@ -181,13 +184,17 @@ internal static class ProfileUpgrade
     private static void Prepare(string source, ProfileDirectoryIdentity identity, string generation, string legacyDownloads,
         Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
-        string staging = generation + ".pending-" + Guid.NewGuid().ToString("N");
+        CleanInterruptedAttempts(source, identity, generation, operation.Token);
+        string staging = generation + PendingSuffix + Guid.NewGuid().ToString("N");
+        ProfileDirectoryIdentity? stagingIdentity = null;
         try
         {
             string snapshotPath = Path.Combine(staging, SnapshotDirectoryName);
             string prepared = Path.Combine(staging, WorkingDirectoryName);
             string stagingParent = Path.GetDirectoryName(staging)!;
             ProfileSnapshot.CreatePrivateDirectory(staging, source, copyAccess: operation.CopyAccess);
+            stagingIdentity = ProfileDirectoryIdentity.Capture(staging);
+            WritePendingOwner(staging, PendingOwner(identity, stagingIdentity));
             ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source, stagingParent, operation.CopyAccess);
             Guid id = ProfileInstanceIdentity.TryRead(source)?.Id ?? Guid.NewGuid();
             var initial = ProfileManifest.New(id, ProfileManifest.Preparing, new(), []);
@@ -213,11 +220,70 @@ internal static class ProfileUpgrade
             operation.Token.ThrowIfCancellationRequested();
             identity.EnsureMatches(source);
             Directory.Move(staging, generation);
+            TryRemovePublishedOwner(generation);
         }
         finally
         {
-            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            if (stagingIdentity?.Matches(staging) == true) DeleteAttempt(staging);
         }
+    }
+
+    private static void CleanInterruptedAttempts(string source, ProfileDirectoryIdentity identity, string generation, CancellationToken token)
+    {
+        string prefix = Path.GetFileName(generation) + PendingSuffix;
+        foreach (string staging in Directory.EnumerateDirectories(Path.GetDirectoryName(generation)!))
+        {
+            token.ThrowIfCancellationRequested();
+            string name = Path.GetFileName(staging);
+            if (!name.StartsWith(prefix, PathComparison) || !Guid.TryParseExact(name.AsSpan(prefix.Length), "N", out _))
+                continue;
+            if (ProfileDirectoryIdentity.TryCapture(staging) is not { } stagingIdentity || !HasPendingOwner(staging, identity, stagingIdentity))
+                continue;
+            identity.EnsureMatches(source);
+            stagingIdentity.EnsureMatches(staging);
+            DeleteAttempt(staging);
+        }
+    }
+
+    private static string PendingOwner(ProfileDirectoryIdentity source, ProfileDirectoryIdentity staging) =>
+        source.RelocationToken + "\n" + staging.RelocationToken;
+
+    private static void WritePendingOwner(string staging, string owner)
+    {
+        using FileStream file = new(Path.Combine(staging, PendingOwnerFileName), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Write(Encoding.UTF8.GetBytes(owner));
+        file.Flush(flushToDisk: true);
+    }
+
+    private static bool HasPendingOwner(string staging, ProfileDirectoryIdentity source, ProfileDirectoryIdentity stagingIdentity)
+    {
+        try
+        {
+            if (!ProfileDirectoryIdentity.IsOwnedByCurrentUser(staging)) return false;
+            string expected = PendingOwner(source, stagingIdentity);
+            return RegularProfileFile.ReadBoundedText(Path.Combine(staging, PendingOwnerFileName), expected.Length) == expected;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+    }
+
+    private static void DeleteAttempt(string staging)
+    {
+        string owner = Path.Combine(staging, PendingOwnerFileName);
+        // Keep the ownership marker until payload removal finishes, even if cleanup is interrupted again.
+        foreach (string entry in Directory.EnumerateFileSystemEntries(staging))
+        {
+            if (string.Equals(entry, owner, PathComparison)) continue;
+            if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0) Directory.Delete(entry, recursive: true);
+            else File.Delete(entry);
+        }
+        File.Delete(owner);
+        Directory.Delete(staging);
+    }
+
+    private static void TryRemovePublishedOwner(string generation)
+    {
+        try { File.Delete(Path.Combine(generation, PendingOwnerFileName)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private static ProfileLease OpenWorking(string source, string generation, string legacyDownloads, Func<string, long>? availableBytes,
