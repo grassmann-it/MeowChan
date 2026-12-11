@@ -898,9 +898,11 @@ public sealed class TaggingPageShellTests
         ToggleButton toggle = Find<ToggleButton>(window, "TaggingPanelToggle");
         Assert.False(toggle.IsChecked);
 
+        // r93: the Tagging sidebar is the shared stage (fixed header and bar, no overlay bars), so Shift+A has nothing to hide there
+        // any more, as on the Media page since r87; it neither opens the sidebar nor changes the saved choice.
         bool autoHide = session.Config.MediaSidebarAutoHide;
         Press(window, PhysicalKey.A, RawInputModifiers.Shift);
-        await WaitAsync(window, () => session.Config.MediaSidebarAutoHide != autoHide, "autohide choice from Shift+A");
+        Assert.Equal(autoHide, session.Config.MediaSidebarAutoHide);
         Assert.False(toggle.IsChecked);
 
         // Under Auto placement on a narrow, tall window, Shift+I opens the sidebar at the bottom with facts visible.

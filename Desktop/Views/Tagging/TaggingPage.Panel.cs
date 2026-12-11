@@ -32,9 +32,6 @@ public sealed partial class TaggingPage
 {
     private const string PanelCommand = MediaPanelKeys.ToggleCommandId;
     private const double MinimumListWidth = 640;
-    private static readonly Thickness SidePanelPadding = new(WorkspaceMetrics.Space12, PageHeader.PageTopOffset - WorkspaceMetrics.Space4,
-        WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
-    private static readonly Thickness BottomPanelPadding = new(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
     private StackPanel? _sectionsHeader;
     private readonly Grid _panelBody = new() { RowDefinitions = new RowDefinitions("*"), ColumnDefinitions = new ColumnDefinitions("*,0,0") };
     private readonly PanelResizeGrip _panelHandle = new()
@@ -351,9 +348,9 @@ public sealed partial class TaggingPage
             Grid.SetRow(panel, atBottom ? 2 : 0);
             Grid.SetColumn(panel, pane);
             panel.SetDockPlacement(atBottom, Bounds.Width);
-            panel.Padding = atBottom ? BottomPanelPadding : SidePanelPadding;
-            double edge = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
-            panel.BorderThickness = atBottom ? default : new Thickness(right ? edge : 0, 0, right ? 0 : edge, 0);
+            // r93: the shared stage has no inset (as on the Media page): header, picture and bar reach the pane's edges.
+            panel.Padding = default;
+            panel.BorderThickness = default;
             panel.Classes.Set(ToastHost.RightPaneClass, onSide && right);
             panel.Classes.Set(ToastHost.BottomBarClass, atBottom);
             panel.IsVisible = visible;
@@ -401,12 +398,13 @@ public sealed partial class TaggingPage
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
-            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar,
-            // The sidebar adds Space4 inside its own header. Together these match the shared page heading inset.
-            Padding = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset - WorkspaceMetrics.Space4,
-                WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
+            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
-        panel[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
+        // r93: the shared stage and bar (no compact head in the picture, no card edge, no row of text buttons). ★ stays empty: the tag editor
+        // beside or under the stage is this page's own. Gallery = ⤢; Go to post, folder and copy link are in "…" (the picture's menu).
+        MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false);
+        stageBar.Step = StepTaggingStage;
+        panel.SingleClickActs = true;
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
         panel.ConfigurePlacementChoice(
@@ -519,17 +517,38 @@ public sealed partial class TaggingPage
                 && _panelVideo.IsPlayerFor(livePlayer, PanelVideoKey(EntryOf(row.Item)))
             : panel.IsCurrentMediaSurface(source, position, _panelVideo);
 
-    // R5: a single click stays in the preview, focusing the frame and toggling an offered video.
-    // Only double-click, Enter on the focused frame, or the explicit Open action leaves the panel.
-    private void OnPanelPictureActivated()
+    // r93: a click on the stage is one step larger (the gallery), as on every stage; Space and the play button play on the stage.
+    private void OnPanelPictureActivated() => OpenPanelGallery();
+
+    private bool ShowPanelStageMenu()
     {
-        if (_taggingPanel is { } panel)
-        {
-            panel.Frame.Focusable = true;
-            panel.Frame.Focus();
-        }
-        if (_panelVideo is { IsOffered: true } slot)
-            OpenActions.Start(() => slot.ToggleAsync(), "tagging.panel.video.toggle");
+        if (_panelPictureMenu is not { } menu || !IsPanelShown) return false;
+        menu.Show();
+        return true;
+    }
+
+    /// <summary>‹ ›: the previous or next row of the queue; the list and the stage stay in step.</summary>
+    private void StepTaggingStage(int delta)
+    {
+        if (_queueWork.Ended || _tagBusy || !IsPanelShown || _rows.Count == 0) return;
+        int index = _panelRow is { } current ? PanelIndex(current.Key) : -1;
+        int target = Math.Clamp(index < 0 ? 0 : index + Math.Sign(delta), 0, _rows.Count - 1);
+        if (target == index) return;
+        TaggingQueueRow row = _rows[target];
+        ListBox list = ActiveList;
+        list.SelectedItems?.Clear();
+        list.SelectedItem = row;
+        list.ScrollIntoView(row);
+        CancelPanelFollow();
+        _panelThrottle.Reset();
+        SetPanelTarget(row);
+    }
+
+    private void PresentTaggingStagePosition(GalleryTagPanelPosition? position)
+    {
+        if (_taggingPanel?.StageBar is not { } bar) return;
+        if (position is not { } at) { bar.SetPosition(0, 0, null); return; }
+        bar.SetPosition(at.Number, at.Count, MediaPositionText.Long(at));
     }
 
     private int PanelIndex(TagQueueKey key)
@@ -659,6 +678,7 @@ public sealed partial class TaggingPage
         ResetPanelLocalPreview();
         OfferPanelVideo(null);
         _taggingPanel?.ShowEmpty();
+        PresentTaggingStagePosition(null);
         _taggingPanel?.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         _ = ReleasePanelVideos();
     }
@@ -729,6 +749,7 @@ public sealed partial class TaggingPage
         BindPanelLocalPreview(panel, row, entry, key, treatment);
 
         GalleryTagPanelPosition position = DescribePanel(panel, row, entry, key);
+        PresentTaggingStagePosition(position);
         if (changed || _panelVideoOfferWithdrawn) OfferPanelVideo(row);
         _panelVideoOfferWithdrawn = false;
         if (changed) AnnouncePanel(Texts.T("media.panel.region", position.Number, position.Count, row.Name));
@@ -789,6 +810,7 @@ public sealed partial class TaggingPage
         panel.Describe(string.Empty, row.Name,
             source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty, OpenGallery != null,
             threadPosition: position, savedBytes: entry.Length, mediumKey: key);
+        panel.DescribeMediaHeader(row.SourceText);
         panel.SetSourceFacts(row.SourceText, null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,
             provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         RefreshPanelActions();
