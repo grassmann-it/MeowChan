@@ -5002,6 +5002,7 @@
     "booru.original.problem.MediaHostNotAllowed": "원본 파일의 주소가 제공자의 승인된 미디어 호스트에 있지 않습니다.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "미리 보기 보호",
+    "booru.previewPrivacy.short": "미리 보기 보호",
     "booru.previewPrivacy.hidden": "미리 보기 숨김",
     "booru.previewPrivacy.reveal": "포인터를 이곳으로 옮기거나 {0} 키를 누르고 있으면 미리보기가 표시됩니다",
     "booru.previewPrivacy.revealPointer": "포인터를 이곳으로 옮기면 미리보기가 표시됩니다",

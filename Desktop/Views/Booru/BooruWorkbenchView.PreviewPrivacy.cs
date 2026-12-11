@@ -23,6 +23,7 @@ internal sealed partial class BooruWorkbenchView
         Name = "BooruPreviewPrivacyHint", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
     };
     private BooruWorkspaceContent? _previewContent;
+    private string _privacyFullLabel = string.Empty;
     internal System.Action<bool>? SavePreviewPrivacy { get; set; }
 
     private void InitializePreviewPrivacy()
@@ -79,7 +80,11 @@ internal sealed partial class BooruWorkbenchView
             IconButtons.Record(_previewPrivacyButton, icon);
         }
         string label = Texts.T("booru.previewPrivacy.toggle");
-        _privacyLabel.Text = label;
+        if (_privacyFullLabel != label)
+        {
+            _privacyFullLabel = label;
+            _previewPrivacyButton.InvalidateMeasure();
+        }
         AutomationProperties.SetName(_previewPrivacyButton, label);
         string tip = CommandBindings.Tooltip(PreviewPrivacyCommand, visibleLabel: label, keyContext: "booru");
         ToolTip.SetTip(_previewPrivacyButton, tip);

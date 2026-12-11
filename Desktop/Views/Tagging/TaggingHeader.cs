@@ -140,7 +140,8 @@ internal sealed class TaggingHeader : Panel, ILabelFitHost
 
 /// <summary>Two fields that share a slot. At the narrowest widths they retain their individual minimums on separate lines.</summary>
 internal sealed class TaggingHeaderPair(Control first, Control second, double gap, double firstMin, double secondMin,
-    bool firstAuto = false, bool secondAutoMin = false, double secondMaxSpan = double.PositiveInfinity) : Panel
+    bool firstAuto = false, bool secondAutoMin = false, double secondMaxSpan = double.PositiveInfinity,
+    Func<double>? firstPreferred = null) : Panel
 {
     private Rect _first, _second;
 
@@ -186,6 +187,7 @@ internal sealed class TaggingHeaderPair(Control first, Control second, double ga
             double target = Math.Min(width, first.MaxWidth + gap + maxSecond);
             double low = Math.Max(firstMin, target - gap - maxSecond);
             double high = Math.Min(first.MaxWidth, target - gap - minSecond);
+            if (firstPreferred != null) low = Math.Max(low, Math.Min(high, firstPreferred()));
             firstWidth = Math.Clamp((target - gap) / 2, low, Math.Max(low, high));
             secondWidth = Math.Min(maxSecond, target - firstWidth - gap);
             first.Measure(new Size(firstWidth, availableSize.Height));

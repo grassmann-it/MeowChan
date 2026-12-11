@@ -5002,6 +5002,7 @@
     "booru.original.problem.MediaHostNotAllowed": "原始文件的地址不在提供方认可的媒体主机上。",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "预览隐私模式",
+    "booru.previewPrivacy.short": "隐私模式",
     "booru.previewPrivacy.hidden": "预览已隐藏",
     "booru.previewPrivacy.reveal": "将指针移到此处或按住 {0} 以显示预览",
     "booru.previewPrivacy.revealPointer": "将指针移到此处以显示预览",

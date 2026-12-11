@@ -472,6 +472,22 @@ public sealed class TaggingResponsiveSelectionBarTests
     });
 
     [Theory]
+    [InlineData("de")]
+    [InlineData("ja")]
+    public void AllGroupsLabelFitsAt1380(string language) => WithConfiguredPage((page, window, _, _) =>
+    {
+        Texts.SetLanguage(language);
+        page.RestorePanelEnabled(false);
+        BooruReviewTestPlatform.Resize(window, 1380);
+        Settle(window);
+
+        string expected = Texts.T("tagging.page.group.all");
+        TrimTipTextBlock label = Assert.Single(page.GroupBox.GetVisualDescendants().OfType<TrimTipTextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text == expected);
+        Assert.False(label.IsTrimmed);
+    });
+
+    [Theory]
     [InlineData("en")]
     [InlineData("de")]
     public void Responsive800To1280To1920RoundTripKeepsHeaderAndSelectionBarStable(string language) => WithConfiguredPage((page, window, _, _) =>

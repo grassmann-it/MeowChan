@@ -5246,6 +5246,7 @@
     "booru.original.problem.MediaHostNotAllowed": "Адрес исходного файла не входит в разрешённые медиахосты поставщика.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Приватность предпросмотра",
+    "booru.previewPrivacy.short": "Приватность",
     "booru.previewPrivacy.hidden": "Предпросмотр скрыт",
     "booru.previewPrivacy.reveal": "Переместите сюда указатель или удерживайте клавишу {0}, чтобы открыть предпросмотр",
     "booru.previewPrivacy.revealPointer": "Переместите сюда указатель, чтобы открыть предпросмотр",

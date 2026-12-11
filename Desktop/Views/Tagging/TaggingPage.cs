@@ -179,7 +179,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _group.MaxWidth = TaggingHeaderSettings.GroupMaxWidth;
         _filter.MaxWidth = TaggingHeaderSettings.FilterMaxWidth;
         var filters = new TaggingHeaderPair(_group, _filter, WorkspaceMetrics.Space8,
-            TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.FilterMinWidth) { Name = "TaggingResultFilters" };
+            TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.FilterMinWidth,
+            firstPreferred: () => _groupNaturalWidth) { Name = "TaggingResultFilters" };
         filters.Initialize();
         return new TaggingHeader([walk, _addAndHelp, BuildStamp(), filters, _actions, BuildSelectionBar(), _listPresentation, _selMore],
             ReadHeaderMetrics, ProjectHeader, InvalidateHeaderMetrics)

@@ -5217,6 +5217,7 @@
     "booru.original.problem.MediaHostNotAllowed": "La dirección del archivo original no está en los hosts de medios aprobados del proveedor.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Privacidad de las vistas previas",
+    "booru.previewPrivacy.short": "Privacidad",
     "booru.previewPrivacy.hidden": "Vista previa oculta",
     "booru.previewPrivacy.reveal": "Mueve el puntero aquí o mantén pulsada la tecla {0} para revelar la vista previa",
     "booru.previewPrivacy.revealPointer": "Mueve el puntero aquí para revelar la vista previa",

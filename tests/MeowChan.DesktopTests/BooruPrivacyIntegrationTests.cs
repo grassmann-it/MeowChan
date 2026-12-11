@@ -102,6 +102,30 @@ public sealed class BooruPrivacyIntegrationTests
         });
 
     [Fact]
+    public void GermanPrivacyLabelFitsWithTheFullNameStillAvailable() =>
+        WithWorkbench((window, page, _, _, _) =>
+        {
+            string previous = Texts.Language;
+            try
+            {
+                Texts.SetLanguage("de");
+                BooruReviewTestPlatform.Resize(window, 1380);
+                ContextGestures.Settle(window);
+
+                ToggleButton toggle = ById<ToggleButton>(page.View.Header, PrivacyAction);
+                IconLabel label = Assert.IsAssignableFrom<IconLabel>(toggle.Content);
+                Assert.True(label.Label.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("booru.previewPrivacy.short"), label.Text);
+                Assert.All(label.Label.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+                string fullName = Texts.T("booru.previewPrivacy.toggle");
+                Assert.Equal(fullName, AutomationProperties.GetName(toggle));
+                Assert.Contains(fullName, Assert.IsType<string>(ToolTip.GetTip(toggle)));
+                return Task.CompletedTask;
+            }
+            finally { Texts.SetLanguage(previous); }
+        });
+
+    [Fact]
     public void PrivacySuppressesHistoryAndClosesPinListInTheRealShell() =>
         WithWorkbench(async (window, page, session, content, ports) =>
         {

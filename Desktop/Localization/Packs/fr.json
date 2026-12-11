@@ -5217,6 +5217,7 @@
     "booru.original.problem.MediaHostNotAllowed": "L’adresse du fichier original ne figure pas sur les hôtes multimédias approuvés du fournisseur.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Confidentialité des aperçus",
+    "booru.previewPrivacy.short": "Confidentialité",
     "booru.previewPrivacy.hidden": "Aperçu masqué",
     "booru.previewPrivacy.reveal": "Déplacez le pointeur ici ou maintenez {0} enfoncée pour dévoiler l’aperçu",
     "booru.previewPrivacy.revealPointer": "Déplacez le pointeur ici pour dévoiler l’aperçu",
