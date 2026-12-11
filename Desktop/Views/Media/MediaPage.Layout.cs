@@ -470,10 +470,10 @@ public sealed partial class MediaPage
         bool panelOnSide = dockPlan.IsSide && panelShown;
         bool panelHorizontal = dockPlan.IsHorizontal && panelShown;
         bool panelAtTop = dockPlan.IsTop && panelShown;
-        (int Index, double Offset)? gridAnchor = panelShown && _panelShown
-            && (panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
-                || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
-                    != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0))
+        bool placementChanged = panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
+            || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
+                != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0);
+        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && placementChanged
             ? TilePanel()?.CaptureAnchor() : null;
         MediaLibraryTileRow? selectedInView = gridAnchor != null && SelectedRow is { } selected
             && _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile) ? selected : null;
@@ -613,6 +613,8 @@ public sealed partial class MediaPage
             _panelShown = panelShown;
             if (!deferPanel) OnPanelShownChanged(panelShown);
         }
+        if (placementChanged && _panelPostExpanded == null)
+            RestorePanelPost(null);
         if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {
@@ -635,7 +637,7 @@ public sealed partial class MediaPage
         if (gridAnchor is { } kept)
             Dispatcher.UIThread.Post(() =>
             {
-                if (_lifetime.IsCancellationRequested || _panelAtBottom != panelAtBottom) return;
+                if (_lifetime.IsCancellationRequested || _panelAtBottom != panelHorizontal || _panelAtTop != panelAtTop) return;
                 TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
                 if (selectedInView is { } retained && ReferenceEquals(retained, SelectedRow)
                     && (_grid.ContainerFromIndex(retained.Index) is not Control item || !IsExactTileInViewport(item)))

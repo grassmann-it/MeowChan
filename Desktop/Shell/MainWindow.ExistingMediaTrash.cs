@@ -237,3 +237,106 @@ public partial class MainWindow
 
     private async Task ReportDirectTrashResultAsync(LegacyTrashEntry parked, bool deleted, bool fileBusy,
         LegacyTrashRefusal? refusal, Func<bool> boundaryCurrent)
+    {
+        if (!boundaryCurrent()) return;
+        LegacyTrashPhase? phase = null;
+        try { phase = await _session.ReadVisibleLegacyTrashPhaseAsync(parked); }
+        catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
+        if (_isClosing || !boundaryCurrent()) return;
+        bool confirmed = deleted && phase == LegacyTrashPhase.Purged;
+        string message = confirmed ? Texts.T("mediaTrash.purged", 1) : Texts.T(phase == LegacyTrashPhase.Parked
+            ? "mediaTrash.directParked" : "mediaTrash.directInterrupted");
+        if (refusal != null) message += Environment.NewLine + refusal.LocalizedMessage;
+        if (fileBusy) message += Environment.NewLine + Texts.T("mediaTrash.fileBusy");
+        ShowNotification(Texts.T("legacyTrash.title"), message, confirmed ? NotificationType.Success : NotificationType.Warning,
+            operation: "media.trash.delete");
+    }
+
+    private async Task FinishMediaTrashMoveAsync(IReadOnlyList<LegacyTrashEntry> moved, long generation)
+    {
+        var paths = moved.Select(entry => entry.OriginalPath).ToHashSet(LegacyTrashReservations.Paths);
+        if (_gallery is { } viewer && _galleryEntries.Any(entry => paths.Contains(entry.Asset.Path)))
+            RefreshGalleryWithEntries(viewer, _galleryEntries.Where(entry => !paths.Contains(entry.Asset.Path)).ToList());
+        RefreshTrashMediaViews(moved);
+        if (generation != GalleryContentGeneration()) return;
+        ShowEssentialActionNotification(Texts.T("legacyTrash.title"), Texts.T("mediaTrash.moved", moved.Count),
+            NotificationType.Success, [new(Texts.T("mediaTrash.undo"), () => UndoMediaTrashAsync(moved), "rotate-ccw")],
+            operation: "media.trash.undo");
+        await WarnMediaTrashUsageAsync();
+    }
+
+    private async Task UndoMediaTrashAsync(IReadOnlyList<LegacyTrashEntry> moved)
+    {
+        bool failed = false;
+        foreach (var entry in moved)
+        {
+            try { await _session.RestoreLegacyTrashAsync(entry); }
+            catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { failed = true; }
+        }
+        if (_isClosing) return;
+        RefreshTrashMediaViews(moved);
+        _legacyTrashDialog?.RefreshContentBoundary();
+        if (failed) ShowNotification(Texts.T("legacyTrash.title"), Texts.T("mediaTrash.restoreFailed"), NotificationType.Warning, operation: "media.trash.undo");
+    }
+
+    private async Task WarnMediaTrashUsageAsync()
+    {
+        long generation = GalleryContentGeneration();
+        try
+        {
+            var visible = (await _session.FilterVisibleLegacyTrashAsync(await _session.ReadLegacyTrashAsync())).Visible;
+            var policy = _session.Config.TrashPolicy;
+            long bytes = MediaTrashPolicy.Size(visible);
+            if (!_isClosing && generation == GalleryContentGeneration() && policy.WarnsAt(bytes))
+                ShowNotification(Texts.T("legacyTrash.title"),
+                    Texts.T("mediaTrash.warning", SizeText.Format(bytes), SizeText.Format(policy.Capacity)), NotificationType.Warning, operation: "media.trash.capacity");
+        }
+        catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
+    }
+
+    private void RefreshTrashMediaViews(IReadOnlyList<LegacyTrashEntry> changed)
+    {
+        _legacyMediaRebuildPending = true;
+        RebuildMediaAfterLegacyReturn();
+        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
+        _archivePage?.RefreshParkedMedia(threads);
+        if (_inspectorMediaStamp is { } stamp && threads.Contains(stamp.Thread))
+        {
+            CancelInspectorMediaRead();
+            InspectorReads.Reset();
+            _inspectorMediaNeedsRead = true;
+            RefreshWorkspaceInspector();
+        }
+    }
+
+    private void StartMediaTrashRetention()
+    {
+        // Run metadata recovery after handoff. This path never removes a staged file.
+        OpenActions.Start(() => _session.RetryLegacyTrashMetadataAsync(CancellationToken.None), "media-trash.metadata-recovery");
+        if (!LegacyTrashService.SupportsAutomaticRetention || !_session.CanPurgeLegacyTrash) return;
+        _mediaTrashTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(15), DispatcherPriority.Background, (_, _) =>
+            OpenActions.Start(RunMediaTrashRetentionAsync, "media-trash.retention"));
+        _mediaTrashTimer.Start();
+    }
+
+    private async Task RunMediaTrashRetentionAsync()
+    {
+        if (!_session.CanPurgeLegacyTrash || _isClosing || _legacyTrashDialog != null || _existingMediaTrashOpen || _mediaTrashSweep != null
+            || _session.State != DesktopSessionState.Ready || _session.Config.TrashPolicy.Days == 0) return;
+        using var cancellation = new CancellationTokenSource();
+        _mediaTrashSweep = cancellation;
+        try
+        {
+            var purged = await _session.SweepMediaTrashAsync(cancellation.Token);
+            if (!_isClosing && purged.Count > 0) RefreshTrashMediaViews(purged);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally { _mediaTrashSweep = null; }
+    }
+
+    private void StopMediaTrashRetention()
+    {
+        _mediaTrashTimer?.Stop();
+        _mediaTrashSweep?.Cancel();
+    }
+}
