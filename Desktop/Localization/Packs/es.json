@@ -8874,6 +8874,7 @@
     "media.sidebar.dock.resizeHint": "Arrastra o usa las flechas arriba y abajo. El doble clic restablece la altura.",
     "reader.sidebar.collapsedHeight": "Oculta mientras ni el ancho del lector ni la altura ({0} px) alcancen para la barra lateral de medios.",
     "media.layout.panelPlacement.bottom": "Barra lateral de medios abajo",
+    "media.layout.panelPlacement.top": "Barra multimedia arriba",
     "media.layout.panelPlacement.auto": "Barra lateral de medios: automática",
     "media.layout.panelPlacement.needsPanel": "Activa la barra lateral de medios para elegir su ubicación.",
     "media.layout.panelDrag.hint": "Arrastra el encabezado para mover la barra lateral de medios. Pulsa Esc para cancelar.",
@@ -8885,6 +8886,7 @@
     "media.layout.dockLeft": "Acoplar a la izquierda",
     "media.layout.dockRight": "Acoplar a la derecha",
     "media.layout.dockBottom": "Acoplar abajo",
+    "media.layout.dockTop": "Acoplar arriba",
     "media.layout.lockedDrag": "El diseño está bloqueado · desbloquéalo en el menú del panel",
     "media.layout.lockedReason": "Desbloquea el diseño para cambiar las posiciones.",
     "media.layout.reset.locked": "Desbloquea el diseño para restablecerlo."

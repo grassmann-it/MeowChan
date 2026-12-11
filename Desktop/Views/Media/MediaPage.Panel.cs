@@ -73,7 +73,8 @@ public sealed partial class MediaPage
     /// <summary>Whether the panel is chosen but hidden because the available vertical height is too short for the bottom dock.</summary>
     internal bool IsPanelCollapsedByHeight => _panelCollapsedByHeight;
     /// <summary>Whether the panel is currently docked below the grid rather than on the side.</summary>
-    internal bool IsPanelAtBottom => _panelShown && _panelAtBottom;
+    private bool _panelAtTop;
+    internal bool IsPanelAtBottom => _panelShown && _panelAtBottom && !_panelAtTop;
     internal MediaSidebarPlacement PanelPlacement => _panelPlacement;
     internal int PanelDockHeight => _panelDockHeight;
     internal Func<MediaSidebarPlacement, int, Task>? SavePanelDockAsync { get; set; }
@@ -599,7 +600,8 @@ public sealed partial class MediaPage
             () => !_layoutLocked && _panelShown && _panelAtBottom,
             "media.panel.resize",
             readContentMinimumHeight: MediaPanelContentMinimumHeight,
-            canResize: () => !_layoutLocked);
+            canResize: () => !_layoutLocked,
+            atTop: () => _panelAtTop);
 
     // ---- following the selection ----------------------------------------------------------------------------------------------------
 

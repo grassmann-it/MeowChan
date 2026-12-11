@@ -74,7 +74,7 @@ internal static class MediaLayoutMenu
     internal const string IdPrefix = "media.layout.";
     internal const string TagListId = IdPrefix + "tagList", SideLeftId = IdPrefix + "side.left", SideRightId = IdPrefix + "side.right",
         PanelId = IdPrefix + "panel", PanelSideLeftId = IdPrefix + "panelSide.left", PanelSideRightId = IdPrefix + "panelSide.right",
-        PanelPlacementBottomId = IdPrefix + "panelPlacement.bottom", PanelPlacementAutoId = IdPrefix + "panelPlacement.auto",
+        PanelPlacementBottomId = IdPrefix + "panelPlacement.bottom", PanelPlacementTopId = IdPrefix + "panelPlacement.top", PanelPlacementAutoId = IdPrefix + "panelPlacement.auto",
         ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status",
         CaptionNameId = IdPrefix + "caption.name", CaptionTagsId = IdPrefix + "caption.tags", CaptionQueueId = IdPrefix + "caption.queue",
         CaptionSourceId = IdPrefix + "caption.source", CaptionDetailsId = IdPrefix + "caption.details",
@@ -90,6 +90,7 @@ internal static class MediaLayoutMenu
         PanelSideLeftId,
         PanelSideRightId,
         PanelPlacementBottomId,
+        PanelPlacementTopId,
         PanelPlacementAutoId
     ];
 
@@ -99,6 +100,7 @@ internal static class MediaLayoutMenu
         PanelSideLeftId => MediaPanelKeys.PlacementLeftCommandId,
         PanelSideRightId => MediaPanelKeys.PlacementRightCommandId,
         PanelPlacementBottomId => MediaPanelKeys.PlacementBottomCommandId,
+        PanelPlacementTopId => MediaPanelKeys.PlacementTopCommandId,
         PanelPlacementAutoId => MediaPanelKeys.PlacementAutoCommandId,
         _ => null
     };
@@ -108,6 +110,7 @@ internal static class MediaLayoutMenu
         MediaPanelKeys.PlacementLeftCommandId => PanelSideLeftId,
         MediaPanelKeys.PlacementRightCommandId => PanelSideRightId,
         MediaPanelKeys.PlacementBottomCommandId => PanelPlacementBottomId,
+        MediaPanelKeys.PlacementTopCommandId => PanelPlacementTopId,
         MediaPanelKeys.PlacementAutoCommandId => PanelPlacementAutoId,
         _ => null
     };
@@ -124,7 +127,7 @@ internal static class MediaLayoutMenu
     {
         ArgumentNullException.ThrowIfNull(current);
         string rowId = RowIdForCommand(rowOrCommandId) ?? rowOrCommandId;
-        if (rowId is not (PanelSideLeftId or PanelSideRightId or PanelPlacementBottomId or PanelPlacementAutoId))
+        if (rowId is not (PanelSideLeftId or PanelSideRightId or PanelPlacementBottomId or PanelPlacementTopId or PanelPlacementAutoId))
             return null;
         if (layoutLocked)
             return Texts.T("media.layout.lockedReason");
@@ -137,7 +140,7 @@ internal static class MediaLayoutMenu
     {
         if (rowId is PanelSideLeftId or PanelSideRightId && !room.SideFits)
             return Texts.T("media.layout.panelPlacement.needsWidth", room.MinimumSideWidthDip);
-        if (rowId == PanelPlacementBottomId && !room.BottomFits)
+        if (rowId is PanelPlacementBottomId or PanelPlacementTopId && !room.BottomFits)
             return Texts.T("media.layout.panelPlacement.needsHeight", room.MinimumBottomHeightDip);
         return null;
     }
@@ -162,6 +165,8 @@ internal static class MediaLayoutMenu
             yield return EdgeChoice(PanelDragEdge.Right, PanelSideRightId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Right);
         if (PanelDockAvailability.Allows(PanelDragEdge.Bottom))
             yield return EdgeChoice(PanelDragEdge.Bottom, PanelPlacementBottomId, placement == MediaSidebarPlacement.Bottom);
+        if (PanelDockAvailability.Allows(PanelDragEdge.Top))
+            yield return EdgeChoice(PanelDragEdge.Top, PanelPlacementTopId, placement == MediaSidebarPlacement.Top);
         yield return Choice(PanelPlacementAutoId, "detail.previewPlacementAuto", "columns", placement == MediaSidebarPlacement.Auto);
 
         LayoutMenuRow EdgeChoice(PanelDragEdge edge, string id, bool selected) =>
@@ -247,8 +252,12 @@ internal static class MediaLayoutMenu
         rows.Add(new(LayoutMenuRowKind.Toggle, PanelId, Texts.T("media.layout.panel"))
         {
             Checked = now.Panel, Hint = now.Panel ? panelHint : null, CommandId = MediaPanelKeys.ToggleCommandId,
-            IconKey = placement == MediaSidebarPlacement.Bottom ? "panel-bottom"
-                : now.PanelSide == MediaPanelSide.Left ? "panel-left" : "panel-right"
+            IconKey = placement switch
+            {
+                MediaSidebarPlacement.Bottom => PanelDragZones.Icon(PanelDragEdge.Bottom),
+                MediaSidebarPlacement.Top => PanelDragZones.Icon(PanelDragEdge.Top),
+                _ => now.PanelSide == MediaPanelSide.Left ? "panel-left" : "panel-right"
+            }
         });
         rows.AddRange(PlacementRows(placement, now.PanelSide, id => PlacementDisabledReason(id, now, panelRoom, layoutLocked)));
         Separator();
@@ -286,6 +295,7 @@ internal static class MediaLayoutMenu
             case PanelSideLeftId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Left }, PanelPlacement = MediaSidebarPlacement.Right };
             case PanelSideRightId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Right };
             case PanelPlacementBottomId: return state.LayoutLocked ? state : state with { PanelPlacement = MediaSidebarPlacement.Bottom };
+            case PanelPlacementTopId: return state.LayoutLocked ? state : state with { PanelPlacement = MediaSidebarPlacement.Top };
             case PanelPlacementAutoId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Auto };
             case ChipsId: return state with { Layout = now with { FilterChips = !now.FilterChips } };
             case StatusId: return state with { Layout = now with { StatusLine = !now.StatusLine } };

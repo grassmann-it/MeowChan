@@ -4,7 +4,7 @@ using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan;
 
-internal enum ThreadPreviewSlot { None, Right, Bottom, Left }
+internal enum ThreadPreviewSlot { None, Right, Bottom, Left, Top }
 
 internal static class ThreadPreviewRules
 {
@@ -18,6 +18,7 @@ internal static class ThreadPreviewRules
         bool? wasOnSide = null) =>
         !detailsOpen ? ThreadPreviewSlot.None : placement switch
         {
+            ThreadPreviewPlacement.Top when PanelDockAvailability.Allows(PanelDragEdge.Top) => ThreadPreviewSlot.Top,
             ThreadPreviewPlacement.Left when PanelDockAvailability.Allows(PanelDragEdge.Left) => ThreadPreviewSlot.Left,
             ThreadPreviewPlacement.Bottom when PanelDockAvailability.Allows(PanelDragEdge.Bottom) => ThreadPreviewSlot.Bottom,
             ThreadPreviewPlacement.Right when PanelDockAvailability.Allows(PanelDragEdge.Right) => ThreadPreviewSlot.Right,

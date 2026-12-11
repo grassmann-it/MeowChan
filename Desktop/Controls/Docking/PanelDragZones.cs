@@ -9,13 +9,13 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
-internal enum PanelDragEdge { Left, Right, Bottom }
+internal enum PanelDragEdge { Left, Right, Bottom, Top }
 
 /// <summary>Dock feedback has no effect on the workspace's desired size or pointer routing.</summary>
 internal sealed class PanelDragZones : Panel
 {
     private static readonly PanelDragEdge[] Edges = Enum.GetValues<PanelDragEdge>();
-    private const double SideShare = .28, SideMaximum = 440, BottomShare = .36, BottomMaximum = 380;
+    private const double SideShare = .28, SideMaximum = 440, HorizontalShare = .28, HorizontalMaximum = 380;
     private const double Inset = WorkspaceMetrics.Space8;
     private readonly bool _includeLeft;
     private readonly Border[] _targets = new Border[Edges.Length];
@@ -28,7 +28,7 @@ internal sealed class PanelDragZones : Panel
         Classes = { "workspace-body-text" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
     };
     private Point _pointer;
-    private bool _bottomFits;
+    private bool _bottomFits, _topFits;
 
     internal PanelDragZones(bool includeLeft, string namePrefix)
     {
@@ -79,6 +79,7 @@ internal sealed class PanelDragZones : Panel
     {
         PanelDragEdge.Left => "panel-left",
         PanelDragEdge.Right => "panel-right",
+        PanelDragEdge.Top => "arrow-up",
         _ => "panel-bottom"
     };
 
@@ -86,24 +87,32 @@ internal sealed class PanelDragZones : Panel
     {
         PanelDragEdge.Left => "media.layout.dockLeft",
         PanelDragEdge.Right => "media.layout.dockRight",
+        PanelDragEdge.Top => "media.layout.dockTop",
         _ => "media.layout.dockBottom"
     };
 
     internal bool IsDragging => IsVisible && _scrim.IsVisible;
 
-    internal static Rect ZoneBounds(Size area, PanelDragEdge edge, bool bottomFits = true)
+    internal static Rect ZoneBounds(Size area, PanelDragEdge edge, bool bottomFits = true, bool? topFits = null)
     {
         if (area.Width <= 2 * Inset || area.Height <= 2 * Inset
             || !double.IsFinite(area.Width) || !double.IsFinite(area.Height)) return default;
 
-        double bottomHeight = bottomFits ? Math.Min(Math.Min(BottomMaximum, area.Height * BottomShare), area.Height - 2 * Inset) : 0;
+        double innerWidth = area.Width - 2 * Inset;
+        double innerHeight = area.Height - 2 * Inset;
+        double horizontalHeight = Math.Min(HorizontalMaximum, innerHeight * HorizontalShare);
+        double top = (topFits ?? bottomFits) ? horizontalHeight : 0;
+        double bottom = bottomFits ? horizontalHeight : 0;
+        if (edge == PanelDragEdge.Top) return new Rect(Inset, Inset, innerWidth, top);
         if (edge == PanelDragEdge.Bottom)
-            return new Rect(Inset, area.Height - Inset - bottomHeight, area.Width - 2 * Inset, bottomHeight);
+            return new Rect(Inset, area.Height - Inset - bottom, innerWidth, bottom);
 
-        double width = Math.Min(Math.Min(SideMaximum, area.Width * SideShare), area.Width - 2 * Inset);
-        double height = Math.Max(0, area.Height - bottomHeight - WorkspaceMetrics.Space24);
+        double gap = Math.Min(Inset, innerHeight / 10);
+        double y = top > 0 ? Inset + top + gap : Inset;
+        double end = bottom > 0 ? area.Height - Inset - bottom - gap : area.Height - Inset;
+        double width = Math.Min(SideMaximum, innerWidth * SideShare);
         double x = edge == PanelDragEdge.Left ? Inset : area.Width - Inset - width;
-        return new Rect(x, Inset, width, height);
+        return new Rect(x, y, width, end - y);
     }
 
     internal static PanelDragEdge? HitTest(Size area, Point point, bool sideFits, bool bottomFits, bool includeLeft = true)
@@ -111,21 +120,23 @@ internal sealed class PanelDragZones : Panel
         foreach (PanelDragEdge edge in Edges)
         {
             if (!CanShow(edge, sideFits, bottomFits, includeLeft)) continue;
-            Rect bounds = ZoneBounds(area, edge, bottomFits);
+            Rect bounds = ZoneBounds(area, edge, bottomFits && PanelDockAvailability.Allows(PanelDragEdge.Bottom),
+                bottomFits && PanelDockAvailability.Allows(PanelDragEdge.Top));
             if (bounds.Width > 0 && bounds.Height > 0 && bounds.Contains(point)) return edge;
         }
         return null;
     }
 
     private static bool CanShow(PanelDragEdge edge, bool sideFits, bool bottomFits, bool includeLeft) =>
-        PanelDockAvailability.Allows(edge) && (edge == PanelDragEdge.Bottom ? bottomFits
+        PanelDockAvailability.Allows(edge) && (edge is PanelDragEdge.Bottom or PanelDragEdge.Top ? bottomFits
             : sideFits && (edge != PanelDragEdge.Left || includeLeft));
 
     internal Border Zone(PanelDragEdge edge) => _targets[(int)edge];
 
     internal void Show(bool sideFits, bool bottomFits, string title)
     {
-        _bottomFits = bottomFits;
+        _bottomFits = bottomFits && PanelDockAvailability.Allows(PanelDragEdge.Bottom);
+        _topFits = bottomFits && PanelDockAvailability.Allows(PanelDragEdge.Top);
         _notice.IsVisible = false;
         _scrim.IsVisible = _label.IsVisible = true;
         _title.Text = title;
@@ -155,8 +166,8 @@ internal sealed class PanelDragZones : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         _scrim.Measure(availableSize);
-        foreach (PanelDragEdge edge in Edges) Zone(edge).Measure(ZoneBounds(availableSize, edge, _bottomFits).Size);
-        Size labelRoom = new(Math.Min(BottomMaximum, Math.Max(0, availableSize.Width - 2 * Inset)), availableSize.Height);
+        foreach (PanelDragEdge edge in Edges) Zone(edge).Measure(ZoneBounds(availableSize, edge, _bottomFits, _topFits).Size);
+        Size labelRoom = new(Math.Min(HorizontalMaximum, Math.Max(0, availableSize.Width - 2 * Inset)), availableSize.Height);
         _label.Measure(labelRoom);
         _notice.Measure(labelRoom);
         return default;
@@ -165,7 +176,7 @@ internal sealed class PanelDragZones : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         _scrim.Arrange(new Rect(finalSize));
-        foreach (PanelDragEdge edge in Edges) Zone(edge).Arrange(ZoneBounds(finalSize, edge, _bottomFits));
+        foreach (PanelDragEdge edge in Edges) Zone(edge).Arrange(ZoneBounds(finalSize, edge, _bottomFits, _topFits));
 
         Size label = _label.DesiredSize;
         double x = Math.Clamp(_pointer.X + Inset, 0, Math.Max(0, finalSize.Width - label.Width));

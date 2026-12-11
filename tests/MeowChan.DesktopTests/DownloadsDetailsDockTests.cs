@@ -87,6 +87,18 @@ public sealed class DownloadsDetailsDockTests
         Drag(PanelDragEdge.Bottom, cancel: true);
         Assert.Equal(0, Grid.GetRow(panel));
         Assert.True(close.IsFocused);
+        Drag(PanelDragEdge.Top);
+        Assert.Equal(ThreadPreviewPlacement.Top, window.SessionHost.Config.ThreadPreviewPlacement);
+        var results = fixture.Find<Control>("DownloadsPanel");
+        var tools = fixture.Find<Control>("DownloadsResultsHeader");
+        var detailsGrip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
+        var resultsBody = fixture.Find<Control>("ThreadsResultPanel");
+        double Top(Control control) => control.TranslatePoint(default, workspace)!.Value.Y;
+        Assert.True(Top(results) < Top(panel));
+        Assert.True(Top(tools) + tools.Bounds.Height <= Top(panel) + 1);
+        Assert.True(Top(panel) + panel.Bounds.Height <= Top(detailsGrip) + 1);
+        Assert.True(Top(detailsGrip) + detailsGrip.Bounds.Height <= Top(resultsBody) + 1);
+        Assert.True(close.IsFocused);
         Drag(PanelDragEdge.Bottom);
         Assert.Equal(2, Grid.GetRow(panel));
         Assert.True(close.IsFocused);
@@ -152,7 +164,7 @@ public sealed class DownloadsDetailsDockTests
         flyout.ShowAt(button);
         fixture.Layout();
         var menu = Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(flyout.Content).Content);
-        Assert.Equal(new[] { MediaPanelKeys.PlacementLeftCommandId, MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementAutoCommandId },
+        Assert.Equal(new[] { MediaPanelKeys.PlacementLeftCommandId, MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementTopCommandId, MediaPanelKeys.PlacementAutoCommandId },
             menu.Model!.Interactive.Where(row => row.CommandId != null).Select(row => row.CommandId));
         Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!.Focus(NavigationMethod.Tab));
         Press(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!, Key.Down);

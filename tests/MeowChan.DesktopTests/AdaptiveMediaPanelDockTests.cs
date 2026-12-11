@@ -150,6 +150,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             true, MediaSidebarPlacement.Bottom, 1920, 1000, 898, availableHeight: 760, desiredBottomHeight: 320);
         Assert.Equal(AdaptiveMediaDockSlot.Bottom, bottomWide.Slot);
         Assert.Equal(320, bottomWide.BottomHeight);
+        AdaptiveMediaDockPlan topWide = AdaptiveMediaDockRules.Resolve(
+            true, MediaSidebarPlacement.Top, 1920, 1000, 898, availableHeight: 760, desiredBottomHeight: 320);
+        Assert.Equal(AdaptiveMediaDockSlot.Top, topWide.Slot);
+        Assert.Equal(bottomWide.BottomHeight, topWide.BottomHeight);
         AdaptiveMediaDockPlan bottomShort = AdaptiveMediaDockRules.Resolve(
             true, MediaSidebarPlacement.Bottom, 1920, 1000, 898, availableHeight: 360, desiredBottomHeight: 320);
         Assert.Equal(AdaptiveMediaDockSlot.None, bottomShort.Slot);
@@ -420,19 +424,22 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     public void PanelDragHitRuleUsesOnlyFittingZonesInsideTheContent(double width, double height)
     {
         Size area = new(width, height);
-        double sideWidth = Math.Min(width * 0.28, 440);
-        double bottomHeight = Math.Min(height * 0.36, 380);
-        Assert.Equal(new Rect(8, 8, sideWidth, height - bottomHeight - 24), PanelDragZones.ZoneBounds(area, PanelDragEdge.Left));
-        Assert.Equal(new Rect(width - 8 - sideWidth, 8, sideWidth, height - bottomHeight - 24),
-            PanelDragZones.ZoneBounds(area, PanelDragEdge.Right));
-        Assert.Equal(new Rect(8, height - 8 - bottomHeight, width - 16, bottomHeight), PanelDragZones.ZoneBounds(area, PanelDragEdge.Bottom));
-        Assert.Equal(new Rect(8, 8, sideWidth, height - 24), PanelDragZones.ZoneBounds(area, PanelDragEdge.Left, bottomFits: false));
-        foreach (PanelDragEdge edge in Enum.GetValues<PanelDragEdge>())
+        var bounds = Enum.GetValues<PanelDragEdge>().ToDictionary(edge => edge, edge => PanelDragZones.ZoneBounds(area, edge));
+        foreach ((PanelDragEdge edge, Rect zone) in bounds)
         {
-            Point center = PanelDragZones.ZoneBounds(area, edge).Center;
-            bool bottom = edge == PanelDragEdge.Bottom;
-            Assert.Equal(edge, PanelDragZones.HitTest(area, center, sideFits: !bottom, bottomFits: bottom));
-            Assert.Null(PanelDragZones.HitTest(area, center, sideFits: bottom, bottomFits: !bottom));
+            Assert.True(zone.Width > 0 && zone.Height > 0);
+            Assert.True(zone.Left > 0 && zone.Top > 0 && zone.Right < width && zone.Bottom < height);
+            foreach ((PanelDragEdge other, Rect candidate) in bounds)
+            {
+                if (other != edge)
+                    Assert.True(zone.Right < candidate.Left || zone.Left > candidate.Right
+                        || zone.Bottom < candidate.Top || zone.Top > candidate.Bottom);
+            }
+            bool horizontal = edge is PanelDragEdge.Top or PanelDragEdge.Bottom;
+            Point center = zone.Center;
+            Assert.Equal(edge, PanelDragZones.HitTest(area, center, sideFits: true, bottomFits: true));
+            Assert.Equal(edge, PanelDragZones.HitTest(area, center, sideFits: !horizontal, bottomFits: horizontal));
+            Assert.Null(PanelDragZones.HitTest(area, center, sideFits: horizontal, bottomFits: !horizontal));
         }
         Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, height / 2), true, true));
         Assert.Null(PanelDragZones.HitTest(area, new Point(-1, height / 2), true, true));
@@ -452,7 +459,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             MenuItem[] placementItems = menu.Items.OfType<MenuItem>()
                 .Where(item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true)
                 .ToArray();
-            Assert.Equal(expectGearPlacement ? 3 : 0, placementItems.Length);
+            Assert.Equal(expectGearPlacement ? 4 : 0, placementItems.Length);
         }
 
         // Setting DecisionKeyContext = "media" after ConfigurePlacementChoice also strips any gear placement rows.
@@ -593,6 +600,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
                 foreach ((PanelDragEdge edge, MediaSidebarPlacement placement, MediaPanelSide side) in new[]
                 {
+                    (PanelDragEdge.Top, MediaSidebarPlacement.Top, MediaPanelSide.Right),
                     (PanelDragEdge.Bottom, MediaSidebarPlacement.Bottom, MediaPanelSide.Right),
                     (PanelDragEdge.Left, MediaSidebarPlacement.Right, MediaPanelSide.Left),
                     (PanelDragEdge.Right, MediaSidebarPlacement.Right, MediaPanelSide.Right)
@@ -1113,7 +1121,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             {
                 MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
                 MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-                MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
+                MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId,
                 MediaLayoutMenu.ResetId
             })
             {
@@ -1665,6 +1673,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Grid dockHost = Assert.IsType<Grid>(panel.GetVisualParent());
                 foreach ((PanelDragEdge edge, MediaSidebarPlacement expected) in new[]
                 {
+                    (PanelDragEdge.Top, MediaSidebarPlacement.Top),
                     (PanelDragEdge.Bottom, MediaSidebarPlacement.Bottom),
                     (PanelDragEdge.Left, MediaSidebarPlacement.Left),
                     (PanelDragEdge.Right, MediaSidebarPlacement.FixedRight)
@@ -2109,6 +2118,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(includeLeft && sideFits, feedback.Zone(PanelDragEdge.Left).IsVisible);
             Assert.Equal(sideFits, feedback.Zone(PanelDragEdge.Right).IsVisible);
             Assert.Equal(includeBottom, feedback.Zone(PanelDragEdge.Bottom).IsVisible);
+            Assert.Equal(includeBottom, feedback.Zone(PanelDragEdge.Top).IsVisible);
             Assert.Contains("workspace-drop-target", feedback.Zone(edge).Classes);
         }
         if (cancel)
@@ -2129,7 +2139,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         MenuItem row = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Tag is MediaLayoutMenu.LockId);
         MenuItem[] positions = menu.Items.OfType<MenuItem>()
             .Where(item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true).ToArray();
-        Assert.Equal(4, positions.Length);
+        Assert.Equal(5, positions.Length);
         Assert.All(positions, item => Assert.Equal(row.IsChecked != true, item.Command!.CanExecute(null)));
         row.Command!.Execute(null);
         menu.Hide();

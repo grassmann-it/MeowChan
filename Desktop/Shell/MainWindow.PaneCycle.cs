@@ -14,6 +14,8 @@ public partial class MainWindow
     private readonly record struct PaneFocus(Control? Target, Control? Scope = null,
         Func<NavigationMethod, bool>? Focus = null, Control? OrderAnchor = null);
 
+    private Control DownloadsPaneTarget => IsDownloadsWatcherTab ? DownloadsWatcherList : DownloadList(BoardsTab.IsSelected);
+
     // Targets are resolved against the current page and dock without opening or selecting anything.
     private PaneFocus[] WorkspaceFocusPanes() => (_selectedPage, _largeReaderOpen) switch
     {
@@ -24,8 +26,8 @@ public partial class MainWindow
         ],
         (WorkspacePage.Downloads, false) =>
         [
-            new(IsDownloadsWatcherTab ? (Control)DownloadsWatcherList : DownloadList(BoardsTab.IsSelected),
-                DownloadsListColumn),
+            new(DownloadsPaneTarget, DownloadsListColumn,
+                OrderAnchor: _downloadsDetailsAtTop ? DownloadsPaneTarget : DownloadsListColumn),
             new(InspectorPreviewTabs.SelectedItem as TabItem, InspectorLayout, OrderAnchor: WorkspaceInspector),
             InspectorMediaStageHost.IsEffectivelyVisible
                 ? new(InspectorMediaStage, InspectorMediaStageHost, OrderAnchor: WorkspaceInspector)
@@ -61,7 +63,8 @@ public partial class MainWindow
         {
             Control? anchor = pane.OrderAnchor ?? pane.Scope ?? pane.Target;
             Rect? bounds = pane.Target is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } target
-                && TopLevel.GetTopLevel(target) == this && anchor is not null && anchor.TranslatePoint(default, this) is { } origin
+                && TopLevel.GetTopLevel(target) == this && anchor is { Bounds.Height: > 0 }
+                && anchor.TranslatePoint(default, this) is { } origin
                 ? new Rect(origin, anchor.Bounds.Size) : null;
             return (Index: index, Bounds: bounds);
         }).Where(pane => pane.Bounds.HasValue).Select(pane => (pane.Index, Bounds: pane.Bounds.GetValueOrDefault())).ToArray();
