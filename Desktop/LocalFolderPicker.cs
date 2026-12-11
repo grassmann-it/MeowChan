@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 
@@ -11,15 +12,16 @@ public sealed record LocalFolderPickResult(LocalFolderPickStatus Status, string?
 /// <summary>The settings draft owns the result; storage objects never escape this boundary.</summary>
 public static class LocalFolderPicker
 {
-    public static async Task<LocalFolderPickResult> PickAsync(IStorageProvider? provider, string title)
+    public static async Task<LocalFolderPickResult> PickAsync(IStorageProvider? provider, string title, string? startPath = null)
     {
         try
         {
             if (provider?.CanPickFolder != true)
                 return new(LocalFolderPickStatus.Unavailable);
+            using IStorageFolder? start = await ResolveStartFolderAsync(provider, startPath);
             IReadOnlyList<IStorageFolder> folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = title, AllowMultiple = false
+                Title = title, AllowMultiple = false, SuggestedStartLocation = start
             });
             try
             {
@@ -40,4 +42,24 @@ public static class LocalFolderPicker
         }
         catch (Exception error) { return new(LocalFolderPickStatus.Failed, Error: error.Message); }
     }
+    private static async Task<IStorageFolder?> ResolveStartFolderAsync(IStorageProvider provider, string? path)
+    {
+        if (path == null || !Path.IsPathFullyQualified(path)) return null;
+        try
+        {
+            string? existing = await Task.Run(() =>
+            {
+                string? candidate = Path.TrimEndingDirectorySeparator(path);
+                while (candidate != null && !Directory.Exists(candidate))
+                    candidate = Path.GetDirectoryName(candidate);
+                return candidate;
+            });
+            return existing == null ? null : await provider.TryGetFolderFromPathAsync(existing);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
 }

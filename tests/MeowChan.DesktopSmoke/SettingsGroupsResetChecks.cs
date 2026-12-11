@@ -98,8 +98,8 @@ internal static class SettingsGroupsResetChecks
                 $"Downloads performance group reset did not restore defaults (72h, 60/min): hours={hoursInput.Value}, rate={rateInput.Value}.");
             Require(editor.DownloadPath == untouchedPath,
                 $"Downloads performance group reset clobbered DownloadPath: '{editor.DownloadPath}'.");
-            Require(editor.FindControl<TextBlock>("SettingsResetStatus")!.IsVisible,
-                "Downloads performance group reset did not display SettingsResetStatus.");
+            Require(editor.FindControl<TextBlock>("SettingsFooterStatusText")!.Text == Texts.T("settings.reset.done"),
+                "Downloads performance group reset did not display the confirmation by Save.");
             Require(File.ReadAllText(settingsFile) == fileBeforeResets,
                 "Downloads performance group reset wrote settings.json instead of remaining draft-only.");
             Program.CaptureWindow(window, "smoke-settings-downloads-group-reset.png");

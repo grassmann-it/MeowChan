@@ -4897,6 +4897,7 @@
     "menu.unavailable.target": "Obecnie niedostępne dla tego celu.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Prywatność podglądów",
+    "booru.previewPrivacy.short": "Prywatność",
     "booru.previewPrivacy.hidden": "Podgląd ukryty",
     "booru.previewPrivacy.reveal": "Przesuń tutaj wskaźnik lub przytrzymaj {0}, aby odsłonić podgląd",
     "booru.previewPrivacy.revealPointer": "Przesuń tutaj wskaźnik, aby odsłonić podgląd",

@@ -138,7 +138,8 @@ internal sealed partial class BooruWorkbenchView
                 compactGap ? WorkspaceTokens.IconTextGapCompact : WorkspaceTokens.IconTextGap);
         }
 
-        internal double NaturalWidth(TemplatedControl button, double square, bool labelled = true, FontWeight? reserveWeight = null)
+        internal double NaturalWidth(TemplatedControl button, double square, bool labelled = true, FontWeight? reserveWeight = null,
+            string? labelText = null)
         {
             double gap = GapFor(button, labelled);
             double trailing = Children.Count > 2 && Children[2] is IconGlyph glyph ? glyph.SlotSize + gap : 0;
@@ -146,7 +147,7 @@ internal sealed partial class BooruWorkbenchView
             if (labelled)
             {
                 // Hidden buttons may not have a content presenter yet. Measure with the owner's typography.
-                _measure.Text = Text;
+                _measure.Text = labelText ?? Text;
                 _measure.FontFamily = button.FontFamily;
                 _measure.FontSize = button.FontSize;
                 _measure.FontWeight = reserveWeight ?? button.FontWeight;
@@ -229,9 +230,8 @@ internal sealed partial class BooruWorkbenchView
 
             _actionTier = ToolbarLabelTiers.Resolve(width, _actionTier, [1476, 1056]);
             _view._watcherLabel.ShowLabel = _actionTier == 0;
-            _view._privacyLabel.ShowLabel = _actionTier <= 1;
             _view._openWatchers.Width = _actionTier == 0 ? Math.Min(_view._watcherLabel.NaturalWidth(_view._openWatchers, _height), 136) : _height;
-            _view._previewPrivacyButton.Width = _actionTier <= 1 ? Math.Min(_view._privacyLabel.NaturalWidth(_view._previewPrivacyButton, _height), 154) : _height;
+            MeasurePrivacyAction();
             _view._pageActions.Measure(Avalonia.Size.Infinity);
             _tabBudget = Math.Max(0, width - _view._pageActions.DesiredSize.Width - ToolbarGroupGap);
             _view._tabRow.Measure(new Size(_tabBudget, _height));
@@ -252,6 +252,27 @@ internal sealed partial class BooruWorkbenchView
             bool secondSearchRow = _wrap && (hasRefresh || hasResultTools);
             double rows = search ? (secondSearchRow ? 3 : 2) : 1;
             return new Size(width, rows * _height + (rows - 1) * WorkspaceTokens.Space(8));
+        }
+
+        private void MeasurePrivacyAction()
+        {
+            const double maximumLabelledWidth = 154;
+            ToolbarLabel face = _view._privacyLabel;
+            ToggleButton button = _view._previewPrivacyButton;
+            string label = _view._privacyFullLabel;
+            double width = _height;
+            if (_actionTier <= 1)
+            {
+                width = Math.Ceiling(face.NaturalWidth(button, _height, labelText: label));
+                if (width > maximumLabelledWidth)
+                {
+                    label = Texts.T("booru.previewPrivacy.short");
+                    width = Math.Ceiling(face.NaturalWidth(button, _height, labelText: label));
+                }
+            }
+            face.Text = label;
+            face.ShowLabel = _actionTier <= 1 && width <= maximumLabelledWidth;
+            button.Width = face.ShowLabel ? width : _height;
         }
 
         private void MeasureSearch(double width, bool hasResultTools, bool hasRefresh)

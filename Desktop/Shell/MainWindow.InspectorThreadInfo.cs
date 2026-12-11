@@ -51,7 +51,7 @@ public partial class MainWindow
         }
 
         ThreadSnapshot snapshot = row.Snapshot;
-        SetInspectorInfoFact(InspectorInfoLastCheck, TimestampText.Detail(snapshot.LastCheckAtUtc));
+        SetInspectorInfoFact(InspectorInfoLastCheck, TimestampText.Detail(snapshot.LastCheckAtUtc, includeSeconds: true));
         SetInspectorInfoFact(InspectorInfoNextCheck, _session.Projection.IsPaused ? Texts.T("detail.infoPaused")
             : row.NextCheckText.Length == 0 ? null : TimestampText.Detail(snapshot.NextCheckAtUtc));
         InspectorInfoChecks.IsVisible = InspectorInfoLastCheck.Parent is Control { IsVisible: true }

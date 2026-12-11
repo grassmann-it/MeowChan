@@ -388,9 +388,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
     private readonly TextBlock _suggestionsHeading = new TrimTipTextBlock { FontWeight = FontWeight.SemiBold, Classes = { "workspace-meta" } };
     private readonly TextBlock _layerHeading = new() { Classes = { "workspace-meta" }, IsVisible = false };
-    private readonly TextBlock _layerActions = new TrimTipTextBlock { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _layerEscape = new() { Classes = { "workspace-meta" } };
-    private Grid? _layerHint;
+    private readonly TextBlock _layerActions = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Name = "QuickTagLayerActions" };
+    private readonly TextBlock _layerEscape = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Name = "QuickTagLayerEscape" };
+    private StackPanel? _layerHint;
     private TagKeyLayer _layer = TagKeyLayer.Picture;
     private bool _canSkip;
     private readonly TextBlock _suggestionLegend = new() { Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
@@ -732,8 +732,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         DockPanel.SetDock(_layerHeading, Dock.Right);
         if (HasPictureLayer)
         {
-            Grid.SetColumn(_layerEscape, 1);
-            _layerHint = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
+            _layerHint = new StackPanel { Spacing = WorkspaceMetrics.Space4,
                 Children = { _layerActions, _layerEscape } };
             _fieldArea.Children.Add(_layerHint);
             _input.PropertyChanged += (_, e) =>

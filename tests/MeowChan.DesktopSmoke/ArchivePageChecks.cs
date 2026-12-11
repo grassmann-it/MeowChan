@@ -27,6 +27,7 @@ internal static class ArchivePageChecks
         await ArchiveSearchStateChecks.RunAsync();
         await CheckArchiveColumnsAsync(page);
         await CheckEmptySearchAsync(window, page);
+        await CheckDownFromSearchAsync(page);
         await ReaderPassiveFocusChecks.RunAsync(window, page, id);
         ListBox threads = page.FindControl<ListBox>("ArchiveThreads")!;
         threads.SelectedIndex = 0;
@@ -248,7 +249,42 @@ internal static class ArchivePageChecks
                 await Program.WaitUntilAsync(() => window.GetVisualDescendants().OfType<ArchiveAttachmentView>()
                     .Any(view => view.Thumbnail.Source is Bitmap));
                 Program.CaptureWindow(window, $"smoke-archive-{mode.ToLowerInvariant()}-{language}-minimum.png");
-                // ARCH-DENSE-01: the reader pane ends with its content border; no footer row is left below it,
+                private static async Task CheckDownFromSearchAsync(ArchivePage page)
+    {
+        TextBox search = page.FindControl<TextBox>("ArchiveSearchText")!;
+        Control results = page.ThreadListFocusTarget;
+        object? Selected() => results switch
+        {
+            ListBox cards => cards.SelectedItem,
+            DataGrid table => table.SelectedItem,
+            _ => null
+        };
+        void ClearSelection()
+        {
+            if (results is ListBox cards) cards.SelectedItems!.Clear();
+            else ((DataGrid)results).SelectedItems.Clear();
+        }
+        static void SendDown(Control control) => control.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down
+        });
+
+        ClearSelection();
+        Require(search.Focus(), "Could not focus the archive text search.");
+        SendDown(search);
+        Require(results.IsKeyboardFocusWithin && Selected() is ArchiveThreadRow,
+            "Down from the archive search must focus and select its first result.");
+        await Program.WaitUntilAsync(() => !page.IsBusy);
+
+        ClearSelection();
+        Require(results.Focus(), "Could not focus the unselected archive results.");
+        SendDown(results);
+        Require(Selected() is ArchiveThreadRow, "Down in an unselected result list must select its first row.");
+        await Program.WaitUntilAsync(() => !page.IsBusy);
+        ClearSelection();
+    }
+
+    // ARCH-DENSE-01: the reader pane ends with its content border; no footer row is left below it,
                 // and without an error the status row reserves nothing (messages are an overlay).
                 Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
                 Grid root = page.FindControl<Grid>("ArchiveRoot")!;

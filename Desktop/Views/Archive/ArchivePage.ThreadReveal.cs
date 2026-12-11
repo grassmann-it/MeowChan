@@ -27,7 +27,7 @@ public partial class ArchivePage
     internal sealed record ThreadRevealPlan(ThreadRevealKind Kind, ArchiveSearchRequest? Request = null, int Offset = 0);
 
     /// <summary>What a reveal did; <see cref="RestoreSearch"/> (only after <see cref="ThreadRevealKind.SearchReplaced"/>) puts the replaced search back.</summary>
-    internal sealed record ThreadReveal(ThreadRevealKind Kind, Func<Task<bool>>? RestoreSearch = null)
+    internal sealed record ThreadReveal(ThreadRevealKind Kind, Func<bool, Task<bool>>? RestoreSearch = null)
     {
         internal static readonly ThreadReveal None = new(ThreadRevealKind.None);
     }
@@ -98,17 +98,33 @@ public partial class ArchivePage
         if (!committed || !ArchiveVisibleRows.Any(row => row.Summary.Id == thread)) return ThreadReveal.None;
         if (!replaced) return new(plan.Kind);
         // The way back: the previous search and page, as long as the replaced search is still the applied one (a search of the user's own
-        // meanwhile stands). The reader keeps the thread it shows (re-read at its position, as after any list page); the list selects it
-        // again where the previous page holds it.
-        return new(plan.Kind, async () =>
+        // meanwhile stands). The toast can restore the search while the reader is still open.
+        // On return to Media or Tagging, clear that thread from the inline reader if it is outside the restored page.
+        return new(plan.Kind, async returningToOrigin =>
         {
-            if (_ended || _busy || !CanRead || !ReferenceEquals(_appliedSearch, request)) return false;
+            if (_ended || _busy || !CanRead) return false;
+            if (returningToOrigin && ReferenceEquals(_appliedSearch, applied))
+            {
+                ClearHiddenJumpThread();
+                return true;
+            }
+            if (!ReferenceEquals(_appliedSearch, request)) return false;
             return await LoadListAsync(NewListLoad(applied, offsetBefore, afterCommit: () =>
             {
                 WriteSearchDraft(applied.Spec);
                 SelectOnlyThread(thread);
-            }));
+                if (returningToOrigin) ClearHiddenJumpThread();
+            }) with { ReloadShownThread = !returningToOrigin });
         });
+
+        void ClearHiddenJumpThread()
+        {
+            if (_selectedThread == thread && !_largeReader && !ArchiveVisibleRows.Any(row => row.Summary.Id == thread))
+            {
+                ClearQuoteHistory();
+                ClearArchiveThreadPresentation();
+            }
+        }
     }
 
     /// <summary>

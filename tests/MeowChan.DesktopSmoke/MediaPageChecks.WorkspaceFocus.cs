@@ -123,6 +123,14 @@ internal static partial class MediaPageChecks
         await WaitForPresentationAsync();
         Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), page.NameFilter),
             "Reactivating the current Media page must leave the search focused.");
+        await native.ChordAsync('1', MediaNativeInput.ControlLeft);
+        await UntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
+        Button mediaTab = window.FindControl<Button>("MediaNavigationButton")!;
+        Require(mediaTab.IsEffectivelyVisible, "The pointer focus check needs the Media footer tab.");
+        await native.ClickButtonAsync(mediaTab);
+        await UntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Media && page.Grid.IsKeyboardFocusWithin);
+        await native.KeyAsync(MediaNativeInput.Left);
+        await UntilAsync(() => FocusedTile() == preview && page.Grid.SelectedItem is MediaLibraryTileRow { Index: 1 });
         Console.WriteLine("SMOKE media workspace focus: Ctrl+1/Ctrl+3 on single and multiple selection, preview anchor, refresh retention, Right, Tab to splitter, inspector and search focus preserved.");
     }
 }

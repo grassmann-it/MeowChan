@@ -3,12 +3,14 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Persistence;
+using MeowChan.Interfaces;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
 namespace MeowChan.DesktopTests;
@@ -47,6 +49,44 @@ public sealed class InspectorMediaRetryTests
         Assert.False(problems.IsEffectivelyVisible);
         Assert.False(retry.IsEffectivelyVisible);
         Assert.Same(fixture.Find<TabItem>("InspectorPostTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void OpeningDetailsForAFailedFirstCheckShowsTheRetryAndUpdatesTheTimeWithinOneMinute() => Run(fixture =>
+    {
+        DateTimeOffset failedAt = new(2026, 12, 11, 12, 0, 5, TimeSpan.Zero);
+        DesktopThreadEntry entry = Thread(1);
+        entry = entry with { Snapshot = entry.Snapshot with
+        {
+            Activity = ThreadActivity.Error,
+            Content = new ThreadContentStatus(true, null, null, null, 0),
+            LastCheckFailure = new FailureInfo(FailureKind.Network, "Fixture offline"),
+            LastCheckAtUtc = failedAt
+        } };
+        fixture.ShowThreads([entry], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Assert.Same(fixture.Find<TabItem>("InspectorProblemsTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        Assert.False(fixture.Find<TextBlock>("InspectorNextStep").IsEffectivelyVisible);
+        ListBox list = fixture.Find<ListBox>("InspectorProblemList");
+        string action = Texts.T("command.watch.check");
+        Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == action);
+        Button check = Assert.Single(list.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, action));
+        Assert.True(check.IsEffectivelyEnabled);
+        string previous = Attempt();
+        Assert.Contains(failedAt.ToLocalTime().ToString("T", Texts.Culture), previous);
+
+        DateTimeOffset checkedAgain = failedAt.AddSeconds(4);
+        fixture.ShowThreads([entry with { Snapshot = entry.Snapshot with { LastCheckAtUtc = checkedAgain } }], 1);
+        fixture.Layout();
+        Assert.NotEqual(previous, Attempt());
+        Assert.Contains(checkedAgain.ToLocalTime().ToString("T", Texts.Culture), Attempt());
+
+        string Attempt() => Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Classes.Contains("workspace-meta")).Text!;
         return Task.CompletedTask;
     });
 

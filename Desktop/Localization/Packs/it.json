@@ -4862,6 +4862,7 @@
     "menu.unavailable.target": "Al momento non disponibile per questa destinazione.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Privacy delle anteprime",
+    "booru.previewPrivacy.short": "Privacy",
     "booru.previewPrivacy.hidden": "Anteprima nascosta",
     "booru.previewPrivacy.reveal": "Sposta qui il puntatore o tieni premuto {0} per mostrare l’anteprima",
     "booru.previewPrivacy.revealPointer": "Sposta qui il puntatore per mostrare l’anteprima",

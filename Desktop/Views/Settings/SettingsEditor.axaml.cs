@@ -107,8 +107,6 @@ namespace MeowChan
 
         private void SetStatusMessage(string? key, params object?[] arguments)
         {
-            // Every other status supersedes the reset confirmation, so its own header line goes with it.
-            if (key != "settings.reset.done") HideDraftResetStatus();
             _statusMessageState = key == null ? null : new LocalizedMessage(key, arguments);
             StatusMessage = _statusMessageState?.Render();
         }
@@ -1866,7 +1864,8 @@ namespace MeowChan
             try
             {
                 LocalFolderPickResult result = await LocalFolderPicker.PickAsync(
-                    TopLevel.GetTopLevel(this)?.StorageProvider, Texts.T("settings.pickerTitle"));
+                    TopLevel.GetTopLevel(this)?.StorageProvider, Texts.T("settings.pickerTitle"),
+                    DownloadDestinationValidator.Normalize(DownloadPath, _config.DownloadPathBaseDirectory).NormalizedPath);
                 if (_isClosed || !CanEditDraft || pickerRevision != _draftRevision) return;
                 restorePickerFocus = true;
                 switch (result.Status)

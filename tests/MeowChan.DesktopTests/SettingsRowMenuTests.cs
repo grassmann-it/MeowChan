@@ -192,7 +192,7 @@ public sealed class SettingsRowMenuTests : IDisposable
             Assert.Equal(defaultHelp, editor.RecheckTimerHelp);
             Assert.False(editor.GroupStates().Single(state => state.Id == group).HasError);
             AssertAtDefault(editor, input);
-            TextBlock status = editor.FindControl<TextBlock>("SettingsResetStatus")!;
+            TextBlock status = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
             Assert.True(status.IsVisible);
             Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
             Assert.Equal(Texts.T("settings.reset.done"), status.Text);

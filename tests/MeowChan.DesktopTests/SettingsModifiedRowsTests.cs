@@ -87,7 +87,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.False(recheckBadge.IsVisible);
             Assert.Equal(0, editor.ModifiedSettingsCount);
             Assert.Equal(180, config.RecheckTimer);
-            TextBlock resetStatus = editor.FindControl<TextBlock>("SettingsResetStatus")!;
+            TextBlock resetStatus = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
             Assert.True(resetStatus.IsVisible);
             Assert.Equal(Texts.T("settings.reset.done"), resetStatus.Text);
         }

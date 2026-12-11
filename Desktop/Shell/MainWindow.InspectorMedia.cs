@@ -409,7 +409,7 @@ public partial class MainWindow
             InspectorTabProblemActions.IsVisible = showTabRetry;
             ArrangeInspectorTabs();
         }
-        InspectorNextStep.IsVisible = !compact;
+        InspectorNextStep.IsVisible = !compact && !string.IsNullOrEmpty(InspectorNextStep.Text);
         if (InspectorInfoBody.IsVisible) UpdateInspectorInfoSectionsLayout();
     }
 

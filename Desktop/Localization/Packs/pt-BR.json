@@ -4862,6 +4862,7 @@
     "menu.unavailable.target": "Indisponível no momento para este alvo.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Privacidade das prévias",
+    "booru.previewPrivacy.short": "Privacidade",
     "booru.previewPrivacy.hidden": "Prévia oculta",
     "booru.previewPrivacy.reveal": "Mova o ponteiro para cá ou mantenha {0} pressionada para revelar a prévia",
     "booru.previewPrivacy.revealPointer": "Mova o ponteiro para cá para revelar a prévia",

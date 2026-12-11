@@ -475,6 +475,8 @@ public sealed partial class MediaPage
                 || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
                     != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0))
             ? TilePanel()?.CaptureAnchor() : null;
+        MediaLibraryTileRow? selectedInView = gridAnchor != null && SelectedRow is { } selected
+            && _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile) ? selected : null;
         MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
 
         bool right = plan.TagListSide == MediaTagListSide.Right, shown = MediaPanelColumns.TagListShown(_layout, bodyWidth, panelColumns, plan.Toolbar);
@@ -633,7 +635,11 @@ public sealed partial class MediaPage
         if (gridAnchor is { } kept)
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_lifetime.IsCancellationRequested) TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
+                if (_lifetime.IsCancellationRequested || _panelAtBottom != panelAtBottom) return;
+                TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
+                if (selectedInView is { } retained && ReferenceEquals(retained, SelectedRow)
+                    && (_grid.ContainerFromIndex(retained.Index) is not Control item || !IsExactTileInViewport(item)))
+                    _grid.ScrollIntoView(retained.Index);
             }, DispatcherPriority.Loaded);
         if (focusLost || tagFocusLost || handleFocusLost) FocusGrid();
     }

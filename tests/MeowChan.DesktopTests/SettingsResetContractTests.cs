@@ -84,8 +84,10 @@ public sealed class SettingsResetContractTests
     {
         XDocument markup = Markup();
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        XElement status = SingleNamed(markup, x, "SettingsResetStatus");
+        XElement status = SingleNamed(markup, x, "SettingsFooterStatusText");
         Assert.Equal("Polite", (string?)status.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Contains(SingleNamed(markup, x, "SettingsFooter"), status.Ancestors());
+        Assert.DoesNotContain(markup.Descendants(), element => (string?)element.Attribute(x + "Name") == "SettingsResetStatus");
 
         string[] keys = SettingsResetCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(13, keys.Length);

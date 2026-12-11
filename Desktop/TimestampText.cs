@@ -13,20 +13,20 @@ internal static partial class TimestampText
 {
     /// <summary>
     /// Formats a timestamp for detail views and tooltips: converts UTC/offset to local time and renders an
-    /// unambiguous month name (or CJK date characters) with short time in the target culture.
+    /// unambiguous month name (or CJK date characters) with a localized time, optionally including seconds.
     /// </summary>
-    internal static string Detail(DateTimeOffset value, CultureInfo? culture = null) =>
-        Detail(value.ToLocalTime().DateTime, culture);
+    internal static string Detail(DateTimeOffset value, CultureInfo? culture = null, bool includeSeconds = false) =>
+        Detail(value.ToLocalTime().DateTime, culture, includeSeconds);
 
-    internal static string? Detail(DateTimeOffset? value, CultureInfo? culture = null) =>
-        value is { } timestamp ? Detail(timestamp, culture) : null;
+    internal static string? Detail(DateTimeOffset? value, CultureInfo? culture = null, bool includeSeconds = false) =>
+        value is { } timestamp ? Detail(timestamp, culture, includeSeconds) : null;
 
-    internal static string Detail(DateTime localDateTime, CultureInfo? culture = null)
+    internal static string Detail(DateTime localDateTime, CultureInfo? culture = null, bool includeSeconds = false)
     {
         CultureInfo effective = culture ?? Texts.Culture;
         string pattern = UnambiguousDatePattern(effective.DateTimeFormat.LongDatePattern)
             + DateTimeSeparator(effective)
-            + effective.DateTimeFormat.ShortTimePattern;
+            + (includeSeconds ? effective.DateTimeFormat.LongTimePattern : effective.DateTimeFormat.ShortTimePattern);
         return localDateTime.ToString(pattern, effective);
     }
 

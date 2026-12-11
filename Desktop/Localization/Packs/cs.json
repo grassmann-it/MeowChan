@@ -4897,6 +4897,7 @@
     "menu.unavailable.target": "Pro tento cíl teď není k dispozici.",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "Soukromí náhledů",
+    "booru.previewPrivacy.short": "Soukromí",
     "booru.previewPrivacy.hidden": "Náhled skryt",
     "booru.previewPrivacy.reveal": "Náhled odkryjete přesunutím ukazatele sem nebo podržením klávesy {0}",
     "booru.previewPrivacy.revealPointer": "Náhled odkryjete přesunutím ukazatele sem",

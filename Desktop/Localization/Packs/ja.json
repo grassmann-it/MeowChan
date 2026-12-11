@@ -5018,6 +5018,7 @@
     "booru.original.problem.MediaHostNotAllowed": "オリジナルファイルのアドレスがプロバイダーの承認済みメディアホストにありません。",
     "booru.ui.title": "Danbooru",
     "booru.previewPrivacy.toggle": "プレビューのプライバシー",
+    "booru.previewPrivacy.short": "プライバシー",
     "booru.previewPrivacy.hidden": "プレビューは非表示です",
     "booru.previewPrivacy.reveal": "ここにポインターを移動するか、{0} を押し続けてプレビューを表示",
     "booru.previewPrivacy.revealPointer": "ここにポインターを移動してプレビューを表示",
