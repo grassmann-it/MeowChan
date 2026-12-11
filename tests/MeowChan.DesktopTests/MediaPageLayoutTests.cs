@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -499,8 +502,9 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.True(shortMenu.Find(MediaLayoutMenu.PanelSideRightId)!.Enabled);
         Assert.True(shortMenu.Find(MediaLayoutMenu.PanelPlacementAutoId)!.Enabled);
 
-        // 4. All four placement commands exist in CommandCatalog without default shortcuts, are rebindable under Media, and appear in the Command Palette.
+        // 4. Each placement action can be rebound in the pages that can use it and appears in the command palette.
         ShortcutTableModel table = ShortcutTableModel.Build(new ShortcutBindingsSection(), ShortcutPlatform.Linux, "media");
+        ShortcutTableModel downloadsTable = ShortcutTableModel.Build(new ShortcutBindingsSection(), ShortcutPlatform.Linux, "downloads");
         CommandPaletteDialog.Entry[] paletteEntries = CommandPaletteDialog.BuildEntries(MediaPanelKeys.PlacementCommandIds);
         Assert.Equal(4, paletteEntries.Length);
         foreach (string commandId in MediaPanelKeys.PlacementCommandIds)
@@ -508,20 +512,19 @@ public sealed class MediaPageLayoutTests : IDisposable
             CommandDefinition definition = CommandCatalog.Get(commandId);
             Assert.Null(definition.Shortcut);
             Assert.Empty(definition.DefaultGestures);
-            Assert.Equal(CommandScope.Media, definition.Scope);
-            Assert.Equal(["media"], definition.ExecutionContexts);
+            bool shared = commandId != MediaPanelKeys.PlacementLeftCommandId;
+            Assert.Equal(shared ? CommandScope.Media | CommandScope.Downloads : CommandScope.Media, definition.Scope);
+            Assert.Equal(shared ? new[] { "media", "downloads" } : new[] { "media" }, definition.ExecutionContexts);
             ShortcutTableRow shortcutRow = Assert.Single(table.Rows, row => row.CommandId == commandId);
             Assert.Equal("media", shortcutRow.Group);
             Assert.True(shortcutRow.IsEditable);
             Assert.False(shortcutRow.IsBound);
             Assert.Contains(paletteEntries, entry => entry.Id == commandId && entry.Label == CommandCatalog.Label(commandId));
+            ShortcutTableRow downloadsRow = Assert.Single(downloadsTable.Rows, row => row.CommandId == commandId);
+            Assert.Equal(shared ? "downloads" : "media", downloadsRow.Group);
+            Assert.True(downloadsRow.IsEditable);
+            Assert.False(downloadsRow.IsBound);
         }
-
-        string shortcuts = Read("Desktop/Shell/MainWindow.Shortcuts.cs");
-        Assert.Contains("foreach (string placementCommandId in MeowChan.Desktop.MediaPanelKeys.PlacementCommandIds)", shortcuts);
-        Assert.Contains("() => media.CanRunPanelPlacementCommand(id),", shortcuts);
-        Assert.Contains("() => { media.TryRunPanelPlacementCommand(id); },", shortcuts);
-        Assert.Contains("() => media.PanelPlacementDisabledReason(id), Priority: 100));", shortcuts);
     }
 
     [Fact]
@@ -778,19 +781,55 @@ public sealed class MediaPageLayoutTests : IDisposable
     }
 
     [Fact]
-    public void TheLayoutIsKeptPerProfileAndRestoredWithoutSaving()
-    {
-        string host = Read("Desktop/Shell/MainWindow.Media.cs"), layout = Read("Desktop/Views/Media/MediaPage.Layout.cs");
-        Assert.Contains("_mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));", host);
-        Assert.Contains("_mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);", host);
-        Assert.Contains("config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format();", host);
-        Assert.Contains("config.MediaLayoutLocked = locked;", host);
-        Assert.Contains("SetBooruMode(_layout.TagList, save: false);", layout);
-        Assert.Contains("if (save) SaveLayout();", layout);
-        // The width is saved once, when the drag (or the arrow keys) ends, not on every step.
-        Assert.Contains("_tagHandle.DragCompleted += (_, _) => CommitTagListWidth();", layout);
-        Assert.DoesNotContain("DragDelta", layout);
-    }
+    public void TheLayoutIsKeptPerProfileAndRestoredWithoutSaving() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
+        {
+            List<Task> writes = [];
+            Func<MediaPageLayout, Task> saveLayout = Assert.IsType<Func<MediaPageLayout, Task>>(page.SaveLayoutAsync);
+            Func<bool, Task> saveLock = Assert.IsType<Func<bool, Task>>(page.SaveLayoutLockAsync);
+            page.SaveLayoutAsync = layout => { Task write = saveLayout(layout); writes.Add(write); return write; };
+            page.SaveLayoutLockAsync = locked => { Task write = saveLock(locked); writes.Add(write); return write; };
+
+            MediaPageLayout custom = MediaPageLayout.Standard with { TagList = true, TagListWidth = 310 };
+            page.ApplyLayout(custom);
+            await Assert.Single(writes);
+            writes.Clear();
+            ContextGestures.Settle(window);
+
+            GridSplitter grip = page.TagListHandle;
+            Assert.True(grip.IsEffectivelyVisible && grip.IsEffectivelyEnabled);
+            grip.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragStartedEvent, Vector = default });
+            grip.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragDeltaEvent, Vector = new Vector(24, 0) });
+            ContextGestures.Settle(window);
+            Assert.Empty(writes);
+            grip.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragCompletedEvent, Vector = new Vector(24, 0) });
+            await Assert.Single(writes);
+            Assert.True(page.PageLayout.TagListWidth > custom.TagListWidth);
+            MediaPageLayout resized = page.PageLayout;
+            writes.Clear();
+
+            page.ApplyLayoutLock(true);
+            await Assert.Single(writes);
+            Config saved = Config.LoadConfig(session.ProfileDirectory);
+            Assert.True(saved.MediaLayoutLocked && saved.MediaBooruMode);
+            Assert.Equal(resized.Format(), saved.MediaLayout);
+            using TempDirectory otherProfile = new();
+            new Config().SaveConfig(otherProfile.Path);
+            Config other = Config.LoadConfig(otherProfile.Path);
+            Assert.False(other.MediaLayoutLocked || other.MediaBooruMode);
+            Assert.NotEqual(saved.MediaLayout, other.MediaLayout);
+
+            writes.Clear();
+            page.ApplyLayoutLock(false, save: false);
+            page.ApplyLayout(MediaPageLayout.Standard, save: false);
+            page.RestoreLayout(MediaPageLayout.Parse(saved.MediaLayout, saved.MediaBooruMode));
+            page.RestoreLayoutLock(saved.MediaLayoutLocked);
+            ContextGestures.Settle(window);
+            Assert.Equal(resized, page.PageLayout);
+            Assert.True(page.IsLayoutLocked && grip.IsEffectivelyVisible);
+            Assert.False(grip.IsEffectivelyEnabled);
+            Assert.Empty(writes);
+        }, duplicateBytes: false);
 
     [Fact]
     public void TheLayoutButtonTheContextMenuAndMoreShareOneMenu()
