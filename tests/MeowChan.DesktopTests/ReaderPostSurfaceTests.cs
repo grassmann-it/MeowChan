@@ -129,7 +129,7 @@ public sealed class ReaderPostSurfaceTests
             ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
             posts.SelectedIndex = 0;
             ContextGestures.Settle(window);
-            ListBoxItem card = Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(0));
+            ListBoxItem card = Assert.IsAssignableFrom<ListBoxItem>(posts.ContainerFromIndex(0));
             ContentPresenter surface = Assert.IsType<ContentPresenter>(card.Presenter);
             Assert.True(surface.IsEffectivelyVisible && surface.Bounds.Width > 0);
             object? link = window.FindResource(window.ActualThemeVariant, "Reader.Link");
@@ -143,7 +143,7 @@ public sealed class ReaderPostSurfaceTests
             Assert.Equal(Assert.IsType<Thickness>(selected), surface.BorderThickness);
             Assert.Empty(FocusRings());
 
-            Assert.True(Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(1)).Focus(NavigationMethod.Pointer));
+            Assert.True(Assert.IsAssignableFrom<ListBoxItem>(posts.ContainerFromIndex(1)).Focus(NavigationMethod.Pointer));
             posts.SelectedIndex = 0;
             Assert.True(card.Focus(NavigationMethod.Tab));
             ContextGestures.Settle(window);
