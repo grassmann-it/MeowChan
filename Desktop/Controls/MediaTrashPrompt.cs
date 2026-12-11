@@ -20,6 +20,7 @@ internal static class MediaTrashPrompt
         List<string> protections = new();
         AddProtection(TrashProtection.Favorite, "mediaTrash.protectedFavorite");
         AddProtection(TrashProtection.Rated, "mediaTrash.protectedRated");
+        AddProtection(TrashProtection.Labelled, "mediaTrash.protectedLabelled");
         AddProtection(TrashProtection.Tagged, "mediaTrash.protectedTagged");
         AddProtection(TrashProtection.Album, "mediaTrash.protectedAlbum");
 

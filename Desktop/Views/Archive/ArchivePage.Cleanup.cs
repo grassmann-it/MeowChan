@@ -15,14 +15,19 @@ public partial class ArchivePage
     private DesktopSessionHost? _cleanupHost;
     private Func<IReadOnlyCollection<ResourceId>>? _cleanupGalleryThreads;
     private Func<bool>? _cleanupShellAvailable;
+    private Func<Task>? _releaseCleanupReaders;
+    private Func<Task>? _openCleanupTrash;
+    private Action<ArchiveCleanupTrashResult>? _onCleanupMove;
     private ArchiveCleanupDialog? _cleanupDialog;
     private CommandRouter? _cleanupRouter;
 
     internal bool IsArchiveCleanupOpen => _cleanupDialog != null;
     internal void AttachArchiveCleanup(DesktopSessionHost host, Func<IReadOnlyCollection<ResourceId>>? galleryThreads = null,
-        Func<bool>? shellAvailable = null)
+        Func<bool>? shellAvailable = null, Func<Task>? releaseReaders = null,
+        Action<ArchiveCleanupTrashResult>? onMove = null, Func<Task>? openTrash = null)
     {
         _cleanupHost = host; _cleanupGalleryThreads = galleryThreads; _cleanupShellAvailable = shellAvailable;
+        _releaseCleanupReaders = releaseReaders; _onCleanupMove = onMove; _openCleanupTrash = openTrash;
         if (_cleanupRouter == null)
         {
             _cleanupRouter = new(this);
@@ -62,7 +67,7 @@ public partial class ArchivePage
     {
         if (!CanOpenArchiveCleanup() || _cleanupHost == null || TopLevel.GetTopLevel(this) is not Window owner) return;
         Control origin = ArchiveCleanupOpen;
-        var dialog = new ArchiveCleanupDialog(_cleanupHost, OpenArchiveCleanupThreads, _openFolder, _lifetime.Token)
+        var dialog = new ArchiveCleanupDialog(_cleanupHost, OpenArchiveCleanupThreads, _openFolder, _lifetime.Token, _releaseCleanupReaders)
         {
             Width = Math.Max(360, Math.Min(820, owner.ClientSize.Width - 32)),
             Height = Math.Max(380, Math.Min(700, owner.ClientSize.Height - 32))
@@ -87,9 +92,12 @@ public partial class ArchivePage
                     || !target.Focus()) ArchiveSelectionList.Focus();
             }
         }
+        if (_ended) return;
+        if (dialog.MoveResult is { } result) _onCleanupMove?.Invoke(result);
+        if (dialog.ShowInTrashRequested && _openCleanupTrash != null) await _openCleanupTrash();
     }
     /// <summary>
-    /// Cancel a running inventory scan before the session stops. The dialog closes with the page.
+    /// Cancel running inventory or move work before the session stops. The dialog closes with the page.
     /// </summary>
     internal void CancelLongOperations() => _cleanupDialog?.CancelForShutdown();
 

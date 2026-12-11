@@ -6009,8 +6009,13 @@ privaten Ordner auf demselben Datenträger weiterhin Speicherplatz. Gemeinsam
 genutzte Dateien und Dateien in geschützten Ordnern bleiben am bisherigen Ort.
 
 Nutze **Rückgängig** im Hinweis oder öffne **Medien → Seitenmenü → Papierkorb**. Die Liste
-zeigt Herkunft, Größe und Löschdatum. **Wiederherstellen** bringt eine Datei an
-ihren ursprünglichen Ort zurück, wenn der Pfad frei ist. Im Thread erscheint
+zeigt Herkunft, Größe und Löschdatum. Wähle eine oder mehrere Dateien aus und
+klicke **Wiederherstellen**. Jede Datei kehrt an ihren ursprünglichen Ort
+zurück, wenn der Pfad frei ist. Bei einem Konflikt bleibt die betroffene Datei
+im Papierkorb, und die übrigen ausgewählten Dateien werden weiter geprüft.
+Mit **Abbrechen** stoppst du den Stapel nach dem laufenden Schritt. Die
+Ergebniszeile zählt wiederhergestellte, fehlgeschlagene und übersprungene Dateien.
+Im Thread erscheint
 **Im Papierkorb**, bis die Datei wiederhergestellt oder endgültig gelöscht
 wurde. Unter **Frühere Einträge zur Prüfung** findest du Einträge aus älteren
 Versionen. Prüfe und verschiebe die Datei oder entferne den Eintrag mit
@@ -6060,26 +6065,25 @@ ungeklärter Verschiebevorgang kann die Sicherung aufschieben.
 
 ## Clean up small archive threads
 
-Open **Archive** → **Clean up archive…** (German:
-**Archiv** → **Archiv aufräumen…**) to preview the whole archive, including
-threads outside the current results page. This dialog is for preview only.
+Open **Archive → Clean up archive…** (**Archiv → Archiv aufräumen…**).
+The inventory covers the whole archive, including threads outside the current
+results page. It offers verified, restorable media from threads with one or
+two saved versions. Active work, open views, shared or uncertain storage, and
+threads with bookmarks, reader groups or other archive protections are kept.
 
-1. Review the reason beside each thread. Candidates have **0, 1 or 2 verified
-   saved media versions**, including older versions and variants. Threads with
-   more than two are kept. Unconfirmed storage appears as **Unknown**.
-2. Use search and filters to narrow the list. Tick individual candidates or use
-   **Select shown candidates** to review their totals and storage details. The
-   selection total includes choices across all filters.
-3. Choose **Check again** to refresh an incomplete or outdated inventory.
-
-Thread and media favorites, ratings and color labels (including older versions),
-post bookmarks or notes, saved gallery rotations, named video time marks, open
-tagging tasks, reader groups and saved reading positions protect their threads.
-Threads open in a reader, gallery or export are protected too, as are unfinished
-download and watch jobs, including paused work or work needing attention. A path
-reserved by the trash also protects its archived thread. Finished and skipped
-tagging entries are history. See [permanently deleting archived
-threads](#permanently-deleting-archived-threads) for explicit deletion.
+1. Tick threads individually or choose **Select shown candidates**. Search and
+   filters narrow the list without clearing selections on other pages or filters.
+2. Choose **Review selection**. The file list shows names, sizes and protections.
+   Tick files individually or use **Select all**. Favorites and files protected
+   by stars, a color label, private tags or album membership are unchecked by
+   default. Use **Include protected files** to make them selectable.
+3. Choose **Move to trash**. If a known profile uses or might use the same
+   folder, review the profile warning before confirming. The archived posts
+   and media records stay available. The moved files still take up space on
+   the same drive.
+4. Choose **Show in Trash** to see and restore the moved files. If you cancel
+   during the move or a file cannot be moved, the result tells you how many
+   files reached the trash. Use **Check again** before making another selection.
 
 ## Permanently deleting archived threads
 

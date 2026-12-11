@@ -66,6 +66,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     private readonly Button _restore = IconButtons.WithText(Button("LegacyTrashRestore", "legacyTrash.restore"), "rotate-ccw");
     private readonly Button _purgeSelected = Button("MediaTrashPurgeSelected", "legacyTrash.purge");
     private readonly Button _emptyBin = Button("LegacyTrashPurge", "legacyTrash.emptyBin");
+    private readonly Button _cancelRestore = Button("LegacyTrashCancelRestore", "action.cancel");
     private readonly Button _close = Button("LegacyTrashClose", "action.close");
     private IReadOnlyList<LegacyTrashEntry> _shown = [];
     private long _boundaryRevision;
@@ -74,6 +75,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     private CancellationTokenSource? _operation;
     private bool _loaded, _busy, _closed, _disposed, _boundaryRefreshPending;
     private Guid? _selectionBeforeRefresh;
+    private bool _restoringBatch;
 
     internal LegacyTrashWindow(Actions actions)
     {
@@ -115,7 +117,8 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         _recheck.Click += (_, _) => OpenActions.Start(() => RunAsync(RecheckAsync), "legacy-trash.recheck");
         _return.Click += (_, _) => OpenActions.Start(() => RunAsync(ReturnConflictAsync), "legacy-trash.return");
         _release.Click += (_, _) => OpenActions.Start(() => RunAsync(ReleaseOriginalAsync), "legacy-trash.release-original");
-        _restore.Click += (_, _) => OpenActions.Start(() => RunAsync(RestoreAsync), "legacy-trash.restore");
+        _restore.Click += (_, _) => StartRestore();
+        _cancelRestore.Click += (_, _) => CancelRestore();
         _entries.SelectionMode = SelectionMode.Multiple;
         _emptyBin.Click += (_, _) => StartPurge(all: true);
         _purgeSelected.Click += (_, _) => StartPurge(all: false);
@@ -170,9 +173,9 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             Children = { new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } }, listHost, _detailCard }
         };
         DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(
-            _close, status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), DialogFrame.ErrorStrip(_error),
+            _close, [_cancelRestore], status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), DialogFrame.ErrorStrip(_error),
             fillBody: true), modal: true);
-        DialogEscape.Attach(this, isBusy: () => _busy);
+        DialogEscape.Attach(this, tryCancelLocal: CancelRestore, isBusy: () => _busy);
         Opened += (_, _) =>
         {
             _close.Focus();
@@ -221,7 +224,10 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         SetMessage(_sizeWarning, !_showPending && policy is { } value && value.WarnsAt(bytes)
             ? Texts.T("mediaTrash.warning", SizeText.Format(bytes), SizeText.Format(value.Capacity)) : null);
         SetMessage(_purgeUnavailable, !_showPending && !_actions.CanPurge ? Texts.T("legacyTrash.purgeUnavailable") : null);
-        if (entry != null)
+        int selectedCount = _entries.SelectedItems?.Count ?? 0;
+        if (!_showPending && selectedCount > 1)
+            _details.Children.Add(Line(text: Texts.T("legacyTrash.restore.selection", selectedCount)));
+        else if (entry != null)
         {
             _details.Children.Add(Line(text: entry.Snapshot.Original.Name));
             if (entry.Phase == LegacyTrashPhase.Parked)
@@ -250,11 +256,16 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         LegacyTrashEntry? entry = Selected;
         _entries.IsEnabled = !_busy;
         _refresh.IsEnabled = !_busy;
+        _close.IsVisible = !_restoringBatch;
         _close.IsEnabled = !_busy;
+        _cancelRestore.IsVisible = _restoringBatch;
+        _cancelRestore.IsEnabled = _restoringBatch && _operation?.IsCancellationRequested == false;
         _recoveryDetails.IsEnabled = !_busy && _loaded;
         int selectedCount = _entries.SelectedItems?.Count ?? 0;
-        _restore.IsVisible = selectedCount == 1 && entry?.Phase == LegacyTrashPhase.Parked;
+        int restorableCount = SelectedParkedEntries().Count();
+        _restore.IsVisible = restorableCount > 0;
         _restore.IsEnabled = !_busy && _loaded && _restore.IsVisible;
+        _restore.Content = restorableCount > 1 ? Texts.T("legacyTrash.restore.selected", restorableCount) : Texts.T("legacyTrash.restore");
         _recheck.IsVisible = entry is { Phase: LegacyTrashPhase.Preparing or LegacyTrashPhase.Parking
             or LegacyTrashPhase.Restoring or LegacyTrashPhase.Purging or LegacyTrashPhase.Returning }
             or { Phase: LegacyTrashPhase.RecoveryRequired,
@@ -434,12 +445,87 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         return false;
     }
 
-    private async Task RestoreAsync(CancellationToken token)
+    private IEnumerable<LegacyTrashEntry> SelectedParkedEntries() => _showPending
+        ? []
+        : (_entries.SelectedItems?.OfType<LegacyTrashEntry>() ?? []).Where(row => row.Phase == LegacyTrashPhase.Parked);
+
+    private void StartRestore()
     {
+        if (_busy || !_loaded) return;
+        var entries = SelectedParkedEntries().ToArray();
+        if (entries.Length == 0) return;
         long revision = _boundaryRevision;
-        if (Selected is not { Phase: LegacyTrashPhase.Parked } entry || !await IsAllowedForActionAsync(entry, token)
-            || revision != _boundaryRevision) return;
-        await MutateAndRefreshAsync(ct => _actions.Restore(entry, ct), token);
+        OpenActions.Start(() => RunAsync(token => RestoreAsync(entries, revision, token)), "legacy-trash.restore");
+    }
+
+    private bool CancelRestore()
+    {
+        if (!_restoringBatch || _operation == null) return false;
+        _operation.Cancel();
+        SetMessage(_status, Texts.T("archive.cleanup.status.canceling"));
+        UpdateActions();
+        return true;
+    }
+
+    private async Task RestoreAsync(LegacyTrashEntry[] entries, long revision, CancellationToken token)
+    {
+        if (entries.Length == 1)
+        {
+            var entry = entries[0];
+            if (revision == _boundaryRevision && await IsAllowedForActionAsync(entry, token) && revision == _boundaryRevision)
+                await MutateAndRefreshAsync(ct => _actions.Restore(entry, ct), token);
+            return;
+        }
+
+        int restored = 0, failed = 0, conflicts = 0;
+        Exception? firstFailure = null;
+        _restoringBatch = true;
+        UpdateActions();
+        _cancelRestore.Focus();
+        try
+        {
+            for (int i = 0; i < entries.Length; i++)
+            {
+                if (revision != _boundaryRevision) break;
+                token.ThrowIfCancellationRequested();
+                SetMessage(_status, Texts.T("legacyTrash.restore.progress", i + 1, entries.Length));
+                var entry = entries[i];
+                if (!await IsAllowedForActionAsync(entry, token) || revision != _boundaryRevision) break;
+                try
+                {
+                    await _actions.Restore(entry, token);
+                    restored++;
+                }
+                catch (Exception error) when (error is TimeoutException || IsOperationError(error))
+                {
+                    failed++;
+                    if (error is LegacyTrashNameConflictException) conflicts++;
+                    else firstFailure ??= error;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            _restoringBatch = false;
+            if (!_closed)
+            {
+                // Reload actual journal state even after cancellation. A rename may have committed.
+                try { await MutateAndRefreshAsync(_ => Task.CompletedTask, _lifetime.Token); }
+                catch (Exception error) when (error is TimeoutException || IsOperationError(error)) { firstFailure ??= error; }
+                if (!_closed)
+                {
+                    SetMessage(_status, Texts.T(token.IsCancellationRequested ? "legacyTrash.restore.canceled" : "legacyTrash.restore.result",
+                        restored, failed, entries.Length - restored - failed));
+                    if (firstFailure != null) ReportError(firstFailure);
+                    if (conflicts > 0)
+                    {
+                        string message = Texts.T("legacyTrash.restore.conflicts", conflicts);
+                        SetMessage(_error, _error.IsVisible ? _error.Text + Environment.NewLine + message : message);
+                    }
+                }
+            }
+        }
     }
 
     private async Task ReturnConflictAsync(CancellationToken token)

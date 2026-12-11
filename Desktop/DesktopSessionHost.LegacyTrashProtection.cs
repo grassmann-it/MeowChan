@@ -18,7 +18,7 @@ using Serilog;
 namespace MeowChan.Desktop;
 
 [Flags]
-internal enum TrashProtection { None = 0, Favorite = 1, Rated = 2, Tagged = 4, Album = 8 }
+internal enum TrashProtection { None = 0, Favorite = 1, Rated = 2, Tagged = 4, Album = 8, Labelled = 16 }
 
 internal sealed partial class DesktopSessionHost
 {
@@ -29,6 +29,7 @@ internal sealed partial class DesktopSessionHost
         internal TrashProtection Protection =>
             (Favorites.Length > 0 ? TrashProtection.Favorite : TrashProtection.None)
             | (Ratings.Length > 0 ? TrashProtection.Rated : TrashProtection.None)
+            | (Labels.Length > 0 ? TrashProtection.Labelled : TrashProtection.None)
             | (BoundTags.Length + LocalTags.Length > 0 ? TrashProtection.Tagged : TrashProtection.None)
             | (AlbumMember.HasValue ? TrashProtection.Album : TrashProtection.None);
     }

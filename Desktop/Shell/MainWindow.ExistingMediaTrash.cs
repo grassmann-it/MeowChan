@@ -317,10 +317,11 @@ public partial class MainWindow
         catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
     }
 
-    private void RefreshTrashMediaViews(IReadOnlyList<LegacyTrashEntry> changed)
+    private void RefreshTrashMediaViews(IReadOnlyList<LegacyTrashEntry> changed, IReadOnlyList<ResourceId>? affected = null)
     {
-        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
-        _archiveIndex?.MarkDirty(threads.OfType<ResourceId>());
+        var threads = affected ?? changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner)
+            ? owner!.Occurrence.Thread : null).OfType<ResourceId>().Distinct().ToArray();
+        _archiveIndex?.MarkDirty(threads);
         _legacyMediaRebuildPending = true;
         RebuildMediaAfterLegacyReturn();
         _archivePage?.RefreshParkedMedia(threads);
@@ -345,7 +346,7 @@ public partial class MainWindow
 
     private async Task RunMediaTrashRetentionAsync()
     {
-        if (!_session.CanPurgeLegacyTrash || _isClosing || _legacyTrashDialog != null || _existingMediaTrashOpen || _mediaTrashSweep != null
+        if (!_session.CanPurgeLegacyTrash || _isClosing || _legacyTrashDialog != null || _existingMediaTrashOpen || _archivePage?.IsArchiveCleanupOpen == true || _mediaTrashSweep != null
             || _session.State != DesktopSessionState.Ready || _session.Config.TrashPolicy.Days == 0) return;
         using var cancellation = new CancellationTokenSource();
         _mediaTrashSweep = cancellation;
