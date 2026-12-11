@@ -5,10 +5,13 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -19,6 +22,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Tags;
@@ -318,6 +322,59 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     }
 
     [Fact]
+    public void PanelDragHintExistsInAllTwelveLanguages()
+    {
+        const string key = "media.layout.panelDrag.hint";
+        string[] languages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).ToArray();
+        Assert.Equal(12, languages.Length);
+        foreach (string code in languages)
+        {
+            Texts.SetLanguage(code);
+            Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), code);
+            if (code != "en") Assert.NotEqual(BuiltInCatalog.English[key], Texts.Own(key));
+        }
+    }
+
+    [Fact]
+    public void MediaPanelDragDefaultsOnAndAnExplicitOffSurvivesProfileAndSettingsTransfer()
+    {
+        Assert.True(JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!.MediaPanelDrag);
+        Config source = new() { MediaPanelDrag = false };
+        Config restored = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(source, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
+        Assert.False(restored.MediaPanelDrag);
+        Config copy = new();
+        copy.CopyFrom(restored.Clone());
+        Assert.False(copy.MediaPanelDrag);
+        copy.CopySettingsFieldsFrom(new Config());
+        Assert.False(copy.MediaPanelDrag);
+        SettingsImportResult imported = SettingsTransfer.TryImport(SettingsTransfer.Export(copy, "1.2.0").ToJsonString());
+        Assert.Equal(SettingsImportError.None, imported.Error);
+        Assert.False(Assert.IsType<Config>(imported.Settings).MediaPanelDrag);
+        Assert.Equal(SettingsImportError.InvalidJson,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"MediaPanelDrag":"false"}""").Error);
+    }
+
+    [Theory]
+    [InlineData(1200, 780)]
+    [InlineData(300, 180)]
+    public void PanelDragHitRuleUsesOnlyFittingZonesInsideTheContent(double width, double height)
+    {
+        Size area = new(width, height);
+        foreach (PanelDragEdge edge in Enum.GetValues<PanelDragEdge>())
+        {
+            Point center = PanelDragZones.ZoneBounds(area, edge).Center;
+            bool bottom = edge == PanelDragEdge.Bottom;
+            Assert.Equal(edge, PanelDragZones.HitTest(area, center, sideFits: !bottom, bottomFits: bottom));
+            Assert.Null(PanelDragZones.HitTest(area, center, sideFits: bottom, bottomFits: !bottom));
+        }
+        Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, height / 2), true, true));
+        Assert.Null(PanelDragZones.HitTest(area, new Point(-1, height / 2), true, true));
+        Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, height + 1), true, true));
+        Assert.Null(PanelDragZones.HitTest(default, default, true, true));
+    }
+
+    [Fact]
     public void GearPlacementEntriesStayOnReaderAndTaggingAndAreSuppressedOnMedia()
     {
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
@@ -342,6 +399,193 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     }
 
     // ---- 3. Media page matrix (640/950/1280/1920 × 480/900), horizontal layout, resize, Esc/✕, live video ----
+
+    [Fact]
+    public void DraggingTheMediaHeaderDocksInEachPositionAndPreservesTheLivePlayerAndGridAnchor() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
+            MediaPage page = new(_ => throw new InvalidOperationException("The drag fixture uses a synthetic index."))
+            {
+                IsAvailable = true,
+                PanelMinimumPageWidthSource = () => 1000,
+                TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+            };
+            page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { MediaSidebarPinned = true });
+            page.ApplyLayout(page.PageLayout with { Panel = true, TagList = false, PanelSide = MediaPanelSide.Right }, save: false);
+            List<MediaSidebarPlacement> savedPlacements = [];
+            page.SavePanelDockAsync = (placement, _) => { savedPlacements.Add(placement); return Task.CompletedTask; };
+            MediaLibraryEntry[] entries = Enumerable.Range(1, 200).Select(index => MediaTagCountsTests.Entry(index) with
+            {
+                Sha256 = index.ToString("x64")
+            }).ToArray();
+            Window window = new() { Width = 1920, Height = 900, Content = page, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                page.ShowSnapshotForTests(new MediaLibrarySnapshot(entries, [], [], complete: true));
+                Settle(window, 1920, 900);
+                page.SelectFirstShownMedium();
+                Settle(window, 1920, 900);
+                BooruComponentDispatcher.Wait(page.PanelTask);
+                Settle(window, 1920, 900);
+                Assert.True(window.IsActive);
+                Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
+                Assert.Equal(entries.Length, page.Grid.ItemCount);
+                Assert.Equal(0, page.Grid.SelectedIndex);
+                ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                Visual? panelParent = sidebar.GetVisualParent();
+                Border surface = page.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
+                Panel gridHost = Assert.IsType<Panel>(surface.Child);
+
+                ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
+                BooruComponentDispatcher.Wait(page.PanelVideoController.ConfigureAsync(
+                    new ReaderInlineVideoOptions(true, false, 2, 256) { SidebarAutoplay = false }));
+                RecordingVideoPlayer player = new();
+                Assert.True(BooruComponentDispatcher.Wait(page.PanelVideoController.PlayAsync(slot, () => player)));
+                int detaches = 0;
+                Border probe = new() { Width = 4, Height = 4 };
+                probe.DetachedFromVisualTree += (_, _) => detaches++;
+                sidebar.FrameArea.Children.Add(probe);
+                Settle(window, 1920, 900);
+
+                MediaTilePanel tiles = Assert.IsType<MediaTilePanel>(page.Grid.ItemsPanelRoot);
+                tiles.RestoreAnchor(tiles.Columns * 8, -17);
+                Settle(window, 1920, 900);
+
+                PanelDragZones? VisibleZones() => gridHost.Children.OfType<PanelDragZones>().SingleOrDefault(zones => zones.IsVisible);
+                Point DropPoint(PanelDragEdge edge) =>
+                    Assert.IsType<Point>(gridHost.TranslatePoint(PanelDragZones.ZoneBounds(gridHost.Bounds.Size, edge).Center, window));
+                Point PressHeader(bool gripEnabled = true)
+                {
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    BooruComponentDispatcher.DrainJobs();
+                    Point start = Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, window));
+                    Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(start));
+                    Assert.Contains(sidebar, hit.GetSelfAndVisualAncestors());
+                    if (gripEnabled)
+                    {
+                        Assert.Contains(sidebar.HeaderRow, hit.GetSelfAndVisualAncestors());
+                        Assert.Null(WorkspaceDrag.Part<Button>(hit, sidebar.HeaderRow));
+                    }
+                    window.MouseDown(start, MouseButton.Left);
+                    return start;
+                }
+                void MoveTo(Point point) => window.MouseMove(point, RawInputModifiers.LeftMouseButton);
+
+                foreach ((PanelDragEdge edge, MediaSidebarPlacement placement, MediaPanelSide side) in new[]
+                {
+                    (PanelDragEdge.Bottom, MediaSidebarPlacement.Bottom, MediaPanelSide.Right),
+                    (PanelDragEdge.Left, MediaSidebarPlacement.Right, MediaPanelSide.Left),
+                    (PanelDragEdge.Right, MediaSidebarPlacement.Right, MediaPanelSide.Right)
+                })
+                {
+                    (int index, double offset) = Assert.IsType<ValueTuple<int, double>>(tiles.CaptureAnchor());
+                    Assert.True(index > 0);
+                    int column = Grid.GetColumn(sidebar), row = Grid.GetRow(sidebar);
+                    Point start = PressHeader();
+                    MoveTo(new Point(start.X + 5, start.Y));
+                    Assert.Null(VisibleZones());
+                    MoveTo(new Point(start.X + 6, start.Y));
+                    PanelDragZones zones = Assert.IsType<PanelDragZones>(VisibleZones());
+                    Point target = DropPoint(edge);
+                    MoveTo(target);
+                    Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
+                    Assert.Equal(column, Grid.GetColumn(sidebar));
+                    Assert.Equal(row, Grid.GetRow(sidebar));
+                    window.MouseUp(target, MouseButton.Left);
+                    Settle(window, 1920, 900);
+                    Assert.Null(VisibleZones());
+                    Assert.DoesNotContain("workspace-drop-target", zones.Zone(edge).Classes);
+                    Assert.Equal(placement, page.PanelPlacement);
+                    Assert.Equal(side, page.PageLayout.PanelSide);
+                    Assert.Equal(edge == PanelDragEdge.Bottom, page.IsPanelAtBottom);
+                    Assert.Equal(edge == PanelDragEdge.Right ? 2 : 0, Grid.GetColumn(sidebar));
+                    Assert.True(page.IsPanelShown);
+                    Assert.Same(sidebar, page.Panel);
+                    Assert.Same(panelParent, sidebar.GetVisualParent());
+                    Assert.Equal(0, detaches);
+                    Assert.Equal(1, page.PanelVideoController.Created);
+                    Assert.Equal(1, page.PanelVideoController.LiveCount);
+                    Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                    Assert.Equal(0, player.PauseCalls);
+                    Assert.Equal(0, player.DisposeCalls);
+                    Assert.Equal(0, page.Grid.SelectedIndex);
+                    Assert.Same(tiles, page.Grid.ItemsPanelRoot);
+                    (int newIndex, double newOffset) = Assert.IsType<ValueTuple<int, double>>(tiles.CaptureAnchor());
+                    Assert.Equal(index / tiles.Columns * tiles.Columns, newIndex);
+                    Assert.InRange(Math.Abs(newOffset - offset), 0, 1);
+                    cycles.AssertNoCycles($"Drag to {edge}");
+                }
+                Assert.Equal(new[] { MediaSidebarPlacement.Bottom, MediaSidebarPlacement.Right }, savedPlacements);
+
+                Point left = DropPoint(PanelDragEdge.Left);
+                PressHeader();
+                MoveTo(left);
+                Assert.NotNull(VisibleZones());
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Assert.Null(VisibleZones());
+                window.MouseUp(left, MouseButton.Left);
+                Settle(window, 1920, 900);
+                Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
+
+                page.ApplyLayoutLock(true, save: false);
+                PressHeader(gripEnabled: false);
+                MoveTo(left);
+                Assert.Null(VisibleZones());
+                window.MouseUp(left, MouseButton.Left);
+                Settle(window, 1920, 900);
+                Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
+                page.ApplyLayoutLock(false, save: false);
+
+                page.ConfigurePanelDrag(enabled: false);
+                PressHeader(gripEnabled: false);
+                MoveTo(left);
+                Assert.Null(VisibleZones());
+                window.MouseUp(left, MouseButton.Left);
+                Settle(window, 1920, 900);
+                Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
+                page.ConfigurePanelDrag(true);
+
+                Assert.True(page.TryRunPanelPlacementCommand(MediaPanelKeys.PlacementAutoCommandId, save: false));
+                Settle(window, 1920, 900);
+                PressHeader();
+                MoveTo(DropPoint(PanelDragEdge.Bottom));
+                Assert.NotNull(VisibleZones());
+                Settle(window, 640, 900);
+                Assert.Null(VisibleZones());
+                window.MouseUp(DropPoint(PanelDragEdge.Bottom), MouseButton.Left);
+                Settle(window, 640, 900);
+                Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+                Assert.True(page.IsPanelAtBottom);
+
+                PressHeader();
+                left = DropPoint(PanelDragEdge.Left);
+                MoveTo(left);
+                PanelDragZones narrow = Assert.IsType<PanelDragZones>(VisibleZones());
+                Assert.False(narrow.Zone(PanelDragEdge.Left).IsEnabled);
+                Assert.False(narrow.Zone(PanelDragEdge.Right).IsEnabled);
+                Assert.True(narrow.Zone(PanelDragEdge.Bottom).IsEnabled);
+                Assert.DoesNotContain("workspace-drop-target", narrow.Zone(PanelDragEdge.Left).Classes);
+                window.MouseUp(left, MouseButton.Left);
+                Settle(window, 640, 900);
+                Assert.Null(VisibleZones());
+                Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+                Assert.Same(sidebar, page.Panel);
+                Assert.Equal(0, detaches);
+                Assert.Equal(0, player.PauseCalls);
+                Assert.Equal(0, player.DisposeCalls);
+                cycles.AssertNoCycles("Cancelled and disabled drags");
+            }
+            finally
+            {
+                try { window.Close(); }
+                finally { page.EndLifetime(); }
+            }
+        });
 
     [Fact]
     public void MediaPageDocksAcrossMatrixPreservesLiveVideoFocusAndPersistsBottomHeightSeparately()
