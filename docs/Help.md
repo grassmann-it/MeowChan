@@ -5897,8 +5897,13 @@ privaten Ordner auf demselben Datenträger weiterhin Speicherplatz. Gemeinsam
 genutzte Dateien und Dateien in geschützten Ordnern bleiben am bisherigen Ort.
 
 Nutze **Rückgängig** im Hinweis oder öffne **Medien → Seitenmenü → Papierkorb**. Die Liste
-zeigt Herkunft, Größe und Löschdatum. **Wiederherstellen** bringt eine Datei an
-ihren ursprünglichen Ort zurück, wenn der Pfad frei ist. Im Thread erscheint
+zeigt Herkunft, Größe und Löschdatum. Wähle eine oder mehrere Dateien aus und
+klicke **Wiederherstellen**. Jede Datei kehrt an ihren ursprünglichen Ort
+zurück, wenn der Pfad frei ist. Bei einem Konflikt bleibt die betroffene Datei
+im Papierkorb, und die übrigen ausgewählten Dateien werden weiter geprüft.
+Mit **Abbrechen** stoppst du den Stapel nach dem laufenden Schritt. Die
+Ergebniszeile zählt wiederhergestellte, fehlgeschlagene und übersprungene Dateien.
+Im Thread erscheint
 **Im Papierkorb**, bis die Datei wiederhergestellt oder endgültig gelöscht
 wurde. Unter **Frühere Einträge zur Prüfung** findest du Einträge aus älteren
 Versionen. Prüfe und verschiebe die Datei oder entferne den Eintrag mit
