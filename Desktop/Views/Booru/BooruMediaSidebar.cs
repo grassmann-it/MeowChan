@@ -763,6 +763,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     }
 
     internal bool HasTarget => _target is not null;
+    internal BooruResultTarget? CurrentTarget => _target;
 
     internal void Release()
     {

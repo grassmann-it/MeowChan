@@ -455,13 +455,16 @@ internal sealed partial class BooruWorkbenchView
         if (next < 0 || next >= rows.Length)
         {
             if (CanGoToPage(view, delta))
-                OpenActions.Start(() => GoToPageAsync(view.Page + Math.Sign(delta), fromSidebar: true), "booru.sidebar.page");
+                SidebarPageTask = OpenActions.StartObserved(
+                    () => GoToPageAsync(view.Page + Math.Sign(delta), fromSidebar: true), "booru.sidebar.page");
             return;
         }
         string postId = rows[next].Post.PostId;
         SetCursor(postId, requestSidebarSample: true);
         ResultCards.FirstOrDefault(child => child.Name == "BooruResult:" + postId)?.BringIntoView();
     }
+
+    internal Task SidebarPageTask { get; private set; } = Task.CompletedTask;
 
     private void PresentSidebarNavigation(BooruSearchView view, int index)
     {
