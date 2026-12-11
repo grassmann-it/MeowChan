@@ -88,11 +88,11 @@
                             <UniformGrid x:Name="SetupSourcesGroups" Columns="1" RowSpacing="{StaticResource Workspace.Space.8}" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                 <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
-                                    <WrapPanel x:Name="SetupChanSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                                    <Grid x:Name="SetupChanSourcesList" ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}" />
                                 </StackPanel>
                                 <StackPanel x:Name="SetupBooruSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="SetupBooruSourcesLabel" Classes="workspace-field-label" />
-                                    <WrapPanel x:Name="SetupBooruSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
+                                    <Grid x:Name="SetupBooruSourcesList" ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}" />
                                     <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
                                     <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
                                             Classes="subtle" HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />

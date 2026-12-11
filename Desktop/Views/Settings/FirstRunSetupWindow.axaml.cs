@@ -64,8 +64,8 @@ internal partial class FirstRunSetupWindow : Window
         CommandBindings.ShowIconBeforeText(SetupLaterButton, "skip-forward", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupAcceptButton, "check", wrapLabel: true);
         WindowChrome.Apply(this);
-        // Modals plan MD3 & rule 2.12 (F4): modal dialog on the L step, fixed task without maximize button.
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);
+        DialogSize size = bundledSources is { Count: > 0 } ? DialogSize.XL : DialogSize.L;
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, size, modal: true, maximize: false);
         MinWidth = Math.Max(MinWidth, FooterActionsMinimumWidth);
         AppCaption.OmitMaximizeButton = true;
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);

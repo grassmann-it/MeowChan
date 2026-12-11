@@ -16,10 +16,12 @@ public sealed class FirstRunWindowChromeTests
         Assert.Equal("BorderOnly", (string?)window.Attribute("WindowDecorations"));
         Assert.Equal("True", (string?)window.Attribute("ExtendClientAreaToDecorationsHint"));
         Assert.Equal("{x:Static desktop:WorkspaceMetrics.TitleBarHeight}", (string?)window.Attribute("ExtendClientAreaTitleBarHeightHint"));
-        // Modals plan MD3: the size comes from the dialog factory's L step, not from XAML literals.
+        // The size comes from the shared dialog steps, with XL for the source chooser.
         foreach (string literal in new[] { "WindowStartupLocation", "Width", "Height", "MinWidth", "MinHeight" })
             Assert.Null(window.Attribute(literal));
-        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);", File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
+        string code = File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs"));
+        Assert.Contains("bundledSources is { Count: > 0 } ? DialogSize.XL : DialogSize.L", code);
+        Assert.Contains("DialogWindow.Configure(this, size, modal: true, maximize: false);", code);
 
         XElement root = window.Elements().Single(e => e.Name.LocalName == "Grid");
         Assert.Equal("Auto,*", (string?)root.Attribute("RowDefinitions"));

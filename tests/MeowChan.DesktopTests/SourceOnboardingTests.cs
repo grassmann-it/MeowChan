@@ -386,7 +386,7 @@ public sealed class SourceOnboardingTests : IDisposable
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
             Assert.Equal(Texts.T("setup.sources.enableRegular"), bulk.Content);
             Assert.Contains(Texts.T("sources.maturity.experimental"), AutomationProperties.GetName(experimental));
-            Assert.Equal(Texts.T("booru.accounts.required", "Gelbooru.com"), account.Content);
+            Assert.Equal(Texts.T("booru.accounts.required", "Gelbooru.com"), Assert.IsType<TextBlock>(account.Content).Text);
             Assert.True(credentials.IsEffectivelyVisible);
             Assert.Equal("Gelbooru.com benötigt einen API-Schlüssel und eine numerische Benutzer-ID.", credentials.Text);
 

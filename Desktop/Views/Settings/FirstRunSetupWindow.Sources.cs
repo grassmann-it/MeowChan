@@ -4,8 +4,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -28,7 +32,9 @@ internal partial class FirstRunSetupWindow
         _openContentSettings = openContentSettings;
         _sourceToggles.Clear();
         SetupChanSourcesList.Children.Clear();
+        SetupChanSourcesList.RowDefinitions.Clear();
         SetupBooruSourcesList.Children.Clear();
+        SetupBooruSourcesList.RowDefinitions.Clear();
         if (bundledSources is not { Count: > 0 })
         {
             SetupSourcesSection.IsVisible = false;
@@ -39,16 +45,19 @@ internal partial class FirstRunSetupWindow
             CheckBox toggle = new()
             {
                 IsChecked = source.IsEnabledNow,
-                MinWidth = 156,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Tag = source
             };
             toggle.IsCheckedChanged += OnSourceToggleChanged;
             AutomationProperties.SetAutomationId(toggle, "SetupSourceToggle:" + source.SourceId);
             _sourceToggles.Add((source, toggle));
-            if (source.Kind == BundledSourceKind.Booru)
-                SetupBooruSourcesList.Children.Add(toggle);
-            else
-                SetupChanSourcesList.Children.Add(toggle);
+            Grid list = source.Kind == BundledSourceKind.Booru ? SetupBooruSourcesList : SetupChanSourcesList;
+            int index = list.Children.Count;
+            int columns = list.ColumnDefinitions.Count;
+            if (index % columns == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(toggle, index / columns);
+            Grid.SetColumn(toggle, index % columns);
+            list.Children.Add(toggle);
         }
         CommandBindings.ShowIconBeforeText(SetupSourcesAllButton, "check-square", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupSourcesSettingsLink, "settings", wrapLabel: true);
@@ -92,9 +101,16 @@ internal partial class FirstRunSetupWindow
         foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
         {
             string label = source.RequiresAccount ? Texts.T("booru.accounts.required", source.DisplayName) : source.DisplayName;
-            if (source.IsExperimental) label += " · " + Texts.T("sources.maturity.experimental");
-            toggle.Content = label;
-            AutomationProperties.SetName(toggle, label);
+            var text = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            string note = source.IsExperimental ? " · " + Texts.T("sources.maturity.experimental") : string.Empty;
+            if (source.IsExperimental)
+            {
+                var maturity = new Run(note);
+                maturity[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+                text.Inlines = new InlineCollection { new Run(label), maturity };
+            }
+            toggle.Content = text;
+            AutomationProperties.SetName(toggle, label + note);
             AutomationProperties.SetHelpText(toggle, Texts.T("setup.sources.toggleHint", source.DisplayName));
         }
     }
