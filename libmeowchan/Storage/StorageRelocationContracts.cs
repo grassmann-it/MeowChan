@@ -52,6 +52,7 @@ internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocati
 
 internal static class StorageRelocationIssues
 {
+    internal const string DestinationMismatchDetail = "Save the recorded destination as the download folder before resuming.";
     internal const string UnpublishedCopyReleaseUnsupportedDetail =
         "The unpublished copy remains here because this platform cannot delete it by verified file identity.";
 

@@ -628,6 +628,34 @@ public sealed class StorageRelocationServiceTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(f.Target));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutomaticTransferReportsFailureAndCanResume(bool changedRoot)
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.PutWork(First, source, MediaWorkStatus.Waiting);
+        f.CurrentRoot = f.Target;
+        Assert.Equal(StorageRelocationState.WaitingForTransfers, (await f.Service.StartAsync(f.Select(First))).State);
+        var retry = Assert.Single(f.Work.LoadMedia(Url(First), 1));
+        Assert.True(f.Work.CommitMedia(retry with { Status = MediaWorkStatus.Succeeded, DueAt = null }));
+        if (changedRoot) f.CurrentRoot = f.Source;
+        else f.Service.BeforePublishForTests = _ => throw new InvalidOperationException("Injected failure");
+
+        await f.Service.FollowUpOnceAsync();
+        var blocked = new StorageRelocationJournal(f.Lease).Read()!;
+        Assert.Equal(StorageRelocationState.Blocked, blocked.State);
+        Assert.Contains(blocked.Findings, issue => issue.Code == (changedRoot
+            ? StorageRelocationIssueCode.DeviceChanged : StorageRelocationIssueCode.IoFailure));
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+
+        f.CurrentRoot = f.Target;
+        f.Service.BeforePublishForTests = null;
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.ResumeAsync()).State);
+    }
+
     [Fact]
     public async Task PauseInterruptsBackgroundCopyBeforePublicationAndResumeFinishesIt()
     {

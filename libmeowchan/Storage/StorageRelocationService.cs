@@ -34,6 +34,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly object _lifetime = new();
+    // Serializes the first checkpoint with a host change of the download root.
+    internal object DestinationGate { get; } = new();
     private RelocationJournal? _status;
     private Task? _followUp;
     private CancellationTokenSource? _activeFollowUp;
@@ -112,12 +114,19 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (previous is { State: not StorageRelocationState.Completed })
                 throw new InvalidOperationException("Resume the existing relocation before starting a new one.");
             request = Normalize(request);
-            RequireCurrentDestination(request);
             string identity = ValidateDestination(request.DestinationRoot, expectedTargetIdentity: expectedTargetIdentity);
             // Read the catalog and validate the confirmation in the same profile write
             // scope that records the initial selection. Process uses this exact inventory.
-            var (next, inventory) = _lease.RunStoreWrite(admission, () =>
+            RelocationJournal next;
+            RelocationInventory inventory;
+            lock (DestinationGate)
+                (next, inventory) = _lease.RunStoreWrite(admission, Confirm);
+
+            return next.State == StorageRelocationState.Blocked ? next : Process(next, admission, cancellation, inventory);
+
+            (RelocationJournal, RelocationInventory) Confirm()
             {
+                RequireCurrentDestination(request);
                 RelocationInventory confirmed = _inventory.Read(request, request.PreviousRoot, null, cancellation,
                     fingerprintSources: expectedSourceFingerprint != null);
                 if (expectedSourceFingerprint != null && confirmed.SourceFingerprint != expectedSourceFingerprint)
@@ -137,8 +146,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying,
                     releaseSources, issues, volume, DownloadVolumeIdentity.Read(_lease.ProfileDirectory, true)), admission);
                 return (started, confirmed);
-            });
-            return next.State == StorageRelocationState.Blocked ? next : Process(next, admission, cancellation, inventory);
+            }
         }, token, newOperationId: operationId);
     }
 
@@ -289,10 +297,15 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             // Publish the pause handle and take the operation slot together.
             _activeFollowUp = pause = new();
             operation = RunAsync((journal, admission, token) => journal is { State: StorageRelocationState.WaitingForTransfers }
-                ? Process(journal, admission, token) : RequireJournal(journal), pause.Token);
+                ? Process(journal, admission, token) : RequireJournal(journal), pause.Token, background: true);
         }
         try { await operation.ConfigureAwait(false); }
         catch (OperationCanceledException) when (pause.IsCancellationRequested) { } // Paused before admission.
+        catch (Exception error) when (!_stop.IsCancellationRequested && error is not OutOfMemoryException)
+        {
+            // Admission may be temporarily reserved, or even the blocked checkpoint may be unwritable.
+            Serilog.Log.Warning(error, "Storage relocation follow-up could not access its checkpoint");
+        }
         finally
         {
             lock (_lifetime) _activeFollowUp = null;
@@ -302,7 +315,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
 
     private async Task<StorageRelocationStatus> RunAsync(
         Func<RelocationJournal?, ProfileAdmissionToken, CancellationToken, RelocationJournal> action, CancellationToken token,
-        Guid? newOperationId = null)
+        Guid? newOperationId = null, bool background = false)
     {
         CancellationTokenSource? created = null;
         Task wait;
@@ -340,14 +353,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     Save(paused, admission);
                     return ToStatus(paused);
                 }
-                catch (Exception exception) when (ExpectedFailure(exception))
+                catch (Exception exception) when (ExpectedFailure(exception) || background && exception is not OutOfMemoryException)
                 {
                     RelocationJournal? checkpoint = Volatile.Read(ref _status);
                     if (checkpoint == null || newOperationId != null && checkpoint.Id != newOperationId) throw;
                     var blocked = checkpoint with
                     {
                         State = StorageRelocationState.Blocked,
-                        Findings = [..checkpoint.Findings, Issue(exception, checkpoint.Request.DestinationRoot)]
+                        Findings = checkpoint.Findings.Append(Issue(exception, checkpoint.Request.DestinationRoot)).Distinct().ToArray()
                     };
                     Save(blocked, admission);
                     return ToStatus(blocked);
@@ -944,7 +957,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private void RequireCurrentDestination(StorageRelocationRequest request)
     {
         if (!StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(_currentRoot()), request.DestinationRoot))
-            throw new InvalidOperationException("Save the new download root before starting or resuming relocation.");
+            throw new StorageRelocationFileException(StorageRelocationIssueCode.DeviceChanged, request.DestinationRoot,
+                StorageRelocationIssues.DestinationMismatchDetail);
     }
 
     private static StorageRelocationRequest Normalize(StorageRelocationRequest request)

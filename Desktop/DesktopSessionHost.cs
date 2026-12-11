@@ -947,11 +947,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
-                () =>
-                {
-                    CommitDownloadsSettings(candidate, admission);
-                    PublishConfig(candidate);
-                }, admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
+                () => CommitWithRelocationCheck(candidate, () => CommitDownloadsSettings(candidate, admission)), admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
             if (settings.ImportedBooruViewPreferences.PreviewPrivacy is not null)
                 LocalMediaContent.SetPreviewPrivacy(Config.BooruPreviewPrivacy);
             _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
@@ -1028,12 +1024,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 DownloadNotFoundRetries = candidate.DownloadNotFoundRetries,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
-            await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () =>
+            await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () => CommitWithRelocationCheck(candidate, () =>
             {
                 candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
                 persisted = true;
-                PublishConfig(candidate);
-            }, admission).ConfigureAwait(false);
+            }), admission).ConfigureAwait(false);
             string? sourceWarning = null;
             if (values.SourceChoices is { Count: > 0 } choices && Plugins is { } plugins)
             {

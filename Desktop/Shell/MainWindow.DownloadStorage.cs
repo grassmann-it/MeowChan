@@ -231,6 +231,8 @@ public partial class MainWindow
 
     private static string DescribeStorageFinding(StorageRelocationIssue finding, bool showReservationPath)
     {
+        if (finding.Code == StorageRelocationIssueCode.DeviceChanged && finding.Detail == StorageRelocationIssues.DestinationMismatchDetail)
+            return Texts.T("downloadStorage.destinationBlocked", finding.Path);
         if (finding.Code == StorageRelocationIssueCode.LegacyTrashReservation)
             return showReservationPath ? Texts.T("downloadStorage.finding.LegacyTrashReservation", finding.Path)
                 : Texts.T("downloadStorage.finding.LegacyTrashReservationHidden");
