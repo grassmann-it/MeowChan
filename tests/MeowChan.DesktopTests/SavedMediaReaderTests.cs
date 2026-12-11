@@ -1452,10 +1452,10 @@ public sealed class SavedMediaReaderTests
     [Fact]
     public void SavedMediaOverflowIsKeyboardReachableAndTracksTheCurrentSelection() => Run((page, window) =>
     {
-        List<int> queued = new();
+        List<GalleryAssetKey[]> queued = new();
         page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
         page.FindSimilarMediaRequested = _ => { };
-        page.AddToTagQueue = entries => { queued.Add(entries.Count); return Task.FromResult(string.Empty); };
+        page.AddToTagQueue = entries => { queued.Add(entries.Select(entry => entry.Key).ToArray()); return Task.FromResult(string.Empty); };
         ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
         Click(window, Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0)));
         ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
@@ -1477,7 +1477,10 @@ public sealed class SavedMediaReaderTests
         PressKey(window, PhysicalKey.Space);
         Assert.True(queue.IsFocused);
         PressKey(window, PhysicalKey.Enter);
-        Assert.Equal([2], queued);
+        GalleryAssetKey[] expected = page.SelectedMediaRows().Select(row => ArchiveMediaSelection.KeyOf(page.CurrentThread!.Summary, row)).ToArray();
+        Assert.Equal(2, expected.Length);
+        WaitUntil(() => queued.Count > 0);
+        Assert.Equal(expected, Assert.Single(queued));
         Assert.False(bar.More.IsChecked == true);
         Assert.True(bar.More.IsFocused);
 
@@ -1487,7 +1490,9 @@ public sealed class SavedMediaReaderTests
         Assert.Contains(queue, bar.DirectHost!.Children);
         Assert.True(queue.Focus(NavigationMethod.Tab));
         PressKey(window, PhysicalKey.Enter);
-        Assert.Equal([2, 2], queued);
+        WaitUntil(() => queued.Count >= 2);
+        Assert.Equal(2, queued.Count);
+        Assert.Equal(expected, queued[1]);
     });
 
     [Theory]
@@ -1495,8 +1500,8 @@ public sealed class SavedMediaReaderTests
     [InlineData(true)]
     public void SavedMediaGalleryKeepsTheRangeAndUsesTheSelectedRevisions(bool tilesShown) => Run((page, window) =>
     {
-        List<GalleryEntry> opened = new();
-        page.OpenMediaGallery = (entries, _, _) => { opened.AddRange(entries); return Task.CompletedTask; };
+        List<(IReadOnlyList<GalleryEntry> Entries, GalleryEntryKey Start)> opened = new();
+        page.OpenMediaGallery = (entries, start, _) => { opened.Add((entries, start)); return Task.CompletedTask; };
         page.MediaTilesPreference = tilesShown;
         Layout(window);
         ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
@@ -1514,7 +1519,10 @@ public sealed class SavedMediaReaderTests
         Button gallery = VisibleById<Button>(window, "ArchiveMediaSelectionGallery");
         Assert.True(gallery.Focusable && gallery.IsTabStop);
         Click(window, gallery);
-        Assert.Equal(rows[..3].Select(row => row.Asset.AssetId), opened.Select(entry => entry.Asset.AssetId));
+        WaitUntil(() => opened.Count > 0);
+        var (entries, start) = Assert.Single(opened);
+        Assert.Equal(rows[..3].Select(row => ArchiveMediaSelection.KeyOf(page.CurrentThread!.Summary, row)), entries.Select(entry => entry.Key));
+        Assert.Equal(entries[0].EntryKey, start);
         Assert.Equal(rows[..3], page.SelectedMediaRows());
 
         Assert.True(page.FocusAfterRateAndTag());
