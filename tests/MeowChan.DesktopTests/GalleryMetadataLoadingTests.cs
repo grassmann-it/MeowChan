@@ -281,6 +281,8 @@ public sealed class GalleryMetadataLoadingTests
                 popover.Frame.UpdateLayout();
                 Rect priorFrame = popover.Frame.Bounds;
                 GalleryDecisionRow row = Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
+                QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+                string beforeLayout = DescribeLayout();
                 Rect priorRating = row.Bounds;
                 Assert.True(priorFrame.Height > 0);
                 Assert.True(IsPainted(row.RatingGroup));
@@ -298,8 +300,12 @@ public sealed class GalleryMetadataLoadingTests
                 Assert.Equal(4, row.View.Rating);
                 AssertNoLoading(popover.Frame);
                 AssertNoUnavailable(popover.Frame);
-                Assert.Equal(priorFrame, popover.Frame.Bounds);
+                Assert.True(priorFrame == popover.Frame.Bounds,
+                    $"Frame changed from {priorFrame} to {popover.Frame.Bounds}. Before publication: {beforeLayout}. After: {DescribeLayout()}.");
                 Assert.Equal(priorRating, row.Bounds);
+
+                string DescribeLayout() => string.Join(", ", new Control[] { surface, surface.Header, row, surface.StatusRow, surface.Footer }
+                    .Select(control => $"{control.Name ?? control.GetType().Name} {control.Bounds}, desired {control.DesiredSize}, visible {control.IsEffectivelyVisible}"));
             }
             finally { popover.Close(); }
         });
