@@ -249,7 +249,38 @@ internal static class ArchivePageChecks
                 await Program.WaitUntilAsync(() => window.GetVisualDescendants().OfType<ArchiveAttachmentView>()
                     .Any(view => view.Thumbnail.Source is Bitmap));
                 Program.CaptureWindow(window, $"smoke-archive-{mode.ToLowerInvariant()}-{language}-minimum.png");
-                private static async Task CheckDownFromSearchAsync(ArchivePage page)
+                // ARCH-DENSE-01: the reader pane ends with its content border; no footer row is left below it,
+                // and without an error the status row reserves nothing (messages are an overlay).
+                Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
+                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
+                Border readerContent = page.FindControl<Border>("ArchiveReaderContent")!;
+                double blankBelowReader = page.Bounds.Height - (readerContent.TranslatePoint(default, page)!.Value.Y + readerContent.Bounds.Height);
+                bool errorShown = page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible;
+                StackPanel status = page.FindControl<StackPanel>("ArchiveStatusStrip")!;
+                Require(root.RowDefinitions.Count == 2 && Grid.GetRow(status) == 1,
+                    "The archive error strip must occupy the second root row.");
+                double statusHeight = root.RowDefinitions[1].ActualHeight;
+                Console.WriteLine($"SMOKE archive stacked footer {mode}/{language}: listVisible={page.FindControl<Grid>("ArchiveListPane")!.IsVisible}, readerRows={readerPane.RowDefinitions.Count}, statusStrip={statusHeight}, blankBelowReader={blankBelowReader}, errorShown={errorShown}");
+                Require(readerPane.RowDefinitions.Count == 2 && page.FindControl<TextBlock>("ArchivePartialHint") == null
+                    && (errorShown || statusHeight <= 1 && blankBelowReader <= root.Margin.Bottom + 1),
+                    "The stacked archive reader still reserves a footer or status row below its content.");
+                if (mode == "Barebones" && language == "en") await CheckNarrowStatusOverlayAsync(window, page, id);
+            }
+        }
+        Texts.SetLanguage("en");
+        Click(window.FindControl<Button>("ThemeToggleButton")!);
+        await Program.WaitUntilAsync(() => Application.Current?.RequestedThemeVariant == Avalonia.Styling.ThemeVariant.Dark
+            && window.FindControl<Button>("ThemeToggleButton")!.IsEnabled);
+        Program.CaptureWindow(window, "smoke-archive-dark-compact.png");
+        await ArchiveExportChecks.RunAsync(window, page.CurrentThread!);
+        await CheckSlowMediaAsync(window, id);
+        await ReaderPreviewChecks.RunAsync(window);
+        await ArchiveNavigationChecks.RunAsync(window);
+        await GalleryViewerChecks.RunAsync(window);
+        Console.WriteLine("SMOKE archive: real post capture, restart, watch removal, plain offline reader, verified image preview, independent media loading and compact EN/DE pages passed.");
+    }
+
+    private static async Task CheckDownFromSearchAsync(ArchivePage page)
     {
         TextBox search = page.FindControl<TextBox>("ArchiveSearchText")!;
         Control results = page.ThreadListFocusTarget;
@@ -282,37 +313,6 @@ internal static class ArchivePageChecks
         Require(Selected() is ArchiveThreadRow, "Down in an unselected result list must select its first row.");
         await Program.WaitUntilAsync(() => !page.IsBusy);
         ClearSelection();
-    }
-
-    // ARCH-DENSE-01: the reader pane ends with its content border; no footer row is left below it,
-                // and without an error the status row reserves nothing (messages are an overlay).
-                Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
-                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
-                Border readerContent = page.FindControl<Border>("ArchiveReaderContent")!;
-                double blankBelowReader = page.Bounds.Height - (readerContent.TranslatePoint(default, page)!.Value.Y + readerContent.Bounds.Height);
-                bool errorShown = page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible;
-                StackPanel status = page.FindControl<StackPanel>("ArchiveStatusStrip")!;
-                Require(root.RowDefinitions.Count == 2 && Grid.GetRow(status) == 1,
-                    "The archive error strip must occupy the second root row.");
-                double statusHeight = root.RowDefinitions[1].ActualHeight;
-                Console.WriteLine($"SMOKE archive stacked footer {mode}/{language}: listVisible={page.FindControl<Grid>("ArchiveListPane")!.IsVisible}, readerRows={readerPane.RowDefinitions.Count}, statusStrip={statusHeight}, blankBelowReader={blankBelowReader}, errorShown={errorShown}");
-                Require(readerPane.RowDefinitions.Count == 2 && page.FindControl<TextBlock>("ArchivePartialHint") == null
-                    && (errorShown || statusHeight <= 1 && blankBelowReader <= root.Margin.Bottom + 1),
-                    "The stacked archive reader still reserves a footer or status row below its content.");
-                if (mode == "Barebones" && language == "en") await CheckNarrowStatusOverlayAsync(window, page, id);
-            }
-        }
-        Texts.SetLanguage("en");
-        Click(window.FindControl<Button>("ThemeToggleButton")!);
-        await Program.WaitUntilAsync(() => Application.Current?.RequestedThemeVariant == Avalonia.Styling.ThemeVariant.Dark
-            && window.FindControl<Button>("ThemeToggleButton")!.IsEnabled);
-        Program.CaptureWindow(window, "smoke-archive-dark-compact.png");
-        await ArchiveExportChecks.RunAsync(window, page.CurrentThread!);
-        await CheckSlowMediaAsync(window, id);
-        await ReaderPreviewChecks.RunAsync(window);
-        await ArchiveNavigationChecks.RunAsync(window);
-        await GalleryViewerChecks.RunAsync(window);
-        Console.WriteLine("SMOKE archive: real post capture, restart, watch removal, plain offline reader, verified image preview, independent media loading and compact EN/DE pages passed.");
     }
 
     private static async Task CheckEmptySearchAsync(MainWindow window, ArchivePage page)

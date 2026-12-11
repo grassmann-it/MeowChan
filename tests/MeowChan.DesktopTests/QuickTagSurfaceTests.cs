@@ -58,10 +58,11 @@ public sealed class QuickTagSurfaceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(TagKeyLayer.Picture)]
-    [InlineData(TagKeyLayer.Field)]
-    public void LayerHelpWrapsAtSidebarWidth(TagKeyLayer layer) => BooruComponentDispatcher.Run(() =>
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LayerHelpWrapsAtSidebarWidth(bool fieldLayer) => BooruComponentDispatcher.Run(() =>
     {
+        TagKeyLayer layer = fieldLayer ? TagKeyLayer.Field : TagKeyLayer.Picture;
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
