@@ -317,6 +317,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             .Concat(_slideshowHome?.GetVisualDescendants() ?? []).Distinct(); // G2: the slideshow settings also while the flyout borrows them
     internal bool TryDismissOverlay()
     {
+        if (_video?.TryCancelSeekGesture() == true) return true;
         if (TryExitPictureOnlySlideshow()) return true;
         if (IsFavoriteConfirmOpen) { CloseFavoriteConfirm(); return true; }
         if (_helpOpen) { SetHelp(false); return true; }
@@ -2331,6 +2332,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void RouteAdmittedKey(Control routingOwner, KeyEventArgs e)
     {
+        // On the native overlay the gallery sees Escape before the shell does.
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _video?.TryCancelSeekGesture() == true)
+        { e.Handled = true; return; }
         if (IsPictureOnlySlideshow)
         {
             if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None || CommandBindings.Matches(e, "gallery.slideshow-toggle"))
