@@ -105,7 +105,8 @@ internal static class ThemeTokenResolver
             Motion: motion,
             Shape: shape,
             Layout: layout,
-            AccentRole: accentRole);
+            AccentRole: accentRole,
+            Components: builtIn.Components);
         return new ThemeTokenResolutionResult(Accepted: true, Tokens: resolved, ColorOverrides: colorOverrides, diagnostics.AsReadOnly());
     }
 
