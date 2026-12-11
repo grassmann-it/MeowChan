@@ -119,7 +119,7 @@ public sealed class DownloadsWatcherPolishTests
         Control inspectorLayout = Find<Control>("InspectorLayout");
         Rect progress = BoundsIn(Find<ProgressBar>("InspectorProgressBar"), inspectorLayout);
         Rect tabRow = BoundsIn(Find<Border>("InspectorPreviewHeader"), inspectorLayout);
-        Assert.Equal(4, tabRow.Top - progress.Bottom, 0);
+        Assert.Equal(progress.Bottom, tabRow.Top, 0);
         Assert.Equal(language == "de" ? "Details schließen" : "Close details",
             AutomationProperties.GetName(Find<Button>("InspectorCloseButton")));
         Panel metrics = Find<Panel>("DownloadsWatcherInfoMetrics");
