@@ -301,6 +301,7 @@ internal static class VideoGalleryChecks
             {
                 // Native stop and release can block. Retire the player before the media and engine.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                surface?.StopCapture();
                 try { player?.Stop(); }
                 catch (Exception exception) { cleanupFailures.Add(exception); }
                 try
@@ -335,27 +336,35 @@ internal static class VideoGalleryChecks
 
         async Task ExerciseAsync(MediaPlayer player, Media media, SoftwareVideoSurface surface)
         {
+            // GalleryVideoPlayer owns this lifecycle in the app. This test drives the surface directly.
+            surface.ResumeCapture();
             Require(player.Play(media), "Software video fixture was rejected.");
             await Program.WaitUntilAsync(() => surface.PresentedFrames >= 3 && surface.NonUniform && media.Statistics.DisplayedPictures >= 2);
             int first = surface.PresentedFrames;
             await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
+            surface.PauseCapture();
             player.SetPause(true);
             await Program.WaitUntilAsync(() => player.State == VLCState.Paused);
             await Task.Delay(200);
             long paused = player.Time;
+            int pausedFrames = surface.PresentedFrames;
             await Task.Delay(250);
             Require(Math.Abs(player.Time - paused) <= 100, "Software surface Pause did not hold its native clock.");
+            Require(surface.PresentedFrames == pausedFrames, "The software surface presented another frame during stable pause.");
             snapshot = Path.Combine(Path.GetTempPath(), "meowchan-software-video-" + Guid.NewGuid().ToString("N") + ".png");
             Require(player.TakeSnapshot(0, snapshot, 0, 0), "Software surface rejected native snapshot.");
             await Program.WaitUntilAsync(() => File.Exists(snapshot) && new FileInfo(snapshot).Length > 0);
-            player.SetPause(false);
             first = surface.PresentedFrames;
+            surface.ResumeCapture();
+            player.SetPause(false);
             await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             for (int restart = 0; restart < 6; restart++)
             {
+                surface.StopCapture();
                 await Task.Run(() => player.Stop());
                 await Program.WaitUntilAsync(() => image.Source == null);
                 first = surface.PresentedFrames;
+                surface.ResumeCapture();
                 Require(player.Play(media), "Software surface restart was rejected.");
                 await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             }
