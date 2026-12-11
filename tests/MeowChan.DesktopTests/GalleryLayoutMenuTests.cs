@@ -54,6 +54,7 @@ public sealed class GalleryLayoutMenuTests : IDisposable
         try
         {
             host.Show();
+            host.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(host);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(entry, CancellationToken.None));
             ContextGestures.Settle(host);
@@ -68,6 +69,7 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             popup.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             ContextGestures.Settle(popup);
             Assert.Same(layout, viewer.LayoutContextMenu);
+            Assert.True(layout.IsOpen);
             Assert.Null(viewer.MediaMenu);
         }
         finally

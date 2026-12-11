@@ -86,6 +86,8 @@ internal sealed partial class GalleryViewer
     {
         AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnToolbarLayoutContextKey, RoutingStrategies.Tunnel);
+        _nativeVideoOverlay.AddHandler(KeyDownEvent, OnToolbarLayoutContextKey, RoutingStrategies.Tunnel);
         _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId),
             string.Empty, trailingIcon: WorkspaceIcons.CreateChevron(compact: true));
         _layoutButton.Content = _layoutButtonLabel;
@@ -146,6 +148,18 @@ internal sealed partial class GalleryViewer
         foreach (Control area in new Control[] { _dockStack, _overlayFooter, _filmstrip })
             area.AddHandler(ContextRequestedEvent, OnDockContextRequested, RoutingStrategies.Bubble);
         PresentLayoutButton();
+    }
+
+    private void OnToolbarLayoutContextKey(object? sender, KeyEventArgs e)
+    {
+        if (!MediaMenuPresenter.IsContextKey(e) || sender is not Control owner || !CanRouteGalleryShortcut(owner, e)
+            || IsPictureOnlySlideshow || _helpOpen || IsFavoriteConfirmOpen || QuickTagFieldOwnsKey(e)
+            || !IsLayoutMenuKeySource(e.Source) || !ReferenceEquals(ContextKeyOwner(e.Source), _toolbar))
+            return;
+
+        // The toolbar's customization menu is shared by the strip. A dock tool
+        // without its own menu keeps the gallery's layout shortcut.
+        if (ShowLayoutContextMenu()) ConsumeContextKey(e, LayoutContextMenu);
     }
 
     private void OnGalleryModeEscape(object? sender, KeyEventArgs e)
