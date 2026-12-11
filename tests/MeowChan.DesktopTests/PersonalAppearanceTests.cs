@@ -712,16 +712,16 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
                 Assert.Equal(20d, body.FontSize);
                 Assert.Equal(34d, body.LineHeight);
 
-                // 1. Ctrl+Minus on an open reader steps down from imported 20 DIP to Large (18 DIP) instead of being ignored.
+                // 1. Ctrl+Minus on an open reader lowers the imported size by one DIP and preserves its other settings.
                 Assert.True(page.StepReaderFontSize(-1));
                 BooruComponentDispatcher.Wait(page.FlushQuickSettingsAsync());
                 window.UpdateLayout();
-                Assert.Equal("Large", config.ReadingFontSize);
-                Assert.Null(config.PersonalAppearance.ReaderFontDip);
+                Assert.Equal("Normal", config.ReadingFontSize);
+                Assert.Equal(19, config.PersonalAppearance.ReaderFontDip);
                 Assert.Equal(170, config.PersonalAppearance.ReaderLineHeightPercent);
                 Assert.Equal(40, config.PersonalAppearance.ShapePercent);
-                Assert.Equal(18d, body.FontSize);
-                Assert.Equal(31d, body.LineHeight);
+                Assert.Equal(19d, body.FontSize);
+                Assert.Equal(32d, body.LineHeight);
 
                 // 2. Ctrl+0 (ResetReaderFontSize) clears an imported 20 DIP even when legacy ReadingFontSize is already "Normal".
                 config.ReadingFontSize = "Normal";
