@@ -303,7 +303,7 @@ public sealed class BoundedShutdownTests
         string page = Source("Desktop/Views/Archive/ArchivePage.QuickSettings.cs");
         string pageFlush = page[page.IndexOf("internal Task FlushQuickSettingsAsync()", StringComparison.Ordinal)..];
         pageFlush = pageFlush[..pageFlush.IndexOf("private void CloseQuickSettings()", StringComparison.Ordinal)];
-        Assert.Contains("_readerQuickSettings?.Surface.FlushAsync()", pageFlush);
+        Assert.Contains("Task.WhenAll(_readerViewApplier?.FlushAsync()", pageFlush);
         Assert.Contains("_readerFontApplier?.FlushAsync()", pageFlush);
     }
 

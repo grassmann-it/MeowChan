@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -504,6 +505,84 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Null(editor.ReaderFoldLines);
         Assert.Equal("unfinished draft", GetInput(editor, nameof(Config.ReaderFoldLines)).Text);
     });
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void ReaderViewKeepsTheLastEditWhenAnEarlierSaveFinishesAfterEscape(int width) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Config config = new() { ReadingFontSize = "Normal" };
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            List<string> writes = [];
+            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.QuickSettingsHost = new QuickSettingsHost
+            {
+                CurrentConfig = () => config,
+                Debounce = TimeSpan.Zero,
+                SaveAsync = async change =>
+                {
+                    if (started.TrySetResult()) await release.Task;
+                    change(config);
+                    writes.Add(config.ReadingFontSize);
+                }
+            };
+            Window window = new() { Content = page, Width = width, Height = 900 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                ContextGestures.Settle(window);
+                var trigger = page.FindControl<Button>("ReaderSettingsOpen")!;
+                ContextGestures.Click(trigger);
+                ContextGestures.Settle(window);
+                var view = Assert.IsType<ViewFlyout>(page.ReaderQuickSettings);
+                Assert.Same(trigger, view.Flyout.Target);
+                Assert.Equal(new[] { "view.show", "view.arrange", "view.posts", "view.playback" }.Select(key => Texts.T(key)),
+                    view.Surface.GetVisualDescendants().OfType<TextBlock>()
+                        .Where(text => text.Classes.Contains("view-group-title")).Select(text => text.Text));
+                ToggleButton Size(string value) =>
+                    Assert.IsType<ToggleButton>(view.EditorOf(SettingsFieldId.ReadingFontSize + ":" + value));
+                ContextGestures.Click(Size("Small"));
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                ContextGestures.Click(Size("Large"));
+                Assert.True(Size("Large").IsChecked);
+                ContextGestures.KeyStroke(Size("Large"), Key.Escape, PhysicalKey.Escape);
+                ContextGestures.Settle(window);
+                Assert.False(view.IsOpen);
+                Assert.Same(trigger, window.FocusManager?.GetFocusedElement());
+                release.SetResult();
+                await page.FlushQuickSettingsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(new[] { "Small", "Large" }, writes);
+                Assert.Equal("Large", config.ReadingFontSize);
+
+                page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarLayoutLocked = true });
+                ContextGestures.Settle(window);
+                ContextGestures.Click(trigger);
+                ContextGestures.Settle(window);
+                Assert.True(Size("Large").IsChecked);
+                Assert.False(Size("Small").IsChecked);
+                var reset = Assert.IsType<Button>(view.EditorOf("reader.view.reset"));
+                Assert.False(reset.IsEnabled);
+                reset.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Assert.True(view.IsOpen);
+                var search = page.FindControl<SearchBox>("ArchiveSearchText")!;
+                Assert.True(search.Focus(NavigationMethod.Tab));
+                view.Hide();
+                ContextGestures.Settle(window);
+                Assert.True(search.IsKeyboardFocusWithin);
+                await page.FlushQuickSettingsAsync();
+                Assert.Equal(new[] { "Small", "Large" }, writes);
+            }
+            finally
+            {
+                release.TrySetResult();
+                page.EndLifetime();
+                window.Close();
+            }
+        });
 
     [Fact]
     public void RetiredMinimumFreeHeightIsAbsentFromSettingsAndReaderQuickOptions() => BooruComponentDispatcher.Run(() =>
