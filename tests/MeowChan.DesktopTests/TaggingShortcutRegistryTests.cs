@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Input;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -42,12 +43,16 @@ public sealed class TaggingShortcutRegistryTests
     [InlineData(ShortcutPlatform.MacOS)]
     public void ExistingGalleryAssignmentsWinAndTheSavedSectionSurvives(ShortcutPlatform platform)
     {
+        // Revision 47 still saved the post overlay shortcut under the sidebar command's ID.
+        const string formerSidebarId = "media.sidebar.autohide";
+        const string galleryPostId = "gallery.post-overlay-toggle";
         using JsonDocument document = JsonDocument.Parse("""
             {
               "SchemaVersion": 1,
               "Overrides": {
                 "gallery.rotate": { "Mode": "Replace", "Gestures": [{"Key": "Enter", "Modifiers": ["Alt"]}] },
                 "gallery.fit": { "Mode": "Replace", "Gestures": [{"Key": "Enter", "Modifiers": []}] },
+                "media.sidebar.autohide": { "Mode": "Replace", "Gestures": [{"Key": "F8", "Modifiers": ["Primary", "Shift"]}] },
                 "tags.quick.suggestion-1": { "Mode": "Replace", "Gestures": [{"Key": "F3", "Modifiers": ["Shift"]}] },
                 "tags.quick.suggestion-2": { "Mode": "Unbound", "Gestures": [] }
               }
@@ -57,7 +62,7 @@ public sealed class TaggingShortcutRegistryTests
         string previous = section.Raw.GetRawText();
         var bindings = EffectiveShortcutBindings.Build(section, platform);
 
-        Assert.Equal(47, EffectiveShortcutBindings.DefaultsRevision);
+        Assert.Equal(48, EffectiveShortcutBindings.DefaultsRevision);
         Assert.Equal(previous, section.Raw.GetRawText());
         Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave);
         var enter = new KeyEventArgs { Key = Key.Enter };
@@ -71,6 +76,18 @@ public sealed class TaggingShortcutRegistryTests
         Assert.Empty(bindings.For(QuickTagCommands.Suggestion(2)));
         Assert.Contains(bindings.Issues, issue => issue.CommandId == TagKeyScope.Skip && issue.OtherCommandId == "gallery.rotate");
         Assert.Contains(bindings.Issues, issue => issue.CommandId == QuickTagCommands.FocusField && issue.OtherCommandId == "gallery.fit");
+
+        Assert.Equal(Key.F8, Assert.Single(bindings.For(galleryPostId)).Resolve(platform).Key);
+        var migrated = section.Clone();
+        Assert.False(migrated.HasOverride(formerSidebarId));
+        Assert.True(migrated.HasOverride(galleryPostId));
+
+        var withGalleryOverride = JsonNode.Parse(previous)!.AsObject();
+        withGalleryOverride["Overrides"]![galleryPostId] = JsonNode.Parse("""{"Mode":"Unbound","Gestures":[]}""");
+        using JsonDocument explicitGallery = JsonDocument.Parse(withGalleryOverride.ToJsonString());
+        var explicitBindings = EffectiveShortcutBindings.Build(new ShortcutBindingsSection(explicitGallery.RootElement), platform);
+        Assert.DoesNotContain(explicitBindings.Issues, issue => issue.BlocksSave);
+        Assert.Empty(explicitBindings.For(galleryPostId));
     }
 
     [Fact]
