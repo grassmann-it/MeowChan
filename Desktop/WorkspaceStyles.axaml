@@ -4709,7 +4709,10 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="controls|HeaderBar.reader-thread-header Border.thread-status-passive, controls|HeaderBar.reader-thread-header Button.thread-status">
+    <Style Selector="controls|HeaderBar.reader-thread-header Border.thread-status-passive">
+        <Setter Property="Padding" Value="4,0,6,0" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-thread-header Button.thread-status">
         <Setter Property="Padding" Value="4,0,6,0" />
     </Style>
     <Style Selector="controls|ThreadStatus.caption Button.thread-status">
