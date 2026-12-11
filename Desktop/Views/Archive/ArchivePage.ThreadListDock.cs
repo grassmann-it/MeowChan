@@ -78,7 +78,7 @@ public partial class ArchivePage
         Control? readerSide = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
         if (readerSide == null || !ReferenceEquals(readerSide.Parent, outer)) return;
         Grid? host = _mediaSidebarHost;
-        bool top = _mediaSidebarShown && _mediaSidebarAtTop && host != null
+        bool top = _mediaSidebarAtTop && host != null
             && (ReferenceEquals(host, readerSide) || !_largeReader && ReferenceEquals(host, ArchiveReaderPane));
         // A strip already spans the page: the reader takes every column and the list needs no room beside the dock.
         bool strip = _threadStripApplied;

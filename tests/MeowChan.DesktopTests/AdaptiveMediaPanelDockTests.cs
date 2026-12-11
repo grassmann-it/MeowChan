@@ -2149,6 +2149,40 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     // ---- r111: a top dock stands above every tool row and side list of the page ----
 
     [Fact]
+    public void ShowingTheSavedTopDockImmediatelyMovesTheArchiveThreadListBelowIt() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false, SidebarPlacement = MediaSidebarPlacement.Top });
+            Window window = new() { Content = page, Width = 1450, Height = 900 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle(window, 1450, 900);
+                Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+                Assert.False(page.IsMediaSidebarShown);
+                Assert.Equal(0, list.Margin.Top);
+
+                page.ToggleMediaSidebar();
+
+                Assert.True(page.IsMediaSidebarShown);
+                Assert.True(list.Margin.Top > 0);
+                Settle(window, 1450, 900);
+                ReaderMediaSidebar dock = Assert.Single(page.GetVisualDescendants().OfType<ReaderMediaSidebar>());
+                Grid posts = page.FindControl<Grid>("ArchiveReaderContent")!;
+                Assert.True(dock.Bounds.Width > posts.Bounds.Width);
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
+    [Fact]
     public void MediaPanelAtTheTopStandsAboveTheToolbarAndTheTagList() =>
         BooruComponentDispatcher.Run(() =>
         {
