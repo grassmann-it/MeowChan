@@ -380,7 +380,18 @@ def native_failure_details(results, inventory, assigned):
         if len(files) == 1:
             assigned = set(assigned)
             methods = {case['id']: case['method'] for case in inventory if case['method'] in assigned}
-            return trx_failure_details(diagnostic_xml(files[0], MAX_TRX_DIAGNOSTIC_BYTES), methods, REPO_ROOT)
+            root = diagnostic_xml(files[0], MAX_TRX_DIAGNOSTIC_BYTES)
+            details = trx_failure_details(root, methods, REPO_ROOT)
+            if details is not None:
+                summary = root.find('./{*}ResultSummary')
+                if summary is not None:
+                    outcome = summary.get('outcome')
+                    counters = summary.find('./{*}Counters')
+                    details['run_status'] = dict(
+                        outcome=outcome if outcome in FAILURE_OUTCOMES | {'Completed', 'Passed'} else None,
+                        **{key: int(value) for key in ('total', 'executed', 'passed', 'failed', 'aborted', 'timeout')
+                           if counters is not None and re.fullmatch(r'[0-9]{1,9}', value := counters.get(key, ''))})
+            return details
     except (OSError, RuntimeError):
         pass
     return None
@@ -458,6 +469,15 @@ def desktop_failure_diagnostics(phase, target, result, inventory=(), assigned=()
             diagnostics['test_progress'] = desktop_test_progress(target, inventory, assigned, cutoff)
         except OSError:
             pass
+        try:
+            with (target / 'console.log').open(encoding='utf-8-sig', errors='replace') as console:
+                for line in console:
+                    if line.startswith("Data collector 'Blame' message: The specified inactivity time"):
+                        diagnostics['blame_inactivity_timeout'] = True
+                    if line.startswith('The active test run was aborted. Reason: Test host process crashed'):
+                        diagnostics['testhost_aborted'] = True
+        except OSError:
+            pass
     return diagnostics
 
 
@@ -526,7 +546,10 @@ def print_suite_result(result):
             summary[phase]['cleanup_complete'] = process.get('cleanup', {}).get('complete')
     print(json.dumps(summary), flush=True)
     if 'test_failures' in result:
-        print('\n'.join(failure_log_lines(result['name'], result['test_failures'], complete=True)),
+        details = result['test_failures']
+        if details and 'run_status' in details:
+            print(f"{result['name']}: TRX run {json.dumps(details['run_status'])}", flush=True)
+        print('\n'.join(failure_log_lines(result['name'], details, complete=True)),
               file=sys.stderr, flush=True)
 
 
