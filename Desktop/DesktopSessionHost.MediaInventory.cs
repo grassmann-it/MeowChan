@@ -76,6 +76,7 @@ internal sealed partial class DesktopSessionHost
         internal int Lane, Booru, WorkThread, WorkMedia, ArchiveThread, ArchiveDirectory, ArchiveAsset;
         internal ArchiveThreadCursor? After;
         internal MediaIndexPage? Page;
+        internal readonly MediaInventorySweep.ArchiveDirectoryCursor ArchiveView = new();
         internal ThreadWorkSnapshot? WorkOwner;
         internal IReadOnlyList<MediaWork>? RetainedWork;
     }
@@ -139,6 +140,7 @@ internal sealed partial class DesktopSessionHost
             {
                 cursor.After = page.Items.Count < ArchiveReader.MediaIndexPageSize ? null : page.Cursors[^1];
                 cursor.Page = null;
+                cursor.ArchiveView.Clear();
                 return false;
             }
             var summary = page.Items[cursor.ArchiveThread];
@@ -161,10 +163,10 @@ internal sealed partial class DesktopSessionHost
                 if (knownVolumes.Length > 1 || knownVolumes.Length == 1 && !CanReadInventoryDirectory(directory, knownVolumes[0]))
                 { AdvanceDirectory(); return false; }
                 var identity = ProfileDirectoryIdentity.Capture(directory);
-                using var root = identity.OpenMatchingDirectory(directory);
-                var manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
-                    throttle: true).ConfigureAwait(false);
-                var bindings = manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal);
+                var (view, changed) = await cursor.ArchiveView.ReadAsync(directory, identity,
+                    Config.ArchiveInventoryCacheKiB, token).ConfigureAwait(false);
+                if (changed) cursor.ArchiveAsset = 0;
+                MediaAssetSnapshot manifest = view.Manifest;
                 ArchiveLocalFileCheckThread? archived = null;
                 bool readLegacyClaims = false;
                 foreach (var asset in manifest.GetPage(cursor.ArchiveAsset, scanBudget))
@@ -175,12 +177,12 @@ internal sealed partial class DesktopSessionHost
                     if (receipt != null)
                     {
                         if (await ObserveWorkOriginalAsync(sweep, receipt, Allowed, slot, period, now, token,
-                            knownPath: TryMatchKnownManifestPath(receipt, asset)).ConfigureAwait(false)) return true;
+                            knownPath: TryMatchKnownManifestPath(receipt, asset), archiveView: view).ConfigureAwait(false)) return true;
                         continue;
                     }
                     // A directory alone can be shared. Require a thread binding or a legacy
                     // attachment claim backed by the registered, unchanged manifest generation.
-                    var claims = bindings[asset.AssetId];
+                    var claims = view.Bindings[asset.AssetId];
                     if (!claims.Any(binding => binding.Reference.Resource == summary.Id))
                     {
                         if (claims.Any()) continue;
@@ -198,7 +200,7 @@ internal sealed partial class DesktopSessionHost
                     var original = new MediaInventorySweep.Original(directory, asset.RequestedFileName, asset.AssetId,
                         asset.Path, asset.MediaIdentifier, asset.Variant);
                     if (await sweep.ObserveAsync(original, Allowed, () => !_downloadQueue.CheckInactiveMediaOnlyOnChange,
-                        slot, period, now, token).ConfigureAwait(false)) return true;
+                        slot, period, now, token, archiveView: view).ConfigureAwait(false)) return true;
                 }
                 if (cursor.ArchiveAsset >= manifest.Count) AdvanceDirectory();
             }
@@ -208,8 +210,18 @@ internal sealed partial class DesktopSessionHost
         return false;
 
         void ResetWork() { cursor.WorkOwner = null; cursor.RetainedWork = null; cursor.WorkMedia = 0; }
-        void AdvanceThread() { cursor.ArchiveThread++; cursor.ArchiveDirectory = cursor.ArchiveAsset = 0; }
-        void AdvanceDirectory() { cursor.ArchiveDirectory++; cursor.ArchiveAsset = 0; }
+        void AdvanceThread()
+        {
+            cursor.ArchiveThread++;
+            cursor.ArchiveDirectory = cursor.ArchiveAsset = 0;
+            cursor.ArchiveView.Clear();
+        }
+        void AdvanceDirectory()
+        {
+            cursor.ArchiveDirectory++;
+            cursor.ArchiveAsset = 0;
+            cursor.ArchiveView.Clear();
+        }
     }
 
     internal static string? TryMatchKnownManifestPath(MediaWork media, MediaAssetReference asset) =>
@@ -219,7 +231,8 @@ internal sealed partial class DesktopSessionHost
             ? asset.Path : null;
 
     private Task<bool> ObserveWorkOriginalAsync(MediaInventorySweep sweep, MediaWork media, Func<bool> allowed,
-        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token, string? knownPath = null)
+        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token, string? knownPath = null,
+        MediaInventorySweep.ArchiveDirectoryView? archiveView = null)
     {
         if (media is not { Status: MediaWorkStatus.Succeeded, CommittedAssetId: { } asset }
             || Path.GetDirectoryName(media.DestinationPath) is not { } directory
@@ -231,7 +244,7 @@ internal sealed partial class DesktopSessionHost
             ? receipt.Stamp : null;
         var original = new MediaInventorySweep.Original(directory, Path.GetFileName(media.DestinationPath),
             asset, knownPath, media.MediaIdentifier, media.Variant, verified, media.LocalOriginal);
-        return sweep.ObserveAsync(original, allowed, () => !_downloadQueue.CheckInactiveMediaOnlyOnChange, slot, period, now, token);
+        return sweep.ObserveAsync(original, allowed, () => !_downloadQueue.CheckInactiveMediaOnlyOnChange, slot, period, now, token, archiveView);
     }
 
     private static bool CanReadInventoryDirectory(string directory, string? volume) =>

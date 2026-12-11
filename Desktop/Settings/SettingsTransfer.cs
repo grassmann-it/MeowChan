@@ -459,6 +459,7 @@ public static class SettingsTransfer
             SavedMediaFilterLimit = source.SavedMediaFilterLimit,
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB,
             ArchiveIndexRetryMaxSeconds = source.ArchiveIndexRetryMaxSeconds,
+            ArchiveInventoryCacheKiB = source.ArchiveInventoryCacheKiB,
             WriterManifestCacheMiB = source.WriterManifestCacheMiB,
             JournalStartupCacheMiB = source.JournalStartupCacheMiB,
             WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB,

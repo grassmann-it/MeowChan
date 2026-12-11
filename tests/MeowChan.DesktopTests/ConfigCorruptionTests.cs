@@ -25,6 +25,8 @@ public sealed class ConfigCorruptionTests
         (nameof(Config.PrivateTagCustomKindLimit), Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum),
         (nameof(Config.MediaIndexCacheLimitMiB), Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB),
         (nameof(Config.ArchiveIndexRetryMaxSeconds), ArchiveIndexSession.RetryMinSeconds, ArchiveIndexSession.RetryMaxSeconds),
+        (nameof(Config.ArchiveInventoryCacheKiB), MediaInventorySweep.ArchiveDirectoryCursor.LimitMinimumKiB,
+            MediaInventorySweep.ArchiveDirectoryCursor.LimitMaximumKiB),
         (nameof(Config.FavoriteEntryLimit), Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum),
         (nameof(Config.FavoriteFileLimitMiB), Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum),
         (nameof(Config.PostBookmarkLimit), Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum),

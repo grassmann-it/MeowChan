@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -72,6 +73,71 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         }
     }
 
+    internal sealed record ArchiveDirectoryView(MediaAssetSnapshot Manifest, string DirectoryToken,
+        RegularProfileFileIdentity? File, ILookup<string, MediaAttachmentBinding> Bindings);
+
+    // One cursor bookmark, with no open handles between slices. The live journal,
+    // volume admission and legacy ownership claims are checked by the caller.
+    internal sealed class ArchiveDirectoryCursor
+    {
+        internal const int LimitDefaultKiB = 4096;
+        internal const int LimitMinimumKiB = 0;
+        internal const int LimitMaximumKiB = 16384;
+
+        private ArchiveDirectoryView? _view;
+        private (string Directory, string Token, string? Generation)? _last;
+        private long _reads;
+        internal long Reads => Interlocked.Read(ref _reads);
+
+        internal void Clear()
+        {
+            _view = null;
+            _last = null;
+        }
+
+        internal async Task<(ArchiveDirectoryView View, bool Changed)> ReadAsync(string directory,
+            ProfileDirectoryIdentity identity, int limitKiB, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            long limit = Math.Clamp(limitKiB, LimitMinimumKiB, LimitMaximumKiB) * 1024L;
+            string directoryToken = identity.RelocationToken;
+            string manifestPath = Path.Combine(directory, MediaStore.ManifestFileName);
+            if (_view is { File: { } file } cached && Cost(cached.Manifest, file) <= limit
+                && SamePath(cached.Manifest.Directory, directory) && cached.DirectoryToken == directoryToken
+                && TryCurrentManifest(manifestPath) == file
+                && ProfileDirectoryIdentity.TryCapture(directory)?.RelocationToken == directoryToken)
+                return (cached, false);
+
+            _view = null;
+            using var root = identity.OpenMatchingDirectory(directory);
+            RegularProfileFileIdentity? stamp = null;
+            var manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
+                onManifestRead: (name, opened) =>
+                {
+                    if (name == MediaStore.ManifestFileName && (opened.Inode != 0 || opened.InodeHigh != 0)
+                        && TryCurrentManifest(manifestPath) == opened)
+                        stamp = opened;
+                }, throttle: true).ConfigureAwait(false);
+            Interlocked.Increment(ref _reads);
+            if (ProfileDirectoryIdentity.TryCapture(directory)?.RelocationToken != directoryToken)
+                throw new IOException("The inventory directory changed while its manifest was read.");
+
+            var view = new ArchiveDirectoryView(manifest, directoryToken, stamp,
+                manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal));
+            bool changed = _last is { } last && (!SamePath(last.Directory, directory)
+                || last.Token != directoryToken || last.Generation != manifest.Generation);
+            _last = (directory, directoryToken, manifest.Generation);
+            if (stamp is { } confirmed && Cost(manifest, confirmed) <= limit) _view = view;
+            return (view, changed);
+        }
+
+        private static long Cost(MediaAssetSnapshot manifest, RegularProfileFileIdentity file) =>
+            manifest.EstimatedBytes + 2L * file.Size + 64L * manifest.AttachmentBindings.Count;
+
+        private static RegularProfileFileIdentity? TryCurrentManifest(string path) =>
+            TryFileIdentity(path, out var file) ? file : null;
+    }
+
     private readonly record struct Key(string Directory, string AssetId);
     private readonly record struct Metadata(RegularProfileFileIdentity? File, RegularProfileFileIdentity? Manifest);
     private sealed record Observation(string Path, Metadata Metadata, DateTimeOffset CheckedAt,
@@ -91,7 +157,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
     // Returns true if this item spent the pass's one full-verification slot. A missing file is
     // diagnosed through the same lane; a vanished/offline volume is filtered by the caller.
     internal async Task<bool> ObserveAsync(Original original, Func<bool> allowed, Func<bool> periodicAllowed,
-        bool verificationSlot, TimeSpan period, DateTimeOffset now, CancellationToken token)
+        bool verificationSlot, TimeSpan period, DateTimeOffset now, CancellationToken token, ArchiveDirectoryView? archiveView = null)
     {
         token.ThrowIfCancellationRequested();
         if (!allowed()) return false;
@@ -108,7 +174,8 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
                 path = FindOriginal(original, await _paths.ReadAsync(original.Directory, token).ConfigureAwait(false))?.Path;
                 if (path == null || !allowed()) return false;
             }
-            if (LegacyTrashMediaAccess.IsReserved(profile, path) || !TrySample(path, out var observed)) return false;
+            if (LegacyTrashMediaAccess.IsReserved(profile, path) || !TrySample(path, out var observed)
+                || archiveView?.File is { } expected && observed.Manifest != expected) return false;
 
             Metadata receipt = original.Receipt is { } verified && SamePath(verified.OriginalPath, path)
                 ? new(ObservableIdentity(verified.File), ObservableIdentity(verified.Manifest))
@@ -133,7 +200,9 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
             bool CanVerify() => (changed || periodicAllowed()) && allowed();
             attempted = true;
             var directory = ProfileDirectoryIdentity.Capture(original.Directory);
+            if (archiveView != null && directory.RelocationToken != archiveView.DirectoryToken) return true;
             var manifest = await _paths.ReadAsync(original.Directory, token, directory, useCache: false).ConfigureAwait(false);
+            if (archiveView != null && archiveView.Manifest.Generation != manifest.Generation) return true;
             var resolved = FindOriginal(original, manifest);
             if (!CanVerify()) return true;
             if (resolved == null || !SamePath(resolved.Path, path))
