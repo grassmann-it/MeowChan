@@ -2262,6 +2262,20 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(filters.Bounds.Width >= header.Bounds.Width - 64, $"{filters.Bounds.Width} of {header.Bounds.Width}");
                 Assert.Equal(HorizontalAlignment.Center, filters.HorizontalContentAlignment);
                 Point centre = filters.TranslatePoint(new Rect(filters.Bounds.Size).Center, window)!.Value;
+                // Release inside the button so an unconsumed drag would also click it.
+                bool? beforeDrag = filters.IsChecked;
+                Point moved = centre + new Vector(12, 0);
+                window.MouseMove(centre);
+                window.MouseDown(centre, MouseButton.Left);
+                window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
+                Grid split = page.FindControl<Grid>("ArchiveSplit")!;
+                PanelDragZones zones = Assert.Single(split.Children.OfType<PanelDragZones>(), z => z.IsDragging);
+                Assert.True(zones.IsVisible);
+                window.MouseUp(moved, MouseButton.Left);
+                Settle(window, 1450, 900);
+                Assert.False(zones.IsDragging);
+                Assert.Equal(beforeDrag, filters.IsChecked);
+
                 window.MouseMove(centre);
                 window.MouseDown(centre, MouseButton.Left);
                 window.MouseMove(centre + new Vector(3, 0), RawInputModifiers.LeftMouseButton);
