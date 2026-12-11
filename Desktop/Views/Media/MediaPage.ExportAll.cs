@@ -50,7 +50,7 @@ public sealed partial class MediaPage
         _exportAllYes.Click += async (_, _) => await ConfirmExportAllAsync();
         _exportAllNo.Click += (_, _) => DismissExportAllAsk();
         Border card = WarningCard(_exportAllAsk);
-        int position = _selectionBar == null ? _headerBody.Children.Count : _headerBody.Children.IndexOf(_selectionBar);
+        int position = _headerBody.Children.IndexOf(_secondToolbar);
         _headerBody.Children.Insert(position, card);
         LocalizeExportAllConfirmation();
     }
