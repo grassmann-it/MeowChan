@@ -237,15 +237,32 @@ public sealed class ToolbarVisualIconAuditTests
         try
         {
             page.ArchiveColumnModePreference = WorkView.Advanced.ToSetting();
+            page.ArchiveLayoutPreference = "Table";
             page.ArchiveSplitPreference = 840;
+            page.IsReadable = true;
             var tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
             tabs.IsVisible = true;
             tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
             Settle(window);
-            Control toolbar = Bar(page, "ReaderToolbar");
-            Audit(toolbar, "RefreshArchiveButton", "ArchivePostLinkOpen", "ArchiveOpenGallery", "ReaderFindOpen");
-            AssertRenderedMask(Bar(toolbar, "RefreshArchiveButton"), "refresh-cw");
+            ActionToolBar toolbar = Bar<ActionToolBar>(page, "ReaderToolbar");
+            Audit(toolbar, "ArchivePostLinkOpen", "ArchiveOpenGallery", "ReaderFindOpen");
             AssertRenderedMask(Bar(toolbar, "ArchivePostLinkOpen"), "crosshair");
+            Button refresh = Assert.IsType<Button>(page.FindControl<Button>("RefreshArchiveButton"));
+            if (toolbar.IsInOverflow(refresh))
+            {
+                ToggleButton overflow = Assert.IsType<ToggleButton>(toolbar.More);
+                ContextGestures.KeyStroke(overflow, Key.Space, PhysicalKey.Space);
+                Assert.True(refresh.IsEffectivelyVisible && refresh.IsTabStop);
+                AssertRenderedMask(refresh, "refresh-cw");
+                overflow.IsChecked = false;
+                Settle(window);
+                Assert.False(refresh.IsEffectivelyVisible);
+            }
+            else
+            {
+                Assert.Contains(refresh, toolbar.DirectHost!.Children);
+                AssertRenderedMask(refresh, "refresh-cw");
+            }
             var menu = page.BuildArchivePageMenu()!;
             foreach (var (command, key) in new[] { ("archive.transfer-preview", "package"),
                 ("archive.transfer-export", "upload"), ("archive.cleanup", "trash-2") })
