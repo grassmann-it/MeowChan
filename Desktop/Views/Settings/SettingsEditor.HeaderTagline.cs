@@ -58,6 +58,13 @@ public partial class SettingsEditor
         set => SetField(ref _selectedHeaderTaglineFixed, value, nameof(SelectedHeaderTaglineFixed));
     }
 
+    internal void RefreshConfirmedHeaderTagline()
+    {
+        if (_isClosed || Choice(HeaderTaglineChoices, _config.HeaderTagline) is not { } choice) return;
+        RefreshGroupBaseline(HeaderTaglineInput, "value:" + choice.Value);
+        SelectedHeaderTagline = choice;
+    }
+
     /// <summary>Rebuilds both lists in the current language and selects the given mode and quip id; also refreshes the labels.</summary>
     private void RefreshHeaderTaglineChoices(string mode, string fixedId)
     {

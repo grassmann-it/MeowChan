@@ -462,6 +462,8 @@ public partial class MainWindow
             _config.HeaderTagline = previous;
             ApplyHeaderTaglineSetting();
             Log.Warning(error, "Could not save hiding the header tagline.");
+            return;
         }
+        _settingsEditor?.RefreshConfirmedHeaderTagline();
     }
 }

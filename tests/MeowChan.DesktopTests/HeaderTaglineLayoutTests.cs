@@ -24,6 +24,44 @@ public sealed class HeaderTaglineLayoutTests
     private static readonly double[] WindowWidths = [760, 900, 1100, 1400, 1800];
 
     [Fact]
+    public void HidingTheHeaderTaglineSurvivesSavingAnOpenSettingsDraft() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, Language = "en",
+            HeaderTagline = TaglinePicker.ModeDaily
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session) { Height = 800, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        await window.StartupTimingRestoreTask;
+        BooruReviewTestPlatform.Resize(window, 1800);
+        BooruResultActionsTests.Click(window.FindControl<Button>("SettingsNavigationButton")!);
+        SettingsEditor editor = window.SettingsEditor;
+        Assert.Equal(TaglinePicker.ModeDaily, editor.SelectedHeaderTagline?.Value);
+        bool newShortcutHelp = !editor.ShowShortcutHelp;
+        editor.ShowShortcutHelp = newShortcutHelp;
+
+        TextBlock subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
+        ContextGestures.MenuKey(subtitle);
+        ContextMenu menu = Assert.IsType<ContextMenu>(subtitle.ContextMenu);
+        Assert.Single(MenuProbe.Entries(menu), item => item.Id == "tagline.hide").Activate();
+        await BooruTestSupport.WaitAsync(() => editor.SelectedHeaderTagline?.Value == TaglinePicker.ModeOff, "confirmed tagline setting");
+        Assert.Equal(newShortcutHelp, editor.ShowShortcutHelp);
+
+        bool saved = false;
+        editor.Saved += (_, _) => saved = true;
+        BooruResultActionsTests.Click(editor.FindControl<Button>("SaveSettingsButton")!);
+        await BooruTestSupport.WaitAsync(() => saved && !editor.IsBusy, "settings saved");
+        Config persisted = Config.LoadConfig(profile.Path);
+        Assert.Equal(TaglinePicker.ModeOff, persisted.HeaderTagline);
+        Assert.Equal(newShortcutHelp, persisted.ShowShortcutHelp);
+    });
+
+    [Fact]
     public void FailedReleaseTaglineWriteRetriesOnTheNextFlushWithoutAnotherSelection() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
