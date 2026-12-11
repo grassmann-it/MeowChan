@@ -48,6 +48,8 @@ public partial class MainWindow
                     WorkspaceMenuItem.Items.Add(HeaderMenuLabel(entry.Group, entry.Key));
                     break;
                 default:
+                    if (present[entry.Key] is MenuItem action)
+                        action.MinHeight = WorkspaceMetrics.InputHeight;
                     WorkspaceMenuItem.Items.Add(present[entry.Key]);
                     break;
             }

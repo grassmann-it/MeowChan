@@ -13,6 +13,8 @@ internal sealed class MediaStagePostSection : Decorator
     private readonly MediaInfoSection _post;
     private readonly StackPanel _body;
     private readonly Func<Control> _build;
+    private readonly InlineLinkText _postLink = new(), _boardLink = new(), _threadLink = new();
+    private readonly Grid _links = new() { ColumnDefinitions = new("Auto,Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4 };
     private string? _number;
     private int? _replyCount;
 
@@ -21,7 +23,10 @@ internal sealed class MediaStagePostSection : Decorator
         Replies = replies;
         // The reply list is itself a bounded viewport inside the section.
         Replies.MaxHeight = 440;
-        _body = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { Replies, Read } };
+        Grid.SetColumn(_boardLink, 1);
+        Grid.SetColumn(_threadLink, 2);
+        _links.Children.AddRange([_postLink, _boardLink, _threadLink]);
+        _body = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _links, Replies, Read } };
         _build = () => _body;
         _post = sidebar.CreatePostSection();
         _post.Header.Name = "MediaPostDisclosure";
@@ -71,8 +76,17 @@ internal sealed class MediaStagePostSection : Decorator
             : "#" + _number);
     }
 
+    internal void PresentLinks(InlineLinkTarget? number, InlineLinkTarget? board, InlineLinkTarget? title)
+    {
+        _postLink.Present(number);
+        _boardLink.Present(board);
+        _threadLink.Present(title);
+        _links.IsVisible = number != null || board != null || title != null;
+    }
+
     internal void Clear()
     {
+        PresentLinks(null, null, null);
         _number = null;
         _replyCount = null;
         _post.Clear();

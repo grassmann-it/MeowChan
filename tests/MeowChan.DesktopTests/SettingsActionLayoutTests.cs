@@ -110,8 +110,9 @@ public sealed class SettingsActionLayoutTests
             Rect framesBrowse = Box("GalleryFrameDirectoryBrowseButton");
             Rect framesReset = Box("GalleryFrameDirectoryResetButton");
             AssertAligned(downloadsPath.Left, framesPath.Left);
-            AssertAligned(downloadsPath.Right, framesPath.Right);
-            AssertAligned(downloadsActions.Left, framesActions.Left);
+            AssertAligned(Box("BrowseButton").Width, framesBrowse.Width);
+            if (inline) AssertAligned(WorkspaceTokens.Space(8), framesActions.Left - framesPath.Right);
+            else AssertAligned(downloadsPath.Right, framesPath.Right);
             AssertAligned(downloadsActions.Right, framesActions.Right);
             AssertAligned(framesActions.Left, framesBrowse.Left);
             AssertAligned(framesActions.Right, framesReset.Right);

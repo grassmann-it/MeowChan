@@ -128,7 +128,6 @@
             </StackPanel>
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
-            <TextBlock x:Name="SettingsResetStatus" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" HorizontalAlignment="Right" Margin="{x:Static local:SettingsHeaderLayout.ResetStatusMargin}" />
         </StackPanel>
         <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False"
                    Focusable="False" AutomationProperties.LiveSetting="Polite" />

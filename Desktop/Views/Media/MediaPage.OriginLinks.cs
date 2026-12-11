@@ -53,7 +53,7 @@ public sealed partial class MediaPage
     private static string? PanelPostAddress(MediaLibraryEntry entry, string? threadAddress) =>
         entry.PostId is { } post ? PostMenuText.Link(entry.Thread, threadAddress, post) : null;
 
-    private void PresentPanelPostLinks(MediaPostDock dock, MediaLibraryTileRow? row, MediaLibraryEntry? entry,
+    private void PresentPanelPostLinks(MediaStagePostSection dock, MediaLibraryTileRow? row, MediaLibraryEntry? entry,
         (ArchivePostId Id, long Revision)? target, string title)
     {
         if (row == null || entry == null || target is not { } post || _panel is not { } panel

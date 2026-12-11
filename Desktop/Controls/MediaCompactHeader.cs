@@ -131,7 +131,7 @@ internal sealed class MediaCompactHeader : Grid
         Meta.TextTrimming = TextTrimming.CharacterEllipsis;
         _metadata.VerticalAlignment = VerticalAlignment.Top;
         Position.IsVisible = false;
-        UpdateStageMetadata();
+        UpdateStageLocation();
         ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
         ColumnDefinitions[1].Width = new GridLength(0);
         _title.MinWidth = 0;

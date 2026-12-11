@@ -1559,7 +1559,12 @@ namespace MeowChan
 
             void ApplyFolderRowLayout(Grid row, TextBox input, Grid actions)
             {
-                row.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
+                // Both Browse buttons get half the two-action row. The reset is a single square.
+                double actionsWidth = Math.Min(width, 340);
+                double gap = WorkspaceTokens.Space(8);
+                double browseWidth = Math.Max(0, (actionsWidth - gap) / 2);
+                row.ColumnDefinitions[1].Width = new GridLength(actions == DownloadPathActions
+                    ? actionsWidth : Math.Min(actionsWidth, browseWidth + gap + WorkspaceMetrics.InputHeight));
                 row.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
                 Grid.SetColumnSpan(input, narrow ? 2 : 1);
                 Grid.SetRow(actions, narrow ? 1 : 0);

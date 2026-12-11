@@ -645,6 +645,36 @@ public sealed class BooruMediaSidebarTests
     });
 
     [Fact]
+    public void ChangingPagesKeepsTheDockInPlaceWhileReleasingTheOldTarget() => InWindow((harness, model, view, window) =>
+    {
+        TaskCompletionSource<BooruCallResult<BooruResultPage>> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Search.OnSearch = (query, page, _) => page == 2 ? pending.Task : Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, page, false, BooruUiFixtures.Post("101"))));
+        Search(model, view);
+        Settle(window);
+        var sidebar = Sidebar(view);
+        Assert.True(sidebar.IsEffectivelyVisible && sidebar.HasTarget);
+        Rect before = sidebar.Bounds;
+        Task next = model.Search.GoToPageAsync(2);
+        try
+        {
+            BooruComponentDispatcher.WaitUntil(() => model.Search.View.IsBusy, "waiting for page two");
+            Settle(window);
+            Assert.True(sidebar.IsEffectivelyVisible);
+            Assert.False(sidebar.HasTarget);
+            Assert.Equal(before, sidebar.Bounds);
+        }
+        finally
+        {
+            pending.TrySetResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page("cat", 2, true, BooruUiFixtures.Post("102"))));
+            BooruComponentDispatcher.Wait(next);
+        }
+        Settle(window);
+        Assert.True(sidebar.IsEffectivelyVisible && sidebar.HasTarget);
+    });
+
+    [Fact]
     public void ClosedRestoredAndNewPagesDoNotStartSamplesAndClosingCancelsTheActiveOne() => InWindow((harness, model, view, window) =>
     {
         SampleTime time = new(Sidebar(view));

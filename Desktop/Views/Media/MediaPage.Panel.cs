@@ -374,9 +374,9 @@ public sealed partial class MediaPage
             ResetPanelThreadTitle();
             ClearPanelPostReads();
             _panel?.DescribeMediaHeader(null);
-            _postDock?.SetContentExposed(false);
-            _panel?.StageBar?.SetPositionExposed(false);
-            _panel?.StageBar?.PresentRating(null, null);
+            _postDock?.Clear();
+            _postDock?.StageBar.SetPositionExposed(false);
+            _postDock?.StageBar.PresentRating(null, null);
             _panel?.SetStageHeaderCommands();
             _panelDirty |= _panelShown;
             CancelPanelDrag();
@@ -412,8 +412,8 @@ public sealed partial class MediaPage
         ResetPanelThreadTitle();
         ClearPanelPostReads();
         _panel?.DescribeMediaHeader(null);
-        _postDock?.SetContentExposed(false);
-        _panel?.StageBar?.SetPositionExposed(false);
+        _postDock?.Clear();
+        _postDock?.StageBar.SetPositionExposed(false);
         CancelPanelDrag();
         _tileHoverPreview.Clear();
         ResetPanelLocalPreview();

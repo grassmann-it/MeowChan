@@ -2311,6 +2311,15 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 ReaderMediaSidebar dock = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
                 Border posts = page.FindControl<Border>("ArchiveReaderContent")!;
                 Assert.True(dock.Bounds.Width > posts.Bounds.Width);
+                Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+                Rect panel = InWindow(dock);
+                Assert.InRange(panel.Top, 0, WorkspaceMetrics.Space12);
+                foreach (Control row in new Control[] { list, page.FindControl<StackPanel>("ReaderHeaderRows")! })
+                {
+                    Assert.True(row.IsEffectivelyVisible);
+                    Rect tools = InWindow(row);
+                    Assert.True(panel.Bottom <= tools.Top, $"{row.Name}: {panel} above {tools}, large={largeReader}");
+                }
             }
             finally
             {
@@ -2458,11 +2467,21 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     : page.FindControl<Grid>("ArchiveReaderPane")!;
                 Rect In(Control control) => new(control.TranslatePoint(default, host)!.Value, control.Bounds.Size);
 
+                threads.ItemsSource = Enumerable.Range(1, 2000).Select(id =>
+                    new ArchiveThreadRow(new(new("offline", "reader", id.ToString()), "", $"Thread {id}", "",
+                        ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1))).ToArray();
+                Assert.Equal(96, Config.ArchiveThreadStripHeightDefault);
                 foreach (ThreadListEdge edge in new[] { ThreadListEdge.Top, ThreadListEdge.Bottom })
                 {
                     page.ArchiveThreadListEdgePreference = edge;
                     Settle(window, 1380, 850);
                     Assert.True(page.IsThreadListStrip);
+                    Assert.Equal(2000, threads.ItemCount);
+                    Assert.InRange(threads.GetRealizedContainers().Count(), 1, 40);
+                    threads.ScrollIntoView(1999);
+                    Settle(window, 1380, 850);
+                    Assert.NotNull(threads.ContainerFromIndex(1999));
+                    Assert.InRange(threads.GetRealizedContainers().Count(), 1, 40);
                     Rect strip = In(list), posts = In(reader);
                     Assert.InRange(strip.Height, ArchivePage.ThreadStripHeightMinimum, ArchivePage.ThreadStripHeightMaximum);
                     double inset = largeReader ? WorkspaceMetrics.Space12 : 0;

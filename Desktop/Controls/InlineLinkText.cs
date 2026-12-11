@@ -63,7 +63,7 @@ internal sealed class InlineLinkText : TrimTipTextBlock
     internal static bool Owns(object? source) => source is Visual visual
         && visual.GetSelfAndVisualAncestors().Any(node => node is InlineLinkText { IsLink: true });
 
-    internal static bool WithinClickDistance(Point start, Point end) => (end - start).Length < WorkspaceMetrics.DragStartDistance;
+    internal static bool WithinClickDistance(Point start, Point end) => new Vector(end.X - start.X, end.Y - start.Y).Length < WorkspaceMetrics.DragStartDistance;
 
     private void OnPress(object? sender, PointerPressedEventArgs e)
     {

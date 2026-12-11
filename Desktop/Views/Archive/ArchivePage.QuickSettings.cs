@@ -174,8 +174,8 @@ public partial class ArchivePage
             case ThreadListViewId: ToggleThreadList(); return;
             case MediaSidebarViewId: ToggleMediaSidebar(); return;
             case FollowLiveViewId: ToggleReaderViewOption(FollowLiveViewId); return;
-            case ThreadLeftViewId: MoveThreadList(false); return;
-            case ThreadRightViewId: MoveThreadList(true); return;
+            case ThreadLeftViewId: MoveThreadList(ThreadListEdge.Left); return;
+            case ThreadRightViewId: MoveThreadList(ThreadListEdge.Right); return;
             case MediaLayoutMenu.LockId: SetMediaSidebarLayoutLock(!ReaderMedia.SidebarLayoutLocked); return;
         }
         if (MediaLayoutMenu.PanelPlacementRowIds.Contains(row.Id))

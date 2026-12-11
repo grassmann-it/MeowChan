@@ -1582,10 +1582,14 @@
         <Setter Property="Width" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
         <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
     </Style>
-    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-inline Border.workspace-empty-icon">
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-small > Image.workspace-empty-mascot">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.EmptyStateNarrowMascot}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-inline > Image.workspace-empty-mascot,
+                     controls|WorkspaceEmptyState.workspace-empty-inline Border.workspace-empty-icon">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.Icon}" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Icon}" />
-        <Setter Property="Background" Value="Transparent" />
     </Style>
     <!-- First run uses the same state as a compact band under Details, so the source choices keep their initial viewport position. -->
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact">
@@ -2013,7 +2017,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="TextDecorations">
             <TextDecorationCollection>
-                <TextDecoration Location="Underline" PenOffset="2" PenOffsetUnit="Pixel" />
+                <TextDecoration Location="Underline" StrokeOffset="2" StrokeOffsetUnit="Pixel" />
             </TextDecorationCollection>
         </Setter>
     </Style>

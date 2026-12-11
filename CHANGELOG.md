@@ -266,7 +266,7 @@
   **Use system font** are opt-in.
 
 - **Live watch status in the Reader**
-  The header shows **Watched · n of m** for saved and selected media. Open
+  The header shows the current status, such as **Watching**, **Checking…** or **Saving n of m**. Open
   the status to see the last and next check, run **Check now**, retry missing
   media or jump to Downloads.
 

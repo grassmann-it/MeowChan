@@ -626,6 +626,8 @@ public sealed class MediaTrashWorkflowTests
     [InlineData("favorite", true)]
     [InlineData("rating", false)]
     [InlineData("rating", true)]
+    [InlineData("label", false)]
+    [InlineData("label", true)]
     [InlineData("tag", false)]
     [InlineData("tag", true)]
     [InlineData("local-tag", true)]
@@ -658,6 +660,9 @@ public sealed class MediaTrashWorkflowTests
             case "favorite":
                 Assert.True(new FavoriteStore(profile, lease).SetFavorite(new(key, bytes.Length, occurrence.Name), true));
                 break;
+            case "label":
+                new MediaRatingStore(profile, lease).SetLabel(key, MediaLabelColors.Red);
+                break;
             case "rating":
                 Assert.True(new MediaRatingStore(profile, lease).Set(key, 4).Changed);
                 break;
@@ -687,6 +692,7 @@ public sealed class MediaTrashWorkflowTests
         TrashProtection? expected = protection switch
         {
             "favorite" => TrashProtection.Favorite,
+            "label" => TrashProtection.Labelled,
             "rating" => TrashProtection.Rated,
             "tag" or "local-tag" => TrashProtection.Tagged,
             "album" => TrashProtection.Album,

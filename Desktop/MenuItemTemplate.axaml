@@ -105,16 +105,16 @@
                     </Panel>
             </ControlTemplate>
         </Setter>
-        <Style Selector="^[IsSelected=True] /template/ Border#PART_LayoutRoot">
+        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource MenuItemPointeroverBackground}" />
         </Style>
         <Style Selector="^.menu-choice-icon /template/ controls|MenuStateChip#PART_IconPresenter">
             <Setter Property="ShowChoiceIcon" Value="True" />
         </Style>
-        <Style Selector="^[IsSelected=False] /template/ controls|IconGlyph#PART_ExpandIcon">
+        <Style Selector="^:not(:selected) /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         </Style>
-        <Style Selector="^[IsSelected=True]:not(:disabled) /template/ controls|IconGlyph#PART_ExpandIcon">
+        <Style Selector="^:selected:not(:disabled) /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         </Style>
         <Style Selector="^:pressed /template/ Border#PART_LayoutRoot:pointerover">

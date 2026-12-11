@@ -2139,7 +2139,7 @@ namespace MeowChan
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public ThreadListEdge ArchiveThreadListEdge { get; set; }
 
-        internal const double ArchiveThreadStripHeightDefault = 3 * WorkspaceMetrics.CompactRowHeight + WorkspaceMetrics.Space8;
+        internal const double ArchiveThreadStripHeightDefault = 3 * WorkspaceMetrics.CompactRowHeight;
         internal const double ArchiveThreadStripHeightMinimum = 2 * WorkspaceMetrics.CompactRowHeight + WorkspaceMetrics.Space16 + WorkspaceMetrics.Space4;
         internal const double ArchiveThreadStripHeightMaximum = 220;
 

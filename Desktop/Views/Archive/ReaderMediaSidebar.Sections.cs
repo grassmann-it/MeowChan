@@ -67,7 +67,11 @@ internal sealed partial class ReaderMediaSidebar
         };
         _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
         AttachedToVisualTree += (_, _) => WatchSectionPrivacy();
-        IsEffectivelyVisibleChanged += (_, _) => RefreshStageSections();
+        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) RefreshStageSections(); };
+        EffectiveViewportChanged += (_, _) =>
+        {
+            if (_sectionWasExposed != CanExposeStageSections) RefreshStageSections();
+        };
         DetachedFromVisualTree += (_, _) =>
         {
             if (_sectionPrivacy != null) _sectionPrivacy.Changed -= RefreshStageSections;

@@ -206,6 +206,11 @@ public sealed partial class MediaPage
         if (_panel?.CanExposeStageSections == true)
         {
             dock.Describe(_postTarget?.Id.PostId);
+            MediaLibraryTileRow? row = _panelRow;
+            MediaLibraryEntry? current = _postOccurrence ?? _postOccurrences.FirstOrDefault(entry => entry == row?.Entry);
+            string title = current == null ? string.Empty : ThreadTitlePresentation.ForEntry(current,
+                _panelTitleEntry?.Thread == current.Thread ? _panelThreadTitle : null);
+            PresentPanelPostLinks(dock, row, current, _postTarget, title);
             dock.SetSummary(_postCount);
             dock.Read.IsEnabled = dock.Replies.Opening != null;
             UpdatePanelPostRead();
@@ -220,6 +225,7 @@ public sealed partial class MediaPage
     private void PresentPanelStagePosition(MediaLibraryTileRow? row)
     {
         if (_postDock?.StageBar is not { } bar) return;
+        bar.SetPositionExposed(row != null && _panel?.IsLocalPictureExposed != false);
         if (row == null || _panel?.IsLocalPictureExposed == false)
         {
             bar.SetPosition(0, 0, null);
@@ -269,7 +275,6 @@ public sealed partial class MediaPage
         _postTarget = null;
         _postCount = null;
         _postDock?.Clear();
-        _postOpeningTitle = null;
         _postDock?.SetSummary(null);
         _postDock?.PresentLinks(null, null, null);
         _postDock?.Replies.Clear();

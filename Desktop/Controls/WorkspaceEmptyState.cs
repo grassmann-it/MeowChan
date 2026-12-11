@@ -110,8 +110,8 @@ internal sealed class WorkspaceEmptyState : StackPanel
             if (double.IsPositiveInfinity(width)) width = scroll.Viewport.Width;
             if (double.IsPositiveInfinity(height)) height = scroll.Viewport.Height;
         }
-        _roomForMascot = !IconOnly && width >= MascotMinimumWidth && height >= MascotMinimumHeight;
-        Classes.Set("workspace-empty-small", !_roomForMascot);
+        _roomForMascot = width > 0 && height > 0;
+        Classes.Set("workspace-empty-small", IconOnly || width < MascotMinimumWidth || height < MascotMinimumHeight);
         RefreshGraphic();
         return base.MeasureCore(availableSize);
     }

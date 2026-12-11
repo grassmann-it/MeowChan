@@ -410,7 +410,6 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal void UseQuietEmptyState()
     {
-        _emptyState.IconOnly = true;
         _emptyState.Classes.AddRange(["workspace-empty-icon-state", "workspace-empty-quiet"]);
     }
 

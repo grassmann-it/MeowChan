@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -557,7 +558,8 @@ internal sealed partial class BooruWorkbenchView
     {
         view = view with { Rows = view.VisibleRows };
         bool gallery = _resultView == BooruResultView.Gallery;
-        bool supported = !_closed && IsSearchItem(_tabs.SelectedItem) && !view.Rows.IsEmpty;
+        bool loading = view.Status == BooruSearchStatus.Searching && _mediaSidebar.IsVisible;
+        bool supported = !_closed && IsSearchItem(_tabs.SelectedItem) && (!view.Rows.IsEmpty || loading);
         _mediaToggle.IsVisible = supported;
         _mediaToggle.IsChecked = _mediaSidebarOpen;
 
@@ -641,9 +643,10 @@ internal sealed partial class BooruWorkbenchView
                     _resultScroll.Offset = offset;
                 }
             }, DispatcherPriority.Loaded);
-        if (!visible)
+        if (!visible || view.Rows.IsEmpty)
         {
             ReleaseMediaSidebar();
+            if (visible) _mediaSidebar.Navigation.IsVisible = false;
             if (reclaimFocus != null) FocusSidebarHit(reclaimFocus);
             return;
         }
@@ -1242,7 +1245,7 @@ internal sealed partial class BooruWorkbenchView
                 menu.Section().Item("booru.content.title", Texts.T("booru.content.title"), () =>
                 {
                     if (Current()) OpenContentRules();
-                }, availableWhen: () => Current() && CanOpenContentRules(), icon: "shield");
+                }, availableWhen: () => Current() && _model.Services.Content != null && EditContent != null, icon: "shield");
             if (_sidebarDock is { } dock)
             {
                 LayoutMenuModel layout = dock.Menu();

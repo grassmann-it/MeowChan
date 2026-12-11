@@ -487,7 +487,6 @@ public sealed partial class MediaPage
                 ? WorkspaceTokens.InsetPageHeadingBelowDock : WorkspaceTokens.InsetPageHeading);
             _tagSidebar.SetBelowTopDock(panelAtTop);
         }
-                    != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0))
         bool placementChanged = panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
             || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
                 != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0);
