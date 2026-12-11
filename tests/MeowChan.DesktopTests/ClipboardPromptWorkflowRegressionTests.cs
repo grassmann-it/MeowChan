@@ -11,7 +11,6 @@ using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
@@ -252,17 +251,15 @@ public sealed class ClipboardOfferPanelLayoutTests
             Button dismiss = main.FindControl<Button>("ClipboardSuggestionDismiss")!;
             string[] offered = ["https://boards.4chan.org/g/thread/7400", "https://boards.4chan.org/g/thread/7401"];
 
-            main.EnsureClipboardSuggestionUrlTemplate();
-            title.Text = Texts.T("clipboard.monitor.found", offered.Length);
-            accept.Content = Texts.T("clipboard.monitor.accept");
-            dismiss.Content = Texts.T("clipboard.monitor.dismiss");
-            accept.IsVisible = true;
-            accept.IsEnabled = true;
-            urls.ItemsSource = offered;
-            urls.IsVisible = true;
-            panel.IsVisible = true;
-            main.PlatformImpl?.Activated?.Invoke();
-            main.UpdateLayout();
+            var clipboard = main.Clipboard!;
+            await clipboard.SetTextAsync(string.Empty);
+            await main.PollClipboardMonitorAsync();
+            Assert.False(panel.IsVisible);
+
+            await clipboard.SetTextAsync(string.Join('\n', offered));
+            await main.PollClipboardMonitorAsync();
+            Assert.True(panel.IsVisible);
+
             Dispatcher.UIThread.RunJobs();
             main.UpdateLayout();
             await BooruTestSupport.WaitAsync(() => urls.GetVisualDescendants().OfType<ListBoxItem>().Count() == offered.Length,
@@ -304,6 +301,10 @@ public sealed class ClipboardOfferPanelLayoutTests
             Dispatcher.UIThread.RunJobs();
             Assert.False(panel.IsVisible);
             Assert.Null(urls.ItemsSource);
+        }, configure: config =>
+        {
+            config.MonitorClipboardUrls = true;
+            config.ClipboardPollIntervalSeconds = Config.ClipboardPollIntervalSecondsMaximum;
         });
     }
 }
