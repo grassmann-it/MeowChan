@@ -182,6 +182,10 @@ public partial class MainWindow
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
         InspectorPostBody.SizeChanged += (_, _) => QueueInspectorContentLayout();
         InspectorPreviewSlot.SizeChanged += (_, _) => QueueInspectorContentLayout();
+        WorkspaceContentGrid.LayoutUpdated += (_, _) =>
+        {
+            if (_inspectorMediaDockPlacementPending) QueueInspectorContentLayout();
+        };
     }
 
     private DeferredLayoutUpdate? _inspectorContentLayoutUpdate;
@@ -190,6 +194,10 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         bool redocked = _inspectorMediaDockPlacementPending;
+        // The size for the old edge can be below the new edge's minimum. Keep the
+        // current preview mounted until both the dock and its slot are arranged again.
+        if (redocked && InspectorPreviewSlot.IsEffectivelyVisible
+            && (!WorkspaceContentGrid.IsArrangeValid || !InspectorPreviewSlot.IsArrangeValid)) return;
         _inspectorMediaDockPlacementPending = false;
         ApplyInspectorContentDensity();
         ApplyInspectorSplit();

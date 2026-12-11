@@ -1823,6 +1823,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
         config.DownloadsDetailsDockSize = manual ? DetailsDockSize.Compact : DetailsDockSize.Large;
+        config.Animations = MotionPolicy.On;
     });
 
     [Fact]
