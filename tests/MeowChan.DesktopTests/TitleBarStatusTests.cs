@@ -284,10 +284,11 @@ public sealed class TitleBarStatusTests : IDisposable
                 fixture.Layout();
                 Assert.True(progress.IsEffectivelyVisible);
                 ContentControl compactIcon = fixture.Find<ContentControl>("TransferCompactIcon");
-                Control tagline = fixture.Find<Control>("WorkspaceTaglineHost");
-                // Leave enough client space for the compact button beside fixed chrome, but not the live counters.
-                double chromeWidth = window.ClientSize.Width - tagline.Bounds.Width - status.Bounds.Width
-                    - rates.Bounds.Width - monitor.Spacing;
+                // Derive the available slot from the fixed chrome. A wide, stretched tagline
+                // leaves unused space that cannot be counted as part of the chrome.
+                var (room, fixedParts, gap) = Assert.IsType<ValueTuple<double, double, double>>(
+                    fixture.CallWindow("HeaderDisplayRoom"));
+                double chromeWidth = window.ClientSize.Width - room + fixedParts + gap;
                 double compactWidth = compactIcon.Width + rates.Padding.Left + rates.Padding.Right
                     + rates.BorderThickness.Left + rates.BorderThickness.Right;
                 double narrowWidth = Math.Max(window.MinWidth, Math.Ceiling(chromeWidth + compactWidth + 8));
