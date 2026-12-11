@@ -187,7 +187,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             TaggingPanelPlacement = MediaSidebarPlacement.Bottom,
             TaggingPanelDockHeight = 312,
             BooruMediaSidebarPlacement = MediaSidebarPlacement.Right,
-            BooruMediaSidebarDockHeight = 264
+            BooruMediaSidebarDockHeight = 264,
+            BooruMediaStageWidth = 504
         };
         source.Validate();
 
@@ -212,6 +213,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(312, candidate.TaggingPanelDockHeight);
             Assert.Equal(MediaSidebarPlacement.Right, candidate.BooruMediaSidebarPlacement);
             Assert.Equal(264, candidate.BooruMediaSidebarDockHeight);
+            Assert.Equal(504, candidate.BooruMediaStageWidth);
         }
 
         // Direct view preferences survive a SettingsEditor draft copy untouched.
@@ -225,6 +227,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.Equal(312, copied.TaggingPanelDockHeight);
         Assert.Equal(MediaSidebarPlacement.Right, copied.BooruMediaSidebarPlacement);
         Assert.Equal(264, copied.BooruMediaSidebarDockHeight);
+        Assert.Equal(504, copied.BooruMediaStageWidth);
 
         // Strict import rejects out-of-range heights and unknown placement names.
         Assert.Equal(SettingsImportError.OutOfRange,
@@ -1973,10 +1976,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 if (expectBottom)
                 {
                     Assert.True(sidebar.SourceTagsAvailable);
-                    Assert.False(sidebar.ShowsSourceTagContent);
+                    Assert.True(sidebar.ShowsSourceTagContent);
                     Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
                     Rect detailsRect = BooruMediaSidebarTests.In(sidebar.DetailsColumnForTests, sidebar);
-                    Assert.True(previewRect.Bottom <= detailsRect.Top + 0.5);
+                    Assert.True(previewRect.Right <= detailsRect.Left + 0.5);
                 }
             }
 
@@ -1992,9 +1995,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
             Assert.False(presentation.IsPictureExposed);
 
-            // Opening the facts popup leaves the preview slot unchanged.
-            ScrollViewer facts = sidebar.FactsFlyout.Body;
-            Assert.False(sidebar.FactsFlyout.IsOpen);
+            // Folding inline facts leaves the preview slot unchanged.
+            ContentControl facts = sidebar.Facts;
+            Assert.True(facts.IsEffectivelyVisible);
             Rect previewBeforeFacts = sidebar.PreviewFrameForTests.Bounds;
             BooruMediaSidebarTests.ExpandInfo(sidebar, window);
             Assert.True(facts.IsEffectivelyVisible);
@@ -2002,7 +2005,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(previewBeforeFacts, sidebar.PreviewFrameForTests.Bounds);
             sidebar.ToggleFacts();
             Settle(window, 640, 900);
-            Assert.False(sidebar.FactsFlyout.IsOpen);
+            Assert.False(sidebar.Facts.IsEffectivelyVisible);
 
             // PanelResizeGrip resizes and resets BooruMediaSidebarDockHeight separately from shared MediaLayout.PanelWidth.
             PanelResizeGrip grip = Assert.IsType<PanelResizeGrip>(view.MediaSidebarResizeGrip);

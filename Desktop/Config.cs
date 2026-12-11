@@ -1300,7 +1300,7 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruMediaSidebar { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool BooruMediaInfoExpanded { get; set; }
+        public bool BooruMediaInfoExpanded { get; set; } = true;
         private string _booruTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string BooruTileSize
@@ -3578,6 +3578,7 @@ namespace MeowChan
                 TaggingPanelStageWidth = TaggingPanelStageWidth,
                 BooruMediaSidebarPlacement = BooruMediaSidebarPlacement,
                 BooruMediaSidebarDockHeight = BooruMediaSidebarDockHeight,
+                BooruMediaStageWidth = BooruMediaStageWidth,
                 ReaderMediaSidebarLayoutLocked = ReaderMediaSidebarLayoutLocked,
                 TaggingPanelLayoutLocked = TaggingPanelLayoutLocked,
                 BooruMediaSidebarLayoutLocked = BooruMediaSidebarLayoutLocked,
@@ -4080,6 +4081,7 @@ namespace MeowChan
             TaggingPanelStageWidth = source.TaggingPanelStageWidth;
             BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement;
             BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight;
+            BooruMediaStageWidth = source.BooruMediaStageWidth;
             ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked;
             TaggingPanelLayoutLocked = source.TaggingPanelLayoutLocked;
             BooruMediaSidebarLayoutLocked = source.BooruMediaSidebarLayoutLocked;

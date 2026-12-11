@@ -5228,6 +5228,7 @@
     "booru.rating.Questionable": "Questionável",
     "booru.rating.Explicit": "Explícito",
     "booru.tags.sourceCount": "Tags da fonte · {0}",
+    "booru.tags.notProvided": "O provedor não forneceu tags",
     "booru.tags.sourceLabel": "Tags de origem (do provedor)",
     "booru.tagCategory.Unknown": "Outras",
     "booru.tagCategory.General": "Gerais",

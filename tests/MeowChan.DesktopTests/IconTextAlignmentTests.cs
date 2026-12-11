@@ -34,7 +34,6 @@ public sealed class IconTextAlignmentTests
         Desktop/Views/Archive/ArchivePage.axaml|1|Reply preview card
         Desktop/Views/Archive/MediaHashSearchDialog.cs|1|Search result row
         Desktop/Views/Booru/BooruGalleryHitsDock.cs|1|Disclosure header
-        Desktop/Views/Booru/BooruMediaSidebar.cs|1|Disclosure header
         Desktop/Views/Diagnostics/DiagnosticsPage.axaml|1|Disclosure header
         Desktop/Views/Settings/SettingsEditor.Sections.cs|1|Settings category navigation
         """;

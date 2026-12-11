@@ -4994,6 +4994,7 @@
     "booru.rating.Questionable": "의심",
     "booru.rating.Explicit": "노골적",
     "booru.tags.sourceCount": "출처 태그 · {0}",
+    "booru.tags.notProvided": "제공업체가 태그를 제공하지 않음",
     "booru.tags.sourceLabel": "제공 사이트의 태그",
     "booru.tagCategory.Unknown": "기타",
     "booru.tagCategory.General": "일반",

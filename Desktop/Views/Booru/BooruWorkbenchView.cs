@@ -439,7 +439,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal void ApplyListProfile(Config config)
     {
         _listProfile = config;
-        if (MediaSidebarSettings is null) _mediaSidebar.InfoMaximumShare = config.MediaSidebarInfoMaximumShare;
+        if (MediaSidebarSettings is null)
+        {
+            _mediaSidebar.InfoMaximumShare = config.MediaSidebarInfoMaximumShare;
+            _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
+            _mediaSidebar.SetTagsOpen(config.BooruSourceTagsExpanded);
+        }
         foreach (SearchTabControl tab in _searchItems.Values) ApplyTabWidth(tab.Item);
         ApplyTabWidth(_watchersTab);
     }

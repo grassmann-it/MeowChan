@@ -5213,6 +5213,7 @@
     "booru.rating.Questionable": "Douteux",
     "booru.rating.Explicit": "Explicite",
     "booru.tags.sourceCount": "Tags de la source · {0}",
+    "booru.tags.notProvided": "Le fournisseur n’a pas fourni de tags",
     "booru.tags.sourceLabel": "Tags d’origine (du fournisseur)",
     "booru.tagCategory.Unknown": "Autres",
     "booru.tagCategory.General": "Généraux",

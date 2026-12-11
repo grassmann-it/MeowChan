@@ -159,7 +159,6 @@ internal sealed partial class BooruWorkbenchView
         private KeyModifiers? _pointerClickModifiers;
 
         protected override Type StyleKeyOverride => typeof(Button);
-        internal bool IsPointerClick => _pointerClickModifiers.HasValue;
         internal bool ExcludeOnClick => (_pointerClickModifiers.GetValueOrDefault() & (KeyModifiers.Alt | KeyModifiers.Shift)) != 0;
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)

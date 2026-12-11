@@ -5264,6 +5264,7 @@
     "booru.rating.Questionable": "Sporné",
     "booru.rating.Explicit": "Explicitní",
     "booru.tags.sourceCount": "Zdrojové štítky · {0}",
+    "booru.tags.notProvided": "Poskytovatel neposkytl štítky",
     "booru.tags.sourceLabel": "Zdrojové štítky (od poskytovatele)",
     "booru.tagCategory.Unknown": "Ostatní",
     "booru.tagCategory.General": "Obecné",

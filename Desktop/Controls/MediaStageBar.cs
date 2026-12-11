@@ -42,6 +42,7 @@ internal sealed class MediaStageBar : Panel
         Classes = { "media-post-small", "tnum", "media-stage-position" }
     };
     internal Action<int>? Step { get; set; }
+    internal bool NavigationOnly { get; init; }
 
     internal MediaStageBar(string name, string? partPrefix = null)
     {
@@ -139,7 +140,8 @@ internal sealed class MediaStageBar : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
+        double width = NavigationOnly ? 2 * Inset + 2 * Control + PositionWidth()
+            : double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
         return new Size(Math.Max(0, width), Height40);
     }
 

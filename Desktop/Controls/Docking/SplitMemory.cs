@@ -127,7 +127,7 @@ internal sealed class SplitMemory
     }
 
     /// <summary>Handles keyboard resizing on a focused <see cref="PanelResizeGrip"/> (R8: arrows 16 DIP, Home=large, End=small, Enter=reset).</summary>
-    internal bool TryHandleKey(Key key, Orientation orientation, bool invertDelta, bool canPersist, double? availableMaximum = null)
+    internal bool TryHandleKey(Key key, Orientation orientation, bool invertDelta, bool canPersist, double? availableMaximum = null, double? displayedSize = null)
     {
         if (ShortcutService.IsCapturing) return false;
         if (key == Key.Enter)
@@ -137,6 +137,7 @@ internal sealed class SplitMemory
             return true;
         }
         double upper = UpperBound(availableMaximum);
+        double current = displayedSize ?? Effective(availableMaximum);
         double target;
         switch (key)
         {
@@ -147,16 +148,16 @@ internal sealed class SplitMemory
                 target = Spec.Minimum;
                 break;
             case Key.Left when orientation == Orientation.Vertical:
-                target = Effective(availableMaximum) + (invertDelta ? Spec.KeyStep : -Spec.KeyStep);
+                target = current + (invertDelta ? Spec.KeyStep : -Spec.KeyStep);
                 break;
             case Key.Right when orientation == Orientation.Vertical:
-                target = Effective(availableMaximum) + (invertDelta ? -Spec.KeyStep : Spec.KeyStep);
+                target = current + (invertDelta ? -Spec.KeyStep : Spec.KeyStep);
                 break;
             case Key.Up when orientation == Orientation.Horizontal:
-                target = Effective(availableMaximum) + (invertDelta ? Spec.KeyStep : -Spec.KeyStep);
+                target = current + (invertDelta ? Spec.KeyStep : -Spec.KeyStep);
                 break;
             case Key.Down when orientation == Orientation.Horizontal:
-                target = Effective(availableMaximum) + (invertDelta ? -Spec.KeyStep : Spec.KeyStep);
+                target = current + (invertDelta ? -Spec.KeyStep : Spec.KeyStep);
                 break;
             default:
                 return false;
@@ -189,7 +190,8 @@ internal sealed class SplitMemory
         Func<bool> canPersist,
         Func<double?> availableMaximum,
         Func<bool> invertDelta,
-        Action apply)
+        Action apply,
+        Func<double>? displayedSize = null)
     {
         SplitMemory? dragTarget = null;
         grip.ResizeStarted = () =>
@@ -201,7 +203,7 @@ internal sealed class SplitMemory
             }
             SplitMemory target = active();
             dragTarget = target;
-            target.BeginDrag(target.Effective(availableMaximum()));
+            target.BeginDrag(displayedSize?.Invoke() ?? target.Effective(availableMaximum()));
         };
         grip.ResizeMoved = delta =>
         {
@@ -236,7 +238,7 @@ internal sealed class SplitMemory
             dragTarget?.CancelDrag();
             dragTarget = null;
             SplitMemory target = active();
-            bool handled = target.TryHandleKey(key, grip.Orientation, invertDelta(), canPersist(), availableMaximum());
+            bool handled = target.TryHandleKey(key, grip.Orientation, invertDelta(), canPersist(), availableMaximum(), displayedSize?.Invoke());
             if (handled) apply();
             return handled;
         };

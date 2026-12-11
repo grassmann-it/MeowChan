@@ -350,26 +350,27 @@ public sealed class MediaStageContractTests
                 && control.Name is "ReaderMediaSidebarBottomActions" or "ReaderMediaSidebarStripRow");
         });
 
-    /// <summary>r93: the Booru sidebar keeps its header with the tabs and its two actions; the bar stands under its preview.</summary>
     [Theory]
     [InlineData(320)]
     [InlineData(500)]
-    public void TheBooruStageHasTheSharedBarUnderItsPreview(int width) =>
+    public void TheBooruSideDockUsesTheSharedStepperInItsHeader(int width) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             using MeowChan.Desktop.Booru.BooruMediaSidebar sidebar = new() { IsVisible = true };
-            MediaStageBar bar = sidebar.StageBar;
+            MediaStageBar bar = sidebar.Navigation;
             bar.SetPosition(3, 40, "3 / 40");
             ReaderMediaSidebarLayoutTests.Layout(sidebar, new Size(width, 700));
             AssertBarContract(bar, $"Booru {width}");
             Assert.Null(bar.RateAndTag);
-            Assert.Same(sidebar.StageGallery, bar.Gallery);
+            Assert.Null(bar.Gallery);
             Assert.Null(bar.Favorite);
             Rect preview = Bounds(sidebar.PreviewFrameForTests, sidebar);
             Rect barRect = Bounds(bar, sidebar);
             Rect actions = Bounds(sidebar.Actions, sidebar);
-            Assert.True(preview.Height > 0 && preview.Bottom <= barRect.Top + 0.5, $"preview {preview} overlaps the bar {barRect}");
-            Assert.True(barRect.Bottom <= actions.Top + 0.5, $"the bar {barRect} overlaps the actions {actions}");
+            Assert.True(sidebar.HeaderRow.IsVisualAncestorOf(bar));
+            Assert.True(preview.Height > 0 && barRect.Bottom <= preview.Top + 0.5, $"preview {preview} overlaps the bar {barRect}");
+            Assert.True(preview.Bottom <= actions.Top + 0.5, $"the preview {preview} overlaps the actions {actions}");
+            Assert.True(actions.Bottom <= Bounds(sidebar.Info, sidebar).Top + 0.5);
         });
 
     /// <summary>r93: the dialog stages (favourites, file search, manual import) carry the same bar instead of their own footer.</summary>

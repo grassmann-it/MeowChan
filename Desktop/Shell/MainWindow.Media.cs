@@ -127,6 +127,7 @@ public partial class MainWindow
         _mediaPage?.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
         RefreshInspectorStageBackdrops();
         _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
+        _booruPage?.View.RefreshMediaSidebarPreferences();
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.RefreshPanelStageWidth();
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);

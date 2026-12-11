@@ -519,10 +519,9 @@ public sealed class BooruLightModeUiThemingTests
         Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "BooruMediaOverlayShadow");
         BooruMediaSidebar sidebar = Sidebar(view);
         ExpandInfo(sidebar, window);
-        FlyoutPresenter presenter = Assert.Single(sidebar.FactsFlyout.Body.GetVisualAncestors().OfType<FlyoutPresenter>());
-        Assert.Equal(new Thickness(1), presenter.BorderThickness);
-        Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.ControlBorder")), ColorOf(presenter.BorderBrush));
-        sidebar.FactsFlyout.Hide();
+        Assert.Contains(sidebar.Facts, sidebar.GetVisualDescendants());
+        Assert.DoesNotContain(sidebar.Facts.GetVisualAncestors(), visual => visual is FlyoutPresenter);
+        Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Panel")), ColorOf(sidebar.Background));
 
         BooruGalleryHitsDock dock = Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(), d => d.Name == "BooruGalleryHitsDock");
         BooruComponentDispatcher.WaitUntil(() => { Settle(window); return dock.RealizedCount > 0; }, "realized gallery hits");

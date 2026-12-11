@@ -4994,6 +4994,7 @@
     "booru.rating.Questionable": "Questionable",
     "booru.rating.Explicit": "Explicit",
     "booru.tags.sourceCount": "来源标签 · {0}",
+    "booru.tags.notProvided": "来源未提供标签",
     "booru.tags.sourceLabel": "来源标签（来自提供方）",
     "booru.tagCategory.Unknown": "其他",
     "booru.tagCategory.General": "一般",
