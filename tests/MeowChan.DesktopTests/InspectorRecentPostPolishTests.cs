@@ -317,7 +317,7 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Same(bitmap, brush.Source);
             Assert.Equal(0, work[ScrollWorkProbe.Phase.ThumbnailRequest].Calls);
 
-            list.SetReplies(second.Id, new InspectorReplyList([new(first.Id, first.Metadata, first.Excerpt)], 0));
+            list.SetReplies(second.Id, new InspectorReplyList([new(first.Id, "#" + first.Id) { Metadata = first.Metadata, Excerpt = first.Excerpt }], 0));
             double heightWithReplies = RowHeight();
             list.SetReplies(second.Id, new InspectorReplyList([], 0));
             double shortHeight = RowHeight();
@@ -384,7 +384,7 @@ public sealed class InspectorRecentPostPolishTests
                 InspectorRecentPost post = new("1", "Author · 1 minute ago", "", text, text, "") { SummaryNumber = "#1" };
                 list.SetPosts([post], openingPostId: post.Id);
                 list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { [post.Id] = entries });
-                list.SetReplies(post.Id, new InspectorReplyList([new("2", "Author · just now", "One reply")], 0));
+                list.SetReplies(post.Id, new InspectorReplyList([new("2", "#2") { Metadata = "Author · just now", Excerpt = "One reply" }], 0));
                 foreach (int width in new[] { 360, 700, 1100, 1880 })
                 foreach (int height in new[] { 300, 600 })
                 {

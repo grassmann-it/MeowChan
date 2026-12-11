@@ -253,37 +253,37 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Equal(8, grip.Bounds.Width, 0);
         // r87: Posts and Media share one divider; the Posts share mirrors the stage share of the current edge.
         bool bottom = placement == ThreadPreviewPlacement.Bottom;
-        int start = Math.Clamp(100 - config.InspectorStagePercent(bottom),
+        int startPercent = Math.Clamp(100 - config.InspectorStagePercent(bottom),
             Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
-        Assert.Equal(start, recent.ColumnDefinitions[0].Width.Value);
-        Assert.Equal(100 - start, recent.ColumnDefinitions[2].Width.Value);
+        Assert.Equal(startPercent, recent.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(100 - startPercent, recent.ColumnDefinitions[2].Width.Value);
         double available = recent.Bounds.Width - grip.Bounds.Width;
-        Assert.InRange(list.Bounds.Width, available * start / 100 - 1, available * start / 100 + 1);
-        Assert.InRange(media.Bounds.Width, available * (100 - start) / 100 - 1, available * (100 - start) / 100 + 1);
+        Assert.InRange(list.Bounds.Width, available * startPercent / 100 - 1, available * startPercent / 100 + 1);
+        Assert.InRange(media.Bounds.Width, available * (100 - startPercent) / 100 - 1, available * (100 - startPercent) / 100 + 1);
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
         Point end = start + new Vector(available * .06, 0);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
-        Assert.Equal(start + 6, config.InspectorSplitPostsPercent);
-        Assert.Equal(100 - (start + 6), config.InspectorStagePercent(bottom));
-        Assert.InRange(list.Bounds.Width, available * (start + 6) / 100 - 1, available * (start + 6) / 100 + 1);
+        Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
+        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(bottom));
+        Assert.InRange(list.Bounds.Width, available * (startPercent + 6) / 100 - 1, available * (startPercent + 6) / 100 + 1);
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(start + 6, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
-        Assert.Equal(100 - (start + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom));
+        Assert.Equal(startPercent + 6, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
+        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom));
 
         Assert.True(grip.Focus());
         double gripPosition = grip.Bounds.Left;
         double mediaWidth = media.Bounds.Width;
         PressGripKey(Key.Left);
-        Assert.Equal(start + 5, config.InspectorSplitPostsPercent);
+        Assert.Equal(startPercent + 5, config.InspectorSplitPostsPercent);
         Assert.True(grip.Bounds.Left < gripPosition && media.Bounds.Width > mediaWidth);
         if (placement == ThreadPreviewPlacement.Right)
             Assert.InRange(gripPosition - grip.Bounds.Left, 7, 9);
         PressGripKey(Key.Right);
-        Assert.Equal(start + 6, config.InspectorSplitPostsPercent);
+        Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
         Assert.InRange(grip.Bounds.Left, gripPosition - 1, gripPosition + 1);
         Assert.InRange(media.Bounds.Width, mediaWidth - 1, mediaWidth + 1);
         foreach ((Key key, int expected) in new[] { (Key.Home, 30), (Key.End, 70), (Key.Enter, 42), (Key.Right, 43) })
