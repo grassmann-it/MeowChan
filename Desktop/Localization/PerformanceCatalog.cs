@@ -81,7 +81,7 @@ internal static class PerformanceCatalog
         ("perf.cpu.caption", "CPU usage", "CPU-Auslastung"),
         ("perf.cpu.peak", "Peak: {0}", "Spitze: {0}"),
         ("perf.windowMaterial.hint", "While window material was active, CPU usage stayed higher during rendering. To compare, set Window material to Off in Settings.", "Bei aktivem Fenster-Material war die CPU-Auslastung während des Renderns anhaltend höher. Wähle zum Vergleich in den Einstellungen unter Fenster-Material die Option „Aus“."),
-        ("perf.windowMaterial.help", "With this tab visible, the app compares CPU usage during rendering with quieter periods while window material is active. The app shows a note when CPU usage stays higher during rendering. Your material choice stays active.", "Bei sichtbarem Reiter und aktivem Fenster-Material vergleicht die App die CPU-Auslastung beim Rendern mit ruhigeren Phasen. Bleibt die Auslastung beim Rendern erhöht, erscheint hier ein Hinweis. Das gewählte Material bleibt aktiv."),
+        ("perf.windowMaterial.help", "With this tab visible, the app compares CPU usage during rendering with quieter periods while window material is active. The app shows a note when CPU usage stays higher during rendering. Your material choice stays active.", "Bei sichtbarem Tab und aktivem Fenster-Material vergleicht die App die CPU-Auslastung beim Rendern mit ruhigeren Phasen. Bleibt die Auslastung beim Rendern erhöht, erscheint hier ein Hinweis. Das gewählte Material bleibt aktiv."),
 
         ("perf.memory.title", "Memory (RSS / Managed Heap)", "Speicher (RSS / Managed Heap)"),
         ("perf.memory.rss", "Resident (RSS)", "Arbeitsspeicher (RSS)"),
@@ -91,7 +91,7 @@ internal static class PerformanceCatalog
 
         ("perf.disk.title", "Disk I/O per minute", "Datenträger-I/O pro Minute"),
         ("perf.disk.read", "App reads / min", "Lesen (App) / Min."),
-        ("perf.disk.process", "Total disk read (process): {0}", "Disk-Read gesamt (Prozess): {0}"),
+        ("perf.disk.process", "Total disk read (process): {0}", "Lesen gesamt (Prozess): {0}"),
         ("perf.disk.sqliteEstimate", "SQLite reads (estimate, including cached pages). Archive index {0}, journal {1}, catalog {2}.", "SQLite-Lesezugriffe (Schätzung, einschließlich Cache-Treffern des Betriebssystems). Archivindex {0}, Journal {1}, Katalog {2}."),
         ("perf.disk.unattributedEstimate", "Unattributed after SQLite estimate: {0}", "Nach SQLite-Schätzung ohne Zuordnung: {0}"),
         ("perf.disk.unattributed", "Unattributed: {0}", "Davon nicht zugeordnet: {0}"),

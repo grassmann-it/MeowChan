@@ -501,7 +501,8 @@ public sealed class BooruListLayoutTests
             Assert.True(watchers.IsEffectivelyVisible);
             Assert.NotNull(watchers.Mascot);
             Assert.Equal(Texts.T("emptyState.watchers.title"), watchers.Title);
-            Assert.Equal(Texts.T("booru.ui.watchers.empty"), watchers.Sentence!.Text);
+            Assert.Equal(Texts.T("booru.ui.watchers.emptySearchHint", Texts.T("booru.toolbar.filter"),
+                Texts.T("booru.toolbar.watchSearch")), watchers.Sentence!.Text);
         }
         finally { window.Close(); }
     });

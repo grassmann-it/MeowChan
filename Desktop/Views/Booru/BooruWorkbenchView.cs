@@ -1325,7 +1325,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watchersState.Text = view.Status switch
         {
             BooruWatcherListStatus.Loading => Texts.T("booru.ui.watchers.loading"),
-            BooruWatcherListStatus.Empty => Texts.T("booru.ui.watchers.empty"),
+            BooruWatcherListStatus.Empty => Texts.T("booru.ui.watchers.emptySearchHint",
+                Texts.T("booru.toolbar.filter"), Texts.T("booru.toolbar.watchSearch")),
             BooruWatcherListStatus.Failed => Texts.T("booru.ui.watchers.loadFailed", BooruText.CodeText(view.Code)),
             _ => string.Empty
         };

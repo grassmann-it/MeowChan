@@ -4,8 +4,9 @@ internal static class MediaTrashCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
-        ("mediaTrash.deleteAction", "Delete permanently…", "Endgültig löschen …"),
+        ("mediaTrash.deleteAction", "Delete permanently…", "Endgültig löschen…"),
         ("mediaTrash.purgeFile", "Permanently delete {0} ({1})?", "{0} ({1}) endgültig löschen?"),
+        ("mediaTrash.purgeOnlyProtected", "All reviewed files are protected.", "Alle geprüften Dateien sind geschützt."),
         ("mediaTrash.purgeMany", "Permanently delete {0} files ({1})?", "{0} Dateien ({1}) endgültig löschen?"),
         ("mediaTrash.purgeIrreversibleOne", "The file cannot be restored after deletion.", "Die Datei lässt sich danach nicht wiederherstellen."),
         ("mediaTrash.purgeIrreversible", "The files cannot be restored after deletion.", "Die Dateien lassen sich danach nicht wiederherstellen."),
@@ -37,9 +38,9 @@ internal static class MediaTrashCatalog
         ("mediaTrash.technicalDetails", "Technical details", "Technische Details"),
         ("mediaTrash.sha256", "SHA-256", "SHA-256"),
         ("mediaTrash.references", "Recorded references", "Erfasste Referenzen"),
-        ("mediaTrash.loading", "Loading the trash…", "Papierkorb wird geladen …"),
-        ("mediaTrash.loadingPending", "Loading previous entries…", "Vormerkungen werden geladen …"),
-        ("mediaTrash.checkingEntry", "Checking the entry…", "Eintrag wird geprüft …"),
+        ("mediaTrash.loading", "Loading the trash…", "Papierkorb wird geladen…"),
+        ("mediaTrash.loadingPending", "Loading previous entries…", "Vormerkungen werden geladen…"),
+        ("mediaTrash.checkingEntry", "Checking the entry…", "Eintrag wird geprüft…"),
         ("mediaTrash.size", "Size", "Größe"),
         ("mediaTrash.purgeReview", "Review the files to delete permanently ({0}, {1}).", "Prüfe die endgültig zu löschenden Dateien ({0}, {1})."),
         ("mediaTrash.purgeConsent", "I understand that these files cannot be restored.", "Ich habe verstanden, dass diese Dateien nicht wiederhergestellt werden können."),
@@ -53,7 +54,7 @@ internal static class MediaTrashCatalog
         ("mediaTrash.migrationReadFailed", "Previous trash entries could not be read.", "Frühere Papierkorbeinträge konnten nicht gelesen werden."),
         ("mediaTrash.days", "Trash retention period (days)", "Aufbewahrungsdauer im Papierkorb (Tage)"),
         ("mediaTrash.includeProtected", "Also delete favorites and files with ratings, tags or album memberships ({0})", "Auch Favoriten, bewertete und getaggte Dateien sowie Albumdateien löschen ({0})"),
-        ("mediaTrash.protectionSummary", "Protected files among the candidates ({0}).", "Unter den geprüften Dateien ({0})."),
+        ("mediaTrash.protectionSummary", "Protected files among the candidates ({0}).", "Darunter sind geschützte Dateien ({0})."),
         ("mediaTrash.protectedFavorite", "{0} favorites", "{0} Favoriten"),
         ("mediaTrash.protectedFavorite.one", "{0} favorite", "{0} Favorit"),
         ("mediaTrash.protectedRated", "{0} rated files", "{0} mit Bewertung"),

@@ -13,7 +13,7 @@ internal static class EmptyStateCatalog
         ("emptyState.downloads.searchTitle", "No matching downloads", "Keine passenden Downloads"),
         ("emptyState.downloads.searchDescription", "Try another search or clear the current query.", "Versuche eine andere Suche oder leere die aktuelle Abfrage."),
         ("emptyState.archive.title", "Open a thread", "Thread öffnen"),
-        ("emptyState.archive.description", "Select a thread on the left or open an archived post by link.", "Wähle links einen Thread oder öffne einen archivierten Post per Link."),
+        ("emptyState.archive.description", "Select a thread or open an archived post by link.", "Wähle einen Thread oder öffne einen archivierten Post per Link."),
         ("emptyState.archive.openReader", "Open reader", "Reader öffnen"),
         ("emptyState.archive.noMediaTitle", "No saved media", "Keine gespeicherten Medien"),
         ("emptyState.archive.noMediaDescription", "This thread has no saved media yet.", "Dieser Thread hat noch keine gespeicherten Medien."),

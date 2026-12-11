@@ -22,7 +22,7 @@ folders before you first start 1.2.0. · **Kein Downgrade von 1.2.0 auf 1.1.3:**
 Sichere Profil und Medienordner, bevor du 1.2.0 zum ersten Mal startest.
 
 For local images and downloaded originals, see
-[Managed images and recycle bins](#managed-images-and-recycle-bins).
+[Managed images and the trash](#managed-images-and-the-trash).
 
 The supplied payload contains **22 plugins**, including **17 source-plugin entries**
 and **5 image filters**. It includes
@@ -4316,7 +4316,7 @@ Prüfe vor dem Stempeln die Datei- und Tag-Anzahl und bestätige mit
 **Stempel jetzt anwenden**. Mit **Abbrechen** oder Esc verwirfst du die Aktion.
 Ändern sich Treffer oder Stempel, prüfe den Umfang erneut. Ergebnis und
 **Rückgängig** bleiben auch ohne Auswahl erreichbar.
-Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
+Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In der Galerie öffnen**
 für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
 **Exportieren** und **Als Tabelle kopieren…** stehen unter **Mehr** in der
 Auswahlzeile. Die Tabellenvorschau nennt die Zeilenzahl und die Spalten für
@@ -4392,7 +4392,7 @@ hinzufügen…** (bei schmaler Leiste unter **Mehr**). Wähle **Auswahl hinzufü
 **Neues Album…**, um eines mit der Auswahl anzulegen. In der Medienleiste öffnet
 **Mehr → Alben…** die vorhandenen Alben und bietet das Anlegen eines leeren Albums
 an. Wähle ein Mitglied und ändere seine Position über **Nach oben** oder **Nach
-unten**, oder wähle **Aus Album entfernen**. **In Galerie öffnen** zeigt die
+unten**, oder wähle **Aus Album entfernen**. **In der Galerie öffnen** zeigt die
 verfügbaren Mitglieder in Albumreihenfolge und beginnt beim ausgewählten
 verfügbaren Mitglied. Inhalt und Reihenfolge werden im aktuellen Profil
 gespeichert. Die aktuellen Filter und die Sortierung gelten für das Medienraster.
@@ -5888,7 +5888,7 @@ setting under **Storage and limits** that you can raise.
 For backups, keep the profile (including `local-imports.json`), the
 `meowchan-import/` folder, and any existing media to which the catalog links.
 
-## Managed images and recycle bins
+## Managed images and the trash
 
 Open **Media → page menu (⋯) → Managed images…** and choose **Import as managed…** to store image
 copies inside the profile. For an eligible image from **Own imports**, open the
@@ -5934,11 +5934,10 @@ release original path…**, when offered, verifies the file and the empty parkin
 folder before releasing the reservation.
 
 On Windows, Linux and macOS, select one or more files in the trash and choose
-**Delete permanently**, or choose **Empty recycle bin…** for all eligible files.
+**Delete permanently**, or choose **Empty trash…** for all eligible files.
 For a single image in **Media**, its context menu also offers **Delete
 permanently…**. One confirmation shows the file name or count and the total size.
-It lists favorites, ratings, private tags and album memberships. **Empty
-recycle bin…** keeps these files unless you tick the box to include them.
+It lists favorites, ratings, private tags and album memberships. **Empty trash…** keeps these files unless you tick the box to include them.
 **Cancel** has initial focus, Esc closes the dialog and Enter leaves the files
 intact. The confirmation names any other known profile that uses or may use the folder.
 The deleted file will also be missing from profiles that use it. The predecessor
@@ -6013,7 +6012,7 @@ die Originaldatei und den leeren Ablageordner vor der Freigabe.
 Unter Windows, Linux und macOS kannst du im Papierkorb eine oder mehrere
 Dateien auswählen und **Endgültig löschen** wählen. **Papierkorb leeren…**
 erfasst alle löschbaren Einträge. In **Medien** bietet das Kontextmenü
-für ein einzelnes Bild ebenfalls **Endgültig löschen …**. Eine Rückfrage
+für ein einzelnes Bild ebenfalls **Endgültig löschen…**. Eine Rückfrage
 nennt den Dateinamen oder die Anzahl sowie die Gesamtgröße. Sie weist auf
 Favoriten, Bewertungen, eigene Tags und Alben hin. Beim Leeren bleiben solche
 Dateien erhalten, solange du das Häkchen zum Einschließen nicht setzt.
@@ -6042,43 +6041,26 @@ ungeklärter Verschiebevorgang kann die Sicherung aufschieben.
 
 ## Clean up small archive threads
 
-In 1.0, open **Archive** → **Clean up archive…** (German:
-**Archiv** → **Archiv aufräumen…**). This opens a preview of the whole archive,
-including threads outside the current results page. Nothing is selected
-automatically.
+Open **Archive** → **Clean up archive…** (German:
+**Archiv** → **Archiv aufräumen…**) to preview the whole archive, including
+threads outside the current results page. This dialog is for preview only.
 
-1. Review the preview and the reason beside each thread. Candidates have **0, 1
-   or 2 actually saved media versions**, including older versions and variants.
-   Threads with more than two are kept. **Unknown** or unconfirmed storage is
-   never treated as zero and cannot be selected.
-2. Tick the candidates you want to remove, or choose **Select shown candidates**.
-   Search and filters help narrow the list; the selection total includes choices
-   across all filters. An incomplete or changed preview requires **Check again**
-   before you can continue.
-3. Choose **Review deletion…**. Check the selected threads, captured posts,
-   saved versions and size. Use **Back to selection** to change your choices.
-4. Acknowledge that deletion is permanent and choose **Permanently delete
-   locally**. This archive cleanup bypasses the media recycle bins. Closing the
-   preview before this confirmation leaves the archive unchanged.
+1. Review the reason beside each thread. Candidates have **0, 1 or 2 verified
+   saved media versions**, including older versions and variants. Threads with
+   more than two are kept. Unconfirmed storage appears as **Unknown**.
+2. Use search and filters to narrow the list. Tick individual candidates or use
+   **Select shown candidates** to review their totals and storage details. The
+   selection total includes choices across all filters.
+3. Choose **Check again** to refresh an incomplete or outdated inventory.
 
 Thread and media favorites, ratings and color labels (including older versions),
 post bookmarks or notes, saved gallery rotations, named video time marks, open
 tagging tasks, reader groups and saved reading positions protect their threads.
-Finished and skipped tagging entries are history. They do not protect a thread on
-their own. Explicit deletion from the archive remains available.
 Threads open in a reader, gallery or export are protected too, as are unfinished
-download/watch jobs, including paused work or work needing attention. The preview
-explains protected or uncertain entries instead of selecting them. A path reserved
-by the recycle bin also protects its archived thread.
-
-Cleanup removes selected local archive content. Download and watch jobs remain
-unchanged; cleanup does not pause or stop them. Existing rules for adding or
-rediscovering threads continue to apply. Exports and unrelated files remain.
-
-Read the result after deletion: it reports removed threads/files and selected
-threads that remain. A cancellation or failure can leave a partial result, with
-some files already removed. Use **Check again** to obtain a fresh preview before
-another selection; changed content or protection may prevent further deletion.
+download and watch jobs, including paused work or work needing attention. A path
+reserved by the trash also protects its archived thread. Finished and skipped
+tagging entries are history. See [permanently deleting archived
+threads](#permanently-deleting-archived-threads) for explicit deletion.
 
 ## Permanently deleting archived threads
 
@@ -6102,8 +6084,8 @@ Exports and unrelated files remain available. Directories shared with unselected
 archived threads or with unverifiable ownership block deletion. Changed files or
 other failures are reported; affected archive records remain for another attempt.
 
-A file still parked in the recycle bin blocks **Delete from archive…** for its
-thread. Once **Empty recycle bin…** has permanently deleted the file,
+A file still parked in the trash blocks **Delete from archive…** for its
+thread. Once **Empty trash…** has permanently deleted the file,
 only its former name in that folder stays reserved: archive deletion skips that
 name. Unless something else blocks deletion, confirming **Delete from archive…**
 can permanently remove the thread, its posts and its other archive files.

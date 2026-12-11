@@ -24,7 +24,7 @@ internal static class HelpPopoverCatalog
         ("help.rules.title", "How rules apply", "So gelten Regeln"),
         ("help.rules.p1", "For each value, a download uses the most specific rule that sets it: thread, then board, then source, then global, then the built-in defaults.", "Für jeden Wert nimmt ein Download die genaueste Regel, die ihn festlegt: erst Thread, dann Board, dann Quelle, dann global, dann die Programmstandards."),
         ("help.rules.li1", "A rule can set just the file types and inherit the size limit; the line under a value shows where it comes from.", "Eine Regel kann nur die Dateitypen festlegen und die Größengrenze erben; die Zeile unter einem Wert zeigt, woher er stammt."),
-        ("help.rules.li2", "Disabled rules, and values set to Inherit, pass the decision on.", "Deaktivierte Regeln und Werte auf „Vererben“ geben die Entscheidung weiter."),
+        ("help.rules.li2", "Disabled rules, and values set to Inherit, pass the decision on.", "Deaktivierte Regeln und Werte auf „Erben“ geben die Entscheidung weiter."),
         ("help.workviews.title", "Work views", "Arbeitsansichten"),
         ("help.workviews.p1", "No view removes anything: whatever is not shown directly is under More. Your data and settings stay the same, and you can switch at any time.", "Keine Ansicht entfernt etwas: Was nicht direkt sichtbar ist, steht unter Mehr. Deine Daten und Einstellungen bleiben gleich, und du kannst jederzeit wechseln."),
         ("help.workviews.item", "{0}: {1}", "{0}: {1}"),

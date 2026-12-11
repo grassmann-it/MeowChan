@@ -64,12 +64,15 @@ internal static class MediaTrashPrompt
                 if (file.Warnings != null) warnings.AddRange(file.Warnings);
             }
             string size = SizeText.Format(bytes);
-            prompt.Message.Text = fileName == null
-                ? Texts.Count("mediaTrash.purgeMany", count, count, size)
+            bool onlyProtected = count == 0 && !includeProtected && protectedCount > 0;
+            prompt.Message.Text = onlyProtected ? Texts.T("mediaTrash.purgeOnlyProtected")
+                : fileName == null ? Texts.Count("mediaTrash.purgeMany", count, count, size)
                 : Texts.T("mediaTrash.purgeFile", fileName, size);
-            string detail = Texts.T(count == 1 ? "mediaTrash.purgeIrreversibleOne" : "mediaTrash.purgeIrreversible");
+            string detail = onlyProtected ? string.Empty
+                : Texts.T(count == 1 ? "mediaTrash.purgeIrreversibleOne" : "mediaTrash.purgeIrreversible");
             if (protections.Count != 0)
-                detail += Environment.NewLine + Texts.T("mediaTrash.protectionSummary", string.Join(", ", protections));
+                detail += (onlyProtected ? string.Empty : Environment.NewLine)
+                    + Texts.T("mediaTrash.protectionSummary", string.Join(", ", protections));
             foreach (var profile in warnings.GroupBy(warning => warning.Name, StringComparer.CurrentCulture))
                 detail += Environment.NewLine + new TrashProfileWarning(profile.Key, profile.All(warning => warning.Possible)).LocalizedMessage;
             prompt.Detail!.Text = detail;

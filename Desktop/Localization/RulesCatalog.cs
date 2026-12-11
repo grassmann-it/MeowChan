@@ -61,7 +61,7 @@ internal static class RulesCatalog
         ("rules.enabled", "Enable this rule", "Diese Regel aktivieren"),
         ("rules.enabledHint", "Disabled rules use inherited values. Downloads are not paused.", "Deaktivierte Regeln verwenden geerbte Werte. Downloads werden dadurch nicht pausiert."),
         ("rules.types", "Allowed file types", "Erlaubte Dateitypen"),
-        ("rules.inherit", "Inherit", "Vererben"),
+        ("rules.inherit", "Inherit", "Erben"),
         ("rules.allTypes", "All types", "Alle Dateitypen"),
         ("rules.selectedTypes", "Selected extensions", "Ausgewählte Endungen"),
         ("rules.extensions", "File extensions", "Dateiendungen"),

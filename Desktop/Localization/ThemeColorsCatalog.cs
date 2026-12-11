@@ -170,7 +170,7 @@ internal static class ThemeColorsCatalog
         ("theme.colors.presets", "Accent presets", "Akzent-Vorlagen"),
         ("theme.colors.presetsHint", "One click sets the accent for both Light and Dark.", "Ein Klick setzt den Akzent für Hell und Dunkel."),
         ("theme.accent.simba", "Simba orange", "Simba-Orange"),
-        ("theme.accent.mila", "Mila gray", "Mila-Grau"),
+        ("theme.accent.mila", "Mila grey", "Mila-Grau"),
         ("theme.accent.blue", "Blue", "Blau"),
         ("theme.accent.green", "Green", "Grün"),
         ("theme.accent.violet", "Violet", "Violett"),

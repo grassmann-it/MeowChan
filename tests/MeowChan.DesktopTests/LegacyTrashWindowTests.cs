@@ -1033,8 +1033,32 @@ public sealed class LegacyTrashWindowTests
         finally { owner.Close(); }
     });
 
+    [Fact]
+    public void EmptyTrashExplainsProtectionUntilProtectedFilesAreIncluded() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var prompt = MediaTrashPrompt.Build("TrashTest", Texts.T("legacyTrash.title"), null,
+            [(5L, TrashProtection.Favorite, null)], emptyBin: true);
+        CheckBox include = Assert.IsType<CheckBox>(prompt.Remember);
+        string protection = Texts.T("mediaTrash.protectionSummary", Texts.Count("mediaTrash.protectedFavorite", 1, 1));
+        Assert.False(prompt.Accept.IsEnabled);
+        Assert.Equal(Texts.T("mediaTrash.purgeOnlyProtected"), prompt.Message.Text);
+        Assert.Equal(protection, prompt.Detail!.Text);
+
+        include.IsChecked = true;
+        Assert.True(prompt.Accept.IsEnabled);
+        Assert.Equal(Texts.Count("mediaTrash.purgeMany", 1, 1, SizeText.Format(5)), prompt.Message.Text);
+        Assert.Equal(Texts.T("mediaTrash.purgeIrreversibleOne") + Environment.NewLine + protection, prompt.Detail!.Text);
+
+        include.IsChecked = false;
+        Assert.False(prompt.Accept.IsEnabled);
+        Assert.Equal(Texts.T("mediaTrash.purgeOnlyProtected"), prompt.Message.Text);
+        Assert.Equal(protection, prompt.Detail!.Text);
+    });
+
     private static void AssertPurgePrompt(Window prompt, LegacyTrashEntry expected, bool all)
     {
+        Assert.Equal(all ? Texts.T("legacyTrash.emptyBin").TrimEnd('…') : Texts.T("legacyTrash.purge"), prompt.Title);
         const string id = "LegacyTrashPurgeConfirm";
         string size = SizeText.Format(expected.Snapshot.Evidence.Length);
         TextBlock message = Find<TextBlock>(prompt, id + ".message");

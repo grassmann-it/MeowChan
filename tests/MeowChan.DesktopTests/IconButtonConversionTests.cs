@@ -185,7 +185,7 @@ public sealed class IconButtonConversionTests
                 Assert.True(reset.IsEffectivelyVisible && reset.IsEffectivelyEnabled);
                 Assert.Equal("rotate-ccw", IconButtons.KeyOf(reset));
                 IconLabel label = Assert.Single(reset.GetVisualDescendants().OfType<IconLabel>());
-                AssertToolFace(label, "rotate-ccw", editor.ResetLabel, opensMenu: true);
+                AssertToolFace(label, "rotate-ccw", editor.ResetLabel, opensMenu: menuName is not null);
                 string scope = Assert.IsType<string>(AutomationProperties.GetName(source));
                 Assert.False(string.IsNullOrWhiteSpace(scope));
                 Assert.Equal(scope, AutomationProperties.GetName(reset));

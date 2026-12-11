@@ -770,7 +770,7 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.CallWindow("RefreshWorkspaceInspector");
         Texts.SetLanguage("de");
         fixture.Layout();
-        Assert.Equal("Überwachung", fixture.Find<TextBlock>("InspectorInfoWatchHeading").Text);
+        Assert.Equal("Beobachtung", fixture.Find<TextBlock>("InspectorInfoWatchHeading").Text);
         Assert.Equal("Adaptiv · 10–900\u00A0s (sitzungsweit)", fixture.Find<TextBlock>("InspectorInfoInterval").Text);
         Texts.SetLanguage("en");
         fixture.Layout();

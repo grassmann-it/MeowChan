@@ -306,7 +306,7 @@ internal static class BooruText
             "booru.ui.view.listHint", "booru.ui.view.gridHint", "booru.ui.tile.sizeName", "booru.ui.tile.local", "booru.ui.tile.listName",
             "booru.ui.watcher.create", "booru.ui.watcher.createHint", "booru.ui.watcher.created", "booru.ui.watcher.duplicate",
             "booru.ui.watcher.createNeedsTags", "booru.ui.watcher.createInvalidTags", "booru.ui.watcher.createWithheld", "booru.ui.watcher.creating", "booru.ui.watcher.createFailed",
-            "booru.ui.watchers.intro", "booru.ui.watchers.removeNote", "booru.ui.watchers.empty", "booru.ui.watchers.loading",
+            "booru.ui.watchers.intro", "booru.ui.watchers.removeNote", "booru.ui.watchers.emptySearchHint", "booru.ui.watchers.loading",
             "booru.ui.watchers.loadFailed", "booru.ui.watchers.retry", "booru.ui.watchers.resetCooldown", "booru.ui.watchers.resetCooldownHint",
             "booru.ui.watcher.lastCheck", "booru.ui.watcher.nextCheck", "booru.ui.watcher.never", "booru.ui.watcher.notScheduled",
             "booru.ui.watcher.pausedNext", "booru.ui.watcher.hits", "booru.ui.watcher.baseline", "booru.ui.watcher.budget",
