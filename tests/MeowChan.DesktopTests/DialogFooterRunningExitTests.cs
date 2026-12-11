@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -285,6 +286,17 @@ public sealed class DialogFooterRunningExitTests
                     Assert.False(cancelEdit.IsEffectivelyVisible);
                     Assert.False(confirmEdit.IsEffectivelyVisible);
                     AssertSavedSearchActionGridAtBothWidths(dialog);
+                    dialog.Width = dialog.MinWidth;
+                    dialog.Height = dialog.MinHeight;
+                    ContextGestures.Settle(dialog);
+                    Border body = dialog.FindControl<Border>("DialogFrameBody")!;
+                    Border selection = dialog.FindControl<Border>("SavedSearchSelectionCard")!;
+                    ScrollViewer selectionScroll = dialog.FindControl<ScrollViewer>("SavedSearchSelection")!;
+                    double bodyBottom = body.TranslatePoint(new Point(0, body.Bounds.Height), dialog)!.Value.Y;
+                    double cardBottom = selection.TranslatePoint(new Point(0, selection.Bounds.Height), dialog)!.Value.Y;
+                    Assert.True(selectionScroll.Viewport.Height > 0);
+                    Assert.InRange(cardBottom, 0, bodyBottom);
+                    Assert.InRange(bodyBottom, 0, footer.TranslatePoint(default, dialog)!.Value.Y + 1);
 
                     list.SelectedIndex = 0;
                     Dispatcher.UIThread.RunJobs();
