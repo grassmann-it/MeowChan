@@ -224,6 +224,69 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
     });
 
     [Fact]
+    public void MediaConflictComparisonFollowsSelectionWhileLoadingMore() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaskCompletionSource<MediaConflictPage> more = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource firstReadFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken firstRead = default;
+        bool secondReadStarted = false;
+        MediaConflictRow first = new("first", new("4chan", "g", "100"), new string('a', 64), new string('b', 64),
+            100, 200, MediaConflictUserStatus.Open)
+        {
+            ReadPreviews = async token =>
+            {
+                firstRead = token;
+                await firstReadFinished.Task;
+                return (null, null);
+            }
+        };
+        MediaConflictRow second = first with
+        {
+            Id = "second",
+            CandidateBytes = 777,
+            ReadPreviews = _ =>
+            {
+                secondReadStarted = true;
+                return Task.FromResult<(MediaConflictPreview?, MediaConflictPreview?)>((null, null));
+            }
+        };
+        MediaConflictsDialog dialog = new(
+            (offset, _, _) => offset == 0 ? Task.FromResult(new MediaConflictPage(3, [first, second])) : more.Task,
+            (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied));
+        dialog.Show();
+        try
+        {
+            await BooruTestSupport.WaitAsync(() => firstRead.CanBeCanceled, "first comparison is loading");
+            TextBlock metadata = Find<TextBlock>(dialog, "MediaConflictCandidateMetadata");
+            Assert.Contains(SizeText.Format(first.CandidateBytes), metadata.Text);
+            Button close = Find<Button>(dialog, "MediaConflictsClose");
+            Click(Find<Button>(dialog, "MediaConflictsMore"));
+            Assert.False(close.IsEnabled);
+
+            Control row = dialog.RowsForTests.Children[0];
+            Assert.True(row.Focus(NavigationMethod.Tab));
+            row.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            Assert.Same(dialog.RowsForTests.Children[1], dialog.FocusManager?.GetFocusedElement());
+            Assert.Contains(SizeText.Format(second.CandidateBytes), metadata.Text);
+            Assert.True(firstRead.IsCancellationRequested);
+            Assert.False(secondReadStarted);
+
+            firstReadFinished.SetResult();
+            more.SetResult(new MediaConflictPage(3, [second with { Id = "third", ReadPreviews = null }]));
+            await BooruTestSupport.WaitAsync(() => secondReadStarted && close.IsEnabled, "selected comparison restarted");
+            Assert.Contains(SizeText.Format(second.CandidateBytes), metadata.Text);
+        }
+        finally
+        {
+            firstReadFinished.TrySetResult();
+            more.TrySetResult(new MediaConflictPage(2, []));
+            await BooruTestSupport.WaitAsync(() => Find<Button>(dialog, "MediaConflictsClose").IsEnabled, "pagination ended");
+            dialog.Close();
+        }
+    });
+
+    [Fact]
     public void MediaConflictsDialogGatesActionsWhileBusyRoutesFailuresToErrorStripAndShowsEmptyState() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

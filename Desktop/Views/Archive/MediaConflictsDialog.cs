@@ -131,6 +131,7 @@ internal sealed class MediaConflictsDialog : Window
     private bool _closed;
     private int _selectedIndex = -1;
     private MediaConflictRow? _previewRow;
+    private bool _previewDeferred;
     private readonly List<Task> _previewReads = [];
     private CancellationTokenSource? _previewLoad;
     private CancellationTokenSource? _thumbnailLoad;
@@ -757,6 +758,7 @@ internal sealed class MediaConflictsDialog : Window
     {
         _previewLoad?.Cancel();
         _previewLoad = null;
+        _previewDeferred = false;
         EndPan();
         ResetPreview(_active);
         ResetPreview(_candidate);
@@ -857,7 +859,7 @@ internal sealed class MediaConflictsDialog : Window
 
     private void SetPreview(MediaConflictRow? row)
     {
-        if (_busy || ReferenceEquals(_previewRow, row)) return;
+        if (ReferenceEquals(_previewRow, row) && (!_previewDeferred || _busy)) return;
         StopPreview();
         _previewRow = row;
         _view = MediaComparisonView.Fit;
@@ -869,6 +871,12 @@ internal sealed class MediaConflictsDialog : Window
         {
             StopThumbnails();
             ClearThumbnails();
+            return;
+        }
+        // Keep the comparison in step with selection, but defer new reads until the busy operation renders again.
+        if (_busy)
+        {
+            _previewDeferred = true;
             return;
         }
         if (row.ReadPreviews == null)
