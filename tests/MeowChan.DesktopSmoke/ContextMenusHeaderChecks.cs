@@ -86,7 +86,7 @@ internal static class ContextMenusHeaderChecks
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Status, () => "page " + window.SelectedPage);
 
         await CheckOffAsync(window);
-        Console.WriteLine("SMOKE context menus header: menu key and context request open it, seven arrangements (the last one, Off, hides the display and stops its measuring; Settings › Appearance brings it back) with the stored one checked, a choice applies at once and persists, settings and statistics entries work, Escape closes, focus returns.");
+        Console.WriteLine("SMOKE context menus header: menu key and context request open it, seven arrangements (the last one, Off, hides the display while recording continues. Settings › Appearance brings it back) with the stored one checked, a choice applies at once and persists, settings and statistics entries work, Escape closes, focus returns.");
     }
 
     /// <summary>"Off" hides the display and its sampling claim; the Settings › Appearance switch shows the display again.</summary>
