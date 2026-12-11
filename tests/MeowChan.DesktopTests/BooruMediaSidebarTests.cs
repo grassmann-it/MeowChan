@@ -249,15 +249,15 @@ public sealed class BooruMediaSidebarTests
         Focus(sidebar.Info);
         AssertListDetails();
         Rect infoPosition = In(sidebar.Info, sidebar);
+        AssertFactsBelowInfo();
         double listPreviewHeight = sidebar.OpenGallery.Bounds.Height;
 
         view.ViewToggle.SelectedIndex = 1;
         AssertSourceTags();
         Assert.True(sidebar.Info.IsFocused);
         Rect gridInfo = In(sidebar.Info, sidebar);
-        Assert.Equal(infoPosition.X, gridInfo.X);
-        Assert.Equal(infoPosition.Size, gridInfo.Size);
-        Assert.True(gridInfo.Y < infoPosition.Y);
+        Assert.Equal(infoPosition, gridInfo);
+        AssertFactsBelowInfo();
         Assert.True(In(sidebar.OpenGallery, sidebar).Bottom <= gridInfo.Top);
         Assert.InRange(sidebar.OpenGallery.Bounds.Height, 1, listPreviewHeight - 1);
 
@@ -270,6 +270,7 @@ public sealed class BooruMediaSidebarTests
         AssertSourceTags();
         Assert.False(sidebar.OpenGallery.IsEffectivelyVisible);
         Assert.True(sidebar.Info.IsChecked);
+        AssertFactsBelowInfo();
         Focus(ById<Button>(sidebar.Tags, "BooruPanelTag:blue_eyes"));
 
         view.ViewToggle.SelectedIndex = 0;
@@ -280,6 +281,15 @@ public sealed class BooruMediaSidebarTests
         PressPointer(window, ById<Button>(Hit(view, "101"), BooruWorkbenchView.ResultTagPrefix + "101:blue_eyes"));
         Assert.Equal("cat blue_eyes", model.Search.View.Input);
         Assert.Equal(1, harness.Search.Requests);
+
+        void AssertFactsBelowInfo()
+        {
+            Control header = ById<Control>(sidebar, "BooruMediaInfoHeader");
+            ScrollViewer facts = ById<ScrollViewer>(sidebar, "BooruMediaFacts");
+            Assert.True(facts.IsEffectivelyVisible && facts.Bounds.Height > 0);
+            Assert.Equal(In(header, sidebar).Bottom, In(facts, sidebar).Top, precision: 0);
+            Assert.Equal(sidebar.Bounds.Height, In(facts, sidebar).Bottom, precision: 0);
+        }
 
         void AssertListDetails()
         {
