@@ -15,6 +15,7 @@ public sealed partial class BooruCredentialApiTests
     [InlineData("""[{"id":1280,"width":1280,"height":720,"rating":"general","tags":"scenery"}]""", null)]
     [InlineData("""{"@attributes":{"count":1280,"limit":1,"offset":0},"post":[{"id":1280,"score":1280,"width":"1280"}]}""", null)]
     [InlineData("""{"post":{"id":"12\u00380","width":1280,"height":720}}""", GelbooruUserId)]
+    [InlineData("""{"post":[{"id":42,"creator_id":1280,"preview_width":"1280","preview_height":1280}]}""", null)]
     public async Task GelbooruPublicNumbersMayCoincideWithTheAccountId(string body, string? postId)
     {
         SourceDescription source = Rig.Gelbooru();
