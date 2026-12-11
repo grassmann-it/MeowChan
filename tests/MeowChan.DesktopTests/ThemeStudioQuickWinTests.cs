@@ -29,7 +29,7 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
     }
 
     [Fact]
-    public void ThemeColorRowUsesMonoHexTnumContrastAndStarAutoNameGridWithTooltip() =>
+    public void ThemeColorRowCentersStateHexAndResetBesideTheRoleText() =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -38,21 +38,22 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
             dialog.Show();
             try
             {
+                dialog.UpdateLayout();
                 Assert.NotEmpty(dialog.Rows);
                 foreach (ThemeColorRow row in dialog.Rows)
                 {
                     Assert.Contains("mono", row.HexBox.Classes);
                     Assert.Contains("tnum", row.ContrastText.Classes);
 
-                    Grid nameRow = Assert.IsType<Grid>(row.NameText.Parent);
-                    Assert.Same(nameRow, row.StateText.Parent);
-                    Assert.Equal(2, nameRow.ColumnDefinitions.Count);
-                    Assert.True(nameRow.ColumnDefinitions[0].Width.IsStar);
-                    Assert.True(nameRow.ColumnDefinitions[1].Width.IsAuto);
-                    Assert.Equal(WorkspaceMetrics.Space8, nameRow.ColumnSpacing);
-
-                    Assert.Equal(0, Grid.GetColumn(row.NameText));
-                    Assert.Equal(1, Grid.GetColumn(row.StateText));
+                    StackPanel roleText = Assert.IsType<StackPanel>(row.NameText.Parent);
+                    Grid layout = Assert.IsType<Grid>(roleText.Parent);
+                    Assert.Same(layout, row.StateText.Parent);
+                    Assert.True(layout.ColumnDefinitions[Grid.GetColumn(roleText)].Width.IsStar);
+                    Assert.True(layout.ColumnDefinitions[Grid.GetColumn(row.StateText)].Width.IsAuto);
+                    Assert.Equal(WorkspaceMetrics.Space8, layout.ColumnSpacing);
+                    double stateCenter = CenterY(row.StateText, row);
+                    Assert.InRange(CenterY(row.HexBox, row), stateCenter - 1, stateCenter + 1);
+                    Assert.InRange(CenterY(row.ResetButton, row), stateCenter - 1, stateCenter + 1);
                     Assert.Equal(TextTrimming.CharacterEllipsis, row.NameText.TextTrimming);
                     Assert.Equal(TextWrapping.NoWrap, row.NameText.TextWrapping);
                     Assert.Equal(1, row.NameText.MaxLines);
@@ -72,6 +73,9 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
                 dialog.Close();
             }
         });
+
+    private static double CenterY(Control control, Visual within) =>
+        control.TranslatePoint(default, within)!.Value.Y + control.Bounds.Height / 2;
 
     [Fact]
     public void ThemePreviewShowsWholeDialogButtonsBeforeTheScrollableSamples() =>
