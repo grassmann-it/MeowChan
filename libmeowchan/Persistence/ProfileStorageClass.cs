@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
 
@@ -140,13 +141,30 @@ internal static class ProfileStorageClass
             _ => throw new PlatformNotSupportedException()
         };
         if (result != 0) return ProfileStorageKind.Unknown;
-        return ClassifyDarwinMount(status.Flags, Decode(status.Type), Decode(status.Source));
+        return ClassifyDarwinMount(status.Flags, DecodeDarwinField(status.Type), DecodeDarwinField(status.Source));
+    }
 
-        static string Decode(ReadOnlySpan<byte> buffer)
+    internal static bool IsLocalDarwinPurgeVolume(SafeFileHandle directory)
+    {
+        DarwinMount status;
+        int result = RuntimeInformation.ProcessArchitecture switch
         {
-            int end = buffer.IndexOf((byte)0);
-            return Encoding.UTF8.GetString(end < 0 ? buffer : buffer[..end]);
-        }
+            Architecture.Arm64 => DarwinFStatFs(directory, out status),
+            Architecture.X64 => DarwinFStatFs64(directory, out status),
+            _ => throw new PlatformNotSupportedException()
+        };
+        if (result != 0) return false;
+        string type = DecodeDarwinField(status.Type);
+        const uint mountReadOnly = 0x1;
+        return (type is "apfs" or "hfs" or "exfat" or "msdos")
+            && (status.Flags & mountReadOnly) == 0
+            && ClassifyDarwinMount(status.Flags, type, DecodeDarwinField(status.Source)) == ProfileStorageKind.Local;
+    }
+
+    private static string DecodeDarwinField(ReadOnlySpan<byte> buffer)
+    {
+        int end = buffer.IndexOf((byte)0);
+        return Encoding.UTF8.GetString(end < 0 ? buffer : buffer[..end]);
     }
 
     internal static ProfileStorageKind ClassifyDarwinMount(uint flags, string type, string source)
@@ -178,6 +196,12 @@ internal static class ProfileStorageClass
 
     [DllImport("libc", EntryPoint = "statfs$INODE64")]
     private static extern int DarwinStatFs64([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out DarwinMount status);
+
+    [DllImport("libc", EntryPoint = "fstatfs")]
+    private static extern int DarwinFStatFs(SafeFileHandle directory, out DarwinMount status);
+
+    [DllImport("libc", EntryPoint = "fstatfs$INODE64")]
+    private static extern int DarwinFStatFs64(SafeFileHandle directory, out DarwinMount status);
 
     // /proc/self/mounts escapes space, tab, newline and backslash as three octal digits.
     internal static string UnescapeMount(string value)

@@ -1712,6 +1712,8 @@ internal sealed partial class PrivateTagStore
         return Parse(bytes).Version;
     }
 
+    internal static PrivateTagStoreSnapshot ReadProtectionSnapshot(byte[] bytes) => Parse(bytes).Snapshot(bytes);
+
     /// <summary>The owning archive threads of every local assignment (cleanup protection), each once.</summary>
     internal static IReadOnlyList<ResourceId> LocalAssignmentOwners(PrivateTagStoreSnapshot snapshot)
     {

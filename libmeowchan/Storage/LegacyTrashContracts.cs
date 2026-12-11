@@ -33,7 +33,8 @@ internal interface ILegacyTrashBackend
     bool IsStageEmpty(string directory, string directoryToken);
     LegacyTrashEntryObservation Inspect(LegacyTrashLocation location);
     ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token);
-    void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token);
+    // With no intent callback, run the preflight and close all handles without mutating.
+    void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token);
 }
 
 internal sealed record LegacyTrashSnapshot(string Root, string RootIdentity, LegacyTrashLocation Original,
@@ -56,7 +57,7 @@ internal sealed record LegacyTrashReturnPreview(Guid Id, long RecoveryRevision, 
     internal string TargetPath => Path.Combine(Target.AbsoluteDirectory, Target.Name);
 }
 
-internal sealed record LegacyTrashReleasePreview(Guid Id, long RecoveryRevision, LegacyTrashSnapshot Snapshot, string StageIdentity)
+internal sealed record LegacyTrashReleasePreview(Guid Id, long RecoveryRevision, LegacyTrashSnapshot Snapshot, string? StageIdentity)
 {
     internal string OriginalPath => Snapshot.OriginalPath;
     internal LegacyTrashFileEvidence Evidence => Snapshot.Evidence;
@@ -79,11 +80,15 @@ internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, s
         && RecoveryReason is LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict
         && Displaced is { Kind: LegacyTrashEntryKind.Regular, Identity: { } identity }
         && identity != Snapshot.Evidence.Identity && DisplacedLocation.HasValue;
-    internal bool CanReleaseOriginal => Phase == LegacyTrashPhase.RecoveryRequired && RecoveryRevision > 0
+    internal bool CanReleasePreparingOriginal => Phase == LegacyTrashPhase.Preparing && StageIdentity == null
+        && RecoveryRevision == 0 && RecoveryReason == LegacyTrashRecoveryReason.None
+        && Displaced == null && DisplacedLocation == null && DisplacedFrom == null && ReturnIntent == null
+        && (PreviousDisplacements == null || PreviousDisplacements.Value.IsDefaultOrEmpty);
+    internal bool CanReleaseOriginal => CanReleasePreparingOriginal || (Phase == LegacyTrashPhase.RecoveryRequired && RecoveryRevision > 0
         && RecoveryReason is LegacyTrashRecoveryReason.Returned or LegacyTrashRecoveryReason.MismatchReturned
         && StageIdentity != null && ReturnIntent == null && (PreviousDisplacements == null || PreviousDisplacements.Value.IsDefaultOrEmpty)
         && Displaced is { Kind: not LegacyTrashEntryKind.Missing, Identity: { } identity }
-        && identity != Snapshot.Evidence.Identity && DisplacedLocation.HasValue && DisplacedFrom.HasValue;
+        && identity != Snapshot.Evidence.Identity && DisplacedLocation.HasValue && DisplacedFrom.HasValue);
     internal string? DisplacedPath
     {
         get

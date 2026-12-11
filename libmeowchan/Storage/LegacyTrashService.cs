@@ -24,7 +24,17 @@ internal sealed class LegacyTrashService
         _store = new LegacyTrashStore(lease);
     }
 
-    internal bool CanPurge => _backend.CanPurge;
+    // Keep original-file deletion closed until the remaining ownership and native safety gaps are resolved.
+    private bool _purgeEnabled = false;
+
+    internal bool CanPurge => _purgeEnabled && _backend.CanPurge;
+    internal void EnablePurgeForTests() => _purgeEnabled = true;
+
+    internal void RequirePurgeEnabled()
+    {
+        if (!CanPurge) throw new PlatformNotSupportedException("Permanent deletion of original files is unavailable.");
+    }
+
     internal static bool SupportsAutomaticRetention => OperatingSystem.IsWindows();
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
     internal bool IsParkedPayloadPresent(LegacyTrashEntry entry)
@@ -108,7 +118,7 @@ internal sealed class LegacyTrashService
         string stageIdentity = _backend.CreateStageDirectory(approved.Root, approved.RootIdentity, entry.StageName);
         LegacyTrashEntry parking = entry with { StageIdentity = stageIdentity, Phase = LegacyTrashPhase.Parking };
         _store.Update(entry, parking);
-        LegacyTrashEntry current = Move(original, approved.Original, parking.Payload, parking);
+        LegacyTrashEntry current = Move(original, approved.Original, parking.Payload, parking, token);
         LegacyTrashEntry parked = current with { Phase = LegacyTrashPhase.Parked };
         _store.Update(current, parked);
         return parked;
@@ -138,19 +148,14 @@ internal sealed class LegacyTrashService
         => _lease.RunStoreWrite(admission, () =>
     {
         ArgumentNullException.ThrowIfNull(authorize);
-        if (!CanPurge) throw new PlatformNotSupportedException("Exact-object deletion is unavailable on this platform.");
+        RequirePurgeEnabled();
         token.ThrowIfCancellationRequested();
         _lease.EnsureDirectoryIdentity();
         LegacyTrashEntry parked = RequireParked(id);
-        RequireRoot(parked.Snapshot);
-        var relocation = new StorageRelocationJournal(_lease);
-        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Original.AbsoluteDirectory);
-        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Root);
-        if (_backend.Inspect(parked.Snapshot.Original).Kind != LegacyTrashEntryKind.Missing)
-            throw new LegacyTrashNameConflictException();
+        RequirePurgeLocation(parked);
         LegacyTrashEntry purging = parked with { Phase = LegacyTrashPhase.Purging };
         RequireParkedPayloadIdentity(parked, () => authorize(parked));
-        _backend.PurgeParked(parked, () =>
+        _backend.CheckOrPurgeParked(parked, () =>
         {
             authorize(parked);
             token.ThrowIfCancellationRequested();
@@ -161,6 +166,25 @@ internal sealed class LegacyTrashService
         _store.Update(purging, purging with { Phase = LegacyTrashPhase.Purged });
         return true;
     });
+
+    internal void VerifyParkedForPurge(LegacyTrashEntry parked, CancellationToken token)
+    {
+        RequirePurgeEnabled();
+        token.ThrowIfCancellationRequested();
+        _lease.EnsureDirectoryIdentity();
+        RequirePurgeLocation(parked);
+        _backend.CheckOrPurgeParked(parked, commitIntent: null, token);
+    }
+
+    private void RequirePurgeLocation(LegacyTrashEntry parked)
+    {
+        RequireRoot(parked.Snapshot);
+        var relocation = new StorageRelocationJournal(_lease);
+        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Original.AbsoluteDirectory);
+        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Root);
+        if (_backend.Inspect(parked.Snapshot.Original).Kind != LegacyTrashEntryKind.Missing)
+            throw new LegacyTrashNameConflictException();
+    }
 
     internal IReadOnlyList<LegacyTrashEntry> PurgeExpired(IEnumerable<LegacyTrashEntry> visible,
         Func<MediaTrashPolicy> readPolicy, DateTimeOffset now, Action<LegacyTrashEntry, LegacyTrashEntry> authorize,
@@ -273,7 +297,8 @@ internal sealed class LegacyTrashService
         return _store.Read();
     });
 
-    private LegacyTrashEntry Move(ILegacyTrashFile source, LegacyTrashLocation from, LegacyTrashLocation target, LegacyTrashEntry entry)
+    private LegacyTrashEntry Move(ILegacyTrashFile source, LegacyTrashLocation from, LegacyTrashLocation target,
+        LegacyTrashEntry entry, CancellationToken token = default)
     {
         LegacyTrashEntry current = entry;
         LegacyTrashNativeResult result = source.RenameNoReplace(target, displaced =>
@@ -286,7 +311,7 @@ internal sealed class LegacyTrashService
                 RecoveryRevision = checked(current.RecoveryRevision + 1), ReturnIntent = null, PreviousDisplacements = previous };
             _store.Update(current, recovery);
             current = recovery;
-        }, CancellationToken.None);
+        }, token);
         if (result.Outcome == LegacyTrashNativeOutcome.VerifiedMoved && current.Phase == entry.Phase) return current;
         // Only the native hook that durably recorded a precisely observed object can create an actionable return.
         if (current.Phase == LegacyTrashPhase.RecoveryRequired)
@@ -396,11 +421,11 @@ internal sealed class LegacyTrashService
         LegacyTrashEntry entry = entries.FirstOrDefault(row => row.Id == id && row.CanReleaseOriginal && row.RecoveryRevision == revision)
             ?? throw new LegacyTrashRecoveryRequiredException();
         LegacyTrashObjectId original = entry.Snapshot.Evidence.Identity;
-        LegacyTrashObjectId displaced = entry.Displaced!.Identity!.Value;
+        LegacyTrashObjectId? displaced = entry.Displaced?.Identity;
         foreach (LegacyTrashEntry other in entries)
         {
             if (other.Id == entry.Id) continue;
-            if (Mentions(other, original) || Mentions(other, displaced)) throw new LegacyTrashRecoveryRequiredException();
+            if (Mentions(other, original) || displaced is { } displacedId && Mentions(other, displacedId)) throw new LegacyTrashRecoveryRequiredException();
         }
         return entry;
     }
@@ -410,17 +435,26 @@ internal sealed class LegacyTrashService
         || entry.PreviousDisplacements is { IsDefault: false } history && history.Any(previous => previous.Observation.Identity == identity);
 
     private static LegacyTrashReleasePreview ReleasePreview(LegacyTrashEntry entry) =>
-        new(entry.Id, entry.RecoveryRevision, entry.Snapshot, entry.Payload.DirectoryIdentity);
+        new(entry.Id, entry.RecoveryRevision, entry.Snapshot, entry.StageIdentity);
 
     private ILegacyTrashFile OpenOriginalForRelease(LegacyTrashEntry entry, CancellationToken token)
     {
         RequireRoot(entry.Snapshot);
-        LegacyTrashLocation stage = entry.Payload;
-        if (!_backend.IsStageEmpty(stage.AbsoluteDirectory, stage.DirectoryIdentity)) throw new LegacyTrashRecoveryRequiredException();
+        // Preparing precedes both the recorded stage identity and the rename intent. Release only the journal
+        // reservation after confirming the original. Never open or change a directory whose creation was interrupted.
+        if (entry.CanReleasePreparingOriginal)
+        {
+            var relocation = new StorageRelocationJournal(_lease);
+            relocation.RequireNoSwitchingDirectory(entry.Snapshot.Original.AbsoluteDirectory);
+            relocation.RequireNoSwitchingDirectory(entry.Snapshot.Root);
+        }
+        bool CanLeaveStage() => entry.CanReleasePreparingOriginal
+            || _backend.IsStageEmpty(entry.Payload.AbsoluteDirectory, entry.Payload.DirectoryIdentity);
+        if (!CanLeaveStage()) throw new LegacyTrashRecoveryRequiredException();
         ILegacyTrashFile original = OpenExact(entry.Snapshot.Original, entry.Snapshot.Evidence, token);
         try
         {
-            if (!_backend.IsStageEmpty(stage.AbsoluteDirectory, stage.DirectoryIdentity)
+            if (!CanLeaveStage()
                 || _backend.Inspect(entry.Snapshot.Original) != new LegacyTrashEntryObservation(LegacyTrashEntryKind.Regular, original.Evidence.Identity))
                 throw new LegacyTrashRecoveryRequiredException();
             return original;
@@ -579,10 +613,10 @@ internal sealed class LegacyTrashService
             => OperatingSystem.IsWindows() ? LegacyMediaWindowsFile.OpenVerified(location, expected, token)
                 : LegacyMediaPosixFile.OpenVerified(location, expected, token);
 
-        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        public void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
         {
-            if (OperatingSystem.IsWindows()) LegacyMediaWindowsFile.PurgeParked(parked, commitIntent, token);
-            else LegacyMediaPosixFile.PurgeParked(parked, commitIntent, token);
+            if (OperatingSystem.IsWindows()) LegacyMediaWindowsFile.CheckOrPurgeParked(parked, commitIntent, token);
+            else LegacyMediaPosixFile.CheckOrPurgeParked(parked, commitIntent, token);
         }
     }
 }

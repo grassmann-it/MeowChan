@@ -59,6 +59,37 @@ public sealed class LegacyTrashServiceTests
     });
 
     [Fact]
+    public void InterruptedStageCreationCanReleaseOnlyTheStillExactOriginal() => WithFixture((service, backend, admission) =>
+    {
+        backend.InterruptAfterStageCreation = true;
+        Assert.Throws<IOException>(() => Park(service, Prepare(service, backend), admission));
+        LegacyTrashEntry row = Assert.Single(service.Recover(admission, default));
+        Assert.Equal(LegacyTrashPhase.Preparing, row.Phase);
+        Assert.True(row.CanReleaseOriginal);
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+        string stage = Path.Combine(row.Snapshot.Root, row.StageName);
+        string unknown = Path.Combine(stage, "unknown.bin");
+        backend.Set(unknown, OtherOccupant);
+
+        LegacyTrashReleasePreview preview = service.PrepareReleaseOriginal(row.Id, row.RecoveryRevision, default);
+        Assert.Null(preview.StageIdentity);
+        backend.Set(backend.OriginalPath, Replacement);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.ReleaseOriginal(preview, _ => { }, admission, default));
+        Assert.Equal(Replacement, backend.Get(backend.OriginalPath));
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+
+        backend.Set(backend.OriginalPath, Original);
+        service.ReleaseOriginal(preview, current => Assert.Equal(row.Id, current.Id), admission, default);
+        Assert.False(service.ContainsOriginalPath(backend.OriginalPath));
+        Assert.Empty(service.Read());
+        Assert.Equal(Original, backend.Get(backend.OriginalPath));
+        Assert.Equal(OtherOccupant, backend.Get(unknown));
+        Assert.Equal(row.StageName, backend.CaptureDirectoryToken(stage));
+        Assert.Equal(0, backend.MoveCalls);
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
+    [Fact]
     public void AmbiguousDisplacedFilePersistsRecoveryAndCannotBePurged() => WithFixture((service, backend, admission) =>
     {
         backend.RenameBehavior = RenameBehavior.Displace;
@@ -319,6 +350,27 @@ public sealed class LegacyTrashServiceTests
     });
 
     [Fact]
+    public void DefaultGateBlocksManualAndExpiredPurgeButAllowsRestore() => WithFixture((service, backend, admission) =>
+    {
+        Assert.False(service.CanPurge);
+        LegacyTrashEntry parked = Park(service, Prepare(service, backend), admission);
+        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
+
+        Assert.Throws<PlatformNotSupportedException>(() => service.Purge(parked.Id,
+            _ => Assert.Fail("Disabled purge reached authorization."), admission, default));
+        Assert.Empty(service.PurgeExpired([parked], () => throw new InvalidOperationException(),
+            parked.DeletedAt.AddDays(60), (_, _) => Assert.Fail("Disabled retention reached authorization."),
+            error => Assert.Fail(error.Message), admission, default));
+        Assert.Equal(0, backend.PurgeCalls);
+        Assert.Equal(parked.Id, Assert.Single(service.Read()).Id);
+        Assert.Equal(Original, backend.Get(payload));
+
+        service.Restore(parked.Id, _ => { }, admission, default);
+        Assert.Equal(Original, backend.Get(backend.OriginalPath));
+        Assert.Empty(service.Read());
+    }, enablePurge: false);
+
+    [Fact]
     public void PurgeNeverUnlinksReplacedStageAndKeepsItsRecoveryEntry() => WithFixture((service, backend, admission) =>
     {
         LegacyTrashEntry parked = Park(service, Prepare(service, backend), admission);
@@ -437,10 +489,10 @@ public sealed class LegacyTrashServiceTests
         return terminal;
     }
 
-    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test) =>
-        WithFixture((service, backend, admission, _) => test(service, backend, admission));
+    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test, bool enablePurge = true) =>
+        WithFixture((service, backend, admission, _) => test(service, backend, admission), enablePurge);
 
-    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken, ProfileLease> test)
+    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken, ProfileLease> test, bool enablePurge = true)
     {
         string directory = TemporaryWorkspacePaths.CreateDirectory("meowchan-legacy-trash-");
         try
@@ -449,6 +501,7 @@ public sealed class LegacyTrashServiceTests
             using ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter();
             var backend = new FakeBackend(Path.Combine(directory, "downloads"));
             var service = new LegacyTrashService(lease, backend: backend);
+            if (enablePurge) service.EnablePurgeForTests();
             test(service, backend, admission, lease);
         }
         finally { Directory.Delete(directory, recursive: true); }
@@ -463,6 +516,7 @@ public sealed class LegacyTrashServiceTests
         internal string Root { get; }
         internal string OriginalPath { get; }
         internal RenameBehavior RenameBehavior { get; set; }
+        internal bool InterruptAfterStageCreation { get; set; }
         internal string? UnknownIdentityPath { get; set; }
         internal int MoveCalls { get; private set; }
         internal int PurgeCalls { get; private set; }
@@ -478,9 +532,10 @@ public sealed class LegacyTrashServiceTests
         }
 
         public bool CanPurge => true;
-        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        public void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
         {
             using ILegacyTrashFile file = OpenVerified(parked.Payload, parked.Snapshot.Evidence, token)!;
+            if (commitIntent == null) return;
             commitIntent();
             file.Purge();
         }
@@ -497,6 +552,7 @@ public sealed class LegacyTrashServiceTests
         {
             string path = VerifiedPath(new(directory, directoryToken, stageName));
             _directories.Add(path, stageName);
+            if (InterruptAfterStageCreation) throw new IOException("Simulated interruption after stage creation.");
             return stageName;
         }
 

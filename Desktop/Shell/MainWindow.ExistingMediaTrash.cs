@@ -135,7 +135,7 @@ public partial class MainWindow
                 await ReleaseTrashOriginalReadersAsync();
                 if (!Current()) return false;
                 unfinished = preview;
-                directParked = await _session.ParkLegacyTrashAsync(preview, ct, stillAllowed: BoundaryCurrent);
+                directParked = await _session.ParkLegacyTrashAsync(preview, ct, stillAllowed: BoundaryCurrent, forPurge: true);
                 unfinished = null;
                 if (Current())
                 {
@@ -276,7 +276,7 @@ public partial class MainWindow
     private void StartMediaTrashRetention()
     {
         // Scheduling does not read the journal or profile data on the startup path.
-        if (!LegacyTrashService.SupportsAutomaticRetention) return;
+        if (!LegacyTrashService.SupportsAutomaticRetention || !_session.CanPurgeLegacyTrash) return;
         _mediaTrashTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(15), DispatcherPriority.Background, (_, _) =>
             OpenActions.Start(RunMediaTrashRetentionAsync, "media-trash.retention"));
         _mediaTrashTimer.Start();
@@ -284,7 +284,7 @@ public partial class MainWindow
 
     private async Task RunMediaTrashRetentionAsync()
     {
-        if (_isClosing || _legacyTrashDialog != null || _existingMediaTrashOpen || _mediaTrashSweep != null
+        if (!_session.CanPurgeLegacyTrash || _isClosing || _legacyTrashDialog != null || _existingMediaTrashOpen || _mediaTrashSweep != null
             || _session.State != DesktopSessionState.Ready || _session.Config.TrashPolicy.Days == 0) return;
         using var cancellation = new CancellationTokenSource();
         _mediaTrashSweep = cancellation;

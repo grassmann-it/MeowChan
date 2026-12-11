@@ -16,7 +16,7 @@ internal static class LegacyTrashCatalog
         ("legacyTrash.working", "Checking the recycle bin…", "Papierkorb wird geprüft…"),
         ("legacyTrash.originalPath", "Original path", "Ursprünglicher Pfad"),
         ("legacyTrash.parkedAt", "Moved to trash on", "Löschdatum"),
-        ("legacyTrash.purgeUnavailable", "Permanent deletion is unavailable on this platform.", "Endgültiges Löschen ist auf dieser Plattform nicht verfügbar."),
+        ("legacyTrash.purgeUnavailable", "For now, files can be moved to the trash and restored.", "Dateien können vorerst nur in den Papierkorb verschoben und wiederhergestellt werden."),
         ("legacyTrash.parked", "In trash", "Im Papierkorb"),
         ("legacyTrash.interrupted", "Operation interrupted", "Vorgang unterbrochen"),
         ("legacyTrash.stagePath", "Recorded parking path", "Erfasster Ablagepfad"),

@@ -1,5 +1,7 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -18,6 +20,7 @@ namespace MeowChan.Storage;
 internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 {
     private const int NoEntry = 2;
+    private const int AtEmptyPath = 0x1000, AtSymlinkNoFollow = 0x100;
     private const int RegularMode = 0x8000, DirectoryMode = 0x4000, SymlinkMode = 0xA000, TypeMask = 0xF000;
     private const uint PrivateDirectoryMode = 0x1C0; // 0700
     private const uint AccessModeMask = 0xFFF; // 07777
@@ -187,12 +190,12 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
             throw new InvalidDataException("The held legacy original changed before the move.");
         EnsureDirectoryName(_original);
         EnsureDirectoryName(target);
-        token.ThrowIfCancellationRequested();
         if (ReadAt(_directory, _original.Name) != ReadHandle(_file.SafeFileHandle))
             return new(LegacyTrashNativeOutcome.NotMoved);
 
         // A per-call test callback can deterministically exercise the remaining source-name race.
         beforeRename?.Invoke();
+        token.ThrowIfCancellationRequested();
         bool moved = Rename(_directory, _original.Name, destination, target.Name);
         PosixStatus? captured = null;
         try
@@ -268,7 +271,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     public void Purge() => throw new PlatformNotSupportedException(
         "POSIX cannot exclusively unlink this opened original by file identity.");
 
-    internal static void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+    internal static void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
     {
         if (parked.Phase != LegacyTrashPhase.Parked) throw new LegacyTrashRecoveryRequiredException();
         LegacyTrashService.ValidateSnapshot(parked.Snapshot);
@@ -283,6 +286,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
             || ReadHandle(stage).Identity.VolumeId != expected.Identity.VolumeId)
             throw new LegacyTrashRecoveryRequiredException();
 
+        RequireLocalVolume(root, original);
         RequireAttachedStage();
         if (ReadAt(stage, name) is not { Kind: LegacyTrashEntryKind.Regular, Links: 1 } entry
             || entry.Identity != expected.Identity || entry.Length != expected.Length)
@@ -291,17 +295,14 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         if (ReadHandle(file.SafeFileHandle) != entry || ReadEvidence(file, token) != expected)
             throw new LegacyTrashRecoveryRequiredException();
 
-        // Check syncing support and ownership before recording intent, then recheck the
-        // names and held object at the destructive boundary after the durable write.
+        VerifyNamesAndIdentity();
+        if (commitIntent == null) return;
+
+        // Test syncing support before recording intent, then repeat validation at the destructive boundary.
         FlushDirectory(stage);
-        RequireAttachedStage();
-        RequireVacantOriginal();
         commitIntent();
         if (ReadEvidence(file, token) != expected) throw new LegacyTrashRecoveryRequiredException();
-        RequireAttachedStage();
-        RequireVacantOriginal();
-        if (ReadHandle(file.SafeFileHandle) != entry || ReadAt(stage, name) != entry)
-            throw new LegacyTrashRecoveryRequiredException();
+        VerifyNamesAndIdentity();
         token.ThrowIfCancellationRequested();
         // The private directory excludes other users. A same-UID process can still race
         // this name-based syscall, so an ambiguous result must never commit a tombstone.
@@ -313,6 +314,19 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         RequireAttachedStage();
         if (ReadAt(stage, name) is not null) throw new LegacyTrashRecoveryRequiredException();
 
+        void VerifyNamesAndIdentity()
+        {
+            RequireAttachedStage();
+            using var namedRoot = OpenMatchingDirectory(snapshot.Root, snapshot.RootIdentity);
+            using var namedOriginal = OpenMatchingDirectory(snapshot.Original.AbsoluteDirectory, snapshot.Original.DirectoryIdentity);
+            RequireLocalVolume(namedRoot, namedOriginal);
+            if (OperatingSystem.IsLinux() && ReadLinuxPurgeMountId(file.SafeFileHandle) != ReadLinuxPurgeMountId(stage))
+                throw new LegacyTrashRecoveryRequiredException();
+            RequireVacantOriginal();
+            if (ReadHandle(file.SafeFileHandle) != entry || ReadAt(stage, name) != entry)
+                throw new LegacyTrashRecoveryRequiredException();
+        }
+
         void RequireAttachedStage()
         {
             using SafeFileHandle resolvedRoot = OpenMatchingDirectory(snapshot.Root, snapshot.RootIdentity);
@@ -322,11 +336,63 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
                 throw new LegacyTrashRecoveryRequiredException();
         }
 
+        void RequireLocalVolume(SafeFileHandle namedRoot, SafeFileHandle namedOriginal)
+        {
+            bool local;
+            if (OperatingSystem.IsLinux())
+            {
+                ulong mount = ReadLinuxPurgeMountId(root);
+                local = mount == ReadLinuxPurgeMountId(original) && mount == ReadLinuxPurgeMountId(stage)
+                    && mount == ReadLinuxPurgeMountId(namedRoot) && mount == ReadLinuxPurgeMountId(namedOriginal)
+                    && mount == ReadLinuxPurgeMountId(root, parked.StageName) && mount == ReadLinuxPurgeMountId(stage, name)
+                    && IsLocalLinuxPurgeMount(File.ReadLines("/proc/self/mountinfo"), mount);
+            }
+            else
+            {
+                local = ProfileStorageClass.IsLocalDarwinPurgeVolume(namedRoot)
+                    && ProfileStorageClass.IsLocalDarwinPurgeVolume(namedOriginal)
+                    && ProfileStorageClass.IsLocalDarwinPurgeVolume(stage);
+            }
+            if (!local) throw new LegacyTrashRecoveryRequiredException();
+        }
+
         void RequireVacantOriginal()
         {
             EnsureDirectoryName(snapshot.Original);
             if (ReadAt(original, snapshot.Original.Name) is not null) throw new LegacyTrashNameConflictException();
         }
+    }
+
+    private static ulong ReadLinuxPurgeMountId(SafeFileHandle directory, string? name = null)
+    {
+        const uint mountIdMask = 0x1000;
+        if (LinuxStatx(directory, name ?? string.Empty, name == null ? AtEmptyPath : AtSymlinkNoFollow, mountIdMask, out var status) != 0
+            || (status.Mask & mountIdMask) == 0 || status.MountId == 0)
+            throw new LegacyTrashRecoveryRequiredException();
+        return status.MountId;
+    }
+
+    internal static bool IsLocalLinuxPurgeMount(IEnumerable<string> mountInfo, ulong mountId)
+    {
+        string id = mountId.ToString(CultureInfo.InvariantCulture);
+        bool found = false;
+        foreach (string line in mountInfo)
+        {
+            string[] fields = line.Split(' ');
+            if (fields[0] != id) continue;
+            // Accept only an identified local filesystem mounted at its own root. A subtree bind, ambiguous
+            // mount record or layered filesystem cannot establish that the registered path exposes the whole tree.
+            if (found || fields.Length < 10 || fields[3] != "/" || fields[4].Length == 0 || fields[4][0] != '/'
+                || Array.IndexOf(fields[5].Split(','), "rw") < 0)
+                return false;
+            int separator = Array.IndexOf(fields, "-", 6);
+            if (separator < 0 || separator + 3 >= fields.Length
+                || fields[separator + 1] is not ("ext2" or "ext3" or "ext4" or "xfs" or "f2fs" or "btrfs" or "zfs" or "bcachefs" or "tmpfs")
+                || Array.IndexOf(fields[separator + 3].Split(','), "rw") < 0)
+                return false;
+            found = true;
+        }
+        return found;
     }
 
     public void Dispose()
@@ -498,7 +564,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         int rc;
         if (OperatingSystem.IsLinux())
         {
-            rc = LinuxStatx(file, name ?? string.Empty, name is null ? 0x1000 /* AT_EMPTY_PATH */ : 0x100 /* AT_SYMLINK_NOFOLLOW */,
+            rc = LinuxStatx(file, name ?? string.Empty, name is null ? AtEmptyPath : AtSymlinkNoFollow,
                 LinuxRequiredStatus | LinuxBirthTime, out LinuxStatus value);
             if (rc == 0)
             {
@@ -573,6 +639,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         [FieldOffset(112)] internal LinuxTime Modified;
         [FieldOffset(136)] internal uint DeviceMajor;
         [FieldOffset(140)] internal uint DeviceMinor;
+        [FieldOffset(144)] internal ulong MountId;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 16)]

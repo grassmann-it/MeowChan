@@ -146,6 +146,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         using ProfileLease reopened = ProfileLease.Acquire(files.Profile);
         using ProfileAdmissionToken recoveredAdmission = reopened.Admission.EnterStoreWriter();
         LegacyTrashService fresh = new(reopened);
+        fresh.EnablePurgeForTests();
         LegacyTrashEntry conflict = Assert.Single(fresh.Recover(recoveredAdmission, default));
         Assert.Equal(recoveryId, conflict.Id);
         Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, conflict.RecoveryReason);
@@ -187,6 +188,23 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(conflict.Payload).Kind);
     }
 
+    [Theory]
+    [InlineData("41 21 8:1 / /media rw - ext4 /dev/sda1 rw", true)]
+    [InlineData("41 21 0:44 / /temp rw - tmpfs tmpfs rw", true)]
+    [InlineData("41 21 8:1 /protected/subtree /media rw - ext4 /dev/sda1 rw", false)]
+    [InlineData("41 21 0:44 / /media rw - nfs4 host:/volume rw", false)]
+    [InlineData("41 21 0:44 / /media rw - fuse.sshfs host:/volume rw", false)]
+    [InlineData("41 21 0:44 / /media rw - overlay overlay rw", false)]
+    [InlineData("41 21 8:1 / /media ro - ext4 /dev/sda1 rw", false)]
+    [InlineData("41 21 8:1 / /media rw - ext4 /dev/sda1 ro", false)]
+    [InlineData("42 21 8:1 / /media rw - ext4 /dev/sda1 rw", false)]
+    [InlineData("41 21 8:1", false)]
+    public void PurgeRequiresAKnownWritableLinuxMountRoot(string record, bool allowed)
+    {
+        Assert.Equal(allowed, LegacyMediaPosixFile.IsLocalLinuxPurgeMount([record], 41));
+        Assert.False(LegacyMediaPosixFile.IsLocalLinuxPurgeMount([record, record], 41));
+    }
+
     [LegacyTrashPosixFact]
     public void DeletesOnlyTheJournaledPayloadAndRetainsItsTombstone()
     {
@@ -199,8 +217,12 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         LegacyTrashSnapshot approved = files.Prepare(service);
         LegacyTrashEntry parked = Park(service, approved, admission);
 
+        service.EnablePurgeForTests();
         Assert.True(service.CanPurge);
         Assert.False(LegacyTrashService.SupportsAutomaticRetention);
+        service.VerifyParkedForPurge(parked, default);
+        Assert.Equal(parked.Snapshot.Evidence, EvidenceAt(parked.Payload));
+        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
         service.Purge(parked.Id, current => Assert.Equal(parked.Id, current.Id), admission, default);
 
         Assert.Equal(LegacyTrashPhase.Purged, new LegacyTrashService(lease).FindByOriginalPath(files.OriginalPath)?.Phase);
@@ -282,6 +304,10 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
                     break;
             }
             byte[] previousPayload = File.ReadAllBytes(payload);
+            service.EnablePurgeForTests();
+            Exception? rejected = Record.Exception(() => service.VerifyParkedForPurge(parked, default));
+            Assert.True(rejected is IOException or InvalidDataException, change);
+            Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
             Exception? error = Record.Exception(() => service.Purge(parked.Id, _ => { }, admission, default));
             Assert.True(error is IOException or InvalidDataException, change);
             Assert.Equal(previousPayload, File.ReadAllBytes(payload));
@@ -324,6 +350,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
             {
                 LegacyTrashService service = new(lease, backend: new PosixBackend(purgeCheckpoint: () =>
                     throw new InterruptedOperationException(), afterUnlink: afterUnlink));
+                service.EnablePurgeForTests();
                 parked = Park(service, files.Prepare(service), admission);
                 Assert.Throws<InterruptedOperationException>(() => service.Purge(parked.Id, _ => { }, admission, default));
                 Assert.Equal(LegacyTrashPhase.Purging, Assert.Single(service.Read()).Phase);
@@ -563,14 +590,14 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         Action? purgeCheckpoint = null, bool afterUnlink = false) : ILegacyTrashBackend
     {
         public bool CanPurge => purgeCheckpoint != null;
-        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        public void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
         {
-            LegacyMediaPosixFile.PurgeParked(parked, () =>
+            LegacyMediaPosixFile.CheckOrPurgeParked(parked, commitIntent == null ? null : () =>
             {
                 commitIntent();
                 if (!afterUnlink) purgeCheckpoint?.Invoke();
             }, token);
-            if (afterUnlink) purgeCheckpoint?.Invoke();
+            if (commitIntent != null && afterUnlink) purgeCheckpoint?.Invoke();
         }
         public string CaptureDirectoryToken(string directory) => LegacyMediaPosixFile.CaptureDirectoryToken(directory);
         public string CreateStageDirectory(string directory, string token, string name) =>

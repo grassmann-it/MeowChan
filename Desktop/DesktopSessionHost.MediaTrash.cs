@@ -117,7 +117,7 @@ internal sealed partial class DesktopSessionHost
             if (!LegacyTrashService.SupportsAutomaticRetention || !CanPurgeLegacyTrash || Config.TrashPolicy.Days == 0) return [];
             var visible = LegacyTrashSelection.FilterByContentBoundary(LegacyTrash.Read(), ReadLocalMediaBoundary()).Visible;
             return LegacyTrash.PurgeExpired(visible, () => Config.TrashPolicy, TimeProvider.System.GetUtcNow(),
-                (approved, current) => AuthorizeLegacyTrashEntry(approved, current, token),
+                (approved, current) => AuthorizeLegacyTrashPurge(approved, current, token),
                 error => Log.Warning("Media trash retention skipped a row ({FailureType})", error.GetType().Name),
                 admission, token);
         }, token), captureAfter: false);

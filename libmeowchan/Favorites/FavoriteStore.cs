@@ -263,6 +263,8 @@ public sealed partial class FavoriteStore
         _ = ParseDocument(bytes);
     }
 
+    internal static IReadOnlyList<FavoriteEntry> ReadProtectionEntries(byte[] bytes) => ParseDocument(bytes).Entries;
+
     private static Document ParseDocument(byte[] bytes)
     {
         if (bytes.Length > ProfileStoreLimits.FavoriteFileCeilingBytes)

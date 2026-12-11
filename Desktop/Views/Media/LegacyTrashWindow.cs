@@ -207,7 +207,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         MediaTrashPolicy? policy = _actions.ReadPolicy?.Invoke();
         SetMessage(_sizeWarning, !_showPending && policy is { } value && value.WarnsAt(bytes)
             ? Texts.T("mediaTrash.warning", SizeText.Format(bytes), SizeText.Format(value.Capacity)) : null);
-        SetMessage(_purgeUnavailable, !_showPending && !_actions.CanPurge && _shown.Count > 0 ? Texts.T("legacyTrash.purgeUnavailable") : null);
+        SetMessage(_purgeUnavailable, !_showPending && !_actions.CanPurge ? Texts.T("legacyTrash.purgeUnavailable") : null);
         if (entry != null)
         {
             _details.Children.Add(Line(text: entry.Snapshot.Original.Name));
@@ -496,11 +496,12 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         long revision = _boundaryRevision;
         if (Selected is not { CanReleaseOriginal: true } entry || !await IsAllowedForActionAsync(entry, token)
             || revision != _boundaryRevision) return;
+        string errorKey = entry.CanReleasePreparingOriginal ? "legacyTrash.recoveryRequired" : "legacyTrash.releaseUnverified";
         LegacyTrashReleasePreview preview;
         try { preview = await _actions.PrepareReleaseOriginal(entry, token); }
         catch (LegacyTrashRecoveryRequiredException error)
         {
-            ReportError(error, "legacyTrash.releaseUnverified");
+            ReportError(error, errorKey);
             return;
         }
         if (_closed) return;
@@ -518,7 +519,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         if (revision != _boundaryRevision
             || !await ConfirmAsync("LegacyTrashRelease", "legacyTrash.releaseOriginal", "legacyTrash.releaseOriginal", fields, danger: false)
             || revision != _boundaryRevision) return;
-        await MutateAndRefreshAsync(ct => _actions.ReleaseOriginal(preview, ct), token, "legacyTrash.releaseUnverified");
+        await MutateAndRefreshAsync(ct => _actions.ReleaseOriginal(preview, ct), token, errorKey);
     }
 
     private async Task PurgeAsync(bool all, CancellationToken token)

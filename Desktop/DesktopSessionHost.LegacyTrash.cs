@@ -21,6 +21,7 @@ internal sealed partial class DesktopSessionHost
     private LegacyTrashService? _legacyTrash;
     private LegacyTrashService LegacyTrash => LazyInitializer.EnsureInitialized(ref _legacyTrash, () => new(_profileLease));
     internal bool CanPurgeLegacyTrash => LegacyTrash.CanPurge;
+    internal void EnableLegacyTrashPurgeForTests() => LegacyTrash.EnablePurgeForTests();
 
     internal Task<LegacyTrashPreview> PrepareLegacyTrashAsync(MediaLibraryEntry occurrence, CancellationToken token = default)
         => Task.Run(() =>
@@ -32,7 +33,7 @@ internal sealed partial class DesktopSessionHost
         }, token);
 
     internal Task<LegacyTrashEntry> ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default,
-        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null)
+        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null, bool forPurge = false)
     {
         if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared
             || approved.Snapshot.Evidence.Length != approved.Occurrence.Length
@@ -41,6 +42,7 @@ internal sealed partial class DesktopSessionHost
         return RunInteractiveWithAdmissionAsync(nameof(ParkLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
         {
             EnsureReady();
+            if (forPurge) LegacyTrash.RequirePurgeEnabled();
             LegacyTrashEntry parked = LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
             {
                 if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
@@ -51,6 +53,7 @@ internal sealed partial class DesktopSessionHost
                 if (current.IsShared || current.OwnerRevision != approved.Selection.OwnerRevision
                     || current.Root != approved.Snapshot.Root || current.Path != approved.Snapshot.OriginalPath
                     || !current.References.SequenceEqual(approved.Selection.References)) throw LegacyTrashSelection.Unavailable();
+                if (forPurge) RequireUnprotectedLegacyTrash(approved.Occurrence, current, token);
                 var policy = Config.TrashPolicy;
                 var entries = LegacyTrash.Read();
                 if (!policy.CanAdd(approved.Snapshot.Evidence.Length, MediaTrashPolicy.Size(entries)))
@@ -86,6 +89,7 @@ internal sealed partial class DesktopSessionHost
         Task.Run(() => _profileLease.RunExclusive<IReadOnlyList<LegacyTrashEntry>>(() =>
         {
             EnsureReady();
+            if (!CanPurgeLegacyTrash) return [];
             var current = LegacyTrash.Read().ToDictionary(row => row.Id);
             var boundary = ReadLocalMediaBoundary();
             var verified = new List<LegacyTrashEntry>();
@@ -96,9 +100,11 @@ internal sealed partial class DesktopSessionHost
                     || !LegacyTrashSelection.IsAllowedByContentBoundary(row, boundary)) continue;
                 try
                 {
-                    if (LegacyTrash.IsParkedPayloadPresent(row)) verified.Add(entry);
+                    AuthorizeLegacyTrashPurge(entry, row, token);
+                    LegacyTrash.VerifyParkedForPurge(row, token);
+                    verified.Add(row);
                 }
-                catch (Exception error) when (IsMediaTrashError(error) && approved.Count > 1)
+                catch (Exception error) when (IsMediaTrashError(error))
                 {
                     // This row cannot contribute to the approved count or size.
                 }
@@ -177,7 +183,7 @@ internal sealed partial class DesktopSessionHost
             LegacyTrash.Purge(approved.Id, current =>
             {
                 if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
-                AuthorizeLegacyTrashEntry(approved, current, token);
+                AuthorizeLegacyTrashPurge(approved, current, token);
             }, admission, token), token), captureAfter: false);
 
     internal Task<LegacyTrashReturnPreview> PrepareLegacyTrashReturnAsync(LegacyTrashEntry approved, string newName,
@@ -223,15 +229,22 @@ internal sealed partial class DesktopSessionHost
                 AuthorizeLegacyTrashLocation(current, token);
             }, admission, token), token));
 
-    private void AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
+    private void AuthorizeLegacyTrashPurge(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
+    {
+        var selection = AuthorizeLegacyTrashEntry(approved, current, token);
+        if (!LegacyTrashSelection.TryReadOwner(current, out var owner)) throw LegacyTrashSelection.Unavailable();
+        RequireUnprotectedLegacyTrash(owner!.Occurrence, selection, token);
+    }
+
+    private LegacyTrashSelection AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
     {
         EnsureReady();
         if (!MatchesLegacyTrashRow(approved, current) || current.Phase != LegacyTrashPhase.Parked)
             throw LegacyTrashSelection.Unavailable();
-        AuthorizeLegacyTrashLocation(current, token);
+        return AuthorizeLegacyTrashLocation(current, token);
     }
 
-    private void AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token, string? returnPath = null)
+    private LegacyTrashSelection AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token, string? returnPath = null)
     {
         if (returnPath != null && LegacyTrash.ContainsOriginalPath(returnPath)) throw LegacyTrashSelection.Unavailable();
         if (!LegacyTrashSelection.TryReadOwner(current, out var owner)) throw LegacyTrashSelection.Unavailable();
@@ -240,6 +253,7 @@ internal sealed partial class DesktopSessionHost
             || owner.Entry.Length != current.Snapshot.Evidence.Length
             || !string.Equals(owner.Entry.Sha256, current.Snapshot.Evidence.Sha256, StringComparison.OrdinalIgnoreCase)
             || !now.References.SequenceEqual(current.References)) throw LegacyTrashSelection.Unavailable();
+        return now;
     }
 
     internal static bool MatchesLegacyTrashRow(LegacyTrashEntry approved, LegacyTrashEntry current) =>

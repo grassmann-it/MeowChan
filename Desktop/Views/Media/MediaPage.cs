@@ -324,6 +324,7 @@ public sealed partial class MediaPage : UserControl
         _grid.AddHandler(KeyDownEvent, OnSelectAllWhilePresenting, RoutingStrategies.Tunnel);
         _grid.SelectionChanged += (_, e) =>
         {
+            TrashSelectionChanged?.Invoke();
             if (_restoring) return;
             using var selectionPhase = PerformanceDiagnostics.Measure("media.selection.changed");
             // A new selection owns the page even without a routed pointer/key event (e.g. accessibility).
