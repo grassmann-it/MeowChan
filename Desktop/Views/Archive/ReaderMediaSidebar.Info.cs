@@ -139,7 +139,7 @@ internal sealed partial class ReaderMediaSidebar
             return;
         }
         Control previousDecision = atBottom ? _headerFavorite : _bottomRateAndTag;
-        bool transferDecisionFocus = !_keepBottomEditor && previousDecision.IsFocused;
+        bool transferDecisionFocus = _mediaPostDock == null && !_keepBottomEditor && previousDecision.IsFocused;
         NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(previousDecision);
         _isBottomDock = atBottom;
         _mediaPostDock?.SetBottom(atBottom);
@@ -302,6 +302,18 @@ internal sealed partial class ReaderMediaSidebar
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetHelpText(item, tip);
         }
+    }
+
+    internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
+    {
+        MenuItem item = new() { Icon = CommandBindings.NamedIcon("copy"), IsVisible = false };
+        _settingsMenu.Items.Add(item);
+        _settingsMenu.Opening += (_, _) =>
+        {
+            item.Header = Texts.T("media.occurrences");
+            item.IsVisible = visible();
+        };
+        item.Click += (_, _) => Dispatcher.UIThread.Post(open, DispatcherPriority.Background);
     }
 
     private bool AllowsGearPlacementMenu => _decision.KeyContext != "media";

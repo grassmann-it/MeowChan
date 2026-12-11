@@ -229,7 +229,10 @@ public sealed partial class MediaPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
             MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
-        panel.AttachMediaPostDock((stage, tags, favorite, enlarge) => CreatePanelPostDock(stage, tags, favorite, enlarge));
+        panel.AttachMediaPostDock(CreatePanelPostDock);
+        panel.ConfigurePostOccurrenceOverflow(
+            () => _stageOccurrences?.IsVisible == false && _panelRow?.Tile.IsGroup == true,
+            () => ShowPostOccurrences(panel.SettingsButton));
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
         // The full-height panel owns the header and card, with a horizontal inset from both edges.

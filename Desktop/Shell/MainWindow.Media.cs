@@ -82,7 +82,7 @@ public partial class MainWindow
         _mediaSidebarInfoCommandsRegistered = true;
         _shortcutRouter.RegisterOwned(new CommandRegistration("media.post.toggle", media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null && media.CanTogglePanelPost,
-            () => media.CanTogglePanelPost, () => media.TogglePanelPost(focus: true), Priority: 100));
+            () => media.CanTogglePanelPost, media.TogglePanelPost, Priority: 100));
         foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
         {
             void Report(string? hint)
@@ -378,7 +378,7 @@ public partial class MainWindow
             RefreshSimilarPhotosContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
-            if (!ratingsChanged) RefreshMediaPostRules();
+            RefreshMediaPostRules();
             _mediaPage?.RefreshTagQueue(contentChanged: true);
             _archivePage?.RevokeReaderHoverContent();
             _archivePage?.RefreshFavoriteContentBoundary();

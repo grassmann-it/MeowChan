@@ -609,7 +609,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
         AutomationProperties.SetName(owner, post.AccessibleName);
         // MR-04: rows carry no tooltip (it covered the list while reading). Screen readers get the keys and the full date as help text.
         int images = ImageCount(post);
-        string help = post.Id == _openingPostId ? InspectorPostKeys.OpeningRowHelp(images)
+        string help = CompactReplies
+            ? IsPostExpanded(post.Id) ? Texts.T("media.post.read") : Texts.T("detail.replyShow", post.ReplyNumber?.TrimStart('#'))
+            : post.Id == _openingPostId ? InspectorPostKeys.OpeningRowHelp(images)
             : SplitMode ? InspectorPostKeys.SplitRowHelp(images) : InspectorPostKeys.RowHelp(IsPostExpanded(post.Id), images);
         if (post.PostedFull.Length > 0) help += " · " + post.PostedFull;
         AutomationProperties.SetHelpText(owner, help);

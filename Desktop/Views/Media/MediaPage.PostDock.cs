@@ -70,7 +70,8 @@ public sealed partial class MediaPage
         _stageOccurrences = StageButton("MediaStageOccurrences", "copy", () => ShowPostOccurrences(_stageOccurrences!));
         _stagePosition = new TextBlock
         {
-            Name = "MediaStagePosition", MinWidth = 52, Classes = { "media-post-small", "tnum" },
+            Name = "MediaStagePosition", Width = 52, MaxLines = 1, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
+            Classes = { "media-post-small", "tnum" },
             TextAlignment = Avalonia.Media.TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetAutomationId(_stagePosition, "MediaStagePosition");
@@ -186,7 +187,7 @@ public sealed partial class MediaPage
 
     internal bool CanTogglePanelPost => _postTarget != null && _postDock?.HasPost == true && CanRunPanel && !_panelObscured;
 
-    internal void TogglePanelPost(bool focus)
+    internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
         _panelPostExpanded = !dock.IsExpanded;
@@ -194,11 +195,8 @@ public sealed partial class MediaPage
         bool expanded = _panelPostExpanded;
         SavePanelSetting?.Invoke(config => config.MediaSidebarPostExpanded = expanded);
         UpdatePanelPostRead();
-        if (focus)
-        {
-            dock.Disclosure.Focus(NavigationMethod.Tab);
-            if (dock.IsExpanded && dock.Replies.Opening != null) dock.Replies.FocusPost();
-        }
+        dock.Disclosure.Focus(NavigationMethod.Tab);
+        if (dock.IsExpanded && dock.Replies.Opening != null) dock.Replies.FocusPost();
     }
 
     internal bool TryRoutePanelPostKey(KeyEventArgs e, bool escapeOnly = false)
@@ -209,12 +207,12 @@ public sealed partial class MediaPage
         if (!escapeOnly && CanTogglePanelPost && ShortcutService.Current.Matches(e, "media.post.toggle", "media"))
         {
             e.Handled = true;
-            TogglePanelPost(focus: true);
+            TogglePanelPost();
             return true;
         }
         if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return false;
         if (dock.IsExpanded && dock.Replies.FoldReply()) { e.Handled = true; return true; }
-        if (dock.IsExpanded) { e.Handled = true; TogglePanelPost(focus: true); return true; }
+        if (dock.IsExpanded) { e.Handled = true; TogglePanelPost(); return true; }
         if (!dock.IsPostFocused && _panel?.IsKeyboardFocusWithin != true) return false;
         e.Handled = true;
         FocusGridNow();

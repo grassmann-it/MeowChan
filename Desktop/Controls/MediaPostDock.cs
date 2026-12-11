@@ -67,8 +67,8 @@ internal sealed class MediaPostDock : Panel
         _chevron.Width = 28;
         Add(header, _chevron, 6);
         _summary.Content = header;
-        _summary.Click += (_, _) => ToggleRequested?.Invoke(true);
-        Toggle.Click += (_, _) => ToggleRequested?.Invoke(true);
+        _summary.Click += (_, _) => ToggleRequested?.Invoke();
+        Toggle.Click += (_, _) => ToggleRequested?.Invoke();
         Toggle.Content = CommandBindings.NamedIcon("message-square");
         var thread = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
             Children = { CommandBindings.NamedIcon("eye"), ThreadLabel } };
@@ -100,7 +100,7 @@ internal sealed class MediaPostDock : Panel
     internal Button Occurrences { get; } = FooterButton("MediaPostOccurrences");
     private TextBlock ThreadLabel { get; } = SingleLine("workspace-body-text");
     internal MediaPostRepliesView Replies { get; }
-    internal Action<bool>? ToggleRequested { get; init; }
+    internal Action? ToggleRequested { get; init; }
     internal bool IsPostFocused => _post.IsKeyboardFocusWithin;
     internal bool OwnsPostSource(object? source) => source is Visual visual && _post.IsVisualAncestorOf(visual);
     internal bool HasPost => _description?.Id != null;
