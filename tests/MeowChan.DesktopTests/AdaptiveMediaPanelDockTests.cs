@@ -1995,7 +1995,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
             Assert.False(presentation.IsPictureExposed);
 
-            // Folding inline facts leaves the preview slot unchanged.
+            // Horizontal details keep Info open while the side dock restores its own disclosure.
             ContentControl facts = sidebar.Facts;
             Assert.True(facts.IsEffectivelyVisible);
             Rect previewBeforeFacts = sidebar.PreviewFrameForTests.Bounds;
@@ -2005,7 +2005,11 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(previewBeforeFacts, sidebar.PreviewFrameForTests.Bounds);
             sidebar.ToggleFacts();
             Settle(window, 640, 900);
+            Assert.True(sidebar.Facts.IsEffectivelyVisible);
+            Settle(window, 1280, 900);
             Assert.False(sidebar.Facts.IsEffectivelyVisible);
+            Settle(window, 640, 900);
+            Assert.True(sidebar.Facts.IsEffectivelyVisible);
 
             // PanelResizeGrip resizes and resets BooruMediaSidebarDockHeight separately from shared MediaLayout.PanelWidth.
             PanelResizeGrip grip = Assert.IsType<PanelResizeGrip>(view.MediaSidebarResizeGrip);

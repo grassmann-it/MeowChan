@@ -138,7 +138,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 7;
+        internal const int CurrentPreferenceDefaultsRevision = 8;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1300,7 +1300,7 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruMediaSidebar { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool BooruMediaInfoExpanded { get; set; } = true;
+        public bool BooruMediaInfoExpanded { get; set; }
         private string _booruTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string BooruTileSize
@@ -1315,7 +1315,7 @@ namespace MeowChan
             get => _booruTileFit;
             set => _booruTileFit = Desktop.Booru.BooruTilePreferences.ParseFit(value).ToString();
         }
-        private string _booruTileInfo = "Always";
+        private string _booruTileInfo = "Hover";
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string BooruTileInfo
         {
@@ -1730,6 +1730,8 @@ namespace MeowChan
                 if (InspectorStartupTab == InspectorDetailTab.Info) InspectorStartupTab = InspectorDetailTab.Posts;
                 if (LastInspectorTab == InspectorDetailTab.Info) LastInspectorTab = InspectorDetailTab.Posts;
             }
+            // Older profiles wrote Always even when the tile-info menu was never used.
+            if (PreferenceDefaultsRevision < 8 && BooruTileInfo == "Always") BooruTileInfo = "Hover";
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 

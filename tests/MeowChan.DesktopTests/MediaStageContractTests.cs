@@ -353,7 +353,7 @@ public sealed class MediaStageContractTests
     [Theory]
     [InlineData(320)]
     [InlineData(500)]
-    public void TheBooruSideDockUsesTheSharedStepperInItsHeader(int width) =>
+    public void TheBooruSideDockUsesTheSharedStepperBelowItsPicture(int width) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             using MeowChan.Desktop.Booru.BooruMediaSidebar sidebar = new() { IsVisible = true };
@@ -367,9 +367,9 @@ public sealed class MediaStageContractTests
             Rect preview = Bounds(sidebar.PreviewFrameForTests, sidebar);
             Rect barRect = Bounds(bar, sidebar);
             Rect actions = Bounds(sidebar.Actions, sidebar);
-            Assert.True(sidebar.HeaderRow.IsVisualAncestorOf(bar));
-            Assert.True(preview.Height > 0 && barRect.Bottom <= preview.Top + 0.5, $"preview {preview} overlaps the bar {barRect}");
-            Assert.True(preview.Bottom <= actions.Top + 0.5, $"the preview {preview} overlaps the actions {actions}");
+            Assert.False(sidebar.HeaderRow.IsVisualAncestorOf(bar));
+            Assert.True(preview.Height > 0 && preview.Bottom <= barRect.Top + 0.5, $"preview {preview} overlaps the bar {barRect}");
+            Assert.Equal(barRect.Top, actions.Top, 0);
             Assert.True(actions.Bottom <= Bounds(sidebar.Info, sidebar).Top + 0.5);
         });
 

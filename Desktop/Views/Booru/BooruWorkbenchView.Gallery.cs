@@ -381,7 +381,8 @@ internal sealed partial class BooruWorkbenchView
             && IsSearchItem(_tabs.SelectedItem) && _gallery.IsEffectivelyVisible) _gallery.FocusStage(WorkspaceFocusInput.Current);
     }
 
-    private async Task ChangePageAsync(int delta, bool fromPagerButton = false, BooruResultRevision? expected = null)
+    private async Task ChangePageAsync(int delta, bool fromPagerButton = false, BooruResultRevision? expected = null,
+        bool fromSidebar = false)
     {
         BooruSearchModel search = _model.Search;
         BooruSearchView before = search.View;
@@ -395,12 +396,23 @@ internal sealed partial class BooruWorkbenchView
         topLevel?.AddHandler(GotFocusEvent, TrackFocus, handledEventsToo: true);
         var entry = (Revision: before.ResultRevision with { Generation = before.ResultRevision.Generation + 1 }, Page: page, FromEnd: delta < 0);
         if (_resultView == BooruResultView.Gallery) _galleryPageEntry = entry;
+        else if (fromSidebar) _sidebarPageEntry = entry;
         try
         {
             await search.GoToPageAsync(page, before.ResultRevision);
             BooruSearchView after = search.View;
-            if (_closed || after.ResultRevision != entry.Revision || after.Page != page
-                || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
+            if (_closed || after.ResultRevision != entry.Revision || after.Page != page || after.VisibleRows.IsEmpty) return;
+            if (fromSidebar && _resultView != BooruResultView.Gallery)
+            {
+                Render(force: false);
+                if (_cursorPostId is { } postId)
+                    ResultCards.FirstOrDefault(card => card.Name == "BooruResult:" + postId)?.BringIntoView();
+                if (!focusMoved && origin is Button arrow && arrow.IsEffectivelyVisible && arrow.IsEffectivelyEnabled
+                    && (focus?.GetFocusedElement() is null || ReferenceEquals(focus.GetFocusedElement(), topLevel)))
+                    arrow.Focus(WorkspaceFocusInput.Current);
+                return;
+            }
+            if (_resultView != BooruResultView.Gallery) return;
             // The queued render must see the direction before it picks a cursor on the new page.
             Render(force: false);
             _galleryHitsDock.FollowCurrent();
@@ -412,6 +424,7 @@ internal sealed partial class BooruWorkbenchView
         finally
         {
             if (_galleryPageEntry == entry) _galleryPageEntry = null;
+            if (_sidebarPageEntry == entry) _sidebarPageEntry = null;
             topLevel?.RemoveHandler(GotFocusEvent, TrackFocus);
         }
 

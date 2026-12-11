@@ -21,7 +21,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _resultTagChips = new();
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _shownTagDraft;
 
-    internal ContextMenuBuilder? ComposeTagMenu(string tag, BooruResultTarget? target = null)
+    internal ContextMenuBuilder? ComposeTagMenu(string tag, BooruResultTarget? target = null, Action? afterDraftEdit = null)
     {
         ResultLinkScope? scope = CaptureResultLink(target);
         object? tab = _tabs.SelectedItem;
@@ -30,8 +30,10 @@ internal sealed partial class BooruWorkbenchView
         if (!Available()) return null;
 
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(tag)
-            .Item(MenuTagAdd, Texts.T("booru.ui.tags.menuAdd"), () => Edit(BooruTagDraftAction.Include), availableWhen: Available, icon: "plus")
-            .Item(MenuTagExclude, Texts.T("booru.ui.tags.menuExclude"), () => Edit(BooruTagDraftAction.Exclude), availableWhen: Available, icon: "minus");
+            .Item(MenuTagAdd, Texts.T("booru.ui.tags.menuAdd"), () => Edit(BooruTagDraftAction.Include), availableWhen: Available, icon: "plus",
+                gestureText: afterDraftEdit is null ? null : Texts.T("booru.panel.tagAddGesture"))
+            .Item(MenuTagExclude, Texts.T("booru.ui.tags.menuExclude"), () => Edit(BooruTagDraftAction.Exclude), availableWhen: Available, icon: "minus",
+                gestureText: afterDraftEdit is null ? null : Texts.T("booru.panel.tagExcludeGesture"));
         if (target is not null && _model.Search.SupportsWatchers(_model.Search.View) && !_model.Search.WatchersWithheld(_model.Search.View))
         {
             bool CanFollow() => Available() && _model.CanFollowTag(tag, target);
@@ -78,7 +80,9 @@ internal sealed partial class BooruWorkbenchView
 
         void Edit(BooruTagDraftAction action)
         {
-            if (Available()) EditTagDraft(tag, action, scope);
+            if (!Available()) return;
+            EditTagDraft(tag, action, scope);
+            afterDraftEdit?.Invoke();
         }
     }
 

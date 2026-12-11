@@ -43,8 +43,18 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
 
     private readonly TextBlock _title = new()
     {
-        Name = "BooruMediaTitle", Classes = { "card-title" }, VerticalAlignment = VerticalAlignment.Center,
+        Name = "BooruMediaTitle", FontSize = 13, LineHeight = 18, FontWeight = FontWeight.SemiBold,
+        VerticalAlignment = VerticalAlignment.Center, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
+    };
+    private readonly TextBlock _summary = new()
+    {
+        Name = "BooruMediaSummary", Classes = { "muted", "tnum" }, FontSize = 11, LineHeight = 14,
         MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
+    };
+    private readonly Border _summaryRating = new()
+    {
+        Name = "BooruMediaSummaryRating", Width = RatingDotSize, Height = RatingDotSize,
+        CornerRadius = new CornerRadius(RatingDotSize / 2), VerticalAlignment = VerticalAlignment.Center
     };
     private string _postTitle = "", _provider = "";
     private readonly DockPictureChrome _transportChrome;
@@ -184,12 +194,17 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         });
         RowDefinitions = new RowDefinitions("Auto,*");
         ClipToBounds = true;
-        _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
-        SetColumn(_title, 1);
-        SetColumn(Navigation, 2);
+        DockPanel summary = new() { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { _summaryRating, _summary } };
+        StackPanel headings = new()
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, WorkspaceMetrics.Space4, 0),
+            Children = { _title, summary }
+        };
+        SetColumn(headings, 1);
         SetColumn(Close, 4);
         DockStageMetrics.SizeAction(Close, DockStageMetrics.CompactControl);
-        _header.Children.AddRange([Select, _title, Navigation, Close]);
+        _header.Children.AddRange([Select, headings, Close]);
         Select.Click += (_, _) => { if (_target is { } shown) SelectionToggled?.Invoke(shown.Post.PostId); };
         _kind.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
@@ -224,7 +239,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
             if (_presentation.IsKeyboardFocusWithin || ReferenceEquals(e.Source, this)) _playback?.TryToggle(e);
         }, RoutingStrategies.Tunnel);
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
-        foreach (Control control in new Control[] { this, _header, _title, Select, Close, OpenGallery, _image })
+        foreach (Control control in new Control[] { this, _header, _title, _summary, _summaryRating, Select, Close, OpenGallery, _image })
             AutomationProperties.SetAutomationId(control, control.Name);
         InitializeDetails();
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
@@ -318,6 +333,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         BooruPostView post = row.Post;
         _postTitle = Texts.T("booru.ui.post.title", post.PostId);
         _title.Text = _postTitle;
+        PresentSummary(post);
         RefreshStageBackdrop();
         AutomationProperties.SetName(_title, _postTitle);
         ToolTip.SetTip(_title, _postTitle);
@@ -333,6 +349,24 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _attribution.Present(post);
         PresentFacts();
         InvalidateMeasure();
+    }
+
+    private void PresentSummary(BooruPostView post)
+    {
+        string? rating = post.Rating == BooruRating.Unknown
+            ? string.IsNullOrWhiteSpace(post.RawRating) ? null : post.RawRating
+            : BooruTileMetrics.RatingCode(post.Rating);
+        string? score = post.Score is { } value ? Texts.T("booru.ui.result.short.score", value.ToString(Texts.Culture)) : null;
+        string? dimensions = post.Original is { Width: > 0, Height: > 0 } original
+            ? MediaFactGrid.FormatDimensions(original.Width.Value, original.Height.Value) : null;
+        string? extension = post.Original?.Extension?.TrimStart('.').ToUpperInvariant();
+        string? size = post.Original?.ExpectedSize is { } bytes ? SizeText.Format(bytes) : null;
+        _summary.Text = string.Join(" · ", new[] { rating, score, dimensions, extension, size }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+        _summary.IsVisible = _summary.Text.Length > 0;
+        _summaryRating.IsVisible = rating is not null;
+        _summaryRating[!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating));
+        ToolTip.SetTip(_summary, _summary.Text);
     }
 
     /// <summary>The stage of the gallery reports its picture and sample here; the panel shows them under "Shown" (it has no picture of its own there).</summary>
@@ -727,7 +761,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _sample.Reset(offered: false);
         SampleLoad = Task.CompletedTask;
         Facts.Content = null;
-        PresentArchiveAction(null, showCount: false);
+        PresentArchiveAction(null);
         _target = null;
         _row = null;
         UpdateTagsVisibility();

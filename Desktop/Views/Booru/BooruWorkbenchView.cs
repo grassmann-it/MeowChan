@@ -441,7 +441,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _listProfile = config;
         if (MediaSidebarSettings is null)
         {
-            _mediaSidebar.InfoMaximumShare = config.MediaSidebarInfoMaximumShare;
             _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
             _mediaSidebar.SetTagsOpen(config.BooruSourceTagsExpanded);
         }
@@ -1159,6 +1158,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (_pendingTabScroll is { Position.Cursor: { } cursor } pending && pending.Revision == view.ResultRevision
             && shown.Any(row => row.Post.PostId == cursor))
             _cursorPostId = cursor;
+        if (_sidebarPageEntry is { } entry && entry.Revision == view.ResultRevision && entry.Page == view.Page
+            && _resultView != BooruResultView.Gallery && !shown.IsEmpty)
+        {
+            _sidebarPageEntry = null;
+            _cursorPostId = (entry.FromEnd ? shown[^1] : shown[0]).Post.PostId;
+        }
         RenderResultSelection(view);
         if (view.HiddenCount > 0)
         {

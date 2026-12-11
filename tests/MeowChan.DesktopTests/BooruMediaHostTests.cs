@@ -1,3 +1,8 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -7,10 +12,13 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.PluginSdk;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -141,6 +149,84 @@ public sealed class BooruMediaHostTests : IDisposable
         string privateTags = Path.Combine(temp.Path, "private-tags.json");
         if (File.Exists(privateTags)) Assert.DoesNotContain("secret_provider_tag", await File.ReadAllTextAsync(privateTags));
     }
+
+    [Fact]
+    public void SavedBooruHitsKeepTheirLocalFavoriteAndRatingWhenBrowsingWithSingleKeys() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            new Config
+            {
+                DownloadPath = temp.Path, FirstRunSetupVersion = 1,
+                WorkspaceMode = "Advanced", Language = "en", ShowBooruTools = true
+            }.SaveConfig(temp.Path);
+            WriteContentChoice(temp.Path);
+            await SeedAsync(temp.Path);
+            BooruUiHarness harness = new();
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("123"))));
+            harness.Queue.States["123"] = BooruLocalState.Loaded;
+            await using DesktopSessionHost session = new(temp.Path, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            session.BooruServices = harness.Services;
+            await using MainWindow host = new(session) { Width = 1280, Height = 800, Classes = { MotionPolicy.OffClass } };
+            host.Show();
+            host.PlatformImpl!.Activated?.Invoke();
+            await host.StartupTimingRestoreTask;
+
+            Button navigation = host.FindControl<Button>("BooruNavigationButton")!;
+            await BooruTestSupport.WaitAsync(() => navigation.IsEffectivelyEnabled, "the Booru page");
+            navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruPage page = Assert.IsType<BooruPage>(host.BooruPageForTests);
+            await page.SearchTabsReady;
+            await BooruTestSupport.SearchAsync(page.Model.Search, "cat");
+            await BooruTestSupport.WaitAsync(() => page.Model.Search.View.Rows.Any(row => row.Load == BooruRowLoad.AlreadyLoaded),
+                "the saved Booru result");
+            MediaLibrarySnapshot snapshot = await BuildAsync(session);
+            GalleryEntry original = Assert.Single(await MediaLibraryGallery.ResolveAsync(snapshot.Entries, session.OpenArchiveReaderAsync,
+                MediaAssetReader.OpenAsync, default, session.ReadBooruCatalog));
+            FavoriteAssetKey key = FavoriteAssetKey.From(original.Key.Thread, original.Asset)!;
+            Assert.True(await session.SetFavoriteAsync(original, true));
+            var before = session.GetMediaRating(key);
+
+            BooruWorkbenchView view = page.View;
+            ContextGestures.Settle(host);
+            Border hit = BooruMediaSidebarTests.Hit(view, "123");
+            Assert.True(hit.Focus(NavigationMethod.Tab));
+            PressLocalEditKeys(host);
+            AssertLocalState();
+
+            Assert.True(view.OpenGallery("123"));
+            ContextGestures.Settle(host);
+            Assert.True(view.Gallery.Stage.Focus(NavigationMethod.Tab) || view.Gallery.Stage.IsFocused);
+            PressLocalEditKeys(host);
+            AssertLocalState();
+
+            Assert.True(view.OpenResultViewer("123"));
+            BooruResultViewerWindow viewer = Assert.Single(host.OwnedWindows.OfType<BooruResultViewerWindow>());
+            viewer.PlatformImpl!.Activated?.Invoke();
+            PressLocalEditKeys(viewer);
+            AssertLocalState();
+            viewer.Close();
+            await viewer.Cleanup;
+
+            void AssertLocalState()
+            {
+                Assert.True(session.IsFavorite(original));
+                Assert.Equal(before, session.GetMediaRating(key));
+                Assert.Empty(session.GetPrivateTagSnapshot().Snapshot!.Tags);
+            }
+
+            static void PressLocalEditKeys(Window window)
+            {
+                foreach (PhysicalKey key in new[] { PhysicalKey.F, PhysicalKey.R, PhysicalKey.Digit0, PhysicalKey.Digit1,
+                    PhysicalKey.Digit2, PhysicalKey.Digit3, PhysicalKey.Digit4, PhysicalKey.Digit5, PhysicalKey.Digit6,
+                    PhysicalKey.Digit7, PhysicalKey.Digit8, PhysicalKey.Digit9 })
+                    window.KeyPressQwerty(key, RawInputModifiers.None);
+                ContextGestures.Settle(window);
+            }
+        });
 
     [Fact]
     public async Task AnUnreadableCatalogNeverTurnsAnExistingFavoriteIntoMissingMedia()

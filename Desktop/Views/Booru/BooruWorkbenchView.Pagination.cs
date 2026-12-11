@@ -431,14 +431,16 @@ internal sealed partial class BooruWorkbenchView
         _ => null
     };
 
-    private Task GoToPageAsync(int page)
+    private (BooruResultRevision Revision, int Page, bool FromEnd)? _sidebarPageEntry;
+
+    private Task GoToPageAsync(int page, bool fromSidebar = false)
     {
         if (!IsCurrentSearchSurface()) return Task.CompletedTask;
         BooruSearchView view = _model.Search.View;
         int delta = page - view.Page;
         if (page < 1 || delta == 0 || !CanGoToPage(view, delta)) return Task.CompletedTask;
         if (_resultView == BooruResultView.Gallery) FocusGalleryStage();
-        return ChangePageAsync(delta, fromPagerButton: true, expected: view.ResultRevision);
+        return ChangePageAsync(delta, fromPagerButton: !fromSidebar, expected: view.ResultRevision, fromSidebar: fromSidebar);
     }
 
     private static int? KnownLastPage(BooruSearchView view) =>

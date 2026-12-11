@@ -751,6 +751,46 @@ public sealed class BooruPaginationTests
         Rect Bounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
     });
 
+    [Theory]
+    [InlineData(BooruResultView.List)]
+    [InlineData(BooruResultView.Grid)]
+    public void SidebarStepsThroughThePageEdgesAndSelectsTheOuterHit(BooruResultView mode) =>
+        BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
+        {
+            harness.Serve(pages: 2, perPage: 2);
+            view.SetResultView(mode, save: false);
+            BooruMediaSidebarTests.Search(model, view);
+            var bar = BooruMediaSidebarTests.Sidebar(view).Navigation;
+            Assert.False(bar.Previous.IsEnabled);
+            ContextGestures.Click(bar.Next);
+            Assert.Equal("102", view.CursorPostId);
+            Assert.Equal(1, model.Search.View.Page);
+            Assert.True(bar.Next.IsEnabled);
+
+            ContextGestures.Click(bar.Next);
+            WaitFor("201", 2);
+            Assert.True(bar.Previous.IsEnabled);
+            Assert.Equal(CommandCatalog.Label("pagination.previous"), ToolTip.GetTip(bar.Previous));
+            ContextGestures.Click(bar.Next);
+            Assert.Equal("202", view.CursorPostId);
+            Assert.False(bar.Next.IsEnabled);
+            ContextGestures.Click(bar.Previous);
+            Assert.Equal("201", view.CursorPostId);
+            ContextGestures.Click(bar.Previous);
+            WaitFor("102", 1);
+            Assert.Equal(3, harness.Search.Requests);
+            ContextGestures.Click(bar.Previous);
+            Assert.Equal("101", view.CursorPostId);
+            Assert.False(bar.Previous.IsEnabled);
+
+            void WaitFor(string postId, int page) => BooruComponentDispatcher.WaitUntil(() =>
+            {
+                BooruMediaSidebarTests.Settle(window);
+                return model.Search.View.Page == page && view.CursorPostId == postId
+                    && bar.IsEffectivelyVisible && !model.Search.View.IsBusy;
+            }, $"sidebar post {postId} on page {page}");
+        });
+
     [Fact]
     public void GalleryEndCardRequiresConfirmationAndEscKeepsTheCurrentPage() => BooruComponentDispatcher.Run(() =>
     {

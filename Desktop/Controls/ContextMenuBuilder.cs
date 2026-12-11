@@ -61,11 +61,11 @@ internal sealed class ContextMenuBuilder
     /// </summary>
     internal ContextMenuBuilder Item(string id, string label, Action invoke, bool available = true, string? reason = null,
         Func<bool>? availableWhen = null, Func<string?>? reasonWhen = null, Func<string>? labelWhen = null, string? icon = null, bool dangerous = false,
-        string? tooltip = null, string? shortcutCommandId = null)
+        string? tooltip = null, string? shortcutCommandId = null, string? gestureText = null)
     {
         ArgumentNullException.ThrowIfNull(invoke);
         return Add(new(ContextMenuEntryKind.Command, id, label, null, null, false, available, reason, invoke, true,
-            availableWhen, reasonWhen, labelWhen, Icon: icon, Dangerous: dangerous, Tooltip: tooltip, ShortcutCommandId: shortcutCommandId));
+            availableWhen, reasonWhen, labelWhen, Icon: icon, Dangerous: dangerous, Tooltip: tooltip, ShortcutCommandId: shortcutCommandId, GestureText: gestureText));
     }
 
     /// <summary>
@@ -295,6 +295,11 @@ internal sealed class ContextMenuBuilder
             string? shortcut = CommandCatalog.ShortcutDisplay(shortcutId);
             MenuShortcutText.SetText(item, shortcut);
             AutomationProperties.SetAcceleratorKey(item, shortcut ?? string.Empty);
+        }
+        if (entry.GestureText is { } gesture)
+        {
+            MenuShortcutText.SetText(item, gesture);
+            AutomationProperties.SetHelpText(item, gesture);
         }
         if (entry.Dangerous) item.Classes.Add("danger");
         if (entry.ShowChoiceIcon) item.Classes.Add("menu-choice-icon");

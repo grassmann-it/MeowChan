@@ -86,10 +86,10 @@ public sealed class BooruTileGridTests
     public void ProviderRatingHasPlainTextAndKeepsZeroScore(BooruRating rating, string code) => OnDispatcher(async () =>
     {
         BooruPostView post = BooruUiFixtures.Post("42", rating: rating, score: 0);
-        Assert.Equal("#42 · " + code + " · 0", BooruTileMetrics.Line(post.PostId, post.Rating, post.Score));
+        Assert.Equal(code + " · 0", BooruTileMetrics.Line(post.Rating, post.Score));
         Assert.Contains(BooruText.Rating(rating), BooruText.ProviderRatingAndScore(post));
         Assert.Contains("0", BooruText.ProviderRatingAndScore(post));
-        Assert.Equal("#42 · " + code, BooruTileMetrics.Line(post.PostId, post.Rating, null));
+        Assert.Equal(code, BooruTileMetrics.Line(post.Rating, null));
 
         BooruPostView withoutScore = BooruPostView.From(BooruUiFixtures.Post("43", rating: rating).Post with
         {
@@ -107,8 +107,8 @@ public sealed class BooruTileGridTests
         await BooruTestSupport.WaitAsync(() => view.TilePanel?.Children.Count == 2, "the tiles");
 
         string ratingLabel = "Danbooru rating: " + BooruText.Rating(rating);
-        AssertTile("42", "#42 · " + code + " · 0", ratingLabel + " · Score: 0");
-        AssertTile("43", "#43 · " + code, ratingLabel);
+        AssertTile("42", code + " · 0", ratingLabel + " · Score: 0");
+        AssertTile("43", code, ratingLabel);
 
         void AssertTile(string id, string line, string providerFacts)
         {
@@ -116,10 +116,10 @@ public sealed class BooruTileGridTests
             Border tile = Assert.Single(view.TilePanel!.Children.OfType<Border>(), child => child.Name == automationId);
             TextBlock label = Assert.Single(tile.GetLogicalDescendants().OfType<TextBlock>(), text => text.Name == "BooruTileLine:" + id);
             Assert.Equal(line, label.Text);
-            Assert.Equal(providerFacts, Assert.IsType<string>(ToolTip.GetTip(tile)));
+            Assert.Equal("Post #" + id + " · " + providerFacts, Assert.IsType<string>(ToolTip.GetTip(tile)));
             tile.RaiseEvent(new CancelRoutedEventArgs(ToolTip.ToolTipOpeningEvent));
             ToolTip tip = Assert.IsType<ToolTip>(ToolTip.GetTip(tile));
-            Assert.Equal(providerFacts, tip.Content);
+            Assert.Equal("Post #" + id + " · " + providerFacts, tip.Content);
             Assert.True(tile.Focusable);
             Assert.True(tile.IsTabStop);
             Assert.Equal("Post #" + id + " · " + providerFacts, AutomationProperties.GetName(tile));
@@ -128,11 +128,11 @@ public sealed class BooruTileGridTests
     });
 
     [Fact]
-    public void TheCaptionIsIdRatingCodeAndScoreAndLeavesOutAMissingScore()
+    public void TheCaptionUsesOnlyRatingCodeAndScoreAndLeavesOutAMissingScore()
     {
-        Assert.Equal("#12345 · Q · 87", BooruTileMetrics.Line("12345", BooruRating.Questionable, 87));
-        Assert.Equal("#7 · G · -3", BooruTileMetrics.Line("7", BooruRating.General, -3));
-        Assert.Equal("#7 · ?", BooruTileMetrics.Line("7", BooruRating.Unknown, null));
+        Assert.Equal("Q · 87", BooruTileMetrics.Line(BooruRating.Questionable, 87));
+        Assert.Equal("G · -3", BooruTileMetrics.Line(BooruRating.General, -3));
+        Assert.Equal("?", BooruTileMetrics.Line(BooruRating.Unknown, null));
         Assert.Equal(new[] { "?", "G", "S", "Q", "E" }, Enum.GetValues<BooruRating>().Select(BooruTileMetrics.RatingCode));
     }
 
@@ -272,7 +272,7 @@ public sealed class BooruTileGridTests
         Assert.Equal("List", config.BooruPageView);
         Assert.Equal("Medium", config.BooruTileSize);
         Assert.Equal("Crop", config.BooruTileFit);
-        Assert.Equal("Always", config.BooruTileInfo);
+        Assert.Equal("Hover", config.BooruTileInfo);
         config.BooruPageView = "grid";
         config.BooruTileSize = "large";
         config.BooruTileFit = " letterbox ";
@@ -296,7 +296,23 @@ public sealed class BooruTileGridTests
         Assert.Equal("List", config.BooruPageView);
         Assert.Equal("Medium", config.BooruTileSize);
         Assert.Equal("Crop", config.BooruTileFit);
-        Assert.Equal("Always", config.BooruTileInfo);
+        Assert.Equal("Hover", config.BooruTileInfo);
+    }
+
+    [Theory]
+    [InlineData("""{"PreferenceDefaultsRevision":7}""", "Hover")]
+    [InlineData("""{"PreferenceDefaultsRevision":7,"BooruTileInfo":"Always"}""", "Hover")]
+    [InlineData("""{"PreferenceDefaultsRevision":7,"BooruTileInfo":"Off"}""", "Off")]
+    public void TheLegacyDefaultMovesToHoverAndAnExplicitChoiceRoundTrips(string json, string expected)
+    {
+        Config profile = System.Text.Json.JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+        Assert.Equal(expected, profile.BooruTileInfo);
+        foreach (string choice in new[] { "Always", "Off" })
+        {
+            profile.BooruTileInfo = choice;
+            string saved = System.Text.Json.JsonSerializer.Serialize(profile, ConfigJsonContext.Default.Config);
+            Assert.Equal(choice, System.Text.Json.JsonSerializer.Deserialize(saved, ConfigJsonContext.Default.Config)!.BooruTileInfo);
+        }
     }
 
     // ---- shortcuts ------------------------------------------------------------------------------------------------------------
@@ -515,7 +531,7 @@ public sealed class BooruTileGridTests
             Assert.Equal(default(Thickness), tile.Padding);
             Assert.Single(tile.GetLogicalDescendants().OfType<Control>(), control => control.Name == "BooruViewerActions:" + id && control.Classes.Contains("booru-tile-actions"));
             Assert.False(tile.GetLogicalDescendants().OfType<Border>().Single(border => border.Name == "BooruTileBar:" + id).IsVisible);
-            Assert.Contains(tile.GetLogicalDescendants().OfType<TextBlock>(), text => text.Name == "BooruTileLine:" + id && text.Text!.StartsWith("#" + id, StringComparison.Ordinal));
+            Assert.Contains(tile.GetLogicalDescendants().OfType<TextBlock>(), text => text.Name == "BooruTileLine:" + id && !text.Text!.Contains('#'));
         }
 
         Assert.True(Local(tiles[0]).IsVisible);
@@ -618,14 +634,14 @@ public sealed class BooruTileGridTests
             BooruWorkbenchView.ThumbnailDecodeSize(new PixelSize(width, height), 188, crop));
 
     [Fact]
-    public void HoverRevealsOverlaysWithoutChangingAnyTileBounds() => BooruComponentDispatcher.Run(() =>
+    public void HoverAndKeyboardFocusRevealTheCaptionWithStableBoundsButPointerSelectionDoesNot() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         harness.Serve(pages: 1, perPage: 6);
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
-        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium, info: BooruTileInfo.Hover);
+        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
         Window window = new() { Content = view, Width = 900, Height = 750 };
         try
         {
@@ -663,6 +679,24 @@ public sealed class BooruTileGridTests
             Assert.False(first.IsPointerOver);
             Assert.Equal(0, caption.Opacity);
             Assert.Equal(0, open.Opacity);
+            Point center = slot.TranslatePoint(new Point(slot.Bounds.Width / 2, slot.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(center, MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(center, MouseButton.Left, RawInputModifiers.None);
+            Move(new Point(1, 1));
+            Assert.Equal("101", view.CursorPostId);
+            Assert.Equal(0, caption.Opacity);
+
+            Assert.True(tiles[1].Focus(NavigationMethod.Tab));
+            Assert.True(first.Focus(NavigationMethod.Tab));
+            Assert.Equal(1, caption.Opacity);
+            window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("102", view.CursorPostId);
+            Assert.Equal(0, caption.Opacity);
+            Assert.Equal(1, Find<Border>(tiles[1], "BooruTileCaption:102").Opacity);
+            Assert.Equal(bounds, panel.Children.Select(tile => tile.Bounds).ToArray());
+
             List<BooruTileInfo> saved = [];
             view.SaveTileInfo = saved.Add;
             view.ChooseTileInfo(BooruTileInfo.Always);

@@ -148,7 +148,7 @@ internal sealed partial class BooruWorkbenchView
             return built;
         }, () =>
         {
-            if (result.IsCurrent()) FocusHit(postId);
+            if (result.IsCurrent()) FocusHit(postId, WorkspaceFocusInput.Current);
         });
         card.DoubleTapped += (_, e) =>
         {
@@ -262,7 +262,7 @@ internal sealed partial class BooruWorkbenchView
         : ResultCards.FirstOrDefault(card => card.Name == "BooruResult:" + _cursorPostId) ?? ResultCards.FirstOrDefault();
 
     /// <summary>Scrolls to the same hit and restores focus after its card has been rebuilt.</summary>
-    private void FocusHit(string postId)
+    private void FocusHit(string postId, NavigationMethod method = NavigationMethod.Directional)
     {
         if (_resultView == BooruResultView.Gallery && ReferenceEquals(_gallery.Parent, _results)) { FocusGalleryStage(); return; }
         IReadOnlyList<Control> cards = ResultCards;
@@ -270,7 +270,7 @@ internal sealed partial class BooruWorkbenchView
         if (card is { IsEffectivelyVisible: true })
         {
             card.BringIntoView();
-            card.Focus(NavigationMethod.Directional);
+            card.Focus(method);
         }
         else FocusSearchInput();
     }
@@ -286,7 +286,7 @@ internal sealed partial class BooruWorkbenchView
             && current.Focusable && current.IsAttachedToVisualTree() && current.IsEffectivelyVisible && current.IsEffectivelyEnabled
             && !current.GetSelfAndVisualAncestors().OfType<ContextMenu>().Any())
             return;
-        FocusHit(postId);
+        FocusHit(postId, WorkspaceFocusInput.Current);
     }
 
     // ---- watcher cards ---------------------------------------------------------------------------------------
