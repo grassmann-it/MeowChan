@@ -609,7 +609,8 @@ public sealed class ViewerBackdropEffectsTests
 
         ComboBox modeInput = ById<ComboBox>(editor, "ViewerBackdropModeInput");
         Slider intensityInput = ById<Slider>(editor, "ViewerBackdropIntensityPercentInput");
-        ToggleSwitch batteryGuardInput = ById<ToggleSwitch>(editor, "DisableEffectsOnBatteryOrRdpInput");
+        ToggleSwitch batteryGuardInput = ByName<ToggleSwitch>(editor, "DisableEffectsOnBatteryOrRdpInput");
+        Assert.Equal(editor.DisableEffectsOnBatteryOrRdpLabel, AutomationProperties.GetName(batteryGuardInput));
         NumericUpDown cacheInput = ById<NumericUpDown>(editor, "ViewerBackdropCacheEntriesInput");
         Button save = editor.FindControl<Button>("SaveSettingsButton")!;
 
