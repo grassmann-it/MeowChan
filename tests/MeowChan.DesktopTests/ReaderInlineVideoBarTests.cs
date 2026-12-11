@@ -218,7 +218,7 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
     public void TheMediaSidebarHasNoOverlayArrowsAndNoCounterOverTheMedium() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        using ReaderMediaSidebar sidebar = new();
+        ReaderMediaSidebar sidebar = new();
         Window window = new() { Content = sidebar, Width = 400, Height = 640 };
         try
         {
