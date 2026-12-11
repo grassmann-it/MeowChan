@@ -969,6 +969,25 @@ public sealed class BooruMediaSidebarTests
         Assert.Empty(harness.Previews.SampleRequests);
     });
 
+    [Fact]
+    public void TypingAnUnrelatedWordPreservesSourceTagButtonsUntilSelectionChanges() =>
+        InWindow((harness, model, view, window) =>
+        {
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"))));
+            view.SetResultView(BooruResultView.Grid, save: false);
+            Search(model, view);
+            Settle(window);
+            BooruMediaSidebar sidebar = Sidebar(view);
+            Button original = SourceTag(sidebar, "blue_eyes");
+            model.Search.SetInput("cat blu");
+            Settle(window);
+            Assert.Same(original, SourceTag(sidebar, "blue_eyes"));
+            model.Search.SetInput("cat blue_eyes");
+            Settle(window);
+            Assert.NotSame(original, SourceTag(sidebar, "blue_eyes"));
+        });
+
     [Theory]
     [InlineData("cat", "blue_eyes", "cat blue_eyes")]
     [InlineData("cat -blue_eyes", "sky", "cat -blue_eyes")]

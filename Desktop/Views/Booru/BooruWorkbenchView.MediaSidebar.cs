@@ -704,9 +704,17 @@ internal sealed partial class BooruWorkbenchView
         }
         else if (_mediaSidebar.Tags.Content == null || _sidebarTagContent != (target, Texts.Language, view.Mode, view.Input))
         {
-            ReleaseSidebarTags();
+            // An unfinished query word usually changes no post tag. Keep the buttons,
+            // their menus and keyboard focus until an included/excluded state changes.
+            bool reuse = _mediaSidebar.Tags.Content != null && _sidebarTagContent is { } previous
+                && (previous.Target, previous.Language, previous.Mode) == (target, Texts.Language, view.Mode)
+                && SameSidebarTagStates(row, view, previous.Input);
+            if (!reuse)
+            {
+                ReleaseSidebarTags();
+                _mediaSidebar.Tags.Content = BuildSidebarTags(row, result, view);
+            }
             _sidebarTagContent = (target, Texts.Language, view.Mode, view.Input);
-            _mediaSidebar.Tags.Content = BuildSidebarTags(row, result, view);
         }
         if (requestSample && cursor >= 0 && !gallery)
             _mediaSidebar.RequestSample(_model.Search.Samples, target, ReadGallerySampleSettings,
@@ -1302,6 +1310,15 @@ internal sealed partial class BooruWorkbenchView
         _sidebarActionsKey = null;
         _sidebarActionCommands = [];
         _mediaSidebar.Actions.Children.Clear();
+    }
+
+    private bool SameSidebarTagStates(BooruResultRowView row, BooruSearchView view, string previousInput)
+    {
+        if (view.Mode != BooruInputMode.Tags || row.Post.Tags.IsEmpty) return true;
+        var profile = _model.Search.ProfileFor(view);
+        var previous = BooruInput.ReadTagDraft(previousInput, out _, view.ProviderId, profile);
+        var current = BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, profile);
+        return row.Post.Tags.All(tag => BooruTagDraft.State(previous, tag.Name) == BooruTagDraft.State(current, tag.Name));
     }
 
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result, BooruSearchView view)
