@@ -1726,12 +1726,16 @@ public sealed partial class MediaPage : UserControl
         string? blocked = TagsBlockedReason(entry, row.State);
         if (TagPopoverAsync is { } popover)
         {
-            await popover(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shown, row.Index), current, new RateAndTagRequest(initialFocus, blocked, FocusGridNow, sidebarToken, LabelCurrent));
+            await popover(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shown, row.Index), current,
+                new RateAndTagRequest(initialFocus, blocked, FocusGridNow, sidebarToken, LabelCurrent, DockHeader: VisiblePanelDockHeader));
             return;
         }
         if (blocked != null)
         {
-            QuickTagPopover.OpenBlocked(anchor, entry.Name ?? string.Empty, blocked, new QuickTagPopoverOptions { IsCurrent = current, FocusFallback = FocusGridNow });
+            QuickTagPopover.OpenBlocked(anchor, entry.Name ?? string.Empty, blocked, new QuickTagPopoverOptions
+            {
+                IsCurrent = current, FocusFallback = FocusGridNow, DockHeader = VisiblePanelDockHeader
+            });
             return;
         }
         if (EditTagsForMenuAsync != null) await EditTagsForMenuAsync(entry, current);

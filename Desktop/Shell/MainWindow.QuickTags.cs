@@ -147,7 +147,7 @@ public partial class MainWindow
                 restoreFocus: true, "MediaTagPopover") with
             {
                 Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback, OpenMethod = openMethod,
-                PerformersAvailable = target != null, MetadataLifetime = request.SidebarToken,
+                PerformersAvailable = target != null, MetadataLifetime = request.SidebarToken, DockHeader = request.DockHeader,
                 ReadTargetAsync = target == null ? null : async token =>
                 {
                     await _session.WaitForPassiveMetadataAsync(token).ConfigureAwait(false);

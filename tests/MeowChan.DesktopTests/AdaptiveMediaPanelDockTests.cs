@@ -648,7 +648,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.InRange(Math.Abs(newOffset - offset), 0, 1);
                     cycles.AssertNoCycles($"Drag to {edge}");
                 }
-                Assert.Equal(new[] { MediaSidebarPlacement.Bottom, MediaSidebarPlacement.Right }, savedPlacements);
+                Assert.Equal(new[] { MediaSidebarPlacement.Top, MediaSidebarPlacement.Bottom, MediaSidebarPlacement.Right }, savedPlacements);
 
                 Point left = DropPoint(PanelDragEdge.Left);
                 PressHeader();

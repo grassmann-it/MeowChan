@@ -1,5 +1,6 @@
 using Avalonia;
 using MeowChan;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
@@ -343,7 +344,12 @@ internal static partial class SmokeScenarios
             await FooterNavigationChecks.RunAsync(mainWindow);
             await BrandNavigationChecks.RunAsync(mainWindow);
             await PageTitleOffsetChecks.RunAsync(mainWindow);
-        }),
+        })
+        {
+            // This scenario exercises navigation after the disposable profile has made its content choice.
+            Seed = profile => File.WriteAllTextAsync(Path.Combine(profile, BooruContentProfileStore.FileName),
+                """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"general","globalBlacklist":"","sourceBlacklists":[]}}""")
+        },
         ["statistics"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StatisticsChecks.RunAsync(mainWindow))
         {
             Configure = config => { config.WorkspaceMode = "Advanced"; config.StatsSampleIntervalMs = StatisticsChecks.SampleIntervalMs; }

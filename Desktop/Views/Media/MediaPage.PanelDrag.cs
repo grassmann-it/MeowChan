@@ -16,6 +16,9 @@ public sealed partial class MediaPage
     private Control? _panelLayoutLock;
     private PanelDockDrag? _tagListDockDrag;
 
+    private Control? VisiblePanelDockHeader =>
+        _panel?.DockDragHeader is { IsEffectivelyVisible: true } header ? header : null;
+
     private void InitializeTagListDrag()
     {
         Control header = _tagSidebar.HeaderRow;

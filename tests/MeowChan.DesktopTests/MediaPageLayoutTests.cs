@@ -488,6 +488,7 @@ public sealed class MediaPageLayoutTests : IDisposable
             Assert.Equal(row.DisabledReason, MediaLayoutMenu.PlacementDisabledReason(MediaLayoutMenu.CommandIdForRow(sideId)!, MediaPageLayout.Standard, narrowRoom));
         }
         Assert.True(narrowMenu.Find(MediaLayoutMenu.PanelPlacementBottomId)!.Enabled);
+        Assert.True(narrowMenu.Find(MediaLayoutMenu.PanelPlacementTopId)!.Enabled);
         Assert.True(narrowMenu.Find(MediaLayoutMenu.PanelPlacementAutoId)!.Enabled);
 
         MediaPanelPlacementRoom shortRoom = MediaPanelPlacementRoom.Measure(
@@ -500,6 +501,9 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.False(bottomRow.Enabled);
         Assert.Equal(Texts.T("media.layout.panelPlacement.needsHeight", 464), bottomRow.DisabledReason);
         Assert.Equal(bottomRow.DisabledReason, MediaLayoutMenu.PlacementDisabledReason(MediaPanelKeys.PlacementBottomCommandId, MediaPageLayout.Standard, shortRoom));
+        LayoutMenuRow topRow = shortMenu.Find(MediaLayoutMenu.PanelPlacementTopId)!;
+        Assert.False(topRow.Enabled);
+        Assert.Equal(bottomRow.DisabledReason, topRow.DisabledReason);
         Assert.True(shortMenu.Find(MediaLayoutMenu.PanelSideLeftId)!.Enabled);
         Assert.True(shortMenu.Find(MediaLayoutMenu.PanelSideRightId)!.Enabled);
         Assert.True(shortMenu.Find(MediaLayoutMenu.PanelPlacementAutoId)!.Enabled);
@@ -508,7 +512,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         ShortcutTableModel table = ShortcutTableModel.Build(new ShortcutBindingsSection(), ShortcutPlatform.Linux, "media");
         ShortcutTableModel downloadsTable = ShortcutTableModel.Build(new ShortcutBindingsSection(), ShortcutPlatform.Linux, "downloads");
         CommandPaletteDialog.Entry[] paletteEntries = CommandPaletteDialog.BuildEntries(MediaPanelKeys.PlacementCommandIds);
-        Assert.Equal(4, paletteEntries.Length);
+        Assert.Equal(cases.Length, paletteEntries.Length);
         foreach (string commandId in MediaPanelKeys.PlacementCommandIds)
         {
             CommandDefinition definition = CommandCatalog.Get(commandId);
@@ -592,7 +596,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         LayoutMenuRow lockRow = lockedMenu.Find(MediaLayoutMenu.LockId)!;
         Assert.True(lockRow.Enabled);
         Assert.True(lockRow.Checked);
-        Assert.Equal("shield", lockRow.IconKey);
+        Assert.Equal("lock", lockRow.IconKey);
 
         // Position rows and placement commands are disabled and explain why.
         string[] lockedPositionRowIds =
