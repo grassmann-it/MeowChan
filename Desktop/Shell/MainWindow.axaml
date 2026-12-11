@@ -911,7 +911,7 @@
                                         </ControlTemplate>
                                     </TabControl.Template>
                                     <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><controls:ShrinkRowPanel Spacing="0" /></ItemsPanelTemplate>
+                                        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
                                     <TabControl.Styles>
                                         <Style Selector="TabItem">
