@@ -18,6 +18,34 @@ public sealed class LocalFolderPickerTests
         Assert.Null(cancelled.Path);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuggestsTheEnteredFolderOrItsClosestExistingParent(bool missingChild)
+    {
+        using TempDirectory temp = new();
+        string folderPath = Directory.CreateDirectory(Path.Combine(temp.Path, "folder ü")).FullName;
+        var folder = new FixtureStorageFolder(new Uri(folderPath));
+        var provider = new FixtureStorageProvider { StartFolder = folder };
+        string input = missingChild ? Path.Combine(folderPath, "missing", "new") : folderPath;
+
+        Assert.Equal(LocalFolderPickStatus.Cancelled, (await LocalFolderPicker.PickAsync(provider, "Pick", input)).Status);
+        Assert.Equal(folderPath, provider.RequestedStartPath?.LocalPath);
+        Assert.Same(folder, provider.SuggestedStartLocation);
+        Assert.True(folder.Disposed);
+        if (missingChild) Assert.False(Directory.Exists(input));
+    }
+
+    [Fact]
+    public async Task ProviderWithoutStartFolderLookupStillOpensThePicker()
+    {
+        using TempDirectory temp = new();
+        var provider = new FixtureStorageProvider();
+        Assert.Equal(LocalFolderPickStatus.Cancelled, (await LocalFolderPicker.PickAsync(provider, "Pick", temp.Path)).Status);
+        Assert.Equal(1, provider.PickerCalls);
+        Assert.Null(provider.SuggestedStartLocation);
+    }
+
     [Fact]
     public async Task AcceptsLocalUnicodePathAndDisposesEveryResult()
     {
@@ -91,10 +119,14 @@ public sealed class LocalFolderPickerTests
         public bool CanSave => false;
         public bool CanPickFolder { get; set; } = true;
         public int PickerCalls { get; private set; }
+        public FixtureStorageFolder? StartFolder { get; init; }
+        public Uri? RequestedStartPath { get; private set; }
+        public IStorageFolder? SuggestedStartLocation { get; private set; }
         public Task<IReadOnlyList<IStorageFolder>> Result { get; set; } = Task.FromResult<IReadOnlyList<IStorageFolder>>(Array.Empty<IStorageFolder>());
         public Task<IReadOnlyList<IStorageFolder>> OpenFolderPickerAsync(FolderPickerOpenOptions options)
         {
             Assert.False(options.AllowMultiple);
+            SuggestedStartLocation = options.SuggestedStartLocation;
             PickerCalls++;
             return Result;
         }
@@ -105,7 +137,11 @@ public sealed class LocalFolderPickerTests
         public Task<IStorageBookmarkFile?> OpenFileBookmarkAsync(string bookmark) => throw new NotSupportedException();
         public Task<IStorageBookmarkFolder?> OpenFolderBookmarkAsync(string bookmark) => throw new NotSupportedException();
         public Task<IStorageFile?> TryGetFileFromPathAsync(Uri filePath) => throw new NotSupportedException();
-        public Task<IStorageFolder?> TryGetFolderFromPathAsync(Uri folderPath) => throw new NotSupportedException();
+        public Task<IStorageFolder?> TryGetFolderFromPathAsync(Uri folderPath)
+        {
+            RequestedStartPath = folderPath;
+            return Task.FromResult<IStorageFolder?>(StartFolder ?? throw new NotSupportedException());
+        }
         public Task<IStorageFolder?> TryGetWellKnownFolderAsync(WellKnownFolder wellKnownFolder) => throw new NotSupportedException();
     }
 

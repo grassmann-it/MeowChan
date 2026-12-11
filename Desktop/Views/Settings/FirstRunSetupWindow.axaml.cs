@@ -310,13 +310,14 @@ internal partial class FirstRunSetupWindow : Window
     {
         if (_busy || _closed) return;
         _hasAction = true;
-        SynchronizeDraft();
+        FirstRunSetupRawDraft raw = SynchronizeDraft();
         long revision = _revision;
         SetupError.IsVisible = false;
         SetWorking(true);
         try
         {
-            LocalFolderPickResult result = await LocalFolderPicker.PickAsync(StorageProvider, Texts.T("settings.pickerTitle"));
+            LocalFolderPickResult result = await LocalFolderPicker.PickAsync(StorageProvider, Texts.T("settings.pickerTitle"),
+                DownloadDestinationValidator.Normalize(raw.Folder, _baseline.DownloadPathBaseDirectory).NormalizedPath);
             if (_closed) return;
             SynchronizeDraft();
             if (revision != _revision) return;
