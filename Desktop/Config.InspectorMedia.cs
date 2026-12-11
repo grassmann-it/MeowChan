@@ -43,7 +43,7 @@ public partial class Config
     private int _inspectorSplitPostsPercent = InspectorSplitPostsPercentDefault;
     private int _inspectorExcerptLines = InspectorExcerptLinesDefault;
     private InspectorSplitMode _inspectorSplitMode;
-    private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
+    private double? _downloadsInspectorDockWidth;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
     private int _inspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
     private int _inspectorMediaStrip = InspectorMediaStripDefault;
@@ -57,12 +57,12 @@ public partial class Config
     private int _inspectorTileMaximumEdge = InspectorTileMaximumEdgeDefault;
 
     [JsonConverter(typeof(DownloadsInspectorDockWidthConverter))]
-    public double DownloadsInspectorDockWidth
+    public double? DownloadsInspectorDockWidth
     {
         get => _downloadsInspectorDockWidth;
-        set => _downloadsInspectorDockWidth = double.IsFinite(value)
-            ? Math.Clamp(value, DownloadsInspectorDockWidthMinimum, DownloadsInspectorDockWidthMaximum)
-            : DownloadsInspectorDockWidthDefault;
+        set => _downloadsInspectorDockWidth = value is double width && double.IsFinite(width)
+            ? Math.Clamp(width, DownloadsInspectorDockWidthMinimum, DownloadsInspectorDockWidthMaximum)
+            : null;
     }
 
     internal const double DownloadsDetailsDockHeightDefault = 280, DownloadsDetailsDockHeightMaximum = 4096;
@@ -205,20 +205,21 @@ public partial class Config
     }
 }
 
-internal sealed class DownloadsInspectorDockWidthConverter : JsonConverter<double>
+internal sealed class DownloadsInspectorDockWidthConverter : JsonConverter<double?>
 {
-    public override bool HandleNull => true;
-
-    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out double value))
             return value;
         reader.Skip();
-        return Config.DownloadsInspectorDockWidthDefault;
+        return null;
     }
 
-    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
-        writer.WriteNumberValue(value);
+    public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
+    {
+        if (value is double width) writer.WriteNumberValue(width);
+        else writer.WriteNullValue();
+    }
 }
 
 internal sealed class InspectorSplitModeConverter : JsonConverter<InspectorSplitMode>

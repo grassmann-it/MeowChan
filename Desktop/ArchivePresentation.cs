@@ -358,13 +358,10 @@ internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false
         : !quote.IsExternal && ArchiveQuoteParser.NumericReferenceLength(quote.Label) != 0;
 
     public string? UnavailableHint => !IsDead ? null : Texts.T(Quote.Target == null ? "archive.quoteUnresolved" : "archive.quoteMissingPost");
-    // A reply of the open thread shown as a nested card: "No. 101 · name · date" and the first lines of its text.
+    // The reply row keeps the reference, author/date and excerpt in separate text slots.
     public string? ReplyHeader { get; init; }
     public string ReplyExcerpt { get; init; } = string.Empty;
     public bool HasReplyExcerpt => ReplyExcerpt.Length > 0;
-    public string ReplyCardHeader => ReplyHeader ?? Label;
-    public string ReplyNumber => "#" + Quote.Origin.PostId;
-    public string ReplyByline { get; init; } = string.Empty;
     // 4chan and 8kun number the opening post with the thread number, so the target is exactly the opening post of its thread;
     // other sources get no such marker. A backlink is a reply to the open post, not a reference of it, and carries no marker.
     public bool TargetsOpeningPost => !Backlink && Quote.Target is { Thread.Source: "4chan" or "8kun" } target && target.PostId == target.Thread.Thread;
@@ -488,12 +485,12 @@ internal static class ArchivePresentation
     /// </summary>
     internal static (string Header, string Body) PostExcerpt(CapturedPost post, int maxLines, int maxCharacters,
         ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null,
-        ReaderSpoilerMode spoilers = ReaderSpoilerMode.Always)
+        ReaderSpoilerMode spoilers = ReaderSpoilerMode.Always, bool includeNumber = true)
     {
         ArgumentNullException.ThrowIfNull(post);
         string header = string.Join(" \u00B7 ", new[]
         {
-            Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty,
+            includeNumber ? Texts.T("reader.postNumber", post.PostId) : string.Empty, post.Author ?? string.Empty,
             ReaderDateText.Posted(post.PostedAt, dateStyle, openingPostAt, now)
         }.Where(part => part.Length > 0));
         string body = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(post.Html, spoilers), maxLines, maxCharacters);

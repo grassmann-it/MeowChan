@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -89,21 +90,16 @@ internal static partial class ReaderIdeaChecks
             Require(ThemePresetChecks.Solid(GetRun(reference).Foreground) == Token(body, "Reader.Link"),
                 "A quote did not resolve to the selected reader link color.");
 
-        Button replyButton = card.GetVisualDescendants().OfType<Button>()
-            .Single(button => button.IsEffectivelyVisible && button.Classes.Contains("reader-reply-card"));
-        var replyFace = replyButton.GetVisualDescendants().OfType<ContentPresenter>().Single();
-        Require(replyFace.BorderThickness == new Thickness(2, 0, 0, 0)
-            && ThemePresetChecks.Solid(replyFace.BorderBrush) == Token(replyFace, "Workspace.Accent"),
-            "The selected post's reply must have a 2 DIP accent bar.");
-        IBrush railBackdrop = ThemePresetChecks.Backdrop(replyFace);
-        ThemePresetChecks.Readable(replyFace.BorderBrush, railBackdrop, $"{capture} reply rail", 3);
+        Rectangle rail = card.GetVisualDescendants().OfType<Rectangle>()
+            .Single(rect => rect.IsEffectivelyVisible && rect.Classes.Contains("reader-reply-bar"));
+        Require(rail.Bounds is { Width: 2, Height: > 0 } && rail.Opacity == 1
+            && ThemePresetChecks.Solid(rail.Fill) == Token(rail, "Workspace.Accent"), "The selected reply lost its 2 DIP accent.");
+        IBrush railBackdrop = ThemePresetChecks.Backdrop(rail);
+        ThemePresetChecks.Readable(ThemePresetChecks.Composite(rail.Fill, railBackdrop, rail.Opacity), railBackdrop, $"{capture} reply rail", 3);
         ArchiveQuoteRow reply = row.Replies.Single();
-        TextBlock replyNumber = replyButton.GetVisualDescendants().OfType<TextBlock>()
-            .Single(text => text.Text == reply.ReplyNumber && text.IsEffectivelyVisible);
-        CheckText(replyNumber, railBackdrop, "Workspace.Accent", "reply number");
-        TextBlock replyByline = replyButton.GetVisualDescendants().OfType<TextBlock>()
-            .Single(text => text.Text == reply.ReplyByline && text.IsEffectivelyVisible);
-        CheckText(replyByline, railBackdrop, "Workspace.Muted", "reply byline");
+        TextBlock replyHeader = card.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => text.Text == reply.ReplyHeader && text.IsEffectivelyVisible);
+        CheckText(replyHeader, ThemePresetChecks.Backdrop(replyHeader), "Workspace.Muted", "reply card header");
 
         Run spoiler = GetRun("sample spoiler");
         Require(body.HasHiddenSpoilers && body.SpoilerOutlineAreas.Count > 0

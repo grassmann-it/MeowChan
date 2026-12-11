@@ -766,6 +766,7 @@
     "booru.facts.source": "提供元",
     "booru.facts.rating": "レーティング",
     "booru.facts.score": "スコア",
+    "booru.panel.inArchive": "アーカイブ内（{0}）",
     "booru.panel.select": "投稿 #{0} を選択",
     "booru.gallery.announce": "投稿 #{0}、{1}/{2}、{3}",
     "booru.pageJump.invalidNumber": "整数のページ番号を入力してください。",

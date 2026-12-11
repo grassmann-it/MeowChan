@@ -259,9 +259,9 @@ internal static class SettingsReaderDisplayChecks
                         "Quote preview did not retain a full-date tooltip.");
                     page.CloseQuotePreview();
                     await page.SetRepliesExpandedAsync(row, true);
-                    Require(row.Replies.Count > 0 && row.Replies[0].ReplyCardHeader.EndsWith(
+                    Require(row.Replies.Count > 0 && row.Replies[0].ReplyHeader?.EndsWith(
                         ReaderDateText.Posted(page.CurrentThread.Posts.Single(post => post.PostId == row.Replies[0].Quote.Origin.PostId).PostedAt,
-                            selectedStyle, FixtureDate), StringComparison.Ordinal), "Reply excerpt ignored the date style / associated OP.");
+                            selectedStyle, FixtureDate), StringComparison.Ordinal) == true, "Reply excerpt ignored the date style / associated OP.");
                     await page.SetRepliesExpandedAsync(row, false);
                     await SmokeDispatcher.SettleAsync();
                 }

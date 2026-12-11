@@ -131,7 +131,7 @@ internal static class ReaderRepliesChecks
             cards = inline.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("reader-reply-card")).ToArray();
             Require(cards.Length == 25 && cards.All(button =>
                 button.DataContext is ArchiveQuoteRow reply && AutomationProperties.GetName(button) == reply.AccessibleLabel
-                && Equals(ToolTip.GetTip(button), reply.AccessibleLabel) && reply.ReplyCardHeader.Contains(reply.Quote.Origin.PostId)
+                && Equals(ToolTip.GetTip(button), reply.AccessibleLabel) && reply.Label.Contains(reply.Quote.Origin.PostId)
                 && reply.ReplyExcerpt.Contains("reply " + reply.Quote.Origin.PostId)
                 && button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == reply.ReplyExcerpt)),
                 "Reply cards lost their full accessible target identity, header or excerpt.");

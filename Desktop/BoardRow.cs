@@ -27,6 +27,9 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
     public bool HasProblem { get; private set; }
     /// <summary>Precomputed waiting flag for status filtering.</summary>
     public bool IsWaitingStatus { get; private set; }
+    public bool StatusDotError => HasProblem;
+    public bool StatusDotWarning => IsWaitingStatus;
+    public bool StatusDotSuccess => !StatusDotError && !StatusDotWarning;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

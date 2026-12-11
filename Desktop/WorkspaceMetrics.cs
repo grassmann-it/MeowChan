@@ -37,6 +37,8 @@ public static class WorkspaceMetrics
     /// <summary>Outer inset for the translucent bottom and right edge reveal handles.</summary>
     internal const double GalleryEdgeHandleInset = Space4;
     internal const double MediaFirstInset = 8;
+    public const int PostThumbnailEdge = 64;
+    public const double PostReplyMaxWidth = 416;
     internal const double MediaPanelSectionGap = 12;
     internal const double MediaFactLabelWidth = 120;
     internal const double FormFieldMinWidth = 160;

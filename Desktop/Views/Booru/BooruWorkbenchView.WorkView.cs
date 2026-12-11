@@ -126,7 +126,6 @@ internal sealed partial class BooruWorkbenchView
         foreach (Button button in _resultWorkViewButtons.Concat(_watcherWorkViewActions))
             WorkViewGate.Apply(button, _workView, WorkViewElement.GetStateVisible(button));
 
-        _refreshSidebarActions?.Invoke();
         _contentRules.IsVisible = _model.Services.Content is not null && EditContent is not null;
         IconButtons.Apply(_contentRules, "shield", Texts.T("booru.content.title"));
         ContextMenuEntry[] actions = BuildPageMenu()?.ToModel().Entries

@@ -317,9 +317,10 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Equal("4244", list.OpenPostId);
             Assert.Equal(VerticalAlignment.Top, disclosure.VerticalAlignment);
 
-            WrapPanel replies = row.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == "RecentPostReplies");
-            Assert.Equal(WorkspaceMetrics.Space4, replies.ItemSpacing);
-            Assert.Equal(WorkspaceMetrics.Space4, replies.LineSpacing);
+            StackPanel replies = row.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "RecentPostReplies");
+            Assert.Equal(WorkspaceMetrics.Space8, replies.Spacing);
+            Grid summary = Assert.Single(row.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "RecentPostSummary");
+            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge, summary.ColumnDefinitions[0].ActualWidth, 0);
             list.SetReplies("4244", new InspectorReplyList(
                 [new("4246", ">>4246"), new("4247", ">>4247"), new("4248", ">>4248")], 1));
 
@@ -334,11 +335,13 @@ public sealed class InspectorRecentPostPolishTests
 
             Border nested = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostNested");
             Assert.True(nested.IsVisible);
-            Assert.Equal(new CornerRadius(6), nested.CornerRadius);
-            Publish(window, 0);
-            Assert.Equal(default, nested.CornerRadius);
-            Publish(window, 150);
-            Assert.Equal(new CornerRadius(9), nested.CornerRadius);
+            Assert.Equal(new Thickness(2, 0, 0, 0), nested.BorderThickness);
+            foreach (int shapeScale in new[] { 0, 150 })
+            {
+                Publish(window, shapeScale);
+                Assert.Equal(default, nested.CornerRadius);
+                Assert.Equal(new Thickness(2, 0, 0, 0), nested.BorderThickness);
+            }
 
             Button read = row.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RecentPostRead");
             Assert.Equal(Texts.T("detail.openRecentPost"), ToolTip.GetTip(read));

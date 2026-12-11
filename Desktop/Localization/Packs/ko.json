@@ -766,6 +766,7 @@
     "booru.facts.source": "제공 사이트",
     "booru.facts.rating": "등급",
     "booru.facts.score": "점수",
+    "booru.panel.inArchive": "보관함에 있음 ({0})",
     "booru.panel.select": "게시물 #{0} 선택",
     "booru.gallery.announce": "게시물 #{0}, {1}/{2}, {3}",
     "booru.pageJump.invalidNumber": "페이지 번호를 정수로 입력하세요.",

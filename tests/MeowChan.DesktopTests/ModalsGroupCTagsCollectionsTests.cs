@@ -209,7 +209,9 @@ public sealed class ModalsGroupCTagsCollectionsTests
         XDocument searches = XDocument.Load(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml"));
         Assert.Equal("dialog-subtitle", (string?)Named(searches, "SavedSearchHint").Attribute("Classes"));
         Assert.Equal("workspace-field-label", (string?)Named(searches, "SavedSearchNameLabel").Attribute("Classes"));
-        Assert.Equal("Disabled", (string?)Named(searches, "DialogFrameBody").Attribute("VerticalScrollBarVisibility"));
+        Assert.Equal(searches.Root!.Name.Namespace + "Border", Named(searches, "DialogFrameBody").Name);
+        Assert.Equal("True", (string?)Named(searches, "DialogFrameBody").Attribute("ClipToBounds"));
+        Assert.Equal("Auto", (string?)Named(searches, "SavedSearchSelection").Attribute("VerticalScrollBarVisibility"));
         Assert.Null(Named(searches, "SavedSearchList").Attribute("MaxHeight"));
         XElement listActions = Named(searches, "SavedSearchListActions");
         XElement footer = Named(searches, "DialogFrameFooter");

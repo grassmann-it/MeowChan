@@ -793,6 +793,7 @@
     "booru.facts.source": "Źródło",
     "booru.facts.rating": "Klasyfikacja",
     "booru.facts.score": "Punktacja",
+    "booru.panel.inArchive": "W archiwum ({0})",
     "booru.panel.select": "Zaznacz post #{0}",
     "booru.gallery.announce": "Post #{0}, {1} z {2}, {3}",
     "booru.pageJump.invalidNumber": "Wpisz numer strony jako liczbę całkowitą.",

@@ -44,6 +44,8 @@ public partial class MainWindow
         ? bottom ? Config.InspectorStageBottomMinimumWidth : Config.InspectorStageRightMinimumWidth
         : DownloadsSplitInUse ? ThreadPreviewRules.SplitAutoWidth + DownloadsDockChromeWidth : 0;
 
+    private double DownloadsRightDockAvailableHeight => WorkspaceBody.Bounds.Height;
+
     private double DownloadsDockAvailableHeight => Math.Max(0, WorkspaceBody.Bounds.Height - DownloadsIntakeSection.Bounds.Height
         - DownloadsIntakeSection.Margin.Bottom);
 
@@ -99,7 +101,7 @@ public partial class MainWindow
     {
         var (sideFits, minimumWidth) = DownloadsRightPlacementRoom(overlay: Bounds.Width < ThreadPreviewRules.NarrowWidth);
         double bottomHeight = _downloadsDetailsListMinimum + Math.Max(DetailsDockRules.CompactHeight, DownloadsActivePreviewMinimumHeight(bottom: true));
-        return new MediaPanelPlacementRoom(sideFits && DownloadsDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false),
+        return new MediaPanelPlacementRoom(sideFits && DownloadsRightDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false),
             minimumWidth, (DownloadsDockAvailableHeight <= 0 || DownloadsDockAvailableHeight >= bottomHeight)
                 && WorkspaceContentGrid.Bounds.Width >= DownloadsActivePreviewMinimumWidth(bottom: true), Math.Ceiling(bottomHeight));
     }
@@ -116,7 +118,7 @@ public partial class MainWindow
         if (bottom)
             return DownloadsPlacementRoom().BottomFits;
         return DownloadsRightPlacementRoom(overlay: false).Fits
-            && DownloadsDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false);
+            && DownloadsRightDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false);
     }
 
     internal bool TryCancelDownloadsDockDrag() => _downloadsDockDrag?.TryCancel() == true;
@@ -154,7 +156,7 @@ public partial class MainWindow
         if (_config.DownloadsLayoutLocked) return Texts.T("media.layout.lockedReason");
         string row = MediaLayoutMenu.RowIdForCommand(id) ?? id;
         double height = DownloadsActivePreviewMinimumHeight(bottom: false);
-        if (row == MediaLayoutMenu.PanelSideRightId && height > DownloadsDockAvailableHeight)
+        if (row == MediaLayoutMenu.PanelSideRightId && height > DownloadsRightDockAvailableHeight)
             return Texts.T("media.layout.panelPlacement.needsHeight", Math.Ceiling(height));
         double width = DownloadsActivePreviewMinimumWidth(bottom: true);
         if (row == MediaLayoutMenu.PanelPlacementBottomId && width > WorkspaceContentGrid.Bounds.Width)
@@ -282,7 +284,7 @@ public partial class MainWindow
         void ResetGeometry(Config config)
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
-            config.DownloadsInspectorDockWidth = Config.DownloadsInspectorDockWidthDefault;
+            config.DownloadsInspectorDockWidth = null;
             config.DownloadsDetailsDockSize = DetailsDockSize.Half;
             config.DownloadsDetailsDockHeight = Config.DownloadsDetailsDockHeightDefault;
             config.DownloadsDetailsListRows = Config.DownloadsDetailsListRowsDefault;
@@ -295,7 +297,7 @@ public partial class MainWindow
         // A pending splitter save must not reapply the dimensions that were just reset.
         _pendingInspectorDockWidth = null;
         _pendingDownloadsDetailsDock = null;
-        _workspaceInspectorWidth = Config.DownloadsInspectorDockWidthDefault;
+        _workspaceInspectorWidth = null;
         _downloadsDetailsLastExpanded = DetailsDockSize.Half;
         _downloadsDetailsDrag = null;
         _downloadsDetailsFullHeight = false;

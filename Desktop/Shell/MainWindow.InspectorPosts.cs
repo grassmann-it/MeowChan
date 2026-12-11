@@ -346,6 +346,11 @@ public partial class MainWindow
         _inspectorPostNoticeKey = key;
         string text = key == null ? string.Empty : Texts.T(key);
         if (InspectorPostNotice.Text == text) return;
+        bool loading = key == "detail.postsLoading";
+        InspectorPostLoading.ItemsSource ??= new[] { 0, 1, 2, 3 };
+        InspectorPostLoading.IsVisible = loading;
+        // The live notice continues to announce the wait to assistive technology.
+        InspectorPostNotice.Classes.Set("visually-hidden", loading);
         InspectorPostNotice.IsVisible = key != null;
         InspectorPostNotice.Text = text;
     }
@@ -494,7 +499,8 @@ public partial class MainWindow
             ArchivedThreadView? thread = result.Complete ? result.Thread : await ReadInspectorCompleteThreadAsync(token);
             if (thread == null || !CurrentInspectorPost(result, token)) return null;
             ReaderQuoteGraph graph = await InspectorReads.ReadQuoteGraphAsync(generation, thread, token);
-            return await Task.Run(() => InspectorQuoteTargets.Replies(thread, graph, result.Verdicts, postId, limit, token), token);
+            return await Task.Run(() => InspectorQuoteTargets.Replies(thread, graph,
+                result.Complete ? result.Verdicts : null, postId, limit, token, result.Stamp.DateStyle, result.Stamp.Spoilers), token);
         }
         catch (OperationCanceledException) { return null; }
     }
