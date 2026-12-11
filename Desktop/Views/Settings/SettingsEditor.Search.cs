@@ -841,6 +841,7 @@ public partial class SettingsEditor
             if (child.Name is "MediaFoldersHost" or "FooterLayoutHost") continue;
             if (child == MarketplaceSettingsRow && !_marketplaceEnabled) continue;
             if (child == SettingsLocalTaggerLimits && !_localTaggerEnabled) continue;
+            if (child == MinimizeToTrayRow && !_showMinimizeToTray) continue;
             if (child is Grid actions && actions.Classes.Contains("settings-expander-actions"))
             {
                 if (last != null)
