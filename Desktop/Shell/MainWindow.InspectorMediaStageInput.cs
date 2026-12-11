@@ -162,9 +162,10 @@ public partial class MainWindow
         try
         {
             bool Current() => InspectorStageIsCurrent(entry);
-            moved = await MoveMediaToTrashAsync(async token =>
+            moved = await MoveMediaToTrashAsync(async (token, preparing) =>
             {
                 if (!Current()) return [];
+                preparing(entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path));
                 var occurrence = await _session.ResolveGalleryTrashOccurrenceAsync(entry, token);
                 return [await _session.PrepareLegacyTrashAsync(occurrence, token)];
             }, Current, CancellationToken.None);

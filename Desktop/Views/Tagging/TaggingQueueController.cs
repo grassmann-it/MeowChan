@@ -83,7 +83,7 @@ internal sealed class TaggingQueueController
         {
             if (Ended || ActiveGroupId != group.Id) return;
             IReadOnlyList<string> before = expected;
-            string[] names = stamp.ToNames();
+            IReadOnlyList<string> names = stamp.ToNames();
             expected = names;
             OpenActions.Start(() => _host.SetTagQueueGroupStampAsync(group.Id, names, expectedStamp: before), "tagging.group.stamp");
         };
