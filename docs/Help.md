@@ -2917,6 +2917,18 @@ Prüfquittungen und Speicherort-Bestätigung.
 
 ### Settings and session messages
 
+If a number in `settings.json` is outside its allowed range, MeowChan uses the
+nearest allowed value at startup. A value it cannot read as a number uses the
+default for that setting. MeowChan saves a copy of the original file in the
+profile folder before writing the corrections and displays the corrected keys
+and their new values once.
+
+Beim Start setzt MeowChan Zahlen außerhalb des erlaubten Bereichs in
+`settings.json` auf die nächste Grenze. Für zahlenmäßig nicht lesbare Werte
+gilt der Standard der jeweiligen Einstellung. MeowChan sichert die Originaldatei
+vor der Korrektur im Profilordner und zeigt die betroffenen Schlüssel mit ihren
+neuen Werten einmal an.
+
 Settings shows one category at a time, with its navigation beside the content.
 In narrow windows, open **Sections**, select a category and choose **Go to section**.
 Switching categories keeps all drafts, including invalid text. **Save** applies
@@ -3336,10 +3348,14 @@ without saving the draft.
 To load a portable settings file, choose **Import settings into draft…** under
 **More settings actions** and pick a JSON export. Import validates the schema
 (schema version 1) and value ranges, ignores profile-local state, and loads
-portable settings (including download path and shortcut bindings) into the unsaved
-draft only. You still need **Save** to apply them; **Discard draft** returns to
-your saved settings. Canceling the picker or selecting an invalid or unsupported
-file leaves your existing draft unchanged and shows an error on the settings page.
+portable settings into the unsaved draft, including toolbar customizations,
+custom themes, column layouts for each work view, sort orders and shortcut
+bindings. If you have an unsaved draft, MeowChan shows a summary and asks before
+replacing it. Absolute paths written for another operating system are skipped and
+listed, while the other settings are loaded. Theme package files travel separately
+as theme packages. Select **Save** to apply the imported settings or **Discard draft**
+to return to your saved settings. Canceling the picker or selecting an invalid
+or unsupported file leaves your existing draft unchanged.
 
 **Deutsch:** Nutze **Abschnitt zurücksetzen…** neben einer der sieben bearbeitbaren
 Abschnittsüberschriften (Oberfläche, Lesen & Medien, Downloads, Speicher und Grenzen,
@@ -3369,12 +3385,15 @@ unverändert; ein Exportfehler wird auf der Einstellungsseite angezeigt.
 Um eine portable Einstellungsdatei zu laden, wähle unter **Weitere
 Einstellungsaktionen** den Eintrag **Einstellungen in Entwurf importieren…** und
 eine JSON-Exportdatei. Der Import prüft Schema (Schemaversion 1) und Wertebereiche,
-ignoriert profil-lokale Zustände und lädt portable Einstellungen (einschließlich
-Downloadpfad und Tastenkürzeln) ausschließlich in den ungespeicherten Entwurf.
-Erst **Speichern** übernimmt sie; **Entwurf verwerfen** stellt wieder deine
-gespeicherten Einstellungen her. Brichst du die Auswahl ab oder ist die Datei
-ungültig beziehungsweise hat ein fremdes Schema, bleibt dein bisheriger Entwurf
-unverändert und ein Fehler wird auf der Einstellungsseite angezeigt.
+ignoriert profil-lokale Zustände und lädt portable Einstellungen in den
+Entwurf. Dazu gehören angepasste Werkzeugleisten, eigene Themes, Spaltenlayouts
+pro Arbeitsansicht, Sortierungen und Tastenkürzel. Bei einem ungespeicherten
+Entwurf zeigt MeowChan eine Zusammenfassung und fragt vor dem Ersetzen nach.
+Absolute Pfade für ein anderes Betriebssystem werden ausgelassen und aufgelistet.
+Die übrigen Einstellungen werden geladen. Dateien aus Theme-Paketen überträgst
+du separat als Theme-Paket. **Speichern** übernimmt den Import. Mit **Entwurf
+verwerfen** kehrst du zu den gespeicherten Werten zurück. Abbrechen oder
+eine ungültige oder nicht unterstützte Datei lassen deinen Entwurf unverändert.
 
 ### Work-view overview and switch notice
 

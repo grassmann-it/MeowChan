@@ -265,6 +265,10 @@ public partial class MainWindow : Window
         RestoreWindowPreferences();
         BeginStartupWindowFit();
         CompleteStartInTrayAfterOpen();
+        if (hiddenForTray)
+            Activated += ShowNumericRepairAfterActivation;
+        else
+            ShowNumericRepairNotice();
         // The localized sentence names file names only; the technical detail stays in the log (Config.LoadWarning).
         if (_config.LocalizedLoadWarning() is { } loadWarning)
         {
@@ -545,6 +549,20 @@ public partial class MainWindow : Window
 
         _knownWarnings.Clear();
         _knownWarnings.UnionWith(currentWarnings);
+    }
+
+    private void ShowNumericRepairAfterActivation(object? sender, EventArgs e)
+    {
+        Activated -= ShowNumericRepairAfterActivation;
+        ShowNumericRepairNotice();
+    }
+
+    private void ShowNumericRepairNotice()
+    {
+        if (_config.TakeNumericRepairNotice() is not { } message) return;
+        Window dialog = Desktop.Controls.DialogPrompt.BuildNotice(Texts.T("settings.load.numericRepairTitle"),
+            message, Texts.T("action.close"), "SettingsNumericRepair", selectable: true);
+        _ = dialog.ShowDialog(this);
     }
 
     private async Task RestoreSessionAsync()
@@ -1430,6 +1448,8 @@ public partial class MainWindow : Window
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
+            if (candidate.ImportedSettings is { } imported)
+                ApplyImportedViewPreferences(imported);
             ApplyMediaLayoutAfterSettings(mediaTagListWidthBefore, mediaTagListHeightBefore, mediaTileGapBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();

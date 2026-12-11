@@ -26,32 +26,33 @@ public enum SettingsImportError
 public sealed record SettingsImportResult(Config? Settings, SettingsImportError Error)
 {
     public bool IsSuccess => Error == SettingsImportError.None && Settings != null;
+    public IReadOnlyList<string> SkippedPaths { get; init; } = [];
 }
 
-internal readonly record struct BooruViewPreferenceImport(bool? PreviewPrivacy, bool? MediaInfoExpanded, bool? SourceTagsExpanded)
+/// <summary>The portable keys this file supplied, in the order needed by Config's layout aliases.</summary>
+internal sealed class ImportedSettingsFields(JsonPropertyInfo[] fields)
 {
-    internal bool DiffersFrom(Config config) =>
-        (PreviewPrivacy is { } privacy && privacy != config.BooruPreviewPrivacy)
-        || (MediaInfoExpanded is { } info && info != config.BooruMediaInfoExpanded)
-        || (SourceTagsExpanded is { } tags && tags != config.BooruSourceTagsExpanded);
+    internal int Count => fields.Length;
+    internal bool Contains(string key) => fields.Any(field => field.Name == key);
 
-    internal void ApplyTo(Config config)
+    internal void Apply(Config source, Config target, bool includeDownloadPath = true)
     {
-        if (PreviewPrivacy is { } privacy) config.BooruPreviewPrivacy = privacy;
-        if (MediaInfoExpanded is { } info) config.BooruMediaInfoExpanded = info;
-        if (SourceTagsExpanded is { } tags) config.BooruSourceTagsExpanded = tags;
+        foreach (JsonPropertyInfo field in fields)
+        {
+            if (!includeDownloadPath && field.Name == nameof(Config.DownloadPath)) continue;
+            field.Set!(target, field.Get!(source));
+        }
     }
-}
 
-internal sealed class LayoutSettingsImport((JsonPropertyInfo Property, object? Value)[] values)
-{
-    internal bool DiffersFrom(Config config) =>
-        values.Any(entry => !Equals(entry.Property.Get!(config), entry.Value));
-
-    internal void ApplyTo(Config config)
+    /// <summary>Keeps the imported value when opening the form represented it at less precision or through a compatibility setting.</summary>
+    internal void RestoreUnedited(Config imported, JsonObject initialForm, Config edited)
     {
-        foreach (var (property, value) in values)
-            property.Set!(config, value);
+        JsonObject currentForm = SettingsTransfer.SerializeSnapshot(edited);
+        foreach (JsonPropertyInfo field in fields)
+        {
+            if (JsonNode.DeepEquals(initialForm[field.Name], currentForm[field.Name]))
+                field.Set!(edited, field.Get!(imported));
+        }
     }
 }
 
@@ -67,48 +68,6 @@ public static class SettingsTransfer
     private static readonly string[] ForeignSchemaMarkers = ["$schema", "apiVersion", "kind"];
     private static readonly Lazy<HashSet<string>> KnownPortableSettingKeys = new(BuildKnownPortableSettingKeys);
     private static readonly Lazy<Dictionary<string, JsonPropertyInfo>> ConfigPropertiesByName = new(BuildConfigPropertiesByName);
-
-    // These portable values have no settings row to carry them through the editor draft.
-    private static readonly string[] LayoutSettingsKeys =
-    [
-        nameof(Config.InspectorPostLimit),
-        nameof(Config.InspectorStartupTab),
-        nameof(Config.InspectorSplitMode),
-        nameof(Config.InspectorSplitFacts),
-        nameof(Config.InspectorSplitPostsPercent),
-        nameof(Config.InspectorExcerptLines),
-        nameof(Config.InspectorMediaHeightPercent),
-        nameof(Config.InspectorMediaStrip),
-        nameof(Config.InspectorQuoteLines),
-        nameof(Config.InspectorReplyRefs),
-        nameof(Config.DownloadsInspectorDockWidth),
-        nameof(Config.DownloadsDetailsDockSize),
-        nameof(Config.DownloadsDetailsDockHeight),
-        nameof(Config.DownloadsDetailsListRows),
-        nameof(Config.ThreadPreviewPlacement),
-        nameof(Config.DownloadsLayoutLocked),
-        nameof(Config.DownloadsPanelDrag),
-        nameof(Config.MediaLayoutLocked),
-        nameof(Config.MediaPanelDrag),
-        nameof(Config.MediaPanelPlacement),
-        nameof(Config.MediaSidebarPostExpanded),
-        nameof(Config.MediaPanelDockHeight),
-        nameof(Config.ReaderMediaSidebarPlacement),
-        nameof(Config.ReaderMediaSidebarDockHeight),
-        nameof(Config.ReaderMediaSidebarLayoutLocked),
-        nameof(Config.TaggingPanelPlacement),
-        nameof(Config.TaggingPanelDockHeight),
-        nameof(Config.TaggingPanelStageWidth),
-        nameof(Config.BooruMediaStageWidth),
-        nameof(Config.TaggingPanelLayoutLocked),
-        nameof(Config.BooruMediaSidebarPlacement),
-        nameof(Config.BooruMediaSidebarDockHeight),
-        nameof(Config.BooruMediaSidebarLayoutLocked),
-        nameof(Config.ArchiveThreadListHidden),
-        nameof(Config.ArchiveThreadListRight),
-        nameof(Config.ArchiveIndexRetryMaxSeconds),
-        nameof(Config.ArchiveInventoryCacheKiB),
-    ];
 
     /// <summary>
     /// Returns the current settings in the same JSON shape as <see cref="Config"/> serialization, with
@@ -134,6 +93,10 @@ public static class SettingsTransfer
             document.Remove(key);
 
         // SchemaVersion remains the Config schema marker so the document can be read by the existing settings serializer.
+        // Older profile serializers omitted these false values. A current export carries
+        // them explicitly so it can also turn the corresponding target preferences off.
+        document.TryAdd(nameof(Config.FollowSystemAccent), false);
+        document.TryAdd(nameof(Config.ArchiveThreadListRight), false);
         document["ExportedBy"] = ExportedByPrefix + version;
         return document;
     }
@@ -243,20 +206,23 @@ public static class SettingsTransfer
                 cleaned.Remove(key);
             cleaned.Remove("ExportedBy");
 
-            bool hasCustomDownloadPath = false;
-            if (root.TryGetProperty(nameof(Config.DownloadPath), out JsonElement downloadPathElement))
+            List<string> skippedPaths = [];
+            foreach (string key in new[] { nameof(Config.DownloadPath), nameof(Config.YtDlpExecutablePath), nameof(Config.PluginEditorExecutable) })
             {
-                if (downloadPathElement.ValueKind == JsonValueKind.Null
-                    || (downloadPathElement.ValueKind == JsonValueKind.String
-                        && string.IsNullOrWhiteSpace(downloadPathElement.GetString())))
-                {
-                    cleaned.Remove(nameof(Config.DownloadPath));
-                }
-                else
-                {
-                    hasCustomDownloadPath = true;
-                }
+                if (!root.TryGetProperty(key, out JsonElement value) || value.ValueKind != JsonValueKind.String
+                    || !IsForeignAbsolutePath(value.GetString()!.Trim())) continue;
+                cleaned.Remove(key);
+                skippedPaths.Add(key);
+                // Keep the existing editor command and its arguments together.
+                if (key == nameof(Config.PluginEditorExecutable))
+                    cleaned.Remove(nameof(Config.PluginEditorArguments));
             }
+
+            string? downloadPath = cleaned[nameof(Config.DownloadPath)]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(downloadPath))
+                cleaned.Remove(nameof(Config.DownloadPath));
+            else if (downloadPath.Any(char.IsControl) || !Path.IsPathFullyQualified(downloadPath))
+                return new(null, SettingsImportError.OutOfRange);
 
             Config? candidate;
             try
@@ -279,6 +245,7 @@ public static class SettingsTransfer
             {
                 candidate.CloseToTray = candidate.MinimizeToTray;
                 candidate.MinimizeToTray = false;
+                cleaned[nameof(Config.CloseToTray)] = candidate.CloseToTray;
             }
 
             // Documented pre-1.1.0 migration: only exports explicitly authored before 1.1.0 had uncapped maxima for these three limits.
@@ -291,9 +258,6 @@ public static class SettingsTransfer
                 if (candidate.MinimumFreeSpaceGiB > Config.MinimumFreeSpaceGiBMaximum)
                     candidate.MinimumFreeSpaceGiB = Config.MinimumFreeSpaceGiBMaximum;
             }
-
-            if (hasCustomDownloadPath && (candidate.DownloadPath.Any(char.IsControl) || !HasRootedDownloadPath(candidate.DownloadPath)))
-                return new(null, SettingsImportError.OutOfRange);
 
             SettingsImportError shortcutError = ValidateImportedShortcuts(candidate.ShortcutBindings);
             if (shortcutError != SettingsImportError.None)
@@ -313,17 +277,16 @@ public static class SettingsTransfer
             }
 
             Config snapshot = CreatePortableSnapshot(candidate);
-            var layout = LayoutSettingsKeys.Where(cleaned.ContainsKey)
-                .Select(key => properties[key])
-                .Select(property => (property, property.Get!(candidate)))
-                .ToArray();
-            snapshot.ImportedLayoutSettings = new(layout);
-            snapshot.ImportedLayoutSettings.ApplyTo(snapshot);
-            snapshot.ImportedBooruViewPreferences = new(
-                cleaned.ContainsKey(nameof(Config.BooruPreviewPrivacy)) ? candidate.BooruPreviewPrivacy : null,
-                cleaned.ContainsKey(nameof(Config.BooruMediaInfoExpanded)) ? candidate.BooruMediaInfoExpanded : null,
-                cleaned.ContainsKey(nameof(Config.BooruSourceTagsExpanded)) ? candidate.BooruSourceTagsExpanded : null);
-            return new(snapshot, SettingsImportError.None);
+            HashSet<string> supplied = new(cleaned.Select(pair => pair.Key), StringComparer.Ordinal);
+            if (supplied.Remove(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop)))
+                supplied.Add(nameof(Config.DisableEffectsOnBatteryOrRdp));
+            snapshot.ImportedSettings = new(properties.Values
+                .Where(property => supplied.Contains(property.Name) && knownKeys.Contains(property.Name)
+                    && property.Get != null && property.Set != null)
+                .OrderBy(property => property.Name == nameof(Config.WorkspaceMode) ? -1
+                    : property.Name == nameof(Config.LayoutProfiles) ? 1 : 0)
+                .ToArray());
+            return new(snapshot, SettingsImportError.None) { SkippedPaths = skippedPaths.ToArray() };
         }
     }
 
@@ -362,7 +325,7 @@ public static class SettingsTransfer
 
     private static readonly HashSet<string> ExcludedKeySet = new(ExcludedKeys, StringComparer.Ordinal);
 
-    private static JsonObject SerializeSnapshot(Config snapshot)
+    internal static JsonObject SerializeSnapshot(Config snapshot)
     {
         JsonNode? node = JsonSerializer.SerializeToNode(snapshot, ConfigJsonContext.Default.Config);
         return node?.AsObject() ?? throw new InvalidOperationException("Config serialization returned no object.");
@@ -976,7 +939,6 @@ public static class SettingsTransfer
         keys.Remove("ExportedBy");
         keys.Add(nameof(Config.MinimizeToTray));
         keys.Add(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop));
-        keys.UnionWith(LayoutSettingsKeys);
         return keys;
     }
 
@@ -1170,9 +1132,14 @@ public static class SettingsTransfer
         return SettingsImportError.None;
     }
 
-    private static bool HasRootedDownloadPath(string path) =>
-        Path.IsPathRooted(path)
-        || (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/');
+    private static bool IsForeignAbsolutePath(string path)
+    {
+        bool windowsDrive = path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/';
+        bool windowsUnc = path.StartsWith(@"\\", StringComparison.Ordinal);
+        return OperatingSystem.IsWindows()
+            ? path.StartsWith('/') && !Path.IsPathFullyQualified(path)
+            : windowsDrive || windowsUnc;
+    }
 
     private static bool IsIntegerLiteral(string rawText)
     {

@@ -1,12 +1,14 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -55,7 +57,13 @@ public sealed class SettingsTransferImportTests : IDisposable
     public void ImportedLayoutAndArchiveValuesSurviveSaveAndRespectMissingKeys(bool legacy) => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         using TempDirectory downloads = new();
-        Config live = new() { DownloadPath = downloads.Path, ArchiveThreadListHidden = true, DownloadsInspectorDockWidth = 500 };
+        Config live = new()
+        {
+            DownloadPath = downloads.Path,
+            ArchiveThreadListHidden = true,
+            DownloadsInspectorDockWidth = 500,
+            MediaSidebarPostExpanded = false,
+        };
         Config source = live.Clone();
         source.ThreadPreviewPlacement = ThreadPreviewPlacement.Left;
         source.DownloadsLayoutLocked = source.MediaLayoutLocked = source.ReaderMediaSidebarLayoutLocked = true;
@@ -363,6 +371,162 @@ public sealed class SettingsTransferImportTests : IDisposable
     }
 
     [Fact]
+    public void ExportImportSaveAndReloadRoundTripsEveryPortableKey()
+        => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using TempDirectory downloads = new();
+        using TempDirectory target = new();
+        Config source = new()
+        {
+            DownloadPath = downloads.Path,
+            WorkspaceMode = "Advanced",
+            RecheckTimer = 237,
+            MaxParallelDownloads = 7,
+            BandwidthLimiter = 3_927_111,
+            MediaSort = "Size",
+            MediaSortDirection = "Reversed",
+            MediaTagListSort = "Name",
+            GalleryFitMode = "Width",
+            ReaderInlineVideo = true,
+            DeletionMarkLimit = 350,
+            HeaderTaglineFixedId = "r130",
+            FollowSystemAccent = true,
+            ToolbarLayouts = """{"ReaderToolbar":{"labels":"icons","order":["reader.find","reader.media"]}}""",
+            PersonalAppearance = new() { ReaderFontDip = 19, DensityPercent = 110 },
+            ThemeOverrides = ThemeColorOverrides.Create([new("Workspace.Accent", "#1D5E3A")], null),
+            PluginEditorExecutable = "editor",
+            PluginEditorArguments = ["{file}", "--canary"],
+            ShortcutBindings = new ShortcutBindingsSection().WithSingleKeyShortcuts(false),
+            WindowWidth = 1777,
+            WindowHeight = 955,
+            DownloadsPaused = true,
+            LastExportDirectory = downloads.Path,
+        };
+        Assert.Equal(UserThemeError.None, UserThemeLibrary.Empty.TryAdd("Round trip", ThemeTokenTheme.Dark,
+            ThemeColorOverrides.Create(null, [new("Workspace.Accent", "#8AACFF")]), out var library, out var theme));
+        source.UserThemes = library;
+        source.Theme = theme!.Preference;
+        foreach (string view in new[] { "Advanced", "Simple", "Barebones" })
+        {
+            PresentationProfile layout = source.GetLayoutProfile(view);
+            layout.ArchiveSplitWidth = 410 + view.Length;
+            layout.ColumnWidths["Thread.Title"] = 143 + view.Length;
+            layout.ColumnVisibility["Thread.Title"] = view != "Simple";
+            layout.ColumnOrder["Thread.Title"] = view.Length;
+            layout.ReadingFontSize = view == "Barebones" ? "Small" : "Large";
+            layout.CompactDensity = view == "Advanced";
+        }
+
+        source.Validate();
+        JsonObject exported = SettingsTransfer.Export(source, "1.2.0");
+        SettingsImportResult result = SettingsTransfer.TryImport(exported.ToJsonString());
+        Assert.True(result.IsSuccess, result.Error.ToString());
+        Config live = Config.LoadConfig(target.Path);
+        live.DownloadPath = downloads.Path;
+        live.WindowWidth = 1120;
+        live.WindowHeight = 810;
+        live.SaveConfig();
+        int saves = 0;
+        using SettingsEditor editor = new(live, candidate =>
+        {
+            Config committed = live.Clone();
+            committed.CopySettingsFieldsFrom(candidate.Clone());
+            committed.SaveConfig();
+            return Task.CompletedTask;
+        }) { IsAvailable = true };
+        editor.Saved += (_, _) => saves++;
+        editor.LoadPortableSettingsIntoDraft(result.Settings!);
+        Assert.Equal(theme.Preference, editor.SelectedTheme?.Value);
+        Assert.NotEqual(source.MediaSort, live.MediaSort);
+
+        editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => !editor.IsBusy, "settings round trip saved");
+        Assert.False(editor.HasError, editor.ErrorDetails ?? editor.ErrorMessage);
+        Assert.Equal(1, saves);
+
+        Config reloaded = Config.LoadConfig(target.Path);
+        JsonObject reexported = SettingsTransfer.Export(reloaded, "1.2.0");
+        Assert.Equal(exported.Select(pair => pair.Key).Order(), reexported.Select(pair => pair.Key).Order());
+        Assert.Empty(exported.Where(pair => !JsonNode.DeepEquals(pair.Value, reexported[pair.Key]))
+            .Select(pair => $"{pair.Key}: {pair.Value} != {reexported[pair.Key]}"));
+        Assert.Equal(1120, reloaded.WindowWidth);
+        Assert.Equal(810, reloaded.WindowHeight);
+        Assert.False(reloaded.DownloadsPaused);
+        Assert.Empty(reloaded.LastExportDirectory);
+    });
+
+    [Fact]
+    public void DirtyDraftPromptsBeforeReplacementAndForeignPathsKeepTheLocalValues()
+        => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        string localExecutable = Path.Combine(downloads.Path, "yt-dlp");
+        string foreignExecutable = OperatingSystem.IsWindows() ? "/opt/yt-dlp" : @"C:\tools\yt-dlp.exe";
+        string foreignDownloadRoot = OperatingSystem.IsWindows() ? "/opt/downloads" : @"C:\downloads";
+        Config live = new() { DownloadPath = downloads.Path, YtDlpExecutablePath = localExecutable, RecheckTimer = 140 };
+        using SettingsEditor editor = new(live, _ => Task.CompletedTask) { IsAvailable = true };
+        Window owner = new() { Content = editor };
+        owner.Show();
+        try
+        {
+            JsonObject portable = new()
+            {
+                ["SchemaVersion"] = 1,
+                ["RecheckTimer"] = 215,
+                ["DownloadPath"] = foreignDownloadRoot,
+                ["YtDlpExecutablePath"] = foreignExecutable,
+                ["MediaSort"] = "Size",
+            };
+            byte[] bytes = Encoding.UTF8.GetBytes(portable.ToJsonString());
+            SettingsImportResult parsed = SettingsTransfer.TryImport(bytes);
+            Assert.True(parsed.IsSuccess, parsed.Error.ToString());
+            Assert.Equal(new[] { "DownloadPath", "YtDlpExecutablePath" }, parsed.SkippedPaths);
+
+            editor.RecheckTimer = 199;
+            Assert.True(editor.HasUnsavedChanges);
+            Task Start() => editor.ImportSettingsIntoDraftAsync(new OpenProvider
+            {
+                Result = Task.FromResult<IReadOnlyList<IStorageFile>>([new ImportMemoryFile(bytes)])
+            });
+            Window Prompt()
+            {
+                BooruComponentDispatcher.WaitUntil(() => owner.OwnedWindows.Any(window =>
+                    AutomationProperties.GetAutomationId(window) == "SettingsImportReplaceDraft"), "import confirmation");
+                return Assert.Single(owner.OwnedWindows);
+            }
+
+            Task rejected = Start();
+            Prompt().Close(false);
+            BooruComponentDispatcher.Wait(rejected.WaitAsync(Watchdog));
+            Assert.Equal(199m, editor.RecheckTimer);
+            Assert.Equal(140, live.RecheckTimer);
+
+            Task accepted = Start();
+            Prompt().Close(true);
+            BooruComponentDispatcher.Wait(accepted.WaitAsync(Watchdog));
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            Assert.Equal(215m, editor.RecheckTimer);
+            Assert.Equal(downloads.Path, editor.DownloadPath);
+            Assert.Equal(localExecutable, editor.YtDlpExecutablePath);
+            Assert.Contains("YtDlpExecutablePath", editor.StatusMessage);
+            Assert.Equal(140, live.RecheckTimer);
+
+            editor.RecheckTimer = 231;
+            int saves = 0;
+            editor.Saved += (_, _) => saves++;
+            editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => !editor.IsBusy, "edited import saved");
+            Assert.False(editor.HasError, editor.ErrorDetails ?? editor.ErrorMessage);
+            Assert.Equal(1, saves);
+            Assert.Equal(231, live.RecheckTimer);
+            Assert.Equal("Size", live.MediaSort);
+            Assert.Equal(localExecutable, live.YtDlpExecutablePath);
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
     public void AllNewTransferKeysExistAndDifferFromEnglishInBundledPacks()
     {
         string[] keys =
@@ -371,6 +535,12 @@ public sealed class SettingsTransferImportTests : IDisposable
             "settings.transfer.import",
             "settings.transfer.importTitle",
             "settings.transfer.imported",
+            "settings.transfer.importReplaceTitle",
+            "settings.transfer.importReplaceQuestion",
+            "settings.transfer.importReplaceSummary",
+            "settings.transfer.importReplaceAccept",
+            "settings.transfer.importSkippedPaths",
+            "settings.transfer.importedWithSkippedPaths",
             "settings.transfer.importUnsupported",
             "settings.transfer.importOutOfRange",
             "settings.transfer.importFailed",

@@ -234,6 +234,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            Config.PersistNumericRepair(_profileLease, _profileStartupAdmission!);
             StartDownloadsWarmstartRead(_profileStartupAdmission!, _startupCancellation.Token);
             FavoriteExportPendingJournal.RecoverAtStartup(_profileLease.ProfileDirectory);
             ApplySqliteTuning(Config);
@@ -875,6 +876,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(settings);
         Config frozen = settings.Clone();
+        settings.ImportedSettings?.Apply(settings, frozen);
         // Clone starts a new editing baseline. Admission freezes an existing draft instead:
         // retain its original merge baseline, independently of later caller edits.
         frozen.SettingsBaselineCompactDensity = settings.SettingsBaselineCompactDensity;
@@ -953,7 +955,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     CommitDownloadsSettings(candidate, admission);
                     PublishConfig(candidate);
                 }, admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
-            if (settings.ImportedBooruViewPreferences.PreviewPrivacy is not null)
+            if (settings.ImportedSettings?.Contains(nameof(Config.BooruPreviewPrivacy)) == true)
                 LocalMediaContent.SetPreviewPrivacy(Config.BooruPreviewPrivacy);
             _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();

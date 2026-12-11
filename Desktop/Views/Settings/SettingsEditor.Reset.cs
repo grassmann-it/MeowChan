@@ -451,8 +451,8 @@ public partial class SettingsEditor
             case SettingsResetScope.Notifications: ResetNotificationsDraft(); break;
             case SettingsResetScope.Behavior: ResetBehaviorDraft(); break;
             case SettingsResetScope.All:
-                _importedBooruViewPreferences = default;
-                _importedLayoutSettings = null;
+                ClearImportedSettings();
+                RefreshThemeChoices(_config.Theme);
                 ResetInterfaceDraft();
                 ResetReadingMediaDraft();
                 ResetDownloadsDraft();

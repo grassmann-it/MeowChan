@@ -165,7 +165,23 @@ public partial class SettingsEditor
             SettingsImportResult result = SettingsTransfer.TryImport(bytes);
             if (result.IsSuccess)
             {
-                LoadPortableSettingsIntoDraft(result.Settings!);
+                Config imported = result.Settings!;
+                string? skipped = result.SkippedPaths.Count == 0 ? null
+                    : Texts.T("settings.transfer.importSkippedPaths", string.Join(", ", result.SkippedPaths));
+                if (HasDraftChangesForStatus())
+                {
+                    if (TopLevel.GetTopLevel(this) is not Window owner) return;
+                    string summary = Texts.T("settings.transfer.importReplaceSummary", imported.ImportedSettings!.Count);
+                    if (skipped != null) summary += "\n\n" + skipped;
+                    if (!await DialogPrompt.ConfirmAsync(owner, Texts.T("settings.transfer.importReplaceTitle"),
+                            Texts.T("settings.transfer.importReplaceQuestion"), Texts.T("settings.transfer.importReplaceAccept"),
+                            Texts.T("action.cancel"), automationId: "SettingsImportReplaceDraft", detail: summary))
+                        return;
+                }
+                if (_isClosed || cancellation.IsCancellationRequested) return;
+                LoadPortableSettingsIntoDraft(imported);
+                if (skipped != null)
+                    SetStatusMessage("settings.transfer.importedWithSkippedPaths", string.Join(", ", result.SkippedPaths));
                 return;
             }
 
@@ -200,20 +216,25 @@ public partial class SettingsEditor
     {
         ArgumentNullException.ThrowIfNull(imported);
         if (_isClosed) return;
+        Config draft = _config.Clone();
+        imported.ImportedSettings?.Apply(imported, draft);
+        draft.Validate();
         using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
-        _personalAppearanceDraft = imported.PersonalAppearance;
-        _importedBooruViewPreferences = imported.ImportedBooruViewPreferences;
-        _importedLayoutSettings = imported.ImportedLayoutSettings;
-        _importedReadingFontSize = imported.ReadingFontSize;
+        _importedSettings = imported;
+        _downloadRootReselected = false;
+        _personalAppearanceDraft = draft.PersonalAppearance;
+        _importedReadingFontSize = draft.ReadingFontSize;
         _readingFontSizeEdited = false;
-        ResetInterfaceDraft(imported);
-        ResetReadingMediaDraft(imported);
-        ResetDownloadsDraft(imported);
-        ResetWorkerBudgetsDraft(imported);
-        ResetUpdatesDraft(imported);
-        ResetNotificationsDraft(imported);
-        ResetBehaviorDraft(imported);
-        ShortcutsEditor.ImportDraft(imported.ShortcutBindings);
+        RefreshThemeChoices(draft.Theme);
+        ResetInterfaceDraft(draft);
+        ResetReadingMediaDraft(draft);
+        ResetDownloadsDraft(draft);
+        ResetWorkerBudgetsDraft(draft);
+        ResetUpdatesDraft(draft);
+        ResetNotificationsDraft(draft);
+        ResetBehaviorDraft(draft);
+        ShortcutsEditor.ImportDraft(draft.ShortcutBindings);
+        _importedFormBaseline = SettingsTransfer.SerializeSnapshot(BuildSettingsCandidate(draft.DownloadPath, draft.ShortcutBindings));
         ClearFieldErrors();
         ClearGalleryPlaybackError();
         RaisePersonalAppearanceResetAvailability();
@@ -223,6 +244,14 @@ public partial class SettingsEditor
         SweepGroups();
         UpdateGoToFieldButton();
         NotifyDraftStatusChanged();
+    }
+
+    private void ClearImportedSettings()
+    {
+        _importedSettings = null;
+        _importedFormBaseline = null;
+        _importedReadingFontSize = null;
+        _readingFontSizeEdited = false;
     }
 
     private void RaiseTransferTextsChanged()
