@@ -31,7 +31,9 @@ public sealed class ThreadPreviewRulesTests
     [InlineData(InspectorSplitMode.Auto, 599, false)]
     [InlineData(InspectorSplitMode.Auto, 600, true)]
     [InlineData(InspectorSplitMode.On, 545, false)]
-    [InlineData(InspectorSplitMode.On, 546, true)]
+    [InlineData(InspectorSplitMode.On, 546, false)]
+    [InlineData(InspectorSplitMode.On, 547, false)]
+    [InlineData(InspectorSplitMode.On, 548, true)]
     [InlineData(InspectorSplitMode.Off, 1200, false)]
     public void SplitRequiresRoomForBothPanes(InspectorSplitMode mode, double width, bool expected) =>
         Assert.Equal(expected, ThreadPreviewRules.Split(mode, width));

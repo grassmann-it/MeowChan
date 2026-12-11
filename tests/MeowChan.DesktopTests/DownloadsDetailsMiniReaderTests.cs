@@ -204,6 +204,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public void TheReadingLayoutResizesAndOnlyItsPostsTabShowsTheSplitGrip(ThreadPreviewPlacement placement) => RunWithGrid(async fixture =>
     {
+        using DockLayoutCycleProbe cycles = new();
         MainWindow window = fixture.Window;
         Config config = window.SessionHost.Config;
         config.ThreadPreviewPlacement = placement;
@@ -244,15 +245,20 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Same(workspace, inspector.GetVisualParent());
         Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(inspector));
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
-        Assert.True(media.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= list.Bounds.Left);
-        Assert.Equal(58, recent.ColumnDefinitions[0].Width.Value);
-        Assert.Equal(42, recent.ColumnDefinitions[2].Width.Value);
-        double available = recent.Bounds.Width - ThreadPreviewRules.SplitGrip;
+        Assert.Equal(new Control[] { list, grip, media }, recent.Children.Take(3).ToArray());
+        Assert.Equal(0, Grid.GetColumn(list));
+        Assert.Equal(1, Grid.GetColumn(grip));
+        Assert.Equal(2, Grid.GetColumn(media));
+        Assert.True(list.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
+        Assert.Equal(8, grip.Bounds.Width, 0);
+        Assert.Equal(42, recent.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(58, recent.ColumnDefinitions[2].Width.Value);
+        double available = recent.Bounds.Width - grip.Bounds.Width;
         Assert.InRange(list.Bounds.Width, available * .42 - 1, available * .42 + 1);
         Assert.InRange(media.Bounds.Width, available * .58 - 1, available * .58 + 1);
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        Point end = start - new Vector(available * .06, 0);
+        Point end = start + new Vector(available * .06, 0);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
@@ -261,14 +267,26 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
         Assert.Equal(48, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
+
         Assert.True(grip.Focus());
-        foreach ((Key key, int expected) in new[] { (Key.Right, 46), (Key.Left, 48), (Key.Home, 30), (Key.End, 70), (Key.Enter, 42) })
+        double gripPosition = grip.Bounds.Left;
+        double mediaWidth = media.Bounds.Width;
+        PressGripKey(Key.Left);
+        Assert.Equal(47, config.InspectorSplitPostsPercent);
+        Assert.True(grip.Bounds.Left < gripPosition && media.Bounds.Width > mediaWidth);
+        if (placement == ThreadPreviewPlacement.Right)
+            Assert.InRange(gripPosition - grip.Bounds.Left, 7, 9);
+        PressGripKey(Key.Right);
+        Assert.Equal(48, config.InspectorSplitPostsPercent);
+        Assert.InRange(grip.Bounds.Left, gripPosition - 1, gripPosition + 1);
+        Assert.InRange(media.Bounds.Width, mediaWidth - 1, mediaWidth + 1);
+        foreach ((Key key, int expected) in new[] { (Key.Home, 30), (Key.End, 70), (Key.Enter, 42), (Key.Right, 43) })
         {
-            window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
-            window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
-            fixture.Layout();
+            PressGripKey(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
         }
+        await window.SessionHost.FlushPreferencesAsync();
+        Assert.Equal(43, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
 
         fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.True(fixture.Find<Grid>("InspectorLayout").RowDefinitions[3].Height.IsStar);
@@ -280,7 +298,18 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             width.Width = new GridLength(320);
             fixture.Layout();
             Assert.False(list.SplitMode);
+            Assert.Equal(GridLength.Star, recent.ColumnDefinitions[0].Width);
+            Assert.Equal(new GridLength(0), recent.ColumnDefinitions[2].Width);
+            width.Width = new GridLength(880);
+            fixture.Layout();
         }
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            fixture.Layout();
+            return grip.IsEffectivelyVisible && recent.ColumnDefinitions[0].Width.Value == 43;
+        }, "the remembered Posts share after reopening the split");
+        Assert.Equal(57, recent.ColumnDefinitions[2].Width.Value);
+        Assert.InRange(list.Bounds.Width, available * .43 - 1, available * .43 + 1);
 
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, 800);
@@ -289,6 +318,14 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Equal(320, fixture.Find<Border>("WorkspaceInspector").Bounds.Width);
         Assert.False(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter").IsVisible);
         Assert.False(list.SplitMode);
+        cycles.AssertNoCycles("Downloads Posts split sizing");
+
+        void PressGripKey(Key key)
+        {
+            window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
+            fixture.Layout();
+        }
     });
 
     [Fact]

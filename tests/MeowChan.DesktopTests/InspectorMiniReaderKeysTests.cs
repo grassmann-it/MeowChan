@@ -2897,6 +2897,42 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Fact]
+    public Task WideRightDockPlacesTheStageOutsideInPostsAndMedia() => RunAsync(async (window, downloads, recent) =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the wide Posts split");
+        var dock = downloads.Find<Border>("WorkspaceInspector");
+        Assert.Equal(2, Grid.GetColumn(dock));
+        Assert.Equal(0, Grid.GetRow(dock));
+        Assert.Equal(1000, dock.Bounds.Width, 0);
+
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage picture");
+        AssertOrder(recent, downloads.Find<Control>("InspectorSplitGrip"), downloads.Find<Grid>("InspectorSplitPane"));
+
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the wide Media raster");
+        media.SelectAndReveal(2);
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null, "the Media stage picture");
+        AssertOrder(media, downloads.Find<Control>("InspectorMediaStageGrip"), downloads.Find<Grid>("InspectorMediaStageHost"));
+        cycles.AssertNoCycles("Downloads wide right dock in Posts and Media");
+
+        static void AssertOrder(Control list, Control grip, Control stage)
+        {
+            Assert.True(list.IsEffectivelyVisible && grip.IsEffectivelyVisible && stage.IsEffectivelyVisible);
+            Assert.True(list.Bounds.Width > 0 && grip.Bounds.Width > 0 && stage.Bounds.Width > 0);
+            Assert.True(list.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= stage.Bounds.Left);
+        }
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.DownloadsInspectorDockWidth = 1000;
+    });
+
+    [Fact]
     public Task SplitRatingAndTagsUseTheFlyoutAndReturnFocusToThePost() => RunAsync(async (window, downloads, recent) =>
     {
         using DockLayoutCycleProbe cycles = new();
@@ -2916,6 +2952,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         ListBoxItem post = Row(recent, "105");
         Assert.True(post.Focus());
+        var selectedPost = Assert.IsType<InspectorRecentPost>(recent.SelectedItem);
         GalleryEntryKey selected = window.InspectorSplitCurrent!.EntryKey;
         Button action = Assert.Single(sidebar.HeaderRow.GetVisualDescendants().OfType<Button>(),
             button => button.Name == "InspectorSplitRateAndTag");
@@ -2943,6 +2980,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
         await UntilAsync(downloads, () => Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")) == 0 && recent.SplitMode,
             "the same split in the right dock");
+        Assert.Same(selectedPost, recent.SelectedItem);
         Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
         Assert.True(post.IsFocused);
         Assert.False(sidebar.UsesHorizontalContentLayout);
@@ -2979,7 +3017,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ActionLabelRow actions = Assert.Single(pane.Children.OfType<ActionLabelRow>());
         Assert.True(actions.IsEffectivelyVisible);
         Assert.True(actions.Bounds.Top >= sidebar.Bounds.Bottom);
-        Assert.True(pane.Bounds.Right <= recent.Bounds.Left);
+        Assert.True(recent.Bounds.Right <= pane.Bounds.Left);
         var collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
         collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         downloads.Layout();
