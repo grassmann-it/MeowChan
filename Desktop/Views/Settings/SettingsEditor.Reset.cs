@@ -93,7 +93,7 @@ public partial class SettingsEditor
     private void InitializeResetIcons()
     {
         foreach (string name in SectionResetButtonNames.Concat(GroupResetButtonNames))
-            if (this.FindControl<Button>(name) is { } button) CommandBindings.EnsureIconBeforeText(button, "rotate-ccw", opensMenu: true);
+            if (this.FindControl<Button>(name) is { } button) CommandBindings.EnsureIconBeforeText(button, "rotate-ccw");
         foreach (string name in GroupResetButtonNames)
             if (this.FindControl<Button>(name) is { } button) button.IsVisible = false;
         ResetDownloadsButton.IsVisible = false;
