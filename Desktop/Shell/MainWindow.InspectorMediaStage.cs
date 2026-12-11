@@ -26,7 +26,7 @@ public partial class MainWindow
     internal ReaderMediaSidebar? InspectorMediaStage { get; private set; }
     internal ReaderInlineVideoSlot? InspectorMediaStageVideo { get; private set; }
     // r93: a video handed over from the Posts stage before the Media stage existed.
-    private (string Key, long Position)? _pendingInspectorStageResume;
+    private InlineVideoResume? _pendingInspectorStageResume;
     private MediaStageBar? _inspectorStageBar;
     private Button? _inspectorStageRate, _inspectorStageGallery, _inspectorStageMore;
     private ArchiveFavoriteButton? _inspectorStageFavorite;

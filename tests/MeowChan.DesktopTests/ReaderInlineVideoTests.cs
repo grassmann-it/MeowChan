@@ -44,6 +44,16 @@ public sealed class ReaderInlineVideoTests : IDisposable
     private static ReaderInlineVideoOptions On(int players = 2, bool autoplay = false) =>
         ReaderInlineVideoOptions.Default with { Enabled = true, MaxPlayers = players, AutoplayMuted = autoplay };
 
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, true, false)]
+    public void DownloadsHandoffKeepsThePlayingVideosMuteState(bool viewer, bool autoplay, bool sessionChoice, bool muted)
+    {
+        ReaderInlineVideoOptions options = On() with { StartMuted = false, SidebarStartMuted = false };
+        Assert.Equal(muted, ReaderInlineVideoRules.StartMutedForSlot(options, sessionChoice, viewer, autoplay, resumedMuted: muted));
+        Assert.Equal(!muted, ReaderInlineVideoRules.StartMutedForSlot(options, sessionChoice, viewer, autoplay, resumedMuted: null));
+    }
+
     private static async Task<ReaderInlineVideoController> Controller(ReaderInlineVideoOptions options)
     {
         ReaderInlineVideoController controller = new();
