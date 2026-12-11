@@ -39,7 +39,7 @@ public sealed partial class MediaStore
         token.ThrowIfCancellationRequested();
         string parked = Path.Combine(Path.GetDirectoryName(root)!, ReclaimPrefix + Guid.NewGuid().ToString("N"));
         Directory.Move(root, parked);
-        TryDelete(parked);
+        Directory.Delete(parked, recursive: true);
         return bytes;
     }
 
