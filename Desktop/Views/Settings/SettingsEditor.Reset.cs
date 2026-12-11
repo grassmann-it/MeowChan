@@ -58,7 +58,6 @@ public partial class SettingsEditor
     private ContextMenu? _sectionResetMenu;
     private Button? _downloadsSectionMenuButton;
     private Button? _workerBudgetsSectionMenuButton;
-    private bool _resetStatusVisible;
 
     private SettingsDefaults ResetDefaults => _resetDefaults ??= new SettingsDefaults();
     internal ContextMenu? OpenSectionResetMenuForTests => _sectionResetMenu is { IsOpen: true } menu ? menu : null;
@@ -323,7 +322,6 @@ public partial class SettingsEditor
         UpdateSectionResetMenuButtonPresentation(_downloadsSectionMenuButton, SettingsResetScope.Downloads);
         UpdateSectionResetMenuButtonPresentation(_workerBudgetsSectionMenuButton, SettingsResetScope.WorkerBudgets);
         CloseSectionResetMenu();
-        if (_resetStatusVisible) SettingsResetStatus.Text = Texts.T("settings.reset.done");
         if (_resetConfirmationPopover is { IsOpen: true })
             _resetConfirmationPopover.SetTexts(ResetScopeActionTitle(_resetConfirmationScope), ResetQuestion(_resetConfirmationScope),
                 Texts.T("settings.reset.confirm"), Texts.T("settings.reset.cancel"));
@@ -459,25 +457,10 @@ public partial class SettingsEditor
     private void ShowDraftResetStatus()
     {
         SetStatusMessage("settings.reset.done");
-        _resetStatusVisible = true;
-        SettingsResetStatus.Text = Texts.T("settings.reset.done");
-        SettingsResetStatus.IsVisible = true;
         SweepGroups();
         RefreshModifiedRows();
         UpdateGoToFieldButton();
         NotifyDraftStatusChanged();
-    }
-
-    /// <summary>
-    /// The reset confirmation ("defaults loaded into the draft") stops being true with the next edit, discard or save: those
-    /// write or replace the draft's values, so the header line must not keep claiming that the defaults are still in it.
-    /// </summary>
-    private void HideDraftResetStatus()
-    {
-        if (!_resetStatusVisible && !SettingsResetStatus.IsVisible) return;
-        _resetStatusVisible = false;
-        SettingsResetStatus.Text = string.Empty;
-        SettingsResetStatus.IsVisible = false;
     }
 
     private void ResetInterfaceDraft(Config? source = null)

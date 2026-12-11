@@ -215,7 +215,6 @@ public partial class SettingsEditor
         ClearFieldErrors();
         ClearGalleryPlaybackError();
         RaisePersonalAppearanceResetAvailability();
-        HideDraftResetStatus();
         ErrorDetails = null;
         SetErrorMessage(null);
         SetStatusMessage("settings.transfer.imported");

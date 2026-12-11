@@ -107,8 +107,6 @@ namespace MeowChan
 
         private void SetStatusMessage(string? key, params object?[] arguments)
         {
-            // Every other status supersedes the reset confirmation, so its own header line goes with it.
-            if (key != "settings.reset.done") HideDraftResetStatus();
             _statusMessageState = key == null ? null : new LocalizedMessage(key, arguments);
             StatusMessage = _statusMessageState?.Render();
         }

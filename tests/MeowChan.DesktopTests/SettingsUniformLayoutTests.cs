@@ -71,8 +71,6 @@ public sealed class SettingsUniformLayoutTests
         Assert.Equal("{x:Static local:SettingsHeaderLayout.SearchActionsMargin}", (string?)actions.Attribute("Margin"));
         Assert.Equal(10d, SettingsHeaderLayout.ContentInset);
         Assert.Equal(new Avalonia.Thickness(SettingsHeaderLayout.ContentInset, 0, SettingsHeaderLayout.ContentInset, 12), SettingsHeaderLayout.SearchActionsMargin);
-        Assert.Equal("{x:Static local:SettingsHeaderLayout.ResetStatusMargin}", (string?)Named("SettingsResetStatus").Attribute("Margin"));
-        Assert.Equal(new Avalonia.Thickness(0, 0, SettingsHeaderLayout.ContentInset, 0), SettingsHeaderLayout.ResetStatusMargin);
         // The content's own inset (its width is the column less both insets) is the same constant as the header's margin.
         Assert.Contains("sharedWidth - navigationWidth - navigationGap - 2 * SettingsHeaderLayout.ContentInset", Source("SettingsEditor.axaml.cs"));
         Assert.Equal(20d, 2 * SettingsHeaderLayout.ContentInset);

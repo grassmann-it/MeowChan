@@ -96,25 +96,24 @@ public sealed class SettingsResetCoverageTests : IDisposable
     public void TheResetStatusIsRetiredByTheNextEditAndByDiscard()
     {
         // "Defaults loaded into the draft. Save to apply them." is only true right after the reset. An edit or a discard
-        // replaces those defaults, so the header line must not keep claiming them (it used to stay for the page's lifetime).
+        // replaces those defaults, so the footer must reflect the current draft.
         WithEditors((editor, _) =>
         {
             editor.IsAvailable = true;
-            TextBlock status = editor.FindControl<TextBlock>("SettingsResetStatus")!;
+            TextBlock status = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Downloads);
             Assert.True(status.IsVisible);
             Assert.Equal(Texts.T("settings.reset.done"), status.Text);
 
             editor.RecheckTimer = 90;
-            Assert.False(status.IsVisible);
-            Assert.Equal(string.Empty, status.Text);
-            Assert.Equal(Texts.T("settings.unsaved"), editor.StatusMessage);
+            Assert.True(status.IsVisible);
+            Assert.Equal(Texts.T("settings.unsaved"), status.Text);
+            Assert.Equal(status.Text, editor.StatusMessage);
 
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Downloads);
             Assert.True(status.IsVisible);
             editor.CancelChanges();
-            Assert.False(status.IsVisible);
-            Assert.Equal(string.Empty, status.Text);
+            Assert.NotEqual(Texts.T("settings.reset.done"), status.Text);
             Assert.Null(editor.StatusMessage);
         });
     }

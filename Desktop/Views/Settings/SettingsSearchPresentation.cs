@@ -50,7 +50,6 @@ internal static class SettingsHeaderLayout
     internal const double ContentInset = 10;
     public static readonly Avalonia.Thickness SearchActionsMargin = new(ContentInset, 0, ContentInset, 12);
     public static readonly Avalonia.Thickness SectionContentMargin = new(ContentInset, 0, 0, 0);
-    public static readonly Avalonia.Thickness ResetStatusMargin = new(0, 0, ContentInset, 0);
 
     internal static bool ShowsCategories(double editorWidth) => editorWidth >= CategoriesFromWidth;
 }
