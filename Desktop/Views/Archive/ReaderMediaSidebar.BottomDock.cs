@@ -32,8 +32,6 @@ internal sealed partial class ReaderMediaSidebar
     private readonly WrapPanel _bottomRating = new() { ItemSpacing = WorkspaceMetrics.Space4 };
     private readonly BottomMediaColumns _bottomColumns = new();
     private readonly ContentControl _bottomTagSlot = new();
-    private readonly ActionToolBar _bottomActions = new() { Name = "ReaderMediaSidebarBottomActions", Padding = default, BorderThickness = default };
-    private readonly Button _bottomGallery = new(), _bottomPost = new(), _bottomFolder = new(), _bottomCopyLink = new();
     private BottomMediaActions _bottomHandlers = new();
     private string? _bottomPostNumber;
     private Func<bool>? _bottomTagsCurrent;
@@ -69,6 +67,50 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
     }
 
+    private MediaStageBar? _stageBar;
+
+    /// <summary>The shared bar under this stage (own bar or the Media page's post dock bar); null for hosts without one.</summary>
+    internal MediaStageBar? StageBar => _stageBar ?? _mediaPostDock?.StageBar;
+
+    /// <summary>
+    /// r93: the one stage of the reader, Tagging and the dialogs. The picture fills row 0 without a frame or a floating head, the shared
+    /// <see cref="MediaStageBar"/> is its own 40 DIP row under it (‹ position › · ★ ♡ · … ⤢); ⓘ stays at the picture corner. No filmstrip:
+    /// ‹ › step instead. The header above (file, location, ⋯, ✕) is the Media page's.
+    /// </summary>
+    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true)
+    {
+        if (_stageBar != null) return _stageBar;
+        UseDockStage();
+        UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
+        _headerFavorite.SetCaption(null);
+        MediaStageBar bar = _stageBar = new MediaStageBar(name);
+        int index = _layout.Children.IndexOf(_bottomColumns);
+        _layout.Children.RemoveAt(index);
+        Grid.SetRow(_bottomColumns, 0);
+        Grid.SetRowSpan(_bottomColumns, 1);
+        Grid.SetRow(bar, 1);
+        Grid stage = new() { Name = name + "Stage", RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
+        Grid.SetRow(stage, 1);
+        _layout.Children.Insert(index, stage);
+        if (rate) bar.Attach(MediaStageSlot.Rate, _rateAndTagButton);
+        else _rateAndTagButton.IsVisible = false;
+        if (favorite) bar.Attach(MediaStageSlot.Favorite, _headerFavorite);
+        if (more != null)
+        {
+            Button moreButton = MediaStageBar.Action(name + "More", "more-horizontal", null, () => { });
+            string label = Texts.T("detail.moreActions");
+            ToolTip.SetTip(moreButton, label);
+            AutomationProperties.SetName(moreButton, label);
+            moreButton.Click += (_, e) => e.Handled = more(moreButton);
+            bar.Attach(MediaStageSlot.More, moreButton);
+        }
+        bar.Attach(MediaStageSlot.Enlarge, Open);
+        ClearStrip();
+        _edge.IsVisible = false;
+        PositionBars();
+        return bar;
+    }
+
     private void UseDockStageHeader(params Button[] stageActions)
     {
         if (_closeFace.Child is ThemeVariantScope scope) scope.Child = null;
@@ -93,7 +135,6 @@ internal sealed partial class ReaderMediaSidebar
         _bottomHandlers = actions;
         _bottomPostNumber = postNumber;
         if (!_presentingMetadata && !_readingMetadata) RefreshAdditionalFacts();
-        UpdateBottomActions();
     }
 
     internal void SetBottomTagTarget(MediaTagSubject? subject, MediaSelectionTagServices? services = null,
@@ -113,54 +154,13 @@ internal sealed partial class ReaderMediaSidebar
         _bottomColumns.Configure(_card, _details, BottomPictureAspect, () => _videoRow.DesiredSize.Height + _stripRow.DesiredSize.Height);
         _bottomDetails.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space8, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
         _bottomDecisions.Children.Add(_bottomRating);
-        _bottomDetails.Children.AddRange([_bottomDecisions, _bottomTagSlot, _bottomActions]);
+        // r93: no row of text buttons beside the picture: the gallery is the stage bar's ⤢, the rest is in its "…".
+        _bottomDetails.Children.AddRange([_bottomDecisions, _bottomTagSlot]);
         _bottomTagSlot.IsVisible = false;
         Grid.SetRow(_bottomColumns, 1);
         _layout.Children.Remove(_card);
         _bottomColumns.Children.Add(_card);
         _layout.Children.Insert(0, _bottomColumns);
-        _bottomActions.Items.Add(_bottomGallery);
-        _bottomActions.Items.Add(_bottomPost);
-        _bottomActions.Items.Add(_bottomFolder);
-        _bottomActions.Items.Add(_bottomCopyLink);
-        Bind(_bottomGallery, "ReaderMediaSidebarBottomGallery", "gallery.open", () => _bottomHandlers.Gallery ?? (() =>
-        {
-            Open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            return Task.CompletedTask;
-        }));
-        Bind(_bottomPost, "ReaderMediaSidebarBottomPost", "gallery.show-in-thread", () => _bottomHandlers.Post);
-        Bind(_bottomFolder, "ReaderMediaSidebarBottomFolder", "media.show-in-folder", () => _bottomHandlers.Folder);
-        Bind(_bottomCopyLink, "ReaderMediaSidebarBottomCopyLink", "post.copy-link", () => _bottomHandlers.CopyLink);
-        _bottomActions.UseLabelPlan(new("media.bottom.details", [], ["gallery.open", "gallery.show-in-thread", "media.show-in-folder", "post.copy-link"], []));
-        Open.PropertyChanged += (_, e) => { if (e.Property == IsEnabledProperty || e.Property == IsVisibleProperty) UpdateBottomActions(); };
-
-        void Bind(Button button, string name, string id, Func<Func<Task>?> action)
-        {
-            button.Name = name;
-            AutomationProperties.SetAutomationId(button, name);
-            button.Classes.Add("panel-action");
-            WorkViewElement.SetId(button, id);
-            ToolBar.SetOverflowMode(button, OverflowMode.AsNeeded);
-            button.Click += (_, _) => RunBottomAction(action(), id);
-            TrackDecisionPress(button);
-        }
-    }
-
-    private void LocalizeBottomActions()
-    {
-        CommandBindings.ApplyClickOnlyLabel(_bottomGallery, "gallery.open", Texts.T("workview.overview.page.gallery"));
-        CommandBindings.ApplyClickOnlyLabel(_bottomPost, "gallery.show-in-thread", Texts.T("media.fact.goToPost"));
-        CommandBindings.ApplyClickOnlyLabel(_bottomFolder, "media.show-in-folder", Texts.T("folderSource.add.folder"));
-        CommandBindings.ApplyClickOnlyLabel(_bottomCopyLink, "post.copy-link", Texts.T("reader.thread.copyLink"));
-    }
-
-    private void UpdateBottomActions()
-    {
-        _bottomGallery.IsVisible = _bottomHandlers.Gallery != null || !_frameOnly && Open.IsVisible;
-        _bottomGallery.IsEnabled = _bottomHandlers.Gallery != null || Open.IsEnabled;
-        _bottomPost.IsVisible = _bottomHandlers.Post != null;
-        _bottomFolder.IsVisible = _bottomHandlers.Folder != null;
-        _bottomCopyLink.IsVisible = _bottomHandlers.CopyLink != null;
     }
 
     private void RunBottomAction(Func<Task>? action, string id)

@@ -254,6 +254,118 @@ public sealed class MediaStageContractTests
         }
     });
 
+    /// <summary>
+    /// r93: the reader's sidebar (Posts and Saved media) and the Tagging page use the same stage: the shared bar is its own row under the picture,
+    /// the picture is centred and complete, no frame, no compact head in the picture, no filmstrip and no row of text buttons.
+    /// </summary>
+    [Theory]
+    [InlineData("reader", 320, 900, 600)]
+    [InlineData("reader", 500, 600, 900)]
+    [InlineData("tagging", 320, 600, 900)]
+    [InlineData("tagging", 500, 900, 600)]
+    public void ReaderAndTaggingStagesUseTheSharedBarUnderAFramelessPicture(string kind, int width, int sourceWidth, int sourceHeight) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            using Avalonia.Media.Imaging.RenderTargetBitmap bitmap = new(new PixelSize(sourceWidth, sourceHeight));
+            bool tagging = kind == "tagging";
+            ReaderMediaSidebar stage = tagging
+                ? new ReaderMediaSidebar(keyboardActions: true, bottomColorLabel: true, keepInlineEditor: true)
+                : new ReaderMediaSidebar();
+            MediaStageBar bar = stage.AttachStageBar(tagging ? "TaggingStageBar" : "ReaderMediaStageBar", _ => true, rate: !tagging);
+            Assert.Same(bar, stage.StageBar);
+            stage.Describe("No. 7", "image.png", "", canOpen: true, mediumKey: "image");
+            stage.ShowPicture(bitmap, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, mediumKey: "image");
+            bar.SetPosition(2, 3, "2 / 3");
+            // No filmstrip under the stage: ‹ › step instead.
+            Assert.False(stage.ShowStrip(3, 1, 10, index => index + ".png", samePost: false));
+            Assert.False(stage.StripVisible);
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(width, 600));
+
+            AssertBarContract(bar, $"{kind} {width}");
+            Assert.Same(stage.Open, bar.Gallery);
+            Assert.NotNull(bar.More);
+            Assert.NotNull(bar.Favorite);
+            if (tagging) Assert.Null(bar.RateAndTag);
+            else Assert.NotNull(bar.RateAndTag);
+            Assert.Null(bar[MediaStageSlot.Post]);
+            Assert.Equal(default, stage.BorderThickness);
+            Assert.Equal(default, stage.Padding);
+
+            Rect card = Bounds(stage.Card, stage);
+            Rect barRect = Bounds(bar, stage);
+            Rect picture = Bounds(stage.Picture, stage);
+            Rect header = Bounds(stage.HeaderRow, stage);
+            Assert.True(card.Height > 0 && card.Bottom <= barRect.Top + 0.5, $"{kind}: stage {card} overlaps the bar {barRect}");
+            Assert.True(barRect.Top - card.Bottom < 1, $"{kind}: a gap stays between stage and bar");
+            Assert.True(header.Bottom <= card.Top + 0.5, $"{kind}: the header {header} floats over the stage {card}");
+            Assert.True(card.Top <= DockStageMetrics.HeaderHeight + 1, $"{kind}: the stage starts at {card.Top}");
+            Assert.True(card.Inflate(0.5).Contains(picture), $"{kind}: picture {picture} is cut by the stage {card}");
+            Assert.True(Math.Abs(picture.Center.X - card.Center.X) < 1.5 && Math.Abs(picture.Center.Y - card.Center.Y) < 1.5,
+                $"{kind}: the picture {picture} is not centred in {card}");
+            Assert.False(stage.HeaderRow.IsVisualAncestorOf(stage.Picture));
+            Assert.True(stage.InfoToggle.IsEffectivelyVisible && card.Inflate(0.5).Contains(Bounds(stage.InfoToggle, stage)),
+                $"{kind}: ⓘ is not at the picture corner");
+            AssertNoFrameAround(stage.Card, picture, stage, kind);
+            Assert.DoesNotContain(stage.GetVisualDescendants().OfType<Control>(), control => control.IsEffectivelyVisible
+                && control.Name is "ReaderMediaSidebarBottomActions" or "ReaderMediaSidebarStripRow");
+        });
+
+    /// <summary>r93: the Booru sidebar keeps its header with the tabs and its two actions; the bar stands under its preview.</summary>
+    [Theory]
+    [InlineData(320)]
+    [InlineData(500)]
+    public void TheBooruStageHasTheSharedBarUnderItsPreview(int width) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            using MeowChan.Desktop.Booru.BooruMediaSidebar sidebar = new() { IsVisible = true };
+            MediaStageBar bar = sidebar.StageBar;
+            bar.SetPosition(3, 40, "3 / 40");
+            ReaderMediaSidebarLayoutTests.Layout(sidebar, new Size(width, 700));
+            AssertBarContract(bar, $"Booru {width}");
+            Assert.Same(sidebar.SourceTagsButton, bar[MediaStageSlot.Rate]);
+            Assert.Same(sidebar.StageGallery, bar.Gallery);
+            Assert.Null(bar.Favorite);
+            Rect preview = Bounds(sidebar.PreviewFrameForTests, sidebar);
+            Rect barRect = Bounds(bar, sidebar);
+            Rect actions = Bounds(sidebar.Actions, sidebar);
+            Assert.True(preview.Height > 0 && preview.Bottom <= barRect.Top + 0.5, $"preview {preview} overlaps the bar {barRect}");
+            Assert.True(barRect.Bottom <= actions.Top + 0.5, $"the bar {barRect} overlaps the actions {actions}");
+        });
+
+    /// <summary>r93: the dialog stages (favourites, file search, manual import) carry the same bar instead of their own footer.</summary>
+    [Theory]
+    [InlineData("FavoritesStage", true)]
+    [InlineData("FilenameSearchStage", false)]
+    public void DialogStagesUseTheSharedBar(string name, bool openPicture) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            InspectorMediaGrid results = new();
+            using DialogMediaStage stage = new(name, results, new ThumbnailDecodeGate(1), new(), "archive", openPicture: openPicture);
+            stage.IsVisible = true;
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(420, 360));
+            MediaStageBar bar = Assert.Single(stage.Children.OfType<MediaStageBar>());
+            AssertBarContract(bar, name);
+            Assert.NotNull(bar.More);
+            Assert.Equal(openPicture, bar.Gallery!.IsVisible);
+            // The old footer (stepper + ✕) is gone: the stage holds the picture and the bar only, closing is in "…" (and Esc).
+            Assert.Equal(2, stage.Children.Count);
+            Assert.DoesNotContain(bar.Children, child => child is PanelCloseButton);
+            var picture = Assert.IsType<ReaderMediaSidebar>(stage.Children[0]);
+            Assert.True(Bounds(picture, stage).Bottom <= Bounds(bar, stage).Top + 0.5);
+        });
+
+    // "No frame": no visible bordered element that encloses the picture (small badges and pills inside it are no frame).
+    internal static void AssertNoFrameAround(Visual card, Rect picture, Visual root, string where)
+    {
+        foreach (Border border in card.GetVisualDescendants().OfType<Border>())
+        {
+            if (!border.IsEffectivelyVisible || border.TemplatedParent != null || border.BorderThickness == default) continue;
+            Rect rect = Bounds(border, root);
+            Assert.False(rect.Width >= picture.Width * 0.9 && rect.Height >= picture.Height * 0.9,
+                $"{where}: {border.Name ?? border.GetType().Name} {rect} frames the picture {picture}");
+        }
+    }
+
     internal static void Capture(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("MEOW_R87_CAPTURE") is not { Length: > 0 } directory) return;

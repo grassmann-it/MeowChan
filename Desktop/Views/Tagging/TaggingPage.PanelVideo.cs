@@ -56,6 +56,8 @@ public sealed partial class TaggingPage
         ReaderInlineVideoSlot slot = _panelVideo = new ReaderInlineVideoSlot(panel.FrameArea, activatorWhenIdle: true)
         {
             ShortcutContext = "tagging", OwnerClaims = MediaPanelKeys.TaggingClaims, PointerPlayFocus = FocusListAfterPointerPlay,
+            // r93: the same stage video as Downloads and Media.
+            ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
             HostHidden = CancelPanelAutoplay
         };
         panel.VideoRow.Children.Add(slot.Below);
@@ -106,7 +108,6 @@ public sealed partial class TaggingPage
         slot.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
             offered ? token => ResolvePanelVideoAsync(entry!, token) : null, row?.Name ?? string.Empty, offered ? OpenPanelGallery : null,
             posterKey: _panelMediaKey);
-        if (_taggingPanel is { } sidebar) sidebar.SingleClickActs = slot.IsOffered;
         SchedulePanelVideoAutoplay(offered ? PanelVideoKey(entry!) : null);
     }
 

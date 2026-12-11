@@ -1047,7 +1047,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         _bottomTagServices = null;
         _bottomHandlers = new();
         _bottomPostNumber = null;
-        UpdateBottomActions();
         CancelBottomVideoRead();
         _bottomVideoEntry = null;
         CancelMetadataLoad();
@@ -1573,7 +1572,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         Func<int, StripTarget>? targetOf = null, Func<int, bool>? isVideoOf = null)
     {
         _ = limit;
-        if (!ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
+        // r93: a stage with the shared bar has no filmstrip (‹ › step through the files instead).
+        if (_stageBar != null || !ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
         current = ReaderMediaSidebarRules.ClampIndex(current, count);
         bool wasVisible = _stripRow.IsVisible;
         bool rebuilt = _strip.Show(count, current, nameOf, samePost,

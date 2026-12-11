@@ -823,9 +823,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         width.Width = new GridLength(320);
         downloads.Layout();
-        Assert.False(recent.SplitMode);
-        await UntilAsync(downloads, () => Media(row).IsEffectivelyVisible && Media(row).ImageCount == 3, "inline media at 320 pixels");
-        Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
+        // r93: at 320 DIP the stage is not beside the posts; with room it stands over the list (same stage, same bar),
+        // otherwise the post shows its media in the row as before.
+        if (window.InspectorSplitStacked)
+            await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMediaCount == 3, "the stage over the list at 320 pixels");
+        else
+        {
+            Assert.False(recent.SplitMode);
+            await UntilAsync(downloads, () => Media(row).IsEffectivelyVisible && Media(row).ImageCount == 3, "inline media at 320 pixels");
+            Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
+        }
         width.Width = new GridLength(880);
         await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMediaCount == 3, "separate media at reading width");
         await UntilAsync(downloads, () => media.Shown != null && !media.IsShowingStalePicture, "the current split picture");
@@ -2032,7 +2039,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => !gallery.IsVisible, "back to the Downloads dock");
         await ActivateAsync("gallery.show-in-thread");
+        // r93: with the Posts stage over the list the post is the selected one and the stage shows its attachment.
         await UntilAsync(downloads, () => recent.OpenPostId == postId
+            || window.InspectorSplitStacked && window.InspectorSplitCurrent?.EntryKey == entry.EntryKey
             || window.GetVisualDescendants().OfType<ListBox>().Any(list => list.Name == "ArchivePosts"
                 && list.IsEffectivelyVisible && list.SelectedItem is ArchivePostRow post && post.Id == postId),
             "the post belonging to the downloaded attachment");
@@ -3593,12 +3602,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             async Task AssertPostRevealedAndFocusedAsync()
             {
+                // r93: in a narrow dock with room the Posts stage stands over the list and shows the post's medium; without room
+                // the post shows it in the row as before.
                 await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
-                    && !recent.SplitMode
+                    && recent.SplitMode == window.InspectorSplitStacked
                     && recent.ItemCount == 6
-                    && recent.IsPostExpanded("102")
                     && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
-                    && Media(row).Current?.EntryKey == expected.EntryKey
+                    && (window.InspectorSplitStacked
+                        ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
+                        : recent.IsPostExpanded("102") && Media(row).Current?.EntryKey == expected.EntryKey)
                     && IsVisibleInPostViewport(recent, row),
                     "the revealed and focused post 102 in the narrow Posts tab");
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);

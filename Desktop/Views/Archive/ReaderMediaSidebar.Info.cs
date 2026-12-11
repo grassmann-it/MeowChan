@@ -202,7 +202,8 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (wasShown || !FactsFlyout.IsOpen)
         {
-            if (!wasShown && IsVisible && _fileName.Length == 0) _showFactsWhenReady = true;
+            // On a stage ⓘ (the facts' anchor) appears with the picture: a request before that opens the facts once it is there.
+            if (!wasShown && IsVisible && (_fileName.Length == 0 || _dockStage && _bitmap == null)) _showFactsWhenReady = true;
             else ToggleDetails();
         }
         return null;
@@ -695,13 +696,17 @@ internal sealed partial class ReaderMediaSidebar
             _bottomDetails.Children.Insert(2, _allTags);
             _bottomDetails.Children.Insert(4, _tagsReadNotice);
             _metadataBody.Children.Add(_bottomDetails);
-            _header.TakeDecisionActions(_headerFavorite, Open);
-            _headerFavorite.SetCaption(null);
-            _headerFavorite.Width = WorkspaceMetrics.InputHeight;
-            _headerFavorite.Padding = default;
-            _headerFavorite.Classes.Add(WorkspaceIcons.SquareClass);
-            _headerFavorite.Focusable = _headerFavorite.IsTabStop = true;
-            _bottomRating.Children.Add(_headerFavorite);
+            // r93: with the shared stage bar ♡ and ⤢ stay in the bar; only the decisions and the tag editor stand beside the picture.
+            if (_stageBar == null)
+            {
+                _header.TakeDecisionActions(_headerFavorite, Open);
+                _headerFavorite.SetCaption(null);
+                _headerFavorite.Width = WorkspaceMetrics.InputHeight;
+                _headerFavorite.Padding = default;
+                _headerFavorite.Classes.Add(WorkspaceIcons.SquareClass);
+                _headerFavorite.Focusable = _headerFavorite.IsTabStop = true;
+                _bottomRating.Children.Add(_headerFavorite);
+            }
             _infoBar.MoveDecisionsTo(_bottomRating, _bottomDecisions);
             PopulateExpandedTags();
         }
@@ -716,8 +721,11 @@ internal sealed partial class ReaderMediaSidebar
             expansion.Children.Add(_allTags);
             _metadataBody.Children.Insert(2, _tagsReadNotice);
             _metadataBody.Children.Add(_decisionError);
-            _bottomRating.Children.Remove(_headerFavorite);
-            _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
+            if (_stageBar == null)
+            {
+                _bottomRating.Children.Remove(_headerFavorite);
+                _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
+            }
             _infoBar.RestoreDecisions();
         }
         _dockedExpansion.IsVisible = !horizontal;
@@ -730,14 +738,11 @@ internal sealed partial class ReaderMediaSidebar
         if (horizontal) _details.CornerRadius = default;
         else _details[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.ControlBottom");
         PositionBars();
-        UpdateBottomActions();
         _configureBottomColorLabel?.Invoke();
         UpdateBottomTags();
         if (focused != null && (!focused.IsFocused || !focused.IsAttachedToVisualTree() || !focused.IsEffectivelyVisible))
         {
-            Control target = horizontal && ReferenceEquals(focused, Open) ? _bottomGallery
-                : !horizontal && ReferenceEquals(focused, _bottomGallery) ? Open : focused;
-            RestoreDockFocus(target, focusMethod, fallback: _frame);
+            RestoreDockFocus(focused, focusMethod, fallback: _frame);
         }
     }
 
@@ -871,7 +876,6 @@ internal sealed partial class ReaderMediaSidebar
         AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
         CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
-        LocalizeBottomActions();
         ToolTip.SetTip(InfoToggle, CommandBindings.Tooltip("media.sidebar.info"));
         UpdateInfoLayout();
     }
@@ -887,8 +891,10 @@ internal sealed partial class ReaderMediaSidebar
         _tagsReadNotice.IsVisible = !UsesTagFlyout && _tagsReadNotice.Text?.Length > 0;
         _headerFavorite.IsVisible = _rateAndTag == null && !_frameOnly && !_postWithoutMedia;
         bool hasMedia = !_postWithoutMedia && _fileName.Length > 0;
+        // As in Downloads and on the Media page the bar stands only under something shown (a medium, or a post to step on from).
+        if (_stageBar != null) _stageBar.IsVisible = hasMedia || _postLine.Length > 0;
         InfoToggle.IsVisible = hasMedia && (!_dockStage || _bitmap != null || _factPlayer != null);
-        if (hasMedia && _showFactsWhenReady)
+        if (hasMedia && _showFactsWhenReady && (!_dockStage || _bitmap != null))
         {
             _showFactsWhenReady = false;
             int revision = _mediumRevision;

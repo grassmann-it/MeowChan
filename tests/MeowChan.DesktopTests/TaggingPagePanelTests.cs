@@ -655,9 +655,10 @@ public sealed class TaggingPagePanelTests
         Assert.True(panel.Top < list.Top);
         Control handleTop = fixture.Find<Control>(fixture.Window, HandleId);
         Assert.InRange(BoundsIn(handleTop, fixture.Window).Top - panel.Top, -.5, .5);
+        // r93: the shared stage header starts at the pane's top (no inset), as on the Media page.
         Rect sidebarHeading = BoundsIn(fixture.Panel.HeaderRow, fixture.Window);
-        Rect panelToggle = BoundsIn(fixture.Page.PanelToggle, fixture.Window);
-        Assert.InRange(sidebarHeading.Top + WorkspaceMetrics.InputHeight / 2 - panelToggle.Center.Y, -.5, .5);
+        Assert.InRange(sidebarHeading.Top - panel.Top, -.5, .5);
+        Assert.Equal(DockStageMetrics.HeaderHeight, sidebarHeading.Height, 0);
         Assert.InRange(panel.Bottom - fixture.Page.Bounds.Height, -.5, .5);
         Assert.True(left ? panel.Right < list.Left : panel.Left > list.Right);
         Control state = fixture.Find<Control>(fixture.Entry(1), "TaggingQueueRowState");
@@ -1069,7 +1070,9 @@ public sealed class TaggingPagePanelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SingleClickOnTaggingPanelImageFocusesFrameAndDoubleClickOpensGallery(bool grid) => WithPage(grid, async fixture =>
+    // r93: the Tagging sidebar is the shared stage: a click is one step larger (the gallery), as on every stage; Enter on the
+    // focused stage does the same, Space plays a video on the stage.
+    public void SingleClickOnTaggingPanelImageOpensTheGalleryLikeEveryStage(bool grid) => WithPage(grid, async fixture =>
     {
         List<TagQueueKey> opened = [];
         fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
@@ -1077,7 +1080,7 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Panel.Open.IsEffectivelyEnabled,
             "the first tagging image in the panel");
 
-        Assert.False(fixture.Panel.SingleClickActs);
+        Assert.True(fixture.Panel.SingleClickActs);
         Assert.True(fixture.Panel.UseGalleryCursor);
         Assert.True(fixture.Panel.FrameClickable);
         Assert.Same(PointerCursors.Hand, fixture.Panel.Frame.Cursor);
@@ -1086,27 +1089,18 @@ public sealed class TaggingPagePanelTests
         Assert.Equal(1, fixture.FocusedNumber());
 
         ContextGestures.Click(fixture.Picture);
-        Assert.Empty(opened);
-        Assert.Same(fixture.Panel.Frame, fixture.Window.FocusManager!.GetFocusedElement());
-
-        fixture.Key(PhysicalKey.Space);
-        Assert.Empty(opened);
-
-        fixture.Key(PhysicalKey.Enter);
+        await fixture.WaitAsync(() => opened.Count > 0, "a click on the tagging stage to open the gallery");
         Assert.Equal(fixture.Items[0].Key, Assert.Single(opened));
         opened.Clear();
 
-        fixture.Key(PhysicalKey.Escape);
-        Assert.Equal(1, fixture.FocusedNumber());
-
-        Point imageCenter = new Rect(fixture.Picture.Bounds.Size).Center;
-        ContextGestures.DoubleClick(fixture.Picture, new Point(imageCenter.X + fixture.Picture.Bounds.Width / 3, imageCenter.Y));
-        await fixture.WaitAsync(() => opened.Count > 0, "double-click on the tagging panel picture to open the gallery");
+        fixture.Panel.Frame.Focusable = true;
+        fixture.Panel.Frame.Focus();
+        fixture.Key(PhysicalKey.Enter);
         Assert.Equal(fixture.Items[0].Key, Assert.Single(opened));
     }, wideImage: 1);
 
     [Fact]
-    public void SingleClickOnTaggingPanelVideoTogglesPlaybackAndDoubleClickOpensGallery()
+    public void TheTaggingStagePlaysItsVideoFromThePlayButtonAndOpensTheGalleryOnAClick()
     {
         VideoOpens opens = new();
         WithPage(false, async fixture =>
@@ -1114,30 +1108,18 @@ public sealed class TaggingPagePanelTests
             List<TagQueueKey> opened = [];
             fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
             await fixture.ShowsAsync(1);
-            Assert.False(fixture.Panel.SingleClickActs);
+            Assert.True(fixture.Panel.SingleClickActs);
 
             await ShowVideoAsync(fixture);
             await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap poster && poster.PixelSize == new PixelSize(160, 90)
                 && fixture.Panel.Open.IsEffectivelyEnabled, "the saved video's poster");
             ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(fixture.Page.PanelVideo);
             Assert.True(slot.IsOffered);
-            Assert.True(fixture.Panel.SingleClickActs);
-            Assert.True(fixture.Panel.UseGalleryCursor);
             Assert.Same(PointerCursors.Hand, fixture.Panel.Frame.Cursor);
 
-            MediaPanelClickTestSupport.Release(fixture.Panel);
-            fixture.Pump();
+            ContextGestures.Click(slot.Activator);
+            await fixture.WaitAsync(() => opens.ForPlaying == 1, "the play button plays the video on the tagging stage");
             Assert.Empty(opened);
-            Assert.Same(fixture.Panel.Frame, fixture.Window.FocusManager!.GetFocusedElement());
-            await fixture.WaitAsync(() => opens.ForPlaying == 1, "single-click video toggle in the tagging panel");
-
-            ContextGestures.DoubleClick(slot.Activator);
-            await fixture.WaitAsync(() => opened.Count > 0, "double-click on the tagging panel video to open the gallery");
-            Assert.Equal(fixture.Items[1].Key, Assert.Single(opened));
-
-            fixture.ClickEntry(3);
-            await fixture.ShowsAsync(3);
-            Assert.False(fixture.Panel.SingleClickActs);
         }, video: 2, openVideoManifest: opens.OpenAsync);
     }
 
@@ -1464,7 +1446,9 @@ public sealed class TaggingPagePanelTests
         {
             string meta = Panel.HeaderLine, position = $"{number} / {Items.Length}";
             Control? pill = FindOrDefault<Control>(Panel, "ReaderMediaSidebarThreadPosition");
-            bool positionShown = PanelText("ReaderMediaSidebarPosition") == position
+            // r93: the position stands in the shared stage bar under the picture.
+            bool positionShown = PanelText("TaggingStageBarPosition") == position
+                || PanelText("ReaderMediaSidebarPosition") == position
                 || meta.Contains(position, StringComparison.Ordinal)
                 || pill is { IsEffectivelyVisible: true, Bounds.Width: > 0 }
                 && (AutomationProperties.GetName(pill)?.Contains(position, StringComparison.Ordinal) == true

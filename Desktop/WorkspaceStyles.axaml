@@ -2364,16 +2364,6 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="Border.dock-stage-stepper Border.nav-stepper, Border.dock-stage-stepper Border.nav-stepper-frame">
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <Style Selector="Border.dock-stage-stepper TextBlock.nav-stepper-value">
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
-        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
     <!-- S2: an icon-only toolbar button: a square of the input height with the catalog icon centred (IconButtons.Apply). -->
     <!-- UIX-02: borderless tier of the three button tiers (primary, normal, borderless). At rest only the icon shows (the tooltip and the
          accessible name carry the meaning); a Hover fill appears under the pointer, the tinted accent surface when pressed or toggled on.

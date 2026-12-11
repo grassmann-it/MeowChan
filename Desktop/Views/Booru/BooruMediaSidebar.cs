@@ -99,7 +99,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
     private readonly Flyout _sourceTagsFlyout = QuickTagPopover.CreateFlyout(_ => false);
-    private readonly Panel _postMenuHost = new();
     private readonly TabItem _postTab = new() { Name = "BooruMediaPostTab" };
     private readonly TabItem _archiveTab = new() { Name = "BooruMediaArchiveTab" };
     private readonly TabControl _tabs = new() { Name = "BooruMediaTabs", Classes = { "workspace-tab-headers" } };
@@ -179,11 +178,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _archiveTab.Focus(WorkspaceFocusInput.Current);
     }
 
-    internal void SetPostMenu(Button? menu)
-    {
-        _postMenuHost.Children.Clear();
-        if (menu != null) _postMenuHost.Children.Add(menu);
-    }
+    // r93: the post's menu is the bar's "…" (the same menu as before, now under the picture instead of in the header).
+    internal void SetPostMenu(Button? menu) => StageBar.Attach(MediaStageSlot.More, menu);
+
+    /// <summary>r93: the shared stage bar under the preview: ‹ position › · ★ (source tags) · … (post menu) · ⤢ (gallery). No ♡ for a provider hit.</summary>
+    internal MediaStageBar StageBar { get; } = new("BooruMediaStageBar");
+    internal Button StageGallery { get; } = new() { Name = "BooruMediaStageGallery" };
 
     internal ContentControl Tags { get; } = new()
     {
@@ -286,23 +286,25 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _origin.Margin = _title.Margin;
         SetColumn(_origin, 1);
         SetRow(_origin, 1);
-        foreach (Control action in new Control[] { Select, SourceTagsButton, Info, _postMenuHost, Close })
+        foreach (Control action in new Control[] { Select, Info, Close })
             SetRowSpan(action, 2);
-        foreach (Button action in new Button[] { SourceTagsButton, Info, Close })
+        foreach (Button action in new Button[] { Info, Close })
             DockStageMetrics.SizeAction(action, DockStageMetrics.CompactControl);
         SetColumn(Info, 3);
-        SetColumn(_postMenuHost, 4);
         SetColumn(Close, 5);
-        SetColumn(SourceTagsButton, 2);
         IconLabel sourceTags = new(CommandBindings.NamedIcon("tag"), new TextBlock { IsVisible = false });
         SourceTagsButton.Content = sourceTags;
-        _header.SizeChanged += (_, e) =>
+        SourceTagsButton.Margin = default;
+        SourceTagsButton.Classes.Remove("panel-action");
+        StageGallery.Content = CommandBindings.Icon("gallery.open");
+        AutomationProperties.SetAutomationId(StageGallery, StageGallery.Name);
+        StageGallery.Click += (_, e) =>
         {
-            bool showLabel = e.NewSize.Width + WorkspaceMetrics.Space12 + WorkspaceMetrics.Space4 >= DockStageMetrics.HeaderLabelWidth;
-            sourceTags.Label.IsVisible = showLabel;
-            SourceTagsButton.Width = showLabel ? double.NaN : DockStageMetrics.CompactControl;
-            SourceTagsButton.Padding = new Thickness(showLabel ? WorkspaceMetrics.Space8 : 0, 0);
+            e.Handled = true;
+            if (OpenGallery.IsEffectivelyEnabled) OpenGallery.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         };
+        StageBar.Attach(MediaStageSlot.Rate, SourceTagsButton);
+        StageBar.Attach(MediaStageSlot.Enlarge, StageGallery);
         AutomationProperties.SetAutomationId(SourceTagsButton, SourceTagsButton.Name);
         _sourceTagsFlyout.OverlayInputPassThroughElement = SourceTagsButton;
         Border sourceTagsFrame = new() { Classes = { "dock-media-flyout-frame" }, Child = _sourceTagsScroll };
@@ -319,7 +321,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         };
         _sourceTagsFlyout.Opened += (_, _) => TagsFlyoutChanged?.Invoke();
         _sourceTagsFlyout.Closed += (_, _) => Dispatcher.UIThread.Post(() => TagsFlyoutChanged?.Invoke(), DispatcherPriority.Background);
-        _header.Children.AddRange([Select, _title, _origin, SourceTagsButton, _postMenuHost, Close]);
+        _header.Children.AddRange([Select, _title, _origin, Close]);
         Actions.Margin = new Thickness(Inset, Inset, Inset, 0);
         Info.Click += (_, _) => ToggleFacts();
         FactsFlyout.Closed += (_, _) => Info.IsChecked = false;
@@ -387,9 +389,10 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _detailsColumn.Children.Add(Actions);
         SetRow(_body, 2);
         SetRow(_archiveContent, 2);
-        _body.Children.AddRange([_previewFrame, _detailsColumn]);
-        _body.RowDefinitions = new RowDefinitions("*,Auto");
-        SetRow(_detailsColumn, 1);
+        SetRow(StageBar, 1);
+        _body.Children.AddRange([_previewFrame, StageBar, _detailsColumn]);
+        _body.RowDefinitions = new RowDefinitions("*,Auto,Auto");
+        SetRow(_detailsColumn, 2);
         ApplyBodyLayout();
         Children.AddRange([_header, _tabs, _body, _archiveContent]);
         AutomationProperties.SetControlTypeOverride(this, Avalonia.Automation.Peers.AutomationControlType.Group);
@@ -870,6 +873,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             _header.Children.Insert(_header.Children.Count - 1, Info);
         }
         _body.RowDefinitions[0].Height = _showPreview ? GridLength.Star : new GridLength(0);
+        _body.RowDefinitions[2].Height = _showPreview ? GridLength.Auto : GridLength.Star;
+        StageGallery.IsVisible = _showPreview;
+        _detailsColumn.VerticalAlignment = _showPreview ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
         _previewFrame.VerticalAlignment = VerticalAlignment.Stretch;
         InvalidateMeasure();
     }

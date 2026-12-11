@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -18,15 +19,14 @@ internal sealed class DialogMediaStage : Grid, IDisposable
 {
     private readonly InspectorMediaGrid _list;
     private readonly ReaderMediaSidebar _picture;
-    private readonly ItemStepper _position;
-    private readonly PanelCloseButton _close;
+    private readonly MediaStageBar _bar;
+    private readonly Button _enlarge, _more;
     private readonly ThumbnailDecodeGate _gate;
     private readonly InspectorVideoPosters _posters;
     private readonly GalleryFitPreferences _fit;
     private readonly ReaderInlineVideoController? _videoController;
     private readonly ReaderInlineVideoSlot? _video;
     private readonly bool _openPicture;
-    private readonly string _shortcutContext;
     private readonly DispatcherTimer _resize = new() { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
         Justification = "The running picture load owns and disposes its request, including cancellation.")]
@@ -42,14 +42,14 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _list = list;
         _gate = gate;
         _fit = fit;
-        _shortcutContext = shortcutContext;
         _videoController = videoController;
         _openPicture = openPicture;
         _posters = new(gate);
         IsVisible = false;
         ClipToBounds = true;
         RowDefinitions = new("*,Auto");
-        _picture = InspectorStagePicture.Create(name + "Picture");
+        // r93: the same stage as Downloads (ⓘ at the picture corner) with the shared bar under it.
+        _picture = InspectorStagePicture.Create(name + "Picture", docked: true);
         _picture.Open.IsVisible = false;
         _picture.SingleClickActs = true;
         _picture.PictureActivated += (_, _) =>
@@ -70,23 +70,17 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             _picture.VideoRow.Children.Add(_video.Below);
         }
         _picture.Frame.SizeChanged += (_, _) => QueuePicture();
-        _position = new(name + "Position", name + "Previous", name + "Next")
-        {
-            ShowGroupIcon = false, HorizontalAlignment = HorizontalAlignment.Center
-        };
-        _position.Step += Step;
-        _close = new(name + "Close") { HorizontalAlignment = HorizontalAlignment.Right };
-        _close.Click += (_, _) => Dismiss();
-        _position.Classes.Add("dock-stage-stepper");
-        Grid footer = new()
-        {
-            Height = DockStageMetrics.BandHeight,
-            Margin = new Thickness(WorkspaceMetrics.Space4, 0), Children = { _position, _close }
-        };
-        _close.VerticalAlignment = VerticalAlignment.Center;
-        SetRow(footer, 1);
+        // ‹ position › · … · ⤢: ⤢ is the dialog's own "one step larger" (its activation), "…" closes the stage (also Esc).
+        _bar = new MediaStageBar(name + "Bar", name) { Step = Step };
+        _enlarge = MediaStageBar.Action(name + "Enlarge", "maximize-2", null, () => _list.DialogActivate?.Invoke());
+        _enlarge.Content = CommandBindings.Icon("gallery.open");
+        _enlarge.IsVisible = openPicture;
+        _more = MediaStageBar.MoreButton(name + "More", BuildMenu);
+        _bar.Attach(MediaStageSlot.More, _more);
+        _bar.Attach(MediaStageSlot.Enlarge, _enlarge);
+        SetRow(_bar, 1);
         Children.Add(_picture);
-        Children.Add(footer);
+        Children.Add(_bar);
         _resize.Tick += (_, _) => { _resize.Stop(); LoadPicture(); };
         _list.SelectionChanged += OnSelection;
         _list.DialogToggleStage = Toggle;
@@ -108,9 +102,18 @@ internal sealed class DialogMediaStage : Grid, IDisposable
 
     private InspectorDialogMediaItem? Selection => _list.SelectedItem as InspectorDialogMediaItem;
 
+    private ContextMenu BuildMenu(Control origin)
+    {
+        MenuItem close = new() { Header = Texts.T("detail.stageClose"), InputGesture = new KeyGesture(Key.Escape) };
+        AutomationProperties.SetAutomationId(close, Name + "Close");
+        close.Click += (_, _) => Dismiss();
+        return new ContextMenu { Items = { close } };
+    }
+
     internal void Localize()
     {
-        _close.LocalizeWithEscape(Texts.T("detail.stageClose"));
+        ToolTip.SetTip(_enlarge, CommandCatalog.Label("gallery.open"));
+        AutomationProperties.SetName(_enlarge, CommandCatalog.Label("gallery.open"));
         if (_openPicture) AutomationProperties.SetHelpText(_picture, Texts.T("detail.stageKeys"));
         PresentPosition();
     }
@@ -178,11 +181,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         int index = _list.SelectedIndex + 1;
         int count = _list.ItemCount;
         string description = Texts.T("reader.sidebar.position", index, count);
-        _position.Reserve(FormattableString.CurrentCulture($"{count} / {count}"));
-        _position.CenterWidth = Math.Max(DockStageMetrics.PositionWidth, _position.NaturalCenter());
-        _position.Present(index, count, description, marked: false, spaced: true);
-        NavStepper.PresentArrow(_position.Previous, index > 1, "gallery.previous", _shortcutContext);
-        NavStepper.PresentArrow(_position.Next, index < count, "gallery.next", _shortcutContext);
+        _bar.SetPosition(index, count, description);
         AutomationProperties.SetName(_picture, Texts.T("detail.stage") + " · " + item.FileName);
         _picture.Announce(description + " · " + item.FileName);
     }
@@ -214,7 +213,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     private void Step(int delta)
     {
         int next = _list.SelectedIndex + delta;
-        Button? focusedArrow = _position.Previous.IsFocused ? _position.Previous : _position.Next.IsFocused ? _position.Next : null;
+        Button? focusedArrow = _bar.Previous.IsFocused ? _bar.Previous : _bar.Next.IsFocused ? _bar.Next : null;
         if (_list.SelectAndReveal(next) && focusedArrow is { IsEnabled: false } && IsVisible)
             _picture.Focus(NavigationMethod.Directional);
     }

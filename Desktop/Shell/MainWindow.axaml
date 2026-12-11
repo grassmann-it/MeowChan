@@ -1159,7 +1159,7 @@
                                                                  DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
                                         <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
-                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" />
+                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" Grid.RowSpan="3" Grid.ColumnSpan="3" />
                                     </Grid>
                                     <ItemsControl x:Name="InspectorPostLoading" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                                   Margin="12,8" AutomationProperties.AccessibilityView="Raw">

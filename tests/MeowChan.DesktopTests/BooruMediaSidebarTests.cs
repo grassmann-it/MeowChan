@@ -1297,13 +1297,21 @@ public sealed class BooruMediaSidebarTests
             Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
         }
         Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
-        foreach (Button button in new[] { sidebar.SourceTagsButton, sidebar.Info, ById<Button>(sidebar, "BooruPanelPostActions:101"), sidebar.Close })
+        // r93: the header keeps selection, ⓘ (in the gallery the stage shows the post) and ✕; source tags and the post menu are the
+        // shared stage bar's ★ and "…" under the tabs, before the two actions.
+        foreach (Control button in new Control[] { sidebar.Info, sidebar.Close })
         {
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
             Assert.True(button.IsFocused);
         }
         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
         Assert.True(ById<TabControl>(sidebar, "BooruMediaTabs").IsKeyboardFocusWithin);
+        foreach (Button button in new[] { sidebar.SourceTagsButton, ById<Button>(sidebar, "BooruPanelPostActions:101") })
+        {
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Assert.True(button.IsFocused);
+        }
+        Assert.Same(sidebar.SourceTagsButton, sidebar.StageBar.RateAndTag);
         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
         Assert.True(ById<Button>(sidebar, "BooruPanelBooruLoad:101").IsFocused);
     });

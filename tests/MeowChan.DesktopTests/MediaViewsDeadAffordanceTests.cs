@@ -99,7 +99,9 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
         string panel = Source("Desktop/Views/Media/MediaPage.Panel.cs"), reader = Source("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
         Assert.Contains("panel.SingleClickActs = slot.IsOffered;", panel);
         Assert.Contains("UseGalleryCursor = true", panel);
-        Assert.Contains("sidebar.SingleClickActs = slot.IsOffered;", reader);
+        // r93: the reader's sidebar is the shared stage: a click is one step larger (the gallery), the play button plays.
+        Assert.Contains("sidebar.SingleClickActs = true;", Source("Desktop/Views/Archive/ArchivePage.MediaSidebar.cs"));
+        Assert.Contains("private void OnMediaSidebarPictureActivated() => OpenMediaSidebarMedia();", reader);
         Assert.DoesNotContain("ReaderMediaSidebarRules.OpensGalleryOnPictureClick", reader);
         // The double click keeps opening the gallery in every click mode.
         Assert.Contains("panel.GalleryRequested += (_, _) => StartOpenPanelMedia();", panel);
@@ -110,11 +112,14 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     {
         string panel = Source("Desktop/Views/Tagging/TaggingPage.Panel.cs");
         string video = Source("Desktop/Views/Tagging/TaggingPage.PanelVideo.cs");
+        // r93: one stage everywhere: a click is one step larger (the gallery), Space and the play button play on the stage.
         Assert.Contains("UseGalleryCursor = true", panel);
-        Assert.DoesNotContain("SingleClickActs = true", panel);
+        Assert.Contains("panel.SingleClickActs = true;", panel);
         Assert.Contains("panel.PictureActivated += (_, _) => OnPanelPictureActivated();", panel);
+        Assert.Contains("private void OnPanelPictureActivated() => OpenPanelGallery();", panel);
         Assert.Contains("panel.GalleryRequested += (_, _) => OpenPanelGallery();", panel);
-        Assert.Contains("sidebar.SingleClickActs = slot.IsOffered;", video);
+        Assert.Contains("StageTransportOverlay = true", video);
+        Assert.DoesNotContain("SingleClickActs = slot.IsOffered", video);
     }
 
     [Fact]
@@ -342,9 +347,11 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
             ContextGestures.Settle(window);
 
             var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
-            Assert.True(sidebar.Title.IsEffectivelyVisible && sidebar.Title.Bounds.Width > 0);
-            Assert.Equal("No. 75", sidebar.Title.Text);
-            Assert.Equal("No. 75", ToolTip.GetTip(sidebar.Title));
+            // r93: the shared stage header names the file and, under it, where it stands (board and post).
+            var header = Assert.IsType<MeowChan.Desktop.Controls.MediaCompactHeader>(sidebar.HeaderRow);
+            Assert.True(header.Meta.IsEffectivelyVisible && header.Meta.Bounds.Width > 0);
+            Assert.Contains("No. 75", header.Meta.Text);
+            if (hasMedia) Assert.False(string.IsNullOrEmpty(sidebar.Title.Text));
             var card = Assert.IsAssignableFrom<ListBoxItem>(posts.ContainerFromIndex(0));
             var number = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
                 button => button.Classes.Contains("reader-post-number") && button.IsEffectivelyVisible);

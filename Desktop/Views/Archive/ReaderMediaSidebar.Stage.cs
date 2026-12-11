@@ -26,6 +26,10 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_dockStage) return;
         _dockStage = true;
+        // The card inset is a dynamic resource binding that a plain value does not end: the theme put the 8 DIP inset back once the
+        // stage was attached (the Media stage then began at 56 instead of directly under its 48 DIP header). A new local binding
+        // replaces it for good.
+        this[!PaddingProperty] = new Avalonia.Data.Binding { Source = new Thickness() };
         Padding = BorderThickness = default;
         _card.Margin = _frame.Margin = default;
         if (_videoFrame != null) _videoFrame.Margin = default;

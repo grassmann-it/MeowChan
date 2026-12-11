@@ -249,7 +249,8 @@ public partial class MainWindow
         InspectorSplitGrip.Orientation = stacked ? Orientation.Horizontal : Orientation.Vertical;
         InspectorSplitGrip.ResizeDirection = stacked ? GridResizeDirection.Rows : GridResizeDirection.Columns;
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
-        InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
+        InspectorSplitPane.IsVisible = split;
+        InspectorSplitGrip.IsVisible = split;
         if (split)
         {
             double mediaWidth = stacked ? width : Math.Max(columns[2].MinWidth, (width - DetailsDockRules.Grip) * (100 - postsPercent) / 100);
@@ -273,7 +274,7 @@ public partial class MainWindow
     /// </summary>
     private int SharedInspectorPostsPercent() => 100 - _config.InspectorStagePercent(_downloadsDetailsAtBottom);
 
-    private bool InspectorSplitStacked => InspectorSplitGrip.Orientation == Orientation.Horizontal;
+    internal bool InspectorSplitStacked => InspectorSplitGrip.Orientation == Orientation.Horizontal;
 
     private double InspectorSplitSpan => (InspectorSplitStacked ? InspectorRecentPosts.Bounds.Height
         : InspectorRecentPosts.Bounds.Width) - DetailsDockRules.Grip;
