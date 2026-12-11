@@ -112,11 +112,18 @@ public sealed partial class MediaPage
 
     private void StepMediaStage(int delta)
     {
-        if (_tiles.Count == 0) return;
-        int index = Math.Clamp(_grid.SelectedIndex + delta, 0, _tiles.Count - 1);
+        if (!CanRunPanel || _panelObscured || MediaStageNeighbor(_panelRow, delta) is not { } index) return;
         if (_grid.SelectedIndex != index) _grid.SelectedIndex = index;
-        else if (_panelWanted?.Index == -1) RequestPanel(SelectedRow);
+        else RequestPanel(SelectedRow);
         _grid.ScrollIntoView(index);
+    }
+
+    private int? MediaStageNeighbor(MediaLibraryTileRow? row, int delta)
+    {
+        // A reply opened outside the filtered raster has no raster neighbors.
+        if (row == null || row.Index < 0 || row.Index >= _tiles.Count) return null;
+        int index = row.Index + delta;
+        return index >= 0 && index < _tiles.Count ? index : null;
     }
 
     private void RefreshPanelPost()
@@ -129,8 +136,8 @@ public sealed partial class MediaPage
             GalleryTagPanelPosition position = PanelPositionOf(row);
             string? label = row.Index >= 0 ? MediaPositionText.Long(position) : null;
             dock.StageBar.SetPosition(row.Index >= 0 ? position.Number : 0, position.Count, label);
-            dock.StageBar.Previous.IsEnabled = _grid.SelectedIndex > 0;
-            dock.StageBar.Next.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
+            dock.StageBar.Previous.IsEnabled = MediaStageNeighbor(row, -1) != null;
+            dock.StageBar.Next.IsEnabled = MediaStageNeighbor(row, 1) != null;
         }
         MediaLibraryTileKey? tile = row == null ? null : MediaLibraryTileKey.Of(row.Tile);
         if (_postTile != tile) _postOccurrence = null;
