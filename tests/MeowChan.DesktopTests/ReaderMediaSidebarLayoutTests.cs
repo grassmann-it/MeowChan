@@ -391,9 +391,11 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.True(error.IsEffectivelyVisible);
             Assert.Equal(message, error.Text);
             Point topLeft = error.TranslatePoint(default, details)!.Value;
-            Assert.Equal(8, topLeft.X);
-            Assert.Equal(8, details.Bounds.Width - topLeft.X - error.Bounds.Width);
-            Assert.Equal(8, details.Bounds.Height - topLeft.Y - error.Bounds.Height);
+            Thickness contour = details.BorderThickness;
+            Assert.Equal(new Thickness(1), contour);
+            Assert.Equal(8, topLeft.X - contour.Left);
+            Assert.Equal(8, details.Bounds.Width - contour.Right - topLeft.X - error.Bounds.Width);
+            Assert.Equal(8, details.Bounds.Height - contour.Bottom - topLeft.Y - error.Bounds.Height);
             Assert.Equal(4, error.Margin.Top);
         }
         finally { window.Close(); }
