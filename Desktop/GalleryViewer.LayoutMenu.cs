@@ -88,6 +88,7 @@ internal sealed partial class GalleryViewer
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnToolbarLayoutContextKey, RoutingStrategies.Tunnel);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnToolbarLayoutContextKey, RoutingStrategies.Tunnel);
+        _toolbar.AddHandler(ContextRequestedEvent, OnToolbarLayoutContextRequested, RoutingStrategies.Tunnel);
         _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId),
             string.Empty, trailingIcon: WorkspaceIcons.CreateChevron(compact: true));
         _layoutButton.Content = _layoutButtonLabel;
@@ -154,12 +155,29 @@ internal sealed partial class GalleryViewer
     {
         if (!MediaMenuPresenter.IsContextKey(e) || sender is not Control owner || !CanRouteGalleryShortcut(owner, e)
             || IsPictureOnlySlideshow || _helpOpen || IsFavoriteConfirmOpen || QuickTagFieldOwnsKey(e)
-            || !IsLayoutMenuKeySource(e.Source) || !ReferenceEquals(ContextKeyOwner(e.Source), _toolbar))
+            || !IsToolbarLayoutContextSource(e.Source))
             return;
 
-        // The toolbar's customization menu is shared by the strip. A dock tool
-        // without its own menu keeps the gallery's layout shortcut.
-        if (ShowLayoutContextMenu()) ConsumeContextKey(e, LayoutContextMenu);
+        if (!ShowLayoutContextMenu()) return;
+        e.Handled = true;
+        // KeyUp can arrive at either root after the menu receives focus. The
+        // gallery's general KeyDown handler also observes this handled press.
+        ContextClick.ConsumeOpeningKeyRelease(LayoutContextMenu, e.Key, TopLevel.GetTopLevel(owner));
+    }
+
+    private bool IsToolbarLayoutContextSource(object? source) =>
+        source is Visual visual && _toolbar.IsVisualAncestorOf(visual) && IsLayoutMenuKeySource(source)
+        && (ContextKeyOwner(source) is not { } menuOwner || ReferenceEquals(menuOwner, _toolbar));
+
+    private void OnToolbarLayoutContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        // Handle a platform's positionless request before the toolbar's shared
+        // customization menu. A control's own menu and pointer requests keep their routes.
+        if (e.Handled || ShortcutService.IsCapturing || e.TryGetPosition(_toolbar, out _)
+            || IsPictureOnlySlideshow || _helpOpen || IsFavoriteConfirmOpen
+            || MediaMenuPresenter.IsNativeTextSource(e.Source) || !IsToolbarLayoutContextSource(e.Source)) return;
+        if (LayoutContextMenu != null || CommandRouter.IsRoutingContextActive(_toolbar, e.Source) && ShowLayoutContextMenu())
+            e.Handled = true;
     }
 
     private void OnGalleryModeEscape(object? sender, KeyEventArgs e)

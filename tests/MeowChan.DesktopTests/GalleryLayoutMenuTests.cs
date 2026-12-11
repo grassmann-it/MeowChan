@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -58,14 +60,26 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             ContextGestures.Settle(host);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(entry, CancellationToken.None));
             ContextGestures.Settle(host);
-            Button tool = Assert.Single(viewer.GetGalleryVisualDescendants().OfType<Button>(), candidate => candidate.Name == "GalleryFit");
-            Assert.True(tool.Focus());
-            host.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
-            ContextGestures.Settle(host);
+            Button tool = Assert.Single(viewer.GetGalleryVisualDescendants().OfType<Button>(),
+                candidate => candidate.Name == "GalleryFit" && candidate.IsEffectivelyVisible && candidate.IsEffectivelyEnabled);
+            Assert.True(tool.Bounds.Width > 0 && viewer.IsLayoutMenuKeySource(tool));
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(tool));
+            Assert.True(tool.Focus(NavigationMethod.Tab));
+            Assert.Same(tool, root.FocusManager?.GetFocusedElement());
+            object? pressSource = null;
+            root.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key == Key.Apps) pressSource = e.Source;
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            root.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            ContextGestures.Settle(root);
+            Assert.Same(tool, pressSource);
             ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
             PopupContentAssertions.Rendered(layout, "Gallery layout context menu");
             TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(layout));
-            Assert.True(layout.Items.OfType<MenuItem>().First(item => item.IsEnabled).Focus());
+            MenuItem row = layout.Items.OfType<MenuItem>().First(item => item.IsEnabled);
+            Assert.True(row.Focus());
+            Assert.Same(row, popup.FocusManager?.GetFocusedElement());
             popup.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             ContextGestures.Settle(popup);
             Assert.Same(layout, viewer.LayoutContextMenu);
