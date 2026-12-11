@@ -604,7 +604,7 @@ public sealed partial class TaggingPage
                 });
             return;
         }
-        if (e.Key == Key.Enter && ReferenceEquals(e.Source, panel.Frame))
+        if (e.Key == Key.Enter && (ReferenceEquals(e.Source, panel) || ReferenceEquals(e.Source, panel.Frame)))
         {
             e.Handled = true;
             OpenPanelGallery();

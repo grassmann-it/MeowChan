@@ -212,6 +212,29 @@ public sealed class TaggingPageShellTests
     });
 
     [Fact]
+    public void F6CyclesThroughTheTaggingStageAndEnterOpensItsMedia() => WithTaggingPage(true, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        page.ShownList.SelectedIndex = 0;
+        await WaitAsync(window, () => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true },
+            "the Tagging stage with its queued medium");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+        Assert.False(sidebar.IsTabStop);
+        Assert.True(page.ListPaneFocusTarget.Focus());
+        Press(window, PhysicalKey.F6);
+        Assert.True(sidebar.IsFocused);
+        Press(window, PhysicalKey.F6, RawInputModifiers.Shift);
+        Assert.True(page.ListPaneFocusTarget.IsFocused);
+        Press(window, PhysicalKey.F6, RawInputModifiers.Shift);
+        Assert.True(sidebar.IsFocused);
+
+        Press(window, PhysicalKey.Enter);
+        ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
+        await WaitAsync(window, () => gallery is { IsVisible: true, Content: GalleryViewer { CurrentEntry: not null } },
+            "the Tagging gallery opened with Enter on the stage");
+    });
+
+    [Fact]
     public void BottomStageMenuFocusesTheExistingTagEditor() => WithTaggingPage(true, async (window, _, _) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
