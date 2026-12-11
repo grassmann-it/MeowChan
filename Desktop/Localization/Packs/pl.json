@@ -1110,6 +1110,8 @@
     "sources.inactiveHint": "Nieaktywne. Zarządzaj wtyczką poniżej; zmiany mogą wymagać ponownego uruchomienia.",
     "sources.appliesTogether": "Obowiązuje wspólnie z: {0}",
     "sources.countActive": "Źródła: {0} · Aktywne: {1}",
+    "sources.overview.lastError": "Ostatni błąd",
+    "sources.overview.noActive": "Brak aktywnych źródeł.",
     "sources.overview.title": "Przegląd źródeł",
     "sources.overview.attention": "Wymagają uwagi: {0}",
     "sources.overview.noAttention": "Żadne z tych źródeł nie wymaga uwagi. Wybierz źródło, aby zobaczyć jego szczegóły.",

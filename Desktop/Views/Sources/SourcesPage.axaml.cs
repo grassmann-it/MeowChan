@@ -273,14 +273,7 @@ public partial class SourcesPage : UserControl
         string addToDownloadsTip = ToolTip.GetTip(addToDownloads) as string ?? Texts.T("sources.addInDownloadsHint");
         AutomationProperties.SetHelpText(addToDownloads, addToDownloadsTip);
         AutomationProperties.SetName(this.FindControl<Button>("SourcesMediaFoldersLink")!, Texts.T("sources.mediaFoldersLink"));
-        Button emptyAdd = this.FindControl<Button>("SourcesEmptyAdd")!;
-        string emptyAddHelp = SourcePluginManagement.IsLiveInventoryReady
-            ? Texts.T("plugins.add.help")
-            : RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory");
-        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add"));
-        emptyAdd.IsEnabled = SourcePluginManagement.IsLiveInventoryReady && !IsBusy;
-        ToolTip.SetShowOnDisabled(emptyAdd, true);
-        AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
+        UpdateSourceAddButton(this.FindControl<Button>("SourcesEmptyAdd")!);
         if (row == null || !details.IsVisible) { RefreshWatchSelection(); return; }
         this.FindControl<TextBlock>("SourceHeading")!.Text = row.Name;
         RenderSourceAttention(row);
@@ -556,6 +549,17 @@ public partial class SourcesPage : UserControl
         e.Handled = true;
         OnOpenWatchClick(sender, e);
     }
+    private void UpdateSourceAddButton(Button emptyAdd)
+    {
+        string emptyAddHelp = SourcePluginManagement.IsLiveInventoryReady
+            ? Texts.T("plugins.add.help")
+            : RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory");
+        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add"));
+        emptyAdd.IsEnabled = SourcePluginManagement.IsLiveInventoryReady && !IsBusy;
+        ToolTip.SetShowOnDisabled(emptyAdd, true);
+        AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
+    }
+
     private async void OnSourcesEmptyAddClick(object? sender, RoutedEventArgs e) { if (!IsBusy) await SourcePluginManagement.AddPluginAsync(); }
     private void OnBooruWatchersClick(object? sender, RoutedEventArgs e)
     {

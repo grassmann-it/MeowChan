@@ -8,6 +8,8 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan;
 
+internal sealed record SourceOverviewRow(string Name, string Status, string Threads, string LastError);
+
 /// <summary>Passive UI union only. A described source is not a registered provider and gains no execution or consent authority.</summary>
 internal sealed record SourceListRow(SourceRow Source, PluginCatalogEntry? Plugin, bool IsActive)
 {

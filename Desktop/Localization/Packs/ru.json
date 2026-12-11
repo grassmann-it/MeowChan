@@ -1111,6 +1111,8 @@
     "sources.inactiveHint": "Не активирован. Управляйте плагином ниже; изменения могут потребовать перезапуска.",
     "sources.appliesTogether": "Применяется вместе с: {0}",
     "sources.countActive": "Источники: {0} · Активные: {1}",
+    "sources.overview.lastError": "Последняя ошибка",
+    "sources.overview.noActive": "Нет активных источников.",
     "sources.overview.title": "Обзор источников",
     "sources.overview.attention": "Требуют внимания: {0}",
     "sources.overview.noAttention": "Ни один из этих источников не требует внимания. Выберите источник, чтобы посмотреть сведения о нём.",

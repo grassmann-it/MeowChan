@@ -17,7 +17,7 @@
                     <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" />
                     <Button x:Name="SourcesStartupStatus" Classes="primary stretch-action" HorizontalAlignment="Stretch"
                             IsVisible="False" Click="OnSourcesStartupStatusClick" />
-                    <Button x:Name="SourcesEmptyAdd" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
+                    <Button x:Name="SourcesEmptyAdd" Classes="stretch-action" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
                 <controls:WorkspaceEmptyState x:Name="SourcesListNoMatchesState" IconRole="search"
                                               IsVisible="{Binding #SourcesListNoMatches.IsVisible}">
@@ -27,8 +27,8 @@
                 <plugins:PluginSelectionList x:Name="SourceCards" Grid.Row="1" />
               </Grid>
               <Border x:Name="SourceOverviewPanel" Grid.Column="1" Grid.Row="1" Classes="workspace-section"
-                      VerticalAlignment="Top" IsVisible="False">
-                <Grid RowDefinitions="Auto,*">
+                      IsVisible="False">
+                <Grid RowDefinitions="Auto,Auto,*">
                     <ToggleButton x:Name="SourceOverviewDisclosure" IsVisible="False" IsCheckedChanged="OnOverviewDisclosureChanged"
                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Classes="bar-flat">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}">
@@ -37,11 +37,28 @@
                                        TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         </Grid>
                     </ToggleButton>
-                    <ScrollViewer Grid.Row="1" x:Name="SourceOverviewScroll" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer Grid.Row="2" x:Name="SourceOverviewScroll" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="SourceOverviewTitle" Classes="section-title" TextWrapping="Wrap" />
                             <TextBlock x:Name="SourceOverviewStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <TextBlock x:Name="SourceOverviewAttention" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <controls:RowFocusDataGrid x:Name="SourceOverviewTable" Classes="row-focus" IsReadOnly="True" AutoGenerateColumns="False"
+                                      SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" IsVisible="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Width="2*" Binding="{Binding Name, DataType=local:SourceOverviewRow}" />
+                                    <DataGridTextColumn Width="2*" Binding="{Binding Status, DataType=local:SourceOverviewRow}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding Threads, DataType=local:SourceOverviewRow}" />
+                                    <DataGridTemplateColumn Width="4*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate x:DataType="local:SourceOverviewRow">
+                                                <controls:TrimTipTextBlock Text="{Binding LastError}" VerticalAlignment="Center" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </controls:RowFocusDataGrid>
                             <StackPanel x:Name="SourceOverviewActions" />
                             <Expander x:Name="SourceOverviewInactive" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsVisible="False">
                                 <Expander.Header>
@@ -62,6 +79,12 @@
                             </Button>
                         </StackPanel>
                     </ScrollViewer>
+                    <Grid x:Name="SourceOverviewEmpty" Grid.Row="2" IsVisible="False" MinHeight="{x:Static desktop:WorkspaceMetrics.DialogContentMinimumHeight}">
+                        <controls:WorkspaceEmptyState IconRole="list" HorizontalAlignment="Stretch">
+                            <TextBlock x:Name="SourceOverviewEmptyHint" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
+                            <Button x:Name="SourceOverviewAdd" Classes="stretch-action" Click="OnSourcesEmptyAddClick" />
+                        </controls:WorkspaceEmptyState>
+                    </Grid>
                 </Grid>
               </Border>
               <Border x:Name="SourceDetailsPanel" Grid.Column="1" Grid.Row="1" Classes="workspace-section">

@@ -77,6 +77,29 @@ public partial class SourcesPage
             ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         AutomationProperties.SetName(disclosure, summary);
 
+        var table = this.FindControl<DataGrid>("SourceOverviewTable")!;
+        SourceOverviewRow[] rows = _sourceListRows.Where(item => item.Active).Select(item =>
+        {
+            SourceListRow row = byId[item.Id];
+            string statusText = item.Warning ? item.Status : Texts.T("sources.badge.status.active");
+            string? error = row.Source.LastError is { } failure
+                ? DiagnosticFailurePresentation.Line(failure.Failure, failure.Operation) : item.Problem ? item.Details : null;
+            return new SourceOverviewRow(item.Name, statusText, (row.Stats?.Threads ?? 0).ToString("N0", Texts.Culture), error ?? "—");
+        }).ToArray();
+        table.Columns[0].Header = Texts.T("folderSource.add.name");
+        table.Columns[1].Header = Texts.T("column.status");
+        table.Columns[2].Header = Texts.T("sources.stat.threads");
+        table.Columns[3].Header = Texts.T("sources.overview.lastError");
+        AutomationProperties.SetName(table, Texts.T("sources.overview.title"));
+        if (table.ItemsSource is not SourceOverviewRow[] displayed || !displayed.SequenceEqual(rows)) table.ItemsSource = rows;
+        table.IsVisible = rows.Length > 0;
+
+        var empty = this.FindControl<Grid>("SourceOverviewEmpty")!;
+        empty.IsVisible = rows.Length == 0 && (!_earlySourcesStateActive || _available);
+        Grid.SetRow(scroll, empty.IsVisible ? 1 : 2);
+        this.FindControl<TextBlock>("SourceOverviewEmptyHint")!.Text = Texts.T("sources.overview.noActive");
+        if (empty.IsVisible) UpdateSourceAddButton(this.FindControl<Button>("SourceOverviewAdd")!);
+
         var inactiveGroup = this.FindControl<Expander>("SourceOverviewInactive")!;
         this.FindControl<TextBlock>("SourceOverviewInactiveLabel")!.Text = inactiveText;
         if (inactive.Length == 0 && inactiveGroup.IsKeyboardFocusWithin)

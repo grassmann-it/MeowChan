@@ -1077,6 +1077,8 @@
     "sources.inactiveHint": "未有効化です。下でプラグインを管理できます。変更の適用には再起動が必要な場合があります。",
     "sources.appliesTogether": "同時に適用される対象: {0}",
     "sources.countActive": "ソース: {0} · 有効: {1}",
+    "sources.overview.lastError": "最新のエラー",
+    "sources.overview.noActive": "有効なソースはありません。",
     "sources.overview.title": "ソースの概要",
     "sources.overview.attention": "要確認：{0}",
     "sources.overview.noAttention": "この一覧に確認が必要なソースはありません。ソースを選ぶと詳細を表示できます。",

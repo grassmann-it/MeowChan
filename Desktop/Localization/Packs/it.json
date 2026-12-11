@@ -1095,6 +1095,8 @@
     "sources.inactiveHint": "Non attivata. Gestisci il plugin qui sotto; le modifiche potrebbero richiedere un riavvio.",
     "sources.appliesTogether": "Si applica insieme a: {0}",
     "sources.countActive": "Fonti: {0} · Attive: {1}",
+    "sources.overview.lastError": "Ultimo errore",
+    "sources.overview.noActive": "Nessuna fonte attiva.",
     "sources.overview.title": "Panoramica delle fonti",
     "sources.overview.attention": "Richiedono attenzione: {0}",
     "sources.overview.noAttention": "Nessuna di queste fonti richiede attenzione. Seleziona una fonte per vederne i dettagli.",

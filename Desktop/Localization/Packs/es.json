@@ -1095,6 +1095,8 @@
     "sources.inactiveHint": "No activada. Gestione el complemento a continuación; los cambios pueden requerir un reinicio.",
     "sources.appliesTogether": "Se aplica junto con: {0}",
     "sources.countActive": "Fuentes: {0} · Activas: {1}",
+    "sources.overview.lastError": "Último error",
+    "sources.overview.noActive": "No hay fuentes activas.",
     "sources.overview.title": "Resumen de fuentes",
     "sources.overview.attention": "Requieren atención: {0}",
     "sources.overview.noAttention": "Ninguna de estas fuentes requiere atención. Selecciona una fuente para ver sus detalles.",

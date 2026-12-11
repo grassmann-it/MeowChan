@@ -1095,6 +1095,8 @@
     "sources.inactiveHint": "Non activée. Gérez l’extension ci-dessous ; les modifications peuvent nécessiter un redémarrage.",
     "sources.appliesTogether": "S’applique avec : {0}",
     "sources.countActive": "Sources : {0} · Actives : {1}",
+    "sources.overview.lastError": "Dernière erreur",
+    "sources.overview.noActive": "Aucune source active.",
     "sources.overview.title": "Vue d’ensemble des sources",
     "sources.overview.attention": "À examiner : {0}",
     "sources.overview.noAttention": "Aucune de ces sources ne nécessite d’intervention. Sélectionnez une source pour afficher ses détails.",

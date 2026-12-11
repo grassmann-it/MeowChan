@@ -1111,6 +1111,8 @@
     "sources.inactiveHint": "Neaktivováno. Plugin spravujte níže; změny mohou vyžadovat restart.",
     "sources.appliesTogether": "Platí společně s: {0}",
     "sources.countActive": "Zdroje: {0} · Aktivní: {1}",
+    "sources.overview.lastError": "Poslední chyba",
+    "sources.overview.noActive": "Žádné aktivní zdroje.",
     "sources.overview.title": "Přehled zdrojů",
     "sources.overview.attention": "Vyžaduje pozornost: {0}",
     "sources.overview.noAttention": "Žádný z těchto zdrojů nevyžaduje pozornost. Výběrem zdroje zobrazíš jeho podrobnosti.",

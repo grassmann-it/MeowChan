@@ -1077,6 +1077,8 @@
     "sources.inactiveHint": "未激活。可在下方管理插件；更改可能需要重启应用才能生效。",
     "sources.appliesTogether": "同时适用于：{0}",
     "sources.countActive": "来源：{0} · 已激活：{1}",
+    "sources.overview.lastError": "最近的错误",
+    "sources.overview.noActive": "没有活动来源。",
     "sources.overview.title": "来源概览",
     "sources.overview.attention": "需要处理：{0}",
     "sources.overview.noAttention": "这里没有需要处理的来源。选择一个来源即可查看详情。",
