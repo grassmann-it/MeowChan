@@ -293,7 +293,7 @@ public partial class MainWindow : Window
 
         if (SessionHost.OfferProfileReturnAtStartup && !SessionHost.LegacyProfileSourceChanged)
             ShowNotification(ProfileUpgradeCatalog.MigratedTitle, ProfileUpgradeCatalog.MigratedMessage,
-                NotificationType.Success, operation: "profile.upgrade.completed");
+                NotificationType.Warning, operation: "profile.upgrade.completed");
 
         if (SessionHost.UpgradeMediaLinksSkipped > 0)
             ShowNotification(ProfileUpgradeCatalog.UpgradeTitle, ProfileUpgradeCatalog.MediaLinksSkipped(SessionHost.UpgradeMediaLinksSkipped),

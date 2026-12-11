@@ -524,7 +524,7 @@
     "profile.upgrade.migratingTitle": "Migrazione a MeowChan 1.2.0…",
     "profile.upgrade.migratingStatus": "È in corso la migrazione del profilo a MeowChan 1.2.0. I file multimediali scaricati restano nella posizione originale…",
     "profile.upgrade.migratedTitle": "Migrazione a MeowChan 1.2.0 completata",
-    "profile.upgrade.migratedMessage": "Sono stati copiati solo i file del profilo. I file multimediali scaricati restano nella posizione originale. Il backup per la versione 1.1.3 si trova in Impostazioni → Backup del profilo.",
+    "profile.upgrade.migratedMessage": "Non eliminare la vecchia cartella del profilo di 1.1.3. MeowChan potrebbe ancora usare i file multimediali salvati lì. Il backup si trova in Impostazioni → Backup del profilo.",
     "profile.upgrade.returnShort": "Torna alla versione 1.1.3…",
     "profile.upgrade.startupTitle": "Aggiornamento del profilo",
     "profile.upgrade.mediaLinksSkipped": "{0} elementi collegati sono rimasti invariati.",

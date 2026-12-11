@@ -514,7 +514,7 @@
     "profile.upgrade.migratingTitle": "MeowChan 1.2.0으로 마이그레이션 중…",
     "profile.upgrade.migratingStatus": "프로필을 MeowChan 1.2.0으로 마이그레이션하고 있습니다. 다운로드한 미디어는 기존 위치에 유지됩니다…",
     "profile.upgrade.migratedTitle": "MeowChan 1.2.0으로 마이그레이션 완료",
-    "profile.upgrade.migratedMessage": "프로필 파일만 복사했습니다. 다운로드한 미디어는 기존 위치에 유지됩니다. 1.1.3 백업은 설정 → 프로필 백업에서 확인할 수 있습니다.",
+    "profile.upgrade.migratedMessage": "이전 1.1.3 프로필 폴더를 삭제하지 마세요. MeowChan에서 그 폴더에 저장된 미디어를 계속 사용할 수 있습니다. 백업은 설정 → 프로필 백업에서 찾을 수 있습니다.",
     "profile.upgrade.returnShort": "1.1.3으로 돌아가기…",
     "profile.upgrade.startupTitle": "프로필 업그레이드",
     "profile.upgrade.mediaLinksSkipped": "연결된 항목 {0}개를 그대로 두었습니다.",

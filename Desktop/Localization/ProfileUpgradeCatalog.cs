@@ -38,7 +38,7 @@ internal static class ProfileUpgradeCatalog
         ("profile.upgrade.migratingTitle", "Migrating to MeowChan 1.2.0…", "Migration auf MeowChan 1.2.0…"),
         ("profile.upgrade.migratingStatus", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…"),
         ("profile.upgrade.migratedTitle", "Migrated to MeowChan 1.2.0", "Auf MeowChan 1.2.0 migriert"),
-        ("profile.upgrade.migratedMessage", "Only profile files were copied. Downloaded media stays in place. Your 1.1.3 backup is in Settings → Profile backups.", "Nur Profildateien wurden kopiert. Heruntergeladene Medien bleiben unverändert. Die Sicherung für 1.1.3 findest du unter Einstellungen → Profilsicherungen."),
+        ("profile.upgrade.migratedMessage", "Do not delete the old 1.1.3 profile folder. MeowChan may still use media stored there. Find the backup in Settings → Profile backups.", "Lösche den alten 1.1.3-Profilordner nicht. MeowChan kann weiterhin Medien daraus verwenden. Die Sicherung findest du unter Einstellungen → Profilsicherungen."),
         ("profile.upgrade.returnShort", "Return to 1.1.3…", "Zu 1.1.3 zurückkehren…"),
         ("profile.upgrade.startupTitle", "Profile upgrade", "Profil-Upgrade"),
         ("profile.upgrade.mediaLinksSkipped", "{0} linked entries were left unchanged.", "{0} verknüpfte Einträge wurden unverändert gelassen."),

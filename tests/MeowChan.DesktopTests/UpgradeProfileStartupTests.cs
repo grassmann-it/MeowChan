@@ -165,14 +165,16 @@ public sealed class UpgradeProfileStartupTests
     }
 
     [Theory]
-    [InlineData(MediaStore.ManifestFileName)]
-    [InlineData(".meowchan-manifest-publishing.json")]
-    [InlineData(".ochan-manifest.json")]
-    public async Task V113ProfileWithOldManifestShapesStartsOfflineVerifiesAssetAndCompactsWithBackup(string manifestFileName)
+    [InlineData(MediaStore.ManifestFileName, false)]
+    [InlineData(".meowchan-manifest-publishing.json", false)]
+    [InlineData(".ochan-manifest.json", false)]
+    [InlineData(MediaStore.ManifestFileName, true)]
+    public async Task V113ProfileWithOldManifestShapesStartsOfflineVerifiesAssetAndCompactsWithBackup(
+        string manifestFileName, bool downloadsInsideOldProfile)
     {
         using TempDirectory root = new();
         string source = Directory.CreateDirectory(Path.Combine(root.Path, "v113-manifest")).FullName;
-        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        string downloads = Directory.CreateDirectory(Path.Combine(downloadsInsideOldProfile ? source : root.Path, "downloads")).FullName;
         UpgradeProfileFixtureSupport.WriteV113Settings(source, downloads);
         UpgradeProfileFixtureSupport.WriteV113SavedUrls(source, downloads);
         var (threadDir, mediaPath, _, originalManifestBytes) =
@@ -198,6 +200,13 @@ public sealed class UpgradeProfileStartupTests
             workingProfile ??= host.ProfileDirectory;
             Assert.Equal(workingProfile, host.ProfileDirectory);
             Assert.Equal(start == 0, host.OfferProfileReturnAtStartup);
+            Assert.Equal(downloads, host.Config.DownloadPath);
+            if (downloadsInsideOldProfile)
+            {
+                string backup = Assert.IsType<string>(host.PreUpgradeSnapshot);
+                Assert.False(Directory.Exists(Path.Combine(workingProfile, "downloads")));
+                Assert.False(Directory.Exists(Path.Combine(backup, ProfileSnapshot.DataName, "downloads")));
+            }
 
             await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
             {

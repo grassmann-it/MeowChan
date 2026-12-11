@@ -529,7 +529,7 @@
     "profile.upgrade.migratingTitle": "Přechod na MeowChan 1.2.0…",
     "profile.upgrade.migratingStatus": "Váš profil se převádí do MeowChan 1.2.0. Stažená média zůstávají na původním místě…",
     "profile.upgrade.migratedTitle": "Přechod na MeowChan 1.2.0 dokončen",
-    "profile.upgrade.migratedMessage": "Zkopírovaly se pouze soubory profilu. Stažená média zůstala na původním místě. Zálohu pro verzi 1.1.3 najdete v Nastavení → Zálohy profilu.",
+    "profile.upgrade.migratedMessage": "Původní složku profilu verze 1.1.3 nemažte. MeowChan může stále používat média, která jsou v ní uložená. Zálohu najdete v Nastavení → Zálohy profilu.",
     "profile.upgrade.returnShort": "Vrátit se k verzi 1.1.3…",
     "profile.upgrade.startupTitle": "Upgrade profilu",
     "profile.upgrade.mediaLinksSkipped": "{0} odkazů bylo ponecháno beze změny.",

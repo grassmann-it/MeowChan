@@ -514,7 +514,7 @@
     "profile.upgrade.migratingTitle": "正在迁移到 MeowChan 1.2.0…",
     "profile.upgrade.migratingStatus": "正在将你的配置文件迁移到 MeowChan 1.2.0。已下载的媒体文件将保留在原位置…",
     "profile.upgrade.migratedTitle": "已迁移到 MeowChan 1.2.0",
-    "profile.upgrade.migratedMessage": "仅复制了配置文件中的文件。已下载的媒体文件仍在原位置。可在“设置”→“配置文件备份”中找到 1.1.3 的备份。",
+    "profile.upgrade.migratedMessage": "请勿删除旧的 1.1.3 配置文件夹。MeowChan 可能仍会使用保存在其中的媒体文件。可在“设置”→“配置文件备份”中找到备份。",
     "profile.upgrade.returnShort": "返回 1.1.3…",
     "profile.upgrade.startupTitle": "升级配置文件",
     "profile.upgrade.mediaLinksSkipped": "已保留 {0} 个链接项，未作更改。",

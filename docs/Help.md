@@ -103,9 +103,11 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
    `MyProfile.1.2.0/before-upgrade` and the working copy is in
    `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
    `MyProfile`. Downloaded media stays at its original location, including media
-   in download folders inside the old profile.
-3. When the migration finishes, you can start working in 1.2.0. A notification
-   points to the 1.1.3 backup in **Settings → Profile backups**.
+   in download folders inside the old profile. **Do not delete the old 1.1.3
+   profile folder.** The working copy still uses any media stored there, and
+   the upgrade snapshot does not contain copies of those downloads.
+3. When the migration finishes, the upgrade notice reminds you to keep the old
+   folder and points to the 1.1.3 backup in **Settings → Profile backups**.
 
 ### Set up Booru
 
@@ -281,8 +283,11 @@ Zum Importieren, Verschieben und Sichern von Dateien siehe
    `MyProfile.1.2.0/before-upgrade` und die Arbeitskopie unter
    `MyProfile.1.2.0/profile`. Heruntergeladene Medien bleiben am ursprünglichen
    Speicherort, auch in Downloadordnern innerhalb des alten Profils.
-3. Nach der Migration kannst du direkt in 1.2.0 weiterarbeiten. Eine
-   Benachrichtigung verweist auf die Sicherung für 1.1.3 unter
+   **Lösche den alten 1.1.3-Profilordner nicht.** Die Arbeitskopie verwendet
+   weiterhin die dort gespeicherten Medien. Die Upgrade-Sicherung enthält
+   keine Kopien dieser Downloads.
+3. Nach der Migration erinnert dich der Upgrade-Hinweis daran, den alten
+   Ordner zu behalten. Die Sicherung für 1.1.3 findest du unter
    **Einstellungen → Profilsicherungen**.
 
 ### Booru einrichten
