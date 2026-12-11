@@ -215,7 +215,7 @@ public sealed class MediaSortToolbarContractTests
             page.RestoreSort(MediaLibrarySort.ByThread, MediaLibrarySortDirection.Reversed);
             window.Show();
             Dispatcher.UIThread.RunJobs();
-            foreach (int width in new[] { 800, 1280, 1920, 800 })
+            foreach (int width in new[] { 800, 960, 1280, 1920, 960, 800 })
             {
                 BooruReviewTestPlatform.Resize(window, width);
                 Button pin = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaCollections");
@@ -225,6 +225,7 @@ public sealed class MediaSortToolbarContractTests
 
                 Grid toolbar = page.ToolbarRow;
                 var sort = Assert.Single(toolbar.GetVisualDescendants().OfType<PrefixedComboBox>(), child => child.Name == "MediaSort");
+                var filter = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaFilters");
                 var direction = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaSortDirection");
                 Assert.Equal("Erfasst", Assert.IsType<MediaPage.SortChoice>(sort.SelectedItem).Label);
                 Assert.Equal(MediaLibrarySortDirection.Reversed, page.SortDirection);
@@ -232,10 +233,17 @@ public sealed class MediaSortToolbarContractTests
                 double criterionRight = sort.TranslatePoint(new Point(sort.Bounds.Width, 0), toolbar)!.Value.X;
                 double directionLeft = direction.TranslatePoint(default, toolbar)!.Value.X;
                 double directionRight = directionLeft + direction.Bounds.Width;
+                double filterRight = filter.TranslatePoint(new Point(filter.Bounds.Width, 0), toolbar)!.Value.X;
+                Assert.Equal(8d, sort.TranslatePoint(default, toolbar)!.Value.X - filterRight, 0.5);
                 Assert.True(criterionRight <= directionLeft + 0.5);
                 // Order follows search and filter; the page menu and the panel switches end the row.
                 var more = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaMore");
                 Assert.True(more.IsEffectivelyVisible);
+                Control header = Assert.IsAssignableFrom<Control>(more.Parent);
+                double moreLeftInHeader = more.TranslatePoint(default, header)!.Value.X;
+                Assert.Equal(more.Width, more.Bounds.Width);
+                Assert.True(moreLeftInHeader >= 0);
+                Assert.Equal(header.Bounds.Width, moreLeftInHeader + more.Bounds.Width, 0.5);
                 Assert.True(directionRight <= pin.TranslatePoint(default, toolbar)!.Value.X + 0.5);
                 Assert.True(pin.TranslatePoint(new Point(pin.Bounds.Width, 0), toolbar)!.Value.X
                     <= more.TranslatePoint(default, toolbar)!.Value.X + 0.5);
