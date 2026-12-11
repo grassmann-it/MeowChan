@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop;
@@ -223,9 +225,12 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
         try
         {
             window.Show();
+            WriteableBitmap image = new(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            sidebar.ShowPicture(image, bitmap => bitmap.Dispose(), playable: false, maximumWidth: 320, maximumHeight: 420);
             sidebar.ShowStrip(3, 1, 3, index => "medium " + index, samePost: false);
             ContextGestures.Settle(window);
             Assert.True(sidebar.Frame.IsEffectivelyVisible);
+            Assert.Same(image, sidebar.Shown);
             Assert.True(sidebar.Strip.IsEffectivelyVisible);
             Assert.Equal([0, 1, 2], sidebar.StripIndexes);
             Assert.Equal(1, sidebar.StripCurrent);
@@ -244,7 +249,11 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
                     KeyModifiers = Avalonia.Input.KeyModifiers.Alt | Avalonia.Input.KeyModifiers.Shift }, "reader.sidebar.next-media"));
             }
         }
-        finally { window.Close(); }
+        finally
+        {
+            sidebar.ReleasePicture();
+            window.Close();
+        }
     });
 
     [Fact]
