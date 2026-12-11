@@ -68,7 +68,8 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             danbooruSource.SourceId, "default", danbooruSource.BaseUri);
         BooruAccountScope gelbooruScope = BooruAccountScope.Create("meowchan.official.gelbooru", "revision",
             gelbooruSource.SourceId, "default", gelbooruSource.BaseUri);
-        BooruAccountBinding accounts = new(lease, new InMemoryAccountStore());
+        InMemoryAccountStore secrets = new();
+        BooruAccountBinding accounts = new(lease, secrets);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [danbooruSource, gelbooruSource]);
         var danbooruServices = new BooruHostServices(new UnusedServices(), http, accounts, _ => danbooruScope);
         var gelbooruServices = new BooruHostServices(new UnusedServices(), http, accounts, _ => gelbooruScope);
@@ -160,9 +161,11 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             Assert.Contains("workspace-error", feedback.Classes);
 
             // Completing the required fields and pressing Enter saves the account.
+            login.Text = "  test-user  ";
             key.Text = "valid-api-key-123";
             PressEnter(key);
             await BooruTestSupport.WaitAsync(() => save.IsEnabled && test.IsEnabled && !feedback.IsVisible, "account saved on Enter");
+            Assert.Equal("test-user", secrets.SavedLogin(danbooruDescriptor));
             Assert.DoesNotContain("workspace-error", feedback.Classes);
             Assert.Null(ToolTip.GetTip(test));
             Assert.Equal(Texts.T("booru.accounts.saved"), ToolTip.GetTip(grant));
@@ -383,6 +386,13 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
     private sealed class InMemoryAccountStore : IBooruSecretStore
     {
         private readonly ConcurrentDictionary<string, byte[]> _secrets = new();
+
+        internal string? SavedLogin(BooruAccountDescriptor descriptor)
+        {
+            byte[] secret = Assert.Single(_secrets.Values);
+            using BooruCredentials? credentials = BooruCredentials.Open(descriptor, secret.AsSpan(BooruAccountBinding.ScopeFingerprintBytes));
+            return credentials?.Login;
+        }
 
         public SecretStoreStatus Write(string target, byte[] secret, CancellationToken cancellationToken)
         {
