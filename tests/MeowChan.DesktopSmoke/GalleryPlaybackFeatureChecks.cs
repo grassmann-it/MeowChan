@@ -571,7 +571,8 @@ internal static partial class GalleryPlaybackFeatureChecks
         object ObserveEdges() => new
         {
             viewer = viewer.Bounds.ToString(), body = Find<Grid>(viewer, "GalleryViewport").Bounds.ToString(),
-            fields = new[] { "_lastPointerScreen", "_controlsHot", "_postHot", "_pointerInControls", "_overlayHidden", "_keyboardInteraction" }
+            fields = new[] { "_lastPointerScreen", "_lastIndicatorMotion", "_lastOverlayActivity", "_overlayActivityHeld",
+                "_controlsHot", "_postHot", "_pointerInControls", "_overlayHidden", "_keyboardInteraction" }
                 .ToDictionary(name => name, name => typeof(GalleryViewer).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(viewer)?.ToString())
         };
         async Task BottomAsync()
@@ -599,7 +600,12 @@ internal static partial class GalleryPlaybackFeatureChecks
         await UntilAsync(CenterMotionVisible, "Actual center motion did not show the footer, remove its reveal target and show the post hint.");
         Require(!Visible(post), "Center motion opened the post panel.");
         Program.CaptureWindow(fixture.Window, "smoke-gallery-edge-motion-hints.png");
-        await UntilAsync(CenterMotionHidden, "Center-motion controls/hint did not expire after native pointer idle.");
+        await Program.WaitUntilAsync(CenterMotionHidden, Deadline, () => "Center-motion controls/hint did not expire after native pointer idle: "
+            + JsonSerializer.Serialize(new
+            {
+                footer = Visible(controls), controlsHint = MediaInteractionSmokeHelpers.EdgeHintVisible(controlsHint),
+                postHint = MediaInteractionSmokeHelpers.EdgeHintVisible(postIndicator), edges = ObserveEdges()
+            }));
         await HoldAsync(TimeSpan.FromMilliseconds(1600), () => Require(CenterMotionHidden()
             && !Visible(controls) && !Visible(post), "Stationary timer ticks revived controls or opened panels."));
         Program.CaptureWindow(fixture.Window, "smoke-gallery-edge-idle-hints.png");

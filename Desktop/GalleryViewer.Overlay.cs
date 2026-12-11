@@ -237,6 +237,7 @@ internal sealed partial class GalleryViewer
             {
                 IconGlyph chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron(
                     post ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronLeft : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronUp);
+                chevron.IsVisible = false;
                 chevron.Opacity = 0;
                 // The composed root keeps the complete transparent handle in the native hit-test map (a bare Path only owns its
                 // stroked pixels, so the centre could fall through to the gallery surface) and draws the keyboard focus disc and ring (AX-03).
@@ -410,6 +411,9 @@ internal sealed partial class GalleryViewer
     {
         indicator.ApplyTemplate();
         if (indicator.GetVisualDescendants().OfType<IconGlyph>().FirstOrDefault() is not { } chevron) return;
+        // Retire the hint's visual while keeping the handle available for keyboard focus
+        // or a captured press. The same expiry updates both the controls and post hint.
+        chevron.IsVisible = shown;
         chevron.Opacity = shown ? 1 : 0;
         if (ReferenceEquals(indicator, _controlsEdgeIndicator) && chevron.GetVisualParent() is Border face)
             face.Opacity = chevron.Opacity;
