@@ -466,15 +466,61 @@ public sealed class QuotePreviewMediaTests : IDisposable
     }
 
     [Fact]
-    public void ClosingThePreviewAndReleasingTheReadersVideosLeaveNoPlayerRunning()
+    public void ClosingThePreviewAndReleasingTheReadersVideosLeaveNoPlayerRunning() => AssertReaderVideoRelease(shutdown: false);
+
+    internal static void AssertReaderVideoRelease(bool shutdown) => BooruComponentDispatcher.Run(() =>
     {
-        string preview = Read("Desktop/Views/Archive/ArchivePage.QuotePreview.cs");
-        Assert.Contains("HideQuoteHighlight();\n        _quotePreviewMedia?.Clear();\n        if (QuotePreviewPopup.IsOpen) QuotePreviewPopup.IsOpen = false;", preview);
-        string video = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
-        // The reader closing, moving, switching threads, deleting media or ending; the gallery over it or a minimised window.
-        Assert.Contains("CloseQuotePreview(); // its own player and GIF go with it", video);
-        Assert.Contains("Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;", video);
-        Assert.Contains("CloseQuotePreview(); // a preview never plays under the gallery or in a minimised window", video);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        QuotePreviewMedia preview = Assert.IsType<QuotePreviewMedia>(page.QuotePreviewMediaView);
+        TaskCompletionSource releasePreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakePlayer previewPlayer = new(releasePreview);
+        FakePlayer readerPlayer = new(releaseReader);
+        PreviewTestOwner owner = new();
+        try
+        {
+            BooruComponentDispatcher.Wait(page.InlineVideo.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true }));
+            Assert.True(BooruComponentDispatcher.Wait(page.InlineVideo.PlayAsync(owner, () => readerPlayer)));
+            Assert.True(BooruComponentDispatcher.Wait(preview.PlayVideoAsync((_, _) => previewPlayer, ReaderInlineVideoOptions.Default)));
+            Assert.Equal(1, preview.Videos.PlayingCount);
+            Assert.Equal(1, page.InlineVideo.PlayingCount);
+
+            Task released = shutdown ? page.ReleaseInlineVideosForShutdown() : page.ReleaseInlineVideos();
+            Assert.False(page.IsQuotePreviewOpen);
+            Assert.False(released.IsCompleted);
+
+            releaseReader.SetResult();
+            BooruComponentDispatcher.Wait(page.InlineVideo.WhenReleasedAsync());
+            Assert.True(readerPlayer.Disposed);
+            Assert.False(released.IsCompleted);
+
+            releasePreview.SetResult();
+            BooruComponentDispatcher.Wait(released);
+            Assert.True(previewPlayer.Disposed);
+            Assert.Equal(0, preview.Videos.PlayingCount);
+            Assert.Equal(0, page.InlineVideo.PlayingCount);
+            if (shutdown)
+            {
+                Assert.False(BooruComponentDispatcher.Wait(page.InlineVideo.PlayAsync(owner,
+                    () => throw new InvalidOperationException("The reader is closed."))));
+                Assert.False(BooruComponentDispatcher.Wait(preview.PlayVideoAsync(
+                    (_, _) => throw new InvalidOperationException("The quote preview is closed."), ReaderInlineVideoOptions.Default)));
+            }
+        }
+        finally
+        {
+            releasePreview.TrySetResult();
+            releaseReader.TrySetResult();
+            page.EndLifetime();
+        }
+    });
+
+    private sealed class PreviewTestOwner : IReaderInlineVideoOwner
+    {
+        public void CurrentChanged(bool current) { }
+        public void PlaybackChanged(bool playing) { }
+        public void PlayerReleased() { }
     }
 
     // ---- the settings: "Play videos and GIFs in quote previews" and "Mute videos in quote previews", both on ----------------------------
