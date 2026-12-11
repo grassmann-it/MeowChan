@@ -14,6 +14,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -21,6 +22,9 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -38,15 +42,56 @@ public sealed class MediaFirstSidebarTests
     [Theory]
     [InlineData(SavedMediaKind.Image, "sample.jpg")]
     [InlineData(SavedMediaKind.Video, "sample.webm")]
-    public void HeaderFavoriteClicksTheDisplayedOccurrenceOfAGroupedTile(SavedMediaKind kind, string name) => BooruComponentDispatcher.Run(() =>
+    public void HeaderFavoriteClicksTheDisplayedOccurrenceOfAGroupedTile(SavedMediaKind kind, string name) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        MediaPage page = new(_ => throw new InvalidOperationException());
-        MediaLibraryEntry entry = new(BooruMediaIdentity.Thread("42"), "Thread", 1, DateTimeOffset.UnixEpoch, null,
-            "42", 1, null, 0, null, null, "asset", new string('a', 64), 100, "media", "original", name, kind,
-            MediaLibraryPresence.Present, false, false);
-        var row = new MediaLibraryTileRow(new(entry, [entry, entry with { PostId = "43" }]), 0,
-            _ => new(MediaLibraryFlag.No, true, null, true, [], [], null));
+        using TempDirectory profile = new();
+        byte[] bytes;
+        if (kind == SavedMediaKind.Video)
+        {
+            bytes = await File.ReadAllBytesAsync(ThemePaletteTests.Root("tests/Fixtures/gallery-playback-vp8.webm"));
+        }
+        else
+        {
+            using SKBitmap picture = new(32, 24);
+            picture.Erase(SKColors.CornflowerBlue);
+            using SKData encoded = picture.Encode(SKEncodedImageFormat.Jpeg, 90);
+            bytes = encoded.ToArray();
+        }
+        ResourceId thread = new("4chan", "g", "42");
+        using var first = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, image: bytes, fileName: name, resource: thread);
+        using var second = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, image: bytes,
+            fileName: "duplicate-" + name, resource: thread with { Thread = "41" });
+        await RateAndTagWindowFixture.SeedAsync(profile.Path, RateAndTagWindowFixture.View(first));
+        await RateAndTagWindowFixture.SeedAsync(profile.Path, RateAndTagWindowFixture.View(second));
+
+        string posters = Path.Combine(profile.Path, "posters");
+        if (kind == SavedMediaKind.Video)
+        {
+            byte[] poster = BooruUiFixtures.Png(1);
+            VideoPosterCacheTestSeam decoder = new()
+            {
+                Decoder = (original, _) =>
+                {
+                    using (original) return Task.FromResult(poster);
+                }
+            };
+            foreach (var fixture in new[] { first, second })
+                Assert.Equal(poster, await VideoPosterCache.GetPngAsync(fixture.Snapshot, fixture.Asset, posters,
+                    CancellationToken.None, testSeam: decoder));
+        }
+        PrivateTagStoreSnapshot tags;
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            tags = new PrivateTagStore(profile.Path, lease).ReadSnapshot();
+
+        MediaPage page = new(token => ArchiveReader.OpenAsync(profile.Path, token))
+        {
+            IsAvailable = true,
+            ReadUserData = () => new MediaLibraryUserData(tags, [], []),
+            PosterCacheDirectory = posters
+        };
+        page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+        page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 480 }, save: false);
         var writes = new List<(string, MediaLibraryEntry)>();
         page.ExecuteMediaMenuActionAsync = (command, target, current) =>
         {
@@ -54,18 +99,28 @@ public sealed class MediaFirstSidebarTests
             writes.Add((command, target));
             return Task.CompletedTask;
         };
-        ReaderMediaSidebar panel = new() { DecisionKeyContext = "media" };
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        typeof(MediaPage).GetMethod("SetPanelRow", flags)!.Invoke(page, [row]);
-        typeof(MediaPage).GetMethod("DescribePanel", flags)!.Invoke(page, [panel, row]);
-        Window window = new() { Width = 831, Height = 700, Content = panel };
+        Window window = new() { Width = 1600, Height = 850, Content = page, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show();
+            await page.ActivateAsync();
             Settle(window);
-            Assert.True(panel.FavoriteButton.IsEffectivelyEnabled);
+            MediaLibraryTile tile = Assert.Single(page.Tiles);
+            Assert.Equal(2, tile.Occurrences.Count);
+            Assert.Equal(kind, tile.Entry.Kind);
+            page.Grid.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return page.PanelRow?.Entry == tile.Entry && page.PanelTask.IsCompleted
+                    && page.Panel is { IsEffectivelyVisible: true, CanUseMediaActions: true } panel
+                    && panel.FavoriteButton is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true };
+            }, "the favorite action for the verified occurrence shown by the Media panel");
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            Assert.Contains(tile.Entry.Name!, panel.HeaderLine);
             Click(window, Center(panel.FavoriteButton, window));
-            Assert.Equal(("favorites.toggle", entry), Assert.Single(writes));
+            await BooruTestSupport.WaitAsync(() => writes.Count > 0, "the favorite command for the displayed occurrence");
+            Assert.Equal(("favorites.toggle", tile.Entry), Assert.Single(writes));
         }
         finally { window.Close(); page.EndLifetime(); }
     });
