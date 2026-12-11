@@ -58,31 +58,27 @@ public sealed class ReaderSidebarAlignmentTests
                 "the empty sidebar announcement");
             Assert.False(sidebar.PositionPill.IsVisible);
             Assert.Empty(sidebar.Title.Text!);
-            double emptyHeight = sidebar.HeaderRow.Bounds.Height;
-            // Tom 19:55: “Der Kopf ist einzeilig, solange es passt.”
-            Assert.Equal(32, emptyHeight);
+            // r93: the reader's sidebar is the shared stage: the 48 DIP stage header (file over location), the picture directly under it and
+            // the 40 DIP stage bar; no compact two-line head, no info strip under the picture.
+            Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
 
             string file = new string('W', 250) + ".png";
             sidebar.Describe("No. 123", file, "", true, savedBytes: 100L * 1024 * 1024);
+            sidebar.DescribeMediaHeader("/g/ · No. 123");
             LayoutAt(720);
-            double headerHeight = sidebar.HeaderRow.Bounds.Height;
-            double frameHeight = sidebar.Frame.Bounds.Height;
-            Control details = sidebar.Details;
-            double occupied = frameHeight + details.Bounds.Height;
             var header = Assert.IsType<MediaCompactHeader>(sidebar.HeaderRow);
-            Assert.False(header.UsesSingleRow);
-            Assert.Equal(SidePanelDesignTests.ExpectedCompactHeaderHeight(header), headerHeight);
-            // Tom 19:55: “Unten liegt eine feste Infoleiste”.
-            Assert.True(details.IsVisible);
-            TextBlock meta = ((MediaCompactHeader)sidebar.HeaderRow).Meta;
-            Assert.Equal(file + " · 100 MiB", ToolTip.GetTip(meta));
-            Assert.Contains("…", meta.Text);
-            Assert.EndsWith(".png · 100 MiB", meta.Text);
-            Assert.True(meta.TranslatePoint(default, sidebar)!.Value.Y < sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y);
+            Assert.Equal(DockStageMetrics.HeaderHeight, header.Bounds.Height);
+            Assert.Equal(file, sidebar.Title.Text);
+            Assert.Equal("/g/ · No. 123", header.Meta.Text);
+            Assert.False(sidebar.Details.IsEffectivelyVisible);
+            MediaStageBar bar = Assert.IsType<MediaStageBar>(sidebar.StageBar);
+            double cardTop = sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y;
+            Assert.Equal(DockStageMetrics.HeaderHeight, cardTop, 0.5);
+            Assert.Equal(sidebar.Bounds.Height - MediaStageBar.Height40, bar.TranslatePoint(default, sidebar)!.Value.Y, 0.5);
+            double frameHeight = sidebar.Frame.Bounds.Height;
             LayoutAt(900);
-            Assert.Equal(headerHeight, sidebar.HeaderRow.Bounds.Height);
-            Assert.True(sidebar.Frame.Bounds.Height > frameHeight);
-            Assert.Equal(180, sidebar.Frame.Bounds.Height + details.Bounds.Height - occupied, 0.5);
+            Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
+            Assert.Equal(180, sidebar.Frame.Bounds.Height - frameHeight, 0.5);
             Assert.Equal(pane.Bounds.Height, sidebar.Bounds.Height);
         }
         finally { window.Close(); page.EndLifetime(); }

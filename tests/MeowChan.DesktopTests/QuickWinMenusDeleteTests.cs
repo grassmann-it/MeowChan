@@ -5,6 +5,7 @@ using MeowChan.Desktop.MediaActions;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -135,22 +136,28 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
                     await page.MediaLoadTask;
                     page.FindControl<ListBox>("ArchivePosts")!.SelectedIndex = 0;
                     if (page.MediaSidebar is not { IsEffectivelyVisible: true }) page.ToggleMediaSidebar();
+                    // r93: the reader's stage has no filmstrip; › on the shared bar shows the post's second file and "…" opens its menu.
                     await BooruTestSupport.WaitAsync(() =>
                     {
                         window.UpdateLayout();
-                        return page.MediaSidebar is { StripVisible: true, StripCurrent: 0 } sidebar
-                            && sidebar.Strip.GetVisualDescendants().OfType<ListBoxItem>().Any(IsSecondTile);
-                    }, "the second thumbnail in the Reader strip");
+                        return page.MediaSidebar is { StageBar: { } bar } && bar.Next.IsEnabled && bar.Position.Text == "1 / 2";
+                    }, "the reader stage bar at the first of two files");
                     ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
-                    ListBoxItem tile = Assert.Single(sidebar.Strip.GetVisualDescendants().OfType<ListBoxItem>(), IsSecondTile);
-                    ContextGestures.RightClick(tile);
+                    Assert.False(sidebar.StripVisible);
+                    MediaStageBar stageBar = sidebar.StageBar!;
+                    stageBar.Next.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        return page.MediaSidebarIndex == 1 && stageBar.Position.Text == "2 / 2" && page.MediaSidebarTask.IsCompleted;
+                    }, "the second file on the reader stage");
+                    stageBar.More!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                     ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
                     Assert.True(menu.IsOpen);
                     Assert.Equal(MediaMenuTarget.Of(entries[1]), page.ArchiveMediaMenuSession?.Target);
-                    Assert.Equal(0, sidebar.StripCurrent);
 
                     SelectFavorite(menu);
-                    await BooruTestSupport.WaitAsync(() => toggles.Count > 0, "the reader strip favorite write");
+                    await BooruTestSupport.WaitAsync(() => toggles.Count > 0, "the reader stage favorite write");
                     Assert.Equal(entries[1].EntryKey, Assert.Single(toggles).EntryKey);
                 }
                 finally
@@ -159,8 +166,6 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
                     window.Close();
                 }
 
-                static bool IsSecondTile(ListBoxItem item) =>
-                    item.IsEffectivelyVisible && item.Tag is ReaderMediaSidebar.StripTarget { Index: 1 };
             }
 
             async Task CheckGalleryAsync()

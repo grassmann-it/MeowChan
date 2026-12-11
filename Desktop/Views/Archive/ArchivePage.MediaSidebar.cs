@@ -271,9 +271,12 @@ public partial class ArchivePage
         sidebar.PictureActivated += (_, _) => OnMediaSidebarPictureActivated();
         sidebar.GalleryRequested += (_, _) => OpenMediaSidebarMedia();
         CreateSidebarVideo(sidebar);
+        // r93: the shared stage (no compact head in the picture, no frame, no filmstrip) with the shared bar under it.
+        MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu);
+        stageBar.Step = StepMediaSidebarStage;
+        sidebar.SingleClickActs = true;
         sidebar.LocalPictureExposureChanged = () =>
         {
-            sidebar.SingleClickActs = _sidebarVideo?.IsOffered == true;
             if (sidebar.IsLocalPictureExposed) ScheduleSidebarVideoAutoplay();
             else
             {
@@ -934,6 +937,13 @@ public partial class ArchivePage
         if (ArchiveMediaTab.IsSelected) return;
         int direction = ReaderSidebarStepKeys.Direction(e, ArchivePosts, _mediaSidebar?.Strip,
             id => ShortcutService.Current.Matches(e, id));
+        if (direction == 0 && IsStageStepKey(e, source) is int stage and not 0)
+        {
+            // r93: ← → on the stage and its bar step like ‹ › (on to the neighbouring post with media), as on every stage.
+            e.Handled = true;
+            StepMediaSidebarStage(stage);
+            return;
+        }
         if (direction == 0) return;
         // At an edge the matching command is still ours; it must not fall through into list navigation.
         e.Handled = true;
@@ -1011,7 +1021,6 @@ public partial class ArchivePage
             // explicit tile activation for the new selection's offer.
             _sidebarVideoAutoplay?.Stop();
             _sidebarVideo?.Offer(null, null, null, string.Empty);
-            if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = false;
             _mediaSidebar?.BeginMetadataLoad();
             if (ArchiveMediaTab.IsSelected && _displayedSidebarMedium != null) SetDisplayedSidebarMedium(null);
             else _mediaSidebar?.InvalidateDecisionTarget();
@@ -1238,6 +1247,12 @@ public partial class ArchivePage
     }
 
     private void RefreshMediaSidebar()
+    {
+        RefreshMediaSidebarContent();
+        PresentSidebarStagePosition();
+    }
+
+    private void RefreshMediaSidebarContent()
     {
         if (_ended || _readerProjectionParked || !_mediaSidebarShown || _mediaSidebar is not { } sidebar) return;
         // Under the gallery nothing new is decoded; the reader catches up when it is uncovered.

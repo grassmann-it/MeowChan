@@ -190,8 +190,10 @@ public partial class ArchivePage
     private void CreateSidebarVideo(ReaderMediaSidebar sidebar)
     {
         // In the sidebar the slot's activator covers the poster while idle: Space plays, while Enter opens the medium in the gallery.
+        // r93: the same stage video as Downloads (contained frame, software video, transport over the picture, play button on the stage).
         ReaderInlineVideoSlot slot = _sidebarVideo = new ReaderInlineVideoSlot(sidebar.FrameArea, activatorWhenIdle: true)
         {
+            ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
             PointerPlayFocus = FocusPostsAfterPointerPlay,
             HostHidden = () =>
             {
@@ -293,18 +295,13 @@ public partial class ArchivePage
             _suppressSidebarTabAutoplay = false;
             slot.SuppressAutoplay();
         }
-        // MD-03: the hand over the picture only where a single click acts (OnMediaSidebarPictureActivated); a double click opens the gallery anyway.
-        if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = slot.IsOffered;
         if (!offered) { _sidebarVideoAutoplay?.Stop(); _sidebarVideoAutoplayKey = null; }
         // A click on a video tile of the post asked for it to play here (the sidebar presents it now).
         if (_sidebarPlayRequested) { _sidebarPlayRequested = false; if (offered) _ = slot.PlayAsync(); }
     }
 
-    /// <summary>A single click keeps the reader open; an offered inline video plays or pauses. Double-click or Open requests the gallery.</summary>
-    private void OnMediaSidebarPictureActivated()
-    {
-        if (_sidebarVideo is { IsOffered: true } slot) _ = slot.ToggleAsync();
-    }
+    /// <summary>r93: a click on the stage is one step larger (the gallery), as on every stage; Space and the play button play here.</summary>
+    private void OnMediaSidebarPictureActivated() => OpenMediaSidebarMedia();
 
     // The sidebar's own autoplay (default on; sound as its start-muted switch says) of the shown video, once the selection rested (holding ↑/↓ starts nothing).
     private void ScheduleSidebarVideoAutoplay()

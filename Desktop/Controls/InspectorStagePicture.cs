@@ -17,6 +17,8 @@ internal static class InspectorStagePicture
             EmptyKey = "detail.previewEmpty", EmptyTitleKey = emptyTitleKey, Focusable = true, FitDockFrame = docked
         };
         picture.UseDockStage();
+        // r93: every stage uses the quiet empty state (Media page, Reader, Tagging, Downloads, dialogs).
+        picture.UseQuietEmptyState();
         return picture;
     }
 

@@ -140,6 +140,8 @@ public sealed class ReaderMediaSidebarLayoutTests
         ShortcutService.Publish(new());
         int folderOpens = 0, linkCopies = 0, dockClicks = 0;
         ReaderMediaSidebar sidebar = new(keyboardActions: true, keepInlineEditor: true);
+        // r93: the Tagging sidebar is the shared stage; its actions are the bar's ⤢ and "…", no row of text buttons.
+        MediaStageBar stageBar = sidebar.AttachStageBar("TaggingStageBar", _ => true, rate: false);
         Button folder = CommandBindings.CreateButton("location.open-folder", () => folderOpens++);
         Button copyLink = CommandBindings.CreateButton("post.copy-link", () => linkCopies++);
         Window window = new() { Content = new DockPanel { Children = { folder, copyLink, sidebar } }, Width = 1200, Height = 500 };
@@ -154,16 +156,10 @@ public sealed class ReaderMediaSidebarLayoutTests
             ContextGestures.Settle(window);
             Assert.True(sidebar.UsesHorizontalContentLayout);
 
-            var bar = Assert.Single(sidebar.GetVisualDescendants().OfType<ActionToolBar>(),
-                control => control.Name == "ReaderMediaSidebarBottomActions");
-            Button[] actions = bar.Items.OfType<Button>().ToArray();
-            Assert.Equal(4, actions.Length);
-            foreach (Button button in actions)
-            {
-                Assert.Null(CommandBindings.ActionId(button));
-                Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
-            }
-            ContextGestures.Click(sidebar.InfoToggle);
+            Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<ActionToolBar>(), _ => true);
+            Assert.Same(sidebar.Open, stageBar.Gallery);
+            Assert.NotNull(stageBar.More);
+            sidebar.ToggleDetails(); // r93: ⓘ sits at the picture corner and shows with a picture; the command opens the same facts.
             Button hash = Assert.Single(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "ReaderMediaSidebarCopyHash" && button.IsEffectivelyVisible);
             Assert.Null(CommandBindings.ActionId(hash));
@@ -179,8 +175,6 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.Equal(1, linkCopies);
             Assert.Equal(0, dockClicks);
 
-            foreach (Button button in actions) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(4, dockClicks);
         }
         finally
         {
@@ -551,7 +545,9 @@ public sealed class ReaderMediaSidebarLayoutTests
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
             WorkspaceEmptyState empty = Assert.Single(sidebar.GetVisualDescendants().OfType<WorkspaceEmptyState>());
             Assert.True(empty.IsVisible);
-            Assert.NotNull(empty.Mascot);
+            // r93: the reader's stage uses the same quiet empty state as the Media page (image icon, no mascot).
+            Assert.Null(empty.Mascot);
+            Assert.Equal("image", empty.IconRole);
             Assert.Equal(Texts.T("emptyState.readerSidebar.title"), empty.Title);
             Assert.Equal(Texts.T("reader.sidebar.empty"), empty.Sentence!.Text);
             Grid host = (Grid)sidebar.Parent!;
@@ -593,13 +589,11 @@ public sealed class ReaderMediaSidebarLayoutTests
                     Assert.True(host.Bounds.Height > 0);
                     Assert.Equal(host.Bounds.Height, sidebar.Bounds.Height);
                     Assert.Equal(0, sidebar.TranslatePoint(default, host)!.Value.Y);
-                    Assert.Equal(8, sidebar.Padding.Top);
-                    Assert.Equal(8, sidebar.Padding.Bottom);
-                    // Tom 19:55: “Der Kopf ist einzeilig, solange es passt.”
-                    Assert.Equal(32, sidebar.HeaderRow.Bounds.Height);
-                    // Fable §2.1: “Höhe 40 DIP (4 + 32 + 4)” (56 DIP with a second line).
-                    Assert.Equal(12, sidebar.HeaderRow.TranslatePoint(default, sidebar)!.Value.Y);
-                    Assert.Equal(sidebar.Bounds.Height - 32 - sidebar.HeaderRow.Bounds.Height, sidebar.Card.Bounds.Height);
+                    // r93: the reader's sidebar is the shared dock stage: no inset, the 48 DIP stage header, then the stage and its 40 DIP bar.
+                    Assert.Equal(default, sidebar.Padding);
+                    Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
+                    Assert.Equal(0, sidebar.HeaderRow.TranslatePoint(default, sidebar)!.Value.Y);
+                    Assert.Equal(sidebar.Bounds.Height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40, sidebar.Card.Bounds.Height, 0);
                     Assert.Equal(sidebar.Bounds.Height - 8, sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y + sidebar.Card.Bounds.Height);
                     double chrome = sidebar.Bounds.Height - sidebar.Frame.Bounds.Height;
                     chromeHeight ??= chrome;
