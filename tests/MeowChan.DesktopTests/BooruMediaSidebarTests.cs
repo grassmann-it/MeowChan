@@ -95,7 +95,7 @@ public sealed class BooruMediaSidebarTests
     });
 
     // booru-design-final 3.3 "Fokus": the panel's download is a tab stop, so it needs no shortcut knowledge; Esc in the panel
-    // closes it and returns the focus to the hit or, in the gallery, to the stage.
+    // keeps it open and returns the focus to the hit or, in the gallery, to the stage (matching Media and Tagging).
     [Fact]
     public void TabReachesThePanelDownloadAndEscapeReturnsToTheHitOrTheStage() => InWindow((harness, model, view, window) =>
     {
@@ -123,10 +123,9 @@ public sealed class BooruMediaSidebarTests
         Assert.NotNull(reachedPost);
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Settle(window);
-        Assert.False(sidebar.IsVisible);
+        Assert.True(sidebar.IsVisible);
         Assert.True(Hit(view, reachedPost).IsFocused);
 
-        ContextGestures.Click(ById<ToggleButton>(view, "BooruMediaToggle"));
         Assert.True(view.OpenGallery("102"));
         Settle(window);
         Assert.True(sidebar.IsEffectivelyVisible);
@@ -134,7 +133,7 @@ public sealed class BooruMediaSidebarTests
         Assert.True(galleryDownload.Focus(NavigationMethod.Tab));
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Settle(window);
-        Assert.False(sidebar.IsVisible);
+        Assert.True(sidebar.IsVisible);
         Assert.Equal(BooruResultView.Gallery, view.ResultView);
         Assert.True(view.Gallery.Stage.IsFocused);
     });
@@ -1405,9 +1404,14 @@ public sealed class BooruMediaSidebarTests
         Button tag = ById<Button>(Sidebar(view), "BooruPanelTag:blue_eyes");
         Focus(tag);
         tag.RaiseEvent(KeyPress(Key.Escape, tag));
+        Assert.True(Sidebar(view).IsVisible);
+        Assert.True(config.BooruMediaSidebar);
+        Assert.True(Hit(view, "102").IsFocused);
+
+        Click(ById<Button>(view, "BooruMediaToggle"));
+        Settle(window);
         Assert.False(Sidebar(view).IsVisible);
         Assert.False(config.BooruMediaSidebar);
-        Assert.True(Hit(view, "102").IsFocused);
 
         Config copied = new();
         copied.CopyFrom(config.Clone());

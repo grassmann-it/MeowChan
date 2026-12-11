@@ -41,7 +41,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 {
     private readonly AvaloniaList<object> _entries = new();
     private readonly HashSet<Tile> _realized = new();
-    private readonly MediaTilePanel _panel = new() { AppendWithoutReset = true };
+    private readonly MediaTilePanel _panel = new() { AppendWithoutReset = true, NavigateAcrossRowEdges = true };
     private readonly TileHoverPreview _largePreview = new();
     private readonly ContextMenuTarget _menuTarget;
     private readonly ContextMenuHost _tileMenu;
@@ -315,7 +315,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         if (_entries.Count == 0) return false;
         int index = Math.Clamp(_cursorIndex, 0, _entries.Count - 1);
-        _panel.RequestCellInView(index);
+        ScrollIntoView(index);
         if (ContainerFromIndex(index) is { } known)
         {
             _pendingFocus = null;
@@ -421,14 +421,17 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         if ((uint)index >= (uint)_entries.Count) return;
         SelectPreviewIndex(index);
-        if (_singleRow) ScrollIntoView(index);
-        else _panel.RequestCellInView(index);
+        ScrollIntoView(index);
         if (ContainerFromIndex(index) is { } known)
         {
             _pendingFocus = null;
             known.Focus(NavigationMethod.Directional);
         }
-        else _pendingFocus = EntryKey(_entries[index]);
+        else
+        {
+            _pendingFocus = EntryKey(_entries[index]);
+            if (!IsKeyboardFocusWithin) Focus(NavigationMethod.Directional);
+        }
     }
 
     private void FinishTileFocus(int index, object key)
@@ -519,7 +522,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             e.Handled = true;
         }
         else if (e.Key is Key.Enter or Key.Space
-            && (ItemActivation.ContainerAt(e.Source, this)
+            && ((_pendingFocus is { } pending && SelectedIndex >= 0 && Equals(EntryKey(SelectedItem), pending)
+                    ? ContainerFromIndex(SelectedIndex)
+                    : ItemActivation.ContainerAt(e.Source, this))
                 ?? ContainerFromIndex(SelectedIndex >= 0 ? SelectedIndex : Math.Clamp(_cursorIndex, 0, Math.Max(0, _entries.Count - 1)))) is ListBoxItem origin
             && !ItemActivation.IsOwnedByInteractivePart(e.Source, origin))
         {

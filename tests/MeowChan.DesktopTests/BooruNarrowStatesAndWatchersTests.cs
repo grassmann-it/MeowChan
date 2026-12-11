@@ -21,7 +21,7 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruNarrowStatesAndWatchersTests
 {
     // At 700 DIP the hits keep the whole width and Details docks below them with a horizontal resize grip.
-    // Escape inside the sidebar closes Details and returns focus to the current hit.
+    // Escape inside the sidebar keeps Details open and returns focus to the current hit.
     [Fact]
     public void BelowTheInlineWidthDetailsOpensAtBottomThatEscapeClosesWithFocusBack() => InWindow((harness, model, view, window) =>
     {
@@ -55,23 +55,27 @@ public sealed class BooruNarrowStatesAndWatchersTests
         RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
         ContextGestures.KeyStroke(hit, Key.M, PhysicalKey.M, primary | RawInputModifiers.Shift);
         Assert.True(sidebar.IsEffectivelyVisible && view.IsMediaSidebarAtBottom);
-        CloseWithEscape();
+        ReturnFocusWithEscape();
         Assert.True(Hit(view, "102").IsFocused);
 
         ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Settle(window);
+        Assert.False(sidebar.IsEffectivelyVisible);
+        Assert.False(handle.IsEffectivelyVisible);
+
+        ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
+        Settle(window);
         Assert.True(sidebar.IsVisible && view.IsMediaSidebarAtBottom);
-        CloseWithEscape();
+        ReturnFocusWithEscape();
         Assert.True(Hit(view, "102").IsFocused);
 
         // Wide again: the same open panel stands inline beside the hits.
-        ContextGestures.KeyStroke(details, Key.Space, PhysicalKey.Space);
         Resize(window, 1280);
         Assert.True(sidebar.IsVisible);
         Assert.False(view.IsMediaSidebarAtBottom);
         Assert.True(handle.IsEffectivelyVisible);
 
-        void CloseWithEscape()
+        void ReturnFocusWithEscape()
         {
             Button download = ById<Button>(sidebar, "BooruPanelBooruLoad:102");
             Assert.True(download.IsEffectivelyVisible);
@@ -80,8 +84,8 @@ public sealed class BooruNarrowStatesAndWatchersTests
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Settle(window);
-            Assert.False(sidebar.IsEffectivelyVisible);
-            Assert.False(handle.IsEffectivelyVisible);
+            Assert.True(sidebar.IsEffectivelyVisible);
+            Assert.True(handle.IsEffectivelyVisible);
         }
     });
 
