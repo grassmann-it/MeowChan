@@ -259,7 +259,7 @@ public partial class ArchivePage
         };
         sidebar.OpenTagsAsync = OpenSidebarTagsAsync;
         sidebar.SidebarVideoSettings = QuickSettingsHost;
-        AdaptivePanelDock dock = new(sidebar, sidebar.HeaderRow, () => _mediaSidebarHost,
+        AdaptivePanelDock dock = new(sidebar, sidebar.HeaderRow, () => ThreadListHost,
             () => !_ended && !_movingMediaSidebar && !_obscuredByGallery && !IsReaderDialogOpen && sidebar.IsEffectivelyVisible,
             MediaSidebarPlacementRoom,
             () => (ReaderMedia.SidebarPlacement, ReaderMedia.SidebarRight ? MediaPanelSide.Right : MediaPanelSide.Left),

@@ -1773,6 +1773,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 {
                     DragDock(window, dockHost, dockGrip, edge);
                     Assert.Equal(expected, savedDock[^1].Placement);
+                    if (edge == PanelDragEdge.Top)
+                    {
+                        Control header = page.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "TaggingSections");
+                        Rect dock = new(panel.TranslatePoint(default, page)!.Value, panel.Bounds.Size);
+                        Rect tools = new(header.TranslatePoint(default, page)!.Value, header.Bounds.Size);
+                        Assert.True(header.IsEffectivelyVisible && dock.Bottom <= tools.Top, $"Tagging {dock} above {tools}");
+                    }
                     Assert.Equal(edge == PanelDragEdge.Bottom, page.IsPanelAtBottom);
                     Assert.Equal(edge == PanelDragEdge.Right ? 2 : 0, Grid.GetColumn(panel));
                     Assert.Equal(MediaPanelSide.Right, sharedSide);

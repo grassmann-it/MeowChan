@@ -21,6 +21,34 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruPageGeometryMatrixTests
 {
+    [Fact]
+    public void TopDockPrecedesTheEntireSearchHeader() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        using BooruPage page = new(harness.Services, [harness.Services]);
+        Window window = new() { Content = page, Width = 1380, Height = 940, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            harness.Search.OnSearch = (query, number, _) => Task.FromResult(
+                BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post("101"))));
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            page.View.RestoreMediaSidebar(true);
+            ContextGestures.Settle(window);
+            page.View.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Top);
+            ContextGestures.Settle(window);
+            var sidebar = page.GetVisualDescendants().OfType<BooruMediaSidebar>().Single();
+            Rect dock = new(sidebar.TranslatePoint(default, page)!.Value, sidebar.Bounds.Size);
+            var header = page.View.Header;
+            Rect tools = new(header.TranslatePoint(default, page)!.Value, header.Bounds.Size);
+            Assert.True(sidebar.IsEffectivelyVisible && header.IsEffectivelyVisible);
+            Assert.True(dock.Bottom <= tools.Top, $"Booru {dock} above {tools}");
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(1920, "en")]
     [InlineData(1920, "de")]

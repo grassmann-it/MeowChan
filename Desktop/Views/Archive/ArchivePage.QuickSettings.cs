@@ -92,16 +92,30 @@ public partial class ArchivePage
         string? lockedReason = locked ? Texts.T("media.layout.lockedReason") : null;
         string? threadReason = !CanToggleThreadList ? Texts.T("view.threadsUnavailable") : null;
         string? threadPositionReason = lockedReason ?? threadReason
-            ?? (_threadListHidden ? Texts.T("view.showThreadsFirst") : null);
+            ?? (ThreadListHiddenNow ? Texts.T("view.showThreadsFirst") : null);
         string? mediaPositionReason = lockedReason ?? (!panelOn ? Texts.T("media.layout.panelPlacement.needsPanel") : null);
         var room = MediaSidebarPlacementRoom();
         LayoutMenuRow[] placements = MediaLayoutMenu.PlacementRows(ReaderMedia.SidebarPlacement,
             ReaderMedia.SidebarRight ? MediaPanelSide.Right : MediaPanelSide.Left,
             id => mediaPositionReason ?? MediaLayoutMenu.PlacementRoomDisabledReason(id, room)).ToArray();
+        List<LayoutMenuRow> threadPositions = [];
+        void AddPosition(string id, ThreadListEdge edge, PanelDragEdge icon) =>
+            threadPositions.Add(new(LayoutMenuRowKind.Choice, id, Texts.T(id))
+            {
+                IconKey = PanelDragZones.Icon(icon), Checked = ArchiveThreadListEdgePreference == edge,
+                DisabledReason = threadPositionReason
+            });
+        AddPosition(ThreadLeftViewId, ThreadListEdge.Left, PanelDragEdge.Left);
+        AddPosition(ThreadRightViewId, ThreadListEdge.Right, PanelDragEdge.Right);
+        if (ThreadStripOffered)
+        {
+            AddPosition("archive.threadList.top", ThreadListEdge.Top, PanelDragEdge.Top);
+            AddPosition("archive.threadList.bottom", ThreadListEdge.Bottom, PanelDragEdge.Bottom);
+        }
         ReaderViewOption? live = _viewOptions.Find(option => option.CommandId == FollowLiveViewId);
         List<ViewRow> shows =
         [
-            Toggle(ThreadListViewId, Texts.T("archive.threadList.compact"), !_threadListHidden, threadReason),
+            Toggle(ThreadListViewId, Texts.T("archive.threadList.compact"), !ThreadListHiddenNow, threadReason),
             Toggle(MediaSidebarViewId, Texts.T("media.layout.panel"), panelOn,
                 CanToggleMediaSidebar ? null : Texts.T("archive.command.busy"))
         ];
@@ -114,13 +128,7 @@ public partial class ArchivePage
             new("view.show", shows),
             new("view.arrange",
             [
-                new(Texts.T("archive.threadList.compact"), ViewRowKind.Segment,
-                [
-                    new(LayoutMenuRowKind.Choice, ThreadLeftViewId, Texts.T(ThreadLeftViewId))
-                    { IconKey = "panel-left", Checked = !_threadListRight, DisabledReason = threadPositionReason },
-                    new(LayoutMenuRowKind.Choice, ThreadRightViewId, Texts.T(ThreadRightViewId))
-                    { IconKey = "panel-right", Checked = _threadListRight, DisabledReason = threadPositionReason }
-                ]),
+                new(Texts.T("archive.threadList.compact"), ViewRowKind.Segment, threadPositions.ToArray()),
                 new(Texts.T("media.layout.panel"), ViewRowKind.Segment, placements),
                 ViewRow.Switch(MediaLayoutMenu.LockRow(locked))
             ]),
@@ -174,6 +182,8 @@ public partial class ArchivePage
             case ThreadListViewId: ToggleThreadList(); return;
             case MediaSidebarViewId: ToggleMediaSidebar(); return;
             case FollowLiveViewId: ToggleReaderViewOption(FollowLiveViewId); return;
+            case "archive.threadList.top" when ThreadStripOffered: MoveThreadList(ThreadListEdge.Top); return;
+            case "archive.threadList.bottom" when ThreadStripOffered: MoveThreadList(ThreadListEdge.Bottom); return;
             case ThreadLeftViewId: MoveThreadList(ThreadListEdge.Left); return;
             case ThreadRightViewId: MoveThreadList(ThreadListEdge.Right); return;
             case MediaLayoutMenu.LockId: SetMediaSidebarLayoutLock(!ReaderMedia.SidebarLayoutLocked); return;
