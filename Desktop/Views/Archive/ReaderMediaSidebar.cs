@@ -1102,8 +1102,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshAdditionalFacts();
     }
 
-    private void RefreshStageHeaderExposure() =>
-        _header.SetStageContentExposed(IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible);
+    private void RefreshStageHeaderExposure()
+    {
+        bool exposed = IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible;
+        _header.SetStageContentExposed(exposed);
+        _mediaPostDock?.SetContentExposed(exposed);
+        StageBar?.SetPositionExposed(exposed);
+    }
 
     private string CurrentDimensions => _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
 

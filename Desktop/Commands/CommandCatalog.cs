@@ -22,6 +22,7 @@ public static class CommandCatalog
     internal const string BooruRevealPreview = "booru.preview.reveal";
     internal const string BooruInlineGallery = "booru-inline-gallery";
     internal const string BooruViewer = "booru-viewer";
+    internal const string MediaStageContext = "media-stage";
 
     private static readonly CommandDefinition[] Entries =
     {
@@ -221,6 +222,7 @@ public static class CommandCatalog
         new("rules.edit-scope", "command.rules.edit-scope", "Media rules…", "Medienregeln…", "shield", "Primary+R", CommandScope.Archive | CommandScope.Sources | CommandScope.Downloads | CommandScope.Reader | CommandScope.Media, new[] { "downloads-thread-menu", "downloads-board-menu", "archive-card-menu", "archive-table-menu", "sources", "reader-thread-menu" }),
         new("board.filters", "command.board.filters", "Thread filters…", "Threadfilter…", "filter", "Primary+Shift+F", CommandScope.Downloads, new[] { "downloads-board-menu" }),
         new("board.browse-archive", "boardArchive.browse", "Browse board archive…", "Boardarchiv durchsuchen…", "archive", null, CommandScope.Downloads, new[] { "downloads-board-menu" }),
+        new("board.show-in-media", "media.link.boardMenu", "Show this board in Media", "Dieses Board in Medien anzeigen", "grid", null, CommandScope.None, new[] { "media-origin-link" }, Array.Empty<string>()),
         new("location.open-folder", "command.location.open-folder", "Open folder", "Ordner öffnen", "folder", "Primary+O", CommandScope.Archive | CommandScope.Media | CommandScope.Dialog | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "media-preview", "export-result", "tray", "reader-thread-menu" }),
         new("location.open-source", "command.location.open-source", "Open source in browser", "Quelle im Browser öffnen", "external-link", "Primary+Shift+O", CommandScope.Archive | CommandScope.Sources | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "sources", "reader-thread-menu" }),
         new("selection.copy-links", "command.selection.copy-links", "Copy link(s)", "Link(s) kopieren", "link", "Primary+C", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
@@ -383,6 +385,7 @@ public static class CommandCatalog
         new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "settings", null, CommandScope.Reader, new[] { "reader-settings" }),
         // R8: the media sidebar of the large reader (a settings-popover switch) and its steps through the focused post's media.
         new("media.post.toggle", "command.media.post.toggle", "Post and replies", "Post und Antworten", "message-square", "P", CommandScope.Media, new[] { "media" }, new[] { "media" }),
+        new("media.stage.goto", "media.stage.goToNumber", "Go to number…", "Zu Nummer springen…", "list", "Primary+G", CommandScope.Media | CommandScope.Reader | CommandScope.Downloads | CommandScope.Dialog, new[] { "media-stage" }, new[] { MediaStageContext }),
         new("media.sidebar.info", "command.media.sidebar.info", "Show sidebar facts", "Fakten anzeigen", "info", "Shift+I", CommandScope.Reader | CommandScope.Media | CommandScope.Gallery, new[] { "reader", "media", "gallery-keyboard", "booru", "tagging" }, new[] { "reader", "media", "gallery", "booru", "tagging" }),
         new("reader.sidebar.toggle", "command.reader.sidebar.toggle", "Media sidebar", "Medienleiste", "panel-left", "Primary+Shift+M", CommandScope.Reader, new[] { "reader-settings", "reader-media-sidebar" }),
         // The archive's thread list on or off (reader toolbar switch; Config.ArchiveThreadListHidden). No default gesture (21.11. review): each user can give it one.

@@ -942,6 +942,7 @@ public partial class MainWindow
                 (_selectedPage == WorkspacePage.Media && _mediaPage?.TryDismissPanelTagEditor(e) == true) ||
                 (_archivePage?.TryDismissOverlay(e.Source) ?? false))
             { e.Handled = true; return; }
+            if (MediaStageBar.IsPositionEditor(e.Source)) return;
             if (_archivePage?.IsReaderDialogOpen == true) return;
             if (CanReturnToMediaPostDock) { e.Handled = true; CloseLargeReader(); return; }
             if (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null

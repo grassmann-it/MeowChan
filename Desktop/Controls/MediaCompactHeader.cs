@@ -30,6 +30,9 @@ internal sealed class MediaCompactHeader : Grid
     private bool _keepLayout;
     private bool _mediaStage;
     private string? _mediaLocation;
+    private InlineLinkTarget? _firstOrigin, _secondOrigin, _originPrefix;
+    private string? _plainOrigin;
+    private readonly InlineLinkRow _origin = new() { Name = "ReaderMediaSidebarOriginLinks", IsVisible = false };
     private bool _stageContentExposed = true;
     private TrimTipTextBlock? _stageStatus;
     private Button? _stageThread, _stageOnlyThread;
@@ -100,6 +103,9 @@ internal sealed class MediaCompactHeader : Grid
         AutomationProperties.SetAutomationId(Position, "ReaderMediaSidebarPosition");
         _metadata.Children.Add(Position);
         _metadata.Children.Add(Meta);
+        SetColumn(_origin, 1);
+        AutomationProperties.SetAutomationId(_origin, _origin.Name);
+        _metadata.Children.Add(_origin);
         SetColumn(Integrity, 2);
         _metadata.Children.Add(Integrity);
         Children.Add(_metadata);
@@ -217,17 +223,22 @@ internal sealed class MediaCompactHeader : Grid
         ToolTip.SetTip(button, shortcut == null ? text : text + " (" + shortcut + ")");
     }
 
-    internal void DescribeMediaLocation(string? location)
+    internal void DescribeMediaLocation(string? location, InlineLinkTarget? first = null, InlineLinkTarget? second = null,
+        string? plainOrigin = null, InlineLinkTarget? prefix = null)
     {
-        if (!_mediaStage || _mediaLocation == location) return;
+        if (!_mediaStage) return;
         _mediaLocation = location;
+        (_firstOrigin, _secondOrigin, _plainOrigin, _originPrefix) = (first, second, plainOrigin, prefix);
         UpdateStageLocation();
     }
 
     private void UpdateStageLocation()
     {
-        Meta.Text = _stageContentExposed ? _mediaLocation : null;
-        Meta.IsVisible = _stageStatus?.IsVisible != true && !string.IsNullOrEmpty(Meta.Text);
+        bool exposed = _stageContentExposed && _stageStatus?.IsVisible != true;
+        _origin.Present(exposed ? _firstOrigin : null, exposed ? _secondOrigin : null, exposed ? _plainOrigin : null,
+            exposed ? _originPrefix : null);
+        Meta.Text = exposed && !_origin.IsVisible ? _mediaLocation : null;
+        Meta.IsVisible = !string.IsNullOrEmpty(Meta.Text);
         ToolTip.SetTip(Meta, Meta.Text);
         AutomationProperties.SetName(Meta, Meta.Text);
     }

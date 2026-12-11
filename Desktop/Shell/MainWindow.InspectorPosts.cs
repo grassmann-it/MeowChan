@@ -50,6 +50,11 @@ public partial class MainWindow
         InspectorPostCount.Maximum = Config.InspectorPostLimitMaximum;
         InspectorRecentList.OpenRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
+        InspectorRecentList.PostNumberLink = (post, current) => _inspectorPostStamp is not { } stamp ? null
+            : OriginLinkMenus.PostNumber(post.Id, (stamp, post.Id), Texts.T("media.link.post"),
+                () => current() && CanActivateInspectorPost(stamp),
+                origin => OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post"),
+                () => InspectorPostLink(post.Id));
         // MR-04: an image of an opened post opens the thread's gallery at exactly this image.
         InspectorRecentList.MediaOpenRequested += (entry, origin) =>
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery");
@@ -323,7 +328,7 @@ public partial class MainWindow
         if (result is { } read && _inspectorPostPlacements.Remove(read.Stamp.Capture.Thread, out var saved))
             restore = saved;
         IReadOnlyList<InspectorRecentPost>? posts = result?.Projection.DockPosts;
-        if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, InspectorTitle.Text))
+        if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, PresentedInspectorTitle))
             posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
         InspectorRecentList.SetPosts(posts, opening?.Row.Id, restore);
         if (_inspectorMediaJump is { PostId: { } target } jump)

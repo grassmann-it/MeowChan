@@ -416,6 +416,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         // Tab passes the closed row’s thumbnail when it has one and then leaves for the tabs.
         Press(window, Key.Down);
         Press(window, Key.Tab);
+        Assert.True(Assert.IsType<InlineLinkText>(window.FocusManager?.GetFocusedElement()).IsLink);
+        Press(window, Key.Tab);
         if (!DetailsTabFocused(downloads))
         {
             Assert.Contains(CommandCatalog.Label("gallery.open"),
@@ -477,13 +479,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         Control largePicture = Assert.Single(media.GetVisualDescendants().OfType<Control>(), control => control.Name == "PostMediaPicture");
         Press(window, Key.Tab);
+        Assert.True(Part<InlineLinkText>(row, "RecentPostNumber").IsFocused);
+        Press(window, Key.Tab);
         Assert.True(largePicture.IsFocused);
         MediaStageBar bar = Assert.Single(media.GetVisualDescendants().OfType<MediaStageBar>());
         Assert.False(media.IsFilmstripVisible);
-        foreach (Button button in bar.VisibleControls().OfType<Button>().Where(button => button.IsEnabled))
+        foreach (Control control in bar.VisibleControls().Where(control => control.Focusable && control.IsTabStop && control.IsEnabled))
         {
             Press(window, Key.Tab);
-            Assert.True(button.IsFocused);
+            Assert.True(control.IsFocused);
         }
         foreach (string name in new[] { "RecentPostRead", "RecentPostGallery", "RecentPostQueue", "RecentPostMore" })
         {
@@ -647,6 +651,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             "the rendered picture and filmstrip keyboard stops");
         Control[] mediaStops = media.MediaTabStops().ToArray();
         Assert.True(answered.Focus());
+        Press(window, Key.Tab);
+        Assert.True(Part<InlineLinkText>(answered, "RecentPostNumber").IsFocused);
         foreach (Control stop in mediaStops)
         {
             Press(window, Key.Tab);
@@ -670,6 +676,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Press(window, Key.Tab, KeyModifiers.Shift);
             Assert.True(stop.IsKeyboardFocusWithin);
         }
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(Part<InlineLinkText>(answered, "RecentPostNumber").IsFocused);
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(answered.IsFocused);
 

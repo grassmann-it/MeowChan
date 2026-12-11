@@ -465,6 +465,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _rowsPanel.SelectedIndex = Math.Clamp(_rowsPanel.SelectedIndex + step, 0, _items.Length - 1);
             _rowsPanel.ScrollIntoView(_rowsPanel.SelectedIndex);
         };
+        _stageBar.BindPositionJump(_stagePane, number => _stageBar.Step?.Invoke(number - 1 - _rowsPanel.SelectedIndex));
         SizeChanged += (_, _) => UpdateStageLayout();
         _listHost.SizeChanged += (_, _) => UpdateStageLayout();
         _rowsPanel.SelectionChanged += (_, _) => RequestStage();
@@ -746,6 +747,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
         _stageStatusKey = null;
         _stagePreview.SetTreatment(treatment, resetReveal: true);
+        _stageBar.SetPositionExposed(_stagePreview.IsPictureExposed);
         _stage.ShowPicture(bitmap, picture =>
         {
             PreviewPixelBudget.Shared.Withdraw(picture, owner);
@@ -760,6 +762,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         if (key == "archive.previewUnavailable") _stage.ShowUnavailable(Texts.T(key));
         else _stage.ShowPlaceholder(Texts.T(key));
         _stagePreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
+        _stageBar.SetPositionExposed(_stageMatch?.Treatment == BooruPreviewTreatment.Show);
     }
 
     private void LocalizeStageCaption()
@@ -768,7 +771,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             ? SimilarPhotoFormatting.FileText(item.Match.Entry) + " · " + SimilarPhotoFormatting.LocationText(item.Match.Entry)
             : null;
         int index = _stageMatch != null ? _rowsPanel.SelectedIndex + 1 : 0;
-        _stageBar.SetPosition(index, _items.Length, caption);
+        _stageBar.SetPosition(index, _items.Length, caption, _stageMatch);
         string open = Texts.T("phash.action.open");
         ToolTip.SetTip(_stageOpen, open);
         AutomationProperties.SetName(_stageOpen, open);

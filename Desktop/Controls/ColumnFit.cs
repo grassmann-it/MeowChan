@@ -127,7 +127,7 @@ internal static class ColumnFit
 /// text is actually shortened (a value that fits needs no tooltip). The state is read after each arrange from the layout that was already
 /// built, so nothing is measured a second time.
 /// </summary>
-internal sealed class TrimTipTextBlock : TextBlock
+internal class TrimTipTextBlock : TextBlock
 {
     protected override Type StyleKeyOverride => typeof(TextBlock);
 
@@ -151,6 +151,19 @@ internal sealed class TrimTipTextBlock : TextBlock
     }
 
     private string? _tipSuffix;
+    private string? _fixedTip;
+
+    internal string? FixedTip
+    {
+        get => _fixedTip;
+        set
+        {
+            if (_fixedTip == value) return;
+            _fixedTip = value;
+            UpdateTip();
+        }
+    }
+
     internal string? TipSuffix
     {
         get => _tipSuffix;
@@ -175,8 +188,8 @@ internal sealed class TrimTipTextBlock : TextBlock
     private void UpdateTip()
     {
         string? tip = string.IsNullOrEmpty(Text) ? null
-            : _tipSuffix != null ? Text + Environment.NewLine + _tipSuffix
-            : _alwaysTip || IsTrimmed ? Text : null;
+            : _fixedTip ?? (_tipSuffix != null ? Text + Environment.NewLine + _tipSuffix
+            : _alwaysTip || IsTrimmed ? Text : null);
         if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
     }
 }

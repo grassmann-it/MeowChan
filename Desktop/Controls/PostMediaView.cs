@@ -181,6 +181,7 @@ public sealed class PostMediaView : Panel
         {
             Step = delta => Select(_selectedIndex + delta, autoplay: false, fromPointer: false)
         };
+        bar.BindPositionJump(this, number => Select(number - 1, autoplay: false, fromPointer: false));
         bar.Attach(MediaStageSlot.More, MediaStageBar.MoreButton("RecentPostStageMore", anchor =>
         {
             if (Current is not { } entry || _paused || !_inViewport || PreviewAllowed?.Invoke(entry) == false) return null;
@@ -252,7 +253,7 @@ public sealed class PostMediaView : Panel
             yield return stripStop;
         if (_stageBar?.Parent == this)
             foreach (Control control in _stageBar.VisibleControls())
-                if (control is Button && control.IsEffectivelyVisible && control.IsEffectivelyEnabled) yield return control;
+                if (control.Focusable && control.IsTabStop && control.IsEffectivelyVisible && control.IsEffectivelyEnabled) yield return control;
     }
 
     internal void Configure(ThumbnailDecodeGate? previewGate,
@@ -531,7 +532,7 @@ public sealed class PostMediaView : Panel
         if (_stageBar?.Parent != this) return;
         bool exposed = Large?.IsLocalPreviewExposed != false && Current is { } entry && !_paused && _inViewport
             && PreviewAllowed?.Invoke(entry) != false;
-        _stageBar.SetPosition(exposed ? CurrentPosition : 0, exposed ? ImageCount : 0, null);
+        _stageBar.SetPosition(exposed ? CurrentPosition : 0, exposed ? ImageCount : 0, null, exposed ? Current : null);
         RefreshStageDecisions();
     }
 

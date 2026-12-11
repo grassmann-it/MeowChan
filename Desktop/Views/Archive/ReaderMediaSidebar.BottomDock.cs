@@ -152,9 +152,10 @@ internal sealed partial class ReaderMediaSidebar
         UpdateInfoLayout();
     }
 
-    internal void DescribeMediaHeader(string? location)
+    internal void DescribeMediaHeader(string? location, InlineLinkTarget? first = null, InlineLinkTarget? second = null,
+        string? plainOrigin = null, InlineLinkTarget? prefix = null)
     {
-        _header.DescribeMediaLocation(location);
+        _header.DescribeMediaLocation(location, first, second, plainOrigin, prefix);
     }
 
     internal void SetStageHeaderCommands(Action? openThread = null, Action? showOnlyThread = null) =>

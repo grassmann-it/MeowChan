@@ -509,6 +509,7 @@ public partial class MainWindow
     private void RefreshInspectorSplitRateAndTag()
     {
         if (InspectorSplitMedia == null) return;
+        _inspectorSplitBar.SetPositionExposed(InspectorSplitMedia.IsLocalPictureExposed && !InspectorSplitMedia.IsShowingStalePicture);
         GalleryEntry? entry = InspectorSplitCurrent;
         PresentInspectorRateAndTag(_inspectorSplitBar, _inspectorSplitRateAndTag, entry,
             () => entry != null && InspectorSplitIsCurrent(entry) && InspectorSplitMedia.IsEffectivelyVisible, InspectorSplitMedia);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -10,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
@@ -24,7 +26,7 @@ internal sealed class MediaStageBar : Panel
     internal const double Control = WorkspaceMetrics.InputHeight;
     internal const double Inset = WorkspaceMetrics.Space4;
     internal const double GroupGap = WorkspaceMetrics.Space12;
-    private const int NavigationParts = 3;
+    private const int NavigationParts = 4;
     private static readonly MediaStageSlot[] Order = Enum.GetValues<MediaStageSlot>();
     private static readonly MediaStageSlot[] OverflowOrder =
         [MediaStageSlot.CopyLink, MediaStageSlot.OpenSource, MediaStageSlot.Occurrences, MediaStageSlot.Enlarge, MediaStageSlot.Rate, MediaStageSlot.Post];
@@ -38,12 +40,20 @@ internal sealed class MediaStageBar : Panel
     private Func<int?, Task>? _writeRating;
     private int? _rating, _hoverRating;
     private object? _ratingTarget;
+    private readonly TextBox _number;
+    private Func<int, bool>? _jump;
+    private int _index, _count;
+    private object? _positionTarget;
+    private bool _positionExposed = true;
+    private string? _positionDescription;
+    private double _lastPositionWidth;
 
     internal Button Previous { get; }
     internal Button Next { get; }
-    internal TextBlock Position { get; } = new()
+    internal InlineLinkText Position { get; } = new()
     {
         MaxLines = 1, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
         Classes = { "media-post-small", "tnum", "media-stage-position" }
     };
     internal Action<int>? Step { get; set; }
@@ -60,9 +70,21 @@ internal sealed class MediaStageBar : Panel
         Previous = NavButton(_part + "Previous", "chevron-left", -1);
         Next = NavButton(_part + "Next", "chevron-right", 1);
         Position.Name = _part + "Position";
+        _number = new TextBox
+        {
+            Name = _part + "GoToNumber", Classes = { "nav-stepper-field", "tnum", "media-stage-goto" }, TextAlignment = TextAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch, MinWidth = 0, MinHeight = 0, Padding = new Thickness(2, 0),
+            MaxLength = int.MaxValue.ToString(CultureInfo.InvariantCulture).Length, IsVisible = false
+        };
+        AutomationProperties.SetAutomationId(_number, _number.Name);
+        _number.LostFocus += (_, _) => EndPositionEdit();
+        _number.TextChanging += (_, _) => SetPositionError(null);
+        _number.AddHandler(KeyDownEvent, (_, e) => RoutePositionKey(e), RoutingStrategies.Tunnel);
+        DetachedFromVisualTree += (_, _) => EndPositionEdit();
         AutomationProperties.SetAutomationId(this, name);
         AutomationProperties.SetAutomationId(Position, Position.Name);
-        Children.AddRange([Previous, Position, Next]);
+        Children.AddRange([Previous, Position, _number, Next]);
         SetPosition(0, 0, null);
     }
 
@@ -135,7 +157,7 @@ internal sealed class MediaStageBar : Panel
     /// <summary>The slots that are shown, in bar order (contract seam).</summary>
     internal IReadOnlyList<Control> VisibleControls()
     {
-        List<Control> shown = [Previous, Position, Next];
+        List<Control> shown = [Previous, _number.IsVisible ? _number : Position, Next];
         foreach (MediaStageSlot slot in Order)
             if (_slots.TryGetValue(slot, out Control? control) && control.IsVisible && !_overflow.Contains(slot))
             {
@@ -146,21 +168,134 @@ internal sealed class MediaStageBar : Panel
     }
 
     /// <summary>Shows the position and keeps its full text available to assistive technology.</summary>
-    internal void SetPosition(int index, int count, string? description)
+    internal void SetPosition(int index, int count, string? description, object? target = null)
     {
         bool known = index > 0 && count > 0;
-        Position.Text = known ? string.Format(Texts.Culture, "{0} / {1}", index, count) : string.Empty;
+        if ((_index, _count) != (index, count) || !Equals(_positionTarget, target)) EndPositionEdit();
+        (_index, _count, _positionTarget) = (index, count, target);
+        _positionDescription = known ? description : null;
         Previous.IsEnabled = known && index > 1;
         Next.IsEnabled = known && index < count;
         string previous = CommandCatalog.Label("gallery.previous"), next = CommandCatalog.Label("gallery.next");
         ToolTip.SetTip(Previous, previous);
         AutomationProperties.SetName(Previous, previous);
-        if (!known) description = null;
         ToolTip.SetTip(Next, next);
         AutomationProperties.SetName(Next, next);
-        ToolTip.SetTip(Position, description);
-        AutomationProperties.SetName(Position, description ?? Position.Text);
+        PresentPosition();
+    }
+
+    internal void SetPositionExposed(bool exposed)
+    {
+        if (_positionExposed == exposed) return;
+        if (!exposed) EndPositionEdit();
+        _positionExposed = exposed;
+        PresentPosition();
+    }
+
+    private void PresentPosition()
+    {
+        bool known = _positionExposed && _index > 0 && _count > 0;
+        string text = known ? string.Format(Texts.Culture, "{0} / {1}", _index, _count) : string.Empty;
+        if (known && _jump != null)
+        {
+            string hint = CommandBindings.Tooltip("media.stage.goto", keyContext: CommandCatalog.MediaStageContext);
+            Position.Present(new(text, hint, (_index, _count, _positionTarget), (_, _) => BeginPositionEdit()),
+                tooltip: _positionDescription == null ? hint : _positionDescription + Environment.NewLine + hint);
+        }
+        else
+            Position.Present(null, text, known ? _positionDescription : null);
+        AutomationProperties.SetName(Position, known ? _positionDescription ?? text : null);
+        if (_number.IsVisible) Position.IsTabStop = false;
         InvalidateMeasure();
+    }
+
+    internal void BindPositionJump(Control stage, Action<int> jump, Func<object?, bool>? accepts = null) =>
+        BindPositionJump(stage, number =>
+        {
+            jump(number);
+            return true;
+        }, accepts);
+
+    internal void BindPositionJump(Control stage, Func<int, bool> jump, Func<object?, bool>? accepts = null)
+    {
+        _jump = jump;
+        PresentPosition();
+        stage.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (accepts?.Invoke(e.Source) != false
+                && e.Source is Visual source && (ReferenceEquals(stage, source) || stage.IsVisualAncestorOf(source)))
+                RoutePositionKey(e);
+        }, RoutingStrategies.Tunnel);
+    }
+
+    internal bool RoutePositionKey(KeyEventArgs e)
+    {
+        if (e.Handled || ShortcutService.IsCapturing || _jump == null || !IsEffectivelyVisible) return false;
+        if (_number.IsFocused && IsPositionEditor(e.Source) && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Escape)
+        {
+            if (ItemActivation.IsComposing(_number)) return false;
+            e.Handled = true;
+            if (e.Key == Key.Escape) EndPositionEdit(restoreFocus: true);
+            else if (ParsePosition(_number.Text, _count) is { } target)
+            {
+                if (_jump(target)) EndPositionEdit(restoreFocus: true);
+                else SetPositionError(Texts.T("media.stage.goToUnavailable", target));
+            }
+            else SetPositionError(Texts.T("media.stage.goToRange", _count));
+            return true;
+        }
+        bool matches = !CommandRouter.IsNativeInput(e.Source, e.Key)
+            && (e.Source as Visual)?.FindAncestorOfType<Slider>(includeSelf: true) == null
+            && CommandRouter.IsRoutingContextActive(this, e.Source)
+            && ShortcutService.Current.Matches(e, "media.stage.goto", CommandCatalog.MediaStageContext);
+        if (!matches || !BeginPositionEdit()) return false;
+        e.Handled = true;
+        return true;
+    }
+
+    internal static bool IsPositionEditor(object? source) => source is Visual visual
+        && visual.GetSelfAndVisualAncestors().Any(node => node is TextBox field && field.Classes.Contains("media-stage-goto"));
+
+    internal static int? ParsePosition(string? text, int count) =>
+        int.TryParse(text, NumberStyles.Integer, Texts.Culture, out int target) && target >= 1 && target <= count ? target : null;
+
+    private bool BeginPositionEdit()
+    {
+        if (!Position.IsLink || _jump == null || !IsEffectivelyVisible || !IsEffectivelyEnabled) return false;
+        _number.Watermark = CommandCatalog.Label("media.stage.goto");
+        AutomationProperties.SetName(_number, _number.Watermark);
+        _number.Text = _index.ToString(Texts.Culture);
+        _number.IsVisible = true;
+        Position.Opacity = 0;
+        Position.IsHitTestVisible = Position.IsTabStop = false;
+        AutomationProperties.SetAccessibilityView(Position, AccessibilityView.Raw);
+        if (!_number.Focus(WorkspaceFocusInput.Current))
+        {
+            EndPositionEdit();
+            return false;
+        }
+        _number.SelectAll();
+        return true;
+    }
+
+    private void EndPositionEdit(bool restoreFocus = false)
+    {
+        if (!_number.IsVisible) return;
+        Position.Opacity = 1;
+        Position.IsHitTestVisible = true;
+        Position.IsTabStop = Position.IsLink;
+        AutomationProperties.SetAccessibilityView(Position, AccessibilityView.Content);
+        _number.IsVisible = false;
+        _number.Text = null;
+        SetPositionError(null);
+        if (restoreFocus) Position.Focus(NavigationMethod.Tab);
+    }
+
+    private void SetPositionError(string? error)
+    {
+        _number.Classes.Set("workspace-invalid", error != null);
+        ToolTip.SetTip(_number, error);
+        AutomationProperties.SetHelpText(_number, error);
     }
 
     internal void EnableRating()
@@ -324,6 +459,7 @@ internal sealed class MediaStageBar : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
+        if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
         return new Size(Math.Max(0, width), Height40);
     }
@@ -333,7 +469,7 @@ internal sealed class MediaStageBar : Panel
         + (Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot)) ? GroupGap : 0);
 
     private bool IsOffered(MediaStageSlot slot) => this[slot]?.IsVisible == true;
-    private double PositionWidth() => Math.Max(DockStageMetrics.PositionWidth, Math.Ceiling(Position.DesiredSize.Width));
+    private double PositionWidth() => Math.Max(DockStageMetrics.PositionWidth, _lastPositionWidth);
     private const double NavigationWidth = 2 * Control;
     private double LeftGroupGap(double gap) => Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot) && !_overflow.Contains(slot)) ? gap : 0;
 
@@ -371,6 +507,7 @@ internal sealed class MediaStageBar : Panel
         Previous.Arrange(new Rect(x, top, Control, Control));
         x += Control;
         Position.Arrange(new Rect(x, top, positionWidth, Control));
+        if (_number.IsVisible) _number.Arrange(new Rect(x, top, positionWidth, Control));
         x += positionWidth;
         Next.Arrange(new Rect(x, top, Control, Control));
         x += Control + LeftGroupGap(gap);

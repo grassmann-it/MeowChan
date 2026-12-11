@@ -32,6 +32,7 @@ internal sealed class ContextMenuHost : IDisposable
     private readonly bool _allowNativeContextKey;
     private readonly bool _allowNativeContextPointer;
     private readonly bool _allowItemControls;
+    private readonly bool _macControlClick;
     private readonly Func<object?, bool>? _openOnPress;
     private readonly PressOpenedContextGate? _pressContext;
     private MouseButton _contextButton;
@@ -53,8 +54,9 @@ internal sealed class ContextMenuHost : IDisposable
     /// <param name="placement">Placement for keyboard activation and button menus, relative to their anchor.</param>
     internal ContextMenuHost(Control origin, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null, Func<Control>? resolveOrigin = null,
         Func<object?, bool>? acceptSource = null, bool toggle = false, bool allowNativeContextKey = false, Button? toggleAnchor = null,
-        PlacementMode placement = PlacementMode.BottomEdgeAlignedLeft)
-        : this(origin, () => compose()?.Build(), fallbackFocus, resolveOrigin, acceptSource, toggle, allowNativeContextKey, toggleAnchor, placement, false)
+        PlacementMode placement = PlacementMode.BottomEdgeAlignedLeft, bool macControlClick = true)
+        : this(origin, () => compose()?.Build(), fallbackFocus, resolveOrigin, acceptSource, toggle, allowNativeContextKey, toggleAnchor,
+            placement, false, macControlClick: macControlClick)
     {
         ArgumentNullException.ThrowIfNull(compose);
     }
@@ -84,7 +86,7 @@ internal sealed class ContextMenuHost : IDisposable
 
     private ContextMenuHost(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus, Func<Control>? resolveOrigin,
         Func<object?, bool>? acceptSource, bool toggle, bool allowNativeContextKey, Button? toggleAnchor, PlacementMode placement,
-        bool allowItemControls, Func<object?, bool>? openOnPress = null, bool allowNativeContextPointer = false)
+        bool allowItemControls, Func<object?, bool>? openOnPress = null, bool allowNativeContextPointer = false, bool macControlClick = true)
     {
         _toggle = toggle;
         _placement = placement;
@@ -92,6 +94,7 @@ internal sealed class ContextMenuHost : IDisposable
         _allowNativeContextKey = allowNativeContextKey;
         _allowNativeContextPointer = allowNativeContextPointer;
         _allowItemControls = allowItemControls;
+        _macControlClick = macControlClick;
         _openOnPress = openOnPress;
         _pressContext = openOnPress == null ? null : new();
         _resolveOrigin = resolveOrigin;
@@ -168,7 +171,7 @@ internal sealed class ContextMenuHost : IDisposable
             if (OpenMenu != null) gate.MenuOpenedByPress(_contextButton);
             return;
         }
-        ContextClick.RequestOnMacControlPress(e, _origin);
+        if (_macControlClick) ContextClick.RequestOnMacControlPress(e, _origin);
     }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)

@@ -296,7 +296,7 @@ public partial class MainWindow
         InspectorMoreActions.IsVisible = single || threads.Length > 0;
         if (InspectorMoreActions.IsVisible)
         {
-            string name = Texts.T("detail.moreActions") + " · " + InspectorTitle.Text;
+            string name = Texts.T("detail.moreActions") + " · " + PresentedInspectorTitle;
             SetInspectorControlText(InspectorMoreActions, name, name);
         }
         PresentInspectorPause();

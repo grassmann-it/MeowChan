@@ -181,6 +181,8 @@ public partial class MainWindow
             ShowInThread = ShowMediaLibraryEntryInThreadAsync,
             ReadPostOptions = CurrentMediaPostReadingOptions,
             ReadPanelPost = (capture, origin) => OpenActions.Start(() => OpenMediaPanelPostAsync(capture, origin), "media.post.read"),
+            BoardMediaMenu = BuildBoardMediaMenu,
+            PanelSourceLocation = _session.SourceLocation,
             FindSimilarPhotosRequested = OpenSimilarPhotos,
             EditThreadRules = entry => EditFrozenRules(entry.Thread),
             EditTags = EditMediaLibraryTagsAsync,

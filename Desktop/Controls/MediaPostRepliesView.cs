@@ -47,6 +47,17 @@ internal sealed class MediaPostRepliesView : Grid
             if (post.Id == OpeningKey && _content is { } content) ReadRequested?.Invoke(content.Post);
             else if (_content?.Targets.GetValueOrDefault(post.Id) is { } reply) ReadRequested?.Invoke(reply);
         };
+        _posts.PostNumberLink = (post, current) =>
+        {
+            if (_content is not { } content) return null;
+            MediaPostCapture? capture = post.Id == OpeningKey ? content.Post : content.Targets.GetValueOrDefault(post.Id);
+            if (capture == null) return null;
+            ResourceId thread = capture.Thread.Summary.Id;
+            string id = capture.Post.PostId;
+            return OriginLinkMenus.PostNumber(id, (thread, id, capture.Thread.Summary.Revision), Texts.T("media.link.post"),
+                () => current() && ReferenceEquals(_content, content) && Options?.Invoke() == _options,
+                _ => ReadRequested?.Invoke(capture), () => PostMenuText.Link(thread, capture.Thread.Summary.Url, id));
+        };
         _posts.MediaOpenRequested += (entry, _) =>
         {
             if (_content != null && AllowsMedia?.Invoke(entry) != false) MediaRequested?.Invoke(entry);
@@ -105,6 +116,7 @@ internal sealed class MediaPostRepliesView : Grid
     internal int PreviewDelayMs { get; set; } = 300;
     internal int PreviewLines { get; set; } = 4;
     internal MediaPostCapture? Opening => _content?.Post;
+    internal void SetPostNumbersExposed(bool exposed) => _posts.SetPostNumbersExposed(exposed);
     internal Action? Loaded { get; init; }
     internal Task? LoadTask { get; private set; }
     internal bool FoldReply()

@@ -570,7 +570,9 @@ public sealed partial class MediaPage
         if (focused) FocusGrid();
     }
 
-    /// <summary>Thread as a meta tag: only the media of this thread.</summary>
+    internal void FilterToBoard(string source, string board) =>
+        EditTerms(terms => MediaFilterTermSet.With(terms, MediaFilterTerm.Board(source, board)));
+
     /// <summary>Shows only one import batch (or any borrowed thread identity) by its identity and title.</summary>
     internal void FilterToThread(ResourceId thread, string title)
     {

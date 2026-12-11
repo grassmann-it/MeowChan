@@ -85,6 +85,8 @@ public partial class ArchivePage
                 readFailed: !ratingKnown);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
             ConfigureArchiveBottomMedia(sidebar, thread, result?.PostId, row.Asset, Current);
+            _savedStagePost = (row, result?.PostId);
+            PresentSidebarOriginLinks(sidebar);
         }, _lifetime.Token);
     }
 

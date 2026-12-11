@@ -75,6 +75,7 @@ public sealed partial class MediaPage
         post.SetExpanded(PanelPostExpanded);
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
+        bar.BindPositionJump(bar, JumpMediaStage);
         _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(bar.ActionAnchor(MediaStageSlot.Occurrences, _stageOccurrences!)));
         bar.Attach(MediaStageSlot.Rate, tags);
         bar.Attach(MediaStageSlot.Favorite, favorite);
@@ -132,6 +133,24 @@ public sealed partial class MediaPage
         _grid.ScrollIntoView(index);
     }
 
+    private bool JumpMediaStage(int number)
+    {
+        if (!CanRunPanel || _panelObscured || _panelRow is not { Index: >= 0 } row) return false;
+        if (ThreadMediaNumberOf(row.Entry) is not int current)
+        {
+            StepMediaStage(number - 1 - row.Index);
+            return true;
+        }
+        if (number == current) return true;
+        for (int i = 0; i < _tiles.Count; i++)
+        {
+            if (ThreadMediaNumberOf(_tiles[i].Entry) != number) continue;
+            StepMediaStage(i - row.Index);
+            return true;
+        }
+        return false;
+    }
+
     private int? MediaStageNeighbor(MediaLibraryTileRow? row, int delta)
     {
         // A reply opened outside the filtered raster has no raster neighbors.
@@ -163,10 +182,10 @@ public sealed partial class MediaPage
             _postTarget = target;
         }
         string age = current == null ? string.Empty : ReaderDateText.Posted(current.PostedAt, ReaderDateStyle.RelativeToNow, null, DateTimeOffset.UtcNow);
-        dock.Describe(target?.Id.PostId, current == null ? string.Empty : "/" + current.Thread.Board + "/",
-            current == null ? string.Empty : ThreadTitlePresentation.ForEntry(current,
-                _postOpeningTitle ?? (_panelTitleEntry?.Thread == current.Thread ? _panelThreadTitle : null)), age,
-            row?.Tile.Occurrences.Count ?? 0);
+        string title = current == null ? string.Empty : ThreadTitlePresentation.ForEntry(current,
+            _postOpeningTitle ?? (_panelTitleEntry?.Thread == current.Thread ? _panelThreadTitle : null));
+        dock.Describe(target?.Id.PostId, current == null ? string.Empty : "/" + current.Thread.Board + "/", title, age, row?.Tile.Occurrences.Count ?? 0);
+        PresentPanelPostLinks(dock, row, current, target, title);
         dock.Read.IsEnabled = dock.Replies.Opening != null;
         dock.Occurrences.IsEnabled = row?.Tile.IsGroup == true;
         UpdatePanelPostRead();
@@ -182,7 +201,7 @@ public sealed partial class MediaPage
         }
         GalleryTagPanelPosition position = PanelPositionOf(row);
         bool inRaster = row.Index >= 0;
-        bar.SetPosition(inRaster ? position.Number : 0, position.Count, inRaster ? MediaPositionText.Long(position) : null);
+        bar.SetPosition(inRaster ? position.Number : 0, position.Count, inRaster ? MediaPositionText.Long(position) : null, row);
         bar.Previous.IsEnabled = MediaStageNeighbor(row, -1) != null;
         bar.Next.IsEnabled = MediaStageNeighbor(row, 1) != null;
     }
@@ -229,6 +248,7 @@ public sealed partial class MediaPage
         _postCount = null;
         _postOpeningTitle = null;
         _postDock?.SetSummary(null);
+        _postDock?.PresentLinks(null, null, null);
         _postDock?.Replies.Clear();
         _postOccurrenceMenu?.Hide();
         _postOccurrenceMenu = null;

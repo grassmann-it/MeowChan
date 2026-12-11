@@ -348,7 +348,7 @@ public sealed class DownloadsDetailsDockTests
             Grid body = fixture.Find<Grid>("WorkspaceContentGrid");
             Border dock = fixture.Find<Border>("WorkspaceInspector");
             Control grip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
-            Control title = fixture.Find<Control>("InspectorTitle");
+            Control title = fixture.Find<Control>("InspectorThreadTitleLink");
             Control content = fixture.Find<Control>("InspectorPreviewSlot");
             Assert.Same(body, dock.GetVisualParent());
             Assert.Equal(2, Grid.GetRow(dock));
@@ -388,7 +388,7 @@ public sealed class DownloadsDetailsDockTests
             Assert.True(read.Bounds.Right <= fixture.Find<Button>("DownloadsDockLayoutButton").Bounds.Left + 0.5);
             var status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
             Assert.True(status.MenuButton.IsEffectivelyVisible && status.MenuButton.Bounds.Height >= 28);
-            Assert.Equal(CenterY(fixture.Find<TextBlock>("InspectorSource"), dock), CenterY(status.MenuButton, dock), 0);
+            Assert.Equal(CenterY(fixture.Find<InlineLinkRow>("InspectorOriginLinks"), dock), CenterY(status.MenuButton, dock), 0);
             Assert.True(CenterY(status.MenuButton, dock) > CenterY(title, dock));
             if (width == 800)
             {
@@ -499,9 +499,9 @@ public sealed class DownloadsDetailsDockTests
     {
         Open(fixture, 1240, 820);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
-        Control title = fixture.Find<Control>("InspectorTitle");
+        Control title = fixture.Find<Control>("InspectorThreadTitleLink");
         Button close = fixture.Find<Button>("InspectorCloseButton");
-        Control source = fixture.Find<Control>("InspectorSource");
+        Control source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
         Button status = fixture.Find<ThreadStatus>("InspectorThreadStatus").MenuButton;
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), panel.GetVisualParent());
         Assert.False(fixture.Find<Control>("DownloadsDetailsGrip").IsEffectivelyVisible);

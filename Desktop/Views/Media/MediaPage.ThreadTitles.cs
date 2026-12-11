@@ -35,7 +35,11 @@ public sealed partial class MediaPage
     {
         ResetPanelThreadTitle();
         if (_panel is { } panel && _panelRow is { } row && CanRunPanel && !_panelObscured)
-            DescribePanelThread(panel, PanelEntry(row));
+        {
+            MediaLibraryEntry entry = PanelEntry(row);
+            DescribePanelThread(panel, entry);
+            PresentPanelHeaderCommands(panel, row, entry);
+        }
         foreach (Control container in _grid.GetRealizedContainers())
             if (container is ContentControl { Presenter.Child: MediaLibraryTileView tile }) tile.RefreshThreadTitle();
         _occurrences?.RefreshThreadTitles();
@@ -59,7 +63,7 @@ public sealed partial class MediaPage
                             || _panelRow is not { } current || entry != PanelEntry(current) || !AllowsPanelPostThread(entry.Thread)) return;
                         _panelThreadTitle = title;
                         if (panel.IsLocalPictureExposed)
-                            panel.DescribeMediaHeader(ThreadTitlePresentation.MediaHeader(entry, title));
+                            PresentPanelHeaderCommands(panel, current, entry);
                         RefreshPanelPost();
                     }
                     catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -74,6 +78,5 @@ public sealed partial class MediaPage
                 }, "media.sidebar.threadTitle");
             }
         }
-        panel.DescribeMediaHeader(panel.IsLocalPictureExposed ? ThreadTitlePresentation.MediaHeader(entry, _panelThreadTitle) : null);
     }
 }

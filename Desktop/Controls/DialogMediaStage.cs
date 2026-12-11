@@ -78,6 +78,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _picture.Frame.SizeChanged += (_, _) => QueuePicture();
         // ‹ position › · … · ⤢: ⤢ is the dialog's own "one step larger" (its activation), "…" closes the stage (also Esc).
         _bar = new MediaStageBar(name + "Bar", name) { Step = Step };
+        _bar.BindPositionJump(this, number => Step(number - 1 - _list.SelectedIndex));
         _enlarge = MediaStageBar.Action(name + "Enlarge", "maximize-2", null, () => _list.DialogActivate?.Invoke());
         _enlarge.Content = CommandBindings.Icon("gallery.open");
         _enlarge.IsVisible = openPicture;
@@ -107,6 +108,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
 
     private void RefreshDecisions()
     {
+        _bar.SetPositionExposed(_picture.IsLocalPictureExposed && !_picture.IsShowingStalePicture);
         if (_favorite == null) return;
         GalleryEntry? entry = _entry;
         bool CurrentEntry() => entry != null && Current(entry) && _picture.IsLocalPictureExposed && !_picture.IsShowingStalePicture;
@@ -231,13 +233,14 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         int index = _list.SelectedIndex + 1;
         int count = _list.ItemCount;
         string description = Texts.T("reader.sidebar.position", index, count);
-        _bar.SetPosition(index, count, description);
+        _bar.SetPosition(index, count, description, _entry);
         AutomationProperties.SetName(_picture, Texts.T("detail.stage") + " · " + item.FileName);
         _picture.Announce(description + " · " + item.FileName);
     }
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
+        if (_bar.RoutePositionKey(e)) return;
         if (e.Handled || ShortcutService.IsCapturing || e.Source is not GalleryTransportSlider && CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (_bar.RouteRatingKey(e)) { e.Handled = true; return; }
         if (_favorite is { IsEffectivelyEnabled: true } favorite)

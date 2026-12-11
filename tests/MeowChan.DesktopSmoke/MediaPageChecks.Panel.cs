@@ -76,7 +76,7 @@ internal static partial class MediaPageChecks
             Control headerRow = FindPanel<Control>("ReaderMediaSidebarHeaderRow");
             TextBlock title = FindPanel<TextBlock>("ReaderMediaSidebarHeading");
             TextBlock position = FindPanel<TextBlock>("MediaStagePosition");
-            TextBlock location = FindPanel<TextBlock>("ReaderMediaSidebarMeta");
+            InlineLinkRow location = FindPanel<InlineLinkRow>("ReaderMediaSidebarOriginLinks");
             Rect InHeader(Control control) => new(control.TranslatePoint(default, headerRow)!.Value, control.Bounds.Size);
 
             // The position counter belongs to the stage's navigation group.
@@ -145,7 +145,8 @@ internal static partial class MediaPageChecks
             double headerInset = TopOf(headerRow) - panelTop;
             Require(Math.Abs(headerRow.Bounds.Height - 48) <= 1 && headerInset >= 0
                 && titleBounds.Bottom <= locationBounds.Top + 1 && title.Text == rows[0].Name
-                && location.Text == "/" + rows[0].Entry.Thread.Board + "/ · " + rows[0].Entry.ThreadTitle
+                && location.Children.OfType<InlineLinkText>().Where(link => link.IsVisible).Select(link => link.Text)
+                    .SequenceEqual(new[] { "/" + rows[0].Entry.Thread.Board + "/", rows[0].Entry.ThreadTitle })
                 && ToolTip.GetTip(title)?.ToString() == rows[0].Name,
                 $"Expected a 48 DIP detail head with the filename and origin on separate lines ({titleBounds}, {locationBounds}).");
             Rect closeBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarClose"));

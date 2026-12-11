@@ -364,6 +364,8 @@ public sealed partial class MediaPage
             ResetPanelThreadTitle();
             ClearPanelPostReads();
             _panel?.DescribeMediaHeader(null);
+            _postDock?.SetContentExposed(false);
+            _panel?.StageBar?.SetPositionExposed(false);
             _panel?.StageBar?.PresentRating(null, null);
             _panel?.SetStageHeaderCommands();
             _panelDirty |= _panelShown;
@@ -399,6 +401,9 @@ public sealed partial class MediaPage
     {
         ResetPanelThreadTitle();
         ClearPanelPostReads();
+        _panel?.DescribeMediaHeader(null);
+        _postDock?.SetContentExposed(false);
+        _panel?.StageBar?.SetPositionExposed(false);
         CancelPanelDrag();
         _tileHoverPreview.Clear();
         ResetPanelLocalPreview();
@@ -900,6 +905,7 @@ public sealed partial class MediaPage
     {
         if (!panel.IsLocalPictureExposed || _panelObscured)
         {
+            panel.DescribeMediaHeader(null);
             panel.SetStageHeaderCommands();
             return;
         }
@@ -907,11 +913,18 @@ public sealed partial class MediaPage
         bool Current() => CanRunPanel && !_panelObscured && ReferenceEquals(_panelRow, row)
             && ReferenceEquals(_panelWanted, row) && entry == PanelEntry(row) && SingleTagScopeIsCurrent(query, boundary)
             && !panel.IsShowingStalePicture && panel.IsLocalPictureExposed;
-        panel.SetStageHeaderCommands(
-            entry.PostId != null && ShowInThread is { } showThread
-                ? () => { if (Current()) OpenActions.Start(() => showThread(entry), "gallery.show-in-thread"); } : null,
-            entry.SourceKind == MediaSourceKind.Imageboard && entry.Thread.Thread != null
-                ? () => { if (Current()) ShowOnlyThread(entry.Thread, ThreadTitlePresentation.ForEntry(entry, _panelThreadTitle)); } : null);
+        Action? read = entry.SourceKind == MediaSourceKind.Imageboard && entry.Thread.Thread != null && ShowInThread is { } showThread
+            ? OriginLinkMenus.Guard(Current, () => OpenActions.Start(() => showThread(entry), "gallery.show-in-thread")) : null;
+        Action? filter = entry.SourceKind == MediaSourceKind.Imageboard && entry.Thread.Thread != null
+            ? OriginLinkMenus.Guard(Current, () => ShowOnlyThread(entry.Thread, ThreadTitlePresentation.ForEntry(entry, _panelThreadTitle))) : null;
+        panel.SetStageHeaderCommands(read, filter);
+        string title = ThreadTitlePresentation.ForEntry(entry, _panelThreadTitle);
+        if (entry.SourceKind != MediaSourceKind.Imageboard)
+        {
+            panel.DescribeMediaHeader(title);
+            return;
+        }
+        panel.DescribeMediaHeader(null, PanelBoardLink(entry.Thread, Current), PanelThreadLink(entry, title, Current, read, filter), title);
     }
 
     private sealed record PanelMetadata(MediaLibraryEntryState? State);
@@ -1179,7 +1192,6 @@ public sealed partial class MediaPage
         else if (_panel is { } panel && _panelRow is { } row && !_panelObscured)
         {
             MediaLibraryEntry entry = PanelEntry(row);
-            panel.DescribeMediaHeader(ThreadTitlePresentation.MediaHeader(entry, _panelThreadTitle));
             PresentPanelHeaderCommands(panel, row, entry);
             PresentPanelStagePosition(row);
             OfferPanelVideo(row);
@@ -1304,6 +1316,8 @@ public sealed partial class MediaPage
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
+        if (InlineLinkText.Owns(e.Source) && (e.Key == Key.Enter || ContextClick.IsKey(e))) return;
+        if (_postDock?.OwnsPostSource(e.Source) != true && _panel?.StageBar?.RoutePositionKey(e) == true) return;
         if (_panel?.IsInlineTagSource(e.Source) == true) return;
         _panelPointerContext.Reset(); // a key ends a pointer gesture whose release never came
         if (TryDismissPanelTagEditor(e) || TryRoutePanelPostKey(e)) return;
@@ -1321,7 +1335,8 @@ public sealed partial class MediaPage
     }
 
     private bool OwnsPanelMenu(object? source, ReaderMediaSidebar panel) =>
-        (_panelRow == null || !PanelShowsAlternateVersion(_panelRow)) && !IsNativeContextSource(source) && !panel.IsInfoMenuSource(source)
+        (_panelRow == null || !PanelShowsAlternateVersion(_panelRow)) && !InlineLinkText.Owns(source)
+        && !IsNativeContextSource(source) && !panel.IsInfoMenuSource(source)
         && _postDock?.OwnsPostSource(source) != true
         && (!ItemActivation.IsOwnedByInteractivePart(source, panel) || panel.IsMediaSurfaceSource(source, _panelVideo));
 

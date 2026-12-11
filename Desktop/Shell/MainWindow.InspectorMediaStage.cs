@@ -414,6 +414,8 @@ public partial class MainWindow
         {
             RowDefinitions = new("*,Auto"), Children = { picture, navigation }
         };
+        navigation.BindPositionJump(content, number => StepInspectorStage(number - 1 - InspectorMediaGrid.PreviewIndex),
+            source => !view.IsInlineTagSource(source));
         bool InStage(object? source) => !view.IsInlineTagSource(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
         _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view),
@@ -515,6 +517,7 @@ public partial class MainWindow
         _inspectorStageFavorite?.Refresh();
         if (_inspectorStageBar is { } bar && InspectorMediaStage is { } picture)
         {
+            bar.SetPositionExposed(picture.IsLocalPictureExposed && !picture.IsShowingStalePicture);
             GalleryEntry? entry = _inspectorStagedEntry;
             PresentInspectorRateAndTag(bar, rate, entry, () => entry != null && InspectorStageIsCurrent(entry), picture);
         }
@@ -587,12 +590,13 @@ public partial class MainWindow
         if (_lastInspectorMediaPosition == (index, count)) return;
         _lastInspectorMediaPosition = (index, count);
         string description = Texts.T("reader.sidebar.position", index, count);
-        bar.SetPosition(index, count, description);
+        bar.SetPosition(index, count, description, _inspectorStagedEntry);
         stage.Announce(description + " · " + InspectorSplitFileName(_inspectorStagedEntry), includeTitleInName: true);
     }
 
     private void OnInspectorStageKey(object? sender, KeyEventArgs e)
     {
+        if (MediaStageBar.IsPositionEditor(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing || InspectorMediaStage?.IsInlineTagSource(e.Source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
         if (_inspectorStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }

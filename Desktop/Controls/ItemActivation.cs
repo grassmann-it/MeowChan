@@ -29,7 +29,7 @@ internal static class ItemActivation
         {
             if (surface != null && ReferenceEquals(node, surface)) return false;
             if (PointerFocusReclaim.IsTextInput(node) || node is Button or SelectableTextBlock or Slider or ScrollBar or MenuItem
-                or ToggleSwitch or CalendarDatePicker or DataGridColumnHeader or GridSplitter
+                or ToggleSwitch or CalendarDatePicker or DataGridColumnHeader or GridSplitter or InlineLinkText { IsLink: true }
                 or Thumb) return true;
         }
         return false;

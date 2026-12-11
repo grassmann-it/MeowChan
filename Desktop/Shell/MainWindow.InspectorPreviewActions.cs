@@ -34,6 +34,7 @@ public partial class MainWindow
     private void InitializeInspectorSplitActions()
     {
         _inspectorSplitBar = new MediaStageBar("InspectorSplitBar") { Step = delta => StepInspectorSplitStage(delta) };
+        _inspectorSplitBar.BindPositionJump(InspectorSplitPane, number => { SelectInspectorSplitMedia(number - 1); });
         _inspectorSplitFavorite = new ArchiveFavoriteButton { Name = "InspectorSplitFavorite", KeyContext = "media" };
         AutomationProperties.SetAutomationId(_inspectorSplitFavorite, _inspectorSplitFavorite.Name);
         _inspectorSplitFavorite.Configure(
@@ -133,7 +134,7 @@ public partial class MainWindow
     private void PresentInspectorSplitPosition()
     {
         int index = InspectorSplitPosition, count = InspectorSplitMediaCount;
-        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null);
+        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null, InspectorSplitCurrent);
         if (count > 0)
         {
             _inspectorSplitBar.Previous.IsEnabled = index > 1 || InspectorRecentList.HasMediaPost(-1);
