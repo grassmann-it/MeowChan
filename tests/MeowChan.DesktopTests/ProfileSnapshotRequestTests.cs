@@ -309,6 +309,7 @@ public sealed class ProfileSnapshotRequestTests
                 parked.Snapshot.Evidence.Sha256, image.Length, default));
         }
         await using DesktopSessionHost clone = new(restored, providers: [], admitProfileUpgrade: true);
+        clone.EnableLegacyTrashPurgeForTests();
         await clone.StartAsync();
         Assert.Equal(DesktopSessionState.Ready, clone.State);
         Assert.Equal(mediaRoot, clone.Config.DownloadPath);

@@ -78,6 +78,7 @@ public sealed class LegacyMediaWindowsFileTests
         using ProfileLease lease = ProfileLease.Acquire(profile);
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
         LegacyTrashService service = new(lease);
+        service.EnablePurgeForTests();
         var snapshot = service.Prepare(root, original, Convert.ToHexString(SHA256.HashData(CrashOriginal)), CrashOriginal.Length, default);
         LegacyTrashEntry parked = service.Park(snapshot, "owner", ["archive/media"], () => { }, admission, default);
 

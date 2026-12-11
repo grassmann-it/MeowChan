@@ -120,6 +120,7 @@ public sealed class MediaTrashWorkflowTests
         using TempDirectory temp = new();
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
+        host.EnableLegacyTrashPurgeForTests();
         await using var window = await ShowWindowAsync(host);
         if (!host.CanPurgeLegacyTrash) return;
         const string id = "ExistingMediaTrashDeleteConfirm";
@@ -273,6 +274,35 @@ public sealed class MediaTrashWorkflowTests
     });
 
     [Fact]
+    public async Task DefaultGateBlocksDirectParkingForPurgeAndExpiredHostSweep()
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        await host.StartAsync();
+        Assert.False(host.CanPurgeLegacyTrash);
+        var occurrence = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
+        var preview = await host.PrepareLegacyTrashAsync(occurrence);
+        byte[] bytes = await File.ReadAllBytesAsync(preview.Snapshot.OriginalPath);
+        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => host.ParkLegacyTrashAsync(preview, forPurge: true));
+        Assert.Empty(await host.ReadLegacyTrashAsync());
+        Assert.All(files, file => Assert.True(File.Exists(file)));
+
+        var parked = await host.ParkLegacyTrashAsync(preview);
+        var expired = parked with { DeletedAt = DateTimeOffset.UtcNow.AddDays(-60) };
+        ProfileLease lease = host.ProfileLeaseForTests;
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        lease.RunStoreWrite(admission, () => { new LegacyTrashStore(lease).Update(parked, expired); return true; });
+        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => host.PurgeLegacyTrashAsync(expired));
+        Assert.Empty(await host.SweepMediaTrashAsync(default));
+        Assert.Equal(LegacyTrashPhase.Parked, await host.ReadVisibleLegacyTrashPhaseAsync(expired));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+
+        await host.RestoreLegacyTrashAsync(expired);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(preview.Snapshot.OriginalPath));
+    }
+
+    [Fact]
     public async Task FailedPurgeKeepsTheVerifiedParkedFileAndPosixRetentionLeavesExpiredRowsAlone()
     {
         using TempDirectory temp = new();
@@ -282,6 +312,7 @@ public sealed class MediaTrashWorkflowTests
         byte[] bytes;
         await using (var host = CreateHost(profile))
         {
+            host.EnableLegacyTrashPurgeForTests();
             await host.StartAsync();
             if (!host.CanPurgeLegacyTrash) return;
             var occurrence = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
@@ -304,6 +335,7 @@ public sealed class MediaTrashWorkflowTests
             parked = expired;
         }
         await using var reopened = CreateHost(profile);
+        reopened.EnableLegacyTrashPurgeForTests();
         await reopened.StartAsync();
         Assert.Empty(await reopened.SweepMediaTrashAsync(default));
         Assert.Equal(LegacyTrashPhase.Parked, await reopened.ReadVisibleLegacyTrashPhaseAsync(parked));

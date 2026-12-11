@@ -207,7 +207,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         MediaTrashPolicy? policy = _actions.ReadPolicy?.Invoke();
         SetMessage(_sizeWarning, !_showPending && policy is { } value && value.WarnsAt(bytes)
             ? Texts.T("mediaTrash.warning", SizeText.Format(bytes), SizeText.Format(value.Capacity)) : null);
-        SetMessage(_purgeUnavailable, !_showPending && !_actions.CanPurge && _shown.Count > 0 ? Texts.T("legacyTrash.purgeUnavailable") : null);
+        SetMessage(_purgeUnavailable, !_showPending && !_actions.CanPurge ? Texts.T("legacyTrash.purgeUnavailable") : null);
         if (entry != null)
         {
             _details.Children.Add(Line(text: entry.Snapshot.Original.Name));

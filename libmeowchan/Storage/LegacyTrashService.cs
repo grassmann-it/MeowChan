@@ -24,7 +24,17 @@ internal sealed class LegacyTrashService
         _store = new LegacyTrashStore(lease);
     }
 
-    internal bool CanPurge => _backend.CanPurge;
+    // Keep original-file deletion closed until the remaining ownership and native safety gaps are resolved.
+    private bool _purgeEnabled = false;
+
+    internal bool CanPurge => _purgeEnabled && _backend.CanPurge;
+    internal void EnablePurgeForTests() => _purgeEnabled = true;
+
+    internal void RequirePurgeEnabled()
+    {
+        if (!CanPurge) throw new PlatformNotSupportedException("Permanent deletion of original files is unavailable.");
+    }
+
     internal static bool SupportsAutomaticRetention => OperatingSystem.IsWindows();
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
     internal bool IsParkedPayloadPresent(LegacyTrashEntry entry)
@@ -138,7 +148,7 @@ internal sealed class LegacyTrashService
         => _lease.RunStoreWrite(admission, () =>
     {
         ArgumentNullException.ThrowIfNull(authorize);
-        if (!CanPurge) throw new PlatformNotSupportedException("Exact-object deletion is unavailable on this platform.");
+        RequirePurgeEnabled();
         token.ThrowIfCancellationRequested();
         _lease.EnsureDirectoryIdentity();
         LegacyTrashEntry parked = RequireParked(id);

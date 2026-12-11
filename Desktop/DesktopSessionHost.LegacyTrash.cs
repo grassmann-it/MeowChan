@@ -21,6 +21,7 @@ internal sealed partial class DesktopSessionHost
     private LegacyTrashService? _legacyTrash;
     private LegacyTrashService LegacyTrash => LazyInitializer.EnsureInitialized(ref _legacyTrash, () => new(_profileLease));
     internal bool CanPurgeLegacyTrash => LegacyTrash.CanPurge;
+    internal void EnableLegacyTrashPurgeForTests() => LegacyTrash.EnablePurgeForTests();
 
     internal Task<LegacyTrashPreview> PrepareLegacyTrashAsync(MediaLibraryEntry occurrence, CancellationToken token = default)
         => Task.Run(() =>
@@ -32,7 +33,7 @@ internal sealed partial class DesktopSessionHost
         }, token);
 
     internal Task<LegacyTrashEntry> ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default,
-        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null)
+        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null, bool forPurge = false)
     {
         if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared
             || approved.Snapshot.Evidence.Length != approved.Occurrence.Length
@@ -41,6 +42,7 @@ internal sealed partial class DesktopSessionHost
         return RunInteractiveWithAdmissionAsync(nameof(ParkLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
         {
             EnsureReady();
+            if (forPurge) LegacyTrash.RequirePurgeEnabled();
             LegacyTrashEntry parked = LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
             {
                 if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
@@ -86,6 +88,7 @@ internal sealed partial class DesktopSessionHost
         Task.Run(() => _profileLease.RunExclusive<IReadOnlyList<LegacyTrashEntry>>(() =>
         {
             EnsureReady();
+            if (!CanPurgeLegacyTrash) return [];
             var current = LegacyTrash.Read().ToDictionary(row => row.Id);
             var boundary = ReadLocalMediaBoundary();
             var verified = new List<LegacyTrashEntry>();
