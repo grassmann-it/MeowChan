@@ -87,6 +87,14 @@ public sealed class MediaPostDockTests
         });
 
     [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "Opening text")]
+    [InlineData("This post has text.", "This post has text.")]
+    [InlineData("Opening text", null)]
+    public void CollapsedPostUsesTheThreadLabelForAnEmptyBodyAndSuppressesDuplicates(string? excerpt, string? expected) =>
+        Assert.Equal(expected, MediaPostDock.CollapsedText(excerpt, "Opening text"));
+
+    [Theory]
     [InlineData(ShortcutPlatform.Windows)]
     [InlineData(ShortcutPlatform.Linux)]
     [InlineData(ShortcutPlatform.MacOS)]

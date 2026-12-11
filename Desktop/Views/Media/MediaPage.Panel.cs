@@ -364,6 +364,7 @@ public sealed partial class MediaPage
         _panelObscured = covers;
         if (covers)
         {
+            ResetPanelThreadTitle();
             ClearPanelPostReads();
             _panelDirty |= _panelShown;
             CancelPanelDrag();
@@ -396,6 +397,7 @@ public sealed partial class MediaPage
 
     private void StopHiddenPanel()
     {
+        ResetPanelThreadTitle();
         ClearPanelPostReads();
         CancelPanelDrag();
         _tileHoverPreview.Clear();
@@ -805,6 +807,7 @@ public sealed partial class MediaPage
     private void SetPanelRow(MediaLibraryTileRow? row)
     {
         bool changed = !SamePanelTagTarget(_panelRow?.Entry, row?.Entry);
+        if (row == null) ResetPanelThreadTitle();
         _panelRow = row;
         RefreshPanelPost();
         if (changed)
@@ -822,8 +825,7 @@ public sealed partial class MediaPage
     {
         MediaLibraryEntry entry = PanelEntry(row);
         bool alternate = PanelShowsAlternateVersion(row);
-        panel.DescribeMediaHeader(entry.SourceKind == MediaSourceKind.Imageboard
-            ? "/" + entry.Thread.Board + "/ · " + entry.ThreadTitle : entry.ThreadTitle);
+        DescribePanelThread(panel, entry);
         string postLine = entry.PostId != null ? Texts.T("reader.postNumber", entry.PostId)
             : row.IsProviderMedium ? Texts.T("reader.postNumber", entry.BooruPostId!) : string.Empty;
         panel.Describe(postLine, entry.Name ?? row.Name, _panelDimensions, OpenGallery != null && entry.Presence == MediaLibraryPresence.Present,

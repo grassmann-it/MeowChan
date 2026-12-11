@@ -49,8 +49,10 @@ public sealed class ArchivePreviewTests
 
         Assert.Equal("a reply", preview.FirstCapturedText);
         Assert.Equal("", preview.OpeningText);
-        // List title and reader title agree: no OP means the source/board/number identity, never the reply text.
-        Assert.Equal("custom /b/ 42", ThreadTitleText.Display(Id, "", preview.OpeningText));
+        // The list title agrees with the reader even if only a reply was captured.
+        Assert.Equal("No. 42", ThreadTitleText.Display(Id, "", preview.OpeningText));
+        var title = await reader.ReadThreadTitleAsync(Id, showSpoilers: false, default);
+        Assert.Equal(string.Empty, title!.Value.OpeningText);
     }
 
     [Fact]

@@ -125,7 +125,7 @@ public sealed class DataGridSelectionTests
 
                 ContextMenu? columns = null;
                 page.ShowColumnMenu = (menu, _) => columns = menu;
-                DataGridColumn title = Assert.Single(table.Columns, column => column.SortMemberPath == "TitleOrId");
+                DataGridColumn title = Assert.Single(table.Columns, column => column.SortMemberPath == "SortTitle");
                 DataGridColumnHeader header = Assert.Single(table.GetVisualDescendants().OfType<DataGridColumnHeader>(),
                     candidate => Equals(candidate.Content, title.Header));
                 header.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });

@@ -1,9 +1,11 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using Serilog;
 
 namespace MeowChan;
@@ -11,6 +13,23 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _sessionRowsApplying;
+    private ThreadTitleLookup? _downloadThreadTitles;
+    internal event Action? DownloadTitleRulesChanged;
+
+    internal string DownloadThreadTitle(ThreadSnapshot snapshot, string? loadedTitle = null) =>
+        ThreadTitlePresentation.ForDownload(snapshot, CurrentMediaPostReadingOptions(), loadedTitle);
+
+    internal bool NeedsDownloadThreadTitle(ThreadSnapshot snapshot) =>
+        snapshot.DisplayTitleSource is { } source && string.IsNullOrWhiteSpace(source.Subject)
+        && CurrentMediaPostReadingOptions()?.Filters.AppliesTo(snapshot.Id) == true && AllowsInspectorThread(snapshot.Id);
+
+    internal Task<string?> ReadDownloadThreadTitleAsync(ResourceId thread, CancellationToken token) =>
+        (_downloadThreadTitles ??= new(_session.OpenArchiveReaderAsync)).ReadAsync(thread, null, CurrentMediaPostReadingOptions(), token);
+
+    private Task<string?> ReadMediaDialogThreadTitleAsync(MediaLibraryEntry entry, CancellationToken token) =>
+        AllowsInspectorThread(entry.Thread)
+            ? (_downloadThreadTitles ??= new(_session.OpenArchiveReaderAsync)).ReadAsync(entry, CurrentMediaPostReadingOptions(), token)
+            : Task.FromResult<string?>(null);
     private bool _rowSlicePosted;
     private DesktopSessionProjection? _applyingSessionProjection;
     private DesktopSessionProjection? _pendingSessionProjection;

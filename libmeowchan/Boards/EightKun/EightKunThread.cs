@@ -35,6 +35,11 @@ public class EightKunThread : BaseThread, IThread
         get => _catalogOpeningText;
         set { _catalogOpeningText = value; SetOpeningTitle(value); }
     }
+    internal void SetCatalogOpeningHtml(string? html)
+    {
+        _catalogOpeningText = MeowChan.Archive.ArchiveText.PlainText(html);
+        SetOpeningTitle(_catalogOpeningText, html: html);
+    }
     public override bool SupportsContent => true;
     internal override bool RoutesChanMedia => true;
     public override IBoard Board { get; }

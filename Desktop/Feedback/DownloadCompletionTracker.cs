@@ -78,11 +78,7 @@ internal sealed class DownloadCompletionTracker(IReadOnlyList<DesktopThreadEntry
 
     private static string ThreadLabel(ThreadSnapshot snapshot)
     {
-        string raw = !string.IsNullOrWhiteSpace(snapshot.Title)
-            ? snapshot.Title.Trim()
-            : string.IsNullOrWhiteSpace(snapshot.Id.Thread)
-                ? "/" + snapshot.Id.Board + "/"
-                : "/" + snapshot.Id.Board + "/" + snapshot.Id.Thread;
+        string raw = ThreadTitlePresentation.ForDownload(snapshot, null).Trim();
         return raw.Length <= MaxLabelLength ? raw : raw[..(MaxLabelLength - 1)].TrimEnd() + "…";
     }
 }

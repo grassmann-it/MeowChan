@@ -94,6 +94,7 @@ public partial class ArchivePage
             ArchivePosts.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
             ReaderReferenceBody.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
             RefreshThreadFindVisibility();
+            RefreshArchiveTitleRules();
         }
     }
 

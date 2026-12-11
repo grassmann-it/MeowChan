@@ -33,6 +33,7 @@ public sealed partial class MediaPage
     private (ArchivePostId Id, long Revision)? _postTarget;
     private CancellationTokenSource? _postCountRead;
     private int? _postCount;
+    private string? _postOpeningTitle;
     private Button? _stageOccurrences;
     private Flyout? _postOccurrenceMenu;
 
@@ -101,6 +102,7 @@ public sealed partial class MediaPage
     internal void InvalidatePanelPostRules()
     {
         ClearPanelPostReads();
+        RefreshMediaThreadTitles();
         RefreshPanelPost();
     }
 
@@ -169,7 +171,9 @@ public sealed partial class MediaPage
         }
         string age = current == null ? string.Empty : ReaderDateText.Posted(current.PostedAt, ReaderDateStyle.RelativeToNow, null, DateTimeOffset.UtcNow);
         dock.Describe(target?.Id.PostId, current == null ? string.Empty : "/" + current.Thread.Board + "/",
-            current?.ThreadTitle ?? string.Empty, age, row?.Tile.Occurrences.Count ?? 0);
+            current == null ? string.Empty : ThreadTitlePresentation.ForEntry(current,
+                _postOpeningTitle ?? (_panelTitleEntry?.Thread == current.Thread ? _panelThreadTitle : null)), age,
+            row?.Tile.Occurrences.Count ?? 0);
         dock.Read.IsEnabled = dock.Replies.Opening != null;
         dock.Occurrences.IsEnabled = row?.Tile.IsGroup == true;
         UpdatePanelPostRead();
@@ -215,6 +219,7 @@ public sealed partial class MediaPage
         CancelPostCount();
         _postTarget = null;
         _postCount = null;
+        _postOpeningTitle = null;
         _postDock?.SetSummary(null);
         _postDock?.Replies.Clear();
         _postOccurrenceMenu?.Hide();
@@ -250,9 +255,11 @@ public sealed partial class MediaPage
         try
         {
             await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
-            var (count, excerpt) = await _postReader!.SummaryAsync(post.Id, options, token);
+            var (count, excerpt, openingTitle) = await _postReader!.SummaryAsync(post.Id, options, token);
             if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post || _postDock is not { IsExpanded: false } dock) return;
             _postCount = count;
+            _postOpeningTitle = string.IsNullOrEmpty(openingTitle) ? null : openingTitle;
+            RefreshPanelPost();
             dock.SetSummary(count, excerpt);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -278,7 +285,7 @@ public sealed partial class MediaPage
             LayoutMenuRowKind.Choice, index.ToString(System.Globalization.CultureInfo.InvariantCulture),
             occurrence.PostId is { } id
                 ? "/" + occurrence.Thread.Board + "/ · " + GalleryViewer.FormatPostAssociation(id, occurrence.Position)
-                : occurrence.Name ?? occurrence.ThreadTitle)
+                : occurrence.Name ?? ThreadTitlePresentation.ForEntry(occurrence))
         {
             Group = "MediaPostOccurrence",
             Checked = occurrence == (_postOccurrence ?? row.Entry)

@@ -397,6 +397,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     private static bool SameSnapshot(ThreadSnapshot previous, ThreadSnapshot current) =>
         ReferenceEquals(previous, current) ||
         previous.Id == current.Id && previous.Url == current.Url && previous.Title == current.Title
+        && previous.DisplayTitleSource == current.DisplayTitleSource
         && previous.DownloadDirectory == current.DownloadDirectory && previous.Activity == current.Activity
         && previous.SourceState == current.SourceState && previous.RequestProgress == current.RequestProgress
         && previous.KnownMedia == current.KnownMedia && previous.CompletedMedia == current.CompletedMedia

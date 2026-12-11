@@ -32,8 +32,11 @@ internal sealed record InspectorDialogMediaItem(object Value, string FileName, s
     string? Status = null, Func<GalleryEntry?>? CreatePreview = null)
 {
     internal GalleryEntry? Preview { get; set; }
+    internal Func<CancellationToken, Task<string?>>? ReadThreadCaption { get; init; }
     internal GalleryEntry? PreviewSource => Preview ??= CreatePreview?.Invoke();
-    internal string Label => string.Join(" · ", new[] { FileName, Caption, Status }.OfType<string>());
+    internal string Label => LabelWithCaption();
+    internal string LabelWithCaption(string? caption = null) =>
+        string.Join(" · ", new[] { FileName, caption ?? Caption, Status }.OfType<string>());
 }
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The menu host closes on visual detach and lives with this grid's input handlers.")]
@@ -388,6 +391,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         foreach (Tile tile in _realized) tile.Localize();
     }
 
+    internal void RefreshDialogTitles()
+    {
+        foreach (Tile tile in _realized) tile.RefreshDialogTitle();
+    }
+
     internal void RefreshFavoriteBadges()
     {
         foreach (Tile tile in _realized) tile.RefreshFavoriteBadge();
@@ -718,6 +726,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         private readonly Grid _frame;
         private readonly TextBlock? _dialogTitle;
         private readonly TextBlock? _dialogCaption;
+        private readonly ThreadTitleSlot? _dialogThreadTitle;
+        private InspectorDialogMediaItem? _titleItem;
         private readonly TextBlock? _dialogStatus;
         private readonly Border? _dialogBadge;
         private readonly BooruPreviewPresentation? _protectedPreview;
@@ -803,6 +813,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                     {
                         Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis
                     };
+                    _dialogThreadTitle = new(this, PresentDialogCaption);
                     StackPanel text = new()
                     {
                         Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center,
@@ -1019,7 +1030,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             var dialogItem = DataContext as InspectorDialogMediaItem;
             GalleryEntry? entry = item?.Presentation.Preview ?? DataContext as GalleryEntry ?? dialogItem?.PreviewSource;
             if (_dialogTitle != null) _dialogTitle.Text = dialogItem?.FileName;
-            if (_dialogCaption != null) _dialogCaption.Text = dialogItem?.Caption;
+            if (!ReferenceEquals(_titleItem, dialogItem))
+            {
+                _titleItem = dialogItem;
+                _dialogThreadTitle?.Bind(dialogItem?.ReadThreadCaption);
+            }
             if (_dialogStatus != null) _dialogStatus.Text = dialogItem?.Status;
             if (_dialogBadge != null) _dialogBadge.IsVisible = !string.IsNullOrEmpty(dialogItem?.Status);
             var treatment = item?.Presentation.Treatment ?? BooruPreviewTreatment.Show;
@@ -1062,6 +1077,21 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 _playMark.IsVisible = true;
             }
             RequestPreview(entry, resized: false);
+        }
+
+        internal void RefreshDialogTitle() => _dialogThreadTitle?.Restart();
+
+        private void PresentDialogCaption(string? caption)
+        {
+            if (_dialogCaption == null) return;
+            _dialogCaption.Text = caption ?? _titleItem?.Caption;
+            ToolTip.SetTip(_dialogCaption, _dialogCaption.Text);
+            if (_titleItem != null && this.FindAncestorOfType<ListBoxItem>() is { } item)
+            {
+                string text = _titleItem.LabelWithCaption(caption);
+                AutomationProperties.SetName(item, text);
+                ToolTip.SetTip(item, text);
+            }
         }
 
         internal void RefreshPreviewSize()

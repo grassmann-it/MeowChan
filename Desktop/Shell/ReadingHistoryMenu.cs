@@ -34,28 +34,28 @@ internal static class ReadingHistoryMenu
         Math.Min(Math.Clamp(menuEntries, Config.ReadingHistoryMenuEntriesMinimum, Config.ReadingHistoryMenuEntriesMaximum),
             Math.Clamp(historyLimit, Config.ReadingHistoryLimitMinimum, Config.ReadingHistoryLimitMaximum));
 
-    /// <summary>"{title} · No. {post} · {2 h ago}". A thread without a title snapshot shows its board and number.</summary>
+    /// <summary>"{title} · No. {post} · {2 h ago}".</summary>
     internal static string EntryText(LocalReadingHistoryEntry entry, DateTimeOffset now)
     {
         LocalReadingPosition position = entry.Position;
-        string title = position.Title ?? Texts.T("resume.history.untitled", position.Board, position.Thread);
+        string title = ThreadTitlePresentation.Display(position.ThreadId, position.Title);
         if (title.Length > TitleDisplayLength) title = title[..(TitleDisplayLength - 1)].TrimEnd() + "…";
         return title + " · " + Texts.T("reader.postNumber", position.PostId) + " · " + ReaderDateText.Relative(entry.At, now);
     }
 
-    /// <summary>The two lines of a row of the history window: the thread (title, or board and number) and "{source} /{board}/ · {thread} · No. {post} · {time}".</summary>
+    /// <summary>The two lines of a history entry: the display title, then the thread and reading position.</summary>
     internal static (string Title, string Detail) Row(LocalReadingHistoryEntry entry, DateTimeOffset now)
     {
         LocalReadingPosition place = entry.Position;
-        string title = place.Title ?? Texts.T("resume.history.untitled", place.Board, place.Thread);
+        string title = ThreadTitlePresentation.Display(place.ThreadId, place.Title);
         string detail = place.Source + " /" + place.Board + "/ · " + place.Thread + " · " + Texts.T("reader.postNumber", place.PostId)
             + " · " + ReaderDateText.Relative(entry.At, now);
         return (title, detail);
     }
 
-    /// <summary>The tooltip of an entry: the thread and the post it continues at (the title, or board and number, never empty).</summary>
+    /// <summary>The tooltip of an entry: the thread and the post it continues at.</summary>
     internal static string EntryTip(LocalReadingPosition place) =>
-        Texts.T("resume.history.entryTip", place.Title ?? Texts.T("resume.history.untitled", place.Board, place.Thread), place.PostId);
+        Texts.T("resume.history.entryTip", ThreadTitlePresentation.Display(place.ThreadId, place.Title), place.PostId);
 
     /// <summary>
     /// The places the history list shows: the setting (<see cref="Shown"/>) many, newest first. Each row carries the thread's title on

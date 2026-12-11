@@ -113,7 +113,7 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
     {
         ThreadContentContext context = new ThreadContentContext(this, bound.Summary, thread.ArchivesOnce);
         context.InitializeFromBinding(bound.Binding, bound.Binding.Decisions, thread.HasChanMediaRouting);
-        thread.RestoreTitleMetadata(bound.Summary.Title, context.OpeningTitle);
+        thread.RestoreTitleMetadata(bound.Summary.Title, context.OpeningTitle, bound.Binding.OpeningHtml);
         thread.AttachContent(context);
     }
 

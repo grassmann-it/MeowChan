@@ -108,7 +108,7 @@ internal sealed partial class DesktopSessionHost
                 ArchiveDeletedThread[] eligible = fresh.Threads.Where(thread =>
                     !thread.MediaDirectories.Any(directory => shared.Contains(DeletionPath(directory)))).ToArray();
                 foreach (ArchiveDeletedThread thread in fresh.Threads.Except(eligible))
-                    errors.Add($"{thread.Summary.Title}: A media directory is also owned by another archived thread.");
+                    errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: A media directory is also owned by another archived thread.");
 
                 List<ArchiveDeletedThread> quiesced = new();
                 foreach (ArchiveDeletedThread thread in eligible)
@@ -118,7 +118,7 @@ internal sealed partial class DesktopSessionHost
                     try { VerifyLocations(thread); }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
                     {
-                        errors.Add($"{thread.Summary.Title}: {error.Message}");
+                        errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: {error.Message}");
                         continue;
                     }
                     try
@@ -137,7 +137,7 @@ internal sealed partial class DesktopSessionHost
                         quiesced.Add(thread);
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
-                    { errors.Add($"{thread.Summary.Title}: Could not stop its watch: {exception.Message}"); }
+                    { errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: Could not stop its watch: {exception.Message}"); }
                 }
 
                 HashSet<string> unquiescedDirectories = eligible.Except(quiesced)
@@ -151,7 +151,7 @@ internal sealed partial class DesktopSessionHost
                     {
                         quiesced.Remove(thread);
                         unquiescedDirectories.UnionWith(thread.MediaDirectories.Select(DeletionPath));
-                        errors.Add($"{thread.Summary.Title}: Its media directory is also owned by a thread whose watch could not be stopped.");
+                        errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: Its media directory is also owned by a thread whose watch could not be stopped.");
                     }
                 }
 
@@ -179,7 +179,7 @@ internal sealed partial class DesktopSessionHost
                     if (failed.Length > 0)
                     {
                         foreach (string directory in failed)
-                            errors.Add($"{thread.Summary.Title}: {directory}: " +
+                            errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: {directory}: " +
                                 (fileResults.TryGetValue(DeletionPath(directory), out ArchiveDirectoryResult? result)
                                     ? result.Error : "Media directory was not in the confirmed plan."));
                         continue;
@@ -200,10 +200,10 @@ internal sealed partial class DesktopSessionHost
                                 try { EvictVideoPoster(hash); }
                                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                     or InvalidDataException)
-                                { errors.Add($"{thread.Summary.Title}: Could not remove cached video poster: {exception.Message}"); }
+                                { errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: Could not remove cached video poster: {exception.Message}"); }
                             }
                         }
-                        else errors.Add($"{thread.Summary.Title}: The catalog record changed before removal.");
+                        else errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: The catalog record changed before removal.");
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested && deleted.Count > 0)
                     {
@@ -211,7 +211,7 @@ internal sealed partial class DesktopSessionHost
                         break;
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
-                    { errors.Add($"{thread.Summary.Title}: {exception.Message}"); }
+                    { errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: {exception.Message}"); }
                 }
                 if (deleted.Count > 0)
                 {

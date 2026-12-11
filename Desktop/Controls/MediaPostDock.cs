@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -166,7 +167,7 @@ internal sealed class MediaPostDock : Panel
         Replies.IsVisible = _foot.IsVisible = expanded;
         _number.Classes.Set("media-post-small", !expanded);
         _number.Classes.Set("media-post-number-open", expanded);
-        _title.Text = expanded ? _description?.Title : _excerpt;
+        _title.Text = expanded ? _description?.Title : CollapsedText(_excerpt, _description?.Title);
         ToolTip.SetTip(_title, _title.Text);
         _board.IsVisible = expanded;
         _age.IsVisible = expanded && !string.IsNullOrEmpty(_age.Text);
@@ -175,11 +176,15 @@ internal sealed class MediaPostDock : Panel
         _count.Text = _replyCount?.ToString("N0");
         _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
         Toggle.IsChecked = expanded;
-        string label = string.Join(" · ", _number.Text, expanded ? _board.Text : null, _title.Text,
-            _replyCount is { } count ? Texts.Count("media.post.replyCount", count) : null).TrimEnd(' ', '·');
+        string label = string.Join(" · ", new[] { _number.Text, expanded ? _board.Text : null, _title.Text,
+            _replyCount is { } count ? Texts.Count("media.post.replyCount", count) : null }
+            .Where(text => !string.IsNullOrWhiteSpace(text)));
         AutomationProperties.SetName(_summary, label);
         ToolTip.SetTip(_summary, label);
     }
+
+    internal static string? CollapsedText(string? excerpt, string? title) =>
+        excerpt == null || excerpt == title ? null : excerpt.Length == 0 ? title : excerpt;
 
     /// <summary>Uses the incoming constraint for both panes, independently of their contents.</summary>
     internal static Rect PostBounds(Size size, bool bottom, bool expanded, double? windowWidth = null)

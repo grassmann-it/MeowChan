@@ -39,7 +39,8 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)>>? FilterVisible = null,
         MigrationActions? Migration = null, Func<MediaTrashPolicy>? ReadPolicy = null, string? PosterCacheDirectory = null,
         LocalPreviewPolicy? LocalPreview = null, Func<LegacyTrashEntry, CancellationToken, bool>? AllowsPreview = null,
-        Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<TrashPurgeReview>>? VerifyParked = null);
+        Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<TrashPurgeReview>>? VerifyParked = null,
+        Func<MediaLibraryEntry, CancellationToken, Task<string?>>? ReadThreadTitle = null);
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
@@ -88,12 +89,23 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         _entries.ItemTemplate = new FuncDataTemplate<LegacyTrashEntry>((entry, _) =>
         {
             if (entry == null) return null;
+            TextBlock origin = new() { Classes = { "muted" }, TextTrimming = TextTrimming.CharacterEllipsis };
+            if (actions.ReadThreadTitle is { } read && LegacyTrashSelection.TryReadOwner(entry, out var owner))
+            {
+                var title = new ThreadTitleSlot(origin, loaded =>
+                {
+                    origin.Text = DescribeListEntry(entry, loaded);
+                    ToolTip.SetTip(origin, origin.Text);
+                });
+                title.Bind(token => read(owner!.Occurrence, token));
+            }
+            else origin.Text = DescribeListEntry(entry);
             return new StackPanel
             {
                 Children =
                 {
                     Line(text: entry.Snapshot.Original.Name),
-                    new TextBlock { Text = DescribeListEntry(entry), Classes = { "muted" }, TextWrapping = TextWrapping.Wrap }
+                    origin
                 }
             };
         });
@@ -323,10 +335,10 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             showLocations(observation);
     }
 
-    private static string DescribeListEntry(LegacyTrashEntry entry)
+    private static string DescribeListEntry(LegacyTrashEntry entry, string? loadedTitle = null)
     {
         string origin = LegacyTrashSelection.TryReadOwner(entry, out var owner)
-            ? owner!.Occurrence.ThreadTitle : string.Empty;
+            ? ThreadTitlePresentation.ForEntry(owner!.Occurrence, loadedTitle) : string.Empty;
         return string.Join(" · ", origin, SizeText.Format(entry.Snapshot.Evidence.Length),
             TimestampText.Detail(entry.DeletedAt), DescribePhase(entry)).TrimStart(' ', '·');
     }

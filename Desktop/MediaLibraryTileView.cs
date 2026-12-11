@@ -1,5 +1,4 @@
 using System;
-using MeowChan.Archive;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -54,11 +53,12 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
     public bool IsImported => Entry.ImportItemId != null;
     /// <summary>True for a file of a read-only folder source.</summary>
     public bool IsFolderFile => Entry.FolderItemId != null;
-    public string ThreadLabel => Entry.BooruIdentity is { } post ? BooruText.SavedPostLabel(post)
+    public string ThreadLabel => GetThreadLabel();
+    internal string GetThreadLabel(string? loadedTitle = null) => Entry.BooruIdentity is { } post ? BooruText.SavedPostLabel(post)
         : Entry.BooruPostId is { } postId ? Texts.T("booru.tabs.post", postId)
         : IsImported ? Texts.T("import.media.tile", Entry.ThreadTitle)
         : IsFolderFile ? Texts.T("folderSource.media.board", Entry.ThreadTitle)
-        : Texts.T("media.tile.thread", ThreadTitleText.Display(Entry.Thread, Entry.ThreadTitle, null));
+        : Texts.T("media.tile.thread", ThreadTitlePresentation.ForEntry(Entry, loadedTitle));
     public string Detail => Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing")
         : Entry.Unassigned && !IsProviderMedium && !IsImported && !IsFolderFile ? Texts.T("media.tile.unassigned")
         : Entry.Length is long length ? SizeText.Format(length) : string.Empty;
@@ -151,6 +151,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private bool _thumbnailSuppressed;
     private bool _sourcePresented, _detailsPresented;
     private string? _lastDescription, _lastHelpText;
+    private readonly ThreadTitleSlot _threadTitle;
+    private string? _loadedThreadTitle;
     private bool _wasHiddenForBoundRow;
     private WindowThumbnailResume? _resumeOwner;
     private readonly Action _resetThumbnailViewport;
@@ -185,6 +187,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal bool ThumbnailWasCached { get; private set; }
     /// <summary>Set by the page: shows only the media of the tile's thread.</summary>
     internal Action<MediaLibraryEntry>? ThreadFilter { get; set; }
+    internal Func<MediaLibraryEntry, CancellationToken, Task<string?>>? ThreadTitleLoader { get; set; }
     /// <summary>Set by the page: shows only the media that carry this own tag.</summary>
     internal Action<Guid>? TagFilter { get; set; }
     /// <summary>Set by the page: hides the media that carry this own tag (Shift+click or the tag's context menu).</summary>
@@ -367,12 +370,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer);
         }, RoutingStrategies.Tunnel);
         _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
+        _threadTitle = new(PresentLoadedThreadTitle);
         DataContextChanged += (_, _) => OnRowChanged();
         _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
         {
             visible &= !_thumbnailSuppressed;
             if (visible == _visible) return;
             _visible = visible;
+            _threadTitle.SetVisible(visible);
             if (visible)
             {
                 if (_wasHiddenForBoundRow && DataContext is MediaLibraryTileRow)
@@ -471,6 +476,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         using var bindPhase = PerformanceDiagnostics.Measure("media.tile.bind");
         MediaLibraryTileRow? before = _boundRow, next = DataContext as MediaLibraryTileRow;
         _boundRow = next;
+        RefreshThreadTitle();
         _wasHiddenForBoundRow = false;
         CancelWindowResume();
         RebindCount++;
@@ -517,23 +523,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _tile.Title.Text = row?.Name;
         _savedIntegrity.Describe(_tile.Title.IsVisible && row?.Entry.IsDifferentSavedVersion == true);
-        string? thread = null;
-        if (_appearance.Shows(MediaTileCaption.Source))
-        {
-            _sourcePresented = true;
-            thread = row?.ThreadLabel;
-            _thread.Text = thread;
-            string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);
-            ToolTip.SetTip(_threadLink, threadHint);
-            AutomationProperties.SetName(_threadLink, threadHint);
-        }
-        else if (_sourcePresented)
-        {
-            _sourcePresented = false;
-            _thread.Text = null;
-            ToolTip.SetTip(_threadLink, null);
-            AutomationProperties.SetName(_threadLink, null);
-        }
+        string? thread = PresentThreadLabel(row);
         string? duplicates = null;
         if (_appearance.Shows(MediaTileCaption.Details))
         {
@@ -567,6 +557,42 @@ internal sealed partial class MediaLibraryTileView : UserControl
         UpdateName(row, thread, duplicates);
     }
 
+    private string? PresentThreadLabel(MediaLibraryTileRow? row)
+    {
+        string? thread = row?.GetThreadLabel(_loadedThreadTitle);
+        if (_appearance.Shows(MediaTileCaption.Source))
+        {
+            _sourcePresented = true;
+            _thread.Text = thread;
+            string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);
+            ToolTip.SetTip(_threadLink, threadHint);
+            AutomationProperties.SetName(_threadLink, threadHint);
+        }
+        else if (_sourcePresented)
+        {
+            _sourcePresented = false;
+            _thread.Text = null;
+            ToolTip.SetTip(_threadLink, null);
+            AutomationProperties.SetName(_threadLink, null);
+        }
+        return thread;
+    }
+
+    internal void RefreshThreadTitle()
+    {
+        var read = ThreadTitleLoader;
+        _threadTitle.Bind(DataContext is MediaLibraryTileRow { Entry: { SourceKind: MediaSourceKind.Imageboard } entry }
+            && string.IsNullOrWhiteSpace(entry.ThreadTitle) && read != null ? token => read(entry, token) : null);
+    }
+
+    private void PresentLoadedThreadTitle(string? title)
+    {
+        if (_loadedThreadTitle == title) return;
+        _loadedThreadTitle = title;
+        MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
+        UpdateName(row, PresentThreadLabel(row));
+    }
+
     // The tile's name (screen reader and tooltip): every fact of the row, shown on the tile or not. GIF and video are said by the badge sentence;
     // only "file" (neither a picture nor a video) is added here.
     private void UpdateName(MediaLibraryTileRow? row, string? thread = null, string? duplicates = null)
@@ -580,7 +606,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             if (MediaLibraryFilterEngine.KindOf(row.Entry) == MediaLibraryKindFilter.Other)
                 AppendPart(builder, Texts.T("media.tile.kind.other"));
             AppendPart(builder, _sentence);
-            AppendPart(builder, thread ?? row.ThreadLabel);
+            AppendPart(builder, thread ?? row.GetThreadLabel(_loadedThreadTitle));
             AppendPart(builder, duplicates ?? row.Duplicates);
             AppendPart(builder, row.FavoriteLabel);
             AppendPart(builder, row.Detail);

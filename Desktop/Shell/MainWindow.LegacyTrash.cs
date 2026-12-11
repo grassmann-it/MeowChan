@@ -61,7 +61,7 @@ public partial class MainWindow
                         if (!_isClosing) RefreshTrashMediaViews([moved]);
                     }, (preview, token) => _session.ReadTrashMoveWarningsAsync([preview], token)), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory),
                 LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), _session.AllowsLegacyTrashPreview,
-                _session.VerifyParkedTrashForPurgeAsync));
+                _session.VerifyParkedTrashForPurgeAsync, ReadMediaDialogThreadTitleAsync));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally
