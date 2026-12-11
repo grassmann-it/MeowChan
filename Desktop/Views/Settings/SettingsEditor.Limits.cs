@@ -475,7 +475,7 @@ public partial class SettingsEditor
             host: LimitsMascotRows, scope: SettingsResetScope.LimitsMascot);
         AddCatalogLimitRow(nameof(Config.MascotSourceEdgePx), "budgets.mascotSourceEdgePx",
             Config.MascotSourceEdgePxDefault, Config.MascotSourceEdgePxMinimum, Config.MascotSourceEdgePxMaximum,
-            config => config.MascotSourceEdgePx, (config, value) => config.MascotSourceEdgePx = value, "settings.unitDip",
+            config => config.MascotSourceEdgePx, (config, value) => config.MascotSourceEdgePx = value, "settings.unitPixels",
             host: LimitsMascotRows, scope: SettingsResetScope.LimitsMascot);
         UpdateCatalogLimitTexts();
     }
