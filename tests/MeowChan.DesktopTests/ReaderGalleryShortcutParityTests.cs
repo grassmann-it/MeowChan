@@ -117,8 +117,7 @@ public sealed class ReaderGalleryShortcutParityTests
                     view => view.IsEffectivelyVisible && view.DataContext is ArchiveAttachmentRow);
                 GalleryEntryKey expected = new(new GalleryAssetKey(thread.Summary.Id, media.Snapshot.Directory, media.Asset.AssetId),
                     "43", media.Attachment.Position);
-                using (EffectiveShortcutBindings.EnterKeyContext("reader"))
-                    await exercise(page, posts, attachment, expected);
+                await exercise(page, posts, attachment, expected);
             }
             finally
             {
@@ -133,7 +132,7 @@ public sealed class ReaderGalleryShortcutParityTests
         {
             Key = Key.Enter, KeyModifiers = modifiers, RoutedEvent = InputElement.KeyDownEvent, Source = source
         };
-        source.RaiseEvent(key);
+        using (EffectiveShortcutBindings.EnterKeyContext("reader")) source.RaiseEvent(key);
         return key;
     }
 
