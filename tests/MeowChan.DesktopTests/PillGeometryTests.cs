@@ -91,12 +91,12 @@ public sealed class PillGeometryTests
 
         void VerifyEdges()
         {
-            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(surface.Bounds.Size, scale), new Vector(96 * scale, 96 * scale));
-            bitmap.Render(surface);
-            using MemoryStream stream = new();
-            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-            stream.Position = 0;
-            using SKBitmap pixels = SKBitmap.Decode(stream);
+            using SKBitmap pixels = Capture();
+            Assert.True(source.IsDashed);
+            Assert.NotNull(source.Stroke);
+            source.Stroke = null;
+            using SKBitmap sourceFill = Capture();
+            source.ClearValue(ChipOutline.StrokeProperty);
 
             foreach (var (name, control) in capsules)
             {
@@ -105,10 +105,31 @@ public sealed class PillGeometryTests
                     : control;
                 Point origin = frame.TranslatePoint(default, surface)!.Value;
                 Rect box = new(origin.X * scale, origin.Y * scale, frame.Bounds.Width * scale, frame.Bounds.Height * scale);
-                // Dashed outlines expose their solid fill half a stroke inside the outside edge.
-                double strokeInset = ReferenceEquals(control, source) ? scale / 2 : 0;
-                AssertCapsule(pixels, box.Deflate(strokeInset), name);
+                if (ReferenceEquals(control, source))
+                {
+                    // Measure the solid fill without mixing in the intermittent overhanging dashes.
+                    Rect fillBox = box.Deflate(source.StrokeThickness * scale / 2);
+                    AssertCapsule(sourceFill, fillBox, name);
+                    int row = (int)Math.Floor(fillBox.Top);
+                    int first = (int)Math.Ceiling(fillBox.Left + fillBox.Height / 2);
+                    int last = (int)Math.Floor(fillBox.Right - fillBox.Height / 2);
+                    Assert.True(last > first);
+                    int dashPixels = Enumerable.Range(first, last - first)
+                        .Count(x => pixels.GetPixel(x, row) != sourceFill.GetPixel(x, row));
+                    Assert.InRange(dashPixels, 1, last - first - 1);
+                }
+                else AssertCapsule(pixels, box, name);
             }
+        }
+
+        SKBitmap Capture()
+        {
+            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(surface.Bounds.Size, scale), new Vector(96 * scale, 96 * scale));
+            bitmap.Render(surface);
+            using MemoryStream stream = new();
+            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+            stream.Position = 0;
+            return SKBitmap.Decode(stream);
         }
     });
 

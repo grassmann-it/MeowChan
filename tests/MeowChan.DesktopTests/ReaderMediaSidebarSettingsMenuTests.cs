@@ -164,7 +164,9 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
         var frame = Assert.IsType<Border>(Assert.Single(chip.GetVisualChildren()));
         var icon = Assert.IsType<Border>(row.Icon);
         Assert.Equal(mask, MenuIcons.KeyOf(icon));
-        Assert.False(icon.IsEffectivelyVisible);
+        Viewbox iconSlot = Assert.Single(frame.GetVisualDescendants().OfType<Viewbox>(), part => part.Name == "PART_ChoiceIcon");
+        Assert.False(iconSlot.IsEffectivelyVisible);
+        Assert.DoesNotContain(row.GetVisualDescendants(), visual => ReferenceEquals(visual, icon) && visual.IsEffectivelyVisible);
         Assert.InRange(chip.TranslatePoint(default, row)!.Value.X, 15, 17);
         Assert.InRange(frame.Bounds.Width, 23, 25);
         Assert.InRange(frame.Bounds.Height, 23, 25);

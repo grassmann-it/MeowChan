@@ -61,7 +61,6 @@ public sealed class MediaContextMenuUiH1Tests
             string originalLanguage = Texts.Language;
             try
             {
-                ListBoxItem tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
                 // Top-level items widened by MenuFlyoutMaxWidth = 480, including the Selection & matches submenu (UI-Ne1).
                 string[] expectedUntrimmed =
                 [
@@ -81,7 +80,10 @@ public sealed class MediaContextMenuUiH1Tests
                     {
                         Texts.SetLanguage(language);
                         Assert.Equal(language, Texts.Language);
+                        ContextGestures.Settle(window);
 
+                        ListBoxItem tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
+                        Assert.Same(window, TopLevel.GetTopLevel(tile));
                         ContextGestures.MenuKey(tile);
                         ContextMenu menu = Assert.IsType<ContextMenu>(page.MediaMenu);
                         try

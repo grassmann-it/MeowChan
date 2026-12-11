@@ -52,16 +52,25 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                     Typeface strong;
                     try
                     {
-                        _ = Resolve(preview, FontWeight.Normal, out GlyphTypeface regular);
+                        Typeface regularTypeface = Resolve(preview, FontWeight.Normal, out GlyphTypeface regular);
                         strong = Resolve(preview, FontWeight.SemiBold, out GlyphTypeface strongFace);
                         Assert.True(regular.VariationAxes.Any(axis => axis.MinimumValue == 400 && axis.MaximumValue == 700));
                         Assert.NotSame(regular, strongFace);
                         regularNative = NativeFace(regular);
                         strongNative = NativeFace(strongFace);
+                        Assert.NotEqual(IntPtr.Zero, regularNative.Handle);
                         Assert.NotEqual(IntPtr.Zero, strongNative.Handle);
-                        Assert.NotEqual(regularNative.Handle, strongNative.Handle);
-                        var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
-                        Assert.Same(strongFace, Assert.Single(text.TextLines.Single().TextRuns.OfType<ShapedTextRun>()).GlyphRun.GlyphTypeface);
+                        using var normalText = new TextLayout("H", regularTypeface, 100, Brushes.Black);
+                        using var strongText = new TextLayout("H", strong, 100, Brushes.Black);
+                        ShapedTextRun normalRun = Assert.Single(normalText.TextLines.Single().TextRuns.OfType<ShapedTextRun>());
+                        ShapedTextRun strongRun = Assert.Single(strongText.TextLines.Single().TextRuns.OfType<ShapedTextRun>());
+                        Assert.Same(regular, normalRun.GlyphRun.GlyphTypeface);
+                        Assert.Same(strongFace, strongRun.GlyphRun.GlyphTypeface);
+                        // The fixture uses 500 and 580 design units at wght 400 and 600, respectively.
+                        Assert.Equal(50d, normalRun.Size.Width, precision: 2);
+                        Assert.Equal(58d, strongRun.Size.Width, precision: 2);
+                        Assert.True(strongRun.GlyphRun.InkBounds.Width > normalRun.GlyphRun.InkBounds.Width);
+                        using var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
                         using DrawingContext drawing = canvas.CreateDrawingContext();
                         text.Draw(drawing, default);
                     }
@@ -151,6 +160,8 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                 Assert.Equal("Personal Sans", FontResource(host, ReaderFonts.UiFamilyResource).Name);
                 Assert.Contains(active.Head(ThemeTokenTheme.Dark, FontSlot.Reading)!,
                     FontResource(host, ReaderFonts.ReadingFamilyResource).Key!.Source.OriginalString);
+                Assert.Contains(active.Head(ThemeTokenTheme.Dark, FontSlot.Mono)!,
+                    FontResource(host, ReaderFonts.MonoFamilyResource).Key!.Source.OriginalString);
             }
             finally { active.Close(); }
         });
@@ -161,7 +172,11 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ThemePack original = await ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip());
-            var damaged = new Dictionary<string, byte[]>(original.Files) { [ThemeFontValidatorTests.Regular] = [1, 2, 3] };
+            byte[] corruptFont = [1, 2, 3];
+            ThemeFileException rejected = await Assert.ThrowsAsync<ThemeFileException>(
+                () => ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip(regular: corruptFont)));
+            Assert.Equal(ThemeTokenDiagnosticCode.FontFormat, rejected.Diagnostic!.Code);
+            var damaged = new Dictionary<string, byte[]>(original.Files) { [ThemeFontValidatorTests.Regular] = corruptFont };
             ThemeTokenDocument document = original.Theme.Document!;
             Assert.Equal(ThemeTokenDiagnosticCode.FontFormat, Assert.Throws<ThemeFileException>(() =>
                 ThemeFontCollection.Open(document, ThemePackageLimits.Default, (name, _) => damaged.GetValueOrDefault(name), preview: true))
@@ -179,8 +194,12 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
             }
             finally { installed.Close(); }
 
-            ThemePack missing = await ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip(includeRegular: false));
-            var preview = Open(missing, preview: true);
+            ThemeFileException incomplete = await Assert.ThrowsAsync<ThemeFileException>(
+                () => ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip(includeRegular: false)));
+            Assert.Equal(ThemeFileError.Invalid, incomplete.Reason);
+
+            var preview = ThemeFontCollection.Open(document, ThemePackageLimits.Default,
+                (name, _) => name == ThemeFontValidatorTests.Regular ? null : original.Files.GetValueOrDefault(name), preview: true);
             try
             {
                 Assert.Null(preview.Head(ThemeTokenTheme.Dark, FontSlot.Reading));
@@ -221,7 +240,10 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                     string compositeScheme = FontManager.CompositeFontScheme + ":";
                     Assert.StartsWith(compositeScheme + "fonts:theme-trial-", compositeSource);
                     var previewHead = new Typeface(new FontFamily(compositeSource[compositeScheme.Length..].Split(',')[0]));
-                    Assert.True(FontManager.Current.TryGetGlyphTypeface(previewHead, out _));
+                    Assert.True(FontManager.Current.TryGetGlyphTypeface(previewHead, out GlyphTypeface? previewFace));
+                    var renderedText = new TextLayout("Theme0123", new Typeface(card.Text.FontFamily), card.Text.FontSize, Brushes.Black);
+                    TextLine line = Assert.Single(renderedText.TextLines);
+                    Assert.Same(previewFace, Assert.Single(line.TextRuns.OfType<ShapedTextRun>()).GlyphRun.GlyphTypeface);
                     Assert.Equal(requestedVariant, app.RequestedThemeVariant);
                     Assert.False(Directory.Exists(Path.Combine(profile.Path, "distribution")));
                     if (apply) await dialog.ApplyNowAsync();

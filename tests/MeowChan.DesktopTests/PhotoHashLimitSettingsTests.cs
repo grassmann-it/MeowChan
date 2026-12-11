@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -143,9 +144,11 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         Assert.Equal(21, parses);
         Assert.Equal(16, views.Count);
 
-        views.Configure(maxViews: 1, maxBytes: 1);
+        views.Configure(maxViews: 1, maxBytes: -1);
         Assert.Equal(Config.PhotoHashManifestCacheViewsMinimum, views.MaxViews);
         Assert.Equal(Config.PhotoHashManifestCacheMiBMinimum * 1048576L, views.MaxBytes);
+        Assert.Equal(0, views.Count);
+        Assert.Equal(0L, views.TotalBytes);
 
         views.Configure(maxViews: 99_999, maxBytes: long.MaxValue);
         Assert.Equal(Config.PhotoHashManifestCacheViewsMaximum, views.MaxViews);
@@ -294,7 +297,8 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
             PhotoHashMatch[] matches = Enumerable.Range(1, 5)
                 .Select(i => new PhotoHashMatch(ChanPhoto($"a{i}", $"photo_{i}.jpg", "42", $"p{i}"), Distance: i, OccurrenceCount: 1))
                 .ToArray();
-            int active = 0, maxActive = 0, completed = 0;
+            int active = 0, maxActive = 0;
+            ConcurrentQueue<MediaLibraryEntry> completed = new();
             TaskCompletionSource twoActive = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -304,7 +308,7 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
                 SubscribeContentChanged: null,
                 AllowsEntry: null,
                 PreviewTreatment: null,
-                DecodeThumbnailAsync: async (_, _, token) =>
+                DecodeThumbnailAsync: async (entry, _, token) =>
                 {
                     int now = Interlocked.Increment(ref active);
                     int observed;
@@ -314,7 +318,7 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
                     try
                     {
                         await release.Task.WaitAsync(token);
-                        Interlocked.Increment(ref completed);
+                        completed.Enqueue(entry);
                         return null;
                     }
                     finally
@@ -329,14 +333,17 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
                 SourceName: "source.jpg",
                 PreviewParallelism: 2);
 
-            using SimilarPhotosWindow gatedWindow = new(gatedServices);
+            // The results list starts work only for realized rows. Fit all five into the test viewport.
+            using SimilarPhotosWindow gatedWindow = new(gatedServices) { Width = 1200, Height = 820 };
             try
             {
                 gatedWindow.Show();
-                Dispatcher.UIThread.RunJobs();
+                ContextGestures.Settle(gatedWindow);
                 await gatedWindow.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                ContextGestures.Settle(gatedWindow);
                 await twoActive.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
-                Dispatcher.UIThread.RunJobs();
+                ContextGestures.Settle(gatedWindow);
+                Assert.Equal(matches.Select(match => match.Entry), gatedWindow.DisplayedEntries);
 
                 Assert.Equal(2, gatedWindow.PreviewParallelismForTests);
                 Assert.Equal(0, gatedWindow.ThumbnailGateAvailableForTests);
@@ -347,7 +354,8 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
                 await gatedWindow.ActiveThumbnailTasks.WaitAsync(BooruComponentDispatcher.Cancellation);
                 Dispatcher.UIThread.RunJobs();
 
-                Assert.Equal(5, Volatile.Read(ref completed));
+                Assert.Equal(matches.Select(match => match.Entry).OrderBy(entry => entry.AssetId),
+                    completed.OrderBy(entry => entry.AssetId));
                 Assert.Equal(2, Volatile.Read(ref maxActive));
                 Assert.Equal(2, gatedWindow.ThumbnailGateAvailableForTests);
             }

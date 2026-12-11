@@ -80,16 +80,17 @@ public sealed class ReaderSpoilerOutlineTests
         {
             Document = ReaderBodyFormatting.Format(text, [], [new(ArchiveTextMarkKind.Spoiler, 7, 6)])
         };
-        body.SetValue(ReaderBodyTextBlock.SpoilerOutlineBrushProperty, new SolidColorBrush(outlineColor));
         body.SetBookmarkRanges([(0, 6)]);
         Window window = new() { Width = 400, Height = 200, Content = body };
         window.Resources["Reader.Link"] = new SolidColorBrush(bookmarkColor);
+        window.Resources["Reader.Border"] = new SolidColorBrush(outlineColor);
         try
         {
             window.Show();
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(bookmarkColor, Assert.IsAssignableFrom<ISolidColorBrush>(body.SelectionBrush).Color);
+            Assert.Equal(outlineColor, Assert.IsAssignableFrom<ISolidColorBrush>(body.SpoilerOutlineBrush).Color);
 
             IReadOnlyList<Rect> expectedBoxes = body.SpoilerOutlineAreas;
             Assert.NotEmpty(expectedBoxes);

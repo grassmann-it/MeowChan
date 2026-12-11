@@ -676,6 +676,7 @@ public sealed class HeaderTaglineLayoutTests
             IReadOnlyList<string> ids = BuiltInTaglineProvider.Ids;
             string[] languages = ["en", "de", .. Texts.BundledPackCodes()];
             Assert.Equal(12, languages.Length);
+            HeaderTaglineMeasurer measurer = new();
             try
             {
                 foreach (string language in languages)
@@ -696,9 +697,15 @@ public sealed class HeaderTaglineLayoutTests
                             apply();
                             window.UpdateLayout();
                             string context = $"{language}/{key} at {width} DIP, {scale}×";
+                            double fullWidth = measurer.Measure(lead + " — " + entry, subtitle, scale).Width;
+                            double quipWidth = measurer.Measure("— " + entry, subtitle, scale).Width;
+                            double usableWidth = host.Bounds.Width - Math.Max(HeaderTaglineFit.Tolerance, 1 / scale);
+                            Assert.True(fullWidth > 0 && quipWidth > 0, $"{context}: missing glyph measurements");
+                            HeaderTaglineStage expected = fullWidth <= usableWidth ? HeaderTaglineStage.Full
+                                : quipWidth <= usableWidth ? HeaderTaglineStage.Quip : HeaderTaglineStage.None;
+                            Assert.True(window.TaglineStage == expected,
+                                $"{context}: expected {expected}, got {window.TaglineStage}; full {fullWidth}, quip {quipWidth}, usable {usableWidth} DIP");
                             CheckVisibleForm(window, host, subtitle, lead, entry, context);
-                            if (width == WindowWidths[^1])
-                                Assert.True(window.TaglineStage == HeaderTaglineStage.Full, $"{context}: stage {window.TaglineStage}, column {host.Bounds.Width} DIP");
                         }
                     }
                 }
