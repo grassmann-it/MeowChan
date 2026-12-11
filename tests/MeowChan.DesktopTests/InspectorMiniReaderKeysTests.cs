@@ -312,7 +312,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
-    public Task GermanOpeningPostAt470DipShowsReaderAndGalleryLabelsInOneGroup() => RunAsync(async (_, downloads, recent) =>
+    public Task GermanOpeningPostAt470DipShowsReaderAndGalleryLabelsInOneGroup() => RunAsync(async (window, downloads, recent) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
         ColumnDefinition dock = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
@@ -328,13 +328,26 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.InRange(actions.Bounds.Width, 469, 471);
         Assert.Equal(new[] { true, true, false }, actions.ShownLabels);
         Button[] buttons = actions.Children.OfType<Button>().ToArray();
-        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Im Ordner anzeigen" },
+        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
             buttons.Select(button => AutomationProperties.GetName(button)));
         Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
         Control body = Part<Control>(opening, "RecentPostText");
         Assert.Equal(body.TranslatePoint(default, opening)!.Value.X, buttons[0].TranslatePoint(default, opening)!.Value.X, 1);
         for (int i = 1; i < buttons.Length; i++)
             Assert.Equal(ActionLabelRow.ItemGap, buttons[i].Bounds.Left - buttons[i - 1].Bounds.Right, 1);
+
+        string folder = Assert.IsType<string>(Path.GetDirectoryName(Assert.IsType<GalleryEntry>(Media(opening).Current).Asset.Path));
+        string? openedFolder = null;
+        window.OpenLocationForTests = path => { openedFolder = path; return Task.CompletedTask; };
+        Button more = Part<Button>(opening, "RecentPostMore");
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        downloads.Layout();
+        ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+        Assert.True(menu.IsOpen);
+        var showInFolder = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.show-in-folder");
+        Assert.True(showInFolder.Enabled);
+        showInFolder.Activate();
+        await UntilAsync(downloads, () => openedFolder == folder, "the opening post's media folder");
     }, openingHasMedia: true, configure: config =>
     {
         config.Language = "de";

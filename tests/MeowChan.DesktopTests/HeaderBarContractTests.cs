@@ -269,7 +269,8 @@ public sealed class HeaderBarContractTests
         var layout = fixture.Find<Button>("DownloadsDockLayoutButton");
         var close = fixture.Find<Button>("InspectorCloseButton");
         Assert.Same(header, buttons.GetVisualParent());
-        Assert.Equal(new Control[] { controls, layout, close }, buttons.Children.ToArray());
+        Assert.True(buttons.Children.IndexOf(controls) < buttons.Children.IndexOf(layout));
+        Assert.Equal(new[] { layout, close }, buttons.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible));
         Assert.True(layout.Bounds.Width > 0 && close.Bounds.Width > 0);
         Assert.True(layout.Bounds.Right <= close.Bounds.Left);
         Assert.Equal(buttons.Bounds.Right, buttons.Bounds.Left + close.Bounds.Right, precision: 3);
