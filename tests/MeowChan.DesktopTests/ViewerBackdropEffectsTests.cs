@@ -508,17 +508,18 @@ public sealed class ViewerBackdropEffectsTests
         };
         try
         {
-            viewer.ConfigureViewerBackdrop(new ViewerBackdropSettings(
-                Config.ViewerBackdropModeBlurredMedia, 50, DisableOnBatteryOrRdp: true));
-
             GalleryEntry withPoster = Entry(directory.Path, "with-poster.webm", [0x1A, 0x45, 0xDF, 0xA3]);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(withPoster, CancellationToken.None));
+            // An unattached viewer suspends playback. Apply the effect to the selected video through
+            // the settings entry point so this check exercises the poster without starting a decoder.
+            viewer.ConfigureViewerBackdrop(new ViewerBackdropSettings(
+                Config.ViewerBackdropModeBlurredMedia, 50, DisableOnBatteryOrRdp: true));
             BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
             Dispatcher.UIThread.RunJobs();
 
             Grid viewport = ById<Grid>(viewer, "GalleryViewport");
-            Grid backdrop = ByName<Grid>(viewer, "GalleryBlurredBackdrop");
-            Image backdropImage = ByName<Image>(viewer, "GalleryBlurredBackdropImage");
+            Grid backdrop = Assert.Single(viewport.Children.OfType<Grid>(), child => child.Name == "GalleryBlurredBackdrop");
+            Image backdropImage = ByName<Image>(backdrop, "GalleryBlurredBackdropImage");
             Assert.Equal(1, posterCalls);
             Assert.True(backdrop.IsVisible);
             Assert.Equal(0.5, backdrop.Opacity, 6);
@@ -530,6 +531,8 @@ public sealed class ViewerBackdropEffectsTests
             // Missing poster keeps the backdrop cleanly hidden without errors.
             GalleryEntry noPoster = Entry(directory.Path, "without-poster.webm", [0x1A, 0x45, 0xDF, 0xA4]);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(noPoster, CancellationToken.None));
+            viewer.ConfigureViewerBackdrop(new ViewerBackdropSettings(
+                Config.ViewerBackdropModeBlurredMedia, 60, DisableOnBatteryOrRdp: true));
             BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(2, posterCalls);
@@ -609,7 +612,8 @@ public sealed class ViewerBackdropEffectsTests
 
         ComboBox modeInput = ById<ComboBox>(editor, "ViewerBackdropModeInput");
         Slider intensityInput = ById<Slider>(editor, "ViewerBackdropIntensityPercentInput");
-        ToggleSwitch batteryGuardInput = ById<ToggleSwitch>(editor, "DisableEffectsOnBatteryOrRdpInput");
+        ToggleSwitch batteryGuardInput = ByName<ToggleSwitch>(editor, "DisableEffectsOnBatteryOrRdpInput");
+        Assert.Equal(editor.DisableEffectsOnBatteryOrRdpLabel, AutomationProperties.GetName(batteryGuardInput));
         NumericUpDown cacheInput = ById<NumericUpDown>(editor, "ViewerBackdropCacheEntriesInput");
         Button save = editor.FindControl<Button>("SaveSettingsButton")!;
 

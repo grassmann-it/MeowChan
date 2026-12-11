@@ -1,4 +1,7 @@
 using System.Xml.Linq;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Rules;
 
@@ -245,18 +248,47 @@ public sealed class RulesOverviewTests
     }
 
     [Fact]
-    public void EffectiveTypeAndSizeRowsFollowPreviewValidity()
+    public void EffectiveTypeAndSizeRowsFollowPreviewValidity() => BooruComponentDispatcher.Run(() =>
     {
-        XElement page = XElement.Parse(ReadSource("Desktop/Views/Rules/RulesPage.axaml"));
-        foreach (var (value, origin) in new[] { ("EffectiveTypesLabel", "TypesOriginLabel"), ("EffectiveSizeLabel", "SizeOriginLabel") })
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        RulesPage page = new() { IsAvailable = true };
+        Window window = new() { Content = page, Width = 1200, Height = 880 };
+        try
         {
-            XElement chip = Assert.Single(page.Descendants(), element => (string?)element.Attribute("Text") == $"{{Binding {value}}}");
-            XElement row = Assert.IsType<XElement>(chip.Parent?.Parent);
-            Assert.Equal("WrapPanel", row.Name.LocalName);
-            Assert.Equal("{Binding HasPreview}", (string?)row.Attribute("IsVisible"));
-            Assert.Contains(row.Elements(), element => (string?)element.Attribute("Text") == $"{{Binding {origin}}}");
+            window.Show();
+            page.EditScope(MediaRuleScope.ForBoard("4chan", "g"));
+            ContextGestures.Settle(window);
+
+            Control settings = page.FindControl<Control>("RuleSettingsRows")!;
+            TextBlock types = FindChip(page.EffectiveTypesLabel);
+            TextBlock size = FindChip(page.EffectiveSizeLabel);
+            WrapPanel typesRow = Assert.Single(types.GetVisualAncestors().OfType<WrapPanel>());
+            WrapPanel sizeRow = Assert.Single(size.GetVisualAncestors().OfType<WrapPanel>());
+            Assert.Contains(typesRow.Children.OfType<TextBlock>(), text => text.Text == page.TypesOriginLabel && text.IsEffectivelyVisible);
+            Assert.Contains(sizeRow.Children.OfType<TextBlock>(), text => text.Text == page.SizeOriginLabel && text.IsEffectivelyVisible);
+
+            page.SizeMode = (int)MediaSizeLimitMode.Limited;
+            page.MegabytesText = "not a size";
+            ContextGestures.Settle(window);
+            Assert.False(typesRow.IsEffectivelyVisible);
+            Assert.False(sizeRow.IsEffectivelyVisible);
+
+            Button review = page.FindControl<Button>("RuleWizardNextButton")!;
+            review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(window);
+            Assert.True(page.FindControl<WrapPanel>("RulePreviewBlocked")!.IsEffectivelyVisible);
+            foreach (string name in new[] { "RuleEffectiveTypes", "RuleEffectiveSize", "RuleTypesOrigin", "RuleSizeOrigin" })
+                Assert.False(page.FindControl<TextBlock>(name)!.IsEffectivelyVisible);
+
+            TextBlock FindChip(string text) => Assert.Single(settings.GetVisualDescendants().OfType<TextBlock>(),
+                chip => chip.Classes.Contains("chip-label") && chip.IsEffectivelyVisible && chip.Text == text);
         }
-    }
+        finally
+        {
+            window.Close();
+            BooruComponentDispatcher.Wait(page.DisposeAsync().AsTask());
+        }
+    });
 
     [Fact]
     public void TheEmptyStateHeadlineAndSentenceAreTranslated()

@@ -69,6 +69,7 @@ public sealed class PluralCountTextTests : IDisposable
         ["limit.postFilterRules"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.readerGroups"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.warn.favoriteEntries"] = "reached through Texts.Count with the store limit as the count (minimum far above 1)",
+        ["mediaTrash.usage"] = "the trash status is hidden at zero and renders mediaTrash.usageOne for one file",
         ["media.tile.duplicatesHint"] = "shown only for a file found in two or more places",
         ["media.tile.inThreads"] = "shown only for two or more threads (guarded by ThreadCount > 1)",
         ["media.untagged.count"] = "\"media tags\" is not the counted noun of the number",
@@ -157,6 +158,10 @@ public sealed class PluralCountTextTests : IDisposable
                     // A multi-line call (the key on one line, the count on the next) is read as one statement.
                     string statement = line + (i + 1 < lines.Length ? lines[i + 1] : string.Empty);
                     if (countPath.IsMatch(statement)) continue;
+                    // The inspector's tile helper formats its fourth argument with Texts.Count.
+                    if (relative == "Desktop/Shell/MainWindow.InspectorThreadInfo.cs"
+                        && Regex.IsMatch(statement, @"^\s*SetInspectorInfoCount\([^,]+,[^,]+,[^,]+,\s*""" + Regex.Escape(key) + @""","))
+                        continue;
                     if (carriers.TryGetValue(relative, out string[]? allowed) && allowed.Contains(key)) continue;
                     offenders.Add(relative + ":" + (i + 1) + ": " + key);
                 }

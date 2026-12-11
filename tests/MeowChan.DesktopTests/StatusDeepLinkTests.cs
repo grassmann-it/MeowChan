@@ -1,4 +1,7 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -44,16 +47,36 @@ public sealed class StatusDeepLinkTests : IDisposable
     }
 
     [Fact]
-    public void TheTrayLinesOpenTheStatisticsSegment()
+    public void TheTrayLinesOpenTheStatisticsSegment() => DownloadWindowFixture.Run(fixture =>
     {
-        string tray = File.ReadAllText(Source("Desktop/Shell/MainWindow.StatisticsTray.cs"));
-        int guard = tray.IndexOf("if (_isClosing || _shutdownRunning) return;", StringComparison.Ordinal);
-        int restore = tray.IndexOf("RestoreWindow();", StringComparison.Ordinal);
-        int show = tray.IndexOf("if (ShowStatistics())", StringComparison.Ordinal);
-        Assert.True(guard >= 0 && restore > guard && show > restore,
-            "ShowStatisticsFromTray must guard shutdown before restoring the window and opening Statistics.");
-        Assert.Contains("OpenStatistics: () => ShowStatisticsFromTray(),", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
-    }
+        MainWindow window = fixture.Window;
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo presenterField = typeof(MainWindow).GetField("_trayStats", privateInstance)!;
+        if (presenterField.GetValue(window) == null)
+            typeof(MainWindow).GetMethod("AddTrayStatsItems", privateInstance)!.Invoke(window, [new NativeMenu()]);
+        var presenter = Assert.IsType<TrayStatsPresenter>(presenterField.GetValue(window));
+        window.SessionHost.Config.StatsTrayMenu = true;
+        presenter.Refresh();
+        NativeMenuItem line = presenter.Items[0];
+        MethodInfo click = typeof(NativeMenuItem).GetMethod("INativeMenuItemExporterEventsImplBridge.RaiseClicked", privateInstance)!;
+
+        Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
+        window.Hide();
+        FieldInfo shutdown = typeof(MainWindow).GetField("_shutdownRunning", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        shutdown.SetValue(window, true);
+        try
+        {
+            click.Invoke(line, null);
+            Assert.False(window.IsVisible);
+            Assert.True(window.DiagnosticsSegmentShown);
+        }
+        finally { shutdown.SetValue(window, false); }
+
+        click.Invoke(line, null);
+        Assert.True(window.IsVisible);
+        Assert.True(window.StatisticsSegmentShown);
+        return Task.CompletedTask;
+    });
 
     [Theory]
     [MemberData(nameof(Languages))]

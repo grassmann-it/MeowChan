@@ -134,7 +134,8 @@ public sealed class SettingsUiH5Tests
 
             // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
             TextBlock windowMaterialHeading = Assert.Single(editor.GetLogicalDescendants().OfType<TextBlock>(),
-                text => text.Text == editor.WindowMaterialEffectsLabel);
+                text => text.IsEffectivelyVisible && text.Classes.Contains("settings-subheading")
+                    && text.Text == editor.WindowMaterialEffectsLabel);
             TextBlock galleryPlaybackHeading = editor.FindControl<TextBlock>("SettingsGalleryPlaybackHeading")!;
             TextBlock systemNotificationsHeading = editor.FindControl<TextBlock>("SettingsSystemNotificationsHeading")!;
             foreach (TextBlock heading in new[] { windowMaterialHeading, galleryPlaybackHeading, systemNotificationsHeading })

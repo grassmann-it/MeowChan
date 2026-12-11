@@ -640,7 +640,7 @@ public sealed class SidePanelDesignTests
             Near(In(line, frame).Bottom + 12, In(surface.Input, frame).Top);
             if (width >= QuickTagPopover.MinimumWidth)
             {
-                TextBlock label = ((Grid)surface.AdvancedButton.Content!).Children.OfType<TextBlock>().Single();
+                TextBlock label = Assert.IsAssignableFrom<IconLabel>(surface.AdvancedButton.Content).Label;
                 Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
             }
         }

@@ -184,6 +184,7 @@ public sealed class ReaderNavigationBarTests : IDisposable
             {
                 Control[] inputs = new[] { "ControlsIdleHideMsInput", "ReaderNavigationModeInput", "ReaderNavigationShowPositionInput" }
                     .Select(name => Assert.Single(editor.GetLogicalDescendants().OfType<Control>(), control => control.Name == name)).ToArray();
+                editor.SelectCategory("settings.reading-media");
                 foreach (Expander expander in inputs[0].GetLogicalAncestors().OfType<Expander>()) expander.IsExpanded = true;
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();

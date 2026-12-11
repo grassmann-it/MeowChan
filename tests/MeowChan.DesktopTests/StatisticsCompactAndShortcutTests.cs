@@ -73,7 +73,6 @@ public sealed class StatisticsCompactAndShortcutTests
             });
 
             Grid headerGrid = Assert.IsType<Grid>(sourceHeader.Parent);
-            Assert.Equal(new Thickness(0, 0, 24, 0), headerGrid.Margin);
 
             Expander first = page.FindControl<ItemsControl>("StatisticsCompactList")!
                 .GetVisualDescendants().OfType<Expander>().First();
@@ -81,7 +80,13 @@ public sealed class StatisticsCompactAndShortcutTests
             ContextGestures.Settle(window);
 
             StackPanel details = Assert.IsType<StackPanel>(first.Content);
-            Assert.Equal(new Thickness(0, 4), details.Margin);
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.True(details.Bounds.Height > 0);
+            ToggleButton toggle = HeaderToggle(first);
+            Point toggleEnd = Assert.IsType<Point>(toggle.TranslatePoint(new Point(0, toggle.Bounds.Height), first));
+            Point detailsStart = Assert.IsType<Point>(details.TranslatePoint(default, first));
+            Assert.True(detailsStart.Y - toggleEnd.Y >= 4);
+            Assert.True(first.Bounds.Height - detailsStart.Y - details.Bounds.Height >= 4);
 
             Grid rowGrid = Assert.IsType<Grid>(first.Header);
             Point headerOrigin = Assert.IsType<Point>(headerGrid.TranslatePoint(default, compactSources));

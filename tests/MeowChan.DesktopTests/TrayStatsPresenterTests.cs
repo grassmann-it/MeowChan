@@ -375,24 +375,24 @@ public sealed class TrayStatsPresenterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("en", "footer", "while the menu is open", "when the menu opens")]
-    [InlineData("de", "Fußleiste", "solange das Menü geöffnet ist", "beim Öffnen des Menüs")]
-    [InlineData("cs", "spodní liště", "dokud je nabídka otevřená", "při otevření nabídky")]
-    [InlineData("es", "barra inferior", "mientras el menú está abierto", "al abrir el menú")]
-    [InlineData("fr", "barre inférieure", "tant que le menu est ouvert", "à l’ouverture du menu")]
-    [InlineData("it", "barra inferiore", "mentre il menu è aperto", "all’apertura del menu")]
-    [InlineData("ja", "フッター", "メニューを開いている間", "メニューを開いたとき")]
-    [InlineData("ko", "하단 막대", "메뉴가 열려 있는 동안", "메뉴를 열 때")]
-    [InlineData("pl", "dolnym pasku", "dopóki menu jest otwarte", "przy otwarciu menu")]
-    [InlineData("pt-BR", "barra inferior", "enquanto o menu está aberto", "ao abrir o menu")]
-    [InlineData("ru", "нижней панели", "пока меню открыто", "при открытии меню")]
-    [InlineData("zh-Hans", "底部栏", "菜单打开期间", "在打开菜单时")]
-    public void TheTrayHintsDescribeThePlatformBehavior(string language, string footer, string whileOpen, string onOpening)
+    [InlineData("en", "title bar", "while the menu is open", "when the menu opens")]
+    [InlineData("de", "Titelleiste", "solange das Menü geöffnet ist", "beim Öffnen des Menüs")]
+    [InlineData("cs", "záhlaví okna", "dokud je nabídka otevřená", "při otevření nabídky")]
+    [InlineData("es", "barra de título", "mientras el menú está abierto", "al abrir el menú")]
+    [InlineData("fr", "barre de titre", "tant que le menu est ouvert", "à l’ouverture du menu")]
+    [InlineData("it", "barra del titolo", "mentre il menu è aperto", "all’apertura del menu")]
+    [InlineData("ja", "タイトルバー", "メニューを開いている間", "メニューを開いたとき")]
+    [InlineData("ko", "제목 표시줄", "메뉴가 열려 있는 동안", "메뉴를 열 때")]
+    [InlineData("pl", "pasku tytułu", "dopóki menu jest otwarte", "przy otwarciu menu")]
+    [InlineData("pt-BR", "barra de título", "enquanto o menu está aberto", "ao abrir o menu")]
+    [InlineData("ru", "строке заголовка", "пока меню открыто", "при открытии меню")]
+    [InlineData("zh-Hans", "标题栏", "菜单打开期间", "在打开菜单时")]
+    public void TheTrayHintsDescribeThePlatformBehavior(string language, string titleBar, string whileOpen, string onOpening)
     {
         Texts.SetLanguage(language);
         string statusPath = Regex.Escape(Texts.T("nav.status")) + "[»”]? › [«“]?" + Regex.Escape(Texts.T("nav.statistics"));
         string linuxTooltip = IoStatsSettingsTexts.TrayTooltipHint(isLinux: true);
-        Assert.Contains(footer, linuxTooltip, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(titleBar, linuxTooltip, StringComparison.OrdinalIgnoreCase);
         Assert.Matches(statusPath, linuxTooltip);
 
         string windowsAndMacTooltip = IoStatsSettingsTexts.TrayTooltipHint(isLinux: false);

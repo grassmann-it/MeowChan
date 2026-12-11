@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -531,22 +532,7 @@ public sealed class HelpDocumentationTests
         });
         string video = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
         Assert.Contains("ArchivePosts.SetValue(ArchiveAttachmentView.InlineVideoProperty, _inlineVideo);", video, StringComparison.Ordinal);
-        SyntaxNode inlineVideo = CSharpSource.Parse(video);
-        string release = inlineVideo.Method(nameof(ArchivePage.ReleaseInlineVideos)).ToString();
-        Assert.Contains("CloseQuotePreview();", release, StringComparison.Ordinal);
-        Assert.Contains("Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
-        Assert.Contains("Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
-        Assert.Contains("Task previewGif = _quotePreviewMedia?.WhenGifReleasedAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
-        Assert.Contains("Task sidebar = _sidebarVideo?.ReleaseAsync() ?? Task.CompletedTask;", release, StringComparison.Ordinal);
-        Assert.Contains("return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), hover, preview, previewGif, sidebar);", release, StringComparison.Ordinal);
-        string shutdown = inlineVideo.Method(nameof(ArchivePage.ReleaseInlineVideosForShutdown)).ToString();
-        Assert.Contains("Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;", shutdown, StringComparison.Ordinal);
-        Assert.Contains("Task preview = _quotePreviewMedia?.CloseForShutdownAsync() ?? Task.CompletedTask;", shutdown, StringComparison.Ordinal);
-        Assert.Contains("Task sidebar = _sidebarVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;", shutdown, StringComparison.Ordinal);
-        Assert.Contains("return Task.WhenAll(_inlineVideo.CloseForShutdownAsync(), hover, preview, sidebar);", shutdown, StringComparison.Ordinal);
-        string hoverRelease = CSharpSource.Parse(Read("Desktop/ReaderHoverEnlarge.cs")).Method("CloseAndJoinAsync").ToString();
-        Assert.Contains("Close();", hoverRelease, StringComparison.Ordinal);
-        Assert.Contains("return Task.WhenAll(_videoWork, _playbackRelease);", hoverRelease, StringComparison.Ordinal);
+        QuotePreviewMediaTests.AssertReaderVideoRelease(shutdown: true);
         Assert.Contains("return _sidebarVideo is { ActivationTask.IsCompleted: false } starting", video, StringComparison.Ordinal);
         Assert.Contains("? Task.WhenAll(starting.ReleaseAsync(), _inlineVideo.PauseAllAsync())", video, StringComparison.Ordinal);
         Assert.Contains(": _inlineVideo.PauseAllAsync();", video, StringComparison.Ordinal);
@@ -982,7 +968,28 @@ public sealed class HelpDocumentationTests
         Assert.Contains("if (discard && !Editor.IsBusy) CloseWithoutAsking();", settings, StringComparison.Ordinal);
         Assert.True(HeaderBar.BackGap > 0 && HeaderBar.BackSpacing > 0);
 
-        HeaderBarContractTests.AssertDownloadsInspectorCloseOrder();
+        DownloadWindowFixture.Run(fixture =>
+        {
+            fixture.ShowThreads([DownloadWindowFixture.Thread(1)]);
+            fixture.Select(1);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.Layout();
+
+            Grid header = fixture.Find<Grid>("InspectorHeader");
+            StackPanel buttons = fixture.Find<StackPanel>("InspectorHeaderButtons");
+            Control dock = fixture.Find<Control>("DownloadsDetailsControls");
+            Button layout = fixture.Find<Button>("DownloadsDockLayoutButton");
+            Button close = fixture.Find<Button>("InspectorCloseButton");
+            Assert.Same(header, buttons.Parent);
+            Assert.Equal(1, Grid.GetColumn(buttons));
+            Assert.Equal(new Control[] { dock, layout, close }, buttons.Children);
+            Assert.True(close.IsEffectivelyVisible && close.IsEffectivelyEnabled);
+            Assert.True(close.TranslatePoint(default, header)!.Value.X > layout.TranslatePoint(default, header)!.Value.X);
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            fixture.Layout();
+            Assert.False(fixture.Find<Border>("WorkspaceInspector").IsVisible);
+            return Task.CompletedTask;
+        });
 
         // The Archive declares its ways back and preview close in the corresponding HeaderBar slots.
         string archive = Read("Desktop/Views/Archive/ArchivePage.axaml");

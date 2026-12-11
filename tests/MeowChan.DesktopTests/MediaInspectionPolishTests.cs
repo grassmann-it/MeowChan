@@ -69,7 +69,7 @@ public sealed class MediaInspectionPolishTests : IDisposable
 
                 const string longName = "very-long-archived-original-filename-for-recycle-bin-tooltip-check.png";
                 LegacyTrashEntry parked = TrashEntry(longName, LegacyTrashPhase.Parked);
-                using (var populatedDialog = new LegacyTrashWindow(ReadOnly(() => [parked])) { Classes = { MotionPolicy.OffClass } })
+                using (var populatedDialog = new LegacyTrashWindow(ReadOnly(() => [parked])) { Width = 560, Classes = { MotionPolicy.OffClass } })
                 {
                     Task shown = populatedDialog.ShowDialog(owner);
                     ListBox entries = Find<ListBox>(populatedDialog, "LegacyTrashEntries");
@@ -86,8 +86,10 @@ public sealed class MediaInspectionPolishTests : IDisposable
                         return entries.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == longName);
                     }, "realized recycle bin filename");
                     TextBlock nameBlock = Assert.Single(entries.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == longName);
-                    Assert.Equal(TextTrimming.CharacterEllipsis, nameBlock.TextTrimming);
-                    Assert.Equal(longName, ToolTip.GetTip(nameBlock));
+                    Assert.Equal(TextWrapping.Wrap, nameBlock.TextWrapping);
+                    Assert.Equal(TextTrimming.None, nameBlock.TextTrimming);
+                    Assert.All(nameBlock.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+                    Assert.Equal(longName.Length, nameBlock.TextLayout.TextLines.Sum(line => line.Length));
 
                     Click(close);
                     await shown;
@@ -390,12 +392,16 @@ public sealed class MediaInspectionPolishTests : IDisposable
                 await BooruTestSupport.WaitAsync(() => window.Overview?.Totals.Occurrences == 1, "size overview build");
 
                 ScrollViewer bodyHost = Find<ScrollViewer>(window, DialogFrame.BodyName);
-                StackPanel body = Assert.IsType<StackPanel>(bodyHost.Content);
-                Assert.Equal(new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset), body.Margin);
-                Assert.Equal(WorkspaceMetrics.Space8, body.Spacing);
+                Border inset = Assert.IsType<Border>(bodyHost.Content);
+                Assert.Equal(Assert.IsType<Thickness>(inset.FindResource("Workspace.Inset.DialogBody")), inset.Padding);
+                Assert.Equal(ScrollBarVisibility.Disabled, bodyHost.VerticalScrollBarVisibility);
+                Grid body = Assert.IsType<Grid>(inset.Child);
+                Assert.Equal(WorkspaceMetrics.Space8, body.RowSpacing);
+                Assert.True(body.RowDefinitions[1].Height.IsStar);
 
                 ListBox largest = Find<ListBox>(window, "MediaSizeLargest");
                 Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetHorizontalScrollBarVisibility(largest));
+                Assert.Contains(body, largest.GetVisualAncestors());
                 string rowText = Assert.IsType<string>(Assert.Single(largest.Items));
                 Assert.Contains(fileName, rowText, StringComparison.Ordinal);
 

@@ -47,7 +47,6 @@ public sealed class ManagedMediaStopCountTests
                 Task shown = dialog.ShowDialog(owner);
                 TabControl tabs = Find<TabControl>(dialog, "ManagedMediaTabs");
                 TabItem trashTab = Find<TabItem>(dialog, "ManagedMediaTrashTab");
-                Button emptyTrash = Find<Button>(dialog, "ManagedMediaEmptyTrash");
                 Button stop = Find<Button>(dialog, "ManagedMediaStop");
                 Button close = Find<Button>(dialog, "ManagedMediaClose");
                 TextBlock status = Find<TextBlock>(dialog, "ManagedMediaStatus");
@@ -60,6 +59,8 @@ public sealed class ManagedMediaStopCountTests
                 dialog.UpdateLayout();
                 ListBox trash = Find<ListBox>(dialog, "ManagedMediaTrash");
                 Assert.Equal(3, trash.ItemCount);
+                await BooruTestSupport.WaitAsync(() => trash.IsEffectivelyVisible, "managed trash tab visible");
+                Button emptyTrash = Find<Button>(tabs, "ManagedMediaEmptyTrash");
                 await BooruTestSupport.WaitAsync(() => emptyTrash.IsEffectivelyVisible && emptyTrash.IsEffectivelyEnabled,
                     "empty trash action ready");
 

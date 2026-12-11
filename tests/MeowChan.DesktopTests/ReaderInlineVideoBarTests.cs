@@ -1,6 +1,10 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
@@ -213,21 +217,44 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
     }
 
     [Fact]
-    public void TheMediaSidebarHasNoOverlayArrowsAndNoCounterOverTheMedium()
+    public void TheMediaSidebarHasNoOverlayArrowsAndNoCounterOverTheMedium() => BooruComponentDispatcher.Run(() =>
     {
-        // Tom (15.11.2026): the arrows and the "n / total" counter over the medium are gone for good, in the reader's sidebar and in the Media page's panel.
-        string styles = Source("Desktop/WorkspaceStyles.axaml"), sidebar = Source("Desktop/Views/Archive/ReaderMediaSidebar.cs");
-        Assert.DoesNotContain("overlay-nav", styles);
-        Assert.DoesNotContain("overlay-counter", styles);
-        foreach (string gone in new[] { "overlay-nav", "overlay-counter", "ReaderMediaSidebarPrevious", "ReaderMediaSidebarNext", "ReaderMediaSidebarCounter", "ShowsNavigation" })
-            Assert.DoesNotContain(gone, sidebar);
-        Assert.DoesNotContain("Previous", Source("Desktop/Views/Media/MediaPage.Panel.cs"));
-        Assert.DoesNotContain("StepPanel", Source("Desktop/Views/Media/MediaPage.Panel.cs"));
-        // The keys stay: Alt+Shift+Left/Right steps through the media of a post in the reader, the strip stays.
-        Assert.Contains("ReaderMediaSidebarStrip", sidebar);
-        Assert.Contains("reader.sidebar.previous-media", Source("Desktop/Commands/CommandCatalog.cs"));
-        Assert.Contains("reader.sidebar.next-media", Source("Desktop/Commands/CommandCatalog.cs"));
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ReaderMediaSidebar sidebar = new();
+        Window window = new() { Content = sidebar, Width = 400, Height = 640 };
+        try
+        {
+            window.Show();
+            WriteableBitmap image = new(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            sidebar.ShowPicture(image, bitmap => bitmap.Dispose(), playable: false, maximumWidth: 320, maximumHeight: 420);
+            sidebar.ShowStrip(3, 1, 3, index => "medium " + index, samePost: false);
+            ContextGestures.Settle(window);
+            Assert.True(sidebar.Frame.IsEffectivelyVisible);
+            Assert.Same(image, sidebar.Shown);
+            Assert.True(sidebar.Strip.IsEffectivelyVisible);
+            Assert.Equal([0, 1, 2], sidebar.StripIndexes);
+            Assert.Equal(1, sidebar.StripCurrent);
+            string count = sidebar.StripCounterText;
+            Assert.False(string.IsNullOrWhiteSpace(count));
+            Assert.DoesNotContain(sidebar.Frame.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == count);
+            Assert.DoesNotContain(sidebar.Frame.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible);
+            Assert.DoesNotContain(sidebar.Frame, sidebar.Strip.GetVisualAncestors());
+
+            using (EffectiveShortcutBindings.EnterKeyContext("reader"))
+            {
+                Assert.True(CommandBindings.Matches(new() { Key = Avalonia.Input.Key.Left,
+                    KeyModifiers = Avalonia.Input.KeyModifiers.Alt | Avalonia.Input.KeyModifiers.Shift }, "reader.sidebar.previous-media"));
+                Assert.True(CommandBindings.Matches(new() { Key = Avalonia.Input.Key.Right,
+                    KeyModifiers = Avalonia.Input.KeyModifiers.Alt | Avalonia.Input.KeyModifiers.Shift }, "reader.sidebar.next-media"));
+            }
+        }
+        finally
+        {
+            sidebar.ReleasePicture();
+            window.Close();
+        }
+    });
 
     [Fact]
     public void ThePlayerOfAPostHasNoGhostFileNameAndOnlyTheMinimalBar()

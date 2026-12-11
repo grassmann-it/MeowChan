@@ -193,8 +193,10 @@ public sealed class TaggingRowStructureTests
         page.RestorePreviewColumn(showPreview);
         page.RestorePanelEnabled(false);
         var resources = new ResourceDictionary();
-        DesignTokenRuntime.WriteResources(resources,
-            ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+        var theme = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens);
+        DesignTokenRuntime.WriteResources(resources, theme.Tokens!);
+        Color accent = ThemePaletteTests.Base(ThemeTokenTheme.Dark).Colors["Workspace.Accent"];
+        resources["Workspace.Accent"] = new SolidColorBrush(accent);
         page.Resources.MergedDictionaries.Add(resources);
         Window window = new() { Width = 1280, Height = 640, Content = page };
         try
@@ -218,8 +220,8 @@ public sealed class TaggingRowStructureTests
                 .Single(p => p.Name == "PART_ContentPresenter" && ReferenceEquals(p.TemplatedParent, item));
             Assert.Equal(item.Padding, presenter.Padding);
             Assert.Equal(item.BorderThickness, presenter.BorderThickness);
-            Color border = Assert.IsAssignableFrom<ISolidColorBrush>(item.BorderBrush).Color;
-            Assert.Equal(selected ? Assert.IsAssignableFrom<ISolidColorBrush>(item.FindResource("Workspace.Accent")).Color : Colors.Transparent, border);
+            Color border = Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color;
+            Assert.Equal(selected ? accent : Colors.Transparent, border);
             Assert.Equal(expected, presenter.Bounds.Height);
             // Semi stretches the presenter and centers the natural row inside its padding and selection border.
             Assert.Equal(row.DesiredSize.Height, row.Bounds.Height, precision: 1);
@@ -529,8 +531,12 @@ public sealed class TaggingRowStructureTests
         }
     }
 
-    [Fact]
-    public void HeaderTabOrderMatchesReadingOrderForwardAndBackwardAcrossPlansAndModes() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void HeaderTabOrderMatchesReadingOrderForwardAndBackwardAcrossPlansAndModes(bool grid, bool selected) => BooruComponentDispatcher.Run(() =>
     {
         string previousLanguage = Texts.Language;
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -564,63 +570,58 @@ public sealed class TaggingRowStructureTests
             ContextGestures.Settle(window);
 
             var plans = new HashSet<TaggingHeaderKind>();
-            foreach (TaggingViewMode mode in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
+            TaggingViewMode mode = grid ? TaggingViewMode.Grid : TaggingViewMode.List;
+            page.RestoreViewMode(mode);
+            if (selected) page.ShownList.SelectedIndex = 0;
+            else page.ClearSelection();
+            foreach (double width in new[] { 1920d, 950, 760, 640, 580, 520, 460, 440, 360, 1920 })
             {
-                page.RestoreViewMode(mode);
-                foreach (bool selected in new[] { false, true })
+                BooruReviewTestPlatform.Resize(window, width);
+                ContextGestures.Settle(window);
+                plans.Add(page.Header.Plan!.Kind);
+                if (width == 1920)
                 {
-                    if (selected) page.ShownList.SelectedIndex = 0;
-                    else page.ClearSelection();
-                    foreach (double width in new[] { 1920d, 950, 760, 640, 580, 520, 460, 440, 360, 1920 })
-                    {
-                        BooruReviewTestPlatform.Resize(window, width);
-                        ContextGestures.Settle(window);
-                        plans.Add(page.Header.Plan!.Kind);
-                        if (width == 1920)
-                        {
-                            Assert.True(page.IsPanelShown);
-                            var sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
-                            Assert.True(page.Header.Bounds.Width + sidebar.Bounds.Width <= page.Bounds.Width);
-                        }
-
-                        ToggleButton activeView = mode == TaggingViewMode.Grid ? page.GridViewAction : page.ListViewAction;
-                        ToggleButton inactiveView = mode == TaggingViewMode.Grid ? page.ListViewAction : page.GridViewAction;
-                        Assert.True(activeView.IsTabStop && !inactiveView.IsTabStop);
-                        Control[] candidates = [page.StartButton, page.AddButton, page.HelpButton, page.StampButton, page.GroupBox, page.FilterBox,
-                            .. page.Actions.Children.OfType<Button>(), activeView, page.ColumnsButton, page.PanelToggle,
-                            page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton,
-                            page.SelectionClearButton, page.SelectionMoreButton];
-                        Control[] stops = ReadingOrder(page.Header, candidates
-                            .Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop));
-                        Assert.NotEmpty(stops);
-                        if (width == 360)
-                        {
-                            Assert.Equal(TaggingHeaderKind.Wrapped, page.Header.Plan!.Kind);
-                            Assert.Same(activeView, stops[0]);
-                        }
-
-                        Assert.True(before.Focus(NavigationMethod.Tab));
-                        foreach (Control stop in stops)
-                        {
-                            Tab();
-                            Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
-                                $"{mode}/sel={selected}/{width}: Next expected {stop.Name}, found {(window.FocusManager?.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
-                        }
-                        Tab();
-                        Assert.True(page.ShownList.IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Tab after the header missed the results.");
-                        Tab(RawInputModifiers.Shift);
-                        Assert.True(stops[^1].IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Shift+Tab from the results missed {stops[^1].Name}.");
-                        for (int i = stops.Length - 2; i >= 0; i--)
-                        {
-                            Control stop = stops[i];
-                            Tab(RawInputModifiers.Shift);
-                            Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
-                                $"{mode}/sel={selected}/{width}: Previous expected {stop.Name}, found {(window.FocusManager?.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
-                        }
-                        Tab(RawInputModifiers.Shift);
-                        Assert.Same(before, window.FocusManager?.GetFocusedElement());
-                    }
+                    Assert.True(page.IsPanelShown);
+                    var sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+                    Assert.True(page.Header.Bounds.Width + sidebar.Bounds.Width <= page.Bounds.Width);
                 }
+
+                ToggleButton activeView = mode == TaggingViewMode.Grid ? page.GridViewAction : page.ListViewAction;
+                ToggleButton inactiveView = mode == TaggingViewMode.Grid ? page.ListViewAction : page.GridViewAction;
+                Assert.True(activeView.IsTabStop && !inactiveView.IsTabStop);
+                Control[] candidates = [page.StartButton, page.AddButton, page.HelpButton, page.StampButton, page.GroupBox, page.FilterBox,
+                    .. page.Actions.Children.OfType<Button>(), activeView, page.ColumnsButton, page.PanelToggle,
+                    page.SelectionTagButton, page.SelectionDoneButton, page.SelectionStampButton,
+                    page.SelectionClearButton, page.SelectionMoreButton];
+                Control[] stops = ReadingOrder(page.Header, candidates
+                    .Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop));
+                Assert.NotEmpty(stops);
+                if (width == 360)
+                {
+                    Assert.Equal(TaggingHeaderKind.Wrapped, page.Header.Plan!.Kind);
+                    Assert.Same(activeView, stops[0]);
+                }
+
+                Assert.True(before.Focus(NavigationMethod.Tab));
+                foreach (Control stop in stops)
+                {
+                    Tab();
+                    Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
+                        $"{mode}/sel={selected}/{width}: Next expected {stop.Name}, found {(window.FocusManager?.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
+                }
+                Tab();
+                Assert.True(page.ShownList.IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Tab after the header missed the results.");
+                Tab(RawInputModifiers.Shift);
+                Assert.True(stops[^1].IsKeyboardFocusWithin, $"{mode}/sel={selected}/{width}: Shift+Tab from the results missed {stops[^1].Name}.");
+                for (int i = stops.Length - 2; i >= 0; i--)
+                {
+                    Control stop = stops[i];
+                    Tab(RawInputModifiers.Shift);
+                    Assert.True(stop.IsFocused || stop.IsKeyboardFocusWithin,
+                        $"{mode}/sel={selected}/{width}: Previous expected {stop.Name}, found {(window.FocusManager?.GetFocusedElement() as Control)?.Name ?? "<none>"}.");
+                }
+                Tab(RawInputModifiers.Shift);
+                Assert.Same(before, window.FocusManager?.GetFocusedElement());
             }
             Assert.All(Enum.GetValues<TaggingHeaderKind>(), kind => Assert.Contains(kind, plans));
 

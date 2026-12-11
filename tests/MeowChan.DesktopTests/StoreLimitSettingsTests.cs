@@ -234,18 +234,32 @@ public sealed class StoreLimitSettingsTests
     public void TheThumbnailMemoryHintNamesTheLargestPreviewAndWhatTheMaximumCostsInEveryLanguage()
     {
         string previous = Texts.Language;
+        (string Language, string PixelBudget, string Unit, string Separator)[] expected = [
+            ("en", "pixel budget", "MiB", "–"), ("de", "Pixelbudget", "MiB", "–"),
+            ("cs", "rozpočet pixelů", "MiB", "–"), ("es", "presupuesto de píxeles", "MiB", "–"),
+            ("fr", "budget de pixels", "MiB", "–"), ("it", "budget dei pixel", "MiB", "–"),
+            ("ja", "画素容量", "MiB", "〜"), ("ko", "픽셀 예산", "MiB", "–"),
+            ("pl", "Budżet pikseli", "MiB", "–"), ("pt-BR", "orçamento de pixels", "MiB", "–"),
+            ("ru", "Бюджет пикселей", "МиБ", "–"), ("zh-Hans", "像素预算", "MiB", "–")];
         try
         {
-            foreach (string language in Languages)
+            Assert.Equal(new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Order(StringComparer.Ordinal),
+                expected.Select(entry => entry.Language).Order(StringComparer.Ordinal));
+            foreach ((string language, string budget, string unit, string separator) in expected)
             {
                 Texts.SetLanguage(language);
                 string hint = Texts.T("budgets.thumbnailCacheTilesHint");
-                string point = language == "en" ? "." : ",";
-                // A video poster is 340 x 250 x 4 bytes = about 0.33 MiB: 384 of them are about 125 MiB, 8192 are about 2.6 GiB.
-                Assert.Contains("0" + point + "33", hint);
-                Assert.Contains("125", hint);
-                Assert.Contains("2" + point + "6", hint);
-                Assert.DoesNotContain("60 MiB", hint);
+                Assert.Equal(Texts.Own("budgets.thumbnailCacheTilesHint"), hint);
+                Assert.Contains(budget, hint, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(Config.ThumbnailCacheTilesMinimum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
+                Assert.Contains(Config.ThumbnailCacheTilesMaximum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
+                string pixelHint = Texts.T("budgets.thumbnailCacheMiBHint",
+                    Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum);
+                string pixelTemplate = Assert.IsType<string>(Texts.Own("budgets.thumbnailCacheMiBHint"));
+                Assert.Equal(string.Format(Texts.Culture, pixelTemplate, Config.ThumbnailCacheMiBDefault,
+                    Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum), pixelHint);
+                Assert.Contains($"{Config.ThumbnailCacheMiBDefault} {unit}", pixelHint);
+                Assert.Contains($"{Config.ThumbnailCacheMiBMinimum}{separator}{Config.ThumbnailCacheMiBMaximum} {unit}", pixelHint);
             }
         }
         finally { Texts.SetLanguage(previous); }

@@ -100,6 +100,7 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
             MainWindow window = fixture.Window;
             window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
             Border inspector = fixture.Find<Border>("WorkspaceInspector");
+            Border surface = fixture.Find<Border>("DownloadsInspectorSurface");
             GridSplitter splitter = fixture.Find<GridSplitter>("WorkspaceInspectorSplitter");
 
             BooruReviewTestPlatform.Resize(window, 1400);
@@ -110,7 +111,7 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
 
             Assert.True(inspector.IsVisible);
             Assert.True(splitter.IsVisible);
-            AssertDockedStyle(inspector);
+            AssertDockedStyle(surface);
 
             // Narrow (< 1120 px) opens details as an E4 overlay over the right side of the table.
             BooruReviewTestPlatform.Resize(window, 900);
@@ -119,32 +120,33 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
 
             Assert.True(inspector.IsVisible);
             Assert.False(splitter.IsVisible);
-            AssertOverlayStyle(inspector);
+            Assert.True(surface.IsEffectivelyVisible);
+            AssertOverlayStyle(surface);
 
             // Theme switches update the DynamicResource bindings in overlay mode.
             window.RequestedThemeVariant = ThemeVariant.Light;
             fixture.Layout();
-            AssertOverlayStyle(inspector);
+            AssertOverlayStyle(surface);
 
             window.RequestedThemeVariant = ThemeVariant.Dark;
             fixture.Layout();
-            AssertOverlayStyle(inspector);
+            AssertOverlayStyle(surface);
 
             // Returning to a docked width restores the flat workspace-section-flush surface without shadow.
             BooruReviewTestPlatform.Resize(window, 1400);
             Assert.True(inspector.IsVisible);
             Assert.True(splitter.IsVisible);
-            AssertDockedStyle(inspector);
+            AssertDockedStyle(surface);
 
             // Returning to narrow overlay and then hiding clears the overlay properties as well.
             BooruReviewTestPlatform.Resize(window, 900);
             Assert.True(inspector.IsVisible);
-            AssertOverlayStyle(inspector);
+            AssertOverlayStyle(surface);
 
             fixture.CallWindow("ToggleWorkspaceDetails");
             fixture.Layout();
             Assert.False(inspector.IsVisible);
-            AssertDockedStyle(inspector);
+            AssertDockedStyle(surface);
             return Task.CompletedTask;
         });
 

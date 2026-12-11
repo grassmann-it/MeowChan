@@ -346,7 +346,7 @@ public sealed class InspectorRecentPostPolishTests
 
             ContentPresenter presenter = read.GetVisualDescendants().OfType<ContentPresenter>()
                 .Single(part => part.Name == "PART_ContentPresenter");
-            IconLabel iconLabel = Assert.IsType<IconLabel>(presenter.Child);
+            IconLabel iconLabel = Assert.IsAssignableFrom<IconLabel>(presenter.Child);
             Assert.Equal(2, iconLabel.Children.Count);
             Assert.IsType<Border>(iconLabel.Icon);
             TextBlock label = iconLabel.Label;

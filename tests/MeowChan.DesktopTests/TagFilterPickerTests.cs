@@ -6,6 +6,7 @@ using MeowChan.Tags;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 
 namespace MeowChan.DesktopTests;
 
@@ -232,7 +233,9 @@ public sealed class TagFilterPickerTests : IDisposable
         Assert.Empty(picker.ShownChoices);
         Type(picker, "fav", KeyModifiers.Shift);
         Assert.Equal(3, picked.Count);
-        TextBlock error = (TextBlock)((StackPanel)((Border)((Flyout)picker.Flyout!).Content!).Child!).Children.Single(child => child.Name == "FilterTermPickerError");
+        Control content = Assert.IsAssignableFrom<Control>(Assert.IsType<Flyout>(picker.Flyout).Content);
+        TextBlock error = Assert.Single(content.GetLogicalDescendants().OfType<TextBlock>(),
+            text => text.Name == "FilterTermPickerError");
         Assert.True(error.IsVisible);
         Assert.Equal(Texts.T("media.filter.add.cannotExclude", "Favorites only"), error.Text);
     }

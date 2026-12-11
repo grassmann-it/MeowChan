@@ -206,9 +206,9 @@ public sealed class StorageLimitsSectionTests : IDisposable
         Assert.Contains(page, intro.Ancestors());
         Assert.DoesNotContain(intro.Ancestors(), e => e.Name.LocalName == "Expander");
 
-        string[] hints = page.Descendants().Select(e => (string?)e.Attribute("Text"))
+        HashSet<string> hints = page.Descendants().Select(e => (string?)e.Attribute("Text"))
             .Where(text => text != null && text.StartsWith("{Binding ") && text.EndsWith("Hint}"))
-            .Select(text => text!["{Binding ".Length..^1]).Distinct().ToArray();
+            .Select(text => text!["{Binding ".Length..^1]).ToHashSet(StringComparer.Ordinal);
         XElement pluginExpander = Named(markup, "SettingsWorkerBudgetsHeading");
         XElement taggerLimits = Named(markup, "SettingsLocalTaggerLimits");
         XElement taggerRestartHint = Assert.Single(taggerLimits.Elements(),
@@ -227,7 +227,16 @@ public sealed class StorageLimitsSectionTests : IDisposable
             if (field.Ancestors().Contains(taggerLimits) && !liveTaggerFields.Contains(field))
                 Assert.True(taggerRestartHint.IsBefore(field), $"{name} precedes the Local Tagger restart hint");
             else
-                Assert.Contains(name[..^"Input".Length] + "Hint", hints);
+            {
+                string hint = name[..^"Input".Length] + "Hint";
+                if (hints.Contains(hint)) continue;
+                Assert.Equal($"{{Binding {hint}}}", (string?)field.Attribute("Tag"));
+                Assert.Contains(field.Elements(), element => element.Name.LocalName == "ToolTip.Tip"
+                    && element.Descendants().Any(text => (string?)text.Attribute("Text") == $"{{Binding #{name}.Tag}}"));
+                Assert.Contains(field.Attributes(), attribute => attribute.Name.LocalName == "AutomationProperties.HelpText"
+                    && attribute.Value == $"{{Binding {name[..^"Input".Length]}Help}}");
+                hints.Add(hint);
+            }
         }
 
         // These getters only look up texts and constants; no window or profile is needed.

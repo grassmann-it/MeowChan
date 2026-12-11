@@ -128,26 +128,49 @@ public sealed class LargeReaderHostingSafetyTests
     });
 
     [Fact]
-    public void GalleryPlacementAlreadyUsesTheOriginalDetachDrainTransaction()
+    public void GalleryPlacementAlreadyUsesTheOriginalDetachDrainTransaction() => BooruComponentDispatcher.Run(() =>
     {
-        string overlay = Source("Desktop/GalleryViewer.Overlay.cs");
-        Assert.Contains("bool overlay = ContextOverPicture;", overlay);
-        Assert.Contains("MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body)", overlay);
-        Assert.Contains("ContextOverPicture => !UseCompactTagSidebar && (PostOverlayEffective || Bounds.Width < CompactPostWidth);",
-            Source("Desktop/GalleryViewer.Overflow.cs"));
-        Assert.Contains("MoveOverlayControl(_chrome,", overlay);
-        Assert.Contains("GalleryControlTransfer.Move(control, target,", overlay);
-        string transfer = Source("Desktop/GalleryControlTransfer.cs");
-        int execute = transfer.IndexOf("private void Execute", StringComparison.Ordinal);
-        Assert.True(execute >= 0);
-        int detach = transfer.IndexOf("parent.Children.Remove(_control);", execute, StringComparison.Ordinal);
-        Assert.True(detach > execute, "The original source parent must detach the control.");
-        int drain = transfer.IndexOf("root.UpdateLayout();", detach, StringComparison.Ordinal);
-        Assert.True(drain > detach, "The source root must drain after detaching.");
-        int attach = transfer.IndexOf("target.Children.Add(_control)", drain, StringComparison.Ordinal);
-        Assert.True(attach > drain, "The destination may attach the control only after the source-root drain.");
-        Assert.Contains("bool sameRoot =", transfer); // same-presentation moves intentionally need no cross-root drain
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Border chrome = new() { Height = 32 };
+        StackPanel original = new() { Children = { chrome } };
+        StackPanel destination = new();
+        Window source = new() { Content = original, Width = 480, Height = 360 };
+        Window target = new() { Content = destination, Width = 480, Height = 360 };
+        try
+        {
+            source.Show();
+            target.Show();
+            ContextGestures.Settle(source);
+            ContextGestures.Settle(target);
+            Assert.Same(source, TopLevel.GetTopLevel(chrome));
+
+            bool drainedWhileDetached = false;
+            source.LayoutUpdated += (_, _) =>
+            {
+                if (chrome.Parent == null && TopLevel.GetTopLevel(chrome) == null)
+                    drainedWhileDetached = true;
+            };
+            bool moved = false;
+            chrome.InvalidateMeasure();
+            GalleryControlTransfer.Move(chrome, destination, moved: () =>
+            {
+                Assert.True(drainedWhileDetached, "The old presentation must lay out after detach and before attach.");
+                moved = true;
+            });
+            Assert.Same(original, chrome.Parent);
+            ContextGestures.Settle(target);
+
+            Assert.True(moved);
+            Assert.Empty(original.Children);
+            Assert.Same(chrome, Assert.Single(destination.Children));
+            Assert.Same(target, TopLevel.GetTopLevel(chrome));
+        }
+        finally
+        {
+            target.Close();
+            source.Close();
+        }
+    });
 
     [Fact]
     public void RecoveryContinuesAfterARepairThrowsAndRetainsBothFailures()

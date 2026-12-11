@@ -384,7 +384,11 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
         Assert.Equal(Texts.T("gallery.decision.rating.mixed"), AutomationProperties.GetName(row.RatingBar));
         row.Show(GalleryDecisionView.Unavailable);
         Assert.False(row.StarButtons[0].IsEnabled);
-        Assert.Equal(Texts.T("gallery.decision.status.unavailable"), Assert.Single(row.Children.OfType<TextBlock>(), text => text.IsVisible).Text);
+        ContentControl notice = Assert.Single(row.Children.OfType<ContentControl>(),
+            control => control.IsVisible && control.Content is TextBlock);
+        TextBlock caption = Assert.IsType<TextBlock>(notice.Content);
+        Assert.True(caption.IsVisible);
+        Assert.Equal(Texts.T("gallery.decision.status.unavailable"), caption.Text);
     }
 
     [Fact]

@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
 using Ursa.Controls;
 
 namespace MeowChan.DesktopTests;
@@ -316,17 +317,61 @@ public sealed class ToolbarGapPatternTests
     }
 
     [Fact]
-    public void BothMediaMoreButtonsHideInsteadOfOpeningAnEmptyMenu()
-    {
-        string workView = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.WorkView.cs")).ReplaceLineEndings("\n");
-        string selection = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.SelectionFit.cs"));
-        Assert.Contains("List<Control> headerItems = HeaderOverflow();\n        UpdateMore(_more, headerItems);", workView);
-        Assert.Contains("FillMore(headerMenu, HeaderOverflow());", workView);
-        Assert.Contains("_selectionOverflow = overflow;", selection);
-        Assert.Contains("UpdateMore(_selMore, overflow);", selection);
-        Assert.Contains("MenuFlyoutContent.PopulateOnOpening(selectionMenu, () => FillMore(selectionMenu, _selectionOverflow));", workView);
-        Assert.Contains("more.IsVisible = items.Count > 0;", workView);
-    }
+    public void BothMediaMoreButtonsHideInsteadOfOpeningAnEmptyMenu() =>
+        RateAndTagWindowFixture.RunMediaPage((window, page, _) =>
+        {
+            ToolbarLayoutSet previous = ToolbarCustomization.Current;
+            Button header = Find("MediaMore");
+            Button selection = Find("MediaSelectionMore");
+            const string pageAction = "media.toolbar.refresh";
+            const string selectionAction = "media.selection.contact-sheet";
+            try
+            {
+                SetLayout(ToolbarPlacement.Menu);
+                Assert.Contains(pageAction, page.HeaderMoreIds);
+                Assert.Contains(selectionAction, page.SelectionMoreIds);
+                AssertMenu(header);
+                AssertMenu(selection);
+
+                SetLayout(ToolbarPlacement.Bar);
+                Assert.Empty(page.HeaderMoreIds);
+                Assert.Empty(page.SelectionMoreIds);
+                foreach (Button button in new[] { header, selection })
+                {
+                    Assert.False(button.IsEffectivelyVisible);
+                    MenuFlyout menu = Assert.IsType<MenuFlyout>(button.Flyout);
+                    menu.ShowAt(button);
+                    Assert.False(menu.IsOpen);
+                }
+            }
+            finally { ToolbarCustomization.Load(previous.Format()); }
+
+            return Task.CompletedTask;
+
+            Button Find(string name) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == name);
+
+            void AssertMenu(Button button)
+            {
+                Assert.True(button.IsEffectivelyVisible);
+                MenuFlyout menu = Assert.IsType<MenuFlyout>(button.Flyout);
+                menu.ShowAt(button);
+                Assert.True(menu.IsOpen);
+                Assert.NotEmpty(menu.Items.OfType<MenuItem>());
+                menu.Hide();
+            }
+
+            void SetLayout(ToolbarPlacement placement)
+            {
+                ToolbarItemChoice[] items = WorkViewPolicy.Entries
+                    .Where(entry => entry.Page == WorkViewPage.Media && ToolbarCustomization.IsCustomizable(entry, WorkView.Advanced))
+                    .Select(entry => new ToolbarItemChoice(entry.Id, entry.Id is pageAction or selectionAction ? placement : ToolbarPlacement.Bar, false))
+                    .ToArray();
+                var layout = new ToolbarLayout(ToolbarLabels.Icons, [], items);
+                ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("MediaToolbar", layout).Format());
+                page.ApplyToolbarLayouts();
+                ContextGestures.Settle(window);
+            }
+        }, duplicateBytes: false, width: 1920);
 
     [Fact]
     public void HidingTheLastOverflowActionHidesMoreClosesItsPopupAndKeepsFocusReachable() => BooruComponentDispatcher.Run(() =>
