@@ -4731,7 +4731,7 @@
     "archive.cleanup.inventory": "Inventário do acervo",
     "archive.cleanup.details.heading": "Tópico selecionado: detalhes e armazenamento",
     "archive.cleanup.loss.heading": "Estes dados locais serão excluídos permanentemente",
-    "archive.cleanup.hint": "Revise o acervo inteiro. Candidatos têm de 0 a 2 versões de arquivos salvas e verificadas, incluindo histórico e variantes. Favoritos, avaliações, marcadores, grupos, posições de leitura e trabalho pendente são protegidos. Armazenamento desconhecido nunca é tratado como vazio.",
+    "archive.cleanup.hint": "Esta janela serve apenas para visualização. Revise o acervo inteiro. Candidatos têm de 0 a 2 versões de arquivos salvas e verificadas, incluindo histórico e variantes. Favoritos, avaliações, marcadores, grupos, posições de leitura e trabalho pendente são protegidos. Armazenamento desconhecido nunca é tratado como vazio.",
     "archive.cleanup.search": "Pesquisar identidade ou título",
     "archive.cleanup.filter.label": "Filtro da prévia",
     "archive.cleanup.list.label": "Inventário do acervo — use as caixas de seleção para escolher candidatos",

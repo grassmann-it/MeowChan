@@ -4731,7 +4731,7 @@
     "archive.cleanup.inventory": "Inventario dell’archivio",
     "archive.cleanup.details.heading": "Thread selezionato: dettagli e archiviazione",
     "archive.cleanup.loss.heading": "Questi dati locali verranno eliminati definitivamente",
-    "archive.cleanup.hint": "Controlla l’intero archivio. I candidati hanno da 0 a 2 versioni salvate verificate degli asset, incluse cronologia e varianti. Preferiti, valutazioni, segnalibri, gruppi, posizioni di lettura e attività non concluse sono protetti. Uno spazio di archiviazione sconosciuto non viene mai considerato vuoto.",
+    "archive.cleanup.hint": "Questa finestra mostra solo un’anteprima. Controlla l’intero archivio. I candidati hanno da 0 a 2 versioni salvate verificate degli asset, incluse cronologia e varianti. Preferiti, valutazioni, segnalibri, gruppi, posizioni di lettura e attività non concluse sono protetti. Uno spazio di archiviazione sconosciuto non viene mai considerato vuoto.",
     "archive.cleanup.search": "Cerca identità o titolo",
     "archive.cleanup.filter.label": "Filtro dell’anteprima",
     "archive.cleanup.list.label": "Inventario dell’archivio — usa le caselle di controllo per selezionare i candidati",

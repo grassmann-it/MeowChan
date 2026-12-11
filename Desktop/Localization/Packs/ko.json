@@ -4753,7 +4753,7 @@
     "archive.cleanup.inventory": "보관함 목록",
     "archive.cleanup.details.heading": "선택한 스레드: 세부 정보 및 저장소",
     "archive.cleanup.loss.heading": "다음 로컬 데이터가 영구적으로 삭제됩니다",
-    "archive.cleanup.hint": "보관함 전체를 검토하세요. 후보는 기록과 변형을 포함해 검증된 저장 에셋 버전이 0~2개인 스레드입니다. 즐겨찾기, 평가, 책갈피, 그룹, 읽기 위치, 끝나지 않은 작업은 보호됩니다. 알 수 없는 저장소는 절대 비어 있는 것으로 간주하지 않습니다.",
+    "archive.cleanup.hint": "이 대화 상자는 미리 보기 전용입니다. 보관함 전체를 검토하세요. 후보는 기록과 변형을 포함해 검증된 저장 에셋 버전이 0~2개인 스레드입니다. 즐겨찾기, 평가, 책갈피, 그룹, 읽기 위치, 끝나지 않은 작업은 보호됩니다. 알 수 없는 저장소는 절대 비어 있는 것으로 간주하지 않습니다.",
     "archive.cleanup.search": "식별 정보 또는 제목 검색",
     "archive.cleanup.filter.label": "미리보기 필터",
     "archive.cleanup.list.label": "보관함 목록 — 체크박스로 후보를 선택하세요",

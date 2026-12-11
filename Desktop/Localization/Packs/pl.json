@@ -4764,7 +4764,7 @@
     "archive.cleanup.inventory": "Spis archiwum",
     "archive.cleanup.details.heading": "Zaznaczony wątek: szczegóły i miejsce zapisu",
     "archive.cleanup.loss.heading": "Te dane lokalne zostaną trwale usunięte",
-    "archive.cleanup.hint": "Przejrzyj całe archiwum. Kandydaci mają 0–2 zweryfikowane zapisane wersje zasobów, łącznie z historią i wariantami. Ulubione, oceny, zakładki, grupy, pozycje czytania i niedokończone zadania są chronione. Nieznane miejsce zapisu nigdy nie jest traktowane jako puste.",
+    "archive.cleanup.hint": "To okno służy wyłącznie do podglądu. Przejrzyj całe archiwum. Kandydaci mają 0–2 zweryfikowane zapisane wersje zasobów, łącznie z historią i wariantami. Ulubione, oceny, zakładki, grupy, pozycje czytania i niedokończone zadania są chronione. Nieznane miejsce zapisu nigdy nie jest traktowane jako puste.",
     "archive.cleanup.search": "Szukaj tożsamości lub tytułu",
     "archive.cleanup.filter.label": "Filtr podglądu",
     "archive.cleanup.list.label": "Spis archiwum — zaznacz kandydatów polami wyboru",

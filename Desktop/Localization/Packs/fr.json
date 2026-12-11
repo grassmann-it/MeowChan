@@ -4972,7 +4972,7 @@
     "archive.cleanup.inventory": "Inventaire de l’archive",
     "archive.cleanup.details.heading": "Fil sélectionné : détails et stockage",
     "archive.cleanup.loss.heading": "Ces données locales seront supprimées définitivement",
-    "archive.cleanup.hint": "Vérifiez toute l’archive. Les candidats ont 0 à 2 versions de ressources enregistrées et vérifiées, historique et variantes compris. Les favoris, évaluations, signets, groupes, positions de lecture et travaux non terminés sont protégés. Un stockage inconnu n’est jamais considéré comme vide.",
+    "archive.cleanup.hint": "Cette boîte de dialogue affiche uniquement un aperçu. Vérifiez toute l’archive. Les candidats ont 0 à 2 versions de ressources enregistrées et vérifiées, historique et variantes compris. Les favoris, évaluations, signets, groupes, positions de lecture et travaux non terminés sont protégés. Un stockage inconnu n’est jamais considéré comme vide.",
     "archive.cleanup.search": "Rechercher une identité ou un titre",
     "archive.cleanup.filter.label": "Filtre d’aperçu",
     "archive.cleanup.list.label": "Inventaire de l’archive — utilisez les cases à cocher pour sélectionner les candidats",

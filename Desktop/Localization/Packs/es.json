@@ -4972,7 +4972,7 @@
     "archive.cleanup.inventory": "Inventario del archivo",
     "archive.cleanup.details.heading": "Hilo seleccionado: detalles y almacenamiento",
     "archive.cleanup.loss.heading": "Estos datos locales se eliminarán de forma permanente",
-    "archive.cleanup.hint": "Revise todo el archivo. Los candidatos tienen entre 0 y 2 versiones de recursos guardadas y verificadas, incluidos el historial y las variantes. Los favoritos, las valoraciones, los marcadores, los grupos, las posiciones de lectura y el trabajo sin terminar están protegidos. Un almacenamiento desconocido nunca se trata como vacío.",
+    "archive.cleanup.hint": "Este cuadro de diálogo solo muestra una vista previa. Revise todo el archivo. Los candidatos tienen entre 0 y 2 versiones de recursos guardadas y verificadas, incluidos el historial y las variantes. Los favoritos, las valoraciones, los marcadores, los grupos, las posiciones de lectura y el trabajo sin terminar están protegidos. Un almacenamiento desconocido nunca se trata como vacío.",
     "archive.cleanup.search": "Buscar identidad o título",
     "archive.cleanup.filter.label": "Filtro de vista previa",
     "archive.cleanup.list.label": "Inventario del archivo: use las casillas para seleccionar candidatos",

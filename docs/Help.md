@@ -5947,43 +5947,26 @@ ungeklärter Verschiebevorgang kann die Sicherung aufschieben.
 
 ## Clean up small archive threads
 
-In 1.0, open **Archive** → **Clean up archive…** (German:
-**Archiv** → **Archiv aufräumen…**). This opens a preview of the whole archive,
-including threads outside the current results page. Nothing is selected
-automatically.
+Open **Archive** → **Clean up archive…** (German:
+**Archiv** → **Archiv aufräumen…**) to preview the whole archive, including
+threads outside the current results page. This dialog is for preview only.
 
-1. Review the preview and the reason beside each thread. Candidates have **0, 1
-   or 2 actually saved media versions**, including older versions and variants.
-   Threads with more than two are kept. **Unknown** or unconfirmed storage is
-   never treated as zero and cannot be selected.
-2. Tick the candidates you want to remove, or choose **Select shown candidates**.
-   Search and filters help narrow the list; the selection total includes choices
-   across all filters. An incomplete or changed preview requires **Check again**
-   before you can continue.
-3. Choose **Review deletion…**. Check the selected threads, captured posts,
-   saved versions and size. Use **Back to selection** to change your choices.
-4. Acknowledge that deletion is permanent and choose **Permanently delete
-   locally**. This archive cleanup bypasses the media trash. Closing the
-   preview before this confirmation leaves the archive unchanged.
+1. Review the reason beside each thread. Candidates have **0, 1 or 2 verified
+   saved media versions**, including older versions and variants. Threads with
+   more than two are kept. Unconfirmed storage appears as **Unknown**.
+2. Use search and filters to narrow the list. Tick individual candidates or use
+   **Select shown candidates** to review their totals and storage details. The
+   selection total includes choices across all filters.
+3. Choose **Check again** to refresh an incomplete or outdated inventory.
 
 Thread and media favorites, ratings and color labels (including older versions),
 post bookmarks or notes, saved gallery rotations, named video time marks, open
 tagging tasks, reader groups and saved reading positions protect their threads.
-Finished and skipped tagging entries are history. They do not protect a thread on
-their own. Explicit deletion from the archive remains available.
 Threads open in a reader, gallery or export are protected too, as are unfinished
-download/watch jobs, including paused work or work needing attention. The preview
-explains protected or uncertain entries instead of selecting them. A path reserved
-by the trash also protects its archived thread.
-
-Cleanup removes selected local archive content. Download and watch jobs remain
-unchanged; cleanup does not pause or stop them. Existing rules for adding or
-rediscovering threads continue to apply. Exports and unrelated files remain.
-
-Read the result after deletion: it reports removed threads/files and selected
-threads that remain. A cancellation or failure can leave a partial result, with
-some files already removed. Use **Check again** to obtain a fresh preview before
-another selection; changed content or protection may prevent further deletion.
+download and watch jobs, including paused work or work needing attention. A path
+reserved by the trash also protects its archived thread. Finished and skipped
+tagging entries are history. See [permanently deleting archived
+threads](#permanently-deleting-archived-threads) for explicit deletion.
 
 ## Permanently deleting archived threads
 
