@@ -347,6 +347,7 @@ internal sealed class TagManagerDialog : Window
         _orphanCheck.Click += OnOrphanCheck; _orphanRemove.Click += OnOrphanRemove;
         _merge.Click += OnMerge; _mergeConfirm.Click += OnConfirmMerge; _mergeCancel.Click += OnCancelMerge; _undoMerge.Click += OnUndoMerge;
         _mergeTarget.SelectionChanged += OnMergeTargetChanged;
+        _mergeTarget.AddHandler(KeyDownEvent, OnMergeTargetKey, RoutingStrategies.Tunnel);
         _aliasAdd.Click += OnAliasAdd; _aliasRemove.Click += OnAliasRemove; _duplicateMerge.Click += OnDuplicateMerge;
         _aliasList.SelectionChanged += OnAliasSelection; _duplicateList.SelectionChanged += OnDuplicateSelection;
         ListRowActions.OnActivate(_duplicateList, ActivateDuplicateMerge);
@@ -574,6 +575,14 @@ internal sealed class TagManagerDialog : Window
     }
 
     private void OnMergeTargetChanged(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
+
+    private void OnMergeTargetKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.F4 || e.KeyModifiers != KeyModifiers.None
+            || _merging == null || !_mergeTarget.IsEffectivelyEnabled) return;
+        _mergeTarget.IsDropDownOpen = !_mergeTarget.IsDropDownOpen;
+        e.Handled = true;
+    }
 
     private async void OnConfirmMerge(object? sender, RoutedEventArgs e)
     {
@@ -1008,6 +1017,7 @@ internal sealed class TagManagerDialog : Window
         _orphanCheck.Click -= OnOrphanCheck; _orphanRemove.Click -= OnOrphanRemove;
         _merge.Click -= OnMerge; _mergeConfirm.Click -= OnConfirmMerge; _mergeCancel.Click -= OnCancelMerge; _undoMerge.Click -= OnUndoMerge;
         _mergeTarget.SelectionChanged -= OnMergeTargetChanged;
+        _mergeTarget.RemoveHandler(KeyDownEvent, OnMergeTargetKey);
         _aliasAdd.Click -= OnAliasAdd; _aliasRemove.Click -= OnAliasRemove; _duplicateMerge.Click -= OnDuplicateMerge;
         _aliasList.SelectionChanged -= OnAliasSelection; _duplicateList.SelectionChanged -= OnDuplicateSelection;
         _aliasName.RemoveHandler(KeyDownEvent, OnAliasKey);
