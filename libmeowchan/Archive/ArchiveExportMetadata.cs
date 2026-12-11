@@ -51,7 +51,7 @@ public static class ArchiveExportMetadataFile
                 token.ThrowIfCancellationRequested();
                 RejectLinks(file);
                 if (Directory.Exists(file)) { pending.Push(file); continue; }
-                string relative = System.IO.Path.GetRelativePath(stage, file).Replace('\\', '/');
+                string relative = System.IO.Path.GetRelativePath(stage, file).Replace(System.IO.Path.DirectorySeparatorChar, '/');
                 ValidateRelative(relative);
                 FileInfo info = new(file);
                 if (info.Length > MaxFileBytes || files.Count >= MaxFiles)
@@ -165,7 +165,7 @@ public static class ArchiveExportMetadataFile
                 token.ThrowIfCancellationRequested();
                 if (++traversed > MaxFiles * 2) throw new InvalidDataException("Export contains too many entries.");
                 RejectLinks(path);
-                string relative = System.IO.Path.GetRelativePath(root, path).Replace('\\', '/');
+                string relative = System.IO.Path.GetRelativePath(root, path).Replace(System.IO.Path.DirectorySeparatorChar, '/');
                 if (Directory.Exists(path))
                 {
                     pendingDirectories.Push(path);
