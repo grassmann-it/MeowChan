@@ -657,6 +657,44 @@ public sealed class BooruMediaSidebarTests
     });
 
     [Fact]
+    public void SwitchingBetweenSearchAndWatchersKeepsTabFocusWithTheTopDock() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 3);
+        using BooruPage page = new(harness.Services);
+        BooruWorkbenchView view = page.View;
+        view.RestoreMediaSidebar(open: true);
+        view.SetResultView(BooruResultView.Grid, save: false);
+        Window window = new() { Content = page, Width = 1840, Height = 920 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Search(page.Model, view);
+            view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Top);
+            ContextGestures.Settle(window);
+            Assert.IsType<Grid>(view.Header.Parent);
+            TabItem search = Assert.IsType<TabItem>(view.Tabs.SelectedItem);
+            Focus(ById<Button>(view, BooruWorkbenchView.OpenWatchersName));
+            view.ShowWatchers();
+            ContextGestures.Settle(window);
+            TabItem watchers = Assert.IsType<TabItem>(view.Tabs.SelectedItem);
+            Assert.True(view.IsWatchersTabSelected);
+            Assert.IsAssignableFrom<Decorator>(view.Header.Parent);
+            Assert.Same(watchers, window.FocusManager!.GetFocusedElement());
+
+            window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+            window.KeyRelease(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+            ContextGestures.Settle(window);
+            Assert.Same(search, view.Tabs.SelectedItem);
+            Assert.Same(search, window.FocusManager.GetFocusedElement());
+            Assert.IsType<Grid>(view.Header.Parent);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void SidebarLinksFollowTheInstanceWhenBothSourcesReturnTheSamePostId() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

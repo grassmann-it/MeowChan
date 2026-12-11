@@ -464,7 +464,9 @@ internal sealed partial class BooruWorkbenchView
         if (_mediaLayout is not { } layout) return;
         Control header = Header;
         if (below == (_headerHome != null)) return;
-        bool focused = header.IsKeyboardFocusWithin;
+        var focusManager = TopLevel.GetTopLevel(header)?.FocusManager;
+        Control? focused = header.IsKeyboardFocusWithin ? focusManager?.GetFocusedElement() as Control : null;
+        TabItem? focusedTab = focused?.GetSelfAndVisualAncestors().OfType<TabItem>().FirstOrDefault();
         if (below)
         {
             if (header.Parent is not Decorator home) return;
@@ -491,10 +493,17 @@ internal sealed partial class BooruWorkbenchView
             }
             _headerHome = null;
         }
-        if (focused)
+        if (focused != null)
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_closed && _input.IsEffectivelyVisible) _input.Focus(NavigationMethod.Tab);
+                if (_closed) return;
+                if (focusManager?.GetFocusedElement() is Control current && current is not TopLevel
+                    && current.IsEffectivelyVisible && !ReferenceEquals(current, focused)) return;
+                TabItem? selected = _tabs.SelectedItem as TabItem;
+                if ((focusedTab == null || ReferenceEquals(focusedTab, selected))
+                    && focused.IsEffectivelyVisible && focused.Focus(NavigationMethod.Tab)) return;
+                if (selected is { IsEffectivelyVisible: true } && selected.Focus(NavigationMethod.Tab)) return;
+                if (_input.IsEffectivelyVisible) _input.Focus(NavigationMethod.Tab);
             }, DispatcherPriority.Loaded);
     }
 
