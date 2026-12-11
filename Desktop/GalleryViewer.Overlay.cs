@@ -557,8 +557,7 @@ internal sealed partial class GalleryViewer
 
     // The way back and the star stand at the top LEFT (Tom's rule of 14.11.), the panel at the right: it starts at the top and gives its
     // own head the room (its × stays at its right edge) as long as it does not reach the pair horizontally; a panel that does (a narrow
-    // viewer, where it lies over most of the picture) starts below the top row of the way back and the star. In the transparency
-    // fallback the way back lies in the picture row and the panel in row 1 as well, so the same rule applies.
+    // viewer, where it lies over most of the picture) starts below the top row of the way back and the star.
     private double TopRowPairWidth => StarLeftMargin + (_favoriteIndicator.IsVisible || _nativeFavoriteIndicator.IsVisible
         ? (_favoriteIndicator.Bounds.Width > 0 ? _favoriteIndicator.Bounds.Width : 44) : 0) + RatingBadgeShownWidth + WorkspaceMetrics.GalleryFloatingInset;
 
@@ -577,7 +576,6 @@ internal sealed partial class GalleryViewer
         if (_externalChrome || _terminalRetirement) return;
         // A compact Tags panel owns a column so neither the picture nor its footer can cover the editor.
         bool overlay = ContextOverPicture;
-        bool overlayOption = PostOverlayEffective;
         _tagSurface?.UseCompactSidebarSpacing(UseCompactTagSidebar);
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
         else if (_footerSurfaceOpaque != FooterSurfaceOpaque) ApplyOverlayBackgrounds(); // the docked panel came or went under the footer
@@ -604,7 +602,7 @@ internal sealed partial class GalleryViewer
             // Both the optional overlay and the narrow panel share the shared GalleryChromeGap and stay above whichever footer is shown.
             _contextPanel.Margin = new Thickness(gap, PostPanelTopInset(ContextOverlayWidth, gap, gap), gap, bottomMargin);
             Grid.SetColumn(_contextPanel, 0); Grid.SetColumnSpan(_contextPanel, 1);
-            Grid.SetRow(_contextPanel, _nativeOverlayFallback && !overlayOption ? 1 : 0); Grid.SetRowSpan(_contextPanel, 1);
+            Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 1);
             ApplyPanelColumns(docked: false, top: 0, bottom: 0);
             // The handle at the panel's left edge: the splitter has no column to sit in while the panel lies over the picture.
             MoveOverlayControl(_overlayGrip, OverlayHost);
