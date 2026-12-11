@@ -157,6 +157,7 @@ internal sealed partial class ArchiveIndexSession
             (_savedGeneration, _savedLimits) = (_generation, limits);
         PerformanceDiagnostics.Record("archive.index.cache.complete",
             revision: cached.Snapshot.Entries.Count, value: loaded.Value.DecodedBytes);
+        WakePendingThreads();
     }
 
     /// <summary>A caller can end its wait while the window continues to warm the shared projection.</summary>
@@ -365,6 +366,7 @@ internal sealed partial class ArchiveIndexSession
 
     private void Publish(ArchiveIndexProjection current, IndexContext context)
     {
+        bool firstProjection = _projection == null;
         bool changed = !ReferenceEquals(current, _projection);
         if (changed)
         {
@@ -374,6 +376,7 @@ internal sealed partial class ArchiveIndexSession
         _projection = current;
         _firstTiles = null;
         PersistAndNotify(current, context.Scope, changed);
+        if (firstProjection) WakePendingThreads();
     }
 
     private void PersistAndNotify(ArchiveIndexProjection current, ArchiveIndexScope? scope, bool changed)
