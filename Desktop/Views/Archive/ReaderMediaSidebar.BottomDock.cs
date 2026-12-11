@@ -28,8 +28,26 @@ internal sealed partial class ReaderMediaSidebar
 {
     private readonly StackPanel _metadataBody = new();
     private readonly StackPanel _bottomDetails = new() { Name = "ReaderMediaSidebarBottomDetails", Spacing = WorkspaceMetrics.Space12 };
-    private readonly StackPanel _bottomDecisions = new();
-    private readonly WrapPanel _bottomRating = new() { ItemSpacing = WorkspaceMetrics.Space4 };
+    // r98: one top row. Left the tag field (or, while it is not there, why: loading, not saved, …), right ♡ · rating · label on its centre line.
+    private readonly Grid _bottomDecisions = new()
+    {
+        Name = "ReaderMediaSidebarDecisionRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space12,
+        MinHeight = WorkspaceMetrics.InputHeight
+    };
+    private readonly StackPanel _bottomRating = new()
+    {
+        Name = "ReaderMediaSidebarDecisionStrip", Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
+    };
+    private readonly TextBlock _bottomTagNotice = new()
+    {
+        Name = "ReaderMediaSidebarTagNotice", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
+    };
+    private int _bottomTagRetries;
+    private bool _bottomTagFailed;
+    /// <summary>The label picker beside the rating: only as wide as needed (design 160–240 DIP).</summary>
+    internal const double DecisionLabelMinimumWidth = 160, DecisionLabelMaximumWidth = 240;
     private readonly BottomMediaColumns _bottomColumns = new();
     private readonly ContentControl _bottomTagSlot = new();
     private BottomMediaActions _bottomHandlers = new();
@@ -153,10 +171,13 @@ internal sealed partial class ReaderMediaSidebar
     {
         _bottomColumns.Configure(_card, _details, BottomPictureAspect, () => _videoRow.DesiredSize.Height + _stripRow.DesiredSize.Height);
         _bottomDetails.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space8, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+        Grid.SetColumn(_bottomRating, 1);
+        _bottomDecisions.Children.Add(_bottomTagNotice);
         _bottomDecisions.Children.Add(_bottomRating);
         // r93: no row of text buttons beside the picture: the gallery is the stage bar's ⤢, the rest is in its "…".
         _bottomDetails.Children.AddRange([_bottomDecisions, _bottomTagSlot]);
         _bottomTagSlot.IsVisible = false;
+        _bottomColumns.SizeChanged += (_, e) => { if (e.HeightChanged) ApplyEditorRows(); };
         Grid.SetRow(_bottomColumns, 1);
         _layout.Children.Remove(_card);
         _bottomColumns.Children.Add(_card);
@@ -218,6 +239,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UpdateBottomTags()
     {
+        UpdateBottomTagNotice();
         if (!_horizontalContentApplied || _readingMetadata || _presentingMetadata || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
         if (_adaptiveDock != null && _cancelTagEditor != null) return;
         if (!CanUseMediaActions || _bottomTagSubject == null || _bottomTagServices == null || _bottomTagsCurrent?.Invoke() == false)
@@ -241,7 +263,7 @@ internal sealed partial class ReaderMediaSidebar
             && IsEffectivelyVisible
             && CanUseMediaActions && _bottomTagsCurrent?.Invoke() != false;
         Action? refreshHost = _bottomTagsChanged;
-        bool changed = false;
+        bool changed = false, shown = false, failed = false;
         GalleryTagPanelSuggestions? ranking = null;
         QuickTagSurface? surface = null;
         Action? ready = null;
@@ -252,7 +274,8 @@ internal sealed partial class ReaderMediaSidebar
             IQuickTagTarget target = await Task.Run(() => QuickTagTarget.For(new MediaTagSession(subject, services.Load,
                 (name, medium, ct) => services.DefineAndSetMany(name, [medium], null, ct),
                 (tag, medium, assigned, ct) => services.SetMany(tag, [medium], assigned, null, ct))), token);
-            if (!Current() || target.Snapshot == null) return;
+            if (target.Snapshot == null) { failed = true; return; }
+            if (!Current()) return;
             using QuickTagSession session = options.NewSession(target);
             using QuickTagSurface editor = new(session, options.Quick, "ReaderMediaSidebarInlineTags", inline: true)
             {
@@ -278,6 +301,10 @@ internal sealed partial class ReaderMediaSidebar
             _bottomTagSlot.Content = editor;
             _bottomTagSlot.IsVisible = true;
             _allTags.IsVisible = false;
+            shown = true;
+            _bottomTagRetries = 0;
+            ApplyEditorRows(editor);
+            PlaceDecisionStrip();
             if (_inlineFocusRequested) editor.FocusField();
             _inlineFocusRequested = false;
             TaskCompletionSource dismissed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -286,20 +313,43 @@ internal sealed partial class ReaderMediaSidebar
             if (changed) refreshHost?.Invoke();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            failed = true;
+            Serilog.Log.Warning(error, "Could not open the inline tag field");
+        }
         finally
         {
             if (ranking != null && ready != null) ranking.Ready -= ready;
             ranking?.Dispose();
             if (surface != null && ReferenceEquals(_bottomTagSlot.Content, surface)) RemoveBottomTagSurface();
-            if (ReferenceEquals(_bottomTagLifetime, lifetime)) _bottomTagLifetime = null;
+            bool ours = ReferenceEquals(_bottomTagLifetime, lifetime);
+            if (ours) _bottomTagLifetime = null;
+            // r98: a load that ended without a field and without being replaced must not leave the field away for good. Before, the attempt
+            // flag stayed set, so this medium never got its field again (Tom's "Sterne, No label, darunter nichts"). A passing state (the
+            // panel re-arranging, a pending cursor, a decode) gets a bounded retry; a real failure says so in the field's row.
+            if (ours && !shown && !token.IsCancellationRequested)
+            {
+                _bottomTagFailed = failed;
+                if (!failed && _bottomTagRetries++ < BottomTagRetryLimit)
+                {
+                    _bottomTagAttempted = false;
+                    Dispatcher.UIThread.Post(UpdateBottomTags, DispatcherPriority.Background);
+                }
+            }
+            UpdateBottomTagNotice();
         }
     }
+
+    private const int BottomTagRetryLimit = 3;
 
     private void ClearBottomTagEditor()
     {
         CancellationTokenSource? lifetime = _bottomTagLifetime;
         _bottomTagLifetime = null;
         _bottomTagAttempted = false;
+        _bottomTagRetries = 0;
+        _bottomTagFailed = false;
         _inlineFocusRequested = false;
         lifetime?.Cancel();
         RemoveBottomTagSurface();
@@ -310,6 +360,54 @@ internal sealed partial class ReaderMediaSidebar
         _bottomTagSlot.Content = null;
         _bottomTagSlot.IsVisible = false;
         _allTags.IsVisible = _horizontalContentApplied && _allTags.Children.Count > 0;
+        PlaceDecisionStrip();
+        UpdateBottomTagNotice();
+    }
+
+    /// <summary>
+    /// r98: ♡ · rating · label stand at the right end of the tag field's row while the field is there, else in the same place of the
+    /// decision row (left of them then the reason the field is missing), so stepping to the next picture moves neither.
+    /// </summary>
+    private void PlaceDecisionStrip()
+    {
+        QuickTagSurface? editor = _bottomTagSlot.Content as QuickTagSurface;
+        if (editor?.FieldRow != null && _horizontalContentApplied)
+        {
+            editor.SetFieldTrailing(_bottomRating);
+            _bottomDecisions.IsVisible = false;
+            return;
+        }
+        if (_bottomRating.Parent is QuickTagFieldRow row) row.SetTrailing(null);
+        if (_bottomRating.Parent == null) _bottomDecisions.Children.Add(_bottomRating);
+        _bottomDecisions.IsVisible = true;
+    }
+
+    /// <summary>The reason beside ♡ · rating · label while the tag field is not shown; empty while it is.</summary>
+    internal string BottomTagNotice => _bottomTagNotice.Text ?? string.Empty;
+
+    private void UpdateBottomTagNotice()
+    {
+        string? text = null;
+        if (_bottomTagSlot.Content is not QuickTagSurface && _horizontalContentApplied && _fileName.Length > 0)
+        {
+            string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
+            text = blocked ?? (_bottomTagFailed ? Texts.T("reader.sidebar.unavailable")
+                : _bottomTagSubject == null ? Texts.T("tags.media.unsupported") : Texts.T("reader.sidebar.loading"));
+        }
+        _bottomTagNotice.Text = text;
+        ToolTip.SetTip(_bottomTagNotice, text);
+    }
+
+    /// <summary>r98: as many suggestion rows as the dock's height leaves under field, set tags and heading (at least two).</summary>
+    private void ApplyEditorRows(QuickTagSurface? editor = null)
+    {
+        editor ??= _bottomTagSlot.Content as QuickTagSurface;
+        if (editor == null) return;
+        double height = _bottomColumns.Bounds.Height;
+        // field row 32 · set tags 36 · heading 28 · status 32 · gaps and insets ≈ 76
+        int rows = !_horizontalContentApplied || height <= 0 ? 0
+            : (int)Math.Floor((height - 204) / QuickTagSurface.SuggestionRowHeight);
+        editor.InlineSuggestionRows = Math.Clamp(rows, 0, 8);
     }
 
     internal void SetBottomVideoEntry(string key, GalleryEntry entry, TimeSpan? posterDuration = null)
@@ -382,12 +480,32 @@ internal sealed partial class ReaderMediaSidebar
 
     internal bool IsInlineTagSource(object? source) => source is Visual visual && InBar(_bottomTagSlot, visual);
 
+    /// <summary>
+    /// r98: the stage beside the tag editor gets a width of its own (dragged at the grip and remembered by the host), not one that follows the
+    /// picture's aspect: so neither the stage nor the editor moves when the next picture is portrait instead of landscape. Without a host
+    /// (Archive, Reader) the old aspect rule stays.
+    /// </summary>
+    internal void ConfigureBottomStageWidth(Func<int> read, Action<int> save) => _bottomColumns.ConfigureStage(read, save);
+
+    internal Control? BottomStageGrip => _bottomColumns.Grip;
+
+    internal double BottomStageWidth => _bottomColumns.StageWidthFor(_bottomColumns.Bounds.Width);
+
     private sealed class BottomMediaColumns : Panel
     {
         private Control _picture = null!, _details = null!;
         private Func<double?> _aspect = null!;
         private Func<double> _controlsHeight = null!;
+        private Func<int>? _readStage;
+        private Action<int>? _saveStage;
+        private Border? _grip;
+        private double? _dragWidth;
+        private double _dragStartX, _dragStartWidth;
         internal bool HasDetails { get; set; }
+        internal Control? Grip => _grip;
+
+        /// <summary>Inset of the stage from the dock's edges and the grip's width between stage and editor.</summary>
+        internal const double StageInset = WorkspaceMetrics.Space8, GripWidth = WorkspaceMetrics.Space8, MinimumDetailsWidth = 480;
 
         internal void Configure(Control picture, Control details, Func<double?> aspect, Func<double> controlsHeight)
         {
@@ -395,6 +513,96 @@ internal sealed partial class ReaderMediaSidebar
             _details = details;
             _aspect = aspect;
             _controlsHeight = controlsHeight;
+        }
+
+        internal void ConfigureStage(Func<int> read, Action<int> save)
+        {
+            _readStage = read;
+            _saveStage = save;
+            if (_grip != null) return;
+            Border handle = new()
+            {
+                Width = 2, Height = 32, CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Line.Strong")
+            };
+            Border grip = _grip = new()
+            {
+                Name = "ReaderMediaSidebarStageGrip", Background = Brushes.Transparent, Focusable = true, IsTabStop = true,
+                Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeWestEast), Child = handle
+            };
+            string label = Texts.T("media.panel.resize");
+            AutomationProperties.SetName(grip, label);
+            AutomationProperties.SetAutomationId(grip, grip.Name);
+            ToolTip.SetTip(grip, label);
+            void Accent(bool on) => handle[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
+                on ? "Workspace.Accent" : "Workspace.Line.Strong");
+            grip.PointerEntered += (_, _) => Accent(true);
+            grip.PointerExited += (_, _) => Accent(_dragWidth != null || grip.IsKeyboardFocusWithin);
+            grip.GotFocus += (_, _) => Accent(true);
+            grip.LostFocus += (_, _) => Accent(false);
+            grip.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+                _dragStartX = e.GetPosition(this).X;
+                _dragStartWidth = StageWidthFor(Bounds.Width);
+                _dragWidth = _dragStartWidth;
+                e.Pointer.Capture(grip);
+                e.Handled = true;
+            };
+            grip.PointerMoved += (_, e) =>
+            {
+                if (_dragWidth == null) return;
+                _dragWidth = ClampStage(_dragStartWidth + e.GetPosition(this).X - _dragStartX, Bounds.Width);
+                InvalidateArrange();
+            };
+            grip.PointerReleased += (_, e) =>
+            {
+                if (_dragWidth is not { } width) return;
+                _dragWidth = null;
+                e.Pointer.Capture(null);
+                Commit(width);
+                Accent(grip.IsPointerOver);
+            };
+            grip.PointerCaptureLost += (_, _) =>
+            {
+                if (_dragWidth is not { } width) return;
+                _dragWidth = null;
+                Commit(width);
+            };
+            grip.KeyDown += (_, e) =>
+            {
+                int step = e.Key switch { Avalonia.Input.Key.Left => -1, Avalonia.Input.Key.Right => 1, _ => 0 };
+                if (step == 0 || e.KeyModifiers != Avalonia.Input.KeyModifiers.None) return;
+                e.Handled = true;
+                Commit(ClampStage(StageWidthFor(Bounds.Width) + step * AdaptiveMediaDockRules.KeyStep, Bounds.Width));
+            };
+            Children.Add(grip);
+        }
+
+        private void Commit(double width)
+        {
+            int value = (int)Math.Round(width);
+            if (_readStage?.Invoke() != value) _saveStage?.Invoke(value);
+            _committed = value;
+            InvalidateMeasure();
+        }
+
+        private int? _committed;
+
+        internal static double DefaultStageWidth(double total) => Math.Clamp(total * 0.36, 280, 760);
+
+        internal static double ClampStage(double width, double total)
+        {
+            double maximum = Math.Max(160, total - 2 * StageInset - GripWidth - MinimumDetailsWidth);
+            return Math.Clamp(width, Math.Min(160, maximum), maximum);
+        }
+
+        internal double StageWidthFor(double total)
+        {
+            if (_dragWidth is { } dragging) return dragging;
+            int saved = _committed ?? _readStage?.Invoke() ?? 0;
+            return ClampStage(saved > 0 ? saved : DefaultStageWidth(total), total);
         }
 
         internal static double PictureWidth(Size size, double? aspect, double controlsHeight)
@@ -406,8 +614,11 @@ internal sealed partial class ReaderMediaSidebar
                 : usable * 0.45;
         }
 
+        private bool FixedStage => _readStage != null;
+
         protected override Size MeasureOverride(Size availableSize)
         {
+            if (_grip != null) _grip.IsVisible = HasDetails && FixedStage;
             if (!HasDetails)
             {
                 _picture.Measure(availableSize);
@@ -415,6 +626,16 @@ internal sealed partial class ReaderMediaSidebar
             }
             double width = double.IsFinite(availableSize.Width) ? availableSize.Width : AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
             Size space = new(width, availableSize.Height);
+            if (FixedStage)
+            {
+                double stage = StageWidthFor(width);
+                double height = double.IsFinite(space.Height) ? Math.Max(0, space.Height - 2 * StageInset) : double.PositiveInfinity;
+                _picture.Measure(new Size(stage, height));
+                _grip!.Measure(new Size(GripWidth, height));
+                _details.Measure(new Size(Math.Max(0, width - StageInset - stage - GripWidth), space.Height));
+                return new Size(width, double.IsFinite(space.Height) ? space.Height
+                    : Math.Max(_picture.DesiredSize.Height + 2 * StageInset, _details.DesiredSize.Height));
+            }
             double picture = PictureWidth(space, _aspect(), 0);
             _picture.Measure(new Size(picture, space.Height));
             double fitted = PictureWidth(space, _aspect(), _controlsHeight() + _picture.Margin.Top + _picture.Margin.Bottom);
@@ -428,6 +649,18 @@ internal sealed partial class ReaderMediaSidebar
             if (!HasDetails)
             {
                 _picture.Arrange(new Rect(finalSize));
+                _grip?.Arrange(default);
+                return finalSize;
+            }
+            if (FixedStage)
+            {
+                // The picture keeps a normal inset from the window's edge; the grip is the gap between stage and editor.
+                double stage = StageWidthFor(finalSize.Width);
+                double height = Math.Max(0, finalSize.Height - 2 * StageInset);
+                _picture.Arrange(new Rect(StageInset, StageInset, stage, height));
+                _grip!.Arrange(new Rect(StageInset + stage, StageInset, GripWidth, height));
+                double start = StageInset + stage + GripWidth;
+                _details.Arrange(new Rect(start, 0, Math.Max(0, finalSize.Width - start), finalSize.Height));
                 return finalSize;
             }
             double picture = PictureWidth(finalSize, _aspect(), _controlsHeight() + _picture.Margin.Top + _picture.Margin.Bottom);

@@ -366,6 +366,7 @@ public static class SettingsTransfer
             ReaderMediaSidebarDockHeight = source.ReaderMediaSidebarDockHeight,
             TaggingPanelPlacement = source.TaggingPanelPlacement,
             TaggingPanelDockHeight = source.TaggingPanelDockHeight,
+            TaggingPanelStageWidth = source.TaggingPanelStageWidth,
             BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement,
             BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight,
             ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked,

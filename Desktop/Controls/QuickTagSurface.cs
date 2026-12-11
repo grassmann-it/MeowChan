@@ -546,10 +546,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _advanced.IsVisible = false;
             // The field of the tagging page: nothing leaves it, so there is no footer (the stage bar has the media commands).
             _assigned.MinHeight = SuggestionRowHeight - WorkspaceMetrics.Space8;
+            // r98: the field first (its row can carry the host's ♡ · rating · label at the right end), then the set tags, then the suggestions.
+            _fieldRow = new QuickTagFieldRow(fieldArea) { Name = _name + "FieldRow" };
             Content = new StackPanel
             {
                 Spacing = WorkspaceMetrics.Space8,
-                Children = { _upper, fieldArea, suggestionArea, _statusRow }
+                Children = { _fieldRow, _upper, suggestionArea, _statusRow }
             };
         }
         else
@@ -1298,7 +1300,36 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     /// <summary>The most rows of suggestion chips: two in the tag field and the flyout, no cap in the gallery panel (0).</summary>
-    internal int MaximumSuggestionRows => _actionsInFlow && !_fillSuggestions ? FlowSuggestionRows : 0;
+    internal int MaximumSuggestionRows => _actionsInFlow && !_fillSuggestions
+        ? (_inline && InlineSuggestionRows > FlowSuggestionRows ? InlineSuggestionRows : FlowSuggestionRows) : 0;
+
+    private int _inlineSuggestionRows;
+
+    /// <summary>
+    /// r98: the rows of suggestion chips the host's height allows in the inline field (at least two). The host derives it from the dock height,
+    /// not from the medium, so stepping to the next picture never changes it; the rows stay reserved as before.
+    /// </summary>
+    internal int InlineSuggestionRows
+    {
+        get => _inlineSuggestionRows;
+        set
+        {
+            if (_inlineSuggestionRows == value) return;
+            _inlineSuggestionRows = value;
+            if (_inline) Refresh();
+        }
+    }
+
+    private readonly QuickTagFieldRow? _fieldRow;
+
+    /// <summary>The inline field's row (field left, the host's decisions right); null outside the inline field.</summary>
+    internal Panel? FieldRow => _fieldRow;
+
+    /// <summary>
+    /// r98: puts a host control (♡ · rating · label) at the right end of the field's row; under a field narrower than
+    /// <see cref="QuickTagFieldRow.MinimumFieldWidth"/> it stands above the field instead. Null takes it out again. Inline field only.
+    /// </summary>
+    internal void SetFieldTrailing(Control? trailing) => _fieldRow?.SetTrailing(trailing);
 
     private StripItem EnsureItem(int index)
     {
@@ -2483,4 +2514,89 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     private enum SourceCategory { General }
+}
+
+/// <summary>
+/// r98: the inline tag field's top row. The field fills the left, the trailing control (♡ · rating · label) stands right-aligned on the field's
+/// centre line. When the field would get less than <see cref="MinimumFieldWidth"/>, the trailing control takes its own row above the field.
+/// The tab order stays field first, then the trailing controls (the order of the children).
+/// </summary>
+internal sealed class QuickTagFieldRow : Panel
+{
+    internal const double MinimumFieldWidth = 280;
+    private readonly Control _field;
+    private Control? _trailing;
+
+    internal QuickTagFieldRow(Control field)
+    {
+        _field = field;
+        Children.Add(field);
+    }
+
+    internal Control? Trailing => _trailing;
+
+    /// <summary>True while the trailing control stands above the field (too little width for one row).</summary>
+    internal bool Stacked { get; private set; }
+
+    internal void SetTrailing(Control? trailing)
+    {
+        if (ReferenceEquals(_trailing, trailing)) return;
+        if (_trailing != null) Children.Remove(_trailing);
+        _trailing = trailing;
+        if (trailing != null)
+        {
+            (trailing.Parent as Panel)?.Children.Remove(trailing);
+            Children.Add(trailing);
+        }
+        InvalidateMeasure();
+    }
+
+    private static double Gap => WorkspaceMetrics.Space12;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        double width = availableSize.Width;
+        if (_trailing is not { IsVisible: true } trailing)
+        {
+            Stacked = false;
+            _field.Measure(availableSize);
+            return _field.DesiredSize;
+        }
+        trailing.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+        Size tail = trailing.DesiredSize;
+        Stacked = double.IsFinite(width) && width - tail.Width - Gap < MinimumFieldWidth;
+        if (Stacked)
+        {
+            _field.Measure(new Size(width, double.PositiveInfinity));
+            return new Size(Math.Min(width, Math.Max(tail.Width, _field.DesiredSize.Width)), tail.Height + WorkspaceMetrics.Space8 + _field.DesiredSize.Height);
+        }
+        double fieldWidth = double.IsFinite(width) ? Math.Max(0, width - tail.Width - Gap) : double.PositiveInfinity;
+        _field.Measure(new Size(fieldWidth, double.PositiveInfinity));
+        return new Size(double.IsFinite(width) ? width : _field.DesiredSize.Width + Gap + tail.Width,
+            Math.Max(_field.DesiredSize.Height, tail.Height));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (_trailing is not { IsVisible: true } trailing)
+        {
+            _field.Arrange(new Rect(0, 0, finalSize.Width, _field.DesiredSize.Height));
+            return finalSize;
+        }
+        Size tail = trailing.DesiredSize;
+        if (Stacked)
+        {
+            trailing.Arrange(new Rect(0, 0, Math.Min(tail.Width, finalSize.Width), tail.Height));
+            double top = tail.Height + WorkspaceMetrics.Space8;
+            _field.Arrange(new Rect(0, top, finalSize.Width, _field.DesiredSize.Height));
+            return finalSize;
+        }
+        double fieldWidth = Math.Max(0, finalSize.Width - tail.Width - Gap);
+        _field.Arrange(new Rect(0, 0, fieldWidth, _field.DesiredSize.Height));
+        // Centre line of the input box (its first row), not of the field with an open list of matches under it.
+        double line = WorkspaceMetrics.InputHeight;
+        double y = Math.Max(0, (line - tail.Height) / 2);
+        trailing.Arrange(new Rect(finalSize.Width - tail.Width, y, tail.Width, tail.Height));
+        return finalSize;
+    }
 }
