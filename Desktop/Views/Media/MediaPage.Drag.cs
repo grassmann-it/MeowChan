@@ -85,6 +85,15 @@ public sealed partial class MediaPage
                 _dropDestinations.IsVisible = visible;
             });
         });
+        WorkspaceDrag.Source(_tagSidebar.List, (e, hit) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || !ReadyForWorkspaceDrag() || TagServices == null
+                || MediaTagSidebar.RowAt(hit)?.Term is not { Field: MediaFilterField.Tag } term
+                || !Guid.TryParse(term.Value, out Guid tag)) return null;
+            long revision = _mediaMenuRevision, boundary = _stampBoundaryVersion;
+            return new(new TagDrag(this, new TagId(tag)), () => ReadyForWorkspaceDrag()
+                && _tagSidebar.IsEffectivelyVisible && revision == _mediaMenuRevision && boundary == _stampBoundaryVersion);
+        });
         WorkspaceDrag.Target(_grid, (value, hit) =>
         {
             if (value is not TagDrag source || source.Page != this || !ReadyForWorkspaceDrag() || TagServices is not { } services

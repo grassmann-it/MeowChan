@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -96,7 +97,13 @@ public sealed partial class MediaPage
         string key = Texts.Language + _layout.PanelSide + _layout.TagListSide;
         if (!force && key == _labelsKey) return;
         _labelsKey = key;
-        string tagsIcon = _layout.TagListSide == MediaTagListSide.Left ? "panel-left" : "panel-right";
+        string tagsIcon = _layout.TagListSide switch
+        {
+            MediaTagListSide.Top => PanelDragZones.Icon(PanelDragEdge.Top),
+            MediaTagListSide.Bottom => PanelDragZones.Icon(PanelDragEdge.Bottom),
+            MediaTagListSide.Right => "panel-right",
+            _ => "panel-left"
+        };
         if (IconButtons.KeyOf(_booruMode) != tagsIcon)
         {
             IconButtons.Record(_booruMode, tagsIcon);

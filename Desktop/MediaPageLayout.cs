@@ -7,7 +7,7 @@ using MeowChan.Desktop.Theming;
 namespace MeowChan.Desktop;
 
 /// <summary>Which side of the grid the tag list stands on.</summary>
-internal enum MediaTagListSide { Left, Right }
+internal enum MediaTagListSide { Left, Right, Top, Bottom }
 
 /// <summary>Which side of the grid the media panel (the large medium beside the grid) stands on.</summary>
 internal enum MediaPanelSide { Left, Right }
@@ -56,6 +56,9 @@ internal sealed record MediaPageLayout
     internal MediaTagListSide TagListSide { get; init; } = MediaTagListSide.Left;
     /// <summary>The width of the tag list in dip (<see cref="MeowChan.Config.MediaTagListWidthMinimum"/> to <see cref="MeowChan.Config.MediaTagListWidthMaximum"/>).</summary>
     internal int TagListWidth { get; init; } = MeowChan.Config.MediaTagListWidthDefault;
+    internal int TagListHeight { get; init; } = MeowChan.Config.MediaTagListHeightDefault;
+    internal bool TagListAtHorizontalEdge => TagListSide is MediaTagListSide.Top or MediaTagListSide.Bottom;
+    internal bool HasSideTagList => TagList && !TagListAtHorizontalEdge;
     /// <summary>The row of the active filters (chips, "+ Filter", "Reset all").</summary>
     internal bool FilterChips { get; init; } = true;
     /// <summary>The counts line under the filters.</summary>
@@ -78,6 +81,7 @@ internal sealed record MediaPageLayout
     internal MediaPageLayout Normalized() => this with
     {
         TagListWidth = Math.Clamp(TagListWidth, MeowChan.Config.MediaTagListWidthMinimum, MeowChan.Config.MediaTagListWidthMaximum),
+        TagListHeight = Math.Clamp(TagListHeight, MeowChan.Config.MediaTagListHeightMinimum, MeowChan.Config.MediaTagListHeightMaximum),
         Caption = Caption & MediaTileCaption.All,
         TagListSide = Enum.IsDefined(TagListSide) ? TagListSide : MediaTagListSide.Left,
         TileSize = Enum.IsDefined(TileSize) ? TileSize : MediaTileSize.Medium,
@@ -99,19 +103,19 @@ internal sealed record MediaPageLayout
         {
             MediaLayoutPreset.BooruView => new MediaPageLayout
             {
-                TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, FilterChips = true, StatusLine = true,
+                TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, FilterChips = true, StatusLine = true,
                 Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small, TileGap = own.TileGap,
                 Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             MediaLayoutPreset.GridWithSidebar => new MediaPageLayout
             {
-                TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, FilterChips = false,
+                TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, FilterChips = false,
                 StatusLine = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium, TileGap = own.TileGap,
                 Panel = true, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             _ => Standard with
             {
-                TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TileGap = own.TileGap,
+                TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TileGap = own.TileGap,
                 Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             }
         };
@@ -139,7 +143,7 @@ internal sealed record MediaPageLayout
 
     // ---- The saved text ----
 
-    private const string SideKey = "side", WidthKey = "width", ChipsKey = "chips", StatusKey = "status", CaptionKey = "caption", SizeKey = "size",
+    private const string SideKey = "side", WidthKey = "width", TagHeightKey = "tagheight", ChipsKey = "chips", StatusKey = "status", CaptionKey = "caption", SizeKey = "size",
         PanelKey = "panel", PanelSideKey = "pside", PanelWidthKey = "pwidth", GapKey = "gap";
     private static readonly (MediaTileCaption Part, string Name)[] CaptionNames =
     [
@@ -159,13 +163,15 @@ internal sealed record MediaPageLayout
         string caption = self.Caption == MediaTileCaption.None ? "none" : string.Join(',', CaptionNames.Where(part => self.Caption.HasFlag(part.Part)).Select(part => part.Name));
         List<string> parts = new()
         {
-            SideKey + "=" + (self.TagListSide == MediaTagListSide.Right ? "right" : "left"),
+            SideKey + "=" + self.TagListSide.ToString().ToLowerInvariant(),
             WidthKey + "=" + self.TagListWidth.ToString(CultureInfo.InvariantCulture),
             ChipsKey + "=" + Bit(self.FilterChips),
             StatusKey + "=" + Bit(self.StatusLine),
             CaptionKey + "=" + caption,
             SizeKey + "=" + self.TileSize switch { MediaTileSize.Small => "s", MediaTileSize.Large => "l", _ => "m" }
         };
+        if (self.TagListHeight != MeowChan.Config.MediaTagListHeightDefault)
+            parts.Add(TagHeightKey + "=" + self.TagListHeight.ToString(CultureInfo.InvariantCulture));
         if (!self.Panel) parts.Add(PanelKey + "=0");
         if (self.PanelSide != MediaPanelSide.Right) parts.Add(PanelSideKey + "=left");
         if (self.PanelWidth != MeowChan.Config.MediaPanelWidthDefault) parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
@@ -192,10 +198,22 @@ internal sealed record MediaPageLayout
             switch (key)
             {
                 case SideKey:
-                    layout = layout with { TagListSide = value == "right" ? MediaTagListSide.Right : MediaTagListSide.Left };
+                    layout = layout with
+                    {
+                        TagListSide = value switch
+                        {
+                            "right" => MediaTagListSide.Right,
+                            "top" => MediaTagListSide.Top,
+                            "bottom" => MediaTagListSide.Bottom,
+                            _ => MediaTagListSide.Left
+                        }
+                    };
                     break;
                 case WidthKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int width):
                     layout = layout with { TagListWidth = Math.Clamp(width, MeowChan.Config.MediaTagListWidthMinimum, MeowChan.Config.MediaTagListWidthMaximum) };
+                    break;
+                case TagHeightKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int height):
+                    layout = layout with { TagListHeight = Math.Clamp(height, MeowChan.Config.MediaTagListHeightMinimum, MeowChan.Config.MediaTagListHeightMaximum) };
                     break;
                 case ChipsKey when TryBit(value, out bool chips): layout = layout with { FilterChips = chips }; break;
                 case StatusKey when TryBit(value, out bool status): layout = layout with { StatusLine = status }; break;
@@ -387,7 +405,7 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
         bool collapsed = self.Panel && known && bodyWidth < minimum;
         bool wanted = self.Panel && !collapsed;
         // The panel folds first, then the tag list narrows to its minimum before yielding (see TagListShown).
-        double TagListFor(bool reservePanel) => !self.TagList ? 0 : !known ? self.TagListWidth : Math.Clamp(self.TagListWidth, MeowChan.Config.MediaTagListWidthMinimum,
+        double TagListFor(bool reservePanel) => !self.HasSideTagList ? 0 : !known ? self.TagListWidth : Math.Clamp(self.TagListWidth, MeowChan.Config.MediaTagListWidthMinimum,
             Math.Max(MeowChan.Config.MediaTagListWidthMinimum, Math.Min(MeowChan.Config.MediaTagListWidthMaximum,
                 bodyWidth - MinimumContentWidth(toolbarShown) - MediaPageLayoutPlan.BodyChrome
                 - (reservePanel ? MeowChan.Config.MediaPanelWidthMinimum + PanelChrome : 0))));
@@ -406,6 +424,7 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
     {
         MediaPageLayout self = layout.Normalized();
         if (!self.TagList) return false;
+        if (self.TagListAtHorizontalEdge) return true;
         if (!double.IsFinite(bodyWidth) || bodyWidth <= 0) return true;
         double occupied = MediaPageLayoutPlan.BodyChrome + MeowChan.Config.MediaTagListWidthMinimum
             + (columns.PanelShown ? PanelChrome + columns.PanelWidth : 0);
@@ -415,7 +434,7 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
     internal static double HardMinimumBodyWidth(MediaPageLayout layout, bool toolbarShown = true, bool stackedToolbar = false)
     {
         MediaPageLayout self = layout.Normalized();
-        return Math.Ceiling(PanelFixedWidth(self.TagList ? MeowChan.Config.MediaTagListWidthMinimum : 0, toolbarShown, stackedToolbar) + MeowChan.Config.MediaPanelWidthMinimum);
+        return Math.Ceiling(PanelFixedWidth(self.HasSideTagList ? MeowChan.Config.MediaTagListWidthMinimum : 0, toolbarShown, stackedToolbar) + MeowChan.Config.MediaPanelWidthMinimum);
     }
 
     internal static MediaPanelColumns ForSide(MediaPageLayout layout, double bodyWidth, bool sidePanelShown, bool toolbarShown = true, bool stackedToolbar = false)
@@ -423,7 +442,7 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
         ArgumentNullException.ThrowIfNull(layout);
         MediaPageLayout self = layout.Normalized();
         bool known = double.IsFinite(bodyWidth) && bodyWidth > 0;
-        double TagListFor(bool reservePanel) => !self.TagList ? 0 : !known ? self.TagListWidth : Math.Clamp(self.TagListWidth, MeowChan.Config.MediaTagListWidthMinimum,
+        double TagListFor(bool reservePanel) => !self.HasSideTagList ? 0 : !known ? self.TagListWidth : Math.Clamp(self.TagListWidth, MeowChan.Config.MediaTagListWidthMinimum,
             Math.Max(MeowChan.Config.MediaTagListWidthMinimum, Math.Min(MeowChan.Config.MediaTagListWidthMaximum,
                 bodyWidth - MinimumContentWidth(toolbarShown, stackedToolbar) - MediaPageLayoutPlan.BodyChrome
                 - (reservePanel ? MeowChan.Config.MediaPanelWidthMinimum + PanelChrome : 0))));
@@ -443,7 +462,7 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
     {
         MediaPageLayout self = layout.Normalized();
         int setting = Math.Clamp(minimumPageWidth, MeowChan.Config.MediaPanelMinimumPageWidthMinimum, MeowChan.Config.MediaPanelMinimumPageWidthMaximum);
-        double needed = PanelFixedWidth(self.TagList ? MeowChan.Config.MediaTagListWidthMinimum : 0, toolbarShown, stackedToolbar) + MeowChan.Config.MediaPanelWidthMinimum;
+        double needed = PanelFixedWidth(self.HasSideTagList ? MeowChan.Config.MediaTagListWidthMinimum : 0, toolbarShown, stackedToolbar) + MeowChan.Config.MediaPanelWidthMinimum;
         return Math.Ceiling(Math.Max(setting, needed));
     }
 

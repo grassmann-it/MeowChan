@@ -718,6 +718,9 @@ namespace MeowChan
         internal const int MediaTagListWidthDefault = 256;
         internal const int MediaTagListWidthMinimum = 180;
         internal const int MediaTagListWidthMaximum = 480;
+        internal const int MediaTagListHeightDefault = 200;
+        internal const int MediaTagListHeightMinimum = 160;
+        internal const int MediaTagListHeightMaximum = 240;
         /// <summary>
         /// The media panel of the Media page (large medium beside the grid): its width in dip, set by dragging its edge or in Settings
         /// (kept in <see cref="MediaLayout"/> next to the other layout parts, brought into this range when read).
@@ -1772,6 +1775,7 @@ namespace MeowChan
         /// </summary>
         [JsonIgnore]
         internal int? SettingsBaselineMediaTagListWidth { get; set; }
+        internal int? SettingsBaselineMediaTagListHeight { get; set; }
         /// <summary>Draft only: the settings page's media panel width as it was loaded, for the same reason as <see cref="SettingsBaselineMediaTagListWidth"/> (the panel's handle changes the layout directly).</summary>
         [JsonIgnore]
         internal int? SettingsBaselineMediaPanelWidth { get; set; }
@@ -3526,6 +3530,7 @@ namespace MeowChan
                 SettingsBaselineVideoVolume = VideoVolume,
                 SettingsBaselineGalleryFilmstrip = GalleryFilmstrip,
                 SettingsBaselineMediaTagListWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListWidth,
+                SettingsBaselineMediaTagListHeight = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListHeight,
                 SettingsBaselineMediaPanelWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).PanelWidth,
                 SettingsBaselineMediaTileGap = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TileGap,
                 // A fresh draft captures the current normalized state. Session admission
@@ -4345,12 +4350,17 @@ namespace MeowChan
             GalleryVideoSeekStepSeconds = source.GalleryVideoSeekStepSeconds;
             GalleryFrameDirectory = source.GalleryFrameDirectory;
             CopyVideoStepLimitsFrom(source);
-            // M1: only the tag list width of the draft's media layout, and only when the box was changed against its baseline. The media page changes the
-            // rest of the layout (and the width, by its handle) directly; copying the layout as a whole would roll a dragged width back to a stale draft (H1).
-            int draftTagListWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TagListWidth;
+            // Keep a splitter change made while Settings was open unless the corresponding draft value changed.
+            Desktop.MediaPageLayout draftLayout = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode);
             Desktop.MediaPageLayout liveLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
-            if (draftTagListWidth != (source.SettingsBaselineMediaTagListWidth ?? liveLayout.TagListWidth) && draftTagListWidth != liveLayout.TagListWidth)
-                MediaLayout = (liveLayout with { TagListWidth = draftTagListWidth }).Format();
+            Desktop.MediaPageLayout tagLayout = liveLayout with
+            {
+                TagListWidth = draftLayout.TagListWidth != (source.SettingsBaselineMediaTagListWidth ?? liveLayout.TagListWidth)
+                    ? draftLayout.TagListWidth : liveLayout.TagListWidth,
+                TagListHeight = draftLayout.TagListHeight != (source.SettingsBaselineMediaTagListHeight ?? liveLayout.TagListHeight)
+                    ? draftLayout.TagListHeight : liveLayout.TagListHeight
+            };
+            if (tagLayout != liveLayout) MediaLayout = tagLayout.Format();
             // The media panel's width follows the same rule (only a box the person changed against its baseline takes over).
             int draftPanelWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).PanelWidth;
             Desktop.MediaPageLayout panelLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);

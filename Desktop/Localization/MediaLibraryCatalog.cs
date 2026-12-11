@@ -366,7 +366,7 @@ internal static class MediaLibraryCatalog
         ("media.toolbar.taggingPage", "Open the Tagging page", "Seite Taggen öffnen"),
         ("media.status.queue", "{0} open in the tagging queue", "{0} offen in der Tagging-Warteschlange"),
         ("media.tagList", "Tag list", "Tag-Liste"),
-        ("media.tagList.tip", "Tag list: shows every tag of the results beside the grid, with how many media carry it. Click a tag to show only media with it, {0}+click to hide them.", "Tag-Liste: zeigt neben dem Raster alle Tags der Treffer mit ihrer Anzahl. Ein Klick auf einen Tag zeigt nur Medien mit diesem Tag, {0}+Klick blendet sie aus."),
+        ("media.tagList.tip", "Tag list: shows every tag of the results, with how many media carry it. Click a tag to show only media with it, {0}+click to hide them.", "Tag-Liste: zeigt alle Tags der Treffer mit ihrer Anzahl. Ein Klick auf einen Tag zeigt nur Medien mit diesem Tag, {0}+Klick blendet sie aus."),
         // F10: the words beside the sidebar switches of the media toolbar while the row has room.
         ("media.toolbar.tagsLabel", "Tags", "Tags"),
         ("media.toolbar.mediaLabel", "Media", "Medien"),
@@ -383,6 +383,10 @@ internal static class MediaLibraryCatalog
         ("media.layout.panelSide.needsPanel", "Turn on the media sidebar to choose its side.", "Schalte die Medienleiste ein, um ihre Seite zu wählen."),
         ("media.layout.side.left", "Tag list on the left", "Tag-Liste links"),
         ("media.layout.side.right", "Tag list on the right", "Tag-Liste rechts"),
+        ("media.layout.side.top", "Tag list at the top", "Tag-Liste oben"),
+        ("media.layout.side.bottom", "Tag list at the bottom", "Tag-Liste unten"),
+        ("media.layout.tagList.close", "Close tag list", "Tag-Liste schließen"),
+        ("media.layout.tagList.resizeHeight", "Resize the tag list with the splitter or Up/Down", "Höhe der Tag-Liste mit dem Teiler oder den Pfeiltasten Auf/Ab ändern"),
         ("media.layout.chips", "Filter chips", "Filter-Chips"),
         ("media.sizes.title", "Formats and sizes", "Formate und Größen"),
         ("media.sizes.basis", "Current filter results. Filename extensions are hints. Logical size counts indexed originals once per known SHA-256, including files in linked folders.", "Aktuelle Filterergebnisse. Dateiendungen sind Hinweise. Die logische Größe zählt indexierte Originale einmal je bekanntem SHA-256, einschließlich Dateien aus verknüpften Ordnern."),
@@ -447,6 +451,8 @@ internal static class MediaLibraryCatalog
         ("settings.limits.booruResultTagsShown.hint", "-1 (Automatic, default) fits as many tags as space allows. 0 puts all tags behind +N. Positive values cap the number of visible tags. Set the line limit under “Booru list: tag lines”.", "-1 (Automatisch, Standard) zeigt so viele Tags wie möglich. Bei 0 stehen alle Tags hinter +N. Positive Werte begrenzen die Anzahl sichtbarer Tags. Die Zeilengrenze stellst du unter „Booru-Liste: Tag-Zeilen“ ein."),
         ("settings.limits.mediaTagListWidth", "Tag list: width (DIP)", "Tag-Liste: Breite (DIP)"),
         ("settings.limits.mediaTagListWidth.hint", "Width of the tag list beside the media. You can also change it by dragging the list's edge.", "Breite der Tag-Liste neben den Medien. Du kannst sie auch ändern, indem du den Rand der Liste ziehst."),
+        ("settings.limits.mediaTagListHeight", "Tag list height (DIP)", "Höhe der Tag-Liste (DIP)"),
+        ("settings.limits.mediaTagListHeight.hint", "Height of the tag list when docked at the top or bottom. You can also drag its splitter.", "Höhe der oben oder unten angedockten Tag-Liste. Du kannst sie auch mit dem Teiler ändern."),
         ("settings.limits.mediaTileGap", "Media grid: gap (DIP)", "Medienraster: Lücke (DIP)"),
         ("settings.limits.mediaTileGap.hint", "Space between two media tiles. A smaller gap shows more images; the tile captions and badges keep their own room.", "Abstand zwischen zwei Medienkacheln. Eine kleinere Lücke zeigt mehr Bilder; Kachelbeschriftung und Badges behalten ihren eigenen Platz.")
     };

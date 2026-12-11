@@ -24,8 +24,14 @@ public sealed partial class MediaPage
         Control header = _tagSidebar.HeaderRow;
         bool Visible() => !_lifetime.IsCancellationRequested && !_panelObscured && _tagSidebar.IsEffectivelyVisible;
         _tagListDockDrag = new PanelDockDrag(header, _tagSidebar, () => _bodyRow, () => CanDragLayout && Visible(),
-            () => new(true, 0, false, 0),
-            id => ApplyLayoutChoice(id == MediaPanelKeys.PlacementLeftCommandId ? MediaLayoutMenu.SideLeftId : MediaLayoutMenu.SideRightId),
+            () => MediaPanelPlacementRoom.Unconstrained,
+            id => ApplyLayoutChoice(id switch
+            {
+                MediaPanelKeys.PlacementLeftCommandId => MediaLayoutMenu.SideLeftId,
+                MediaPanelKeys.PlacementTopCommandId => MediaLayoutMenu.SideTopId,
+                MediaPanelKeys.PlacementBottomCommandId => MediaLayoutMenu.SideBottomId,
+                _ => MediaLayoutMenu.SideRightId
+            }),
             includeLeft: true, namePrefix: "MediaTagListDrag",
             locked: () => _layoutLocked && Visible(), title: () => Texts.T("media.tags.title"),
             exclude: hit => WorkspaceDrag.Part<TwoWayToggle>(hit, header) != null);
@@ -40,11 +46,11 @@ public sealed partial class MediaPage
 
     private MediaPageLayout ResolveTagListSide(MediaPageLayout next)
     {
-        if (next.TagListSide == _layout.TagListSide || !_tagSidebar.IsVisible || !_panelShown || _panelAtBottom
+        if (next.TagListSide == _layout.TagListSide || next.TagListAtHorizontalEdge || !_tagSidebar.IsVisible || !_panelShown || _panelAtBottom
             || (next.TagListSide == MediaTagListSide.Right) != (next.PanelSide == MediaPanelSide.Right)
             || _bodyRow is not { } body) return next;
 
-        if (MediaPanelColumns.FitsSavedWidths(next, body.Bounds.Width, _plan?.Toolbar ?? true, AllowStackedToolbarForSideDock))
+        if (MediaPanelColumns.FitsSavedWidths(next, body.Bounds.Width, _plan?.Toolbar ?? true, stackedToolbar: false))
             return next;
         return next with { PanelSide = next.PanelSide == MediaPanelSide.Right ? MediaPanelSide.Left : MediaPanelSide.Right };
     }

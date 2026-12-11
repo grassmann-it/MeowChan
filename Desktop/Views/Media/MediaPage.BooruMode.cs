@@ -61,6 +61,7 @@ public sealed partial class MediaPage
         _tagSidebar.ShowOnly = term => ShowOnlyTagListTerm(term);
         _tagSidebar.CopyName = name => _ = CopyTagNameAsync(name);
         _tagSidebar.SortChanged = _ => SaveBooruMode();
+        _tagSidebar.CloseRequested += () => ApplyLayoutChoice(MediaLayoutMenu.TagListId);
         _booruMode.IsCheckedChanged += (_, _) =>
         {
             if (!_booruModeSyncing) SetBooruMode(_booruMode.IsChecked == true);

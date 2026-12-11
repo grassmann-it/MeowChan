@@ -12,6 +12,7 @@ public class MountedListBox : ListBox
         if (shown) return;
         if (ItemsPanelRoot is MediaTilePanel grid) grid.TrimMountedReserve();
         if (ItemsPanelRoot is MountedStackPanel stack) stack.TrimMountedReserve();
+        if (ItemsPanelRoot is MediaTagColumnsPanel tags) tags.TrimMountedReserve();
     });
 
     internal bool PoolVisible { get; private set; }
@@ -29,7 +30,7 @@ public class MountedListBox : ListBox
 
     protected override void ClearContainerForItemOverride(Control container)
     {
-        if (ItemsPanelRoot is MediaTilePanel or MountedStackPanel && container is ListBoxItem { Content: Control content } item
+        if (ItemsPanelRoot is MediaTilePanel or MountedStackPanel or MediaTagColumnsPanel && container is ListBoxItem { Content: Control content } item
             && RecycledListContent.IsRetained(item, content))
         {
             // The virtualizer removed the old index. A scrolling slot can

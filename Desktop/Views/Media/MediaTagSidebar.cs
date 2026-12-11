@@ -21,7 +21,7 @@ using MeowChan.Desktop.Theming;
 namespace MeowChan;
 
 /// <summary>
-/// MP4: the tag list of the media page's Booru mode, left of the grid. One virtualized list (one stop of the Tab key) holds both groups,
+/// The tag list of the media page's Booru mode. One virtualized list (one stop of the Tab key) holds both groups,
 /// their headings and their "Show all" rows (MediaTagList.Arrange). Above it: the title with the order switch (count | name) and a search
 /// box over the tag names; below the title a polite status line ("Counting…"). A click on a tag shows only media with it, Alt+click (or
 /// Shift+click) hides them; Enter and Shift+Enter do the same from the keyboard, Delete takes the tag out of the filter, and the Menu key,
@@ -47,7 +47,10 @@ internal sealed class MediaTagSidebar : UserControl
     private readonly SearchBox _search = new() { Name = "MediaTagSidebarSearch", Debounce = TimeSpan.FromMilliseconds(150), MaxLength = MediaFilterTerm.MaximumSourceTagLength };
     private readonly TextBlock _status = new() { Name = "MediaTagSidebarStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaTagSidebarEmpty", string.Empty, iconRole: "tag");
-    private readonly ListBox _list = new() { Name = "MediaTagSidebarList", SelectionMode = SelectionMode.Single };
+    private readonly MountedListBox _list = new() { Name = "MediaTagSidebarList", SelectionMode = SelectionMode.Single };
+    private readonly PanelCloseButton _close = new("MediaTagSidebarClose") { IsVisible = false };
+    private static readonly ITemplate<Panel?> SidePanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+    private static readonly ITemplate<Panel?> ColumnsPanel = new FuncTemplate<Panel?>(() => new MediaTagColumnsPanel());
     /// <summary>The title and search occupy the first two toolbar lines. The narrow sort selector is below both.</summary>
     private readonly Grid _head = new()
     {
@@ -55,6 +58,7 @@ internal sealed class MediaTagSidebar : UserControl
         ColumnDefinitions = new ColumnDefinitions("*,Auto"),
         ColumnSpacing = WorkspaceMetrics.Space8
     };
+    private readonly Border _searchGap = ToolbarGap();
     private readonly Border _narrowSortGap = ToolbarGap();
     private readonly Border _body;
     private readonly HashSet<MediaTagGroup> _showAll = new();
@@ -63,7 +67,7 @@ internal sealed class MediaTagSidebar : UserControl
     private IReadOnlyList<MediaFilterTerm> _terms = Array.Empty<MediaFilterTerm>();
     private IReadOnlyList<MediaTagListItem> _items = Array.Empty<MediaTagListItem>();
     private ContextMenuTarget? _menuTarget;
-    private bool _localizing, _counting;
+    private bool _localizing, _counting, _horizontal;
 
     /// <summary>Called for a gesture on a tag row: the row's term (included polarity) and the change the gesture makes.</summary>
     internal Action<MediaFilterTerm, MediaTagListChange>? Changed { get; set; }
@@ -77,6 +81,8 @@ internal sealed class MediaTagSidebar : UserControl
     internal Func<Guid, string?> OwnName { get; set; } = _ => null;
     /// <summary>The top-N of each group (a setting, read at every rebuild).</summary>
     internal Func<int> Top { get; set; } = () => MeowChan.Config.MediaTagListTopDefault;
+
+    internal event Action? CloseRequested;
 
     internal ListBox List => _list;
     internal Control HeaderRow => _head;
@@ -109,9 +115,12 @@ internal sealed class MediaTagSidebar : UserControl
             [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput)
         });
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        _head.Background = Brushes.Transparent;
         _head.Children.Add(_title);
         Grid.SetColumn(_sort, 1);
+        _list.ItemsPanel = SidePanel;
         _list.ItemTemplate = new FuncDataTemplate<MediaTagListItem>((_, _) => new MediaTagListRowView(), supportsRecycling: true);
+        RecycledListContent.Install(_list, content => ((MediaTagListRowView)content).Horizontal = true, enabled: () => _horizontal);
         _list.ContainerPrepared += (_, e) =>
         {
             if (e.Index >= 0 && e.Index < _items.Count) Describe(e.Container, _items[e.Index]);
@@ -120,13 +129,15 @@ internal sealed class MediaTagSidebar : UserControl
         // The search occupies the second row in both widths. The narrow sort selector moves below it.
         Grid.SetRow(_search, 2);
         Grid.SetColumnSpan(_search, 2);
-        Border searchGap = ToolbarGap();
-        Grid.SetRow(searchGap, 1);
+        Grid.SetRow(_searchGap, 1);
         Grid.SetRow(_narrowSortGap, 3);
-        _head.Children.Add(searchGap);
+        _head.Children.Add(_searchGap);
         _head.Children.Add(_narrowSortGap);
         _head.Children.Add(_sort);
         _head.Children.Add(_search);
+        Grid.SetColumn(_close, 4);
+        _head.Children.Add(_close);
+        _close.Click += (_, _) => CloseRequested?.Invoke();
         Grid layout = new()
         {
             RowDefinitions = new RowDefinitions("Auto,Auto,*"),
@@ -172,6 +183,7 @@ internal sealed class MediaTagSidebar : UserControl
     /// </summary>
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (_horizontal) return base.MeasureOverride(availableSize);
         bool shared = availableSize.Width - _body.Padding.Left - _body.Padding.Right >= SharedHeadWidth;
         Grid.SetRow(_sort, shared ? 0 : 4);
         Grid.SetColumn(_sort, shared ? 1 : 0);
@@ -182,6 +194,72 @@ internal sealed class MediaTagSidebar : UserControl
         // sharing it with a column nothing stands in.
         _head.ColumnDefinitions[1].Width = shared ? GridLength.Auto : new GridLength(0);
         return base.MeasureOverride(availableSize);
+    }
+
+    internal Control? FocusedControl() => IsKeyboardFocusWithin
+        ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control : null;
+
+    internal void RestoreDockFocus(Control prior)
+    {
+        TopLevel? root = TopLevel.GetTopLevel(this);
+        bool inList = prior == _list || RowAt(prior) != null;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (root == null || TopLevel.GetTopLevel(this) != root || !IsEffectivelyVisible) return;
+            object? current = root.FocusManager?.GetFocusedElement();
+            if (current is not (null or TopLevel) && current != prior && current != _list) return;
+            if (inList)
+            {
+                if (_list.SelectedIndex >= 0)
+                {
+                    _list.ScrollIntoView(_list.SelectedIndex);
+                    if (_list.ContainerFromIndex(_list.SelectedIndex)?.Focus(NavigationMethod.Tab) == true) return;
+                }
+                _list.Focus(NavigationMethod.Tab);
+            }
+            else if (prior.IsEffectivelyVisible) prior.Focus(NavigationMethod.Tab);
+            else _list.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
+    internal void SetHorizontal(bool horizontal)
+    {
+        if (_horizontal == horizontal) return;
+        Control? focus = FocusedControl();
+        _horizontal = horizontal;
+        _list.ItemsPanel = horizontal ? ColumnsPanel : SidePanel;
+        _title.Text = Texts.T(horizontal ? "media.toolbar.tagsLabel" : "media.tags.title");
+        _close.IsVisible = horizontal;
+        _searchGap.IsVisible = !horizontal;
+        _narrowSortGap.IsVisible = false;
+        _head.ColumnDefinitions[0].Width = horizontal ? GridLength.Auto : GridLength.Star;
+        _head.ColumnDefinitions[1].Width = GridLength.Auto;
+        if (horizontal)
+        {
+            _head.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(3, GridUnitType.Star)) { MaxWidth = 320 });
+            _head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            _head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        }
+        else
+        {
+            _head.ColumnDefinitions.RemoveAt(4);
+            _head.ColumnDefinitions.RemoveAt(3);
+            _head.ColumnDefinitions.RemoveAt(2);
+        }
+        Grid.SetRow(_sort, 0);
+        Grid.SetColumn(_sort, 1);
+        Grid.SetColumnSpan(_sort, 1);
+        Grid.SetRow(_search, horizontal ? 0 : 2);
+        Grid.SetColumn(_search, horizontal ? 2 : 0);
+        Grid.SetColumnSpan(_search, horizontal ? 1 : 2);
+        if (focus != null) RestoreDockFocus(focus);
+        else if (_list.SelectedItem is MediaTagListItem selected)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsEffectivelyVisible && _horizontal == horizontal && Equals(_list.SelectedItem, selected))
+                    _list.ScrollIntoView(selected);
+            }, DispatcherPriority.Loaded);
+        InvalidateMeasure();
     }
 
     private static Border ToolbarGap() => new()
@@ -195,7 +273,9 @@ internal sealed class MediaTagSidebar : UserControl
         _localizing = true;
         try
         {
-            _title.Text = Texts.T("media.tags.title");
+            _title.Text = Texts.T(_horizontal ? "media.toolbar.tagsLabel" : "media.tags.title");
+            string close = Texts.T("media.layout.tagList.close");
+            _close.Localize(close, close);
             _sort.SetItems(Texts.T("media.tags.sort.count"), Texts.T("media.tags.sort.name"));
             AutomationProperties.SetName(_sort, Texts.T("media.tags.sort"));
             _search.PlaceholderText = Texts.T("media.tags.search");
@@ -277,13 +357,19 @@ internal sealed class MediaTagSidebar : UserControl
         return -1;
     }
 
-    private static void Describe(Control container, MediaTagListItem item)
+    private void Describe(Control container, MediaTagListItem item)
     {
         AutomationProperties.SetName(container, item.AccessibleName);
-        if (item.Kind == MediaTagListKind.Header) AutomationProperties.SetHelpText(container, Texts.T("media.tags.group.hint"));
+        AutomationProperties.SetHelpText(container, item.Kind == MediaTagListKind.Header ? Texts.T("media.tags.group.hint") : null);
+        if (_horizontal && container is ListBoxItem cell)
+        {
+            cell.MinHeight = 0;
+            cell.Padding = new Thickness(4, 0, 8, 0);
+            cell.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        }
     }
 
-    private static MediaTagListItem? RowAt(object? source) => source is Visual visual
+    internal static MediaTagListItem? RowAt(object? source) => source is Visual visual
         ? visual.GetSelfAndVisualAncestors().OfType<Control>().Select(control => control.DataContext).OfType<MediaTagListItem>().FirstOrDefault()
         : null;
 
@@ -306,7 +392,7 @@ internal sealed class MediaTagSidebar : UserControl
                 Changed?.Invoke(held, MediaTagListChange.Remove);
                 e.Handled = true;
                 break;
-            case Key.Left or Key.Right when e.KeyModifiers == KeyModifiers.None && row.Kind == MediaTagListKind.Header:
+            case Key.Left or Key.Right when e.KeyModifiers == KeyModifiers.None && !_horizontal && row.Kind == MediaTagListKind.Header:
                 bool collapse = e.Key == Key.Left;
                 if (collapse != _collapsed.Contains(row.Group)) ToggleCollapsed(row.Group);
                 e.Handled = true;
@@ -371,6 +457,7 @@ internal sealed class MediaTagListRowView : Border
     private readonly TextBlock _count = new() { Name = "MediaTagRowCount", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Grid _rowLayout;
     private WorkspaceEmptyState? _note;
+    internal bool Horizontal { get; set; }
     private string? _geometry;
     private string? _markColorKey;
 
@@ -392,7 +479,7 @@ internal sealed class MediaTagListRowView : Border
     private void Present()
     {
         MediaTagListItem? row = DataContext as MediaTagListItem;
-        if (row is { Kind: MediaTagListKind.Note })
+        if (!Horizontal && row is { Kind: MediaTagListKind.Note })
         {
             _note ??= WorkspaceEmptyState.Create("MediaTagGroupNote", string.Empty);
             _note.IconRole = "search";
@@ -418,7 +505,7 @@ internal sealed class MediaTagListRowView : Border
         ApplyMarkColor(row);
         ApplyMark();
         // The trimmed group heads carry the same full name as their screen reader text.
-        ToolTip.SetTip(this, row?.Kind is MediaTagListKind.Tag or MediaTagListKind.Header ? row?.AccessibleName : null);
+        ToolTip.SetTip(this, row?.Kind is MediaTagListKind.Tag or MediaTagListKind.Header or MediaTagListKind.Note ? row?.AccessibleName : null);
     }
 
     /// <summary>

@@ -1420,6 +1420,7 @@ public partial class MainWindow : Window
             UpdateInteractionState();
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
+            int mediaTagListHeightBefore = ConfiguredMediaTagListHeight();
             int mediaTileGapBefore = ConfiguredMediaTileGap();
             string readerColorSchemeBefore = _config.ReaderColorScheme;
             double readerFontDipBefore = _config.EffectiveReaderFontDip;
@@ -1429,7 +1430,7 @@ public partial class MainWindow : Window
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
-            ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore, mediaTileGapBefore);
+            ApplyMediaLayoutAfterSettings(mediaTagListWidthBefore, mediaTagListHeightBefore, mediaTileGapBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();
             ApplyAppearance();

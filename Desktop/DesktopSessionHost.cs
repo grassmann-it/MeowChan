@@ -889,6 +889,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         frozen.SettingsBaselineGalleryPlayback = settings.SettingsBaselineGalleryPlayback;
         frozen.SettingsBaselineGalleryFilmstrip = settings.SettingsBaselineGalleryFilmstrip;
         frozen.SettingsBaselineMediaTagListWidth = settings.SettingsBaselineMediaTagListWidth;
+        frozen.SettingsBaselineMediaTagListHeight = settings.SettingsBaselineMediaTagListHeight;
         frozen.SettingsBaselineMediaPanelWidth = settings.SettingsBaselineMediaPanelWidth;
         frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;
         frozen.GalleryLayoutResetRequested = settings.GalleryLayoutResetRequested;
