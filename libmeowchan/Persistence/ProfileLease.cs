@@ -60,6 +60,7 @@ public sealed class ProfileLease : IDisposable
     private readonly System.Collections.Generic.List<ProfileSqliteSession> _databaseSessions = new();
     private ProfileStorageKind? _storageKind;
     private ProfileInspectionSnapshot? _startupInspection;
+    internal (string SourceDirectory, ProfileSnapshotFile[] Files)? StartupPluginCopy { get; set; }
     private long _booruCatalogInspections;
 
     internal long BooruCatalogInspections => Interlocked.Read(ref _booruCatalogInspections);

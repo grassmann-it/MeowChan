@@ -11,6 +11,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
+using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -257,6 +258,104 @@ public sealed class UpgradeProfileStartupTests
 
         Assert.Equal(archiveDigest, UpgradeProfileFixtureSupport.FileSha256(archivePath));
         Assert.Equal(workDigest, UpgradeProfileFixtureSupport.FileSha256(workPath));
+        Assert.Empty(offline.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalSourceFollowsItsVerifiedCopyOnlyWhenItsBuildMatches(bool changedBuild)
+    {
+        const string pluginId = "test.local.profile-upgrade";
+        const string sourceId = "local-upgrade";
+        const string fileName = "LocalUpgrade.cs";
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "legacy")).FullName;
+        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        UpgradeProfileFixtureSupport.WriteV113Settings(profile, downloads);
+        string localPlugins = Directory.CreateDirectory(Path.Combine(profile, "plugins")).FullName;
+        string sourcePath = Path.Combine(localPlugins, fileName);
+        const string sourceText = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using MeowChan.PluginSdk;
+
+            public sealed class LocalUpgrade : ISourcePlugin
+            {
+                private const string Host = "local-upgrade.invalid";
+                private static readonly SettingsSchema Schema = new("1", Array.Empty<SettingDefinition>());
+
+                public PluginDescription Describe() => new("test.local.profile-upgrade", "Local upgrade fixture", "1.0.0",
+                    "1.1.0", "Reads a synthetic thread.",
+                    [new("local-upgrade", "Local upgrade fixture", new Uri("https://" + Host + "/"),
+                        SourceCapabilities.ThreadRead,
+                        [new(SourceResourceKind.Thread, Host, "/{board}/thread/{thread}", IsCanonical: true)],
+                        [], Schema)], [], Schema, []);
+
+                public Task<CatalogReadResult> ReadCatalogAsync(CatalogReadRequest request, PluginCallContext context,
+                    CancellationToken cancellationToken) => throw new NotSupportedException();
+
+                public Task<ThreadReadResult> ReadThreadAsync(ThreadReadRequest request, PluginCallContext context,
+                    CancellationToken cancellationToken) => Task.FromResult<ThreadReadResult>(
+                        new ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
+                            new Uri("https://" + Host + "/" + request.Thread.BoardId + "/thread/" + request.Thread.ThreadId),
+                            "Thread from the local worker", SourceThreadState.Active, [])));
+            }
+            """;
+        await File.WriteAllTextAsync(sourcePath, sourceText);
+
+        using DesktopPluginFixtures offline = new() { RejectAll = true };
+        PluginReleaseSnapshot original;
+        await using (DesktopSessionHost legacy = UpgradeProfileFixtureSupport.CreateOfflineHost(profile, offline, admitProfileUpgrade: false))
+        {
+            await legacy.StartAsync().WaitAsync(Deadline);
+            Assert.True(legacy.State == DesktopSessionState.Ready, legacy.StartupError);
+            PluginSession plugins = Assert.IsType<PluginSession>(legacy.Plugins);
+            PluginProfileSnapshot saved = await plugins.ProfileStore.ReadAsync();
+            if (!UpgradeProfileFixtureSupport.Plugin(saved, pluginId).Enabled)
+                saved = await plugins.SetPluginEnabledAsync(pluginId, true, saved.Revision, default);
+            original = Assert.IsType<PluginReleaseSnapshot>(UpgradeProfileFixtureSupport.Plugin(saved, pluginId).Active);
+        }
+
+        if (changedBuild)
+            await File.WriteAllTextAsync(sourcePath, sourceText.Replace("Thread from the local worker", "Changed response", StringComparison.Ordinal));
+
+        for (int startup = 0; startup < 2; startup++)
+        {
+            await using DesktopSessionHost host = UpgradeProfileFixtureSupport.CreateOfflineHost(profile, offline);
+            await host.StartAsync().WaitAsync(Deadline);
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+            Assert.NotEqual(profile, host.ProfileDirectory);
+            PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
+            PluginActivationSnapshot current = UpgradeProfileFixtureSupport.Plugin(await plugins.ProfileStore.ReadAsync(), pluginId);
+            Assert.True(current.Enabled);
+            PluginCandidateSnapshot copied = Assert.Single(current.Candidates, candidate => candidate.IsPresent);
+            Assert.Equal(Path.Combine(host.ProfileDirectory, "plugins", fileName), copied.CandidatePath);
+            if (changedBuild)
+            {
+                Assert.Null(current.Active);
+                Assert.Equal(original.CandidateId, current.SelectedCandidateId);
+                Assert.Equal(PluginActivationProblems.InstalledBuildChanged, current.Problem);
+                Assert.Null(copied.Problem);
+                Assert.NotEqual(original.ExecutionRevision, copied.Artifact!.ExecutionRevision);
+                Assert.Empty(offline.Requests);
+                return;
+            }
+            Assert.Null(current.Problem);
+            PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(current.Active);
+            Assert.NotEqual(original.CandidateId, active.CandidateId);
+            Assert.Equal(active.CandidateId, current.SelectedCandidateId);
+            Assert.Equal(original.ExecutionRevision, active.ExecutionRevision);
+            Assert.Equal(original.Configuration.Revision, active.Configuration.Revision);
+            Uri url = new("https://local-upgrade.invalid/demo/thread/123");
+            var source = Assert.Single(plugins.Sources, source => source.CanHandle(url));
+            Assert.Equal(sourceId, source.Name);
+            var request = new ThreadReadRequest(new SourceThreadId(sourceId, "demo", "123"));
+            ThreadReadResult result = await source.InvokeAsync((worker, token) =>
+                worker.ReadThreadAsync(request, new PluginOperationContext(url.AbsoluteUri, 0), token), default).WaitAsync(Deadline);
+            Assert.Equal("Thread from the local worker", Assert.IsType<MeowChan.PluginSdk.ThreadSnapshot>(result).Snapshot.Title);
+        }
         Assert.Empty(offline.Requests);
     }
 
