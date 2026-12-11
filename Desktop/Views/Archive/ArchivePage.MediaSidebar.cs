@@ -203,9 +203,11 @@ public partial class ArchivePage
         // not leave an incomplete cached sidebar poisoning the next attempt.
         ReaderMediaSidebar sidebar = new ReaderMediaSidebar()
         {
-            IsVisible = false, Focusable = true, IsTabStop = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
+            IsVisible = false, Focusable = true, IsTabStop = false, DecisionKeyContext = "reader", ShowPanelHeading = true,
+            MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
+        sidebar.UseQuietEmptyState();
         if (_largeReader) ReaderHostingStep("sidebar.created");
         PanelResizeGrip splitter = new PanelResizeGrip
         {
@@ -773,6 +775,7 @@ public partial class ArchivePage
     private void SetMediaSidebarShown(bool shown, bool keepPicture = false)
     {
         _mediaSidebarShown = shown;
+        RefreshArchiveLoadingStatus();
         if (shown)
         {
             _sidebarThrottle.Reset();

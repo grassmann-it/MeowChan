@@ -1020,8 +1020,8 @@ internal static class ReaderUxChecks
                     && listBox.Bottom <= barBox.Top + 1 && barBox.Top - listBox.Bottom <= 3
                     && left.Bottom - barBox.Bottom <= 3,
                     "Archive pagination does not fill the results footer or the footer covers the list.");
-                // ARCH-DENSE-01 (user decision 11.11.2026): status and loading messages are an
-                // overlay; without an error the status row reserves nothing and both boxes end
+                // ARCH-DENSE-01: transient status messages use an overlay. Without an error,
+                // the status row reserves nothing and both boxes end
                 // at the page margin. Showing a message must not move list, pager or reader.
                 double rootMargin = root.Margin.Bottom;
                 Require(page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible
@@ -1054,7 +1054,6 @@ internal static class ReaderUxChecks
                 string previousMessage = message.Text ?? string.Empty;
                 // Empty: the overlay is not shown and the content beneath takes the pointer.
                 operationMessage.Invoke(page, new object?[] { "action", string.Empty, false });
-                // Saved-media loading is its own channel; it ends with its load, then the overlay goes.
                 await Program.WaitUntilAsync(() => { window.UpdateLayout(); return !overlay.IsVisible; });
                 Point probe = new(right.Left + 24, right.Bottom - 20);
                 await RequireHitAsync(() => !overlay.IsVisible && HitsReader(probe), probe,

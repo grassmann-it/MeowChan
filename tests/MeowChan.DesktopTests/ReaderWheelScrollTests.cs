@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.GestureRecognizers;
 using Avalonia.Layout;
@@ -15,6 +16,20 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderWheelScrollTests
 {
     private static double DipPerWheelUnit => OperatingSystem.IsLinux() ? 110 : 50;
+
+    [Fact]
+    public Task TheLargeReaderPostsHaveOnlyAVerticalScrollBarAndUseTheFullViewportHeight() =>
+        WithThread((_, _, scroll, _) =>
+        {
+            ScrollBar bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
+                candidate => ReferenceEquals(candidate.TemplatedParent, scroll));
+            Assert.Equal(Orientation.Vertical, bar.Orientation);
+            Assert.True(bar.IsEffectivelyVisible);
+            Assert.Equal(0, scroll.ScrollBarMaximum.X);
+            Assert.True(scroll.ScrollBarMaximum.Y > 0);
+            ScrollContentPresenter viewport = Assert.IsType<ReaderPostScrollContentPresenter>(scroll.Presenter);
+            Assert.Equal(scroll.Bounds.Height, viewport.Bounds.Height);
+        });
 
     [Fact]
     public Task WheelMovesTheViewportWithoutChangingTheSelectedPost() => WithThread((page, window, scroll, card) =>

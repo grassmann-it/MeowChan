@@ -61,9 +61,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly Border _columnHeaderSurface = new() { Name = "TaggingColumnHeaderSurface", Classes = { "workspace-table-header" } };
     private readonly ListBox _list = new TaggingResultList() { Name = "TaggingList", Classes = { "tagging-table" }, SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _empty = new() { Name = "TaggingEmpty" };
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "TaggingEmptyState", IconRole = "tag", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new()
+        { Name = "TaggingEmptyState", Classes = { "workspace-empty-icon-state" }, IconRole = "tag", IsVisible = false };
     // Empty-state actions side by side, centred; they wrap to a second line on a narrow page instead of running off both edges (like the Media page's).
-    private readonly WrapPanel _emptyActions = new() { Name = "TaggingEmptyActions", Classes = { "workspace-toolbar" }, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _emptyActions = new()
+        { Name = "TaggingEmptyActions", Classes = { "workspace-empty-actions" }, Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _emptyMedia = new() { Name = "TaggingEmptyMedia" };
     private readonly Button _emptyHow = new() { Name = "TaggingEmptyHow", Classes = { "link" } };
     private readonly Button _emptyReviewSkipped = new() { Name = "TaggingEmptyReviewSkipped" };

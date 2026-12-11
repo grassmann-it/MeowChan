@@ -7322,7 +7322,7 @@
     "tagging.page.stamp.expand": "Afficher les étiquettes du tampon",
     "tagging.page.stamp.collapse": "Masquer les étiquettes du tampon",
     "tagging.page.tile.tags": "Étiquettes : {0}",
-    "tagging.page.empty.queue": "Sélectionnez des médias sur la page Médias et choisissez « Ajouter à la file d’étiquetage ».",
+    "tagging.page.empty.queue": "Sélectionnez des médias sur la page Médias et choisissez « Ajouter à la file\u00a0d’étiquetage\u00a0».",
     "tagging.page.empty.media": "Aller à Médias",
     "tagging.page.empty.how": "Comment fonctionne l’étiquetage ?",
     "tagging.page.empty.allDone": "Toutes les entrées sont terminées ou ignorées ({0}).",

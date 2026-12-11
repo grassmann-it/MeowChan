@@ -7392,7 +7392,7 @@
     "tagging.page.stamp.expand": "Zobrazit štítky razítka",
     "tagging.page.stamp.collapse": "Skrýt štítky razítka",
     "tagging.page.tile.tags": "Štítky: {0}",
-    "tagging.page.empty.queue": "Vyberte média na stránce Média a zvolte „Přidat do fronty štítkování“.",
+    "tagging.page.empty.queue": "Vyberte média na stránce Média a zvolte „Přidat do fronty\u00a0štítkování“.",
     "tagging.page.empty.media": "Přejít na Média",
     "tagging.page.empty.how": "Jak štítkování funguje?",
     "tagging.page.empty.allDone": "Všechny položky jsou hotové nebo přeskočené ({0}).",

@@ -621,6 +621,13 @@ public sealed class ReaderMediaSidebarLayoutTests
             LayoutHost(geometries[0]);
             Assert.True(page.IsMediaSidebarShown);
             Assert.True(page.IsMediaSidebarAtBottom);
+            Assert.Equal(Texts.T("reader.sidebar.title"), sidebar.Title.Text);
+            Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
+            Assert.True(sidebar.Title.IsEffectivelyVisible);
+            Assert.True(sidebar.Title.Bounds.Width > 0);
+            Assert.Equal(Texts.T("reader.sidebar.title"), ToolTip.GetTip(sidebar.Title));
+            Assert.True(sidebar.SettingsButton.IsEffectivelyVisible);
+            Assert.True(sidebar.Close.IsEffectivelyVisible);
             Assert.True(toggle.IsVisible);
             Assert.True(toggle.IsEnabled);
             var group = Assert.IsType<SidebarToggleGroup>(toggle.Parent);

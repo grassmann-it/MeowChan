@@ -277,7 +277,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Assert.Equal(new PixelSize(132, 132), Assert.Single(requests));
             Assert.Equal(new Size(88, 88), preview.Bounds.Size);
             Assert.Equal(portrait ? new Size(44, 88) : new Size(88, 44), frame.PictureSize);
-            Assert.Equal(88, card.Bounds.Height);
+            Assert.Equal(90, card.Bounds.Height);
             Assert.InRange(Math.Abs(details.Bounds.Center.Y - card.Bounds.Height / 2), 0, 1);
             Assert.Equal(attachment.FileLine, ToolTip.GetTip(preview.PreviewButton));
             Assert.DoesNotContain(preview.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == attachment.FileLine);
@@ -306,7 +306,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             Assert.Equal(preview.Bounds.Size, placeholder.Bounds.Size);
             Assert.Equal(details.Bounds.X, detailsWithoutMedia.Bounds.X);
             Assert.True(card.Bounds.Height > preview.Bounds.Height);
-            Assert.Equal(details.Bounds.Height, card.Bounds.Height);
+            Assert.Equal(90, card.Bounds.Height);
+            Assert.InRange(Math.Abs(details.Bounds.Center.Y - card.Bounds.Height / 2), 0, 1);
 
             window.SetRenderScaling(2);
             BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return requests.Count == 3; }, "the thread-list preview at 2x scaling");

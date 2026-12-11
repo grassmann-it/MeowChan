@@ -30,6 +30,7 @@ internal sealed class MediaCompactHeader : Grid
     private bool _keepLayout;
     private bool _mediaStage;
     private string? _mediaLocation;
+    private TrimTipTextBlock? _stageStatus;
 
     private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
     internal SavedMediaIntegrityBadge Integrity { get; } = new("MediaSidebarSavedMediaIntegrity")
@@ -142,8 +143,24 @@ internal sealed class MediaCompactHeader : Grid
         if (!_mediaStage || _mediaLocation == location) return;
         _mediaLocation = location;
         Meta.Text = location;
-        Meta.IsVisible = !string.IsNullOrEmpty(location);
+        Meta.IsVisible = _stageStatus?.IsVisible != true && !string.IsNullOrEmpty(location);
         ToolTip.SetTip(Meta, location);
+    }
+
+    internal void ShowStageStatus(string text)
+    {
+        if (_stageStatus == null)
+        {
+            if (text.Length == 0) return;
+            _stageStatus = new TrimTipTextBlock
+                { Name = "ReaderMediaSidebarLoadingStatus", Classes = { "workspace-loading-status" } };
+            AutomationProperties.SetLiveSetting(_stageStatus, AutomationLiveSetting.Polite);
+            SetColumn(_stageStatus, 1);
+            _metadata.Children.Add(_stageStatus);
+        }
+        _stageStatus.Text = text;
+        _stageStatus.IsVisible = text.Length > 0;
+        Meta.IsVisible = !_stageStatus.IsVisible && !string.IsNullOrEmpty(_mediaLocation);
     }
 
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)

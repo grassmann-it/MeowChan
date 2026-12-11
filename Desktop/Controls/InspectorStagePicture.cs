@@ -17,8 +17,6 @@ internal static class InspectorStagePicture
             EmptyKey = "detail.previewEmpty", EmptyTitleKey = emptyTitleKey, Focusable = true, FitDockFrame = docked
         };
         picture.UseDockStage();
-        // r93: the Downloads and dialog stages use the Media page's quiet empty state (the reader's and Tagging's keep the
-        // typography they share with their pages).
         picture.UseQuietEmptyState();
         return picture;
     }

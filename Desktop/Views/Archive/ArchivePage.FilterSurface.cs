@@ -68,9 +68,8 @@ public partial class ArchivePage
             return chrome + header + rowSlots * row + WorkspaceMetrics.Space24;
         }
 
-        double smallLine = ReadFilterLayoutMetric("Workspace.LineHeight.Small", 16);
-        double bodyLine = ReadFilterLayoutMetric("Workspace.LineHeight.Body", 18);
-        double textHeight = bodyLine + 4 * (smallLine + WorkspaceMetrics.Space2);
+        double smallLine = ArchiveThreadCard.SmallLineHeight(this);
+        double textHeight = ArchiveThreadCard.TextHeight(this);
         Thickness inset = this.TryFindResource("Workspace.Inset.ListItem", ActualThemeVariant, out object? value) && value is Thickness margin
             ? margin : new Thickness(0, 4);
         // The card can show four metadata lines. Relevance can add up to three tier headings per page.
@@ -79,9 +78,6 @@ public partial class ArchivePage
         const int relevanceTiers = 3;
         return chrome + rowSlots * (Math.Ceiling(card) + WorkspaceMetrics.Space2) + relevanceTiers * Math.Ceiling(heading);
     }
-
-    private double ReadFilterLayoutMetric(string key, double fallback) =>
-        this.TryFindResource(key, ActualThemeVariant, out object? value) && value is double number ? number : fallback;
 
     private void RestoreArchiveFilterFocus(NavigationMethod method) => Dispatcher.UIThread.Post(() =>
     {

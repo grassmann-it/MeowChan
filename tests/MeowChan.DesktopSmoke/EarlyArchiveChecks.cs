@@ -5,12 +5,16 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia;
+using Avalonia.Media;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
@@ -223,11 +227,15 @@ internal static class EarlyArchiveChecks
             return await ArchiveReader.OpenAsync(profile, token);
         }, (_, _) => throw new InvalidOperationException("The prefix was used for capture."), _ => { })
         {
-            ArchiveIndex = index, ArchivePageSizePreference = pageSize, IsReadable = true
+            ArchiveIndex = index, ArchivePageSizePreference = pageSize, IsReadable = true,
+            ArchiveThreadPreviewSizePreference = pageSize == 50 ? Config.ArchiveThreadPreviewSizeMinimum : Config.ArchiveThreadPreviewSizeDefault
         };
         void CacheChanged() => Dispatcher.UIThread.Post(() => page.ArchiveIndexChanged(index.Current));
         index.Changed += CacheChanged;
-        Window window = new() { Content = page, ShowInTaskbar = false, Width = 900, Height = 670 };
+        bool checkHeaders = threadCount == 3 && pageSize == 100;
+        Window window = new() { Content = page, ShowInTaskbar = false, Width = checkHeaders ? 1380 : 900, Height = 670,
+            Classes = { MotionPolicy.OffClass } };
+        TrimTipTextBlock? dockStatus = null;
         try
         {
             window.Show(owner);
@@ -236,8 +244,56 @@ internal static class EarlyArchiveChecks
             await Task.WhenAll(live.Entered.Task, body.Entered.Task).WaitAsync(Deadline);
             int prefixCount = Math.Min(Math.Min(threadCount, pageSize), savedLimit);
             await Program.WaitUntilAsync(() => Rows(page) == prefixCount);
-            Require(!P<ListBox>(page, "ArchiveThreads").IsEnabled && page.IsSearchLoading && page.AppliedSearchSpec == null,
+            ListBox list = P<ListBox>(page, "ArchiveThreads");
+            Require(!list.IsEnabled && page.IsSearchLoading && page.AppliedSearchSpec == null,
                 "The cache prefix was published as a verified result.");
+            await Program.WaitUntilAsync(() => FirstCard() is { Bounds.Height: > 0 });
+            ArchiveThreadCard pending = FirstCard()!;
+            var template = list.ItemTemplate;
+            Rect pendingBounds = pending.Bounds;
+            ArchiveListPreviewPlaceholder pendingPreview = pending.Children.OfType<ArchiveListPreviewPlaceholder>().Single();
+            int edge = page.ArchiveThreadPreviewSizePreference;
+            Require(pendingPreview.Bounds.Size == new Size(edge, edge)
+                && pendingPreview.Child is TileLoadingSkeleton { IsLoading: true, IsPulseActive: false },
+                "The index preview must reserve the real thumbnail slot and honor reduced motion.");
+            Require(!P<DataGrid>(page, "ArchiveThreadTable").IsEffectivelyVisible && list.IsEffectivelyVisible
+                && ScrollViewer.GetHorizontalScrollBarVisibility(list) == Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                "The index preview drew the table or a horizontal scroll track over the cards.");
+            Require(pending.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.Text == ((ArchiveThreadRow)pending.DataContext!).TitleOrId && label.TextTrimming == TextTrimming.CharacterEllipsis),
+                "The cached card title does not use the live card's ellipsis.");
+            if (checkHeaders)
+            {
+                string updating = Texts.T("archive.index.updating");
+                TextBlock listStatus = P<TextBlock>(page, "ArchiveListLoadingStatus");
+                TextBlock readerStatus = P<TextBlock>(page, "ArchiveReaderLoadingStatus");
+                Border overlay = P<Border>(page, "ArchiveStatusOverlay");
+                Require(listStatus.IsEffectivelyVisible && listStatus.Text == updating && !overlay.IsVisible,
+                    "Index loading should appear in the list header while the media dock is closed.");
+                page.ArchiveThreadListHiddenPreference = true;
+                window.UpdateLayout();
+                Require(readerStatus.IsEffectivelyVisible && readerStatus.Text == updating && !listStatus.IsVisible,
+                    "Index loading should follow the reader header when the thread list is hidden.");
+                page.ArchiveThreadListHiddenPreference = false;
+                page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+                {
+                    ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
+                    ReaderMediaSidebarPlacement = MediaSidebarPlacement.Bottom,
+                    ReaderMediaSidebarMinimumWidth = Config.ReaderMediaSidebarMinimumWidthMinimum
+                }));
+                await Program.WaitUntilAsync(() => page.IsMediaSidebarAtBottom);
+                window.UpdateLayout();
+                ReaderMediaSidebar sidebar = page.MediaSidebar!;
+                dockStatus = sidebar.HeaderRow.GetVisualDescendants().OfType<TrimTipTextBlock>()
+                    .Single(label => label.Name == "ReaderMediaSidebarLoadingStatus");
+                Point origin = dockStatus.TranslatePoint(default, sidebar.HeaderRow)!.Value;
+                Require(dockStatus.IsEffectivelyVisible && dockStatus.Text == updating && !dockStatus.IsTrimmed
+                    && dockStatus.FontSize == 11 && dockStatus.LineHeight == 14
+                    && origin.Y >= 0 && origin.Y + dockStatus.Bounds.Height <= sidebar.HeaderRow.Bounds.Height
+                    && sidebar.HeaderRow.Bounds.Height == DockStageMetrics.HeaderHeight
+                    && !listStatus.IsVisible && !readerStatus.IsVisible && !overlay.IsVisible,
+                    "The running index notice belongs inside the unchanged 48 DIP dock header.");
+            }
             ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(lifetime.Token).WaitAsync(Deadline);
             Require(preview != null && P<ListBox>(page, "ArchiveThreads").ItemsSource!.Cast<ArchiveThreadRow>()
                 .Select(row => row.Summary).SequenceEqual(preview.Snapshot.ArchiveThreads.Take(prefixCount)),
@@ -254,7 +310,16 @@ internal static class EarlyArchiveChecks
             await load.WaitAsync(Deadline);
             Require(Rows(page) == Math.Min(threadCount, pageSize) && P<ListBox>(page, "ArchiveThreads").IsEnabled,
                 "The verified catalog did not replace the prefix.");
+            window.UpdateLayout();
+            ArchiveThreadCard finished = FirstCard()!;
+            Require(ReferenceEquals(template, list.ItemTemplate) && pendingBounds == finished.Bounds
+                && finished.Children.OfType<ArchiveListPreviewPlaceholder>().Single().Child == null,
+                "Replacing the index preview changed the card footprint or left its loading placeholder active.");
+            Require(dockStatus?.IsVisible != true, "The dock header kept the notice after the index finished.");
             Console.WriteLine($"SMOKE early-archive prefix: {threadCount} threads, page {pageSize}, prefix {prefixCount}, corrupt body {corruptBody}");
+
+            ArchiveThreadCard? FirstCard() =>
+                list.ContainerFromIndex(0)?.GetVisualDescendants().OfType<ArchiveThreadCard>().FirstOrDefault();
         }
         finally
         {
