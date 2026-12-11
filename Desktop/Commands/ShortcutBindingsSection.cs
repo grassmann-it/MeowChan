@@ -11,6 +11,8 @@ namespace MeowChan.Desktop.Commands;
 [JsonConverter(typeof(ShortcutBindingsSectionConverter))]
 public sealed class ShortcutBindingsSection
 {
+    internal const int MaximumGestures = 8;
+
     public JsonElement Raw { get; }
     public ShortcutBindingsSection() : this(Empty()) { }
     private static JsonElement Empty()
@@ -67,23 +69,61 @@ public sealed class ShortcutBindingsSection
         return result;
     }
     /// <summary>Migrate former Media names to the commands that still execute them.
-    /// An existing binding for the current id wins, including Unbound.
+    /// An existing binding for the current id wins, including Unbound. The two former Gallery post bindings can share alternatives.
     /// Unknown schema/data is never rewritten.</summary>
-    internal ShortcutBindingsSection MigrateCommandAliases()
+    internal ShortcutBindingsSection MigrateCommandAliases(ShortcutPlatform? platform = null)
     {
         if (!IsEditable) return this;
         string[] aliases = Overrides.Select(entry => entry.Name).Where(id => id != CommandCatalog.CanonicalId(id)).ToArray();
         if (aliases.Length == 0) return this;
         var root = JsonNode.Parse(Raw.GetRawText())!.AsObject();
         var entries = root["Overrides"]!.AsObject();
+        JsonElement stored = Raw.GetProperty("Overrides");
         foreach (string alias in aliases)
         {
             string current = CommandCatalog.CanonicalId(alias);
             if (!entries.ContainsKey(current)) entries[current] = entries[alias]?.DeepClone();
+            else if (alias == "media.sidebar.autohide")
+                MergeGalleryPostAlternatives(stored.GetProperty(current), stored.GetProperty(alias), entries[current]!,
+                    platform ?? EffectiveShortcutBindings.CurrentPlatform);
             entries.Remove(alias);
         }
         using var document = JsonDocument.Parse(root.ToJsonString());
         return new(document.RootElement);
+    }
+
+    private static void MergeGalleryPostAlternatives(JsonElement current, JsonElement legacy, JsonNode target, ShortcutPlatform platform)
+    {
+        if (ReadReplacement(current, platform) is not { } gestures || ReadReplacement(legacy, platform) is not { } alternatives)
+            return;
+        JsonArray targetGestures = target["Gestures"]!.AsArray();
+        JsonElement legacyGestures = legacy.GetProperty("Gestures");
+        for (int index = 0; index < alternatives.Count && gestures.Count < MaximumGestures; index++)
+        {
+            ShortcutGesture alternative = alternatives[index];
+            if (gestures.Any(existing => EffectiveShortcutBindings.Equivalent(existing, alternative, platform))) continue;
+            targetGestures.Add(JsonNode.Parse(legacyGestures[index].GetRawText()));
+            gestures.Add(alternative);
+        }
+    }
+
+    private static List<ShortcutGesture>? ReadReplacement(JsonElement entry, ShortcutPlatform platform)
+    {
+        try
+        {
+            if (entry.GetProperty("Mode").GetString() != "Replace") return null;
+            JsonElement array = entry.GetProperty("Gestures");
+            if (array.GetArrayLength() is 0 or > MaximumGestures) return null;
+            var gestures = new List<ShortcutGesture>();
+            foreach (JsonElement stored in array.EnumerateArray())
+            {
+                ShortcutGesture gesture = ShortcutGesture.Read(stored);
+                if (EffectiveShortcutBindings.InvalidIssueReason(gesture, platform) != null) return null;
+                gestures.Add(gesture);
+            }
+            return gestures;
+        }
+        catch (Exception error) when (error is InvalidOperationException or KeyNotFoundException) { return null; }
     }
 
     public ShortcutBindingsSection ResetKnown()

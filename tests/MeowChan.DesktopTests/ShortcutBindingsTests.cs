@@ -42,6 +42,40 @@ public sealed class ShortcutBindingsTests
         Assert.Empty(bindings.For("gallery.actual-size"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpgradeKeepsBothGalleryPostShortcutsUnlessTheCurrentCommandIsUnbound(bool unbound)
+    {
+        const string galleryPost = "gallery.post-overlay-toggle";
+        const string legacy = "media.sidebar.autohide";
+        string current = unbound
+            ? """{"Mode":"Unbound","Gestures":[]}"""
+            : """{"Mode":"Replace","Gestures":[{"Key":"F9","Modifiers":["Primary","Shift"]}]}""";
+        ShortcutBindingsSection saved = Read($$"""
+            {"SchemaVersion":1,"Overrides":{
+              "{{galleryPost}}":{{current}},
+              "{{legacy}}":{"Mode":"Replace","Gestures":[
+                {"Key":"F8","Modifiers":["Primary","Shift"]},
+                {"Key":"F9","Modifiers":["Shift","Primary"]}
+              ]}
+            }
+            }
+            """);
+        ShortcutPlatform platform = EffectiveShortcutBindings.CurrentPlatform;
+        var live = EffectiveShortcutBindings.Build(saved, platform);
+        Assert.DoesNotContain(live.Issues, issue => issue.BlocksSave);
+        string[] expected = unbound ? [] : ["F9", "F8"];
+        Assert.Equal(expected, live.For(galleryPost).Select(gesture => gesture.Key));
+
+        Config candidate = new();
+        ShortcutBindingsCommit.ApplyTo(candidate, saved);
+        Assert.True(saved.HasOverride(legacy));
+        Assert.False(candidate.ShortcutBindings.HasOverride(legacy));
+        Assert.Equal(expected, EffectiveShortcutBindings.Build(candidate.ShortcutBindings, platform)
+            .For(galleryPost).Select(gesture => gesture.Key));
+    }
+
     [Fact]
     public void UnknownAndMalformedKnownBindingsArePreservedButNotActivated()
     {
