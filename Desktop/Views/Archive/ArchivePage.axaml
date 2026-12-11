@@ -479,13 +479,13 @@
                                                      Background="{DynamicResource Reader.Canvas}" Padding="0,4"
                                                      ContainerPrepared="OnReaderPostContainerPrepared">
                                                 <ListBox.Styles>
-                                                    <!-- Semi's ScrollViewer template with the thread wheel presenter. -->
+                                                    <!-- Posts use the thread wheel presenter and only scroll vertically. -->
                                                     <Style Selector="ListBox#ArchivePosts /template/ ScrollViewer#PART_ScrollViewer">
                                                         <Setter Property="Template">
                                                             <ControlTemplate TargetType="ScrollViewer">
-                                                                <Grid ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
+                                                                <Grid ColumnDefinitions="*,Auto">
                                                                     <desktop:ReaderPostScrollContentPresenter Name="PART_ContentPresenter"
-                                                                            Grid.RowSpan="2" Grid.ColumnSpan="2"
+                                                                            Grid.ColumnSpan="2"
                                                                             Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
                                                                             HorizontalSnapPointsAlignment="{TemplateBinding HorizontalSnapPointsAlignment}"
                                                                             HorizontalSnapPointsType="{TemplateBinding HorizontalSnapPointsType}"
@@ -502,8 +502,7 @@
                                                                                 Extent="{ReflectionBinding Extent, ElementName=PART_ContentPresenter}" />
                                                                         </desktop:ReaderPostScrollContentPresenter.GestureRecognizers>
                                                                     </desktop:ReaderPostScrollContentPresenter>
-                                                                    <ScrollBar Name="PART_HorizontalScrollBar" Grid.Row="1" Grid.Column="0" Orientation="Horizontal" />
-                                                                    <ScrollBar Name="PART_VerticalScrollBar" Grid.Row="0" Grid.Column="1" Orientation="Vertical" />
+                                                                    <ScrollBar Name="PART_VerticalScrollBar" Grid.Column="1" Orientation="Vertical" />
                                                                 </Grid>
                                                             </ControlTemplate>
                                                         </Setter>
