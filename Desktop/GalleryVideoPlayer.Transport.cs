@@ -36,8 +36,13 @@ internal sealed partial class GalleryVideoPlayer
     internal int EffectiveVolumeWheelStep => _volumeWheelStep;
 
     /// <summary>Sets the percent one mouse-wheel notch over the speaker changes the volume by (clamped to the setting's range).</summary>
-    internal void ConfigureVolumeWheelStep(int step) =>
-        _volumeWheelStep = Math.Clamp(step, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
+    internal void ConfigureVolumeWheelStep(int step)
+    {
+        step = Math.Clamp(step, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
+        if (_volumeWheelStep == step) return;
+        _volumeWheelStep = step;
+        RefreshTransportPresentation();
+    }
     // Next frame: the backend reports no time change for a paused step, so the time is read back after it.
     private const int FrameReadbackDelayMs = 60;
     private const string AbLoopLabel = "A·B";
@@ -652,7 +657,7 @@ internal sealed partial class GalleryVideoPlayer
         ToolTip.SetTip(_playerMenuButton, menu);
         if (_volumeAsPopup && _minimalBar == null && ToolTip.GetTip(_mute) is string muteTip)
         {
-            muteTip += " · " + Texts.T("viewer.video.volumeHelp");
+            muteTip += " · " + Texts.T("viewer.video.volumeHelp", _volumeWheelStep);
             AutomationProperties.SetHelpText(_mute, muteTip);
             ToolTip.SetTip(_mute, muteTip);
         }

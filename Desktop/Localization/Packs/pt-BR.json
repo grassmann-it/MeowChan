@@ -6195,7 +6195,7 @@
     "viewer.video.menu": "Opções do player",
     "viewer.video.audioTrack": "Faixa de áudio",
     "viewer.video.audioTrack.item": "Faixa {0}",
-    "viewer.video.volumeHelp": "Aponte para abrir o volume; roda do mouse ±5",
+    "viewer.video.volumeHelp": "Aponte para abrir o volume; roda do mouse ±{0}",
     "command.tags.quick.next": "Próxima mídia (painel de tags)",
     "command.tags.quick.previous": "Mídia anterior (painel de tags)",
     "command.tags.quick.commit-next": "Aplicar tags e ir para a próxima mídia",

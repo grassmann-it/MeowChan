@@ -6139,7 +6139,7 @@
     "viewer.video.menu": "播放器选项",
     "viewer.video.audioTrack": "音轨",
     "viewer.video.audioTrack.item": "音轨 {0}",
-    "viewer.video.volumeHelp": "指向此处以调整音量；鼠标滚轮 ±5",
+    "viewer.video.volumeHelp": "指向此处以调整音量；鼠标滚轮 ±{0}",
     "command.tags.quick.next": "下一个媒体（标签面板）",
     "command.tags.quick.previous": "上一个媒体（标签面板）",
     "command.tags.quick.commit-next": "应用标签并转到下一个媒体",

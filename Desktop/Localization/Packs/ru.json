@@ -6250,7 +6250,7 @@
     "viewer.video.menu": "Параметры плеера",
     "viewer.video.audioTrack": "Звуковая дорожка",
     "viewer.video.audioTrack.item": "Дорожка {0}",
-    "viewer.video.volumeHelp": "Наведите указатель, чтобы открыть громкость; колесо мыши ±5",
+    "viewer.video.volumeHelp": "Наведите указатель, чтобы открыть громкость; колесо мыши ±{0}",
     "command.tags.quick.next": "Следующий медиафайл (панель тегов)",
     "command.tags.quick.previous": "Предыдущий медиафайл (панель тегов)",
     "command.tags.quick.commit-next": "Применить теги и перейти к следующему медиафайлу",

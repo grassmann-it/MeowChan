@@ -6119,7 +6119,7 @@
     "viewer.video.menu": "플레이어 옵션",
     "viewer.video.audioTrack": "오디오 트랙",
     "viewer.video.audioTrack.item": "트랙 {0}",
-    "viewer.video.volumeHelp": "가리키면 음량이 열립니다. 마우스 휠 ±5",
+    "viewer.video.volumeHelp": "가리키면 음량이 열립니다. 마우스 휠 ±{0}",
     "command.tags.quick.next": "다음 미디어(태그 패널)",
     "command.tags.quick.previous": "이전 미디어(태그 패널)",
     "command.tags.quick.commit-next": "태그를 적용하고 다음 미디어로 이동",

@@ -6195,7 +6195,7 @@
     "viewer.video.menu": "Opzioni del lettore video",
     "viewer.video.audioTrack": "Traccia audio",
     "viewer.video.audioTrack.item": "Traccia {0}",
-    "viewer.video.volumeHelp": "Passa sopra per il volume; rotellina del mouse ±5",
+    "viewer.video.volumeHelp": "Passa sopra per il volume; rotellina del mouse ±{0}",
     "command.tags.quick.next": "Media successivo (pannello tag)",
     "command.tags.quick.previous": "Media precedente (pannello tag)",
     "command.tags.quick.commit-next": "Applica i tag e vai al media successivo",

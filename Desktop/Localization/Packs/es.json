@@ -6192,7 +6192,7 @@
     "viewer.video.menu": "Opciones del reproductor",
     "viewer.video.audioTrack": "Pista de audio",
     "viewer.video.audioTrack.item": "Pista {0}",
-    "viewer.video.volumeHelp": "Señale para ver el volumen; rueda del ratón ±5",
+    "viewer.video.volumeHelp": "Señale para ver el volumen; rueda del ratón ±{0}",
     "command.tags.quick.next": "Medio siguiente (panel de etiquetas)",
     "command.tags.quick.previous": "Medio anterior (panel de etiquetas)",
     "command.tags.quick.commit-next": "Aplicar etiquetas y pasar al medio siguiente",

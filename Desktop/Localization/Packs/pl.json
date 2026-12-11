@@ -6271,7 +6271,7 @@
     "viewer.video.menu": "Opcje odtwarzacza",
     "viewer.video.audioTrack": "Ścieżka dźwiękowa",
     "viewer.video.audioTrack.item": "Ścieżka {0}",
-    "viewer.video.volumeHelp": "Wskaż, aby otworzyć głośność; kółko myszy ±5",
+    "viewer.video.volumeHelp": "Wskaż, aby otworzyć głośność; kółko myszy ±{0}",
     "command.tags.quick.next": "Następne medium (panel tagów)",
     "command.tags.quick.previous": "Poprzednie medium (panel tagów)",
     "command.tags.quick.commit-next": "Zastosuj tagi i przejdź do następnego medium",

@@ -525,7 +525,7 @@ public static class Texts
             or "settings.galleryWheel.hint" or "settings.galleryWheel.browse" or "settings.galleryWheel.zoom"
             or "archive.media.selection.help" or "media.selection.howTo" or "shortcuts.card.hint"
             or "shortcuts.issue.booruTextInput" or "shortcuts.window.keysHelp" or "tags.merge.selectHint"
-            or "booru.previewPrivacy.reveal" => placeholders.Count == 0,
+            or "booru.previewPrivacy.reveal" or "viewer.video.volumeHelp" => placeholders.Count == 0,
         "booru.media.provider.created" => placeholders.SetEquals(["{0:g}"]),
         "booru.media.provider.seen" => placeholders.SetEquals(["{0:g}", "{1:g}"]),
         "work.retryFailed" or "booru.ui.status.rateLimited" or "booru.ui.status.cooldown" or "booru.ui.status.pluginMismatch"

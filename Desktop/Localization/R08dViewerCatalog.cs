@@ -38,7 +38,7 @@ internal static class R08dViewerCatalog
         ("viewer.video.menu", "Video options", "Video-Optionen"),
         ("viewer.video.audioTrack", "Audio track", "Tonspur"),
         ("viewer.video.audioTrack.item", "Track {0}", "Spur {0}"),
-        ("viewer.video.volumeHelp", "Point at it for the volume; mouse wheel ±5", "Zeigen öffnet die Lautstärke; Mausrad ±5"),
+        ("viewer.video.volumeHelp", "Hover to show the volume slider · Mouse wheel ±{0}", "Zeigen öffnet den Lautstärkeregler · Mausrad ±{0}"),
         ("viewer.closeLayer", "{0} · Esc", "{0} · Esc"),
         // Zoom and rotation of the shown picture or video (spoken after the keys, the wheel and the menu entries).
         ("viewer.view.zoomAnnounce", "Zoom {0}%", "Zoom {0} %"),
