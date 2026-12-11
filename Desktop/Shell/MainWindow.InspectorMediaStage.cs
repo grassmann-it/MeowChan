@@ -314,9 +314,8 @@ public partial class MainWindow
             PlayInspectorStageVideo();
         };
 
-        ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", stageFacts: true);
+        ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true);
         view.SingleClickActs = true;
-        view.FitDockFrame = true;
         view.DecisionKeyContext = "downloads";
         view.SaveFactsSetting = SaveInspectorMediaFacts;
         ConfigureInspectorMediaFacts(view);
