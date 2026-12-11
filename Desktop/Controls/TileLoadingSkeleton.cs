@@ -28,6 +28,8 @@ internal sealed class TileLoadingSkeleton : Border
     private ScrollActivity? _scrollActivity;
     private long _quietSinceTicks;
     private TopLevel? _topLevel;
+    private Window? _window;
+    private readonly List<Visual> _visibilityAncestors = [];
     private bool _isLoading;
     private bool _attached;
     private bool _pulseActive;
@@ -52,6 +54,7 @@ internal sealed class TileLoadingSkeleton : Border
     internal TimeSpan Delay { get; set; } = DefaultDelay;
 
     internal bool IsPulseActive => _pulseActive;
+    internal bool IsWatchingPulse => Watched.Contains(this);
 
     /// <summary>True while this placeholder represents an in-flight asynchronous load.</summary>
     internal bool IsLoading
@@ -107,6 +110,10 @@ internal sealed class TileLoadingSkeleton : Border
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged += OnTopLevelClassesChanged;
+        _visibilityAncestors.AddRange(this.GetVisualAncestors());
+        _window = _topLevel as Window ?? this.FindAncestorOfType<Window>();
+        if (_window != null && !_visibilityAncestors.Contains(_window)) _visibilityAncestors.Add(_window);
+        foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged += OnAncestorChanged;
     }
 
     private void StopObserving()
@@ -117,6 +124,9 @@ internal sealed class TileLoadingSkeleton : Border
         ThemeRuntime.Applied -= OnThemeApplied;
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged -= OnTopLevelClassesChanged;
+        foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged -= OnAncestorChanged;
+        _visibilityAncestors.Clear();
+        _window = null;
         _topLevel = null;
         DeactivatePulse();
         _scrollActivity = null;
@@ -129,6 +139,11 @@ internal sealed class TileLoadingSkeleton : Border
     }
 
     private void OnMotionPolicyChanged(object? sender, EventArgs e) => SyncPulseState();
+
+    private void OnAncestorChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == IsVisibleProperty || change.Property == Window.WindowStateProperty) SyncPulseState();
+    }
 
     private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncPulseState();
 
@@ -151,13 +166,7 @@ internal sealed class TileLoadingSkeleton : Border
 
     private void OnSharedTick()
     {
-        if (!_isLoading || !_attached || !IsVisible || !IsEffectivelyVisible || IsMotionOff() || _pulseLegMs <= 0)
-        {
-            _delayElapsed = false;
-            DeactivatePulse();
-            if (!_isLoading || !_attached) Unwatch();
-            return;
-        }
+        if (!IsWatchingPulse) return; // A visibility notification may remove a tile from this tick's snapshot.
         long now = Environment.TickCount64;
         long quietSince = Math.Max(_quietSinceTicks, _scrollActivity?.LastMovement ?? _quietSinceTicks);
         if (!_delayElapsed)
@@ -198,19 +207,16 @@ internal sealed class TileLoadingSkeleton : Border
 
     private void SyncPulseState()
     {
-        if (!_isLoading || !_attached || !IsVisible || IsMotionOff() || _pulseLegMs <= 0)
+        // A parent's own visibility has changed before Avalonia propagates effective visibility.
+        if (!_isLoading || !_attached || !IsVisible || IsMotionOff() || _pulseLegMs <= 0
+            || _window?.WindowState == WindowState.Minimized || !_visibilityAncestors.TrueForAll(static visual => visual.IsVisible))
         {
             _delayElapsed = false;
             Unwatch();
             DeactivatePulse();
             return;
         }
-        // Keep watching when a parent is hidden so the same tile can resume when it returns.
-        if (!IsEffectivelyVisible)
-        {
-            Watch();
-            return;
-        }
+        if (!IsWatchingPulse) _quietSinceTicks = Environment.TickCount64;
         if (Delay <= TimeSpan.Zero)
         {
             _delayElapsed = true;
@@ -221,7 +227,7 @@ internal sealed class TileLoadingSkeleton : Border
         }
         if (_scrollActivity == null && this.FindAncestorOfType<ScrollViewer>() is { } viewer)
             _scrollActivity = ScrollActivities.GetValue(viewer, static scroll => new ScrollActivity(scroll));
-        // One shared poll replaces per-tile timers; it also notices parent views being hidden.
+        // Only visible loading tiles use the shared clock, including their scroll and startup delays.
         Watch();
     }
 

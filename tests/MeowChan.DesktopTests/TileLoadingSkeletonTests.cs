@@ -178,8 +178,10 @@ public sealed class TileLoadingSkeletonTests
         }
     });
 
-    [Fact]
-    public void HidingParentViewStopsPulseAndShowingRestartsAfterDelay() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HidingOrMinimizingStopsThePulseClockUntilTheTileReturns(bool minimize) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(MotionPolicy.On);
@@ -192,12 +194,18 @@ public sealed class TileLoadingSkeletonTests
             window.UpdateLayout();
             skeleton.IsLoading = true;
             BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse activation");
+            Assert.True(skeleton.IsWatchingPulse);
 
-            parent.IsVisible = false;
-            BooruComponentDispatcher.WaitUntil(() => !skeleton.IsPulseActive, "pulse stops when parent hidden");
+            if (minimize) window.WindowState = WindowState.Minimized;
+            else parent.IsVisible = false;
+            Assert.True(skeleton.IsLoading);
+            Assert.False(skeleton.IsWatchingPulse);
+            Assert.False(skeleton.IsPulseActive);
 
-            parent.IsVisible = true;
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse resumes when parent shown");
+            if (minimize) window.WindowState = WindowState.Normal;
+            else parent.IsVisible = true;
+            Assert.True(skeleton.IsWatchingPulse);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse resumes when the loading tile returns");
         }
         finally
         {
