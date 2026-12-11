@@ -274,16 +274,17 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             e.Handled = true;
             var pointer = _pointerPlay;
             _pointerPlay = null;
-            if (!CanPlayHere() || pointer is { } press && (press.Key != _key
-                || _area.FindAncestorOfType<ReaderMediaSidebar>() is { } sidebar && !sidebar.CanPlayFromFrame(press.Pointer, _posterKey)))
-            {
-                ReturnFocusToOwner();
-                return;
-            }
-            if (_centeredPlay)
+            bool canActivate = CanPlayHere() && (pointer is not { } press || press.Key == _key
+                && (_area.FindAncestorOfType<ReaderMediaSidebar>() is not { } sidebar || sidebar.CanPlayFromFrame(press.Pointer, _posterKey)));
+            if (canActivate && _centeredPlay)
             {
                 // This target always plays, even when the stage makes a picture click open the gallery.
                 OpenActions.Start(() => PlayAsync(muted: false, pointer: pointer.HasValue), "reader.video.play");
+                return;
+            }
+            if (!canActivate)
+            {
+                ReturnFocusToOwner();
                 return;
             }
             OpenActions.Start(() => PlayAsync(muted: false, pointer: pointer.HasValue), "reader.video.play");

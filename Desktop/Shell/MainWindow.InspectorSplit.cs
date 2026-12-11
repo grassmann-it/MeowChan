@@ -97,9 +97,9 @@ public partial class MainWindow
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, SingleClickActs = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
-            ShowVideoPlayMark = false,
             DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
+        InspectorSplitMedia.RemovePosterPlayMark();
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
         InitializeInspectorSplitActions();

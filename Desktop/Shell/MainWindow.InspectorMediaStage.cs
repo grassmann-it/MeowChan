@@ -339,6 +339,7 @@ public partial class MainWindow
         };
 
         ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true);
+        view.RemovePosterPlayMark();
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
         ConfigureInspectorMediaFacts(view);

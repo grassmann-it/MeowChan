@@ -1046,7 +1046,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private bool _inViewport, _thumbnailRequested;
         private bool ShowsInlineMedia => DataContext is InspectorRecentPost post && _owner.IsPostExpanded(post.Id)
             && (!_owner.SplitMode || _owner.IsOpeningPost(post.Id));
-        private bool SharesSplitHeader => _owner.SplitMode && _details.IsVisible && !ShowsInlineMedia;
+        private bool SharesSplitHeader => _owner.SplitMode && _details is { IsVisible: true } && !ShowsInlineMedia;
 
         internal Row(InspectorRecentPostList owner)
         {
@@ -1403,6 +1403,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         private void RefreshSummaryHeight()
         {
+            _body.SetLineHeightOverride(SharesSplitHeader && double.IsFinite(_excerpt.LineHeight) ? _excerpt.LineHeight : null);
             // Reserve the configured lines once. A poster, a wrap or a late decode cannot resize a video summary.
             _summary.Height = _thumbnailFrame.IsVisible && _entry?.Kind == SavedMediaKind.Video
                 ? Math.Max(ThumbnailSize, (double.IsFinite(_metadata.LineHeight) ? _metadata.LineHeight : 16)
