@@ -123,7 +123,7 @@ internal sealed class BooruAccountAttempt(HttpResponseMessage response, BooruCre
             GelbooruField.Post => reader.GetString() switch
             {
                 "id" or "width" or "height" or "score" or "created_at" or "change" or "directory" or "parent_id"
-                    or "sample_width" or "sample_height" => GelbooruField.Integer,
+                    or "sample_width" or "sample_height" or "creator_id" or "preview_width" or "preview_height" => GelbooruField.Integer,
                 "tags" => GelbooruField.Tags,
                 _ => GelbooruField.Other
             },

@@ -199,6 +199,20 @@ public sealed class NativeV2MergeConflictInventoryTests
         Directory.CreateDirectory(leftover); // a crash after the rename, before the delete
         File.WriteAllText(Path.Combine(leftover, "x"), "x");
 
+        // An upgrade copies the catalog while its absolute merge paths still point at the source profile.
+        using (TempDirectory generation = new())
+        {
+            using (SqliteConnection source = ArchiveSql.OpenConnection(f.Catalog.DatabasePath, SqliteOpenMode.ReadOnly))
+            using (SqliteConnection copy = ArchiveSql.OpenConnection(Path.Combine(generation.Path, "archive.db"), SqliteOpenMode.ReadWriteCreate))
+                source.BackupDatabase(copy);
+            using ProfileLease copiedLease = ProfileLease.Acquire(generation.Path);
+            await using ArchiveCatalog copiedCatalog = await ArchiveCatalog.OpenAsync(generation.Path, copiedLease);
+            Assert.Equal(new MediaReclaimSummary(0, 0), await copiedCatalog.PreviewMediaReclaimAsync());
+            Assert.Equal(new MediaReclaimSummary(0, 0), await copiedCatalog.ReclaimMediaAsync(f.Store));
+            Assert.True(Directory.Exists(full));
+            Assert.True(File.Exists(Path.Combine(leftover, "x")));
+        }
+
         MediaReclaimSummary done = await f.Catalog.ReclaimMediaAsync(f.Store);
         Assert.Equal(quote, done);
         Assert.False(Directory.Exists(full));

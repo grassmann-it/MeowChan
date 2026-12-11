@@ -1,6 +1,7 @@
 using NumericUpDown = Avalonia.Controls.NumericUpDown;
 using System.Globalization;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -246,6 +247,61 @@ public sealed class ArchiveLimitsSettingsTests : IDisposable
             finally
             {
                 page.EndLifetime();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task ArchiveCardsScrollToTheTopForPagingAndNewSearchesAndKeepTheirPlaceOnRefresh()
+    {
+        using TempDirectory profile = new();
+        await SeedThreadsAsync(profile.Path, 50);
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask, _ => { })
+            {
+                IsReadable = true,
+                ArchiveLayoutPreference = "List",
+                ArchivePageSizePreference = 25
+            };
+            Window window = new() { Content = page, Width = 1200, Height = 640 };
+            window.Show();
+            try
+            {
+                await page.ActivateAsync();
+                ContextGestures.Settle(window);
+                ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+                ScrollViewer scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+                ScrollDown();
+                double previous = scroll.Offset.Y;
+                await page.ActivateAsync();
+                ContextGestures.Settle(window);
+                Assert.Equal(previous, scroll.Offset.Y);
+
+                Assert.True(await page.NavigateResultsPage(2));
+                ContextGestures.Settle(window);
+                Assert.Equal(0d, scroll.Offset.Y);
+
+                Assert.True(await page.NavigateResultsPage(1));
+                ContextGestures.Settle(window);
+                ScrollDown();
+                Assert.True(await page.ApplySearchSpecAsync(new ArchiveSearchSpec(text: "synthetic")));
+                ContextGestures.Settle(window);
+                Assert.Equal(25, VisibleRows(page).Length);
+                Assert.Equal(0d, scroll.Offset.Y);
+
+                void ScrollDown()
+                {
+                    scroll.Offset = new Vector(0, 360);
+                    ContextGestures.Settle(window);
+                    Assert.True(scroll.Offset.Y > 0);
+                }
+            }
+            finally
+            {
+                page.EndLifetime();
+                window.Close();
             }
         });
     }

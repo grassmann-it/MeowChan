@@ -549,6 +549,8 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             try
             {
                 bool firstRows = !_listLoaded && rows.Length > 0;
+                bool resetListScroll = !indexRefresh
+                    && (result.Offset != _listOffset || !Equals(pending.Request.Spec, _appliedSearch?.Spec));
                 _appliedSearch = pending.Request; _query = pending.Request.Spec; _appliedWork = pending.Work;
                 _workFilter = WorkIndex(pending.Request.Spec.WorkFilter); _listOffset = result.Offset; _listTotal = result.TotalCount;
                 ListBox list = ArchiveThreads;
@@ -566,6 +568,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 _archiveMediaCountDatabasePath = database;
                 if (firstRows) PerformanceDiagnostics.Record("archive.list.first-rows", "live", value: rows.Length);
                 pending.AfterCommit?.Invoke();
+                if (resetListScroll && list.Scroll is ScrollViewer scroll) scroll.Offset = default;
                 ClearTagFilterError();
                 UpdateAppliedFilters(); UpdateArchiveEmptyState();
                 committed = true;

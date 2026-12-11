@@ -213,7 +213,11 @@ public partial class MainWindow
         // A folder picked here is used now; it is remembered only when it is not the export folder.
         if (GalleryFrameFile.IsDedicatedFolder(chosen, _config.LastExportDirectory))
         {
-            try { await _session.SaveViewPreferencesAsync(current => current.GalleryFrameDirectory = chosen); }
+            try
+            {
+                await _session.SaveViewPreferencesAsync(current => current.GalleryFrameDirectory = chosen);
+                _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.GalleryFrameDirectory]);
+            }
             catch (Exception error) when (error is not OutOfMemoryException) { /* The frame is still saved; the folder is asked again next time. */ }
         }
         return (chosen, false);

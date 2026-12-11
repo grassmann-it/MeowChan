@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Persistence;
 
 namespace MeowChan.Transfer;
 
@@ -26,14 +27,13 @@ internal sealed class TransferArchivePublication
 /// <summary>
 /// Create-only local file publication. Existing files/directories are never overwritten.
 /// Uses a private sibling stage and full same-handle validation, then atomic no-clobber
-/// hard-link publication on Unix or no-overwrite File.Move on Windows.
-/// Unix filesystems without hard-link support fail closed; there is no rename/copy fallback.
+/// hard-link publication or exclusive rename on Unix, and no-overwrite File.Move on Windows.
 /// Cooperative local filesystem safety, not an OS sandbox or power-loss durability proof.
 /// </summary>
 internal static class NativeTransferArchivePublisher
 {
     internal static async Task<TransferArchivePublication> PublishAsync(NativeTransferArchiveSnapshot snapshot,
-        string destination, CancellationToken cancellationToken = default)
+        string destination, CancellationToken cancellationToken = default, Func<string, string, int>? linkForTests = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
@@ -86,21 +86,13 @@ internal static class NativeTransferArchivePublisher
                 }
                 catch (OperationCanceledException) { cancellationObserved = true; throw; }
             }
-            // No overwrite flag or replacement fallback, even if a competing writer won.
-            // On Unix, File.Move(..., overwrite:false) can first observe an absent target and
-            // then use rename(2), whose destination replacement is allowed. Link(2) is the
-            // atomic no-clobber publication primitive for these same-directory stages.
+            // Both Unix publication primitives protect a destination created by a competing writer.
             ArchiveExportMetadataFile.RejectLinks(full);
             ArchiveExportMetadataFile.RejectLinks(stage);
             cancellationToken.ThrowIfCancellationRequested();
-            if (OperatingSystem.IsWindows())
-            {
-                File.Move(stage, full, overwrite: false);
-            }
-            else if (LinkNoOverwrite(stage, full) != 0)
-            {
-                throw new IOException("The destination could not be published without replacement.");
-            }
+            bool stageLinked = false;
+            if (OperatingSystem.IsWindows()) File.Move(stage, full, overwrite: false);
+            else stageLinked = PublishUnix(stage, full, parent, linkForTests);
 
             // Commit point: cancellation after the successful publication must NOT report failure.
             result = new()
@@ -108,7 +100,7 @@ internal static class NativeTransferArchivePublisher
                 Error = TransferPublicationError.None, BytesWritten = written.BytesWritten,
                 PackageFingerprint = written.Package!.Envelope.Fingerprint
             };
-            if (!OperatingSystem.IsWindows())
+            if (stageLinked)
             {
                 try
                 {
@@ -142,6 +134,30 @@ internal static class NativeTransferArchivePublisher
             }
         }
     }
+
+    // Returns true when the hard link left the staging name in place.
+    private static bool PublishUnix(string stage, string destination, string parent, Func<string, string, int>? linkForTests)
+    {
+        int error = linkForTests == null
+            ? (LinkNoOverwrite(stage, destination) == 0 ? 0 : Marshal.GetLastPInvokeError())
+            : linkForTests(stage, destination);
+        if (error == 0) return true;
+
+        bool linkUnavailable = error is 1 or 31 // EPERM, EMLINK
+            || (OperatingSystem.IsMacOS() ? error is 45 or 102 : error == 95); // ENOTSUP, EOPNOTSUPP
+        if (linkUnavailable && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+        {
+            using var directory = ProfileDirectoryIdentity.OpenDirectory(parent, linuxPathOnly: true);
+            try
+            {
+                if (PosixExclusiveRename.Move(directory, Path.GetFileName(stage), directory, Path.GetFileName(destination)) == 0)
+                    return false;
+            }
+            catch (EntryPointNotFoundException) { }
+        }
+        throw new IOException("The destination could not be published without replacement.");
+    }
+
     [DllImport("System.Native", EntryPoint = "SystemNative_Link", SetLastError = true)]
     private static extern int LinkNoOverwrite([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);

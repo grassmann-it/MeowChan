@@ -245,7 +245,9 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     private Task SaveAsync() => RunAsync(async entry =>
     {
         var values = _inputs.Where(pair => pair.Value.Input.Text is { Length: > 0 })
-            .ToDictionary(pair => pair.Key.Id, pair => pair.Value.Input.Text!, StringComparer.Ordinal);
+            .ToDictionary(pair => pair.Key.Id,
+                pair => pair.Key.Kind == BooruAccountFieldKind.LoginName ? pair.Value.Input.Text!.Trim() : pair.Value.Input.Text!,
+                StringComparer.Ordinal);
         BooruAccountChange change = await entry.SaveAsync(values, _lifetime.Token);
         if (_closed) return;
         if (change.State == BooruAccountState.Saved)

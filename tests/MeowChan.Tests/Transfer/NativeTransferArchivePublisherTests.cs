@@ -10,6 +10,41 @@ public sealed class NativeTransferArchivePublisherTests
     private static readonly DateTimeOffset At = new(2026, 11, 1, 14, 0, 0, TimeSpan.Zero);
     private static readonly Guid PackageId = Guid.Parse("d99b6c74-1b52-49a8-8bad-7a6fd5bf04da");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnsupportedHardLinksUseExclusiveRename(bool competitor)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+        NativeTransferArchiveSnapshot snapshot = await FreezeAsync(reader, fixture);
+        using TempDirectory output = new();
+        string target = Path.Combine(output.Path, "thread.zip");
+
+        TransferArchivePublication result = await NativeTransferArchivePublisher.PublishAsync(snapshot, target,
+            linkForTests: (_, destination) =>
+            {
+                if (competitor) File.WriteAllText(destination, "KEEP");
+                return OperatingSystem.IsMacOS() ? 45 : 95; // ENOTSUP
+            });
+
+        Assert.Empty(Pending(output.Path));
+        Assert.False(result.StageRetained);
+        if (competitor)
+        {
+            Assert.Equal(TransferPublicationError.IoFailure, result.Error);
+            Assert.Equal("KEEP", await File.ReadAllTextAsync(target));
+            return;
+        }
+
+        Assert.True(result.IsPublished, result.Error.ToString());
+        await using FileStream stream = File.OpenRead(target);
+        TransferPackageInspection inspected = await NativeTransferPackageValidator.InspectAsync(stream);
+        Assert.True(inspected.IsPackageValid);
+        Assert.Equal(inspected.Package!.Envelope.Fingerprint, result.PackageFingerprint);
+    }
+
     [Fact]
     public async Task NewFileReopensAsExactOfflinePackageWithoutMutatingSource()
     {

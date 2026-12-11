@@ -222,6 +222,7 @@ public partial class ArchivePage
         _threadFindStatus = ThreadFindQueryStatus(query);
         // No text but an active filter is a real search: every matching visible post counts once.
         if (_threadFindStatus == "readerFind.ready" && options.HasFilters) _threadFindStatus = "readerFind.searching";
+        if (_threadFindStatus is "readerFind.ready" or "readerFind.invalid") _threadFindPendingMove = 0;
         if (_threadFindStatus == "readerFind.searching" && projection == null)
             _threadFindStatus = "readerFind.waitForView";
         LocalizeThreadFind();

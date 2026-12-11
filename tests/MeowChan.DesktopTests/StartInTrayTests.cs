@@ -135,6 +135,17 @@ public sealed class StartInTrayTests : IDisposable
     // ---- 5. SettingsEditor XAML, search aliases & localization ----
 
     [Fact]
+    public void MinimizeToTrayIsOnlyOfferedWhenTheAppDrawsTheMinimizeButton() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using SettingsEditor editor = new(new Config());
+        bool expected = WindowChrome.Mode == WindowChromeMode.Custom;
+        Assert.Equal(expected, editor.FindControl<Border>("MinimizeToTrayRow")!.IsVisible);
+        Assert.Equal(expected, editor.HasSetting(nameof(Config.MinimizeToTray)));
+        Assert.True(editor.HasSetting(nameof(Config.StartInTray)));
+        Assert.True(editor.HasSetting(nameof(Config.CloseToTray)));
+    });
+
+    [Fact]
     public void SettingsEditorHasAccessibleStartInTrayRowBetweenMinimizeToTrayAndStatistics()
     {
         XDocument markup = XDocument.Load(Path.Combine(RepositoryRoot(), "Desktop/Views/Settings/SettingsEditor.axaml"));

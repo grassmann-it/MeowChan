@@ -1,5 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia.Controls;
+using Avalonia.LogicalTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -78,6 +81,28 @@ public sealed class SettingsResetContractTests
             ((string?)element.Attribute(x + "Name"))?.StartsWith("Reset", StringComparison.Ordinal) == true
             && element.Ancestors().Any(ancestor => (string?)ancestor.Attribute(x + "Name") == "ShortcutsEditor"));
     }
+
+    [Fact]
+    public void OnlySectionResetButtonsThatOpenMenusShowAChevron() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using SettingsEditor editor = new();
+        foreach (var (name, _) in SectionResets)
+        {
+            Button direct = editor.FindControl<Button>(name)!;
+            Assert.False(HasMenuChevron(direct));
+        }
+        foreach (string name in new[] { "DownloadsSectionMenuButton", "WorkerBudgetsSectionMenuButton" })
+        {
+            Button menu = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(), button => button.Name == name);
+            Assert.True(HasMenuChevron(menu));
+        }
+
+        static bool HasMenuChevron(Button button)
+        {
+            IconLabel label = Assert.IsType<IconLabel>(button.ContentTemplate!.Build(button.Content));
+            return label.Children.OfType<IconGlyph>().Any(icon => WorkspaceIcons.IsChevron(icon.Role));
+        }
+    });
 
     [Fact]
     public void ResetStatusIsPoliteAndResetCopyExistsInBothBuiltIns()

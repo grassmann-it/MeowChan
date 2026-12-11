@@ -55,6 +55,7 @@ namespace MeowChan
         private readonly bool _closeOnDiscard;
         private readonly bool _marketplaceEnabled = DesktopFeatureFlags.MarketplaceEnabled;
         private readonly bool _localTaggerEnabled = DesktopFeatureFlags.LocalTaggerEnabled;
+        private readonly bool _showMinimizeToTray = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode);
         private bool _rememberReadingPosition;
         private bool _monitorClipboardUrls;
         private bool _submitUrlsOnPaste;
@@ -475,6 +476,7 @@ namespace MeowChan
             if (_videoAutoplayInput != null) _videoAutoplayInput.Name = "VideoAutoplayInput";
             MarketplaceSettingsRow.IsVisible = _marketplaceEnabled;
             SettingsLocalTaggerLimits.IsVisible = _localTaggerEnabled;
+            MinimizeToTrayRow.IsVisible = _showMinimizeToTray;
             InitializeBooruListFields();
             InitializeResetIcons();
             InitializeValidationJumpButton();
@@ -1410,6 +1412,7 @@ namespace MeowChan
             LoadBooruListDraft(_config);
             LoadTaggingDraft(_config);
             LoadViewerDraft(_config);
+            LoadMascotDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
             LoadDesignEffectsDraft(_config);
@@ -2177,6 +2180,7 @@ namespace MeowChan
             LoadBooruListDraft(_config);
             LoadTaggingDraft(_config);
             LoadViewerDraft(_config);
+            LoadMascotDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
             LoadDesignEffectsDraft(_config);

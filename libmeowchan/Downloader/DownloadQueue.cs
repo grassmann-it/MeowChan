@@ -2991,8 +2991,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     string host = worker?.TransferHost ?? item.DownloadUri.IdnHost;
                     DateTimeOffset hostBackoffUntil;
                     lock (_stateLock) hostBackoffUntil = NextHostRateLimitLocked(host, now, worker?.RetryAfterDelay).BackoffUntil;
-                    if (worker?.RetryAfterDelay is TimeSpan retryAfter && retryAfter > TimeSpan.Zero) wait = retryAfter;
-                    else if (hostBackoffUntil - now > wait) wait = hostBackoffUntil - now;
+                    if (hostBackoffUntil - now > wait) wait = hostBackoffUntil - now;
                 }
                 if (intervention) reusable = null;
                 MediaWorkFailureReason? reason = challenge != null ? MediaWorkFailureReason.BrowserChallenge

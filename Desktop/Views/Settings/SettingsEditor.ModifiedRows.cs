@@ -79,6 +79,7 @@ public partial class SettingsEditor
     {
         if (node is Control control)
         {
+            if (control == MinimizeToTrayRow && !_showMinimizeToTray) return;
             if (ReferenceEquals(control, SettingsLocalTaggerLimits)) underLocalTagger = true;
             if (ReferenceEquals(control, MarketplaceSettingsRow)) underMarketplace = true;
             if (control is Border border && border.Classes.Contains(SettingsRowFactory.DividerClass))
@@ -461,6 +462,8 @@ public partial class SettingsEditor
             if (ReferenceEquals(child, SettingsLocalTaggerLimits) && !_localTaggerEnabled)
                 continue;
             if (ReferenceEquals(child, MarketplaceSettingsRow) && !_marketplaceEnabled)
+                continue;
+            if (child == MinimizeToTrayRow && !_showMinimizeToTray)
                 continue;
 
             if (child is Grid headerGrid && (headerGrid.Classes.Contains("settings-section-header")

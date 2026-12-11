@@ -182,8 +182,10 @@ public sealed class DownloadQueueRateLimitBackoffTests
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }
 
-    [Fact]
-    public async Task Http429RespectsRetryAfterAndBacksOffOnlyTheRateLimitedHost()
+    [Theory]
+    [InlineData(30, 60)]
+    [InlineData(90, 90)]
+    public async Task Http429RespectsRetryAfterAndBacksOffOnlyTheRateLimitedHost(int retryAfterSeconds, int jobDelaySeconds)
     {
         using TempDirectory directory = new();
         BudgetTime clock = new();
@@ -204,7 +206,7 @@ public sealed class DownloadQueueRateLimitBackoffTests
                 HttpResponseMessage rateLimited = new(HttpStatusCode.TooManyRequests) { RequestMessage = request };
                 try
                 {
-                    rateLimited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+                    rateLimited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(retryAfterSeconds));
                     return Task.FromResult(rateLimited);
                 }
                 catch { rateLimited.Dispose(); throw; }
@@ -234,18 +236,18 @@ public sealed class DownloadQueueRateLimitBackoffTests
             queue.BindWork(thread, owner);
             DateTimeOffset start = clock.GetUtcNow();
 
-            // First item hits slow.test and receives HTTP 429 with Retry-After: 30s.
+            // First item hits slow.test and receives HTTP 429 with Retry-After.
             DownloadItem slow1 = new(new Uri("https://slow.test/media/slow-1.jpg"),
                 Path.Combine(directory.Path, "slow-1.jpg"), board, thread, "slow-1");
             Assert.True(await queue.EnqueueAsync(slow1));
             Assert.Null(await cooldownAtCommit.Task.WaitAsync(TestWait.Timeout));
-            await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("slow.test") is DateTimeOffset until && until >= start.AddSeconds(30),
+            await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("slow.test") == start.AddSeconds(retryAfterSeconds),
                 "Host backoff for slow.test was not recorded from Retry-After.");
 
             MediaWork slow1Work = Assert.Single(store.LoadMedia(ThreadUrl, 1), row => row.MediaIdentifier == "slow-1");
             Assert.Equal(MediaWorkStatus.Waiting, slow1Work.Status);
             Assert.Equal(429, slow1Work.HttpStatus);
-            Assert.True(slow1Work.DueAt >= start.AddSeconds(30), "MediaWork.DueAt did not respect Retry-After.");
+            Assert.Equal(start.AddSeconds(jobDelaySeconds), slow1Work.DueAt);
 
             // While slow.test is backed off, another job on slow.test waits, while fast.test downloads immediately.
             DownloadItem slow2 = new(new Uri("https://slow.test/media/slow-2.jpg"),
@@ -259,11 +261,18 @@ public sealed class DownloadQueueRateLimitBackoffTests
             Assert.DoesNotContain("https://slow.test/media/slow-2.jpg", requested);
             Assert.False(File.Exists(slow2.DestinationPath));
 
-            // Wait until the scheduler registers the 30s backoff timer, then advance past Retry-After.
-            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
-            clock.Advance(TimeSpan.FromSeconds(31));
-            await TestWait.UntilAsync(() => File.Exists(slow1.DestinationPath) && File.Exists(slow2.DestinationPath),
-                "Backed-off slow.test items did not resume after Retry-After elapsed.");
+            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(retryAfterSeconds));
+            clock.Advance(TimeSpan.FromSeconds(retryAfterSeconds));
+            await TestWait.UntilAsync(() => File.Exists(slow2.DestinationPath),
+                "The other slow.test item did not resume after the host cooldown.");
+            if (jobDelaySeconds > retryAfterSeconds)
+            {
+                Assert.False(File.Exists(slow1.DestinationPath));
+                await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(jobDelaySeconds));
+                clock.Advance(TimeSpan.FromSeconds(jobDelaySeconds - retryAfterSeconds));
+            }
+            await TestWait.UntilAsync(() => File.Exists(slow1.DestinationPath),
+                "The retry did not resume after its job delay.");
             Assert.Null(queue.GetHostBackoffUntilForTests("slow.test"));
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }

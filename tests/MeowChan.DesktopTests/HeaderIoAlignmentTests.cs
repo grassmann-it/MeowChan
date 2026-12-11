@@ -245,7 +245,7 @@ public sealed class HeaderIoAlignmentTests
     [Theory]
     [InlineData("Down", "NetworkDown", "Workspace.Stats.Network")]
     [InlineData("Up", "NetworkUp", "Workspace.Stats.Network")]
-    [InlineData("Read", "DiskRead", "Workspace.Stats.Disk")]
+    [InlineData("Read", "DiskRead", "Workspace.Stats.Read")]
     [InlineData("Write", "DiskWrite", "Workspace.Stats.Disk")]
     public void OptionalMarkersUseGraphColoursAndKeepOneAccessibleButton(string name, string direction, string brush)
     {
@@ -261,6 +261,22 @@ public sealed class HeaderIoAlignmentTests
         Assert.Equal("Transparent", (string?)cell.Attribute("Background"));
         Assert.DoesNotContain(cell.DescendantsAndSelf().Attributes(), a => a.Name.LocalName is "Click" or "PointerPressed");
         Assert.Single(cell.Ancestors(), node => node.Name.LocalName == "Button");
+    }
+
+    [Fact]
+    public void TheHeaderDiskGraphUsesTheSameReadAndWriteBrushesAsStatistics()
+    {
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XElement Named(XDocument document, string name) =>
+            document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == name);
+        XElement header = Named(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")), "TransferDiskGraph");
+        XDocument statistics = XDocument.Load(Root("Desktop/Views/Statistics/StatisticsPage.axaml"));
+        XElement read = Named(statistics, "DiskReadGraph");
+        XElement write = Named(statistics, "DiskWriteGraph");
+
+        Assert.Equal((string?)read.Attribute("Stroke"), (string?)header.Attribute("Stroke"));
+        Assert.Equal((string?)read.Attribute("Fill"), (string?)header.Attribute("Fill"));
+        Assert.Equal((string?)write.Attribute("Stroke"), (string?)header.Attribute("SecondaryStroke"));
     }
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
