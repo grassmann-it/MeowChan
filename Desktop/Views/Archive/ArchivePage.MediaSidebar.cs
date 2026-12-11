@@ -693,6 +693,9 @@ public partial class ArchivePage
                 Grid.SetRowSpan(pane, 1);
             }
             int rowSpan = Math.Max(1, host.RowDefinitions.Count);
+            // A top dock spanned every column; on a side both take their own column again.
+            Grid.SetColumnSpan(sidebar, 1);
+            Grid.SetColumnSpan(splitter, 1);
             Grid.SetRow(sidebar, 0);
             Grid.SetRowSpan(sidebar, rowSpan);
             Grid.SetRow(splitter, 0);
