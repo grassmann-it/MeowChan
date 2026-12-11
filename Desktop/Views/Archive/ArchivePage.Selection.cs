@@ -324,7 +324,9 @@ public partial class ArchivePage
             }
             return;
         }
-        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        // In the strip the cards run sideways: Left and Right step like Up and Down in the list.
+        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
+            || _threadStripApplied && e.Key is Key.Left or Key.Right)
         {
             Dispatcher.UIThread.Post(async () =>
             {

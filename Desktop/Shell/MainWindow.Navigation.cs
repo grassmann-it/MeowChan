@@ -314,7 +314,7 @@ public partial class MainWindow
         _archivePage.ReaderProjectionBudget = () => _config.ReaderProjectionMiB * 1048576L;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
         _archivePage.ArchiveThreadListHiddenPreference = _config.ArchiveThreadListHidden;
-        _archivePage.ArchiveThreadListRightPreference = _config.ArchiveThreadListRight;
+        _archivePage.ArchiveThreadListEdgePreference = _config.ArchiveThreadListEdge;
         _archivePage.SaveThreadListHiddenAsync = hidden => _session.SaveViewPreferencesAsync(current => current.ArchiveThreadListHidden = hidden);
         _archivePage.SaveViewPreferencesAsync = (layout, split) =>
         {

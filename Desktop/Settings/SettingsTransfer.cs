@@ -667,7 +667,7 @@ public static class SettingsTransfer
             ReaderHoverVideoIntervalMode = source.ReaderHoverVideoIntervalMode,
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize,
             ArchiveThreadListHidden = source.ArchiveThreadListHidden,
-            ArchiveThreadListRight = source.ArchiveThreadListRight,
+            ArchiveThreadListEdge = source.ArchiveThreadListEdge,
             ReaderMediaSidebar = source.ReaderMediaSidebar,
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth,
             ReaderContentMinimumWidth = source.ReaderContentMinimumWidth,

@@ -636,6 +636,7 @@ public partial class ArchivePage
                     columns[i].Width = i == 0 ? GridLength.Star : new GridLength(0);
                 }
                 Grid.SetColumn(pane, 0);
+                Grid.SetColumnSpan(pane, 1);
                 Grid.SetRowSpan(pane, 1);
                 CollapseArchiveViewBottomRows();
             }
@@ -708,6 +709,8 @@ public partial class ArchivePage
             {
                 // The posts: the whole pane in the large reader's frame, the posts card in the archive view.
                 Control posts = large ? pane : ArchiveReaderContent;
+                // The archive view's strip lets the pane span its host; inside the reader frame it keeps its own column.
+                Grid.SetColumnSpan(posts, 1);
                 Grid.SetColumn(sidebar, sidebarColumn);
                 Grid.SetColumn(splitter, 1);
                 Grid.SetColumn(posts, postsColumn);

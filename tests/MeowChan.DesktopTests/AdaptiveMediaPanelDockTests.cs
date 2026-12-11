@@ -1310,11 +1310,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Control search = page.FindControl<Control>("ArchiveSearchText")!;
                 Grid host = Assert.IsType<Grid>(list.Parent);
                 Assert.True(search.Focus());
+                // The card list also offers the strip positions at the top and bottom (r111).
                 Point Start() => new(header.Bounds.Width - 64, header.Bounds.Height - 12);
 
-                DragDock(window, host, header, PanelDragEdge.Right, cancel: true, includeBottom: false, localStart: Start());
+                DragDock(window, host, header, PanelDragEdge.Right, cancel: true, includeBottom: true, localStart: Start());
                 Assert.False(saved.ArchiveThreadListRight);
-                DragDock(window, host, header, PanelDragEdge.Right, includeBottom: false, localStart: Start());
+                DragDock(window, host, header, PanelDragEdge.Right, includeBottom: true, localStart: Start());
                 Assert.True(saved.ArchiveThreadListRight);
                 Assert.False(page.ReaderMedia.SidebarRight);
                 Assert.Equal(2, Grid.GetColumn(list));
@@ -1322,7 +1323,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(search.IsKeyboardFocusWithin);
 
                 Settle(window, 1920, 900);
-                DragDock(window, host, header, PanelDragEdge.Left, includeBottom: false, localStart: Start());
+                DragDock(window, host, header, PanelDragEdge.Left, includeBottom: true, localStart: Start());
                 Assert.False(saved.ArchiveThreadListRight);
                 Assert.False(page.ReaderMedia.SidebarRight);
                 Assert.Equal(0, Grid.GetColumn(list));
@@ -2229,6 +2230,92 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             }
             finally
             {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
+    [Theory]
+    [InlineData("{}", ThreadListEdge.Left)]
+    [InlineData("{\"ArchiveThreadListRight\":false}", ThreadListEdge.Left)]
+    [InlineData("{\"ArchiveThreadListRight\":true}", ThreadListEdge.Right)]
+    [InlineData("{\"ArchiveThreadListRight\":\"Top\"}", ThreadListEdge.Top)]
+    [InlineData("{\"ArchiveThreadListRight\":\"Bottom\"}", ThreadListEdge.Bottom)]
+    [InlineData("{\"ArchiveThreadListRight\":\"sideways\"}", ThreadListEdge.Left)]
+    public void ThreadListPlaceKeepsTheExistingProfileValue(string json, ThreadListEdge expected)
+    {
+        JsonSerializerOptions options = new() { Converters = { new ThreadListEdgeJsonConverter() } };
+        JsonNode node = JsonNode.Parse(json)!;
+        ThreadListEdge read = node["ArchiveThreadListRight"] is { } value
+            ? JsonSerializer.Deserialize<ThreadListEdge>(value.ToJsonString(), options) : default;
+        Assert.Equal(expected, read);
+        string written = JsonSerializer.Serialize(read, options);
+        Assert.Equal(expected switch
+        {
+            ThreadListEdge.Right => "true",
+            ThreadListEdge.Top => "\"Top\"",
+            ThreadListEdge.Bottom => "\"Bottom\"",
+            _ => "false"
+        }, written);
+        Config config = new() { ArchiveThreadListEdge = expected };
+        Assert.Equal(expected == ThreadListEdge.Right, config.ArchiveThreadListRight);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThreadListStripRunsAboveOrBelowTheReaderAndReturnsToTheSide(bool largeReader) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
+            Control content = largeReader ? page.DetachReader() : page;
+            Window window = new() { Content = content, Width = 1380, Height = 850 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle(window, 1380, 850);
+                Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+                ListBox threads = page.FindControl<ListBox>("ArchiveThreads")!;
+                Grid host = Assert.IsType<Grid>(list.Parent);
+                Control reader = largeReader ? host.Children.OfType<Control>().Single(child =>
+                    !ReferenceEquals(child, list) && child is Grid && child is not PanelDragZones)
+                    : page.FindControl<Grid>("ArchiveReaderPane")!;
+                Rect In(Control control) => new(control.TranslatePoint(default, host)!.Value, control.Bounds.Size);
+
+                foreach (ThreadListEdge edge in new[] { ThreadListEdge.Top, ThreadListEdge.Bottom })
+                {
+                    page.ArchiveThreadListEdgePreference = edge;
+                    Settle(window, 1380, 850);
+                    Assert.True(page.IsThreadListStrip);
+                    Rect strip = In(list), posts = In(reader);
+                    Assert.InRange(strip.Height, ArchivePage.ThreadStripHeightMinimum, ArchivePage.ThreadStripHeightMaximum);
+                    Assert.True(strip.Width >= host.Bounds.Width - 1, $"strip {strip} in {host.Bounds}");
+                    Assert.True(posts.Width >= host.Bounds.Width - 1, $"posts {posts} in {host.Bounds}");
+                    if (edge == ThreadListEdge.Top) Assert.True(strip.Bottom <= posts.Top + 1, $"{strip} above {posts}");
+                    else Assert.True(posts.Bottom <= strip.Top + 1, $"{posts} above {strip}");
+                    Assert.Equal(Avalonia.Layout.Orientation.Horizontal,
+                        Assert.IsType<VirtualizingStackPanel>(threads.ItemsPanelRoot).Orientation);
+                    Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(threads));
+                }
+
+                page.ArchiveThreadListEdgePreference = ThreadListEdge.Right;
+                Settle(window, 1380, 850);
+                Assert.False(page.IsThreadListStrip);
+                Assert.IsType<MountedStackPanel>(threads.ItemsPanelRoot);
+                Assert.Equal(2, Grid.GetColumn(list));
+                Assert.Equal(1, Grid.GetColumnSpan(list));
+                Assert.True(In(list).Left > In(reader).Left);
+            }
+            finally
+            {
+                if (largeReader)
+                {
+                    window.Content = null;
+                    page.AttachReader(content);
+                }
                 window.Close();
                 page.EndLifetime();
             }

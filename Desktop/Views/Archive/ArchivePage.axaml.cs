@@ -1637,7 +1637,9 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             UpdateSavedMediaTabHeader();
         })).Request();
     }
-    private bool CanShowArchivePreviewBesideList => ThreadListViewportWidth >= (_archiveLayout == "Table" ? 1450 : 1000);
+    // A strip needs only the reader's width; the side list needs room for list and reader side by side.
+    private bool CanShowArchivePreviewBesideList => ThreadStripWanted ? ThreadListViewportWidth >= ThreadStripMinimumPageWidth
+        : ThreadListViewportWidth >= (_archiveLayout == "Table" ? 1450 : 1000);
     private void OnArchiveFavoritesFilterChanged(object? sender, RoutedEventArgs e)
     {
         bool favoritesOnly = ArchiveFavoritesFilter.IsChecked == true;
