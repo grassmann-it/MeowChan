@@ -23,10 +23,10 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class InspectorRecentPostPolishTests
 {
-    private static ResourceDictionary Published(int shapePercent)
+    private static ResourceDictionary Published(int shapePercent, ThemeTokenTheme theme = ThemeTokenTheme.Light)
     {
         Config config = new() { PersonalAppearance = new() { ShapePercent = shapePercent } };
-        ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, config.PersonalDesignTokens).Tokens!;
+        ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, theme, config.PersonalDesignTokens).Tokens!;
         ResourceDictionary resources = new();
         DesignTokenRuntime.WriteResources(resources, tokens);
         return resources;
@@ -298,6 +298,19 @@ public sealed class InspectorRecentPostPolishTests
             ListBoxItem row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(1));
             PostMediaView media = row.GetVisualDescendants().OfType<PostMediaView>().Single();
             Border picture = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostThumbnail");
+            var frame = Assert.IsType<Border>(picture.Parent);
+            const string elevation = "Workspace.Elevation.E0";
+            var light = window.Resources[elevation];
+            Assert.NotNull(light);
+            Assert.Equal(light, frame.Background);
+            var dark = Published(100, ThemeTokenTheme.Dark)[elevation];
+            Assert.NotEqual(light, dark);
+            window.Resources[elevation] = dark;
+            ContextGestures.Settle(window);
+            Assert.Equal(dark, frame.Background);
+            window.Resources[elevation] = light;
+            ContextGestures.Settle(window);
+            Assert.Equal(light, frame.Background);
             ImageBrush brush = Assert.IsType<ImageBrush>(picture.Background);
             await BooruTestSupport.WaitAsync(() =>
             {

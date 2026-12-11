@@ -178,10 +178,30 @@ public sealed class SystemFontCatalogTests
         Assert.Equal("Theme Sans, Backup", ReaderFonts.ResolveFamilyHead(null, new ThemeFontReference("family", "Theme Sans", ["Backup"], null), null, FontSlot.Ui));
         Assert.Null(ReaderFonts.ResolveFamilyHead("Bad,Name", null, null, FontSlot.Ui));
 
-        string source = File.ReadAllText(Path("Desktop/ReaderFonts.cs"));
-        Assert.Contains("type.UiFamilyHead is { } ui ? new FontFamily(ui + \", \" + UiFamily(uiLanguage))", source);
-        Assert.Contains("new FontFamily(ReadingFamily(uiLanguage, reading))", source);
-        Assert.Contains("new FontFamily(MonoFamily(uiLanguage, mono))", source);
+        var resources = new Avalonia.Controls.ResourceDictionary();
+        var defaults = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark).Tokens!.Typography;
+        foreach (string language in new[] { "ja", "zh-Hans", "de" })
+        {
+            ReaderFonts.WriteThemeFamilies(resources, defaults with
+            {
+                UiFamilyHead = "Fira Sans", ReadingFamilyHead = "Source Serif", MonoFamilyHead = "Fira Code"
+            }, language);
+            Check(ReaderFonts.UiFamilyResource, "Fira Sans, " + ReaderFonts.UiFamily(language));
+            Check(ReaderFonts.ReadingFamilyResource, "Source Serif, " + ReaderFonts.ReadingFamily(language));
+            Check(ReaderFonts.MonoFamilyResource, "Fira Code, " + ReaderFonts.MonoFamily(language));
+            ReaderFonts.WriteThemeFamilies(resources, defaults with
+            {
+                UiFamilyHead = null, ReadingFamilyHead = null, MonoFamilyHead = null
+            }, language);
+            Check(ReaderFonts.UiFamilyResource, ReaderFonts.UiFamily(language));
+            Check(ReaderFonts.ReadingFamilyResource, ReaderFonts.ReadingFamily(language));
+            Check(ReaderFonts.MonoFamilyResource, ReaderFonts.MonoFamily());
+        }
+
+        void Check(string key, string expected) =>
+            Assert.Equal(new Avalonia.Media.FontFamily(expected).FamilyNames.ToArray(),
+                Assert.IsType<Avalonia.Media.FontFamily>(resources[key]).FamilyNames.ToArray());
+
         Assert.Contains("FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui), personal.SystemFontConfigKiB)",
             File.ReadAllText(Path("Desktop/Theming/ThemeTokenResolver.cs")));
     }
