@@ -447,14 +447,17 @@ public sealed class SidebarContextGestureTests
         foreach (string name in tags)
             await window.SessionHost.DefineAndSetMediaSubjectTagAsync(name, media[0].Subject);
         (ReaderMediaSidebar sidebar, _, Func<ContextMenu?> menu) = await OpenPreviewAsync(window, reader);
-        Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
-        QuickTagPopover popup = await RateAndTagWindowFixture.OpenEditorAsync(window);
-        await BooruTestSupport.WaitAsync(() => popup.Surface?.AssignedButtons.Count == tags.Length, "the assigned tags in the popup");
-        QuickTagSurface editor = popup.Surface!;
+        Button rate = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
+        await BooruTestSupport.WaitAsync(() => rate.IsEffectivelyVisible && rate.IsEffectivelyEnabled, "the visible stage's rating action");
+        ContextGestures.KeyStroke(rate, Key.Space, PhysicalKey.Space);
+        QuickTagSurface editor = await WaitForTagTargetAsync();
+        QuickTagPopover popup = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        await BooruTestSupport.WaitAsync(() => editor.AssignedButtons.Count == tags.Length, "the assigned tags in the popup");
         Button first = editor.AssignedButtons[0].Chip;
         Button last = editor.AssignedButtons[^1].Chip;
         Assert.True(first.Focus(NavigationMethod.Tab));
-        TopLevel popupRoot = TopLevel.GetTopLevel(first)!;
+        TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(popup.Frame));
+        Assert.Same(popupRoot, TopLevel.GetTopLevel(first));
         for (int i = 0; i < tags.Length * 2 && !last.IsFocused; i++) Tab();
         Assert.True(last.IsFocused);
         ContextGestures.ShiftF10(last);

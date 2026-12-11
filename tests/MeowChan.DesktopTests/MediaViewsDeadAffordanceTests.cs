@@ -287,7 +287,9 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
             Assert.Contains(MediaBadgeModel.Resolve(favourite, options), badge => badge.Id == MediaBadgeId.Favorite);
 
         ReaderMediaSidebar sidebar = new();
+        MediaStageBar? bar = docked ? sidebar.AttachStageBar("TestStage") : null;
         sidebar.Describe("No. 7", "cat.png", "", true);
+        sidebar.SetImageVerification(true);
         sidebar.ConfigureFavorite(() => true, () => true, () => Task.CompletedTask);
         sidebar.ConfigureRating(() => true, () => 3, _ => Task.CompletedTask);
         sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = !docked });
@@ -306,7 +308,13 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
                 sidebar.ObserveIdle(idle);
                 sidebar.ObserveIdle(idle + System.Diagnostics.Stopwatch.Frequency);
             }
-            Assert.Equal(docked, sidebar.IsVisualAncestorOf(sidebar.DecisionRow) && sidebar.DecisionRow.IsEffectivelyVisible);
+            Assert.False(sidebar.DecisionRow.IsEffectivelyVisible);
+            if (bar != null)
+            {
+                Assert.Same(sidebar.FavoriteButton, bar.Favorite);
+                Assert.True(bar.Favorite!.IsEffectivelyVisible);
+                Assert.DoesNotContain(sidebar.FavoriteButton, sidebar.HeaderRow.GetVisualDescendants());
+            }
             Assert.Equal(true, sidebar.FavoriteButton.IsChecked);
             Assert.DoesNotContain(sidebar.Badges.Plan.Badges, placed => placed.Badge.Id == MediaBadgeId.Favorite);
             Assert.Equal(!docked, sidebar.Badges.Plan.Badges.Any(placed => placed.Badge.Id == MediaBadgeId.Rating));

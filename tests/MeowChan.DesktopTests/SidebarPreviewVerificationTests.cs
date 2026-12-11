@@ -173,7 +173,7 @@ public sealed class SidebarPreviewVerificationTests
                     ReaderMediaSidebarMinimumWidth = Config.ReaderMediaSidebarMinimumWidthMinimum,
                     MediaSidebarAutoHide = false, MediaSidebarFacts = true,
                     MediaLayout = (new MediaPageLayout { Panel = true }).Format(),
-                    TaggingPagePanel = true, TaggingPageView = "List"
+                    TaggingPagePanel = true, TaggingPageView = "List", TaggingPanelPlacement = MediaSidebarPlacement.Bottom
                 }.SaveConfig(profile.Path);
                 await RateAndTagWindowFixture.SeedAsync(profile.Path, thread);
                 if (wrongSha)
@@ -201,8 +201,57 @@ public sealed class SidebarPreviewVerificationTests
                         await WaitAsync(window, () => Find<TextBlock>(window, "MediaTilePreviewStatus")?.Text == placeholder,
                             "the Media tile to report the same pixel-limit reason as the sidebar");
 
-                    ToggleButton favorite = Visible<ToggleButton>(window, "ReaderMediaSidebarFavorite");
-                    Button edit = Visible<Button>(window, "ReaderMediaSidebarRateAndTag");
+                    ReaderMediaSidebar sidebar = host switch
+                    {
+                        "Reader" => Assert.IsType<ReaderMediaSidebar>(window.ArchivePage.MediaSidebar),
+                        "Media" => Assert.IsType<ReaderMediaSidebar>(window.MediaPageForTests?.Panel),
+                        _ => Visible<ReaderMediaSidebar>(window, "TaggingPanel")
+                    };
+                    ToggleButton favorite = sidebar.FavoriteButton;
+                    const string tag = "sidebarpreviewfixture";
+                    if (host == "Tagging")
+                    {
+                        Assert.True(sidebar.UsesHorizontalContentLayout);
+                        ToggleButton star = sidebar.DecisionRow.StarButtons[2];
+                        Assert.True(favorite.IsEffectivelyVisible && star.IsEffectivelyVisible);
+                        if (wrongSha)
+                        {
+                            Assert.False(favorite.IsEffectivelyEnabled);
+                            Assert.False(star.IsEffectivelyEnabled);
+                            Click(window, favorite);
+                            Click(window, star);
+                            Assert.Null(QuickTagPopover.Current);
+                            Assert.Null(InlineEditor());
+                            Assert.Empty(session.GetFavorites());
+                            Assert.Empty(session.GetMediaRatings());
+                            Assert.Empty(session.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
+                            return;
+                        }
+
+                        await WaitAsync(window, () => favorite.IsEffectivelyEnabled && star.IsEffectivelyEnabled, "the Tagging decisions to enable");
+                        ContextGestures.Click(favorite);
+                        await WaitAsync(window, () => session.GetFavorites().Any(), "the Tagging favorite write");
+                        Assert.Equal(key, Assert.Single(session.GetFavorites()).Key);
+                        await WaitAsync(window, () => star.IsEffectivelyEnabled && favorite.IsChecked == true, "the saved Tagging favorite to appear");
+                        ContextGestures.Click(star);
+                        await WaitAsync(window, () => session.GetMediaRating(key) == 3 && star.IsChecked == true, "the Tagging third star to persist");
+                        Assert.Equal(key, Assert.Single(session.GetMediaRatings()).Key);
+                        await WaitAsync(window, () => InlineEditor() is { AwaitingFirstTarget: false, Input.IsEffectivelyEnabled: true },
+                            "the verified Tagging editor");
+                        QuickTagSurface editor = Assert.IsType<QuickTagSurface>(InlineEditor());
+                        editor.Input.Text = tag;
+                        editor.Input.Dismiss();
+                        editor.FocusField();
+                        ContextGestures.KeyStroke(editor.Input, Key.Enter, PhysicalKey.Enter);
+                        await CheckSavedTagAsync();
+                        return;
+
+                        QuickTagSurface? InlineEditor() => sidebar.GetVisualDescendants().OfType<QuickTagSurface>()
+                            .SingleOrDefault(surface => surface.IsEffectivelyVisible);
+                    }
+
+                    Button edit = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
+                    Assert.True(favorite.IsEffectivelyVisible && edit.IsEffectivelyVisible);
                     if (wrongSha)
                     {
                         Assert.False(favorite.IsEffectivelyEnabled);
@@ -233,15 +282,19 @@ public sealed class SidebarPreviewVerificationTests
                     string inputId = (host == "Reader" ? "Archive" : host) + "TagPopoverInput";
                     await WaitAsync(window, () => Find<IdentitySuggestionBox>(window, inputId) is { IsKeyboardFocusWithin: true }, "the sidebar tag field");
                     IdentitySuggestionBox input = Visible<IdentitySuggestionBox>(window, inputId);
-                    const string tag = "sidebarpreviewfixture";
                     input.Text = tag;
                     TopLevel popup = TopLevel.GetTopLevel(input)!;
                     popup.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
                     popup.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-                    await WaitAsync(window, () => session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject).Count > 0, "the tag write");
-                    var saved = session.GetPublishedPrivateTagSnapshot().Snapshot!;
-                    Assert.Equal(tag, Assert.Single(saved.TagsOf(subject)).Name.Display);
-                    Assert.Single(saved.Tags);
+                    await CheckSavedTagAsync();
+
+                    async Task CheckSavedTagAsync()
+                    {
+                        await WaitAsync(window, () => session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject).Count > 0, "the tag write");
+                        var saved = session.GetPublishedPrivateTagSnapshot().Snapshot!;
+                        Assert.Equal(tag, Assert.Single(saved.TagsOf(subject)).Name.Display);
+                        Assert.Single(saved.Tags);
+                    }
                 }
                 finally { QuickTagPopover.Current?.Close(); }
             }
