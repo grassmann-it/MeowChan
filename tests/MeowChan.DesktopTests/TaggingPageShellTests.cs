@@ -8,6 +8,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -19,6 +21,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -29,6 +32,55 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class TaggingPageShellTests
 {
+    [Fact]
+    public void TheSelectedTaggingSurfaceFollowsLiveThemeResources() => WithTaggingPage(false, (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        Border bar = page.SelectionBar;
+        ThemeRuntimeHost theme = new(window.Resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        Assert.False(bar.IsVisible);
+        page.ShownList.SelectedIndex = 0;
+        Assert.True(bar.IsVisible);
+        Apply(null, PersonalDesignOverrides.Empty, SystemDesignSignals.None);
+        window.RequestedThemeVariant = ThemeVariant.Dark;
+        Check(ThemeVariant.Dark);
+        window.RequestedThemeVariant = ThemeVariant.Light;
+        Check(ThemeVariant.Light);
+
+        ThemeTokenParseResult parsed = ThemeTokenDocumentFile.Parse("""
+            {"format":"meowchan-theme","version":2,"tokens":1,"base":"Light",
+             "meta":{"id":"example.tagging","name":"Tagging","version":"1.0.0"},"density":{"preset":"comfortable"}}
+            """u8.ToArray());
+        Assert.True(parsed.Success, string.Join(", ", parsed.Diagnostics));
+        PersonalDesignOverrides larger = new(TypePersonalScale: 1.25, ShapeScale: 1.5);
+        CornerRadius before = bar.CornerRadius;
+        Apply(parsed.Document, larger, SystemDesignSignals.None);
+        Check(ThemeVariant.Light);
+        Assert.NotEqual(before, bar.CornerRadius);
+
+        Apply(parsed.Document, larger, new(HighContrast: true));
+        Check(ThemeVariant.Light);
+        page.ClearSelection();
+        Assert.False(bar.IsVisible);
+        return Task.CompletedTask;
+
+        void Apply(ThemeTokenDocument? document, PersonalDesignOverrides personal, SystemDesignSignals system) =>
+            Assert.True(theme.TryApplyConfiguration(document, ThemeColorOverrides.Empty, personal, system, out _));
+
+        void Check(ThemeVariant variant)
+        {
+            ContextGestures.Settle(window);
+            ThemePalette palette = Assert.IsType<ThemePalette>(theme.Current(variant));
+            Assert.Equal(palette.Colors["Workspace.Panel"], Assert.IsAssignableFrom<ISolidColorBrush>(bar.Background).Color);
+            Assert.Equal(palette.Colors["Workspace.Accent"], Assert.IsAssignableFrom<ISolidColorBrush>(bar.BorderBrush).Color);
+            Assert.True(bar.TryFindResource("Workspace.Accent.SelectionBar.LeftThickness", out object? thickness));
+            Assert.Equal(Assert.IsType<Thickness>(thickness), bar.BorderThickness);
+            Assert.True(bar.TryFindResource("Workspace.Shape.Radius.Control", out object? radius));
+            Assert.Equal(Assert.IsType<CornerRadius>(radius), bar.CornerRadius);
+            Assert.Equal(new Thickness(12, 4), bar.Padding);
+        }
+    });
+
     [Fact]
     public void LeavingTaggingClosesTheStampAndReleasesLegacyKeysUntilNeededAgain() => WithTaggingPage(false, async (window, session, _) =>
     {

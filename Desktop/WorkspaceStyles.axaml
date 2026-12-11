@@ -1983,17 +1983,10 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
     </Style>
-    <!-- DS-P3: information and success complete the message surface (WorkspaceBanner maps a severity to one of the four). -->
-    <Style Selector="Border.tagging-selection">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="Padding" Value="12,4" />
-    </Style>
     <Style Selector="MenuItem.danger">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
     </Style>
+    <!-- DS-P3: information and success complete the message surface (WorkspaceBanner maps a severity to one of the four). -->
     <Style Selector="Border.workspace-info">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
