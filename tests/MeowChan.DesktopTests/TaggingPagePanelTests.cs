@@ -470,7 +470,8 @@ public sealed class TaggingPagePanelTests
         Button chip = fixture.FindOrDefault<Button>(fixture.Panel, "ReaderMediaSidebarTagsEmpty") ?? fixture.Find<Button>(fixture.Panel, EditId);
         fixture.Click(chip);
         Control popup = await fixture.WaitForPopoverAsync();
-        Assert.Contains("file-4.png", fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        Assert.Equal(QuickTagPopover.DockHeading, fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        await fixture.ShowsAsync(4);
         Button stamp = fixture.Find<Button>(popup, "TaggingTagPopoverStamp");
         Assert.True(stamp.IsEffectivelyEnabled);
         fixture.Click(stamp);
@@ -667,7 +668,13 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitForEditorAsync();
         fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
         popup = await fixture.WaitForPopoverAsync();
-        Assert.Contains("file-3.png", fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        Assert.Equal(QuickTagPopover.DockHeading, fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        QuickTagSurface editor = Assert.IsType<QuickTagSurface>(QuickTagPopover.Current?.Surface);
+        editor.Input.Text = "available file tag";
+        Assert.True(await editor.CommitTypedAsync());
+        await fixture.WaitAsync(() => fixture.StoredTags(3).Contains("available file tag"), "the tag on the next available asset");
+        for (int number = 1; number <= fixture.Items.Length; number++)
+            Assert.Equal(number == 3 ? new[] { "available file tag" } : Array.Empty<string>(), fixture.StoredTags(number));
         fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
     }, missing: 2);
 
