@@ -37,6 +37,7 @@ public sealed class TaggingPageShellTests
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
         Border bar = page.SelectionBar;
+        Border header = Assert.Single(page.GetVisualDescendants().OfType<Border>(), border => border.Name == "TaggingColumnHeaderSurface");
         ThemeRuntimeHost theme = new(window.Resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
         Assert.False(bar.IsVisible);
         page.ShownList.SelectedIndex = 0;
@@ -54,9 +55,11 @@ public sealed class TaggingPageShellTests
         Assert.True(parsed.Success, string.Join(", ", parsed.Diagnostics));
         PersonalDesignOverrides larger = new(TypePersonalScale: 1.25, ShapeScale: 1.5);
         CornerRadius before = bar.CornerRadius;
+        double beforeHeaderHeight = header.MinHeight;
         Apply(parsed.Document, larger, SystemDesignSignals.None);
         Check(ThemeVariant.Light);
         Assert.NotEqual(before, bar.CornerRadius);
+        Assert.True(header.MinHeight > beforeHeaderHeight);
 
         Apply(parsed.Document, larger, new(HighContrast: true));
         Check(ThemeVariant.Light);
@@ -78,6 +81,11 @@ public sealed class TaggingPageShellTests
             Assert.True(bar.TryFindResource("Workspace.Shape.Radius.Control", out object? radius));
             Assert.Equal(Assert.IsType<CornerRadius>(radius), bar.CornerRadius);
             Assert.Equal(new Thickness(12, 4), bar.Padding);
+            Assert.Equal(palette.Colors["Workspace.Raised"], Assert.IsAssignableFrom<ISolidColorBrush>(header.Background).Color);
+            Assert.Equal(palette.Colors["Workspace.Border"], Assert.IsAssignableFrom<ISolidColorBrush>(header.BorderBrush).Color);
+            Assert.True(header.TryFindResource("Workspace.Size.TableHeader", out object? height));
+            Assert.Equal(Assert.IsType<double>(height), header.MinHeight);
+            Assert.Equal(new Thickness(0, 0, 0, 1), header.BorderThickness);
         }
     });
 

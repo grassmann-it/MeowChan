@@ -61,6 +61,39 @@ public sealed class WorkspaceToolTipTests
         }, preparePlatform: TransientPopupPolicy.Install);
 
     [Theory]
+    [InlineData("footer-band")]
+    [InlineData("workspace-dialog-footer")]
+    [InlineData("gallery-footer-tips")]
+    [InlineData("tip-above")]
+    public void TheCurrentFooterOrAnchorClassChoosesTheSideWhenBothSidesFit(string marker) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        Button anchor = new() { Content = "Action" };
+        StackPanel children = new() { Children = { anchor } };
+        Border footer = new() { Child = children, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        Control marked = marker switch
+        {
+            "gallery-footer-tips" => children,
+            "tip-above" => anchor,
+            _ => footer
+        };
+        ToolTip.SetTip(anchor, "Tooltip");
+        Window window = new() { Width = 480, Height = 300, Content = footer, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            CheckHover(window, anchor, tip => Assert.True(tip.Top >= Bounds(anchor, window).Bottom + 6));
+            marked.Classes.Add(marker);
+            CheckHover(window, anchor, tip => Assert.True(tip.Bottom <= Bounds(anchor, window).Top - 6));
+            marked.Classes.Remove(marker);
+            CheckHover(window, anchor, tip => Assert.True(tip.Top >= Bounds(anchor, window).Bottom + 6));
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void TooltipUsesTheOtherSideIfThePreferredSideHasNoSpace(bool anchorAtTop) =>

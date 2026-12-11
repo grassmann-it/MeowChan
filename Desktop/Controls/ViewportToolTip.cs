@@ -5,6 +5,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -16,9 +17,12 @@ namespace MeowChan.Desktop.Controls;
 internal static class ViewportToolTip
 {
     internal const double Gap = 8;
-    public static readonly CustomPopupPlacementCallback Place = placement => Position(placement);
-    public static readonly CustomPopupPlacementCallback PlaceAbove = placement => Position(placement, preferAbove: true);
-    public static readonly CustomPopupPlacementCallback PlaceBeside = placement => Position(placement, preferBeside: true);
+    public static readonly CustomPopupPlacementCallback Place = placement => Position(placement, preferAbove: PrefersAbove(placement.Target));
+    public static readonly CustomPopupPlacementCallback PlaceBeside = placement =>
+    {
+        bool above = PrefersAbove(placement.Target);
+        Position(placement, preferAbove: above, preferBeside: !above);
+    };
     public static readonly CustomPopupPlacementCallback PlaceInViewport = placement => Position(placement, limitToViewport: true);
 
     internal static void PlacePassivePopup(CustomPopupPlacement placement, Action close) =>
@@ -36,6 +40,21 @@ internal static class ViewportToolTip
         ArgumentNullException.ThrowIfNull(target);
         if (!target.Classes.Contains(AboveClass)) target.Classes.Add(AboveClass);
         return target;
+    }
+
+    // Match the footer's logical ancestry when positioning an open tip. Most controls never open one.
+    internal static bool PrefersAbove(Visual target)
+    {
+        if (target is not Control control) return false;
+        if (control.Classes.Contains(AboveClass)) return true;
+
+        for (ILogical? parent = ((ILogical)control).LogicalParent; parent != null; parent = parent.LogicalParent)
+        {
+            if (parent is not StyledElement element) continue;
+            if (element.StyleKey == typeof(Border) && (element.Classes.Contains("footer-band") || element.Classes.Contains("workspace-dialog-footer"))
+                || element.StyleKey == typeof(StackPanel) && element.Classes.Contains("gallery-footer-tips")) return true;
+        }
+        return false;
     }
 
     internal static void SetText(Control target, string text)
