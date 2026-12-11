@@ -219,7 +219,7 @@ public sealed class MediaFirstSidebarTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using RenderTargetBitmap picture = new(new PixelSize(600, 900));
-        ReaderMediaSidebar panel = new();
+        ReaderMediaSidebar panel = new(keepInlineEditor: true);
         // Tom 25.11. 19:55: “Das Medium wird nie verdeckt”; “ⓘ / Shift+I schaltet nur die Fakten”.
         panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true });
         panel.Describe("No. 7", "portrait.png", "", true);
@@ -254,7 +254,8 @@ public sealed class MediaFirstSidebarTests
             Assert.True(panel.Frame.Focus(NavigationMethod.Tab));
             Assert.True(panel.Details.IsEffectivelyVisible);
             Click(window, Center(panel.InfoToggle, window));
-            Assert.False(panel.InfoToggle.IsChecked);
+            Assert.True(panel.FactsFlyout.IsOpen);
+            panel.FactsFlyout.Hide();
             Assert.True(panel.DecisionRow.IsEffectivelyVisible);
         }
         finally { window.Close(); }
@@ -267,7 +268,7 @@ public sealed class MediaFirstSidebarTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using RenderTargetBitmap picture = new(new PixelSize(600, 600));
-        ReaderMediaSidebar panel = new();
+        ReaderMediaSidebar panel = new(keepInlineEditor: true);
         panel.Describe("No. 7", "same.png", "", true, mediumKey: "asset");
         panel.ShowPicture(picture, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "asset", picture.PixelSize);
         panel.SetTags(["sky"], null);
@@ -280,7 +281,6 @@ public sealed class MediaFirstSidebarTests
         try
         {
             window.Show();
-            if (!automatic) panel.ToggleDetails();
             Settle(window);
             Assert.True(panel.DecisionRow.IsEffectivelyVisible);
             double imageHeight = panel.Picture.Bounds.Height;
@@ -337,7 +337,7 @@ public sealed class MediaFirstSidebarTests
     public void ReleasingADecisionAfterTheTargetChangesDoesNotWriteEitherMedium(bool favorite) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ReaderMediaSidebar panel = new();
+        ReaderMediaSidebar panel = new(keepInlineEditor: true);
         int?[] ratings = [2, 4];
         bool[] favorites = [false, true];
         void Select(int index)
@@ -391,7 +391,7 @@ public sealed class MediaFirstSidebarTests
             var headBar = Assert.Single(panel.GetVisualDescendants().OfType<Border>(),
                 border => ControlAutomationPeer.CreatePeerForElement(border)?.GetAutomationId() == "ReaderMediaSidebarHeadOverlay");
             var details = SidePanelDesignTests.ById<Border>(panel, "ReaderMediaSidebarOverlay");
-            var editTags = SidePanelDesignTests.ById<Button>(details, "ReaderMediaSidebarEditTags");
+            var editTags = SidePanelDesignTests.ById<Button>(header, "ReaderMediaSidebarRateAndTag");
             var close = SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarClose");
             foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
@@ -529,7 +529,7 @@ public sealed class MediaFirstSidebarTests
         const string posterKey = "same-video-poster";
         int tagOpens = 0, playRequests = 0;
         int? rating = 2;
-        ReaderMediaSidebar panel = new()
+        ReaderMediaSidebar panel = new(keepInlineEditor: true)
         {
             BorderThickness = new Thickness(1, 0),
             OpenTagsAsync = (_, _) => { tagOpens++; return Task.CompletedTask; }
@@ -624,7 +624,7 @@ public sealed class MediaFirstSidebarTests
             first.Items[1].Command!.Execute(null);
             first.Menu.Hide();
             Assert.False(saved.MediaSidebarFacts);
-            Assert.True(sidebar.DecisionRow.IsEffectivelyVisible);
+            Assert.False(sidebar.DecisionRow.IsEffectivelyVisible);
             Assert.True(sidebar.RouteInfoKey(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame }));
             Assert.True(saved.MediaSidebarAutoHide);
             Settle(window);
@@ -640,7 +640,7 @@ public sealed class MediaFirstSidebarTests
     public void HoverRevealsAllTagsAndTheChevronKeepsThemOpenAfterLeaving() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ReaderMediaSidebar sidebar = new();
+        ReaderMediaSidebar sidebar = new(keepInlineEditor: true);
         sidebar.Describe("No. 42", "fixture.webm", "640 × 360", true, savedBytes: 4096);
         sidebar.SetSourceFacts("Board", "Reviewer", "25.11.", 4096, 8192, null);
         sidebar.SetTags(Enumerable.Range(1, 20).Select(i => $"tag {i}").ToArray(), null);
@@ -667,7 +667,7 @@ public sealed class MediaFirstSidebarTests
             Assert.Equal(card, sidebar.Card.Bounds);
             Assert.Contains(window.OpenedPopups, popup => popup.Child?.IsVisualAncestorOf(more) == true);
             Assert.Contains(more.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "tag 20");
-            Assert.Contains(more.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Texts.T("media.fact.source"));
+            Assert.DoesNotContain(more.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Texts.T("media.fact.source"));
             window.MouseMove(leave);
             BooruComponentDispatcher.WaitUntil(() => !more.IsEffectivelyVisible, "leaving releases the hover expansion");
             Click(window, Center(chevron, window));
@@ -689,7 +689,7 @@ public sealed class MediaFirstSidebarTests
     });
 
     [Fact]
-    public void ExpansionOnlyAddsFactsMissingFromTheCurrentLayout() => BooruComponentDispatcher.Run(() =>
+    public void FactsPopupListsEachValueOnceAndUpdatesSplitSizes() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ReaderMediaSidebar sidebar = new();
@@ -700,13 +700,10 @@ public sealed class MediaFirstSidebarTests
         {
             window.Show();
             Settle(window);
-            var toggle = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarExpand");
-            var rows = SidePanelDesignTests.ById<ScrollViewer>(sidebar, "ReaderMediaSidebarExpanded");
-            Assert.False(toggle.IsEffectivelyVisible);
-            Assert.False(rows.IsEffectivelyVisible);
-            Click(window, Center(sidebar.InfoToggle, window));
-            Assert.True(toggle.IsEffectivelyVisible);
-            Click(window, Center(toggle, window));
+            Rect frame = sidebar.Frame.Bounds;
+            ContextGestures.Click(sidebar.InfoToggle);
+            Assert.True(sidebar.FactsFlyout.IsOpen);
+            ScrollViewer rows = sidebar.FactsFlyout.Body;
             string[] Labels() => rows.GetVisualDescendants().OfType<TextBlock>()
                 .Where(t => t.Classes.Contains("workspace-meta") && t.IsEffectivelyVisible)
                 .Select(t => t.Text ?? "").ToArray();
@@ -714,21 +711,15 @@ public sealed class MediaFirstSidebarTests
                 Assert.Single(Labels(), label => label == Texts.T(key));
             Assert.DoesNotContain(Texts.T("media.fact.saved"), Labels());
             Assert.DoesNotContain(Texts.T("media.fact.source"), Labels());
-            sidebar.SetTags(["sky"], null);
-            Click(window, Center(sidebar.InfoToggle, window));
-            Assert.True(rows.IsEffectivelyVisible);
-            Assert.DoesNotContain(Texts.T("media.fact.file"), Labels());
             sidebar.SetSourceFacts("Board", "Author", "25.11.", 4096, 8192, null);
-            Settle(window);
+            ContextGestures.Settle(TopLevel.GetTopLevel(rows)!);
             Assert.Single(Labels(), label => label == Texts.T("media.fact.saved"));
             Assert.Single(Labels(), label => label == Texts.T("media.fact.source"));
-            BooruReviewTestPlatform.Resize(window, 320);
             Assert.Single(Labels(), label => label == Texts.T("media.fact.file"));
-            sidebar.SetSourceFacts("Board", "Author", "25.11.", 4096, 4096, null);
-            sidebar.SetTags([], null);
-            BooruReviewTestPlatform.Resize(window, 831);
-            Assert.False(rows.IsEffectivelyVisible);
-            Assert.False(toggle.IsEffectivelyVisible);
+            Assert.Equal(frame, sidebar.Frame.Bounds);
+            sidebar.Describe("No. 43", "next.png", "", true, mediumKey: "next");
+            Assert.False(sidebar.FactsFlyout.IsOpen);
+            Assert.False(sidebar.Details.IsEffectivelyVisible);
         }
         finally { window.Close(); }
     });
@@ -755,7 +746,7 @@ public sealed class MediaFirstSidebarTests
     [InlineData(320, true)]
     [InlineData(480, false)]
     [InlineData(480, true)]
-    public void DockingReservesSpaceAndOverlayLeavesTheImageStable(int width, bool portrait) => BooruComponentDispatcher.Run(() =>
+    public void DetailsAndRateAndTagKeepTheDockedImageStable(int width, bool portrait) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -807,9 +798,10 @@ public sealed class MediaFirstSidebarTests
                         window.PlatformImpl!.Resize(new Size(captureWidth, 900), WindowResizeReason.User);
                         foreach (bool shown in FactsStates)
                         {
-                            panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarFacts = shown });
+                            if (shown) panel.ToggleDetails();
                             Settle();
                             Capture($"{language}-{captureWidth}-facts-{(shown ? "on" : "off")}");
+                            panel.FactsFlyout.Hide();
                         }
                     }
                 }
@@ -824,20 +816,18 @@ public sealed class MediaFirstSidebarTests
             Assert.Equal("2 / 64", SidePanelDesignTests.ById<TextBlock>(panel, "ReaderMediaSidebarPosition").Text);
             Rect full = In(panel.Card), image = In(panel.Picture);
             Assert.Equal(In(panel.Frame).Center.Y, image.Center.Y, 0.5);
-            Assert.True(details.IsVisible);
-            Assert.True(overlay.IsVisible);
-            var compactFacts = SidePanelDesignTests.ById<MediaSidebarFacts>(panel, "ReaderMediaSidebarFacts");
-            Assert.False(compactFacts.IsEffectivelyVisible);
-            Assert.True(panel.DecisionRow.IsEffectivelyVisible);
-            Assert.False(panel.InfoToggle.IsChecked);
-            Click(window, Center(panel.InfoToggle, window));
-            Assert.True(compactFacts.IsEffectivelyVisible);
-            Assert.True(panel.InfoToggle.IsChecked);
-            Click(window, Center(panel.InfoToggle, window));
-            Assert.False(compactFacts.IsEffectivelyVisible);
-            Assert.True(panel.DecisionRow.IsEffectivelyVisible);
-            BooruComponentDispatcher.Wait(panel.EditTagsAsync());
-            Assert.Same(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarEditTags"), tagAnchor);
+            Assert.False(details.IsVisible);
+            Assert.False(overlay.IsVisible);
+            Assert.False(panel.FactsFlyout.IsOpen);
+            ContextGestures.Click(panel.InfoToggle);
+            Assert.True(panel.FactsFlyout.IsOpen);
+            Assert.Equal(full, In(panel.Card));
+            Assert.Equal(image, In(panel.Picture));
+            ContextGestures.Click(panel.InfoToggle);
+            Assert.False(panel.FactsFlyout.IsOpen);
+            Button edit = SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag");
+            ContextGestures.Click(edit);
+            Assert.Same(edit, tagAnchor);
             Assert.True(panel.DecisionRow.RequestRating(4));
             Assert.Contains(MediaRatingText.Value(4), panel.LiveText);
             Assert.Equal(4, panel.DecisionRow.View.Rating);
@@ -855,24 +845,16 @@ public sealed class MediaFirstSidebarTests
             Assert.DoesNotContain(panel.Badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Rating);
             panel.DecisionRow.RequestRating(3);
 
-            panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true, MediaSidebarInfo = "Off" });
-            Settle();
-            full = In(panel.Card);
-            image = In(panel.Picture);
-            panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true });
             window.MouseMove(new Point(width / 2, 150));
             Settle();
-            Assert.True(overlay.IsVisible);
-            Assert.Equal(full, In(panel.Card));
-            Assert.Equal(image, In(panel.Picture));
-            Assert.Equal(In(panel.Frame).Bottom, In(overlay).Bottom, 0.5);
-            Assert.True(overlay.Bounds.Height >= 100);
-            Assert.Equal(In(panel.Frame).Width, overlay.Bounds.Width, 0.5);
-            Color background = Assert.IsAssignableFrom<ISolidColorBrush>(overlay.Background).Color;
+            Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+            Assert.False(overlay.IsVisible);
+            Border head = Assert.IsType<Border>(panel.HeaderRow.GetVisualAncestors().First(control => control is Border));
+            Color background = Assert.IsAssignableFrom<ISolidColorBrush>(head.Background).Color;
             string ColorOf(string token)
             {
-                Color c = Assert.IsAssignableFrom<ISolidColorBrush>(overlay.Child!.FindResource(ThemeVariant.Dark, token)).Color;
-                return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+                Color color = Assert.IsAssignableFrom<ISolidColorBrush>(panel.HeaderRow.FindResource(ThemeVariant.Dark, token)).Color;
+                return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
             }
             foreach (string backdrop in ContrastBackdrops)
             {
@@ -881,87 +863,21 @@ public sealed class MediaFirstSidebarTests
                 Assert.True(ContrastRules.Contrast(ColorOf("Workspace.Favorite"), surface) >= 3);
                 Assert.True(ContrastRules.Contrast(ColorOf("Workspace.Accent"), surface) >= 3);
             }
-            Assert.False(panel.FavoriteButton.Focus(NavigationMethod.Tab));
-            Assert.False(panel.FavoriteButton.IsTabStop);
-            var ratingBar = SidePanelDesignTests.ById<GalleryDecisionRow>(panel, "ReaderMediaSidebarDecision");
-            var facts = SidePanelDesignTests.ById<MediaSidebarFacts>(panel, "ReaderMediaSidebarFacts");
-            Control frame = SidePanelDesignTests.ById<Control>(panel, "ReaderMediaSidebarFrame");
-            Button edit = SidePanelDesignTests.ById<Button>(overlay, "ReaderMediaSidebarEditTags");
-            Button star = SidePanelDesignTests.ById<Button>(ratingBar, "ReaderMediaSidebarDecisionRating4");
-            Control[] actions = [SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarInfoToggle"),
-                SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarOpen"),
-                SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarSettings"),
-                SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarClose"),
-                SidePanelDesignTests.ById<Button>(overlay, "ReaderMediaSidebarTagsToggle"), edit, star];
-            Assert.True(frame.Focus(NavigationMethod.Tab));
-            foreach (Control action in actions)
-            {
-                Assert.False(action.Focus(NavigationMethod.Tab));
-                Assert.False(action.IsTabStop);
-                Assert.Same(frame, window.FocusManager!.GetFocusedElement());
-            }
-            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-            Settle();
-            Assert.DoesNotContain(window.FocusManager!.GetFocusedElement(), actions);
-            Assert.True(frame.Focus(NavigationMethod.Tab));
-            tagAnchor = null;
-            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            Settle();
-            Assert.Null(tagAnchor);
-            Assert.Equal(3, rating);
-            Click(window, Center(star, window));
-            Assert.Equal(4, rating);
-            Assert.Same(frame, window.FocusManager!.GetFocusedElement());
-            Click(window, Center(edit, window));
-            Assert.Same(edit, tagAnchor);
-            Assert.True(details.IsVisible);
-            Assert.Same(panel.Frame, window.FocusManager!.GetFocusedElement());
-            Assert.False(panel.DecisionRow.FocusRating());
-            window.KeyDown += RouteInfo;
-            try
-            {
-                window.KeyPressQwerty(PhysicalKey.I, RawInputModifiers.Shift);
-                window.KeyReleaseQwerty(PhysicalKey.I, RawInputModifiers.Shift);
-                Settle();
-                Assert.False(facts.IsEffectivelyVisible);
-                Assert.True(ratingBar.IsEffectivelyVisible);
-                Assert.Same(panel.Frame, window.FocusManager!.GetFocusedElement());
-            }
-            finally { window.KeyDown -= RouteInfo; }
-            void RouteInfo(object? sender, KeyEventArgs e) => panel.RouteInfoKey(e);
-
-            panel.ConfigureInfo(ReaderMediaPreferences.Default);
-            Settle();
-            Assert.True(details.IsVisible);
             Assert.True(In(panel.Frame).Contains(In(panel.Picture)));
-            Assert.Equal(In(panel.Card).Bottom + 8, In(details).Top, 0.5);
-            double withFacts = details.Bounds.Height;
-            Assert.True(panel.InfoToggle.IsChecked);
-            Assert.True(facts.IsEffectivelyVisible);
-            Assert.InRange(details.Bounds.Height, 1, 360);
-            Assert.True(panel.Card.Bounds.Height >= 900 * 0.55);
             Assert.Equal(In(panel.Frame).Center.Y, In(panel.Picture).Center.Y, 0.5);
-            Assert.False(In(overlay).Intersects(In(panel.Frame)));
 
-            Click(window, Center(panel.InfoToggle, window));
-            panel.Describe("No. 42", "next.jpg", "", true);
-            Settle();
-            Assert.False(facts.IsEffectivelyVisible);
-            Assert.True(details.Bounds.Height < withFacts);
+            Assert.True(panel.Frame.Focus(NavigationMethod.Tab));
             var infoKey = new KeyEventArgs { Key = Key.I, KeyModifiers = KeyModifiers.Shift, Source = panel.Frame };
             Assert.True(panel.RouteInfoKey(infoKey));
             Assert.True(infoKey.Handled);
-            Assert.True(facts.IsEffectivelyVisible);
+            Assert.True(panel.FactsFlyout.IsOpen);
             window.PlatformImpl!.Resize(new Size(width, 380), WindowResizeReason.User);
             Settle();
-            Assert.True(details.IsVisible);
-            Assert.True(panel.InfoToggle.IsChecked);
+            Assert.False(details.IsVisible);
             Assert.Contains(CommandCatalog.Label("media.sidebar.info"), ToolTip.GetTip(panel.InfoToggle)?.ToString());
             window.PlatformImpl.Resize(new Size(width, 392), WindowResizeReason.User);
             Settle();
-            Assert.True(details.IsVisible);
+            Assert.False(details.IsVisible);
             Assert.Equal(panel.Card.Bounds.Height - 2, panel.Frame.Bounds.Height, 0.5);
         }
         finally { window.Close(); Texts.SetLanguage(previous); }

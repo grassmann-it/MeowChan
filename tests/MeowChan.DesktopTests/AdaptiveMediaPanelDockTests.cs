@@ -1341,6 +1341,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 await host.EnqueueTagQueueAsync(items);
 
                 int sharedWidth = 372;
+                MediaPanelSide sharedSide = MediaPanelSide.Right;
                 List<int> savedWidths = [];
                 List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
                 List<bool> savedEnabled = [];
@@ -1348,7 +1349,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 {
                     TagServices = host.SelectionTagServices(),
                     OpenGallery = (_, _) => Task.CompletedTask,
-                    ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = sharedWidth, PanelSide = MediaPanelSide.Right },
+                    ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = sharedWidth, PanelSide = sharedSide },
                     SavePanelWidth = width => { sharedWidth = width; savedWidths.Add(width); },
                     SavePanelDock = (placement, height) => savedDock.Add((placement, height)),
                     SavePanelEnabled = enabled => savedEnabled.Add(enabled)
@@ -1427,6 +1428,33 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                         Assert.True(detailsLeft >= cardRight - 0.5, $"Preview left ({cardRight}) of details ({detailsLeft}) at {width}x900");
                     }
                 }
+                // The Tagging page keeps its editor, and the info popup leaves it and the preview in place.
+                foreach ((MediaPanelSide side, MediaSidebarPlacement placement, int width, bool bottom) in new[]
+                {
+                    (MediaPanelSide.Left, MediaSidebarPlacement.Right, 1920, false),
+                    (MediaPanelSide.Right, MediaSidebarPlacement.Right, 1920, false),
+                    (MediaPanelSide.Right, MediaSidebarPlacement.Bottom, 950, true),
+                    (MediaPanelSide.Right, MediaSidebarPlacement.Auto, 360, true)
+                })
+                {
+                    sharedSide = side;
+                    page.ApplyPanelPlacement(placement, save: false);
+                    Settle(window, width, 900);
+                    Assert.Equal(bottom, panel.IsBottomDock);
+                    if (!bottom) Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
+                    Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+                    Rect frame = panel.Frame.Bounds;
+                    Assert.False(panel.FactsFlyout.IsOpen);
+                    ContextGestures.Click(panel.InfoToggle);
+                    Assert.True(panel.FactsFlyout.IsOpen);
+                    Assert.DoesNotContain(panel.FactsFlyout.Body, panel.GetVisualDescendants());
+                    Assert.Equal(frame, panel.Frame.Bounds);
+                    ContextGestures.Click(panel.InfoToggle);
+                    Assert.False(panel.FactsFlyout.IsOpen);
+                }
+                page.ApplyPanelPlacement(MediaSidebarPlacement.Auto, save: false);
+                Settle(window, 950, 900);
+
                 // PanelResizeGrip resizes and resets TaggingPanelDockHeight separately from shared MediaLayout.PanelWidth.
                 PanelResizeGrip grip = page.PanelResizeGrip;
                 Assert.Equal(Orientation.Horizontal, grip.Orientation);
@@ -1566,7 +1594,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
                 if (expectBottom)
                 {
-                    Assert.False(sidebar.TagsHeader.IsEffectivelyVisible);
+                    Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
                     Assert.False(sidebar.ShowsSourceTagContent);
                     Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
                     Rect detailsRect = BooruMediaSidebarTests.In(sidebar.DetailsColumnForTests, sidebar);
@@ -1586,15 +1614,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
             Assert.False(presentation.IsPictureExposed);
 
-            // Info-Dock expands and collapses cleanly while docked at the bottom.
-            ScrollViewer facts = BooruMediaSidebarTests.ById<ScrollViewer>(sidebar, "BooruMediaFacts");
-            Assert.False(facts.IsEffectivelyVisible);
+            // Opening the facts popup leaves the preview slot unchanged.
+            ScrollViewer facts = sidebar.FactsFlyout.Body;
+            Assert.False(sidebar.FactsFlyout.IsOpen);
+            Rect previewBeforeFacts = sidebar.PreviewFrameForTests.Bounds;
             BooruMediaSidebarTests.ExpandInfo(sidebar, window);
             Assert.True(facts.IsEffectivelyVisible);
             Assert.True(facts.Bounds.Height > 0);
+            Assert.Equal(previewBeforeFacts, sidebar.PreviewFrameForTests.Bounds);
             sidebar.ToggleFacts();
             Settle(window, 640, 900);
-            Assert.False(facts.IsEffectivelyVisible);
+            Assert.False(sidebar.FactsFlyout.IsOpen);
 
             // PanelResizeGrip resizes and resets BooruMediaSidebarDockHeight separately from shared MediaLayout.PanelWidth.
             PanelResizeGrip grip = Assert.IsType<PanelResizeGrip>(view.MediaSidebarResizeGrip);

@@ -55,7 +55,7 @@ public partial class MainWindow
     private InspectorMediaPostOrigin? _inspectorMediaPostOrigin;
     private InspectorMediaPostOrigin? _pendingInspectorMediaReturn;
     private bool _inspectingMediaPost;
-    private double _inspectorSplitDragWidth;
+    private int _inspectorSplitDragStartPercent;
     private int _inspectorSplitDragPercent;
     private readonly Button _inspectorSplitRateAndTag = new()
     {
@@ -97,8 +97,7 @@ public partial class MainWindow
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
-            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit,
-            SaveFactsSetting = SaveInspectorMediaFacts
+            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
@@ -165,15 +164,12 @@ public partial class MainWindow
         };
 
         InspectorSplitGrip.ResizeStarted = () =>
-        {
-            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[0].ActualWidth;
-            _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
-        };
+            _inspectorSplitDragStartPercent = _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         InspectorSplitGrip.ResizeMoved = delta =>
         {
             double width = InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip;
             if (width <= 0) return;
-            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth + delta) / width));
+            SetInspectorSplitPercent(InspectorDividerPercent(_inspectorSplitDragStartPercent, delta, width));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -185,6 +181,10 @@ public partial class MainWindow
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
         InspectorPostBody.SizeChanged += (_, _) => QueueInspectorContentLayout();
         InspectorPreviewSlot.SizeChanged += (_, _) => QueueInspectorContentLayout();
+        WorkspaceContentGrid.LayoutUpdated += (_, _) =>
+        {
+            if (_inspectorMediaDockPlacementPending) QueueInspectorContentLayout();
+        };
     }
 
     private DeferredLayoutUpdate? _inspectorContentLayoutUpdate;
@@ -193,6 +193,10 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         bool redocked = _inspectorMediaDockPlacementPending;
+        // The size for the old edge can be below the new edge's minimum. Keep the
+        // current preview mounted until both the dock and its slot are arranged again.
+        if (redocked && InspectorPreviewSlot.IsEffectivelyVisible
+            && (!WorkspaceContentGrid.IsArrangeValid || !InspectorPreviewSlot.IsArrangeValid)) return;
         _inspectorMediaDockPlacementPending = false;
         ApplyInspectorContentDensity();
         ApplyInspectorSplit();
@@ -266,6 +270,11 @@ public partial class MainWindow
         _config.InspectorSplitPostsPercent = percent;
         ApplyInspectorSplit();
     }
+
+    // Both splits use star tracks with minimum sizes. A measured track can already be
+    // clamped, so its current width is not necessarily the percentage set by the user.
+    private static int InspectorDividerPercent(int startPercent, double delta, double available) =>
+        (int)Math.Round(startPercent + 100 * delta / available);
 
     private void SaveInspectorSplitPercent()
     {
@@ -458,19 +467,8 @@ public partial class MainWindow
         && ReferenceEquals(InspectorSplitCurrent, entry) && ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
         && AllowsInspectorSplitMedia(entry);
 
-    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar) => sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config) with
-    {
-        MediaSidebarInfo = "Auto",
-        MediaSidebarFacts = _config.InspectorSplitFacts
-    });
-
-    private void SaveInspectorMediaFacts(bool visible)
-    {
-        _config.InspectorSplitFacts = visible;
-        ConfigureInspectorMediaFacts(InspectorSplitMedia);
-        if (InspectorMediaStage is { } stage) ConfigureInspectorMediaFacts(stage);
-        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorSplitFacts = visible), "inspector.split-facts");
-    }
+    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar) =>
+        sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config));
 
     private void RefreshInspectorSplitRateAndTag()
     {

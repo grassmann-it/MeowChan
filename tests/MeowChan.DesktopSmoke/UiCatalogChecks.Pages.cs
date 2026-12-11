@@ -114,9 +114,9 @@ internal static partial class UiCatalogChecks
         await PageAsync(w, "page-reader", "Reader, Posts tab, showcase thread", reenter: () => Enter(w, "reader"), verify: narrow =>
         {
             if (narrow) return;
-            var metadata = Need<ScrollViewer>(a, "ReaderMediaSidebarMetadataSlot");
-            Require(metadata.IsEffectivelyVisible && metadata.Viewport.Height > 0 && metadata.Extent.Height <= metadata.Viewport.Height + 1,
-                "The standard Reader sidebar clips the metadata beside its picture.");
+            ReaderMediaSidebar sidebar = a.MediaSidebar!;
+            Require(!sidebar.Details.IsEffectivelyVisible && !sidebar.FactsFlyout.IsOpen && sidebar.Frame.Bounds.Height > 0,
+                "The Reader sidebar reserves layout space for its closed file details.");
         });
         TabControl tabs = Named<TabControl>(a, "ArchiveContentTabs");
         await StepAsync("reader-media-tab", async () => { tabs.SelectedIndex = 1; await Settle(w, 600); UiCatalog.Record(w, "reader-media-tab", Standard, "Media tab of the reader"); });

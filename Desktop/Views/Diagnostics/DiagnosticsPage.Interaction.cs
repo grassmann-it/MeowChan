@@ -77,12 +77,16 @@ public partial class DiagnosticsPage
             && !DiagnosticGrid.IsKeyboardFocusWithin && !platformGrid.IsKeyboardFocusWithin)
             return false;
         bool fromPlatform = CurrentDiagnosticLead == null && platformGrid.SelectedItem != null;
+        DataGrid returnGrid = fromPlatform ? platformGrid : DiagnosticGrid;
+        // Clearing either table raises SelectionChanged synchronously and can hide
+        // the detail editor before RefreshSelection receives the original table.
+        returnGrid.Focus(NavigationMethod.Tab);
         _diagnosticSelection = [];
         _diagnosticLead = null;
         _diagnosticSelectionRemoved = false;
         ClearOtherSelection(DiagnosticGrid);
         ClearOtherSelection(platformGrid);
-        RefreshSelection(fromPlatform ? platformGrid : DiagnosticGrid, NavigationMethod.Tab);
+        RefreshSelection();
         return true;
     }
 

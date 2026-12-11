@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -28,13 +29,24 @@ internal sealed class PanelDockDrag
 
             long revision = ++_revision;
             Size windowSize = root.ClientSize;
-            var focused = root.FocusManager?.GetFocusedElement();
+            Control? focused = root.FocusManager?.GetFocusedElement() as Control;
+            NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
             return new(panel, () => ready() && revision == _revision && root.ClientSize == windowSize, show =>
             {
                 if (show && focused is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } focus
                     && !ReferenceEquals(root.FocusManager?.GetFocusedElement(), focus))
                     focus.Focus(WorkspaceFocusInput.ForTransfer(focus));
                 Show(show);
+                if (!show && panel is Visual dock && focused != null && dock.IsVisualAncestorOf(focused))
+                {
+                    // Capture release and an optional drop both run before this callback.
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (TopLevel.GetTopLevel(focused) == root && focused.IsEffectivelyVisible && focused.IsEffectivelyEnabled
+                            && root.FocusManager?.GetFocusedElement() is null or TopLevel)
+                            focused.Focus(focusMethod);
+                    }, DispatcherPriority.Loaded);
+                }
             }, FindDrop);
         });
 

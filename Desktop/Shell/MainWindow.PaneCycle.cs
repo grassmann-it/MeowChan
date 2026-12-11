@@ -8,7 +8,7 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private readonly record struct PaneFocus(Control? Target, Control? Scope = null);
+    private readonly record struct PaneFocus(Control? Target, Control? Scope = null, Func<NavigationMethod, bool>? Focus = null);
 
     // Targets are resolved against the current page and dock without opening or selecting anything.
     private PaneFocus[] WorkspaceFocusPanes() => _selectedPage switch
@@ -21,7 +21,7 @@ public partial class MainWindow
                 ? new(InspectorMediaStage, InspectorMediaStageHost)
                 : new(InspectorSplitMedia)
         ],
-        WorkspacePage.Media when _mediaPage is { } media => [new(media.Grid), new(media.Panel)],
+        WorkspacePage.Media when _mediaPage is { } media => [new(media.Grid, Focus: media.FocusGridNow), new(media.Panel)],
         WorkspacePage.Archive when _archivePage is { } archive =>
         [
             new(archive.ThreadListFocusTarget, archive.ThreadListFocusScope),
@@ -50,8 +50,10 @@ public partial class MainWindow
         {
             index = (index + direction + panes.Length) % panes.Length;
             if (index == current) return;
-            if (panes[index].Target is { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true } target
-                && TopLevel.GetTopLevel(target) == this && target.Focus(NavigationMethod.Tab))
+            PaneFocus pane = panes[index];
+            if (pane.Target is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } target
+                && TopLevel.GetTopLevel(target) == this
+                && (pane.Focus?.Invoke(NavigationMethod.Tab) ?? (target.Focusable && target.Focus(NavigationMethod.Tab))))
             {
                 e.Handled = true;
                 return;

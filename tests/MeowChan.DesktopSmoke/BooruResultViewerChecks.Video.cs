@@ -138,9 +138,9 @@ internal static partial class BooruResultViewerChecks
             await CheckVideoFitAsync(details, preview, size, "details / list / wide");
             view.ApplyMediaSidebarWidthForTests(260);
             await ResizeVideoWindowAsync(window, 900, 640);
-            sidebar.ShowFacts(true);
+            sidebar.ToggleFacts();
             await CheckVideoFitAsync(details, preview, size, "details / list / narrow / info expanded");
-            sidebar.ShowFacts(false);
+            sidebar.ToggleFacts();
             view.SetResultView(BooruResultView.Grid, save: false);
             details = await FindPlayingVideoAsync(sidebar, withAudio);
             await CheckVideoFitAsync(details, preview, size, "details / grid / narrow / info collapsed");

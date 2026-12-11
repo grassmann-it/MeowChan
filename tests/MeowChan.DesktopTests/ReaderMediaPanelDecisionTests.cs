@@ -18,21 +18,17 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderMediaPanelDecisionTests
 {
     [Theory]
-    [InlineData("reader", 240)]
-    [InlineData("reader", 280)]
-    [InlineData("reader", 360)]
-    [InlineData("reader", 480)]
-    [InlineData("media", 240)]
-    [InlineData("media", 280)]
-    [InlineData("media", 360)]
-    [InlineData("media", 480)]
+    [InlineData("tagging", 240)]
+    [InlineData("tagging", 280)]
+    [InlineData("tagging", 360)]
+    [InlineData("tagging", 480)]
     public void ThePanelShowsAndWritesTheCurrentRatingAndFavorite(string context, int width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         int? rating = 3;
         bool favorite = false;
         Control? editorAnchor = null;
-        ReaderMediaSidebar sidebar = new() { Width = width, DecisionKeyContext = context,
+        ReaderMediaSidebar sidebar = new(keepInlineEditor: true) { Width = width, DecisionKeyContext = context,
             OpenTagsAsync = (anchor, _) => { editorAnchor = anchor; return Task.CompletedTask; } };
         sidebar.Describe("No. 42", "picture.png", "640×480", true, savedBytes: 4096);
         sidebar.ConfigureRating(() => true, () => rating, value => { rating = value; return Task.CompletedTask; });
@@ -45,8 +41,9 @@ public sealed class ReaderMediaPanelDecisionTests
             window.UpdateLayout();
             // Tom 19:55: “ⓘ / Shift+I schaltet nur die Fakten ... Sterne und Tags bleiben.”
             Assert.Single(sidebar.GetVisualDescendants().OfType<GalleryDecisionRow>(), row => row.IsEffectivelyVisible);
-            var facts = SidePanelDesignTests.ById<MediaSidebarFacts>(sidebar, "ReaderMediaSidebarFacts");
-            Assert.True(facts.IsEffectivelyVisible);
+            Assert.False(sidebar.FactsFlyout.IsOpen);
+            Click(sidebar.InfoToggle);
+            Assert.True(sidebar.FactsFlyout.IsOpen);
             Click(sidebar.InfoToggle);
             window.UpdateLayout();
             GalleryDecisionRow decision = Assert.Single(sidebar.GetVisualDescendants().OfType<GalleryDecisionRow>(), row => row.IsEffectivelyVisible);
@@ -71,7 +68,7 @@ public sealed class ReaderMediaPanelDecisionTests
             if (tagCount.IsEffectivelyVisible && tagCount.IsChecked != true) ContextGestures.Click(tagCount);
             ContextGestures.Settle(window);
             Assert.Contains(tags.GetVisualDescendants().OfType<TextBlock>(), block => block.IsEffectivelyVisible && block.Text == "sample");
-            Assert.False(facts.IsEffectivelyVisible);
+            Assert.False(sidebar.FactsFlyout.IsOpen);
             Assert.True(edit.IsEffectivelyVisible);
             Assert.Equal(decision.TranslatePoint(default, sidebar)!.Value.Y, edit.TranslatePoint(default, sidebar)!.Value.Y, 0.5);
             Click(edit);
@@ -140,7 +137,7 @@ public sealed class ReaderMediaPanelDecisionTests
                 return edited.Count == 1 ? close.Task : Task.CompletedTask;
             };
             window.UpdateLayout();
-            var edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarEditTags");
+            var edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
             Assert.True(edit.IsEffectivelyVisible);
             Assert.True(edit.IsEffectivelyEnabled);
             Assert.Null(edit.Flyout);
@@ -186,7 +183,7 @@ public sealed class ReaderMediaPanelDecisionTests
     public void PendingDecisionsBelongToTheirMediaEvenAfterReturningToTheFirst(bool favorite) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ReaderMediaSidebar sidebar = new();
+        ReaderMediaSidebar sidebar = new(keepInlineEditor: true);
         Window window = new() { Content = sidebar, Width = 500, Height = 800 };
         TaskCompletionSource first = new(), second = new();
         List<(string Target, int? Rating)> writes = [];

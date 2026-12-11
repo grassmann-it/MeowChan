@@ -75,7 +75,7 @@ public sealed class MediaSingleFileTagScopeTests
                 }, "the filtered occurrence and its verified image in the inspector");
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 if (action == "inspector-shortcut") TagShortcut(panel.Frame);
-                else Click(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarEditTags"));
+                else Click(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag"));
             }
             else if (action == "menu")
             {

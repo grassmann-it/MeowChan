@@ -1,0 +1,168 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Favorites;
+using MeowChan.Gallery;
+using MeowChan.Tags;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class DockedMediaFlyoutTests
+{
+    [Theory]
+    [InlineData(true, false, 1920, MediaSidebarPlacement.Right)]
+    [InlineData(false, false, 1920, MediaSidebarPlacement.Right)]
+    [InlineData(false, true, 1440, MediaSidebarPlacement.Bottom)]
+    [InlineData(false, true, 650, MediaSidebarPlacement.Auto)]
+    public void MediaAndArchiveSaveThroughTheSamePopupOnAllDocks(bool left, bool bottom, int width, MediaSidebarPlacement placement) =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
+        {
+            page.ConfigurePanelInfo(ReaderMediaPreferences.Default with
+            {
+                MediaSidebarInfo = "Always", MediaSidebarFacts = true, MediaSidebarPinned = true
+            });
+            page.ApplyLayout(page.PageLayout with
+            {
+                Panel = true, TagList = false, PanelSide = left ? MediaPanelSide.Left : MediaPanelSide.Right
+            }, save: false);
+            page.RestorePanelDock(placement, AdaptiveMediaDockRules.BottomHeightDefault);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return page.IsPanelShown && page.Panel is ReaderMediaSidebar { CanUseMediaActions: true };
+            }, "the verified Media dock");
+
+            ReaderMediaSidebar mediaPanel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            Assert.Equal(bottom, mediaPanel.IsBottomDock);
+            if (!bottom)
+                Assert.Equal(left, InWindow(mediaPanel) < InWindow(page.Grid));
+            MediaLibraryEntry entry = page.PanelRow!.Entry;
+            var subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
+            FavoriteAssetKey key = new(entry.Thread, entry.MediaId!, entry.Variant!, entry.Sha256!);
+            await CheckFactsAsync(mediaPanel);
+            await CheckWritesAsync(session, subject, key, Star(mediaPanel), mediaPanel.Frame, "media");
+
+            window.FindControl<Button>("ArchiveNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ArchivePage archive = window.ArchivePage;
+            archive.ApplyReaderMediaPreferences(archive.ReaderMedia with
+            {
+                Sidebar = true, SidebarAlways = true, SidebarRight = !left, SidebarPlacement = placement,
+                MediaSidebarInfo = "Always", MediaSidebarFacts = true, MediaSidebarPinned = true
+            });
+            await archive.LoadThreadAsync(entry.Thread);
+            await archive.MediaLoadTask;
+            ListBox posts = archive.FindControl<ListBox>("ArchivePosts")!;
+            posts.SelectedItem = Assert.Single(posts.Items.OfType<ArchivePostRow>(), post => post.Id == entry.PostId);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return archive.IsMediaSidebarShown && archive.MediaSidebar is { CanUseMediaActions: true };
+            }, "the verified Archive dock");
+
+            ReaderMediaSidebar archivePanel = archive.MediaSidebar!;
+            Assert.Equal(bottom, archivePanel.IsBottomDock);
+            if (!bottom)
+                Assert.Equal(left, InWindow(archivePanel) < InWindow(posts));
+            await CheckFactsAsync(archivePanel);
+            await CheckWritesAsync(session, subject, key, Star(archivePanel), archivePanel.Frame, "archive");
+
+            double InWindow(Control control) => control.TranslatePoint(default, window)!.Value.X;
+        }, duplicateBytes: false, width: width);
+
+    private static Button Star(ReaderMediaSidebar sidebar) => Assert.Single(sidebar.HeaderRow.GetVisualDescendants().OfType<Button>(),
+        button => AutomationProperties.GetAutomationId(button) == "ReaderMediaSidebarRateAndTag" && button.IsEffectivelyVisible);
+
+    internal static async Task CheckFactsAsync(ReaderMediaSidebar sidebar)
+    {
+        Assert.False(sidebar.FactsFlyout.IsOpen);
+        Assert.False(sidebar.InfoToggle.IsChecked);
+        AssertNoEditor(sidebar);
+        sidebar.RevealBars();
+        var frame = sidebar.Frame.Bounds;
+        Assert.True(frame.Height > 0);
+        ContextGestures.Click(sidebar.InfoToggle);
+        await BooruTestSupport.WaitAsync(() => sidebar.FactsFlyout.IsOpen && sidebar.FactsFlyout.Body.Bounds.Height > 0,
+            "the detached file details");
+        Assert.DoesNotContain(sidebar.FactsFlyout.Body, sidebar.GetVisualDescendants());
+        Assert.Contains(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<SelectableTextBlock>(),
+            field => AutomationProperties.GetAutomationId(field) == "ReaderMediaSidebarFactFile");
+        Assert.Equal(frame, sidebar.Frame.Bounds);
+        AssertNoEditor(sidebar);
+        ContextGestures.Click(sidebar.InfoToggle);
+        Assert.False(sidebar.FactsFlyout.IsOpen);
+        Assert.Equal(frame, sidebar.Frame.Bounds);
+    }
+
+    private static void AssertNoEditor(ReaderMediaSidebar sidebar)
+    {
+        Assert.False(sidebar.Details.IsEffectivelyVisible);
+        Assert.Equal(0, sidebar.Details.DesiredSize.Height);
+        Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Control>(), child => child.IsEffectivelyVisible &&
+            (child is GalleryDecisionRow or MediaColorLabelEditor or QuickTagSurface || child.Name is "ReaderMediaSidebarInfoBar" or "ReaderMediaSidebarExtraFacts"));
+    }
+
+    internal static async Task CheckWritesAsync(DesktopSessionHost session, MediaTagSubject subject, FavoriteAssetKey key,
+        Button star, Control focus, string prefix)
+    {
+        string mouseTag = prefix + "-mouse";
+        string keyboardTag = prefix + "-keyboard";
+        TagId tag = (await session.DefinePrivateTagAsync(mouseTag)).Tag;
+        await session.SetMediaRatingAsync(key, null);
+
+        ContextGestures.Click(star);
+        QuickTagPopover popup = await ReadyAsync();
+        GalleryDecisionRow rating = Assert.IsType<GalleryDecisionRow>(popup.DecisionRow);
+        ContextGestures.Click(rating.StarButtons[2]);
+        await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 3, "the mouse rating to be stored");
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popup.Surface);
+        surface.Suggestions = new DelegateQuickTagSuggestions(request =>
+            [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Recent, 4)]);
+        Button suggestion = Assert.Single(surface.SuggestionButtons);
+        suggestion.BringIntoView();
+        ContextGestures.Click(suggestion);
+        await BooruTestSupport.WaitAsync(() => HasTag(mouseTag), "the mouse tag to be stored");
+        popup.Close();
+        await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current == null && focus.Focus(), "focus in the media dock");
+
+        TopLevel top = TopLevel.GetTopLevel(focus)!;
+        RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        top.KeyPress(Key.T, primary | RawInputModifiers.Shift, PhysicalKey.T, "T");
+        top.KeyRelease(Key.T, primary | RawInputModifiers.Shift, PhysicalKey.T, "T");
+        QuickTagPopover keyboard = await ReadyAsync();
+        var stars = Assert.IsType<GalleryDecisionRow>(keyboard.DecisionRow);
+        Assert.True(stars.FocusRating());
+        TopLevel root = TopLevel.GetTopLevel(stars)!;
+        root.KeyPress(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
+        root.KeyRelease(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
+        await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 5, "the keyboard rating to be stored");
+        QuickTagSurface input = Assert.IsType<QuickTagSurface>(keyboard.Surface);
+        input.Input.Text = keyboardTag;
+        input.Input.Dismiss();
+        input.FocusField();
+        Assert.True(input.Input.IsKeyboardFocusWithin);
+        TopLevel inputRoot = TopLevel.GetTopLevel(input)!;
+        inputRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        inputRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await BooruTestSupport.WaitAsync(() => HasTag(keyboardTag), "the keyboard tag to be stored");
+        Assert.True(HasTag(mouseTag));
+        keyboard.Close();
+
+        bool HasTag(string name) => session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Any(tag => tag.Name.Display == name) == true;
+
+        static async Task<QuickTagPopover> ReadyAsync()
+        {
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, DecisionRow.View.Available: true,
+                Surface: { AwaitingFirstTarget: false, Input.IsEffectivelyEnabled: true } } popup && popup.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
+                "the rating, label and tag popup");
+            return QuickTagPopover.Current!;
+        }
+    }
+}

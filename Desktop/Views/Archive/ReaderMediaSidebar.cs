@@ -299,7 +299,6 @@ internal sealed partial class ReaderMediaSidebar : Border
     private Action<GalleryEntry>? _selectSavedVersion;
     private ComboBox? _savedVersionSelector;
     private bool _savedVersionMismatch;
-    private readonly MediaSidebarFacts _facts = new();
     private GalleryVideoPlayer? _factPlayer;
     private int _videoFactRevision;
     private GalleryVideoPlayer? _readingTrackDimensions;
@@ -565,12 +564,12 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
     internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
-        bool stageFacts = false, bool bottomColorLabel = false, Button? rateAndTag = null, bool keepBottomEditor = false)
+        bool stageFacts = false, bool bottomColorLabel = false, Button? rateAndTag = null, bool keepInlineEditor = false)
     {
         _frameOnly = frameOnly;
         _rateAndTag = rateAndTag;
         _stageFacts = stageFacts;
-        _keepBottomEditor = keepBottomEditor;
+        _keepInlineEditor = keepInlineEditor;
         _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale && IsPictureVisiblyExposed);
@@ -640,7 +639,6 @@ internal sealed partial class ReaderMediaSidebar : Border
                 if (OperatingSystem.IsWindows()) ConfigureInfo(_infoPreferences);
             }
         };
-        _info.Children.Add(_facts);
         _extraFacts.Children.Add(_provenanceNote);
         if (colorLabelActions || bottomColorLabel)
         {
@@ -677,18 +675,18 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (rateAndTag != null) TrackDecisionPress(rateAndTag);
         _header = new MediaCompactHeader(_heading, _positionPill, rateAndTag ?? (Control)_headerFavorite, InfoToggle,
             frameOnly ? null : Open, SettingsButton, Close, keyboardActions)
-            { Name = "ReaderMediaSidebarHeaderRow" };
+            { Name = "ReaderMediaSidebarHeaderRow", ShowsFileFacts = false };
         _header.ReserveCloseSpace(Close);
         if (stageFacts) _header.RemoveInfoAction(InfoToggle);
-        if (!frameOnly && rateAndTag == null && !keepBottomEditor)
+        if (!frameOnly && rateAndTag == null && !keepInlineEditor)
         {
-            _header.InsertDecisionAction(_bottomRateAndTag);
-            AutomationProperties.SetAutomationId(_bottomRateAndTag, _bottomRateAndTag.Name);
-            TrackDecisionPress(_bottomRateAndTag);
-            _bottomRateAndTag.Click += (_, _) => OpenTagEditor(_bottomRateAndTag);
+            _header.InsertDecisionAction(_rateAndTagButton);
+            AutomationProperties.SetAutomationId(_rateAndTagButton, _rateAndTagButton.Name);
+            TrackDecisionPress(_rateAndTagButton);
+            _rateAndTagButton.Click += (_, _) => OpenTagEditor(_rateAndTagButton);
         }
         foreach (Control control in new Control[] { _header, _heading, _header.Meta, _headerFavorite, InfoToggle, Open, SettingsButton,
-            Close, _details, _decision, _decisionError, _facts, _infoBar, _card, _videoRow, _stripRow, _play, _badges })
+            Close, _details, _decision, _decisionError, _infoBar, _card, _videoRow, _stripRow, _play, _badges })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetAutomationId(_frame, "ReaderMediaSidebarFrame");
         AutomationProperties.SetAutomationId(_image, "ReaderMediaSidebarPicture");
@@ -1024,6 +1022,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     // A post or attachment revision can change even when its decoded picture is reusable.
     internal void InvalidateDecisionTarget()
     {
+        FactsFlyout.Hide();
         _mediumRevision++;
         ClearBottomTagEditor();
         _bottomTagSubject = null;
@@ -1069,22 +1068,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_readingMetadata || _presentingMetadata) return;
         _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
-        _header.ShowsFileFacts = !_horizontalContentApplied && !UsesTagFlyout;
-        string size = (_savedBytes ?? _sourceBytes) is long length ? SizeText.Format(length) : "";
-        _header.Describe(_fileName, size, hasPostTitle: _postLine.Length > 0);
-        string? compactSize = size;
-        string? sizeDescription = null;
-        if (_savedBytes is long savedSize && _sourceBytes is long sourceSize && savedSize != sourceSize)
-        {
-            compactSize = size + " / " + SizeText.Format(sourceSize);
-            sizeDescription = Texts.T("media.fact.saved") + " · " + SizeText.Format(savedSize) +
-                Environment.NewLine + Texts.T("media.fact.source") + " · " + SizeText.Format(sourceSize);
-        }
-        string dimensions = CurrentDimensions;
-        if (_videoDuration is { } duration)
-            dimensions = ReaderMediaSidebarRules.HeaderText("", dimensions, GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
-        _facts.Show(_location ?? "", _author, _posted, _fileName, compactSize, dimensions, sizeDescription);
-        UpdateExpansion(refreshFacts: true);
+        _header.Describe(_fileName, string.Empty, hasPostTitle: _postLine.Length > 0);
+        RefreshAdditionalFacts();
     }
 
     private string CurrentDimensions => _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
@@ -1092,30 +1077,30 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void RefreshAdditionalFacts()
     {
         _extraGrid.ClearFacts();
-        bool allFacts = _horizontalContentApplied || UsesTagFlyout;
-        if (allFacts)
-        {
-            _facts.AddHiddenFields(_extraGrid, compactVisible: false, SizesDiffer,
-                _bottomHandlers.Location is { } location ? value => BottomFactLink("ReaderMediaSidebarLocationLink", value, location) : null,
-                AddBottomPostFact, CurrentDimensions);
-            if (_videoDuration is { } duration)
-                _extraGrid.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
-        }
-        else _facts.AddHiddenFields(_extraGrid, FactsVisible, SizesDiffer);
+        string locationLabel = Texts.T("media.fact.location");
+        if (!string.IsNullOrEmpty(_location) && _bottomHandlers.Location is { } location)
+            _extraGrid.AddControl(locationLabel, BottomFactLink("ReaderMediaSidebarLocationLink", _location, location));
+        else _extraGrid.Add(locationLabel, _location, "ReaderMediaSidebarFactLocation");
+        AddBottomPostFact();
+        _extraGrid.Add(Texts.T("media.fact.author"), _author, "ReaderMediaSidebarFactAuthor");
+        _extraGrid.Add(Texts.T("media.fact.posted"), _posted, "ReaderMediaSidebarFactPosted");
+        _extraGrid.Add(Texts.T("media.fact.file"), _fileName, "ReaderMediaSidebarFactFile", fileName: true);
+        _extraGrid.Add(Texts.T("media.fact.dimensions"), CurrentDimensions, "ReaderMediaSidebarFactDimensions");
+        if (_videoDuration is { } duration)
+            _extraGrid.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
         if (_savedBytes is long saved && _sourceBytes is long source && saved != source)
         {
             _extraGrid.Add(Texts.T("media.fact.saved"), SizeText.Format(saved));
             _extraGrid.Add(Texts.T("media.fact.source"), SizeText.Format(source));
         }
-        if (_sourceHint is { } hint) _extraGrid.Add(Texts.T("media.fact.sourceHint"),
-            Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        if (allFacts && _hash is { Length: > 0 } hash) AddBottomHash(hash);
-        else _extraGrid.Add("SHA-256", _hash, "ReaderMediaSidebarHash");
+        else if ((_savedBytes ?? _sourceBytes) is long bytes)
+            _extraGrid.Add(Texts.T("archive.size"), SizeText.Format(bytes), "ReaderMediaSidebarFactSize");
+        if (_sourceHint is { } hint)
+            _extraGrid.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
+        if (_hash is { Length: > 0 } hash) AddBottomHash(hash);
         _provenanceNote.Text = string.Join(Environment.NewLine, new[] { _provenance, _historical ? Texts.T("gallery.viewer8") : null }
             .Where(text => !string.IsNullOrEmpty(text)));
         _provenanceNote.IsVisible = _provenanceNote.Text.Length > 0;
-        _extraFacts.IsVisible = _extraGrid.Children.Count > 0 || _provenanceNote.IsVisible;
-        if (_horizontalContentApplied) _bottomColumns.InvalidateMeasure();
     }
 
     private void RefreshVideoSize()
@@ -1254,7 +1239,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
         bool canEdit = CanUseMediaActions && OpenTagsAsync != null;
         _infoBar.SetTags(_tags, blocked, canEdit);
-        _bottomRateAndTag.IsEnabled = canEdit;
+        _rateAndTagButton.IsEnabled = canEdit;
         if (!UsesTagFlyout && (_expandedRows.IsVisible || _horizontalContentApplied)) PopulateExpandedTags();
         UpdateExpansion();
         UpdateBottomTags();

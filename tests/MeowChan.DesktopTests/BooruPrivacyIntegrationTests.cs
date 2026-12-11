@@ -37,21 +37,20 @@ public sealed class BooruPrivacyIntegrationTests
     private static readonly Guid NarrowProfile = Guid.Parse("64893b3f-4fb9-458a-8732-4cffdf17c0a3");
 
     [Fact]
-    public void PrivacyAndSourceTagsTogglesSaveViewPreferences() =>
+    public void PrivacyPersistsAndSourceTagsOpenForTheCurrentPost() =>
         WithWorkbench(async (window, page, session, _, _) =>
         {
             await SubmitSearchAsync(page, PublicQuery);
             SetPrivacy(window, page, enabled: true);
-            var tags = ById<DisclosureButton>(page, "BooruMediaTagsHeader");
-            Assert.True(tags.IsEffectivelyVisible);
-            Assert.False(tags.IsChecked);
-            Assert.False(ById<Control>(page, "BooruMediaTags").IsVisible);
-            ContextGestures.Click(tags);
-            Assert.True(tags.IsChecked);
+            BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
+            Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
+            Assert.False(sidebar.ShowsSourceTagContent);
+            ContextGestures.Click(sidebar.SourceTagsButton);
+            Assert.True(sidebar.ShowsSourceTagContent);
             await session.SaveViewPreferencesAsync(_ => { });
             Assert.True(session.Config.BooruPreviewPrivacy);
-            Assert.True(session.Config.BooruSourceTagsExpanded);
-            Assert.True(ById<Control>(page, "BooruMediaTags").IsVisible);
+            Assert.False(session.Config.BooruSourceTagsExpanded);
+            Assert.True(sidebar.Tags.IsEffectivelyVisible);
         }, sourceTagsExpanded: false);
 
     [Fact]

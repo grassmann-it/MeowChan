@@ -902,10 +902,12 @@ public sealed class TaggingPageShellTests
         // Under Auto placement on a narrow, tall window, Shift+I opens the sidebar at the bottom with facts visible.
         BooruReviewTestPlatform.Resize(window, 850);
         Press(window, PhysicalKey.I, RawInputModifiers.Shift);
-        await WaitAsync(window, () => session.Config.TaggingPagePanel && session.Config.SidebarFactsVisible, "sidebar and facts choice from Shift+I");
+        await WaitAsync(window, () => session.Config.TaggingPagePanel && tagging.PanelForTests?.FactsFlyout.IsOpen == true, "sidebar and facts popup from Shift+I");
         Assert.True(tagging.IsPanelShown && tagging.IsPanelAtBottom);
-        await WaitAsync(window, () => Find<Control>(window, "ReaderMediaSidebarExtraFacts").IsEffectivelyVisible,
-            "the facts beside the preview in the bottom dock");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(tagging.PanelForTests);
+        Assert.True(sidebar.UsesHorizontalContentLayout);
+        Assert.DoesNotContain(sidebar.FactsFlyout.Body, sidebar.GetVisualDescendants());
+        sidebar.FactsFlyout.Hide();
 
         // Under explicit Right placement, narrowing still reports the effective side minimum width.
         tagging.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
@@ -917,7 +919,10 @@ public sealed class TaggingPageShellTests
         Assert.False(Find<Control>(window, "TaggingPanel").IsEffectivelyVisible);
 
         BooruReviewTestPlatform.Resize(window, 1440);
-        await WaitAsync(window, () => Find<Control>(window, "ReaderMediaSidebarFacts").IsEffectivelyVisible, "sidebar facts after widening");
+        await WaitAsync(window, () => sidebar.InfoToggle.IsEffectivelyVisible, "the side dock after widening");
+        Assert.False(sidebar.FactsFlyout.IsOpen);
+        ContextGestures.Click(sidebar.InfoToggle);
+        Assert.True(sidebar.FactsFlyout.IsOpen);
     }, minimumPageWidth: minimumPageWidth);
 
     [Fact]

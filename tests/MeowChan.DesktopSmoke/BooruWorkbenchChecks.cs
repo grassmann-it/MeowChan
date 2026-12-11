@@ -782,21 +782,18 @@ internal static partial class BooruWorkbenchChecks
                     await SettleAsync(window);
                     Capture(window, shots, stem + "-sample");
 
-                    Button info = FindById<Button>(page, "BooruMediaInfo");
-                    Control header = FindById<Control>(page, "BooruMediaInfoHeader");
-                    Control facts = FindById<Control>(page, "BooruMediaFacts");
-                    Control content = FindById<Control>(page, "BooruMediaContentScroll");
-                    Require(!facts.IsEffectivelyVisible, $"{stem}: the Info dock should start collapsed.");
-                    Click(info);
+                    BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
+                    Rect frame = sidebar.PreviewFrameForTests.Bounds;
+                    Require(!sidebar.FactsFlyout.IsOpen, $"{stem}: the facts popup should start closed.");
+                    Click(sidebar.Info);
                     await SettleAsync(window);
-                    Require(facts.IsEffectivelyVisible && facts.Bounds.Height > 0
-                        && SearchLayoutBounds(content, window).Bottom <= SearchLayoutBounds(header, window).Top + 1
-                        && SearchLayoutBounds(header, window).Bottom <= SearchLayoutBounds(facts, window).Top + 1,
-                        $"{stem}: the Info header did not separate the scrollable post from its facts.");
+                    Require(sidebar.FactsFlyout.IsOpen && sidebar.FactsFlyout.Body.Bounds.Height > 0
+                        && sidebar.PreviewFrameForTests.Bounds == frame,
+                        $"{stem}: the facts popup changed the preview bounds.");
                     Capture(window, shots, stem + "-info-open");
-                    Click(info);
+                    Click(sidebar.Info);
                     await SettleAsync(window);
-                    Require(!facts.IsEffectivelyVisible, $"{stem}: the Info dock did not collapse.");
+                    Require(!sidebar.FactsFlyout.IsOpen, $"{stem}: the facts popup did not close.");
                 }
             }
         }

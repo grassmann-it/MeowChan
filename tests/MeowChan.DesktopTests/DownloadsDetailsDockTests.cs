@@ -84,6 +84,7 @@ public sealed class DownloadsDetailsDockTests
 
         Drag(PanelDragEdge.Bottom, cancel: true);
         Assert.Equal(0, Grid.GetRow(panel));
+        Assert.True(close.IsFocused);
         Drag(PanelDragEdge.Bottom);
         Assert.Equal(2, Grid.GetRow(panel));
         Assert.True(close.IsFocused);

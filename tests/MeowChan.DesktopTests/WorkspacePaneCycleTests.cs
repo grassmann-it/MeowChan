@@ -32,8 +32,8 @@ public sealed class WorkspacePaneCycleTests
             var offset = scroll.Offset;
 
             using DockLayoutCycleProbe cycles = new();
-            Expect(window, RawInputModifiers.None, stage, grid);
-            Expect(window, RawInputModifiers.Shift, stage, grid);
+            Expect(window, RawInputModifiers.None, stage, tile);
+            Expect(window, RawInputModifiers.Shift, stage, tile);
             Assert.Same(selection, grid.SelectedItem);
             Assert.Equal(offset, scroll.Offset);
             Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);

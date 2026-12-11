@@ -215,19 +215,19 @@ public partial class MainWindow
         bool watcher = IsDownloadsWatcherTab;
         InspectorDetailTab tab = (watcher ? _watcherInspectorSessionTab : _inspectorSessionTab)
             ?? _config.GetInspectorStartupTab(watcher);
-        _restoringInspectorTab = true;
-        try
+        TabItem target = tab switch
         {
-            InspectorPreviewTabs.SelectedItem = tab switch
-            {
-                InspectorDetailTab.Problems when InspectorProblemsTab.IsVisible => InspectorProblemsTab,
-                InspectorDetailTab.Posts => watcher ? InspectorInfoTab : InspectorPostTab,
-                InspectorDetailTab.Media => InspectorMediaTab,
-                _ => InspectorInfoTab
-            };
-        }
+            InspectorDetailTab.Problems when InspectorProblemsTab.IsVisible => InspectorProblemsTab,
+            InspectorDetailTab.Posts => watcher ? InspectorInfoTab : InspectorPostTab,
+            InspectorDetailTab.Media => InspectorMediaTab,
+            _ => InspectorInfoTab
+        };
+        // Problems and progress refresh the tabs even while the user is reading a post.
+        if (ReferenceEquals(InspectorPreviewTabs.SelectedItem, target)) return;
+        _restoringInspectorTab = true;
+        try { InspectorPreviewTabs.SelectedItem = target; }
         finally { _restoringInspectorTab = false; }
-        ClearInspectorMediaPostOrigin();
+        if (!_inspectingMediaPost) ClearInspectorMediaPostOrigin();
     }
 
     private TabItem[] VisibleInspectorTabs() => InspectorPreviewTabs.Items.OfType<TabItem>()

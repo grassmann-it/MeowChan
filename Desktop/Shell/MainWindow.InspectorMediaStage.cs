@@ -38,7 +38,7 @@ public partial class MainWindow
     private bool _inspectorStageGalleryOpening;
     private GalleryFitPreferences _inspectorStageFit;
     private (string Key, double Width, double Height)? _inspectorStageAttempt;
-    private double _inspectorStageDragSpan;
+    private int _inspectorStageDragStartPercent;
     private int _inspectorStageDragPercent;
     private bool _inspectorStageDragBottom, _inspectorStageDragBeside, _inspectorStageDragOnRight, _inspectorStageBeside, _inspectorStageOnRight;
     private bool _inspectorStageDragging;
@@ -86,10 +86,7 @@ public partial class MainWindow
             _inspectorStageDragging = true;
             _inspectorStageDragBeside = _inspectorStageBeside;
             _inspectorStageDragOnRight = _inspectorStageOnRight;
-            _inspectorStageDragSpan = _inspectorStageBeside
-                ? InspectorMediaContent.ColumnDefinitions[_inspectorStageOnRight ? 2 : 0].ActualWidth
-                : InspectorMediaContent.RowDefinitions[0].ActualHeight;
-            _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
+            _inspectorStageDragStartPercent = _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
         };
         InspectorMediaStageGrip.ResizeMoved = delta =>
         {
@@ -100,7 +97,7 @@ public partial class MainWindow
             double total = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
             if (total <= 0) return;
             double signedDelta = _inspectorStageDragOnRight ? -delta : delta;
-            SetInspectorStagePercent(bottom, (int)Math.Round(100 * (_inspectorStageDragSpan + signedDelta) / total));
+            SetInspectorStagePercent(bottom, InspectorDividerPercent(_inspectorStageDragStartPercent, signedDelta, total));
             _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
         };
         InspectorMediaStageGrip.ResizeCompleted = () =>
@@ -347,7 +344,6 @@ public partial class MainWindow
         ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true);
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
-        view.SaveFactsSetting = SaveInspectorMediaFacts;
         ConfigureInspectorMediaFacts(view);
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;

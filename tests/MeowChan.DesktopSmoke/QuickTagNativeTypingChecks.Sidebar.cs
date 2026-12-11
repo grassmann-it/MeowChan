@@ -60,9 +60,9 @@ internal static partial class QuickTagNativeTypingChecks
 
     private static Button EditTags(ReaderMediaSidebar sidebar)
     {
-        if (sidebar.InfoToggle.IsChecked != true) sidebar.InfoToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        sidebar.RevealBars();
         sidebar.UpdateLayout();
-        return sidebar.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "ReaderMediaSidebarEditTags");
+        return sidebar.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "ReaderMediaSidebarRateAndTag");
     }
 
     private static void Check(bool condition, string description)

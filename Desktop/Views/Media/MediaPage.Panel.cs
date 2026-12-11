@@ -481,7 +481,6 @@ public sealed partial class MediaPage
         SetPanelRow(null);
         _panelDimensions = string.Empty;
         OfferPanelVideo(null);
-        _panel?.ResetInfoOverride();
         _panel?.ShowEmpty();
         OpenActions.Start(ReleasePanelVideos, "media.sidebar.release-video");
     }

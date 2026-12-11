@@ -3,8 +3,14 @@ using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -17,6 +23,7 @@ namespace MeowChan.DesktopTests;
 /// the one shared <see cref="HeaderBar"/>. Layout runs without an Avalonia application (plain borders); the page rows are checked in their
 /// XAML. The × of window dialogs (caption) stays at the right.
 /// </summary>
+[Collection("Localization")]
 public sealed class HeaderBarContractTests
 {
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
@@ -248,23 +255,34 @@ public sealed class HeaderBarContractTests
     [Fact]
     public void TheDownloadsInspectorKeepsItsCloseAfterTheDockActions() => AssertDownloadsInspectorCloseOrder();
 
-    internal static void AssertDownloadsInspectorCloseOrder()
+    internal static void AssertDownloadsInspectorCloseOrder() => DownloadWindowFixture.Run(fixture =>
     {
-        const string file = "Desktop/Shell/MainWindow.axaml";
-        XElement close = Named(file, "InspectorCloseButton");
-        XElement buttons = close.Parent!;
-        XElement header = buttons.Parent!;
-        Assert.Equal("InspectorHeader", (string?)header.Attribute(X + "Name"));
-        Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
-        Assert.Equal("InspectorHeaderButtons", (string?)buttons.Attribute(X + "Name"));
-        Assert.Equal("1", (string?)buttons.Attribute("Grid.Column"));
-        Assert.Equal("Horizontal", (string?)buttons.Attribute("Orientation"));
-        Assert.Collection(buttons.Elements(),
-            dock => Assert.Equal("DownloadsDetailsControls", (string?)dock.Attribute(X + "Name")),
-            last => Assert.Same(close, last));
-        Assert.Equal("Button", close.Name.LocalName);
-        Assert.Equal("OnDetailsToggleClick", (string?)close.Attribute("Click"));
-    }
+        fixture.ShowThreads([DownloadWindowFixture.Thread(1, directory: "downloads")], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        fixture.Layout();
+
+        var header = fixture.Find<Grid>("InspectorHeader");
+        var buttons = fixture.Find<StackPanel>("InspectorHeaderButtons");
+        var controls = fixture.Find<StackPanel>("DownloadsDetailsControls");
+        var layout = fixture.Find<Button>("DownloadsDockLayoutButton");
+        var close = fixture.Find<Button>("InspectorCloseButton");
+        Assert.Same(header, buttons.GetVisualParent());
+        Assert.Equal(new Control[] { controls, layout, close }, buttons.Children.ToArray());
+        Assert.True(layout.Bounds.Width > 0 && close.Bounds.Width > 0);
+        Assert.True(layout.Bounds.Right <= close.Bounds.Left);
+        Assert.Equal(buttons.Bounds.Right, buttons.Bounds.Left + close.Bounds.Right, precision: 3);
+
+        Assert.True(layout.Focus(NavigationMethod.Tab));
+        fixture.Window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+        fixture.Window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+        Assert.True(close.IsFocused);
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.False(fixture.Find<Border>("WorkspaceInspector").IsEffectivelyVisible);
+        return Task.CompletedTask;
+    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
 
     [Fact]
     public void EveryHeaderBarIsEitherAPageRowWithABackSlotFirstOrAnInlineRowWithOnlyEndButtons()

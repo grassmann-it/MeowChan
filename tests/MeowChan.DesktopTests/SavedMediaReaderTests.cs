@@ -881,9 +881,8 @@ public sealed class SavedMediaReaderTests
     private static Button SidebarEditButton(Window window, ReaderMediaSidebar sidebar)
     {
         Layout(window);
-        if (sidebar.InfoToggle.IsChecked != true)
-            Click(window, VisibleById<ToggleButton>(sidebar, "ReaderMediaSidebarInfoToggle"));
-        Button edit = VisibleById<Button>(sidebar, "ReaderMediaSidebarEditTags");
+
+        Button edit = VisibleById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
         edit.BringIntoView();
         Layout(window);
         Assert.True(edit.IsEffectivelyVisible);

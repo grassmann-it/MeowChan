@@ -11,6 +11,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -339,6 +340,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     private void OnDiagnosticScrollSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         _diagnosticScrollViewport = e.NewSize.Height;
+        this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!.Classes.Set("short-viewport", e.NewSize.Height < 300);
         ApplyDiagnosticSplitLayout();
     }
 
@@ -408,9 +410,13 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
             listGrid.Focus();
         grip.IsVisible = showGrip;
     }
-    private void RefreshSelection(DataGrid? focusFallback = null, Avalonia.Input.NavigationMethod? focusMethod = null)
+    private void RefreshSelection()
     {
         DiagnosticEntry? selected = Selected;
+        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        if (selected == null && (detailPane.IsKeyboardFocusWithin || grip.IsFocused))
+            DiagnosticGrid.Focus(WorkspaceFocusInput.Current);
         TextBlock hint = this.FindControl<TextBlock>("DiagnosticSelectionHint")!;
         bool showSelectionGone = selected == null && _diagnosticSelectionRemoved;
         hint.Text = showSelectionGone ? Texts.T("diagnostics.selectionGone") : string.Empty;
@@ -426,15 +432,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         details.Text = selected?.Details ?? string.Empty;
         details.IsVisible = selected != null;
         AutomationProperties.SetName(details, selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
-        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
-        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
-        bool detailHadFocus = selected == null && (detailPane.IsVisible && detailPane.IsKeyboardFocusWithin || grip.IsFocused);
         detailPane.IsVisible = selected != null;
-        if (detailHadFocus)
-        {
-            Control focusTarget = focusFallback is { IsEffectivelyVisible: true } ? focusFallback : DiagnosticGrid;
-            focusTarget.Focus(focusMethod ?? MeowChan.Desktop.Controls.WorkspaceFocusInput.Current);
-        }
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
         copy.IsEnabled = !_ended && _copy != null && selected != null;
         ToolTip.SetShowOnDisabled(copy, true);

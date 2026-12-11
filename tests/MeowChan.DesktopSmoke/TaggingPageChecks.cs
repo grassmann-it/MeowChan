@@ -1311,10 +1311,14 @@ internal static class TaggingPageChecks
                     {
                         tagging.ConfigurePanelInfo(preferences with { MediaSidebarInfo = mode, MediaSidebarFacts = true });
                         await WaitForPictureAsync(images[0]);
-                        // Variant A: "Off" folds the facts only; the bar with stars and tags stays.
-                        await Program.WaitUntilAsync(() => FactArea().IsEffectivelyVisible == (mode != "Off")
-                            && PanelControl<Control>(tagging, "ReaderMediaSidebarInfoBar").IsEffectivelyVisible);
+                        ReaderMediaSidebar sidebar = tagging.PanelForTests!;
+                        Require(!sidebar.FactsFlyout.IsOpen, $"The saved {mode} state opened the file details.");
+                        await Program.WaitUntilAsync(() => PanelControl<Control>(tagging, "ReaderMediaSidebarInfoBar").IsEffectivelyVisible);
+                        await input.ClickButtonAsync(sidebar.InfoToggle);
+                        await Program.WaitUntilAsync(() => sidebar.FactsFlyout.IsOpen);
                         Program.CaptureWindow(window, $"info-{mode.ToLowerInvariant()}.png", folder);
+                        await input.KeyAsync(MediaNativeInput.Escape);
+                        await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen);
                     }
 
                     tagging.ConfigurePanelInfo(preferences with { MediaSidebarInfo = "Always", MediaSidebarFacts = true });
@@ -1406,11 +1410,14 @@ internal static class TaggingPageChecks
         async Task CheckSharedSidebarSettingsAsync(MediaPage media, Control panel)
         {
             await ShowEntryAsync(1, images[0]);
-            bool facts = !session.Config.MediaSidebarFacts;
+            bool facts = session.Config.MediaSidebarFacts;
             bool autohide = !session.Config.MediaSidebarAutoHide;
             await input.ChordAsync('i', MediaNativeInput.ShiftLeft);
-            await Program.WaitUntilAsync(() => session.Config.MediaSidebarFacts == facts,
-                () => "Shift+I did not persist the Tagging sidebar facts.");
+            ReaderMediaSidebar sidebar = tagging.PanelForTests!;
+            await Program.WaitUntilAsync(() => sidebar.FactsFlyout.IsOpen,
+                () => "Shift+I did not open the Tagging sidebar facts.");
+            await input.KeyAsync(MediaNativeInput.Escape);
+            await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen);
             Button settings = PanelControl<Button>(panel, "ReaderMediaSidebarSettings");
             await input.ClickButtonAsync(settings);
             MenuItem? autohideChoice = null;
@@ -1428,7 +1435,7 @@ internal static class TaggingPageChecks
             media.ApplyLayout(media.PageLayout with { Panel = true }, save: false);
             await media.FocusExactEntryAsync(entry => entry.AssetId == images[0].AssetId, "Sidebar fixture missing");
             await Program.WaitUntilAsync(() => PanelControlOrDefault<ToggleButton>(media, "ReaderMediaSidebarInfoToggle")
-                is { IsEffectivelyVisible: true } info && info.IsChecked == facts);
+                is { IsEffectivelyVisible: true, IsChecked: false });
             Control mediaPanel = PanelControl<Control>(media, "MediaPanel");
             Button mediaSettings = PanelControl<Button>(mediaPanel, "ReaderMediaSidebarSettings");
             await input.ClickButtonAsync(mediaSettings);
@@ -1464,12 +1471,10 @@ internal static class TaggingPageChecks
             Control? host = PanelControlOrDefault<Control>(tagging, "TaggingPanel");
             return entry.Name is { } name && host is { IsEffectivelyVisible: true }
                 && PanelControlOrDefault<Image>(host, "ReaderMediaSidebarPicture") is { IsEffectivelyVisible: true, Source: not null }
-                && PanelControlOrDefault<TextBlock>(host, "ReaderMediaSidebarMeta") is { IsEffectivelyVisible: true } meta
-                && meta.Text?.Contains(name, StringComparison.Ordinal) == true;
+                && host is ReaderMediaSidebar sidebar && sidebar.HeaderLine.Contains(name, StringComparison.Ordinal);
         });
 
         Control? Popup() => PanelControlOrDefault<Control>(window, "TaggingTagPopoverFrame");
-        Control FactArea() => PanelControl<Control>(tagging, "ReaderMediaSidebarFacts");
     }
 
     private static T PanelControl<T>(Control root, string id) where T : Control =>

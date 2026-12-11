@@ -743,7 +743,6 @@ public partial class ArchivePage
         _sidebarShownDetail = string.Empty;
         _savedMediaSidebarRow = null;
         _savedSidebarTags = null;
-        _mediaSidebar?.ResetInfoOverride();
         _mediaSidebar?.ShowEmpty();
     }
 

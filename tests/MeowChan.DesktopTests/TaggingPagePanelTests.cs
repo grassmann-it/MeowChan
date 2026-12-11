@@ -37,7 +37,6 @@ public sealed class TaggingPagePanelTests
     private const string CloseId = "ReaderMediaSidebarClose";
     private const string ToggleId = "TaggingPanelToggle";
     private const string HandleId = "TaggingPanelHandle";
-    private const string MetaId = "ReaderMediaSidebarMeta";
     private const string FavoriteId = "ReaderMediaSidebarFavorite";
     private const string ThirdStarId = "ReaderMediaSidebarDecisionRating3";
     private static readonly ResourceId ThreadId = new("4chan", "g", "123");
@@ -271,7 +270,7 @@ public sealed class TaggingPagePanelTests
                 await fixture.Session.SetTagQueueStatesAsync([KeyValuePair.Create(fixture.Items[final - 1].Key, TagQueueState.Skipped)]);
                 fixture.Find<ComboBox>(fixture.Window, "tagging.filter").SelectedIndex = (int)TaggingQueueFilter.Open;
                 await fixture.Page.ActivateAsync();
-                await fixture.WaitAsync(() => !fixture.PanelText(MetaId).Contains($"file-{final}.png", StringComparison.Ordinal)
+                await fixture.WaitAsync(() => !fixture.Panel.HeaderLine.Contains($"file-{final}.png", StringComparison.Ordinal)
                     && !ReferenceEquals(fixture.Picture.Source, shown), "filtered medium released");
                 await fixture.Session.ClearTagQueueAsync();
                 await fixture.Page.ActivateAsync();
@@ -307,7 +306,7 @@ public sealed class TaggingPagePanelTests
         Control popup = await fixture.WaitForPopoverAsync();
         fixture.Clock!.Advance(120);
         fixture.Pump();
-        Assert.Contains("file-2.png", fixture.PanelText(MetaId));
+        Assert.Contains("file-2.png", fixture.Panel.HeaderLine);
         fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
         await fixture.ShowsAsync(3);
         Assert.Empty(fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
@@ -1453,7 +1452,7 @@ public sealed class TaggingPagePanelTests
 
         internal Task ShowsAsync(int number) => WaitAsync(() =>
         {
-            string meta = PanelText(MetaId), position = $"{number} / {Items.Length}";
+            string meta = Panel.HeaderLine, position = $"{number} / {Items.Length}";
             Control? pill = FindOrDefault<Control>(Panel, "ReaderMediaSidebarThreadPosition");
             bool positionShown = PanelText("ReaderMediaSidebarPosition") == position
                 || meta.Contains(position, StringComparison.Ordinal)

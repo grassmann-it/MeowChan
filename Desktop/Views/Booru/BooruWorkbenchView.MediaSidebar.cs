@@ -70,7 +70,6 @@ internal sealed partial class BooruWorkbenchView
     private bool _mediaSidebarOpen;
     private bool _sidebarShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _sidebarPreviewTarget;
-    private int _savingSidebarFacts;
     private Grid? _mediaLayout;
     private Grid? _mediaHitsHost;
     // Created when the sidebar is first shown: the GridSplitter type needs the platform cursor factory (R1, no window = no handle).
@@ -82,7 +81,6 @@ internal sealed partial class BooruWorkbenchView
 
     internal Action<bool>? SaveMediaSidebar { get; set; }
     internal Action<MediaSidebarPlacement, int>? SaveMediaSidebarDock { get; set; }
-    internal Action<bool>? SaveSourceTagsExpanded { get; set; }
     // The sidebar shares the media panel width with Media and Tagging (MediaLayout "pwidth", setting 240-900 DIP).
     internal Func<int>? ReadMediaSidebarWidth { get; set; }
     internal Action<int>? SaveMediaSidebarWidth { get; set; }
@@ -133,7 +131,6 @@ internal sealed partial class BooruWorkbenchView
         SaveMediaSidebarDock?.Invoke(_mediaSidebarPlacement, _mediaSidebarDockHeight);
     }
 
-    internal void RestoreSourceTagsExpanded(bool expanded) => _mediaSidebar.SetTagsOpen(expanded);
 
     private void InstallMediaSidebar(Grid layout, Grid hits)
     {
@@ -194,12 +191,6 @@ internal sealed partial class BooruWorkbenchView
             if (_resultView == BooruResultView.Gallery) _gallery.SelectionToggled?.Invoke(postId);
             else ToggleHitSelection(postId);
         };
-        _mediaSidebar.TagsToggled = () =>
-        {
-            if (_closed) return;
-            SaveSourceTagsExpanded?.Invoke(_mediaSidebar.TagsOpen);
-            RenderMediaSidebar(_model.Search.View);
-        };
         _mediaSidebar.TagsFlyoutChanged = () =>
         {
             if (!_closed) RenderMediaSidebar(_model.Search.View);
@@ -214,24 +205,6 @@ internal sealed partial class BooruWorkbenchView
         {
             if (CurrentSidebarResult() is { } result)
                 OpenActions.Start(() => OpenLinkAsync(url, result.Target), "booru.attribution");
-        };
-        _mediaSidebar.FactsToggled = () =>
-        {
-            if (MediaSidebarSettings is not { } host) return;
-            bool visible = _mediaSidebar.Info.IsChecked == true;
-            _savingSidebarFacts++;
-            OpenActions.Start(async () =>
-            {
-                try
-                {
-                    await host.SaveAsync(config => config.BooruMediaInfoExpanded = visible);
-                }
-                finally
-                {
-                    _savingSidebarFacts--;
-                    RefreshSidebarFacts();
-                }
-            }, "booru.saveSidebarFacts");
         };
         layout.Children.Add(_mediaSidebarColumn);
         DeferredLayoutUpdate resizeSidebar = new(() =>
@@ -333,11 +306,8 @@ internal sealed partial class BooruWorkbenchView
 
     private void RefreshSidebarFacts()
     {
-        if (!_closed && _savingSidebarFacts == 0 && MediaSidebarSettings?.CurrentConfig() is { } config)
-        {
+        if (!_closed && MediaSidebarSettings?.CurrentConfig() is { } config)
             _mediaSidebar.InfoMaximumShare = config.MediaSidebarInfoMaximumShare;
-            _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
-        }
     }
 
     private void OnMediaSidebarKeyDown(object? sender, KeyEventArgs e)
@@ -1162,13 +1132,13 @@ internal sealed partial class BooruWorkbenchView
 
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result)
     {
-        // The section heading (a fold button in the panel) names the tags; the groups start right under it.
+        // The header button names the tags. The popup groups them by provider category.
         if (row.Post.Tags.IsEmpty)
             return new TextBlock
             {
                 Text = Texts.T("media.tags.none"), Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
             };
-        BooruSidebarTagGroups groups = new();
+        StackPanel groups = new() { Spacing = WorkspaceMetrics.Space12 };
         foreach (BooruTagCategory category in ListTagOrder)
         {
             BooruTag[] tags = row.Post.Tags.Where(tag => tag.Category == category).ToArray();
@@ -1209,7 +1179,11 @@ internal sealed partial class BooruWorkbenchView
                     if (!SidebarResultIsCurrent(result)) return;
                     EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
                         CaptureResultLink(result.Target));
-                    if (chip.IsPointerClick) FocusSidebarHit(result.PostId);
+                    if (chip.IsPointerClick)
+                    {
+                        _mediaSidebar.CloseSourceTags();
+                        FocusSidebarHit(result.PostId);
+                    }
                 };
                 _sidebarTagMenus.Add(new ContextMenuHost(chip,
                     () => SidebarResultIsCurrent(result) ? ComposeTagMenu(tag.Name, result.Target) : null,
@@ -1217,7 +1191,7 @@ internal sealed partial class BooruWorkbenchView
                 _sidebarTags.Add((chip, outline, tag, label));
                 chips.Children.Add(chip);
             }
-            groups.Add(heading, chips);
+            groups.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { heading, chips } });
         }
         return groups;
     }
@@ -1277,71 +1251,5 @@ internal sealed partial class BooruWorkbenchView
         _sidebarPictureMenu?.Dispose();
         _sidebarViewMenu?.Dispose();
         _mediaSidebar.Dispose();
-    }
-}
-
-/// <summary>Source-tag groups share a heading column when the sidebar can give the chips enough room.</summary>
-internal sealed class BooruSidebarTagGroups : Grid
-{
-    private readonly DeferredLayoutUpdate _layoutUpdate;
-    private bool _pairGroups;
-
-    internal bool PairGroups
-    {
-        get => _pairGroups;
-        set
-        {
-            if (_pairGroups == value) return;
-            _pairGroups = value;
-            _layoutUpdate.Request();
-        }
-    }
-
-    internal BooruSidebarTagGroups()
-    {
-        _layoutUpdate = new(ApplyLayout);
-        ColumnDefinitions = new("Auto,*");
-        RowDefinitions = new("Auto");
-        ColumnDefinitions[0].MaxWidth = 96;
-        ColumnSpacing = WorkspaceMetrics.Space8;
-    }
-
-    internal void Add(Control heading, WrapPanel chips)
-    {
-        int row = Children.Count;
-        while (RowDefinitions.Count <= row + 1) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        SetRow(heading, row);
-        SetRow(chips, row + 1);
-        SetColumnSpan(heading, 2);
-        SetColumnSpan(chips, 2);
-        Children.Add(heading);
-        Children.Add(chips);
-        _layoutUpdate.Request();
-    }
-
-    private void ApplyLayout()
-    {
-        int rows = Math.Max(1, PairGroups ? Children.Count / 2 : Children.Count);
-        if (RowDefinitions.Count != rows)
-        {
-            RowDefinitions definitions = new();
-            for (int row = 0; row < rows; row++) definitions.Add(new RowDefinition(GridLength.Auto));
-            RowDefinitions = definitions;
-        }
-        for (int i = 0; i < Children.Count; i += 2)
-        {
-            Control heading = Children[i];
-            Control chips = Children[i + 1];
-            double gap = i == 0 ? 0 : WorkspaceMetrics.Space12;
-            heading.Margin = new Thickness(0, gap, 0, 0);
-            chips.Margin = new Thickness(0, PairGroups ? gap : WorkspaceMetrics.Space4, 0, 0);
-            heading.MinHeight = PairGroups ? 22 : 0;
-            heading.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
-            SetRow(heading, PairGroups ? i / 2 : i);
-            SetRow(chips, PairGroups ? i / 2 : i + 1);
-            SetColumnSpan(heading, PairGroups ? 1 : 2);
-            SetColumnSpan(chips, PairGroups ? 1 : 2);
-            SetColumn(chips, PairGroups ? 1 : 0);
-        }
     }
 }

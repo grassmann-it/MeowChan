@@ -47,7 +47,7 @@ internal sealed partial class ReaderMediaSidebar
     private bool _bottomVideoAttempted;
     private bool _inlineFocusRequested;
     private readonly bool _stageFacts;
-    private readonly bool _keepBottomEditor;
+    private readonly bool _keepInlineEditor;
     private readonly bool _bottomColorLabelOnly;
     private Action? _configureBottomColorLabel;
 
@@ -55,7 +55,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         _bottomHandlers = actions;
         _bottomPostNumber = postNumber;
-        if ((_horizontalContentApplied || UsesTagFlyout && FactsVisible) && !_presentingMetadata && !_readingMetadata) RefreshAdditionalFacts();
+        if (!_presentingMetadata && !_readingMetadata) RefreshAdditionalFacts();
         UpdateBottomActions();
     }
 
@@ -128,7 +128,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void RunBottomAction(Func<Task>? action, string id)
     {
-        if ((!_horizontalContentApplied && !UsesTagFlyout) || !IsEffectivelyVisible || action == null) return;
+        if ((!_horizontalContentApplied && !FactsFlyout.IsOpen) || !IsEffectivelyVisible || action == null) return;
         OpenActions.Start(action, id);
     }
 
@@ -284,7 +284,7 @@ internal sealed partial class ReaderMediaSidebar
         UpdateBottomVideoFacts();
     }
 
-    private bool ShowsVideoFacts => _horizontalContentApplied || UsesTagFlyout && FactsVisible;
+    private bool ShowsVideoFacts => FactsFlyout.IsOpen;
 
     private void UpdateBottomVideoFacts()
     {

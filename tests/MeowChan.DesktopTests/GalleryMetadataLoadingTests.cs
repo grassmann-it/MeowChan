@@ -177,7 +177,7 @@ public sealed class GalleryMetadataLoadingTests
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            ReaderMediaSidebar sidebar = new() { Width = 480, DecisionKeyContext = context };
+            ReaderMediaSidebar sidebar = new(keepInlineEditor: true) { Width = 480, DecisionKeyContext = context };
             sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Always", MediaSidebarAutoHide = false });
             Window window = new() { Width = 520, Height = 800, Content = sidebar, Classes = { "motion-off" } };
             CancellationToken test = BooruComponentDispatcher.Cancellation;

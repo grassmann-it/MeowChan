@@ -174,7 +174,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
             if (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0 && !_settingPosts && !_revealingPost)
             {
                 CancelViewportRestore();
-                _revealedTarget = null;
+                // ScrollIntoView can report its offset after the layout pass, when
+                // _revealingPost is already false. Keep the requested attachment until
+                // its thumbnails arrive, unless the user navigates away.
+                if (_revealedTarget?.Media == null) _revealedTarget = null;
             }
             HideQuotePreview();
         }
@@ -257,6 +260,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         AddHandler(KeyDownEvent, OnRecentKey, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnRecentKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerPressedEvent, OnRecentPointerPressed, RoutingStrategies.Tunnel);
+        AddHandler(PointerWheelChangedEvent, (_, _) => _revealedTarget = null, RoutingStrategies.Tunnel);
         SelectionChanged += OnRecentSelectionChanged;
         GotFocus += (_, e) =>
         {
