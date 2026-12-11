@@ -22,6 +22,8 @@ public sealed class SettingsUniformLayoutTests
         // The Reader return button is contextual navigation in the page header.
         "SettingsReaderReturn", "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
         "ResetNotificationsButton", "ResetBehaviorButton", "GalleryAutoHideControlsInput", "DownloadPathInput", "BrowseButton", "CheckDestinationButton",
+        // Both folder paths take the whole row with their folder actions.
+        "GalleryFrameDirectoryInput", "GalleryFrameDirectoryBrowseButton", "GalleryFrameDirectoryResetButton",
         // Storage management belongs with the wide download destination field and its status.
         "ManageDownloadStorageButton",
         "ProfileFolderOpenButton", "CancelDestinationCheckButton", "CancelSettingsButton", "SaveSettingsButton",
@@ -166,8 +168,9 @@ public sealed class SettingsUniformLayoutTests
     public void TheWideFieldsAreTheDocumentedExceptionOfTheRowColumn()
     {
         XElement[] wide = Markup().Descendants().Where(e => HasClass(e, "settings-wide")).ToArray();
-        Assert.Equal(3, wide.Length);
+        Assert.Equal(4, wide.Length);
         Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "DownloadPathInput"));
+        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "GalleryFrameDirectoryInput"));
         Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ExportFilenameTemplateInput"));
         Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ProfileFolderOpenButton"));
     }

@@ -487,7 +487,8 @@ namespace MeowChan
             CommandBindings.ShowIconBeforeText(ExportThemeButton, "upload", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(ExportThemePackButton, "upload", wrapLabel: true);
             CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus", wrapLabel: true);
-            CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive");
+            CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive", wrapLabel: true);
+            CommandBindings.EnsureIconBeforeText(GalleryFrameDirectoryBrowseButton, CommandCatalog.Get("settings.browse-folder").Icon, wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(MarketplaceSettingsButton, CommandCatalog.Get("navigation.sources").Icon);
             CommandBindings.EnsureIconBeforeText(GalleryLayoutResetButton, "rotate-ccw");
             CommandBindings.EnsureIconBeforeText(ForgetReadingPositionButton, "x-circle");
@@ -1542,12 +1543,22 @@ namespace MeowChan
                     _appliedCategoryNarrow[categoryId] = narrow;
                 }
             }
-            if (categoryId == "settings.downloads")
+            switch (categoryId)
             {
-                DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
-                DownloadPathRow.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
-                Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
-                Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
+                case "settings.downloads":
+                    ApplyFolderRowLayout(DownloadPathRow, DownloadPathInput, DownloadPathActions);
+                    break;
+                case "settings.reading-media":
+                    ApplyFolderRowLayout(GalleryFrameDirectoryRow, GalleryFrameDirectoryInput, GalleryFrameDirectoryActions);
+                    break;
+            }
+
+            void ApplyFolderRowLayout(Grid row, TextBox input, Grid actions)
+            {
+                row.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
+                row.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
+                Grid.SetColumnSpan(input, narrow ? 2 : 1);
+                Grid.SetRow(actions, narrow ? 1 : 0);
             }
         }
 
@@ -1694,6 +1705,7 @@ namespace MeowChan
             ToolTip.SetTip(SettingsMoreButton, moreTip);
             Avalonia.Automation.AutomationProperties.SetHelpText(SettingsMoreButton, moreTip);
             CommandBindings.ApplyLabeled(BrowseButton, "settings.browse-folder", BrowseLabel, describe: null, wrapLabel: true);
+            IconButtons.Apply(GalleryFrameDirectoryResetButton, "rotate-ccw", GalleryFrameDirectoryResetLabel);
             CommandBindings.ApplyLabeled(AboutSettingsButton, "navigation.about", AboutLabel);
             ApplyFooterButton(CancelSettingsButton, "settings.discard", CancelLabel);
             ApplyFooterButton(SaveSettingsButton, "settings.save", SaveLabel);

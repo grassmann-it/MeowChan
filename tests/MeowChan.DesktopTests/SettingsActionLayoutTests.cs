@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 
@@ -14,6 +15,65 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class SettingsActionLayoutTests
 {
+    [Theory]
+    [InlineData(800, false)]
+    [InlineData(1380, true)]
+    public void FolderPickersShareTheSamePathAndActionLayout(double width, bool inline) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config
+        {
+            DownloadPath = profile.Path,
+            GalleryFrameDirectory = Path.Combine(profile.Path, "frames")
+        }) { IsAvailable = true };
+        editor.ConnectDownloadStorage((_, _) => null);
+        Window window = new() { Width = width, Height = 850, Content = editor };
+        try
+        {
+            window.Show();
+            editor.SelectCategory("settings.downloads");
+            ContextGestures.Settle(window);
+            Rect downloadsRow = Box("DownloadPathRow");
+            Rect downloadsPath = Box("DownloadPathInput");
+            Rect downloadsActions = Box("DownloadPathActions");
+            Button manage = editor.FindControl<Button>("ManageDownloadStorageButton")!;
+            Assert.True(manage.IsEffectivelyVisible);
+            Rect manageBounds = Box(manage.Name!);
+            AssertAligned(downloadsRow.Left, manageBounds.Left);
+            AssertAligned(downloadsRow.Right, manageBounds.Right);
+            IconLabel manageLabel = Assert.Single(manage.GetVisualDescendants().OfType<IconLabel>());
+            double contentCenter = manageLabel.TranslatePoint(default, window)!.Value.X + manageLabel.Bounds.Width / 2;
+            AssertAligned(manageBounds.Center.X, contentCenter);
+
+            editor.SelectCategory("settings.reading-media");
+            ContextGestures.Settle(window);
+            Rect framesPath = Box("GalleryFrameDirectoryInput");
+            Rect framesActions = Box("GalleryFrameDirectoryActions");
+            Rect framesBrowse = Box("GalleryFrameDirectoryBrowseButton");
+            Rect framesReset = Box("GalleryFrameDirectoryResetButton");
+            AssertAligned(downloadsPath.Left, framesPath.Left);
+            AssertAligned(downloadsPath.Right, framesPath.Right);
+            AssertAligned(downloadsActions.Left, framesActions.Left);
+            AssertAligned(downloadsActions.Right, framesActions.Right);
+            AssertAligned(framesActions.Left, framesBrowse.Left);
+            AssertAligned(framesActions.Right, framesReset.Right);
+            AssertAligned(framesReset.Height, framesReset.Width);
+            Assert.Equal("rotate-ccw", IconButtons.KeyOf(editor.FindControl<Button>("GalleryFrameDirectoryResetButton")!));
+            if (inline) AssertAligned(framesPath.Center.Y, framesActions.Center.Y);
+            else AssertAligned(WorkspaceTokens.Space(8), framesActions.Top - framesPath.Bottom);
+        }
+        finally { window.Close(); }
+
+        Rect Box(string name)
+        {
+            Control control = editor.FindControl<Control>(name)!;
+            return new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        }
+
+        static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
     [Theory]
     [InlineData(800)]
     [InlineData(1380)]
