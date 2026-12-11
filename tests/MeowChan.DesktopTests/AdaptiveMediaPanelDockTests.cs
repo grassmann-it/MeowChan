@@ -417,14 +417,37 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1920, 1000)]
-    [InlineData(1380, 770)]
-    [InlineData(900, 840)]
-    [InlineData(300, 180)]
-    public void PanelDragHitRuleUsesOnlyFittingZonesInsideTheContent(double width, double height)
+    [InlineData(2560, 1440, 440)]
+    [InlineData(1920, 1000, 437.92)]
+    [InlineData(1380, 770, 313.72)]
+    [InlineData(960, 840, 217.12)]
+    [InlineData(900, 840, 203.32)]
+    [InlineData(640, 900, 144)]
+    [InlineData(300, 180, 94.666667)]
+    public void PanelDragHitRuleUsesFullHeightSidesAndLeavesTheCenterFree(double width, double height, double sideWidth)
     {
+        const double inset = 8;
         Size area = new(width, height);
         var bounds = Enum.GetValues<PanelDragEdge>().ToDictionary(edge => edge, edge => PanelDragZones.ZoneBounds(area, edge));
+        Rect left = bounds[PanelDragEdge.Left], right = bounds[PanelDragEdge.Right];
+        Rect top = bounds[PanelDragEdge.Top], bottom = bounds[PanelDragEdge.Bottom];
+        Assert.Equal(inset, left.Left);
+        Assert.Equal(width - inset, right.Right, 6);
+        Assert.Equal(sideWidth, left.Width, 6);
+        Assert.Equal(sideWidth, right.Width, 6);
+        foreach (Rect side in new[] { left, right })
+        {
+            Assert.Equal(inset, side.Top);
+            Assert.Equal(height - inset, side.Bottom);
+        }
+        Assert.Equal(inset, top.Top);
+        Assert.Equal(height - inset, bottom.Bottom, 6);
+        foreach (Rect horizontal in new[] { top, bottom })
+        {
+            Assert.Equal(inset, horizontal.Left - left.Right, 6);
+            Assert.Equal(inset, right.Left - horizontal.Right, 6);
+            Assert.Equal(Math.Min(380, (height - 2 * inset) * .28), horizontal.Height, 6);
+        }
         foreach ((PanelDragEdge edge, Rect zone) in bounds)
         {
             Assert.True(zone.Width > 0 && zone.Height > 0);
@@ -441,10 +464,44 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(edge, PanelDragZones.HitTest(area, center, sideFits: !horizontal, bottomFits: horizontal));
             Assert.Null(PanelDragZones.HitTest(area, center, sideFits: horizontal, bottomFits: !horizontal));
         }
+        Assert.Equal(PanelDragEdge.Left, PanelDragZones.HitTest(area, new Point(inset + 2, inset + 2), true, true));
+        Assert.Equal(PanelDragEdge.Right, PanelDragZones.HitTest(area, new Point(width - inset - 2, height - inset - 2), true, true));
+        Assert.Equal(PanelDragEdge.Top, PanelDragZones.HitTest(area, new Point(width / 2, inset + 2), true, true));
+        Assert.Null(PanelDragZones.HitTest(area, new Point(left.Right + inset / 2, inset + 2), true, true));
         Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, height / 2), true, true));
         Assert.Null(PanelDragZones.HitTest(area, new Point(-1, height / 2), true, true));
         Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, height + 1), true, true));
         Assert.Null(PanelDragZones.HitTest(default, default, true, true));
+    }
+
+    [Theory]
+    [InlineData(960)]
+    [InlineData(640)]
+    public void PanelDragHorizontalZonesUseTheSpaceOfMissingSides(double width)
+    {
+        Size area = new(width, 700);
+        Point upperLeft = new(10, 10), upperRight = new(width - 10, 10);
+        Assert.Equal(default, PanelDragZones.ZoneBounds(area, PanelDragEdge.Left, includeLeft: false));
+        Assert.Equal(default, PanelDragZones.ZoneBounds(area, PanelDragEdge.Right, sideFits: false));
+        Rect right = PanelDragZones.ZoneBounds(area, PanelDragEdge.Right);
+        foreach (PanelDragEdge edge in new[] { PanelDragEdge.Top, PanelDragEdge.Bottom })
+        {
+            Rect oneSide = PanelDragZones.ZoneBounds(area, edge, includeLeft: false);
+            Assert.Equal(8, oneSide.Left);
+            Assert.Equal(right.Left - 8, oneSide.Right, 6);
+            Rect noSides = PanelDragZones.ZoneBounds(area, edge, sideFits: false);
+            Assert.Equal(8, noSides.Left);
+            Assert.Equal(width - 8, noSides.Right, 6);
+            Assert.Equal(default, PanelDragZones.ZoneBounds(area, edge, bottomFits: false));
+        }
+        Assert.Equal(PanelDragEdge.Top, PanelDragZones.HitTest(area, upperLeft, true, true, includeLeft: false));
+        Assert.Equal(PanelDragEdge.Right, PanelDragZones.HitTest(area, upperRight, true, true, includeLeft: false));
+        Assert.Equal(PanelDragEdge.Top, PanelDragZones.HitTest(area, upperLeft, false, true));
+        Assert.Equal(PanelDragEdge.Top, PanelDragZones.HitTest(area, upperRight, false, true));
+        Assert.Equal(PanelDragEdge.Left, PanelDragZones.HitTest(area, upperLeft, true, false));
+        Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, upperLeft.Y), true, false));
+        Assert.Null(PanelDragZones.HitTest(area, upperLeft, false, false));
+        Assert.Null(PanelDragZones.HitTest(area, new Point(width / 2, area.Height / 2), false, true));
     }
 
     [Fact]
@@ -579,8 +636,14 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Settle(window, 1920, 900);
 
                 PanelDragZones? VisibleZones() => gridHost.Children.OfType<PanelDragZones>().SingleOrDefault(zones => zones.IsDragging);
-                Point DropPoint(PanelDragEdge edge) =>
-                    Assert.IsType<Point>(gridHost.TranslatePoint(PanelDragZones.ZoneBounds(gridHost.Bounds.Size, edge).Center, window));
+                Point WindowPoint(Point local) => Assert.IsType<Point>(gridHost.TranslatePoint(local, window));
+                Point DropPoint(PanelDragEdge edge) => WindowPoint(edge switch
+                {
+                    // Exercise the new side targets where the horizontal ones used to be.
+                    PanelDragEdge.Left => new Point(12, 12),
+                    PanelDragEdge.Right => new Point(gridHost.Bounds.Width - 12, gridHost.Bounds.Height - 12),
+                    _ => PanelDragZones.ZoneBounds(gridHost.Bounds.Size, edge).Center
+                });
                 Point PressHeader(bool gripEnabled = true)
                 {
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -618,10 +681,15 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     MoveTo(target);
                     Settle(window, 1920, 900);
                     PanelDragEdge idle = edge == PanelDragEdge.Left ? PanelDragEdge.Right : PanelDragEdge.Left;
+                    Border active = zones.Zone(edge);
                     Assert.Equal(0.82, zones.Zone(idle).Opacity, 2);
-                    Assert.Equal(1, zones.Zone(edge).Opacity, 2);
-                    Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
-                    Assert.Equal(Texts.T(PanelDragZones.LabelKey(edge)), zones.Zone(edge).GetVisualDescendants().OfType<TextBlock>().Single().Text);
+                    Assert.Equal(1, active.Opacity, 2);
+                    Assert.Contains("workspace-drop-target", active.Classes);
+                    Assert.Equal(PanelDragZones.ZoneBounds(gridHost.Bounds.Size, edge), active.Bounds);
+                    StackPanel content = Assert.IsType<StackPanel>(active.Child);
+                    Assert.InRange(Math.Abs(content.Bounds.Center.X - active.Bounds.Width / 2), 0, 1);
+                    Assert.InRange(Math.Abs(content.Bounds.Center.Y - active.Bounds.Height / 2), 0, 1);
+                    Assert.Equal(Texts.T(PanelDragZones.LabelKey(edge)), active.GetVisualDescendants().OfType<TextBlock>().Single().Text);
                     Assert.Equal(column, Grid.GetColumn(sidebar));
                     Assert.Equal(row, Grid.GetRow(sidebar));
                     window.MouseUp(target, MouseButton.Left);
@@ -698,18 +766,32 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
                 Assert.True(page.IsPanelAtBottom);
 
-                PressHeader();
-                left = DropPoint(PanelDragEdge.Left);
-                MoveTo(left);
-                PanelDragZones narrow = Assert.IsType<PanelDragZones>(VisibleZones());
-                Assert.False(narrow.Zone(PanelDragEdge.Left).IsVisible);
-                Assert.False(narrow.Zone(PanelDragEdge.Right).IsVisible);
-                Assert.True(narrow.Zone(PanelDragEdge.Bottom).IsVisible);
-                Assert.DoesNotContain("workspace-drop-target", narrow.Zone(PanelDragEdge.Left).Classes);
-                window.MouseUp(left, MouseButton.Left);
-                Settle(window, 640, 900);
-                Assert.Null(VisibleZones());
-                Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+                foreach (int width in new[] { 640, 960 })
+                {
+                    Settle(window, width, 900);
+                    PressHeader();
+                    MoveTo(DropPoint(PanelDragEdge.Left));
+                    Settle(window, width, 900);
+                    PanelDragZones narrow = Assert.IsType<PanelDragZones>(VisibleZones());
+                    Assert.False(narrow.Zone(PanelDragEdge.Left).IsVisible);
+                    Assert.False(narrow.Zone(PanelDragEdge.Right).IsVisible);
+                    Assert.DoesNotContain("workspace-drop-target", narrow.Zone(PanelDragEdge.Left).Classes);
+                    foreach (PanelDragEdge edge in new[] { PanelDragEdge.Top, PanelDragEdge.Bottom })
+                    {
+                        Border horizontal = narrow.Zone(edge);
+                        Assert.True(horizontal.IsVisible);
+                        Assert.Equal(PanelDragZones.ZoneBounds(gridHost.Bounds.Size, edge, sideFits: false), horizontal.Bounds);
+                    }
+                    Border top = narrow.Zone(PanelDragEdge.Top);
+                    Assert.Contains("workspace-drop-target", top.Classes);
+                    Point neutral = WindowPoint(new Rect(gridHost.Bounds.Size).Center);
+                    MoveTo(neutral);
+                    Assert.DoesNotContain("workspace-drop-target", top.Classes);
+                    window.MouseUp(neutral, MouseButton.Left);
+                    Settle(window, width, 900);
+                    Assert.Null(VisibleZones());
+                    Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+                }
                 Assert.Same(sidebar, page.Panel);
                 Assert.Equal(0, detaches);
                 Assert.Equal(0, player.PauseCalls);
@@ -2098,7 +2180,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         BooruComponentDispatcher.DrainJobs();
         Point start = Assert.IsType<Point>(grip.TranslatePoint(localStart ?? new Rect(grip.Bounds.Size).Center, window));
-        Point target = Assert.IsType<Point>(host.TranslatePoint(PanelDragZones.ZoneBounds(host.Bounds.Size, edge, includeBottom).Center, window));
+        Rect bounds = PanelDragZones.ZoneBounds(host.Bounds.Size, edge,
+            bottomFits: includeBottom, sideFits: sideFits, includeLeft: includeLeft);
+        Point target = Assert.IsType<Point>(host.TranslatePoint(bounds.Center, window));
         Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(start));
         Assert.Contains(grip, hit.GetSelfAndVisualAncestors());
         window.MouseDown(start, MouseButton.Left);

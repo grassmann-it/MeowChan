@@ -142,10 +142,10 @@ internal sealed class PanelDockDrag
             if (_zones is not { IsDragging: true } zones || overlayHost() is not { } host
                 || root.TranslatePoint(point, host) is not { } local) return null;
 
-            zones.Move(local);
             // The host has bounds even if the pointer is released before the overlay's first render.
             MediaPanelPlacementRoom room = placementRoom();
-            if (PanelDragZones.HitTest(host.Bounds.Size, local, room.SideFits, room.BottomFits, _includeLeft) is not { } edge)
+            zones.Move(local, room.SideFits, room.BottomFits);
+            if (zones.HitTest(host.Bounds.Size, local) is not { } edge)
                 return null;
 
             string command = edge switch
