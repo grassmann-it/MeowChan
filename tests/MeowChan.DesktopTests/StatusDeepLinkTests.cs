@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
