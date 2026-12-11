@@ -18,6 +18,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -106,8 +107,23 @@ public sealed class MediaTileEnterTests
         fixture.Grid.SelectedIndex = 1;
         fixture.Opened.Clear();
         Control tile = fixture.Container(1);
-        ToggleButton star = tile.GetLogicalDescendants().OfType<ToggleButton>().Single(button => button.Name == "MediaTileFavoriteToggle");
-        Button chip = tile.GetLogicalDescendants().OfType<Button>().First(button => button.Name == "MediaTileTag");
+        MediaLibraryTileView view = Assert.Single(tile.GetVisualDescendants().OfType<MediaLibraryTileView>());
+        Assert.True(PrivateTagName.TryCreate("fixture-tag", out PrivateTagName? tagName, out _));
+        PrivateTagDefinition tag = new(new TagId(Guid.NewGuid()), tagName!);
+        view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.Default | MediaTileCaption.Details);
+        view.DataContext = fixture.Rows[1] with
+        {
+            StateOf = _ => new MediaLibraryEntryState(MediaLibraryFlag.No, true, null, true, [tag.Name.Display], [], null)
+            {
+                CarriedTags = [tag]
+            }
+        };
+        ToggleButton star = Assert.Single(view.GetVisualDescendants().OfType<ToggleButton>(),
+            button => button.Name == "MediaTileFavoriteToggle");
+        Button chip = Assert.Single(view.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "MediaTileTag" && ReferenceEquals(button.Tag, tag));
+        Assert.True(chip.IsEffectivelyVisible);
+        Assert.Contains(fixture.Grid, chip.GetVisualAncestors());
 
         fixture.Press(star, Key.Enter);
         fixture.Press(chip, Key.Enter);
