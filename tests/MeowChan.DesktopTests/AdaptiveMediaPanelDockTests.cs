@@ -2149,15 +2149,19 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
     // ---- r111: a top dock stands above every tool row and side list of the page ----
 
-    [Fact]
-    public void ShowingTheSavedTopDockImmediatelyMovesTheArchiveThreadListBelowIt() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShowingTheSavedTopDockImmediatelyMovesTheArchiveThreadListBelowIt(bool largeReader) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            ArchivePage page = new();
             page.IsReadable = true;
+            page.ReaderLargeThreadListShownPreference = largeReader;
             page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false, SidebarPlacement = MediaSidebarPlacement.Top });
-            Window window = new() { Content = page, Width = 1450, Height = 900 };
+            Control content = largeReader ? page.DetachReader() : page;
+            Window window = new() { Content = content, Width = 1450, Height = 900 };
             try
             {
                 window.Show();
@@ -2165,6 +2169,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Settle(window, 1450, 900);
                 Grid list = page.FindControl<Grid>("ArchiveListPane")!;
                 Assert.False(page.IsMediaSidebarShown);
+                Assert.True(list.IsEffectivelyVisible);
                 Assert.Equal(0, list.Margin.Top);
 
                 page.ToggleMediaSidebar();
@@ -2172,12 +2177,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(page.IsMediaSidebarShown);
                 Assert.True(list.Margin.Top > 0);
                 Settle(window, 1450, 900);
-                ReaderMediaSidebar dock = Assert.Single(page.GetVisualDescendants().OfType<ReaderMediaSidebar>());
+                ReaderMediaSidebar dock = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
                 Border posts = page.FindControl<Border>("ArchiveReaderContent")!;
                 Assert.True(dock.Bounds.Width > posts.Bounds.Width);
             }
             finally
             {
+                if (largeReader) { window.Content = null; page.AttachReader(content); }
                 window.Close();
                 page.EndLifetime();
             }
