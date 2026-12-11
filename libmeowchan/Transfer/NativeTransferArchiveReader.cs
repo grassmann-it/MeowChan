@@ -58,7 +58,7 @@ public sealed partial class ArchiveReader
                 if (textBytes > 32L * 1024 * 1024) throw new InvalidDataException("The selected archive exceeds native transfer limits.");
             }
             token.ThrowIfCancellationRequested();
-            return ArchiveSql.ReadThread(connection, transaction, id);
+            return ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token);
         }, token);
     }
 }

@@ -80,7 +80,7 @@ internal static partial class ArchiveSql
             IEnumerable<ArchiveQuote> found;
             if (!backlinks)
             {
-                ArchivedThreadView? view = ReadThread(connection, transaction, post.Thread);
+                ArchivedThreadView? view = ReadThreadSnapshot(connection, transaction, post.Thread, cancellationToken);
                 CapturedPost? origin = view?.Posts.FirstOrDefault(item => item.PostId == post.PostId);
                 found = view != null && origin != null ? ArchiveQuoteParser.Parse(post.Thread, view.Summary.Url, origin)
                     : Array.Empty<ArchiveQuote>();
