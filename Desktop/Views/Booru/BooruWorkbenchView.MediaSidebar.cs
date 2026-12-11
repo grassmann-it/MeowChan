@@ -1353,6 +1353,11 @@ internal sealed partial class BooruWorkbenchView
                 chip.Click += (_, _) =>
                 {
                     if (!SidebarResultIsCurrent(result)) return;
+                    if (chip.NewTabOnClick)
+                    {
+                        SearchTagInNewTab(tag.Name, CaptureResultLink(result.Target));
+                        return;
+                    }
                     var action = chip.ExcludeOnClick ? BooruTagDraftAction.Exclude
                         : clickRemoves ? BooruTagDraftAction.Remove : BooruTagDraftAction.Include;
                     EditTagDraft(tag.Name, action, CaptureResultLink(result.Target));

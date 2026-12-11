@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,6 +16,7 @@ internal sealed partial class BooruWorkbenchView
 {
     internal static readonly string MenuTagRemove = "booru.menu.tag-remove";
     internal static readonly string MenuTagOpenWiki = "booru.menu.tag-open-wiki";
+    internal const string MenuTagNewTab = "booru.menu.tag-new-tab";
     internal const string MenuTagFollow = "booru.menu.tag-follow";
     internal const string MenuTagPin = "booru.menu.tag-pin";
     private readonly List<ContextMenuHost> _resultTagMenus = new();
@@ -34,7 +36,12 @@ internal sealed partial class BooruWorkbenchView
             .Item(MenuTagAdd, Texts.T("booru.ui.tags.menuAdd"), () => Edit(BooruTagDraftAction.Include), availableWhen: Available, icon: "plus",
                 gestureText: afterDraftEdit is null || clickRemoves ? null : Texts.T("booru.panel.tagAddGesture"))
             .Item(MenuTagExclude, Texts.T("booru.ui.tags.menuExclude"), () => Edit(BooruTagDraftAction.Exclude), availableWhen: Available, icon: "minus",
-                gestureText: afterDraftEdit is null ? null : Texts.T("booru.panel.tagExcludeGesture"));
+                gestureText: afterDraftEdit is null ? null : Texts.T("booru.panel.tagExcludeGesture"))
+            .Item(MenuTagNewTab, Texts.T("booru.tabs.searchNew"), () =>
+            {
+                if (Available()) SearchTagInNewTab(tag, scope);
+            }, availableWhen: Available, icon: "search",
+                gestureText: PlatformKeyNames.Primary() + "+" + Texts.T("booru.panel.tagAddGesture"));
         if (target is not null && _model.Search.SupportsWatchers(_model.Search.View) && !_model.Search.WatchersWithheld(_model.Search.View))
         {
             bool CanFollow() => Available() && _model.CanFollowTag(tag, target);
@@ -86,6 +93,19 @@ internal sealed partial class BooruWorkbenchView
             EditTagDraft(tag, action, scope);
             afterDraftEdit?.Invoke();
         }
+    }
+
+    private void SearchTagInNewTab(string tag, ResultLinkScope? scope)
+    {
+        if (!CanOpenNewSearchTab || (scope is { } bound && !IsCurrentResultLink(bound))) return;
+        BooruSearchView view = _model.Search.View;
+        if (!BooruSourceTagSearch.Plan([tag], view.ProviderId, _model.Search.ProfileFor(view)).IsValid)
+        {
+            if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.tags.unusable", tag, true), revision, scope);
+            return;
+        }
+        if (TryShowQueryInNewTab(tag, isSafebooru: SearchTabs.ActiveIsSafebooru))
+            OpenActions.Start(() => SubmitSearchAsync(), AlternateSubmitCommand);
     }
 
     private async Task CopyTagNameAsync(string tag, ResultLinkScope? scope)
@@ -167,12 +187,41 @@ internal sealed partial class BooruWorkbenchView
         protected override Type StyleKeyOverride => typeof(Button);
         internal bool ExcludeOnClick => (_pointerClickModifiers.GetValueOrDefault() & (KeyModifiers.Alt | KeyModifiers.Shift)) != 0;
 
+        internal bool NewTabOnClick { get; private set; }
+
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            if (!MiddleClickTracker.IsPress(e, this))
+            {
+                base.OnPointerPressed(e);
+                return;
+            }
+            e.Pointer.Capture(this);
+            e.Handled = true;
+        }
+
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
-            // Let Button decide whether this is a click, including pointer capture and release outside the chip.
+            bool middle = MiddleClickTracker.IsRelease(e);
+            if (middle)
+            {
+                if (!ReferenceEquals(e.Pointer.Captured, this)) return;
+                e.Handled = true;
+                e.Pointer.Capture(null);
+                if (!new Rect(Bounds.Size).Contains(e.GetPosition(this))) return;
+            }
             _pointerClickModifiers = e.KeyModifiers;
-            try { base.OnPointerReleased(e); }
-            finally { _pointerClickModifiers = null; }
+            NewTabOnClick = middle || e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control);
+            try
+            {
+                if (middle) OnClick();
+                else base.OnPointerReleased(e);
+            }
+            finally
+            {
+                NewTabOnClick = false;
+                _pointerClickModifiers = null;
+            }
         }
     }
 }

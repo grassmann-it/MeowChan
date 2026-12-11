@@ -435,12 +435,13 @@ public sealed class BooruHitKeyboardTests
             model.Search.SetInput(string.Empty);
 
             ContextMenuModel menu = TagMenu(view, "cat");
-            // UX §1 Z1: "direkt unter ‚Zur Suche hinzufügen‘ und ‚Aus der Suche ausschließen‘".
-            Assert.Equal(new[] { BooruWorkbenchView.MenuTagAdd, BooruWorkbenchView.MenuTagExclude, BooruWorkbenchView.MenuTagOpenWiki, BooruWorkbenchView.MenuTagRemove,
+            Assert.Equal(new[] { BooruWorkbenchView.MenuTagAdd, BooruWorkbenchView.MenuTagExclude, BooruWorkbenchView.MenuTagNewTab,
+                BooruWorkbenchView.MenuTagOpenWiki, BooruWorkbenchView.MenuTagRemove,
                 FilterChipMenu.CopyName }, menu.Entries.Select(entry => entry.Id));
             Assert.All(menu.Entries, entry => Assert.True(entry.Available));
             Assert.Equal("Add to search", Entries(menu)[0].Label);
             Assert.Equal("Exclude from search", Entries(menu)[1].Label);
+            Assert.Equal("Search in new tab", Entries(menu)[2].Label);
 
             // Add, then exclude another tag: "-tag" is the provider's exclusion; nothing is requested.
             int requests = harness.ProviderRequests;
