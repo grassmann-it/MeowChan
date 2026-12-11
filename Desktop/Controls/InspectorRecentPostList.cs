@@ -108,6 +108,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal readonly record struct PostPlacement(string? Selected, string? Reply, ViewportAnchor? Anchor, double Offset);
     private ViewportAnchor? _pendingAnchor;
     private (string PostId, GalleryEntryKey? Media)? _revealedTarget;
+    // Keep the selected attachment when a revealed inline row is recycled or its thumbnails are refreshed.
+    private GalleryEntryKey? _inlineMediaSelection;
     private bool _revealingPost;
     internal int AnchorCorrections { get; private set; }
 
@@ -285,8 +287,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
         foreach (InspectorRecentPost post in e.RemovedItems.OfType<InspectorRecentPost>().Concat(e.AddedItems.OfType<InspectorRecentPost>()))
             if (IsPostExpanded(post.Id) && ContainerFromItem(post) is ListBoxItem item) RowOf(item)?.InvalidatePostLayout();
         if (_settingPosts) return;
-        if (_revealedTarget is { } target && (SelectedItem as InspectorRecentPost)?.Id != target.PostId)
-            _revealedTarget = null;
+        string? selectedId = (SelectedItem as InspectorRecentPost)?.Id;
+        if (_revealedTarget is { } target && selectedId != target.PostId) _revealedTarget = null;
+        if (_inlineMediaSelection is { } media && selectedId != media.PostId) _inlineMediaSelection = null;
         if (SplitMode)
         {
             SelectSplitPost(SelectedItem as InspectorRecentPost ?? _items.FirstOrDefault());
@@ -358,6 +361,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
         _openingPostId = openingPostId;
         if (_revealedTarget is { } revealed && !ids.Contains(revealed.PostId)) _revealedTarget = null;
+        if (_inlineMediaSelection is { PostId: { } mediaPost } && !ids.Contains(mediaPost)) _inlineMediaSelection = null;
         if (_expandedReply != null && (_expandedReply == _openingPostId || !ids.Contains(_expandedReply))) _expandedReply = null;
         // A new read of the thread: who answers and what was opened inside are asked for again.
         _replies.Clear();
@@ -504,6 +508,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         int index = FindIndex(id);
         if (index < 0) return false;
         _revealedTarget = (id, media);
+        _inlineMediaSelection = media;
         InspectorRecentPost post = _items[index];
         if (SplitMode) SelectSplitPost(post);
         else
@@ -1180,6 +1185,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 OpenThumbnail(entry);
             }, RoutingStrategies.Bubble);
             _media.CurrentChanged += RefreshActions;
+            _media.SelectedIndexChanged += _ =>
+            {
+                if (_owner._inlineMediaSelection is { } selected && _media.Current is { } current
+                    && selected.PostId == current.EntryKey.PostId)
+                    _owner._inlineMediaSelection = current.EntryKey;
+            };
             _body.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, _body);
             ReaderBodyTextBlock.SetFoldThresholdLines(_nestedBody, ReaderDisplayLimits.FoldLinesMaximum);
             _nestedBody.QuoteInvoked += (_, e) =>
@@ -1667,14 +1678,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
         internal void ApplyRevealedMedia()
         {
             if (_owner._paused || DataContext is not InspectorRecentPost post
-                || _owner._revealedTarget is not { Media: { } targetMedia } target || target.PostId != post.Id
+                || _owner._inlineMediaSelection is not { } targetMedia || targetMedia.PostId != post.Id
                 || _media.ImageCount <= 0) return;
             IReadOnlyList<GalleryEntry> items = _media.Items;
             for (int i = 0; i < items.Count; i++)
             {
                 if (items[i].EntryKey != targetMedia) continue;
                 _media.SelectedIndex = i;
-                _owner._revealedTarget = (target.PostId, null);
+                if (_owner._revealedTarget is { } target && target.PostId == post.Id)
+                    _owner._revealedTarget = (post.Id, null);
                 break;
             }
         }

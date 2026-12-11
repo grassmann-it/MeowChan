@@ -3610,16 +3610,29 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 // The shared stage is stacked at the right and beside the list at the bottom.
                 // The 380 DIP bottom fixture deliberately disables the reading split.
                 bool split = !bottom || dockWidth == 320;
-                await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
-                    && recent.SplitMode == split
-                    && window.InspectorSplitStacked == !bottom
-                    && recent.ItemCount == 6
-                    && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
-                    && (split
-                        ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
-                        : recent.IsPostExpanded("102") && Media(row).Current?.EntryKey == expected.EntryKey)
-                    && IsVisibleInPostViewport(recent, row),
-                    "the revealed and focused post 102 in the narrow Posts tab");
+                try
+                {
+                    await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
+                        && recent.SplitMode == split
+                        && window.InspectorSplitStacked == !bottom
+                        && recent.ItemCount == 6
+                        && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
+                        && (split
+                            ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
+                            : recent.IsPostExpanded("102") && Media(row).Current?.EntryKey == expected.EntryKey)
+                        && IsVisibleInPostViewport(recent, row),
+                        "the revealed and focused post 102 in the narrow Posts tab");
+                }
+                catch (TimeoutException error)
+                {
+                    ListBoxItem? row = recent.ContainerFromIndex(Index(recent, "102")) as ListBoxItem;
+                    throw new TimeoutException($"{error.Message} Active tab: {previewTabs.SelectedItem}. Split: {recent.SplitMode} "
+                        + $"(expected {split}). Stacked: {window.InspectorSplitStacked}. Post count: {recent.ItemCount}. "
+                        + $"Expanded: {recent.IsPostExpanded("102")}. Focus: {window.FocusManager?.GetFocusedElement()}. "
+                        + $"Row visible and focused: {row?.IsEffectivelyVisible}/{row?.IsFocused}. In viewport: {row != null && IsVisibleInPostViewport(recent, row)}. "
+                        + $"Current attachment: {(split ? window.InspectorSplitCurrent : row?.GetVisualDescendants().OfType<PostMediaView>().FirstOrDefault()?.Current)?.EntryKey}. "
+                        + $"Expected: {expected.EntryKey}.", error);
+                }
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
                 Assert.False(reader.IsVisible);
                 Assert.False(gallery.IsVisible);
