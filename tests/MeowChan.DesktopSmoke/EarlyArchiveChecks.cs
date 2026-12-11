@@ -232,7 +232,10 @@ internal static class EarlyArchiveChecks
         };
         void CacheChanged() => Dispatcher.UIThread.Post(() => page.ArchiveIndexChanged(index.Current));
         index.Changed += CacheChanged;
-        Window window = new() { Content = page, ShowInTaskbar = false, Width = 900, Height = 670, Classes = { MotionPolicy.OffClass } };
+        bool checkHeaders = threadCount == 3 && pageSize == 100;
+        Window window = new() { Content = page, ShowInTaskbar = false, Width = checkHeaders ? 1380 : 900, Height = 670,
+            Classes = { MotionPolicy.OffClass } };
+        TrimTipTextBlock? dockStatus = null;
         try
         {
             window.Show(owner);
@@ -259,6 +262,38 @@ internal static class EarlyArchiveChecks
             Require(pending.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                 label.Text == ((ArchiveThreadRow)pending.DataContext!).TitleOrId && label.TextTrimming == TextTrimming.CharacterEllipsis),
                 "The cached card title does not use the live card's ellipsis.");
+            if (checkHeaders)
+            {
+                string updating = Texts.T("archive.index.updating");
+                TextBlock listStatus = P<TextBlock>(page, "ArchiveListLoadingStatus");
+                TextBlock readerStatus = P<TextBlock>(page, "ArchiveReaderLoadingStatus");
+                Border overlay = P<Border>(page, "ArchiveStatusOverlay");
+                Require(listStatus.IsEffectivelyVisible && listStatus.Text == updating && !overlay.IsVisible,
+                    "Index loading should appear in the list header while the media dock is closed.");
+                page.ArchiveThreadListHiddenPreference = true;
+                window.UpdateLayout();
+                Require(readerStatus.IsEffectivelyVisible && readerStatus.Text == updating && !listStatus.IsVisible,
+                    "Index loading should follow the reader header when the thread list is hidden.");
+                page.ArchiveThreadListHiddenPreference = false;
+                page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+                {
+                    ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
+                    ReaderMediaSidebarPlacement = MediaSidebarPlacement.Bottom,
+                    ReaderMediaSidebarMinimumWidth = Config.ReaderMediaSidebarMinimumWidthMinimum
+                }));
+                await Program.WaitUntilAsync(() => page.IsMediaSidebarAtBottom);
+                window.UpdateLayout();
+                ReaderMediaSidebar sidebar = page.MediaSidebar!;
+                dockStatus = sidebar.HeaderRow.GetVisualDescendants().OfType<TrimTipTextBlock>()
+                    .Single(label => label.Name == "ReaderMediaSidebarLoadingStatus");
+                Point origin = dockStatus.TranslatePoint(default, sidebar.HeaderRow)!.Value;
+                Require(dockStatus.IsEffectivelyVisible && dockStatus.Text == updating && !dockStatus.IsTrimmed
+                    && dockStatus.FontSize == 11 && dockStatus.LineHeight == 14
+                    && origin.Y >= 0 && origin.Y + dockStatus.Bounds.Height <= sidebar.HeaderRow.Bounds.Height
+                    && sidebar.HeaderRow.Bounds.Height == DockStageMetrics.HeaderHeight
+                    && !listStatus.IsVisible && !readerStatus.IsVisible && !overlay.IsVisible,
+                    "The running index notice belongs inside the unchanged 48 DIP dock header.");
+            }
             ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(lifetime.Token).WaitAsync(Deadline);
             Require(preview != null && P<ListBox>(page, "ArchiveThreads").ItemsSource!.Cast<ArchiveThreadRow>()
                 .Select(row => row.Summary).SequenceEqual(preview.Snapshot.ArchiveThreads.Take(prefixCount)),
@@ -280,6 +315,7 @@ internal static class EarlyArchiveChecks
             Require(ReferenceEquals(template, list.ItemTemplate) && pendingBounds == finished.Bounds
                 && finished.Children.OfType<ArchiveListPreviewPlaceholder>().Single().Child == null,
                 "Replacing the index preview changed the card footprint or left its loading placeholder active.");
+            Require(dockStatus?.IsVisible != true, "The dock header kept the notice after the index finished.");
             Console.WriteLine($"SMOKE early-archive prefix: {threadCount} threads, page {pageSize}, prefix {prefixCount}, corrupt body {corruptBody}");
 
             ArchiveThreadCard? FirstCard() =>

@@ -148,6 +148,8 @@ internal sealed partial class ReaderMediaSidebar
         _header.DescribeMediaLocation(location);
     }
 
+    internal void ShowDockLoadingStatus(string text) => _header.ShowStageStatus(text);
+
     internal void SetBottomActions(BottomMediaActions actions, string? postNumber = null)
     {
         _bottomHandlers = actions;

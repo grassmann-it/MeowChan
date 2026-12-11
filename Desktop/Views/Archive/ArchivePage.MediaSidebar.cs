@@ -753,6 +753,7 @@ public partial class ArchivePage
     private void SetMediaSidebarShown(bool shown, bool keepPicture = false)
     {
         _mediaSidebarShown = shown;
+        RefreshArchiveLoadingStatus();
         if (shown)
         {
             _sidebarThrottle.Reset();
