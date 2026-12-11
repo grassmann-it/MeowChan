@@ -338,7 +338,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         {
             Texts.SetLanguage(code);
             foreach (string key in new[] { "detail.infoTab", "detail.postsTab", "detail.mediaTab", "detail.previewTabs",
-                "detail.previewSettings", "detail.previewPlacement", "detail.startupTab", "detail.startupTabLast",
+                "detail.previewSettings", "detail.previewPlacement", "detail.dock.drag", "detail.dock.dragHint", "detail.startupTab", "detail.startupTabLast",
                 "detail.infoThread", "detail.infoBoardSource", "detail.infoCreated", "detail.infoLastPost", "detail.infoCounts",
                 "detail.infoCountsValue", "detail.infoStorage", "detail.infoWatch", "detail.infoLastCheck", "detail.infoNextCheck",
                 "detail.infoCheckInterval", "detail.infoAdaptiveInterval", "detail.infoDownloadStatus",

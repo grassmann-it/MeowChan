@@ -132,6 +132,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             TapPost("43");
             Assert.True(recent.IsPostExpanded("105"));
 
+            Assert.True(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementBottomCommandId));
+            downloads.Layout();
+            Assert.Same(downloads.Find<TabItem>("InspectorPostTab"), downloads.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+            Assert.True(recent.IsPostExpanded("105"));
+            Assert.Equal(2, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
+            Assert.True(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementRightCommandId));
+            downloads.Layout();
+            Assert.Equal(0, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
+            Assert.True(recent.IsPostExpanded("105"));
+
             downloads.Select(second);
             await CheckOpeningAsync("44", 0);
             Assert.False(recent.IsPostExpanded("105"));
@@ -1319,6 +1329,52 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Fact]
+    public Task FirstStageMountAfterMovingDownloadsToleratesAnInspectorRefreshDuringAttach() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            var stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            await UntilAsync(downloads, () => media.ItemCount > 1, "the populated Downloads media grid");
+            Assert.Null(window.InspectorMediaStage);
+
+            Assert.True(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementBottomCommandId));
+            downloads.Layout();
+            int firstMount = 0;
+            stageHost.Children.CollectionChanged += (_, e) =>
+            {
+                if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
+                firstMount++;
+                Assert.NotNull(window.InspectorMediaStage);
+                var pictureHost = typeof(MainWindow).GetField("_inspectorMediaStagePictureHost",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                Control picture = Assert.IsAssignableFrom<Control>(pictureHost.GetValue(window));
+                // Recreate the R48 ordering that let sizing run before the picture host was published.
+                pictureHost.SetValue(window, null);
+                try { downloads.CallWindow("SizeInspectorMediaStagePicture"); }
+                finally { pictureHost.SetValue(window, picture); }
+            };
+
+            ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
+            downloads.ShowThreads(window.SessionHost.Projection.View.Threads.Select(entry => entry.WatchId == row.WatchId
+                ? entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } }
+                : entry).ToArray(), row.WatchId);
+            media.SelectedIndex = 0;
+            downloads.CallWindow("RefreshWorkspaceInspector");
+            await UntilAsync(downloads, () => window.InspectorMediaStage is { IsEffectivelyVisible: true, Shown: not null },
+                "the first stage picture after the Downloads move and problems refresh");
+
+            Assert.Equal(1, firstMount);
+            Assert.Equal(2, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
+            Assert.True(downloads.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
+            Assert.Same(media.Items[0], media.PreviewSelection);
+            cycles.AssertNoCycles("Downloads first stage mount after a move");
+        }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Large);
+
+    [Fact]
     public Task StageDividerPersistsIndependentlyForRightAndBottomAndPreservesScrollOnOpenAndClose() =>
         RunAsync(async (window, downloads, _) =>
         {
@@ -1627,8 +1683,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.ReaderSidebarVideoStartMuted = false;
     });
 
-    [Fact]
-    public Task PlayingDownloadsVideoAndFocusSurviveAutomaticRedocking() => RunAsync(async (window, downloads, _) =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PlayingDownloadsVideoAndFocusSurviveRedocking(bool manual) => RunAsync(async (window, downloads, _) =>
     {
         using DockLayoutCycleProbe cycles = new();
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
@@ -1644,20 +1702,26 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         var player = Assert.IsType<GalleryVideoPlayer>(window.InspectorMediaStageVideo!.Player);
         Assert.True(stage.Focus(NavigationMethod.Tab));
 
-        foreach (int width in new[] { 950, 1920 })
+        GalleryEntry selected = Assert.IsType<GalleryEntry>(media.PreviewSelection);
+        foreach (bool bottom in new[] { true, false })
         {
-            window.PlatformImpl!.Resize(new Size(width, 1080), WindowResizeReason.User);
+            if (manual)
+                Assert.True(window.TryRunDownloadsDockPlacement(bottom ? MediaPanelKeys.PlacementBottomCommandId : MediaPanelKeys.PlacementRightCommandId));
+            else
+                window.PlatformImpl!.Resize(new Size(bottom ? 950 : 1920, 1080), WindowResizeReason.User);
             downloads.Layout();
-            Assert.Equal(width == 950 ? 2 : 0, Grid.GetRow(dock));
+            downloads.Layout();
+            Assert.Equal(bottom ? 2 : 0, Grid.GetRow(dock));
             Assert.True(stage.IsEffectivelyVisible && stage.IsFocused);
+            Assert.Same(selected, media.PreviewSelection);
             Assert.Same(player, window.InspectorMediaStageVideo.Player);
             Assert.True(player.IsPlaybackRequested);
-            cycles.AssertNoCycles($"Downloads playback at {width} DIP");
+            cycles.AssertNoCycles($"Downloads playback after redocking, manual={manual}, bottom={bottom}");
         }
     }, videoOnNewestPost: true, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
-        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.DownloadsDetailsDockSize = manual ? DetailsDockSize.Compact : DetailsDockSize.Large;
     });
 
     [Fact]
@@ -2578,6 +2642,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await WaitForFlyoutAsync();
         Assert.Same(stage, QuickTagPopover.Current!.Anchor);
         Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
+        QuickTagPopover open = QuickTagPopover.Current!;
+        Assert.True(window.TryRunDownloadsDockPlacement(bottom ? MediaPanelKeys.PlacementRightCommandId : MediaPanelKeys.PlacementBottomCommandId));
+        downloads.Layout();
+        downloads.Layout();
+        Assert.Equal(bottom ? 0 : 2, Grid.GetRow(inspector));
+        Assert.Same(open, QuickTagPopover.Current);
+        Assert.True(open.IsOpen && open.Surface?.IsKeyboardFocusWithin == true);
+        Assert.Same(stage, open.Anchor);
         Press(window, Key.Escape);
         AssertNoEditor();
         cycles.AssertNoCycles("Downloads Media rating flyout");
