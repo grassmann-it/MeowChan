@@ -1886,6 +1886,8 @@
     "notification.settings": "Nastavení",
     "settings.load.recovered": "Vaše nastavení se nepodařilo načíst z {0}, proto se používá poslední platná kopie ({1}). Původní soubory byly zachovány.",
     "settings.load.defaults": "Vaše nastavení se nepodařilo načíst z {0} a žádná platná kopie nebyla k dispozici, proto se používá výchozí nastavení. Původní soubory byly zachovány.",
+    "settings.load.numericRepairTitle": "Nastavení byla opravena",
+    "settings.load.numericRepair": "MeowChan opravil tyto hodnoty v souboru settings.json. Původní soubor je ve složce profilu uložen jako {0}.",
     "settings.load.grantsDisabled": "Výjimky pro zdrojová média z kopie byly vypnuty; potvrďte je znovu v části Zdroje.",
     "notification.session": "Relace",
     "startup.title": "MeowChan se nepodařilo spustit",

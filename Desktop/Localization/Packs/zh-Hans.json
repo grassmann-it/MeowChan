@@ -2105,6 +2105,8 @@
     "notification.settings": "设置",
     "settings.load.recovered": "无法从 {0} 读取你的设置，因此正在使用上一个良好的副本（{1}）。原始文件已保留。",
     "settings.load.defaults": "无法从 {0} 读取你的设置，也没有可用的良好副本，因此正在使用默认设置。原始文件已保留。",
+    "settings.load.numericRepairTitle": "设置已修正",
+    "settings.load.numericRepair": "MeowChan 修正了 settings.json 中的以下值。原始文件已保存到你的配置文件夹，文件名为 {0}。",
     "settings.load.grantsDisabled": "来自该副本的来源媒体例外已被关闭；请在“来源”下重新确认。",
     "notification.session": "会话",
     "startup.title": "MeowChan 无法启动",

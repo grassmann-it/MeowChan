@@ -2853,6 +2853,18 @@ Prüfquittungen und Speicherort-Bestätigung.
 
 ### Settings and session messages
 
+If a number in `settings.json` is outside its allowed range, MeowChan uses the
+nearest allowed value at startup. A value it cannot read as a number uses the
+default for that setting. MeowChan saves a copy of the original file in the
+profile folder before writing the corrections and displays the corrected keys
+and their new values once.
+
+Beim Start setzt MeowChan Zahlen außerhalb des erlaubten Bereichs in
+`settings.json` auf die nächste Grenze. Für zahlenmäßig nicht lesbare Werte
+gilt der Standard der jeweiligen Einstellung. MeowChan sichert die Originaldatei
+vor der Korrektur im Profilordner und zeigt die betroffenen Schlüssel mit ihren
+neuen Werten einmal an.
+
 Settings shows one category at a time, with its navigation beside the content.
 In narrow windows, open **Sections**, select a category and choose **Go to section**.
 Switching categories keeps all drafts, including invalid text. **Save** applies

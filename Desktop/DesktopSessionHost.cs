@@ -234,6 +234,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            Config.PersistNumericRepair(_profileLease, _profileStartupAdmission!);
             StartDownloadsWarmstartRead(_profileStartupAdmission!, _startupCancellation.Token);
             FavoriteExportPendingJournal.RecoverAtStartup(_profileLease.ProfileDirectory);
             ApplySqliteTuning(Config);

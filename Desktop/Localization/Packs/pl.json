@@ -1885,6 +1885,8 @@
     "notification.settings": "Ustawienia",
     "settings.load.recovered": "Nie udało się odczytać ustawień z {0}, dlatego używana jest ostatnia dobra kopia ({1}). Pliki oryginalne zostały zachowane.",
     "settings.load.defaults": "Nie udało się odczytać ustawień z {0}, a dobra kopia nie była dostępna, dlatego używane są ustawienia domyślne. Pliki oryginalne zostały zachowane.",
+    "settings.load.numericRepairTitle": "Ustawienia poprawione",
+    "settings.load.numericRepair": "MeowChan poprawił te wartości w pliku settings.json. Oryginalny plik zapisano w folderze profilu jako {0}.",
     "settings.load.grantsDisabled": "Wyjątki dla mediów źródłowych z kopii zostały wyłączone; potwierdź je ponownie w sekcji Źródła.",
     "notification.session": "Sesja",
     "startup.title": "Nie udało się uruchomić MeowChan",

@@ -1862,6 +1862,8 @@
     "notification.settings": "Configurações",
     "settings.load.recovered": "Não foi possível ler suas configurações em {0}, por isso a última cópia válida ({1}) está em uso. Os arquivos originais foram mantidos.",
     "settings.load.defaults": "Não foi possível ler suas configurações em {0} e não havia nenhuma cópia válida, por isso as configurações padrão estão em uso. Os arquivos originais foram mantidos.",
+    "settings.load.numericRepairTitle": "Configurações corrigidas",
+    "settings.load.numericRepair": "O MeowChan corrigiu estes valores em settings.json. O arquivo original foi salvo na pasta do perfil com o nome {0}.",
     "settings.load.grantsDisabled": "As exceções de mídia de origem da cópia foram desativadas; confirme-as de novo em Fontes.",
     "notification.session": "Sessão",
     "startup.title": "O MeowChan não pôde ser iniciado",

@@ -2198,6 +2198,11 @@ namespace MeowChan
             return text != null && LoadDisabledSourceGrants ? text + " " + Desktop.Localization.Texts.T("settings.load.grantsDisabled") : text;
         }
 
+        // A later version can add profile keys. Carry them through local saves, including
+        // the routine startup save after correcting a number. The portable snapshot is explicit.
+        [JsonInclude, JsonExtensionData]
+        internal Dictionary<string, JsonElement>? UnrecognizedSettings { get; set; }
+
         private const string SettingsFileName = "settings.json";
 
         /// <summary>Resolves the profile without creating files or directories.</summary>
@@ -2994,6 +2999,7 @@ namespace MeowChan
             return new Config
             {
                 SchemaVersion = SchemaVersion,
+                UnrecognizedSettings = UnrecognizedSettings == null ? null : new(UnrecognizedSettings, StringComparer.Ordinal),
                 PreferenceDefaultsRevision = PreferenceDefaultsRevision,
                 FirstRunSetupPending = FirstRunSetupPending, FirstRunSetupVersion = FirstRunSetupVersion,
                 SourceMediaIntegrityPermissions = SourceMediaIntegrityPermissions.ToDictionary(pair => pair.Key, pair => pair.Value with { }, StringComparer.Ordinal),
@@ -3622,6 +3628,7 @@ namespace MeowChan
             string absoluteDownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
 
             SchemaVersion = source.SchemaVersion;
+            UnrecognizedSettings = source.UnrecognizedSettings == null ? null : new(source.UnrecognizedSettings, StringComparer.Ordinal);
             PreferenceDefaultsRevision = source.PreferenceDefaultsRevision;
             FirstRunSetupPending = source.FirstRunSetupPending; FirstRunSetupVersion = source.FirstRunSetupVersion;
             // Consent is portable within this profile's clones, never across profile-bound instances.
@@ -4652,6 +4659,9 @@ namespace MeowChan
             if (currentStatus == LoadStatus.Valid && backupStatus == LoadStatus.Invalid)
                 AtomicJsonFile.PreserveFile(backupPath);
 
+            if (previous?._numericRepair != null)
+                AtomicJsonFile.PreserveFile(filePath);
+
             PendingThemePack? installed = PendingThemePack;
             if (installed != null)
             {
@@ -4811,11 +4821,13 @@ namespace MeowChan
             // or allow SaveConfig to replace a file it could not inspect.
             try
             {
-                config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config);
+                using JsonDocument document = JsonDocument.Parse(json);
+                SettingsNumericRepair? repair = RepairNumericSettings(json, document.RootElement);
+                config = JsonSerializer.Deserialize(repair?.Corrected ?? json, ConfigJsonContext.Default.Config);
                 if (config == null)
                     throw new InvalidDataException("The settings document contains null.");
+                config._numericRepair = repair;
 
-                using (JsonDocument document = JsonDocument.Parse(json))
                 {
                     // The old MinimizeToTray preference controlled close only.
                     // An explicit CloseToTray field marks the independent preferences.
@@ -4842,52 +4854,8 @@ namespace MeowChan
                         && config.InspectorMediaHeightPercent == PreviousInspectorMediaHeightPercentDefault)
                         config.InspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
                 }
-                // These three limits had no maximum before 1.1.0. A larger value an older version saved keeps the
-                // file loadable and is reduced to today's maximum, which is also what was effective for parallel downloads.
-                if (config.MaxParallelDownloads > MaxParallelDownloadsMaximum) config.MaxParallelDownloads = MaxParallelDownloadsMaximum;
-                if (config.BandwidthLimiter > BandwidthLimiterMaximumBytes) config.BandwidthLimiter = BandwidthLimiterMaximumBytes;
-                if (config.MinimumFreeSpaceGiB > MinimumFreeSpaceGiBMaximum) config.MinimumFreeSpaceGiB = MinimumFreeSpaceGiBMaximum;
-
-                // Coerce stored preferences only; edited candidates must pass Validate without coercion.
-                config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
-                    WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
                 config.NormalizeLoadedSystemNotificationSettings();
                 config.NormalizeLoadedToastSettings();
-                config.ReaderFindHistoryLimit = Math.Clamp(config.ReaderFindHistoryLimit,
-                    ReaderFindHistoryLimitMinimum, ReaderFindHistoryLimitMaximum);
-                config.ReaderTagQuickSuggestionLimit = Math.Clamp(config.ReaderTagQuickSuggestionLimit,
-                    ReaderTagQuickSuggestionLimitMinimum, ReaderTagQuickSuggestionLimitMaximum);
-                config.PluginSourcesPerWorker = Math.Clamp(config.PluginSourcesPerWorker,
-                    PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
-                config.PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold);
-                config.SetPluginLimitOptions(config.GetPluginLimitOptions().Clamped());
-                config.SqliteArchiveCacheMiB = Math.Clamp(config.SqliteArchiveCacheMiB,
-                    SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
-                config.SqliteWorkCacheMiB = Math.Clamp(config.SqliteWorkCacheMiB,
-                    SqliteWorkCacheMiBMinimum, SqliteWorkCacheMiBMaximum);
-                config.SqliteMmapMiB = Math.Clamp(config.SqliteMmapMiB,
-                    SqliteMmapMiBMinimum, SqliteMmapMiBMaximum);
-                config.SqliteWalCheckpointMiB = Math.Clamp(config.SqliteWalCheckpointMiB,
-                    SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
-                config.CompletedMediaVerificationHours = Math.Clamp(config.CompletedMediaVerificationHours,
-                    Downloader.DownloadQueue.CompletedMediaVerificationMinHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
-                config.CompletedMediaVerificationsPerMinute = Math.Clamp(config.CompletedMediaVerificationsPerMinute,
-                    DownloadQueue.CompletedMediaVerificationsMinPerMinute, DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
-                config.MediaVerificationHistoryLimit = Math.Clamp(config.MediaVerificationHistoryLimit,
-                    Storage.VerifiedManifestStamp.HistoryMinimum, Storage.VerifiedManifestStamp.HistoryMaximum);
-                config.WriterManifestCacheMiB = Math.Clamp(config.WriterManifestCacheMiB,
-                    Storage.MediaStore.WriterManifestCacheMinMiB, Storage.MediaStore.WriterManifestCacheMaxMiB);
-                config.WarmstartCacheLimitMiB = Math.Clamp(config.WarmstartCacheLimitMiB,
-                    WarmstartCacheLimitMiBMinimum, WarmstartCacheLimitMiBMaximum);
-                config.WarmstartSectionLimitKiB = Math.Clamp(config.WarmstartSectionLimitKiB,
-                    WarmstartSectionLimitKiBMinimum, WarmstartSectionLimitKiBMaximum);
-                config.WarmstartMemoryLimitMiB = Math.Clamp(config.WarmstartMemoryLimitMiB,
-                    WarmstartMemoryLimitMiBMinimum, WarmstartMemoryLimitMiBMaximum);
-                config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
-                    ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
-                config.BulkRetryConfirmTargets = Math.Clamp(config.BulkRetryConfirmTargets,
-                    BulkRetryConfirmTargetsMinimum, BulkRetryConfirmTargetsMaximum);
-
                 config._relativePathBaseDirectory = relativePathBaseDirectory;
                 if (config.SchemaVersion != 1)
                 { error = $"Unsupported settings schema version: {config.SchemaVersion}."; config = null; return LoadStatus.Unsupported; }

@@ -2105,6 +2105,8 @@
     "notification.settings": "設定",
     "settings.load.recovered": "{0} から設定を読み取れなかったため、最後に正常だったコピー（{1}）を使用しています。元のファイルは保持されています。",
     "settings.load.defaults": "{0} から設定を読み取れず、使える正常なコピーもなかったため、既定の設定を使用しています。元のファイルは保持されています。",
+    "settings.load.numericRepairTitle": "設定を修正しました",
+    "settings.load.numericRepair": "MeowChan は settings.json の以下の値を修正しました。元のファイルはプロファイルフォルダーに {0} として保存されています。",
     "settings.load.grantsDisabled": "コピー内のソースメディアの例外はオフになりました。「ソース」でもう一度確認してください。",
     "notification.session": "セッション",
     "startup.title": "MeowChanを起動できませんでした",

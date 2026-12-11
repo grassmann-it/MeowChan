@@ -2164,6 +2164,8 @@
     "notification.settings": "Configuración",
     "settings.load.recovered": "No se pudo leer la configuración de {0}, así que se usa la última copia válida ({1}). Los archivos originales se conservan.",
     "settings.load.defaults": "No se pudo leer la configuración de {0} y no había ninguna copia válida, así que se usa la configuración predeterminada. Los archivos originales se conservan.",
+    "settings.load.numericRepairTitle": "Ajustes corregidos",
+    "settings.load.numericRepair": "MeowChan ha corregido estos valores en settings.json. El archivo original está guardado en la carpeta de tu perfil como {0}.",
     "settings.load.grantsDisabled": "Las excepciones de medios de origen de la copia se desactivaron; vuelva a confirmarlas en Fuentes.",
     "settings.startup.backup": "MeowChan no se inició porque no se pudo leer su archivo de configuración ({0}). Existe una copia de seguridad válida ({1}). No se cambió ni se eliminó nada.\n\nPara usar la copia: cierre esta ventana, guarde una copia de {0} en un lugar seguro, copie {1} sobre {0} y vuelva a iniciar MeowChan.\n\nCarpeta del perfil: {2}",
     "settings.startup.unsupported": "MeowChan no se inició porque su configuración ({0} o {1}) fue escrita por una versión más reciente de MeowChan o en un formato que esta versión no conoce. No se cambió ni se eliminó nada.\n\nInicie la versión más reciente de MeowChan que la escribió o restaure una copia anterior de {0}. No elimine el archivo: su configuración está dentro.\n\nCarpeta del perfil: {2}",

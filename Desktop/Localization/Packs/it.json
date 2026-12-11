@@ -1862,6 +1862,8 @@
     "notification.settings": "Impostazioni",
     "settings.load.recovered": "Impossibile leggere le tue impostazioni da {0}, quindi è in uso l’ultima copia valida ({1}). I file originali sono stati conservati.",
     "settings.load.defaults": "Impossibile leggere le tue impostazioni da {0} e non era disponibile nessuna copia valida, quindi sono in uso le impostazioni predefinite. I file originali sono stati conservati.",
+    "settings.load.numericRepairTitle": "Impostazioni corrette",
+    "settings.load.numericRepair": "MeowChan ha corretto questi valori in settings.json. Il file originale è salvato nella cartella del profilo con il nome {0}.",
     "settings.load.grantsDisabled": "Le eccezioni per i media di origine della copia sono state disattivate; confermale di nuovo in Fonti.",
     "notification.session": "Sessione",
     "startup.title": "Impossibile avviare MeowChan",

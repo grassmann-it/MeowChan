@@ -2105,6 +2105,8 @@
     "notification.settings": "설정",
     "settings.load.recovered": "{0}에서 설정을 읽을 수 없어 마지막 정상 사본({1})을 사용합니다. 원본 파일은 보존되었습니다.",
     "settings.load.defaults": "{0}에서 설정을 읽을 수 없고 사용할 수 있는 정상 사본도 없어 기본 설정을 사용합니다. 원본 파일은 보존되었습니다.",
+    "settings.load.numericRepairTitle": "설정 수정됨",
+    "settings.load.numericRepair": "MeowChan이 settings.json의 다음 값을 수정했습니다. 원본 파일은 프로필 폴더에 {0}(으)로 저장되었습니다.",
     "settings.load.grantsDisabled": "사본에 있던 소스 미디어 예외는 꺼졌습니다. “소스”에서 다시 확인하세요.",
     "notification.session": "세션",
     "startup.title": "MeowChan을 시작할 수 없습니다",
