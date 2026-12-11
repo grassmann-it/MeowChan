@@ -59,6 +59,7 @@ public partial class ArchivePage
 
     private void InitializeArchiveSelection()
     {
+        ArchiveSearchText.AddHandler(KeyDownEvent, OnArchiveSearchDown, RoutingStrategies.Tunnel);
         foreach (Control list in new Control[] { ArchiveThreads, ArchiveThreadTable })
         {
             list.AddHandler(KeyDownEvent, OnArchiveListKeyDown, RoutingStrategies.Tunnel);
@@ -284,6 +285,32 @@ public partial class ArchivePage
         if (openingKey is { } key) ContextClick.ConsumeOpeningKeyRelease(owner.ContextMenu, key);
     }
 
+    private void OnArchiveSearchDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None || ArchiveSearchText.IsComposing) return;
+        e.Handled = SelectFirstArchiveResult();
+    }
+
+    private bool SelectFirstArchiveResult()
+    {
+        if (!ArchiveListAcceptsQuickInput() || !ArchiveSelectionList.IsEffectivelyVisible
+            || ArchiveVisibleRows.FirstOrDefault() is not { } first) return false;
+        if (_threadTable)
+        {
+            ArchiveThreadTable.SelectedItem = first;
+            ArchiveThreadTable.ScrollIntoView(first, null);
+            ArchiveThreadTable.Focus(NavigationMethod.Directional);
+        }
+        else
+        {
+            ArchiveThreads.SelectedIndex = 0;
+            ArchiveThreads.ScrollIntoView(0);
+            if (ArchiveThreads.ContainerFromIndex(0)?.Focus(NavigationMethod.Directional) != true)
+                ArchiveThreads.Focus(NavigationMethod.Directional);
+        }
+        return true;
+    }
+
     private async void OnArchiveListKeyDown(object? sender, KeyEventArgs e)
     {
         if (IsFilenameSearchOpen) return;
@@ -322,6 +349,12 @@ public partial class ArchivePage
                 if (previousPage) OnPreviousThreads(sender, e);
                 else OnNextThreads(sender, e);
             }
+            return;
+        }
+        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && _archiveSelectionIds.Count == 0
+            && SelectFirstArchiveResult())
+        {
+            e.Handled = true;
             return;
         }
         if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
