@@ -149,7 +149,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Control bar = fixture.Find<Control>("InspectorProgressBar");
         Control tabsRow = fixture.Find<Control>("InspectorPreviewHeader");
         Assert.True(In(actions).Top >= In(statusButton).Bottom);
-        Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("InspectorMoreActions")).Center.Y, 1);
+        Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("DownloadsDockLayoutButton")).Center.Y, 2);
         Assert.InRange(In(bar).Top - In(actions).Bottom, 0, 8);
         Assert.Equal(4, In(tabsRow).Top - In(bar).Bottom, 0);
         Assert.True(In(tabsRow).Top <= 94, In(tabsRow).ToString());

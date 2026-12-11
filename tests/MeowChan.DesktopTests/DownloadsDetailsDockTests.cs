@@ -368,12 +368,24 @@ public sealed class DownloadsDetailsDockTests
             Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
             Assert.InRange(progress.Bounds.Right, statistics.Bounds.Width - 1, statistics.Bounds.Width);
             foreach (string name in new[] { "InspectorActionRow", "InspectorCloseButton",
-                "InspectorReadPosts", "InspectorPauseButton", "InspectorCheckButton" })
+                "InspectorPauseButton", "InspectorCheckButton" })
             {
                 Control control = fixture.Find<Control>(name);
                 Assert.True(control.IsEffectivelyVisible, name);
                 Assert.InRange(CenterY(control, dock), CenterY(title, dock) - 4, CenterY(title, dock) + 24);
             }
+            var headerButtons = fixture.Find<StackPanel>("InspectorHeaderButtons");
+            Button read = fixture.Find<Button>("InspectorReadPosts");
+            Assert.Same(headerButtons, read.Parent);
+            Button inMedia = Assert.Single(headerButtons.Children.OfType<Button>(), button => button.Name == "DownloadsHeaderInMedia");
+            Assert.All(new[] { inMedia, read }, button =>
+            {
+                Assert.True(button.IsEffectivelyVisible, button.Name);
+                Assert.Equal(DockStageMetrics.CompactControl, button.Bounds.Height, 0);
+                Assert.True(Assert.IsAssignableFrom<IconLabel>(button.Content).ShowLabel);
+            });
+            Assert.True(inMedia.Bounds.Right <= read.Bounds.Left + 0.5);
+            Assert.True(read.Bounds.Right <= fixture.Find<Button>("DownloadsDockLayoutButton").Bounds.Left + 0.5);
             var status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
             Assert.True(status.MenuButton.IsEffectivelyVisible && status.MenuButton.Bounds.Height >= 28);
             Assert.Equal(CenterY(fixture.Find<TextBlock>("InspectorSource"), dock), CenterY(status.MenuButton, dock), 0);

@@ -246,9 +246,6 @@ public sealed partial class MediaPage
         panel.UseQuietEmptyState();
         panel.AttachMediaPostDock(CreatePanelPostDock);
         panel.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
-        panel.ConfigurePostOccurrenceOverflow(
-            () => _stageOccurrences?.IsHitTestVisible == false && _panelRow?.Tile.IsGroup == true,
-            () => ShowPostOccurrences(panel.SettingsButton));
         // Media sidebar placement lives solely in MediaLayoutMenu (unified Left / Right / Bottom / Automatic group).
         panel.ConfigureInfo(_panelPreferences);
         panel.SidebarVideoSettings = SidebarVideoSettings;
@@ -366,6 +363,9 @@ public sealed partial class MediaPage
         {
             ResetPanelThreadTitle();
             ClearPanelPostReads();
+            _panel?.DescribeMediaHeader(null);
+            _panel?.StageBar?.PresentRating(null, null);
+            _panel?.SetStageHeaderCommands();
             _panelDirty |= _panelShown;
             CancelPanelDrag();
             _tileHoverPreview.Clear();
@@ -838,6 +838,7 @@ public sealed partial class MediaPage
             && ReferenceEquals(_panelRow, row) && ReferenceEquals(_panelWanted, row) && entry == PanelEntry(row);
         panel.SetSavedVersion(_panelSavedVersion, version => SelectPanelSavedVersion(row, version), entry.IsDifferentSavedVersion);
         long query = _queryVersion, boundary = _stampBoundaryVersion;
+        PresentPanelHeaderCommands(panel, row, entry);
         MediaLibraryEntryState? rowState = alternate ? null : row.State;
         bool labelKnown = rowState?.LabelKnown == true;
         bool LabelCurrent() => Current() && PanelOccurrenceIsCurrent(row) && SingleTagScopeIsCurrent(query, boundary)
@@ -893,6 +894,24 @@ public sealed partial class MediaPage
             panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null,
                 provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         }, _lifetime);
+    }
+
+    private void PresentPanelHeaderCommands(ReaderMediaSidebar panel, MediaLibraryTileRow row, MediaLibraryEntry entry)
+    {
+        if (!panel.IsLocalPictureExposed || _panelObscured)
+        {
+            panel.SetStageHeaderCommands();
+            return;
+        }
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        bool Current() => CanRunPanel && !_panelObscured && ReferenceEquals(_panelRow, row)
+            && ReferenceEquals(_panelWanted, row) && entry == PanelEntry(row) && SingleTagScopeIsCurrent(query, boundary)
+            && !panel.IsShowingStalePicture && panel.IsLocalPictureExposed;
+        panel.SetStageHeaderCommands(
+            entry.PostId != null && ShowInThread is { } showThread
+                ? () => { if (Current()) OpenActions.Start(() => showThread(entry), "gallery.show-in-thread"); } : null,
+            entry.SourceKind == MediaSourceKind.Imageboard && entry.Thread.Thread != null
+                ? () => { if (Current()) ShowOnlyThread(entry.Thread, ThreadTitlePresentation.ForEntry(entry, _panelThreadTitle)); } : null);
     }
 
     private sealed record PanelMetadata(MediaLibraryEntryState? State);
@@ -1149,12 +1168,22 @@ public sealed partial class MediaPage
 
     private void OnLocalPanelExposureChanged()
     {
-        if (_panel?.IsLocalPictureExposed == false)
+        if (_panel is { IsLocalPictureExposed: false } masked)
         {
+            masked.DescribeMediaHeader(null);
+            masked.SetStageHeaderCommands();
+            masked.StageBar?.SetPosition(0, 0, null);
             _panelVideo?.Player?.DismissScrubPreview();
             _panelAutoplay?.Stop();
         }
-        else if (_panelRow is { } row && !_panelObscured) OfferPanelVideo(row);
+        else if (_panel is { } panel && _panelRow is { } row && !_panelObscured)
+        {
+            MediaLibraryEntry entry = PanelEntry(row);
+            panel.DescribeMediaHeader(ThreadTitlePresentation.MediaHeader(entry, _panelThreadTitle));
+            PresentPanelHeaderCommands(panel, row, entry);
+            PresentPanelStagePosition(row);
+            OfferPanelVideo(row);
+        }
     }
 
     // The panel is a viewer like the reader's sidebar: its video starts by itself (the shared "Autoplay videos in the media sidebar", default on)
@@ -1287,6 +1316,7 @@ public sealed partial class MediaPage
             ContextClick.ConsumeOpeningKeyRelease(_mediaMenuPresenter.Menu, e.Key);
             return;
         }
+        if (!e.Handled && _panel?.StageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
         if (!TryRoutePanelKey(e, fromPanel: true)) TryRoutePanelPageKey(e); // the page's own keys (R, T, Q, I, Ctrl+E ...): MediaPage.PanelKeys.cs
     }
 

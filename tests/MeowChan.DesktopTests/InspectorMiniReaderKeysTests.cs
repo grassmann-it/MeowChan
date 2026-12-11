@@ -772,12 +772,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(Grid.GetRow(splitBar) > Grid.GetRow(media));
         Assert.False(media.HeaderRow.IsEffectivelyVisible);
         Assert.False(media.StripVisible);
-        Assert.Equal(new[]
-            {
-                "InspectorSplitBarPrevious", "InspectorSplitBarPosition", "InspectorSplitBarNext", "InspectorSplitRateAndTag",
-                "InspectorSplitFavorite", "InspectorSplitMore", "InspectorSplitGallery"
-            },
-            splitBar.VisibleControls().Select(control => control.Name));
+        AssertStageDecisions(splitBar);
         Assert.Equal("1 / 3", splitBar.Position.Text);
         AssertStageBarLayout(splitBar);
         // Reader and Queue are no longer on the row; "…" carries the complete media menu with both.
@@ -948,47 +943,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static bool OnBar(MediaStageBar bar, Control? control) => control != null && bar.VisibleControls().Contains(control)
         && control.IsHitTestVisible && control.Opacity > 0 && control.Bounds.Width > 0;
 
-    /// <summary>
-    /// r87 stage bar: 40 high, inset 4, ‹ position › then 12 DIP, the left slots (★ ♡ 💬 ⧉) in order, free space, … ⤢ at the right edge;
-    /// every control 32 × 32, the position at least 52 wide and never truncated.
-    /// </summary>
-    private static void AssertStageBarLayout(MediaStageBar bar)
+    private static void AssertStageBarLayout(MediaStageBar bar) =>
+        MediaStageContractTests.AssertBarContract(bar, bar.Name ?? "Downloads stage");
+
+    private static void AssertStageDecisions(MediaStageBar bar)
     {
-        Assert.Equal(40, bar.Bounds.Height, 0);
-        IReadOnlyList<Control> visible = bar.VisibleControls();
-        Assert.Equal(new Control[] { bar.Previous, bar.Position, bar.Next }, visible.Take(3));
-        Control[] leftSlots = new Control?[] { bar[MediaStageSlot.Rate], bar[MediaStageSlot.Favorite], bar[MediaStageSlot.Post],
-            bar[MediaStageSlot.Occurrences] }.OfType<Control>().Where(control => visible.Contains(control)).ToArray();
-        Control[] rightSlots = new Control?[] { bar.More, bar.Gallery }.OfType<Control>().Where(control => visible.Contains(control)).ToArray();
-        Assert.Equal(visible.Skip(3), leftSlots.Concat(rightSlots));
-        // A left slot that does not fit steps back, and every slot after it as well; nothing moves into another slot.
-        Control[] shownLeft = leftSlots.TakeWhile(control => OnBar(bar, control)).ToArray();
-        Assert.All(leftSlots.Skip(shownLeft.Length), control => Assert.False(control.IsHitTestVisible && control.Opacity > 0,
-            $"{control.Name} overlaps the bar instead of stepping back"));
-        Control[] controls = new Control[] { bar.Previous, bar.Position, bar.Next }.Concat(shownLeft).Concat(rightSlots).ToArray();
-        Rect[] bounds = controls.Select(control =>
-        {
-            Assert.True(control.IsEffectivelyVisible);
-            Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0, $"{control.Name} has no size");
-            Rect rect = new(control.TranslatePoint(default, bar)!.Value, control.Bounds.Size);
-            Assert.True(new Rect(bar.Bounds.Size).Inflate(1).Contains(rect), $"{control.Name}: {rect} outside {bar.Bounds.Size}");
-            return rect;
-        }).ToArray();
-        Assert.Equal(4, bounds[0].Left, 0);
-        Assert.Equal(bounds[0].Right, bounds[1].Left, 0);
-        Assert.Equal(bounds[1].Right, bounds[2].Left, 0);
-        Assert.True(bounds[1].Width >= DockStageMetrics.PositionWidth - 0.5, $"position slot {bounds[1].Width} below 52");
-        Assert.True(bounds[1].Width >= bar.Position.DesiredSize.Width - 0.5, "the position text is cut");
-        if (shownLeft.Length > 0) Assert.Equal(12, bounds[3].Left - bounds[2].Right, 0);
-        if (rightSlots.Length > 0) Assert.Equal(4, bar.Bounds.Width - bounds[^1].Right, 0);
-        for (int i = 3; i + 1 < 3 + shownLeft.Length; i++) Assert.Equal(bounds[i].Right, bounds[i + 1].Left, 0);
-        if (rightSlots.Length == 2) Assert.Equal(bounds[^2].Right, bounds[^1].Left, 0);
-        Assert.All(bounds.Where((_, index) => index != 1), control =>
-        {
-            Assert.Equal(32, control.Height, 0);
-            Assert.Equal(32, control.Width, 0);
-        });
-        Assert.All(bounds.Zip(bounds.Skip(1)), pair => Assert.True(pair.First.Right <= pair.Second.Left + 1));
+        IReadOnlyList<Control> controls = bar.VisibleControls();
+        Assert.Same(bar.Favorite, controls[3]);
+        Assert.Equal(5, controls.Skip(4).Take(5).OfType<ToggleButton>().Count());
+        Assert.All(controls.Skip(4).Take(5), star => Assert.StartsWith(bar.Name + "Rating", star.Name));
+        Assert.Contains(bar.More, controls);
     }
 
     private static async Task ClickStageControlAsync(MainWindow window, DownloadWindowFixture downloads, Control control)
@@ -1047,11 +1011,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 ContextGestures.Settle(window);
                 cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
                 Assert.Equal("9 / 184", bar.Position.Text);
-                // … and ⤢ hold the right edge at every width; ★ ♡ step back only when they no longer fit.
-                Assert.True(OnBar(bar, gallery));
+                AssertStageDecisions(bar);
+                Assert.Equal(width >= 500, OnBar(bar, gallery));
                 Assert.True(OnBar(bar, more));
-                if (width >= 320) Assert.True(OnBar(bar, bar.RateAndTag));
-                Assert.Equal(width >= 320, OnBar(bar, bar.Favorite));
+                Assert.Equal(width >= 500, OnBar(bar, bar.RateAndTag));
+                if (width < 500)
+                    Assert.True(bar.IsOverflowed(MediaStageSlot.Enlarge) && bar.IsOverflowed(MediaStageSlot.Rate));
                 Assert.False(gallery.Content is IconLabel { Label.IsEffectivelyVisible: true });
                 Assert.False(stage.HeaderRow.IsEffectivelyVisible);
                 Assert.True(bar.IsVisualAncestorOf(StageFavorite(bar)));
@@ -1064,7 +1029,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             bar.SetPosition(1234, 1234, Texts.T("reader.sidebar.position", 1234, 1234));
             ContextGestures.Settle(window);
             Assert.InRange(bar.Bounds.Width, 239, 241);
-            // The position is always complete; its slot grows with the digits.
+            // The position keeps its full text for accessibility at narrow widths.
             Assert.Equal("1234 / 1234", bar.Position.Text);
             AssertStageBarLayout(bar);
             Assert.True(more.Focus());
@@ -1141,14 +1106,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         var (media, bar) = await OpenStageBarAsync(downloads);
         GalleryEntry entry = Assert.IsType<GalleryEntry>(media.PreviewSelection);
         Assert.NotNull(entry.Post);
-        // r87: the slot order is fixed (‹ position › · ★ ♡ · … ⤢); Downloads › Media offers no 💬 and no ⧉, and no Reader/Queue buttons.
-        Assert.Equal(new[]
-            {
-                "InspectorStageBarPrevious", "InspectorStageBarPosition", "InspectorStageBarNext", "InspectorStageRateAndTag",
-                "InspectorStageFavorite", "InspectorStageMore", "InspectorStageGallery"
-            },
-            bar.VisibleControls().Select(control => control.Name));
-        Assert.Null(bar.PostToggle);
+        AssertStageDecisions(bar);
+        Assert.Null(bar[MediaStageSlot.Post]);
         Assert.Null(bar.Occurrences);
         Assert.DoesNotContain(bar.GetVisualDescendants().OfType<Control>(),
             control => control.Name is "InspectorStageRead" or "InspectorStageQueue");
@@ -1228,10 +1187,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Button more = Assert.IsType<Button>(bar.More);
         ToggleButton favorite = StageFavorite(bar);
         Assert.True(bar.Previous.Focus(NavigationMethod.Tab));
-        List<Control> tabStops = new() { bar.Next, Assert.IsType<Button>(bar.RateAndTag) };
-        if (favorite.IsEffectivelyEnabled) tabStops.Add(favorite);
-        tabStops.Add(more);
-        tabStops.Add(Assert.IsType<Button>(bar.Gallery));
+        Control[] tabStops = bar.VisibleControls().Skip(2)
+            .OfType<Button>().Where(control => control.IsEffectivelyEnabled && control.IsTabStop).Cast<Control>().ToArray();
+        Assert.Equal(5, tabStops.Count(control => control.Name?.StartsWith("InspectorStageBarRating", StringComparison.Ordinal) == true));
         foreach (Control target in tabStops)
         {
             Press(window, Key.Tab);
@@ -4026,7 +3984,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
         MediaStageBar postsBar = Assert.Single(split.Children.OfType<MediaStageBar>());
         MediaStageContractTests.AssertBarContract(postsBar, "Downloads › Posts");
-        Assert.Null(postsBar.PostToggle); // 💬 is absent: the post stands beside the stage
+        Assert.Null(postsBar[MediaStageSlot.Post]); // The post stands beside the stage.
         GalleryEntryKey shown = window.InspectorSplitCurrent!.EntryKey;
         Rect postsStage = StageBoundsIn(split, window);
         Rect postsPicture = StageBoundsIn(window.InspectorSplitMedia.Picture, window);

@@ -966,12 +966,15 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private async Task EditTagsAsync(Control? origin)
     {
-        if (!IsEffectivelyVisible || !CanUseMediaActions || _fileName.Length == 0 || OpenTagsAsync is not { } openTags || _cancelTagEditor != null) return;
+        if (!IsEffectivelyVisible || !CanUseMediaActions || IsShowingStalePicture
+            || StageBar != null && !IsPictureVisiblyExposed || _fileName.Length == 0
+            || OpenTagsAsync is not { } openTags || _cancelTagEditor != null) return;
         using CancellationTokenSource request = new();
         Action cancel = request.Cancel;
         _cancelTagEditor = cancel;
         int revision = _mediumRevision;
-        bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions;
+        bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions
+            && !IsShowingStalePicture && (StageBar == null || IsPictureVisiblyExposed);
         Control anchor = origin ?? _infoBar.EditorAnchor;
         Visual[] anchorPath = [];
         void OnAnchorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
@@ -1004,6 +1007,8 @@ internal sealed partial class ReaderMediaSidebar : Border
                 anchor.BringIntoView();
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
             }
+            if (ReferenceEquals(anchor, _rateAndTagButton))
+                anchor = StageBar?.ActionAnchor(MediaStageSlot.Rate, anchor) ?? anchor;
             if (!Current() || !anchor.IsEffectivelyVisible) return;
             // Tagging's side edit button is hidden when the bottom dock takes over.
             if (!UsesTagFlyout && DockDragHeader is { IsEffectivelyVisible: true } header) anchor = header;
@@ -1043,6 +1048,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         FactsFlyout.Hide();
         _mediumRevision++;
+        StageBar?.PresentRating(null, null);
+        _header.SetStageCommands(null, null);
         ClearBottomTagEditor();
         _bottomTagSubject = null;
         _bottomTagServices = null;
@@ -1091,8 +1098,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         _heading.Text = !_dockStageHeader && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
         _header.Describe(_fileName, string.Empty, hasPostTitle: _postLine.Length > 0);
+        RefreshStageHeaderExposure();
         RefreshAdditionalFacts();
     }
+
+    private void RefreshStageHeaderExposure() =>
+        _header.SetStageContentExposed(IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible);
 
     private string CurrentDimensions => _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
 
@@ -1207,12 +1218,16 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ConfigureFavorite(Func<bool>? available, Func<bool>? marked, Func<Task>? toggle,
         Func<string?>? error = null, Func<FavoriteStarHold>? hold = null)
     {
-        _favoriteAvailable = available == null ? null : () => CanUseMediaActions && available();
-        _isFavorite = marked;
+        bool Exposed() => StageBar == null || IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible;
+        _favoriteAvailable = available == null ? null : () => CanUseMediaActions && Exposed() && available();
+        _isFavorite = marked == null ? null : () => Exposed() && marked();
         _favoriteError = error;
         _favoriteHold = hold;
         var canWrite = _favoriteAvailable;
-        _headerFavorite.Configure(canWrite, marked, () => WriteDecisionAsync(toggle, canWrite), error, hold);
+        int revision = _mediumRevision;
+        _headerFavorite.Configure(canWrite, _isFavorite, () => WriteDecisionAsync(toggle,
+            () => revision == _mediumRevision && (StageBar == null || IsPictureVisiblyExposed && !IsShowingStalePicture)
+                && canWrite?.Invoke() == true), error, hold);
         RefreshFavorite();
     }
 
@@ -1229,8 +1244,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
     }
 
+    private int _stageRatingRevision = -1;
+
     internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write, bool readFailed = false)
     {
+        _stageRatingRevision = _mediumRevision;
         _ratingReadFailed = readFailed;
         _ratingAvailable = available == null ? null : () => !_readingMetadata && CanUseMediaActions && available();
         _readRating = read;
@@ -1329,6 +1347,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshDecisions()
     {
+        RefreshStageHeaderExposure();
         if (_readingMetadata || _presentingMetadata) return;
         ColorLabelEditor?.Refresh();
         var favorite = ArchiveFavoriteButton.ReadState(_favoriteAvailable, _isFavorite, _favoriteError);
@@ -1339,6 +1358,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_decision.View.Available && updated.Available && _decision.View != updated)
             Announce(GalleryDecisionText.Summary(updated));
         _decision.Show(updated, favorite.Available);
+        PresentStageRating(updated.Rating, canRate);
         _headerFavorite.Refresh();
         UpdateBadges();
         if (!favorite.Available && _favoriteHold != null)
@@ -1350,6 +1370,19 @@ internal sealed partial class ReaderMediaSidebar : Border
         _decisionError.Text = error;
         _decisionError.IsVisible = !string.IsNullOrEmpty(error);
         if (_decisionError.IsVisible) RevealBars();
+    }
+
+    private void PresentStageRating(int? rating, bool canRate)
+    {
+        if (StageBar is not { } bar || bar[MediaStageSlot.Rating] == null) return;
+        int revision = _mediumRevision;
+        bool Current() => revision == _mediumRevision && revision == _stageRatingRevision && IsEffectivelyVisible
+            && IsPictureVisiblyExposed && !IsShowingStalePicture && !_readingMetadata && CanUseMediaActions;
+        Func<int?, Task>? write = _writeRating;
+        Func<bool>? available = _ratingAvailable;
+        bar.PresentRating(Current() ? rating : null, canRate && Current() && write != null && available != null
+            ? value => WriteDecisionAsync(() => write(value), () => Current() && available(), announceRating: true)
+            : null, revision);
     }
 
     private async Task WriteDecisionAsync(Func<Task>? write, Func<bool>? available, bool announceRating = false)
@@ -1424,6 +1457,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateBadges();
         UpdateFrameCursor();
         Load.Showed(mediumKey, bitmap.PixelSize, source);
+        RefreshStageHeaderExposure();
         if (_dockStage && _videoFrame?.Aspect != null && DockPosterAspect == null && bitmap.PixelSize.Height > 0)
         {
             double aspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
@@ -1549,6 +1583,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateFrameCursor();
         UpdateInfoLayout();
         Load.Dimmed();
+        RefreshStageHeaderExposure();
+        StageBar?.PresentRating(null, null);
         RefreshStageFocus();
         RefreshStageBackdrop();
         _gif.Refresh();

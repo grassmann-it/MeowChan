@@ -813,6 +813,8 @@
                                 <Button x:Name="DownloadsDetailsCollapse" Classes="ghost icon-square" Click="OnDownloadsDetailsCollapse" />
                                 <Button x:Name="DownloadsDetailsFull" Classes="ghost icon-square" Click="OnDownloadsDetailsFull" />
                             </StackPanel>
+                                <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
+                                        Classes="ghost detail-action media-header-action" IsVisible="False" Click="OnInspectorReadPosts" />
                                 <Button x:Name="DownloadsDockLayoutButton" Classes="ghost icon-square" />
                                 <Button x:Name="InspectorCloseButton" Classes="ghost icon-square" Click="OnDetailsToggleClick" />
                             </StackPanel>
@@ -849,8 +851,6 @@
                                     </Panel>
                             <controls:ActionLabelRow x:Name="InspectorActionRow"
                                                      AutomationProperties.AutomationId="InspectorActionRow" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
-                                <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
-                                        Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorReadPosts" />
                                 <Button x:Name="InspectorPauseButton" Classes="ghost detail-action"
                                         controls:ActionLabelRow.Optional="True" Click="OnPauseClick" />
                                 <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"

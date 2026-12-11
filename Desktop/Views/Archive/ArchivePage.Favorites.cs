@@ -306,6 +306,22 @@ public partial class ArchivePage
             catch (Exception ex) { FailWith("viewer.favorites.exportFailed", ex); }
             finally { actionRunning = false; RefreshActions(); }
         }
+        stage.IsFavorite = entry => IsArchiveFavorite?.Invoke(entry) == true;
+        stage.ToggleFavoriteAsync = entry =>
+        {
+            var key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+            return SelectedFavorite()?.Key == key ? TrackAsync(RemoveAsync()) : Task.CompletedTask;
+        };
+        stage.ReadRating = entry => GetMediaRating?.Invoke(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset));
+        stage.WriteRatingAsync = async (entry, rating) =>
+        {
+            if (SetMediaRatingAsync == null || loading.IsCancellationRequested || !CanShowArchiveDialogMedia) return;
+            var key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+            if (SelectedFavorite()?.Key != key || CanChangeMediaRating?.Invoke(key) != true) return;
+            try { await SetMediaRatingAsync(key, rating); }
+            catch (Exception error) when (error is not OutOfMemoryException) { FailWith("media.rating.error.save", error); }
+        };
+        stage.EnableDecisions();
         remove.Click += async (_, _) => await TrackAsync(RemoveAsync());
         async Task RemoveAsync()
         {

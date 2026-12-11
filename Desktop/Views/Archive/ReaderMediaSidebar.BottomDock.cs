@@ -114,13 +114,17 @@ internal sealed partial class ReaderMediaSidebar
         Grid stage = new() { Name = name + "Stage", RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
         Grid.SetRow(stage, 1);
         _layout.Children.Insert(index, stage);
-        if (rate) bar.Attach(MediaStageSlot.Rate, _rateAndTagButton);
+        if (rate)
+        {
+            bar.Attach(MediaStageSlot.Rate, _rateAndTagButton);
+            bar.EnableRating();
+        }
         else _rateAndTagButton.IsVisible = false;
         if (favorite) bar.Attach(MediaStageSlot.Favorite, _headerFavorite);
         if (more != null)
         {
             Button moreButton = MediaStageBar.Action(name + "More", "more-horizontal", null, () => { });
-            string label = Texts.T("detail.moreActions");
+            string label = Texts.T("media.stage.moreActions");
             ToolTip.SetTip(moreButton, label);
             AutomationProperties.SetName(moreButton, label);
             moreButton.Click += (_, e) => e.Handled = more(moreButton);
@@ -142,6 +146,7 @@ internal sealed partial class ReaderMediaSidebar
         SettingsButton.Classes.Add("ghost");
         SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
         _dockStageHeader = true;
+        UseLayoutOnlySettingsMenu();
         _headBar[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Panel");
         PositionBars();
         UpdateInfoLayout();
@@ -151,6 +156,11 @@ internal sealed partial class ReaderMediaSidebar
     {
         _header.DescribeMediaLocation(location);
     }
+
+    internal void SetStageHeaderCommands(Action? openThread = null, Action? showOnlyThread = null) =>
+        _header.SetStageCommands(openThread, showOnlyThread);
+
+    internal bool TryRunStageHeaderCommand(bool onlyThread) => _header.TryRunStageCommand(onlyThread);
 
     internal void ShowDockLoadingStatus(string text) => _header.ShowStageStatus(text);
 

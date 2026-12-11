@@ -437,8 +437,7 @@ public sealed partial class TaggingPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
         panel.UseQuietEmptyState();
-        // r93: the shared stage and bar (no compact head in the picture, no card edge, no row of text buttons). ★ stays empty: the tag editor
-        // beside or under the stage is this page's own. Gallery = ⤢; Go to post, folder and copy link are in "…" (the picture's menu).
+        // The Tagging editor owns the rating and tag controls.
         MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false);
         stageBar.Step = StepTaggingStage;
         panel.SingleClickActs = true;

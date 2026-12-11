@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -371,6 +372,7 @@ public partial class MainWindow
         view.Open.IsVisible = false;
         view.LocalPictureExposureChanged = () =>
         {
+            PresentInspectorStageBar();
             if (view.IsLocalPictureExposed) PlayInspectorStageVideo();
         };
 
@@ -386,15 +388,18 @@ public partial class MainWindow
         ArchiveFavoriteButton favorite = new() { Name = "InspectorStageFavorite", KeyContext = "media" };
         AutomationProperties.SetAutomationId(favorite, favorite.Name);
         favorite.Configure(
-            () => _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry) && !_session.FavoritesUnreadable,
-            () => _inspectorStagedEntry is { } entry && EffectiveArchiveFavorite(entry),
+            () => _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry)
+                && view.IsLocalPictureExposed && !view.IsShowingStalePicture && !_session.FavoritesUnreadable,
+            () => _inspectorStagedEntry is { } entry && view.IsLocalPictureExposed && !view.IsShowingStalePicture
+                && EffectiveArchiveFavorite(entry),
             () => _inspectorStagedEntry is { } entry ? WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle) : Task.CompletedTask,
             hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
         Button gallery = InspectorPreviewActions.Button("InspectorStageGallery", InspectorPreviewAction.Gallery,
             origin => InvokeInspectorStageAction(InspectorPreviewAction.Gallery, origin), toolbar: true);
-        Button more = MediaStageBar.MoreButton("InspectorStageMore", origin => BuildInspectorStageMenu(origin, overflow: false));
+        Button more = MediaStageBar.MoreButton("InspectorStageMore", origin => BuildInspectorStageMenu(origin));
         navigation.Attach(MediaStageSlot.Rate, rate);
         navigation.Attach(MediaStageSlot.Favorite, favorite);
+        navigation.EnableRating();
         navigation.Attach(MediaStageSlot.More, more);
         navigation.Attach(MediaStageSlot.Enlarge, gallery);
         _inspectorStageRate = rate;
@@ -411,7 +416,7 @@ public partial class MainWindow
         };
         bool InStage(object? source) => !view.IsInlineTagSource(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
-        _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view, overflow: false),
+        _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view),
             resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage, allowNativeContext: true);
         content.AddHandler(KeyDownEvent, OnInspectorStageKey, RoutingStrategies.Tunnel);
         view.Frame.AddHandler(PointerWheelChangedEvent, OnInspectorStageWheel, RoutingStrategies.Tunnel);
@@ -508,7 +513,11 @@ public partial class MainWindow
         InspectorPreviewActions.Localize(gallery, InspectorPreviewAction.Gallery, shortText: Texts.T("workview.overview.page.gallery"));
         if (gallery.Content is IconLabel label) label.Label.IsVisible = false;
         _inspectorStageFavorite?.Refresh();
-        PresentInspectorRateAndTag(rate, _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry) ? entry : null);
+        if (_inspectorStageBar is { } bar && InspectorMediaStage is { } picture)
+        {
+            GalleryEntry? entry = _inspectorStagedEntry;
+            PresentInspectorRateAndTag(bar, rate, entry, () => entry != null && InspectorStageIsCurrent(entry), picture);
+        }
     }
 
     private static string InspectorMediaLocation(ResourceId thread) => $"{thread.Source} /{thread.Board}/ {thread.Thread}";
@@ -519,10 +528,7 @@ public partial class MainWindow
         InspectorMediaGrid?.RefreshFavoriteBadges();
         InspectorMediaStage?.RefreshFavorite();
         RefreshInspectorSplitRateAndTag();
-        if (_inspectorStageRate is { } stageRate) PresentInspectorRateAndTag(stageRate, _inspectorStagedEntry);
-        if (_inspectorStageFavorite is { } favorite && _inspectorStagedEntry is { } entry && InspectorStageIsCurrent(entry)
-            && (favorite.IsChecked != EffectiveArchiveFavorite(entry) || (favorite.IsEnabled && _session.FavoritesUnreadable)))
-            favorite.Refresh();
+        PresentInspectorStageBar();
     }
 
     private void InvokeInspectorStageAction(InspectorPreviewAction action, Control origin)
@@ -534,12 +540,10 @@ public partial class MainWindow
             "inspector.media-stage-action");
     }
 
-    private ContextMenu? BuildInspectorStageMenu(Control origin, bool overflow)
+    private ContextMenu? BuildInspectorStageMenu(Control origin)
     {
         if (_inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry) || _inspectorStageRate is not { } rate) return null;
         bool Current() => InspectorStageIsCurrent(entry);
-        // The bar itself carries ★, ♡ and ⤢; the menu stays complete and in the same order everywhere.
-        bool OnToolbar(MediaMenuAction action) => action is MediaMenuAction.Open or MediaMenuAction.Favorite;
         void ShowInThread()
         {
             if (!TryInspectMediaPost(entry, fromStage: true))
@@ -556,9 +560,17 @@ public partial class MainWindow
                 _inspectorStagePendingFocus = true;
             }, Current)
         };
-        return BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
-            entry.Post != null ? ShowInThread : null, overflow ? OnToolbar : null,
-            () => OpenInspectorMediaRateAndTagAsync(entry, rate, Current), extraItems: [closeStage]);
+        ContextMenu menu = BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
+            entry.Post != null ? ShowInThread : null,
+            rateAndTag: () => OpenInspectorMediaRateAndTagAsync(entry, rate, Current), extraItems: [closeStage]);
+        return AddInspectorStageMenuItems(_inspectorStageBar, menu, InspectorMediaStageVideo, Current);
+    }
+
+    private ContextMenu AddInspectorStageMenuItems(MediaStageBar? bar, ContextMenu menu, ReaderInlineVideoSlot? video, Func<bool> current)
+    {
+        List<Control> leading = bar?.OverflowItems(current) ?? [];
+        ReaderPlaybackMenu.AddStageVideoMenu(leading, video, CreateQuickSettingsHost(), current);
+        return MediaStageBar.PrependMenuItems(menu, leading);
     }
 
     private void PresentInspectorMediaPosition()
@@ -583,6 +595,7 @@ public partial class MainWindow
     {
         if (e.Handled || ShortcutService.IsCapturing || InspectorMediaStage?.IsInlineTagSource(e.Source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
+        if (_inspectorStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
         if (e.KeyModifiers == KeyModifiers.None && (e.Key is Key.Enter or Key.Space)
             && e.Source is Visual visual && _inspectorStageBar?.IsVisualAncestorOf(visual) == true) return;
         if (sender is Control content && InspectorMediaStage is { } stageView && CommandRouter.IsRoutingContextActive(content, e.Source)
@@ -680,7 +693,11 @@ public partial class MainWindow
             && CanPresentInspectorStage(entry);
         OpenActions.Start(async () =>
         {
-            try { await LoadInspectorPictureAsync(view, entry, key, box, scale, ticket, _inspectorStageFit, Current, request.Token); }
+            try
+            {
+                await LoadInspectorPictureAsync(view, entry, key, box, scale, ticket, _inspectorStageFit, Current, request.Token);
+                if (Current()) PresentInspectorStageBar();
+            }
             finally
             {
                 if (ReferenceEquals(_inspectorStageLoad, request)) _inspectorStageLoad = null;

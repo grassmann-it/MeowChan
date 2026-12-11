@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using MeowChan.Desktop;
@@ -15,6 +16,36 @@ public partial class MainWindow
 {
     private bool _inspectorSingleLineHead;
     private DeferredLayoutUpdate? _inspectorHeaderLayoutUpdate;
+    private Button? _inspectorHeaderInMedia;
+
+    private void PresentDownloadsHeaderActions(double width)
+    {
+        if (_inspectorHeaderInMedia == null)
+        {
+            _inspectorHeaderInMedia = MediaCompactHeader.CreateStageCommand("DownloadsHeaderInMedia", "grid", () =>
+            {
+                if (SingleSelectedThread() is { } thread && !WorkspaceCommandBusy)
+                    ShowThreadInMedia(thread.Snapshot.Id, DownloadThreadTitle(thread.Snapshot));
+            });
+            InspectorHeaderButtons.Children.Insert(InspectorHeaderButtons.Children.IndexOf(InspectorReadPosts), _inspectorHeaderInMedia);
+            DockStageMetrics.SizeAction(InspectorReadPosts, DockStageMetrics.CompactControl);
+        }
+
+        _inspectorHeaderInMedia.IsVisible = InspectorSelection.IsVisible && SingleSelectedThread() != null;
+        _inspectorHeaderInMedia.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
+        bool wide = width >= DockStageMetrics.HeaderLabelWidth;
+        MediaCompactHeader.PresentStageCommand(_inspectorHeaderInMedia, "media.stage.inMedia", "thread.show-in-media", "downloads", wide);
+        if (InspectorReadPosts.Content is IconLabel read)
+        {
+            read.Label.IsVisible = wide;
+            read.ShowLabel = wide;
+            InspectorReadPosts.Width = wide
+                ? Math.Ceiling(read.WidthForLabel(true)) + 2 * WorkspaceMetrics.Space8 : DockStageMetrics.CompactControl;
+        }
+        string layoutLabel = Texts.T("media.stage.panelLayout");
+        AutomationProperties.SetName(DownloadsDockLayoutButton, layoutLabel);
+        ToolTip.SetTip(DownloadsDockLayoutButton, layoutLabel);
+    }
 
     private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e)
     {
@@ -30,6 +61,7 @@ public partial class MainWindow
     {
         if (InspectorMoreActions.Flyout?.IsOpen == true) return;
         double width = InspectorLayout.Bounds.Width;
+        PresentDownloadsHeaderActions(width);
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
         bool formChanged = _inspectorSingleLineHead != singleLine;
         _inspectorSingleLineHead = singleLine;
@@ -58,9 +90,9 @@ public partial class MainWindow
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
         bool coreActionsOptional = !singleLine || _downloadsDetailsBar;
         InspectorActionRow.PreferOptionalLabels = !coreActionsOptional;
-        if (ActionLabelRow.GetOptional(InspectorReadPosts) != coreActionsOptional)
+        if (ActionLabelRow.GetOptional(InspectorPauseButton) != coreActionsOptional)
         {
-            foreach (Button action in new[] { InspectorReadPosts, InspectorPauseButton, InspectorCheckButton })
+            foreach (Button action in new[] { InspectorPauseButton, InspectorCheckButton })
             {
                 ActionLabelRow.SetOptional(action, coreActionsOptional);
                 action.IsVisible = ActionLabelRow.GetOffered(action);

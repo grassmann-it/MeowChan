@@ -157,18 +157,20 @@ public sealed class ToolbarWidthRegressionTests
             MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
             (Button Inline, MenuItem Entry)[] actions =
             [
-                Pair("InspectorReadPosts", "InspectorReadMenu"),
                 Pair("InspectorPauseButton", "InspectorPauseMenu"),
                 Pair("InspectorCheckButton", "InspectorCheckMenu"),
                 Pair("InspectorFolderAction", "InspectorOpenFolderButton"),
                 Pair("InspectorBrowserAction", "InspectorOpenBrowserButton")
             ];
             MenuItem gallery = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorGallery");
+            Button read = fixture.Find<Button>("InspectorReadPosts");
+            Assert.Same(fixture.Find<StackPanel>("InspectorHeaderButtons"), read.Parent);
             foreach (int width in new[] { 800, 1280, 1920 })
             {
                 BooruReviewTestPlatform.Resize(fixture.Window, width);
                 fixture.Layout();
                 Assert.True(row.IsEffectivelyVisible);
+                Assert.True(read.IsEffectivelyVisible);
                 Assert.True(gallery.IsVisible);
                 Assert.All(actions, action => Assert.True(ActionLabelRow.GetOffered(action.Inline)));
                 CheckFit();

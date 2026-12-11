@@ -2,6 +2,8 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -17,6 +19,38 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ReaderMediaPanelDecisionTests
 {
+    [Fact]
+    public void AStageRatingPressDoesNotFollowTheSameBytesToAnotherPost() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaStageBar bar = new("ReaderStage");
+        bar.EnableRating();
+        List<(string Post, int? Rating)> writes = [];
+        Task Write(string post, int? rating)
+        {
+            writes.Add((post, rating));
+            return Task.CompletedTask;
+        }
+        byte[] bytes = [1, 2, 3];
+        bar.PresentRating(2, rating => Write("42", rating), (bytes, "42", 1));
+        Window window = new() { Width = 420, Height = 120, Content = bar };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            ToggleButton star = bar.VisibleControls().OfType<ToggleButton>().ElementAt(2);
+            Point hit = star.TranslatePoint(new Rect(star.Bounds.Size).Center, window)!.Value;
+            window.MouseDown(hit, MouseButton.Left);
+            bar.PresentRating(5, rating => Write("43", rating), (bytes, "43", 1));
+            window.MouseUp(hit, MouseButton.Left);
+            Assert.Empty(writes);
+            Assert.True(bar.VisibleControls().OfType<ToggleButton>().Last().IsChecked);
+            Click(star);
+            Assert.Equal(("43", (int?)3), Assert.Single(writes));
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("tagging", 240)]
     [InlineData("tagging", 280)]

@@ -240,7 +240,7 @@ public sealed partial class TaggingPage
                 extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
                     .Where(item => !common.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
             }
-            return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging,
+            ContextMenu built = MediaSurfaceMenu.Build(MediaMenuSurface.Tagging,
                 resolved != null ? MediaMenuTarget.Of(resolved) : MediaMenuTarget.Of(entry),
                 Current, handlers, present: canResolve ? MediaFileActions.IsPresent(resolved) : panel == null || _panelFileAvailable == true,
                 hasPost: entry.PostId != null, extraItems: extra, hasProviderPost: resolved != null && shell!.GalleryProviderPostUrl(resolved) != null,
@@ -249,6 +249,13 @@ public sealed partial class TaggingPage
                     SeveralSelected = selection.Length > 1,
                     FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
                 }, existingMenu: existing);
+            if (panel?.StageBar is { } stage)
+            {
+                List<Control> leading = stage.OverflowItems(Current);
+                ReaderPlaybackMenu.AddStageVideoMenu(leading, _panelVideo, SidebarVideoSettings, Current);
+                return MediaStageBar.PrependMenuItems(built, leading);
+            }
+            return built;
         }
 
         ContextMenu menu = Build(null, canResolve);

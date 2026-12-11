@@ -75,10 +75,10 @@ public sealed partial class MediaPage
         post.SetExpanded(PanelPostExpanded);
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
-        _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(_stageOccurrences!));
+        _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(bar.ActionAnchor(MediaStageSlot.Occurrences, _stageOccurrences!)));
         bar.Attach(MediaStageSlot.Rate, tags);
         bar.Attach(MediaStageSlot.Favorite, favorite);
-        bar.Attach(MediaStageSlot.Post, post.Toggle);
+        bar.EnableRating();
         bar.Attach(MediaStageSlot.Occurrences, _stageOccurrences);
         Button more = MediaStageBar.Action("MediaStageMore", "more-horizontal", null, () =>
         {
@@ -118,7 +118,7 @@ public sealed partial class MediaPage
         }
         if (_postDock.StageBar.More is { } more)
         {
-            string label = Texts.T("detail.moreActions");
+            string label = Texts.T("media.stage.moreActions");
             ToolTip.SetTip(more, label);
             AutomationProperties.SetName(more, label);
         }
@@ -145,14 +145,7 @@ public sealed partial class MediaPage
         if (_postDock is not { } dock) return;
         MediaLibraryTileRow? row = CanRunPanel && !_panelObscured ? _panelRow : null;
         dock.StageBar.IsVisible = row != null;
-        if (row != null)
-        {
-            GalleryTagPanelPosition position = PanelPositionOf(row);
-            string? label = row.Index >= 0 ? MediaPositionText.Long(position) : null;
-            dock.StageBar.SetPosition(row.Index >= 0 ? position.Number : 0, position.Count, label);
-            dock.StageBar.Previous.IsEnabled = MediaStageNeighbor(row, -1) != null;
-            dock.StageBar.Next.IsEnabled = MediaStageNeighbor(row, 1) != null;
-        }
+        PresentPanelStagePosition(row);
         MediaLibraryTileKey? tile = row == null ? null : MediaLibraryTileKey.Of(row.Tile);
         if (_postTile != tile) _postOccurrence = null;
         _postTile = tile;
@@ -177,6 +170,21 @@ public sealed partial class MediaPage
         dock.Read.IsEnabled = dock.Replies.Opening != null;
         dock.Occurrences.IsEnabled = row?.Tile.IsGroup == true;
         UpdatePanelPostRead();
+    }
+
+    private void PresentPanelStagePosition(MediaLibraryTileRow? row)
+    {
+        if (_postDock?.StageBar is not { } bar) return;
+        if (row == null || _panel?.IsLocalPictureExposed == false)
+        {
+            bar.SetPosition(0, 0, null);
+            return;
+        }
+        GalleryTagPanelPosition position = PanelPositionOf(row);
+        bool inRaster = row.Index >= 0;
+        bar.SetPosition(inRaster ? position.Number : 0, position.Count, inRaster ? MediaPositionText.Long(position) : null);
+        bar.Previous.IsEnabled = MediaStageNeighbor(row, -1) != null;
+        bar.Next.IsEnabled = MediaStageNeighbor(row, 1) != null;
     }
 
     internal bool CanTogglePanelPost => _postTarget != null && _postDock?.HasPost == true && CanRunPanel && !_panelObscured;

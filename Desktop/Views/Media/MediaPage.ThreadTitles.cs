@@ -58,7 +58,8 @@ public sealed partial class MediaPage
                         if (request.IsCancellationRequested || !CanRunPanel || _panelObscured || _panel != panel
                             || _panelRow is not { } current || entry != PanelEntry(current) || !AllowsPanelPostThread(entry.Thread)) return;
                         _panelThreadTitle = title;
-                        panel.DescribeMediaHeader(ThreadTitlePresentation.MediaHeader(entry, title));
+                        if (panel.IsLocalPictureExposed)
+                            panel.DescribeMediaHeader(ThreadTitlePresentation.MediaHeader(entry, title));
                         RefreshPanelPost();
                     }
                     catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -73,6 +74,6 @@ public sealed partial class MediaPage
                 }, "media.sidebar.threadTitle");
             }
         }
-        panel.DescribeMediaHeader(ThreadTitlePresentation.MediaHeader(entry, _panelThreadTitle));
+        panel.DescribeMediaHeader(panel.IsLocalPictureExposed ? ThreadTitlePresentation.MediaHeader(entry, _panelThreadTitle) : null);
     }
 }

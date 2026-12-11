@@ -128,6 +128,9 @@ public sealed class PostMediaView : Panel
     internal event Action<GalleryEntry>? OpenRequested;
     internal event Action? CurrentChanged;
 
+    internal Action<MediaStageBar, GalleryEntry?, Func<bool>>? PresentStageDecisions { get; set; }
+    internal Func<GalleryEntry, Control, Func<bool>, Task>? OpenStageTagsAsync { get; set; }
+
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
     internal InspectorVideoPosters? VideoPosters { get; set; }
     internal ReaderInlineVideoController? VideoController { get; set; }
@@ -182,10 +185,44 @@ public sealed class PostMediaView : Panel
         {
             if (Current is not { } entry || _paused || !_inViewport || PreviewAllowed?.Invoke(entry) == false) return null;
             bool CurrentEntry() => !_paused && _inViewport && ReferenceEquals(Current, entry) && PreviewAllowed?.Invoke(entry) != false;
-            return BuildContextMenu(entry, anchor, CurrentEntry, () => { if (CurrentEntry()) OpenEntryAt(_selectedIndex); });
+            ContextMenu? menu = BuildContextMenu(entry, anchor, CurrentEntry, () => { if (CurrentEntry()) OpenEntryAt(_selectedIndex); });
+            return menu == null ? null : bar.PrependOverflow(menu, CurrentEntry);
         }));
         bar.Attach(MediaStageSlot.Enlarge, MediaStageBar.Action("RecentPostStageEnlarge", "maximize-2", "gallery.open",
             () => OpenEntryAt(_selectedIndex)));
+        if (PresentStageDecisions != null)
+        {
+            ArchiveFavoriteButton favorite = new() { Name = "RecentPostStageFavorite", KeyContext = ShortcutContext };
+            AutomationProperties.SetAutomationId(favorite, favorite.Name);
+            bar.Attach(MediaStageSlot.Favorite, favorite);
+            bar.EnableRating();
+        }
+        if (OpenStageTagsAsync != null)
+        {
+            Button? tags = null;
+            tags = MediaStageBar.Action("RecentPostStageTags", "tag", "media.rating.edit", () =>
+            {
+                if (Large is not { } slot || OpenStageTagsAsync is not { } open || tags == null) return;
+                bool CurrentEntry() => ReferenceEquals(Large, slot) && slot.CanEditStageMedium;
+                if (!CurrentEntry()) return;
+                Control anchor = bar.ActionAnchor(MediaStageSlot.Rate, tags);
+                OpenActions.Start(() => open(slot.Entry, anchor, CurrentEntry), "media.rating.edit");
+            });
+            bar.Attach(MediaStageSlot.Rate, tags);
+        }
+    }
+
+    private void RefreshStageDecisions()
+    {
+        if (_stageBar?.Parent != this) return;
+        LargeSlot? slot = Large;
+        bool CurrentEntry() => slot != null && ReferenceEquals(Large, slot) && slot.CanEditStageMedium;
+        PresentStageDecisions?.Invoke(_stageBar, slot?.Entry, CurrentEntry);
+        if (_stageBar.RateAndTag is { } tags)
+        {
+            MediaStageBar.LabelTags(tags, "media");
+            tags.IsEnabled = CurrentEntry();
+        }
     }
 
     internal double InlineColumnWidth(double limit, double height)
@@ -491,8 +528,11 @@ public sealed class PostMediaView : Panel
 
     private void PresentStagePosition()
     {
-        if (_stageBar?.Parent == this)
-            _stageBar.SetPosition(CurrentPosition, ImageCount, Current != null ? EntryFileName(_selectedIndex) : null);
+        if (_stageBar?.Parent != this) return;
+        bool exposed = Large?.IsLocalPreviewExposed != false && Current is { } entry && !_paused && _inViewport
+            && PreviewAllowed?.Invoke(entry) != false;
+        _stageBar.SetPosition(exposed ? CurrentPosition : 0, exposed ? ImageCount : 0, null);
+        RefreshStageDecisions();
     }
 
     private void LocalizeFilmstrip()
@@ -874,7 +914,9 @@ public sealed class PostMediaView : Panel
             AutomationProperties.SetHelpText(this, InspectorPostKeys.ImageHelp(total));
         }
 
-        private bool IsLocalPreviewExposed => _localPreview?.IsPictureExposed != false;
+        internal bool IsLocalPreviewExposed => _localPreview?.IsPictureExposed != false;
+        internal bool CanEditStageMedium => IsCurrent() && CanPlayVideo() && IsLocalPreviewExposed
+            && (_posterBrush != null ? !Entry.Asset.PreviewOnly : _previewInfo != null);
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
         {
@@ -906,6 +948,7 @@ public sealed class PostMediaView : Panel
             Video?.SetLocalPreviewExposure(exposed);
             if (_play != null && Video == null) _play.IsVisible = CanOfferVideo;
             _gif?.Refresh();
+            if (ReferenceEquals(_owner.Large, this)) _owner.PresentStagePosition();
         }
 
         private bool CanAnimateGif() => !_disposed && _allowGifAutoplay && !_owner._paused && _owner._inViewport
@@ -1232,6 +1275,7 @@ public sealed class PostMediaView : Panel
             _image.Source = null;
             double? previousAspect = Aspect;
             _previewInfo = info;
+            _owner.RefreshStageDecisions();
             if (_owner.FitInlineWidth && Aspect != previousAspect) _owner.Relayout();
             _preview.Set(bitmap);
             _placeholder.Clear();

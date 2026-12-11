@@ -30,11 +30,11 @@ public sealed partial class MediaPage
         }
         if (e.Key is Key.Enter or Key.Space or Key.Escape or Key.Tab) return false;
         MediaLibraryEntry entry = PanelEntry(row);
-        if (Matches("gallery.show-in-thread"))
+        bool onlyThread = Matches("thread.show-in-media");
+        if (onlyThread || Matches("gallery.show-in-thread"))
         {
-            e.Handled = true;
-            if (entry.PostId != null && ShowInThread is { } show) OpenActions.Start(() => show(entry), "media.panel.thread");
-            return true;
+            e.Handled = panel.TryRunStageHeaderCommand(onlyThread);
+            return e.Handled;
         }
         if (Matches("rules.edit-scope"))
         {

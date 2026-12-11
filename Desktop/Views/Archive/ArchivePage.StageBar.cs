@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Input;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -90,20 +91,30 @@ public partial class ArchivePage
     private void PresentSidebarStagePosition()
     {
         if (SidebarStageBar is not { } bar || _mediaSidebar is not { } sidebar) return;
+        bool showOrigin = !_obscuredByGallery && _mediaSidebarShown && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
+        ArchivedThreadView? originThread = showOrigin && (ArchiveMediaTab.IsSelected ? SavedMediaSidebarRow != null
+            : _displayedSidebarMedium is { } medium && IsSelectedSidebarMedium(medium)) ? _thread : null;
+        sidebar.SetStageHeaderCommands(showOnlyThread: originThread != null && ShowThreadInMediaRequested != null
+            ? () =>
+            {
+                if (!_ended && !_obscuredByGallery && _mediaSidebarShown && ReferenceEquals(originThread, _thread)
+                    && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture)
+                    ShowThreadInMediaRequested(originThread.Summary.Id, ReaderTitleOf(originThread));
+            } : null);
         if (ArchiveMediaTab.IsSelected)
         {
-            sidebar.DescribeMediaHeader(SavedMediaSidebarRow != null && _thread is { } savedThread
+            sidebar.DescribeMediaHeader(showOrigin && SavedMediaSidebarRow != null && _thread is { } savedThread
                 ? ThreadTitlePresentation.WithBoard(savedThread.Summary.Id, ReaderTitleOf(savedThread)) : null);
-            int index = SavedMediaSidebarRow is { } row ? IndexOfShownMedia(row) + 1 : 0;
+            int index = showOrigin && SavedMediaSidebarRow is { } row ? IndexOfShownMedia(row) + 1 : 0;
             int count = _shownMedia.Count;
             bar.SetPosition(index, count, index > 0 ? Texts.T("reader.sidebar.position", index, count) : null);
             return;
         }
         ArchivePostRow? selectedPost = ArchivePosts.SelectedItem as ArchivePostRow;
         // The post number is already available in the media facts.
-        sidebar.DescribeMediaHeader(selectedPost == null ? null : _thread is { } thread
+        sidebar.DescribeMediaHeader(!showOrigin || selectedPost == null ? null : _thread is { } thread
             ? ThreadTitlePresentation.WithBoard(thread.Summary.Id, ReaderTitleOf(thread)) : selectedPost.NumberLabel);
-        if (selectedPost is { ShowsMedia: true, IsStub: false } post && _displayedSidebarMedium is { } shown
+        if (showOrigin && selectedPost is { ShowsMedia: true, IsStub: false } post && _displayedSidebarMedium is { } shown
             && ReferenceEquals(shown.Post, post))
         {
             int index = _sidebarIndex + 1, count = post.Attachments.Count;

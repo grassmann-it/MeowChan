@@ -70,6 +70,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal event Action<InspectorPreviewAction, string, GalleryEntry?, ListBoxItem>? ActionRequested;
     internal Func<string, bool>? CanCopyPostLink { get; set; }
     internal InspectorMediaMenuFactory? MediaMenuFactory { get; set; }
+    internal Action<MediaStageBar, GalleryEntry?, Func<bool>>? PresentStageDecisions { get; set; }
+    internal Func<GalleryEntry, Control, Func<bool>, Task>? OpenStageTagsAsync { get; set; }
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
     internal InspectorVideoPosters VideoPosters { get; set; }
@@ -1072,7 +1074,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
         internal Row(InspectorRecentPostList owner)
         {
             _owner = owner;
-            if (owner.Classes.Contains("downloads-posts")) _media.UseStageBar();
+            if (owner.Classes.Contains("downloads-posts"))
+            {
+                _media.PresentStageDecisions = owner.PresentStageDecisions;
+                _media.OpenStageTagsAsync = owner.OpenStageTagsAsync;
+                _media.UseStageBar();
+            }
             Control summaryMeta = _metadata;
             _thumbnailFrame.Width = _thumbnailFrame.Height = ThumbnailSize;
             if (owner.CompactReplies) _thumbnailFrame.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);

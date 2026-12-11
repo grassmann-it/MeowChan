@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -33,6 +34,11 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     private CancellationTokenSource? _load;
     private InspectorDialogMediaItem? _dismissed;
     private GalleryEntry? _entry;
+    private ArchiveFavoriteButton? _favorite;
+    internal Func<GalleryEntry, bool>? IsFavorite { get; set; }
+    internal Func<GalleryEntry, Task>? ToggleFavoriteAsync { get; set; }
+    internal Func<GalleryEntry, int?>? ReadRating { get; set; }
+    internal Func<GalleryEntry, int?, Task>? WriteRatingAsync { get; set; }
 
     internal DialogMediaStage(string name, InspectorMediaGrid list, ThumbnailDecodeGate gate,
         GalleryFitPreferences fit, string shortcutContext, ReaderInlineVideoController? videoController = null,
@@ -77,6 +83,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _enlarge.IsVisible = openPicture;
         _more = MediaStageBar.MoreButton(name + "More", BuildMenu);
         _bar.Attach(MediaStageSlot.More, _more);
+        _picture.LocalPictureExposureChanged = RefreshDecisions;
         _bar.Attach(MediaStageSlot.Enlarge, _enlarge);
         SetRow(_bar, 1);
         Children.Add(_picture);
@@ -86,6 +93,47 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _list.DialogToggleStage = Toggle;
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         Localize();
+    }
+
+    internal void EnableDecisions()
+    {
+        if (_favorite != null) return;
+        _favorite = new ArchiveFavoriteButton { Name = Name + "Favorite", KeyContext = "gallery" };
+        AutomationProperties.SetAutomationId(_favorite, _favorite.Name);
+        _bar.Attach(MediaStageSlot.Favorite, _favorite);
+        _bar.EnableRating();
+        RefreshDecisions();
+    }
+
+    private void RefreshDecisions()
+    {
+        if (_favorite == null) return;
+        GalleryEntry? entry = _entry;
+        bool CurrentEntry() => entry != null && Current(entry) && _picture.IsLocalPictureExposed && !_picture.IsShowingStalePicture;
+        _favorite.Configure(() => CurrentEntry() && _picture.CanUseMediaActions && ToggleFavoriteAsync != null,
+            () => CurrentEntry() && IsFavorite?.Invoke(entry!) == true,
+            async () =>
+            {
+                if (CurrentEntry() && ToggleFavoriteAsync is { } toggle && await _picture.VerifyImageActionAsync() && CurrentEntry())
+                    await toggle(entry!);
+                RefreshDecisions();
+            });
+        int? rating = null;
+        bool known = false;
+        if (CurrentEntry() && ReadRating is { } read)
+        {
+            try { rating = read(entry!); known = true; }
+            catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException) { }
+        }
+        _bar.PresentRating(rating, known && entry is { Asset.PreviewOnly: false } && _picture.CanUseMediaActions
+            && WriteRatingAsync is { } write
+            ? async value =>
+            {
+                if (!CurrentEntry() || !await _picture.VerifyImageActionAsync() || !CurrentEntry()) return;
+                await write(entry, value);
+                RefreshDecisions();
+            }
+            : null, entry?.EntryKey);
     }
 
     internal void HostAbove(Grid layout, int row, double stageWeight = 1)
@@ -107,7 +155,8 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         MenuItem close = new() { Header = Texts.T("detail.stageClose"), InputGesture = new KeyGesture(Key.Escape) };
         AutomationProperties.SetAutomationId(close, Name + "Close");
         close.Click += (_, _) => Dismiss();
-        return new ContextMenu { Items = { close } };
+        GalleryEntry? entry = _entry;
+        return _bar.PrependOverflow(new ContextMenu { Items = { close } }, () => entry != null && Current(entry));
     }
 
     internal void Localize()
@@ -157,7 +206,8 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             else _list.SelectAndReveal(_list.SelectedIndex);
             QueuePicture();
         }
-        else if (returnFocus) _list.FocusCursorContainer(NavigationMethod.Tab);
+        RefreshDecisions();
+        if (returnFocus) _list.FocusCursorContainer(NavigationMethod.Tab);
     }
 
     internal bool Dismiss()
@@ -188,7 +238,28 @@ internal sealed class DialogMediaStage : Grid, IDisposable
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Handled || ShortcutService.IsCapturing || e.Source is not GalleryTransportSlider && CommandRouter.IsNativeInput(e.Source, e.Key)) return;
+        if (_bar.RouteRatingKey(e)) { e.Handled = true; return; }
+        if (_favorite is { IsEffectivelyEnabled: true } favorite)
+        {
+            if (ShortcutService.Current.Matches(e, "favorites.toggle", "gallery"))
+            {
+                favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                e.Handled = true;
+                return;
+            }
+        }
+        if (_bar[MediaStageSlot.Rating] != null)
+        {
+            for (int value = 0; value <= 5; value++)
+            {
+                string command = value == 0 ? "media.rating.clear" : "media.rating.set-" + value;
+                if (!ShortcutService.Current.Matches(e, command, "gallery")) continue;
+                e.Handled = _bar.RequestRating(value == 0 ? null : value);
+                return;
+            }
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
         if (e.Key is Key.Left or Key.Right)
         {
             if (e.Source is GalleryTransportSlider && _video?.Player is { } player)
@@ -249,6 +320,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             {
                 await InspectorStagePicture.LoadAsync(_picture, entry, key, box, scale, ticket, _fit,
                     () => ReferenceEquals(_load, request) && Current(entry), request.Token, _gate, _posters, videoPlayable: CanOfferVideo(entry));
+                if (Current(entry)) RefreshDecisions();
             }
             finally
             {
@@ -262,6 +334,8 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     {
         ClearPicture();
         IsVisible = false;
+        _bar.SetPosition(0, 0, null);
+        RefreshDecisions();
     }
 
     private void ClearPicture()

@@ -2069,7 +2069,8 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryEntry? panelEntry = panel && row != null ? PanelEntry(row) : null;
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
-            && (panel ? _panelShown && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
+            && (panel ? _panelShown && !_panelObscured && menuSidebar is { IsLocalPictureExposed: true, IsShowingStalePicture: false }
+                && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
                 : selection == _selectionStamp && ReferenceEquals(rows, _grid.ItemsSource))
             && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
             && ReferenceEquals(originData, origin.DataContext);
@@ -2272,7 +2273,13 @@ public sealed partial class MediaPage : UserControl
         if (panel) AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
-        List<Control>? leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
+        List<Control>? leading;
+        if (menuSidebar?.StageBar is { } stageBar)
+        {
+            leading = stageBar.OverflowItems(() => session.IsCurrent);
+            ReaderPlaybackMenu.AddStageVideoMenu(leading, playback, SidebarVideoSettings, () => session.IsCurrent);
+        }
+        else leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
         if (IndexActionsBlocked) (leading ??= new()).Insert(0, MediaMenuBuilder.Note(Texts.T("media.selection.reason.building")));
         bool checkExternal = hostActions && !several && entry.Presence == MediaLibraryPresence.Present && entry.Directory != null;
         string? externalReason = Texts.T("reader.sidebar.loading");

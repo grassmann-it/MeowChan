@@ -60,6 +60,16 @@ public sealed class MediaSurfaceWiringTests
         Assert.Contains("InspectorSplitMedia.ClearStrip()", split, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TheMediaSidebarsKeepThePostDisclosureAndComposeVideoInTheMediaMenu()
+    {
+        string dock = Source("Views/Media/MediaPage.PostDock.cs");
+        Assert.DoesNotContain("bar.Attach(MediaStageSlot.Post", dock, StringComparison.Ordinal);
+        Assert.Contains("ToggleRequested = TogglePanelPost", dock, StringComparison.Ordinal);
+        Assert.Contains("ReaderPlaybackMenu.AddStageVideoMenu(leading, playback", Source("Views/Media/MediaPage.cs"));
+        Assert.Contains("ReaderPlaybackMenu.AddStageVideoMenu(leading, playback", Source("Views/Archive/ArchivePage.MediaCommands.cs"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

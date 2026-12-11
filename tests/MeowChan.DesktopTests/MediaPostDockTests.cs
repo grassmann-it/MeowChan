@@ -56,6 +56,8 @@ public sealed class MediaPostDockTests
             Grid stage = new();
             var replies = new MediaPostRepliesView(includeOpening: true);
             MediaPostDock dock = new(stage, replies);
+            MediaStageBar bar = dock.StageBar;
+            bar.EnableRating();
             dock.Describe("700102", "/wg/", "Thread title", "30m", 2);
             dock.SetSummary(3, "The first sentence.");
             ReaderMediaSidebarLayoutTests.Layout(dock, new Size(320, 420));
@@ -67,6 +69,8 @@ public sealed class MediaPostDockTests
             Assert.Equal(40, dock.Disclosure.Bounds.Height);
             Assert.False(replies.IsVisible);
             Assert.False(dock.Toggle.IsChecked);
+            Assert.Null(bar[MediaStageSlot.Post]);
+            Assert.True(dock.Disclosure.IsVisible);
 
             dock.SetExpanded(true);
             ReaderMediaSidebarLayoutTests.Layout(dock, new Size(320, 420));
@@ -78,6 +82,8 @@ public sealed class MediaPostDockTests
             Assert.True(dock.Toggle.IsChecked);
             Assert.True(replies.IsVisible);
             Assert.Same(parent, stage.Parent);
+            Assert.Same(bar, dock.StageBar);
+            Assert.Null(bar[MediaStageSlot.Post]);
 
             dock.SetBottom(true);
             ReaderMediaSidebarLayoutTests.Layout(dock, new Size(900, 320));

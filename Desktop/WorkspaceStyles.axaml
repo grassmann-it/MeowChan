@@ -2369,6 +2369,14 @@
                      ToggleButton.dock-stage-button /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <Style Selector="ToggleButton.dock-stage-star /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.dock-stage-star:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
     <Style Selector="Button.dock-stage-navigation:disabled">
         <Setter Property="Opacity" Value="0.4" />
     </Style>
