@@ -19,7 +19,6 @@ internal static class R08dAboutCatalog
         ("about.whatsNew.toastTitle", "Updated to MeowChan {0}", "Aktualisiert auf MeowChan {0}"),
         ("about.whatsNew.toastMessage", "See what changed in this version.", "Sieh dir die Neuerungen dieser Version an."),
         ("about.copyVersion", "Copy version", "Version kopieren"),
-        ("about.supportTitle", "Support MeowChan", "MeowChan unterstützen"),
         ("about.donate", "Support development", "Entwicklung unterstützen"),
         ("about.communityTitle", "Help improve MeowChan", "MeowChan mitgestalten"),
         ("about.contribute", "Contribute on GitHub", "Auf GitHub mitmachen"),

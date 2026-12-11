@@ -91,17 +91,12 @@
                                 <TextBlock x:Name="LicenseText"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="SupportSection" Classes="dialog-section-card">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                <TextBlock x:Name="SupportTitle" Classes="section-title"/>
-                                <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
-                                        Tag="https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN" Click="OnLinkClick"/>
-                            </StackPanel>
-                        </Border>
                         <Border x:Name="CommunitySection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="CommunityTitle" Classes="section-title"/>
                                 <WrapPanel x:Name="CommunityLinks" ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
+                                    <Button x:Name="DonationLink" Classes="link"
+                                            Tag="https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN" Click="OnLinkClick"/>
                                     <Button x:Name="ContributeLink" Classes="link"
                                             Tag="https://github.com/grassmann-it/MeowChan/pulls" Click="OnLinkClick"/>
                                     <Button x:Name="ReportIssueLink" Classes="link" Click="OnLinkClick"/>

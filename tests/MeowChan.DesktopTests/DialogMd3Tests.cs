@@ -109,7 +109,7 @@ public sealed class DialogMd3Tests
     [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml", "DialogSize.L", true, "")]
     [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml", "DialogSize.L", true, "")]
     [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "DialogSize.L", true, ", maximize: false")]
-    [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true, "")]
+    [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true, ", heightToContent: true, maximize: true")]
     [InlineData("Desktop/Views/Settings/SettingsWindow.axaml", "DialogSize.XL", false, "")]
     [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml", "DialogSize.M", true, ", heightToContent: true")]
     public void XamlDialogsHaveNoLiteralSizesAndTakeTheStepFromTheFactory(string path, string step, bool modal, string sizingOptions)

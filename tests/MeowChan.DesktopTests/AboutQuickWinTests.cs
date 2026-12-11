@@ -1,6 +1,10 @@
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -55,15 +59,12 @@ public sealed class AboutQuickWinTests : IDisposable
             Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(licenseText));
             Assert.Contains("THIRD‑PARTY‑NOTICES.md", window.FindControl<TextBlock>("LicenseText")!.Text);
             Border linksCard = window.FindControl<Border>("ProjectLinksCard")!;
-            foreach (string card in new[] { "SupportSection", "CommunitySection" })
-            {
-                Border peer = window.FindControl<Border>(card)!;
-                Assert.Contains("dialog-section-card", linksCard.Classes);
-                Assert.Equal(peer.Bounds.Width, linksCard.Bounds.Width, 0);
-                Assert.Equal(peer.Padding, linksCard.Padding);
-            }
+            Border communityCard = window.FindControl<Border>("CommunitySection")!;
+            Assert.Contains("dialog-section-card", linksCard.Classes);
+            Assert.Contains("dialog-section-card", communityCard.Classes);
+            Assert.Equal(communityCard.Bounds.Width, linksCard.Bounds.Width, 0);
+            Assert.Equal(communityCard.Padding, linksCard.Padding);
             Assert.Contains("mono", licenseText.Classes);
-            Assert.Equal("Entwicklung unterstützen", window.FindControl<Button>("DonationLink")!.Content);
 
             Border header = window.FindControl<Border>("DialogFrameHeader")!;
             Border errorStrip = window.FindControl<Border>("DialogFrameErrorStrip")!;
@@ -81,13 +82,56 @@ public sealed class AboutQuickWinTests : IDisposable
             Point contentOrigin = overview.TranslatePoint(default, window)!.Value;
             Assert.Equal(tabOrigin.X, contentOrigin.X, 6);
 
-            tabs.SelectedIndex = 2;
-            Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
+            double openingHeight = window.ClientSize.Height;
+            Assert.True(openingHeight < WorkspaceMetrics.DialogPreferredSize(DialogSize.L).Height);
+            foreach (int index in new[] { 1, 3, 0, 2 })
+            {
+                tabs.SelectedIndex = index;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.Equal(openingHeight, window.ClientSize.Height);
+            }
             Assert.True(Avalonia.Application.Current!.TryGetResource("Workspace.Font.Mono", window.ActualThemeVariant, out object? monoResource));
             Assert.Equal(Assert.IsType<FontFamily>(monoResource), licenseText.FontFamily);
         }
         finally { window?.Close(); }
+    });
+
+    [Fact]
+    public void AboutPutsSupportFirstInTheOnlyCommunityCard() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage("de");
+        AboutWindow window = new(null, informationalVersion: "1.2.0");
+        try
+        {
+            window.Show();
+            window.Activate();
+            BooruReviewTestPlatform.Resize(window, window.MinWidth);
+
+            StackPanel overview = Assert.IsType<StackPanel>(window.FindControl<ScrollViewer>("AboutScrollViewer")!.Content);
+            Border community = Assert.Single(overview.Children.OfType<Border>().Where(card => card.IsVisible),
+                card => card.Name != "ProjectLinksCard");
+            Assert.Equal("CommunitySection", community.Name);
+            StackPanel section = Assert.IsType<StackPanel>(community.Child);
+            WrapPanel row = Assert.Single(section.Children.OfType<WrapPanel>());
+            Button[] links = row.Children.Select(child => Assert.IsType<Button>(child)).ToArray();
+            Assert.Equal(new[] { "DonationLink", "ContributeLink", "ReportIssueLink", "TranslationLink" },
+                links.Select(link => link.Name));
+            Assert.Equal(AboutWindow.DonationUrl, links[0].Tag);
+            Assert.True(links[^1].Bounds.Y > links[0].Bounds.Y);
+
+            string[] labels = ["Entwicklung unterstützen", "Auf GitHub mitmachen", "Problem oder Idee melden", "Bei der Übersetzung helfen"];
+            Assert.True(window.FindControl<Button>("AuthorLink")!.Focus(NavigationMethod.Tab));
+            for (int index = 0; index < links.Length; index++)
+            {
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+                window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                Assert.True(links[index].IsFocused);
+                Assert.Equal(labels[index], ControlAutomationPeer.CreatePeerForElement(links[index]).GetName());
+            }
+        }
+        finally { window.Close(); }
     });
 
     [Theory]

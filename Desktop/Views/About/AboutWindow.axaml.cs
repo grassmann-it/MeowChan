@@ -62,7 +62,8 @@ public partial class AboutWindow : Window
         WindowChrome.Apply(this);
         IconRuntime.Follow(this, UpdateIconPackCredit);
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true);
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true, heightToContent: true, maximize: true);
+        MinHeight = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Height;
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);
@@ -109,6 +110,15 @@ public partial class AboutWindow : Window
             Texts.Changed -= OnTextsChanged;
             if (_updates != null) _updates.Changed -= OnUpdatesChanged;
         };
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        // Avalonia has measured the initial tab. Keep its opening height through tab changes and allow manual resizing.
+        Height = ClientSize.Height;
+        SizeToContent = SizeToContent.Manual;
+        MaxHeight = double.PositiveInfinity;
+        base.OnOpened(e);
     }
 
     internal void ApplyWindowMaterial(WindowMaterialPreferences settings)
@@ -160,7 +170,6 @@ public partial class AboutWindow : Window
         AuthorLink.Content = Texts.T("about.authorLink");
         ToolTip.SetTip(AuthorLink, Texts.T("about.author"));
         AutomationProperties.SetHelpText(AuthorLink, Texts.T("about.author"));
-        SupportTitle.Text = Texts.T("about.supportTitle");
         DonationLink.Content = Texts.T("about.donate");
         CommunityTitle.Text = Texts.T("about.communityTitle");
         ContributeLink.Content = Texts.T("about.contribute");
@@ -240,6 +249,12 @@ public partial class AboutWindow : Window
 
     internal void SelectWhatsNewTab()
     {
+        if (!IsVisible)
+        {
+            // Opening release notes directly keeps the full reading area even when local notes are missing.
+            SizeToContent = SizeToContent.Manual;
+            Height = WorkspaceMetrics.DialogPreferredSize(DialogSize.L).Height;
+        }
         AboutTabs.SelectedItem = WhatsNewTab;
         LoadReleaseNotesIfSelected();
     }
