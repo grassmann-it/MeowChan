@@ -53,6 +53,12 @@ public partial class MainWindow
             return;
         }
 
+        if (e.CloseReason == WindowCloseReason.WindowClosing && IsMacMainWindow)
+        {
+            HideMacMainWindow();
+            return;
+        }
+
         try { await CloseApplicationAsync(); }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "session.shutdown")) { }
     }
@@ -105,9 +111,9 @@ public partial class MainWindow
 
     private void CaptureOwnedWindowsForShutdown()
     {
-        foreach (Window window in OwnedWindows.ToArray())
+        foreach (Window window in _macHiddenOwnedWindows ?? OwnedWindows.ToArray())
         {
-            if (_shutdownOwnedWindows.Contains(window)) continue;
+            if (window.PlatformImpl == null || _shutdownOwnedWindows.Contains(window)) continue;
             _shutdownOwnedWindows.Add(window);
             window.Closed += OnShutdownOwnedWindowClosed;
         }
