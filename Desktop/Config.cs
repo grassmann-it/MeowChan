@@ -3563,6 +3563,9 @@ namespace MeowChan
                 TaggingPanelDockHeight = TaggingPanelDockHeight,
                 BooruMediaSidebarPlacement = BooruMediaSidebarPlacement,
                 BooruMediaSidebarDockHeight = BooruMediaSidebarDockHeight,
+                ReaderMediaSidebarLayoutLocked = ReaderMediaSidebarLayoutLocked,
+                TaggingPanelLayoutLocked = TaggingPanelLayoutLocked,
+                BooruMediaSidebarLayoutLocked = BooruMediaSidebarLayoutLocked,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
                 WindowPositionX = WindowPositionX,
@@ -4058,6 +4061,9 @@ namespace MeowChan
             TaggingPanelDockHeight = source.TaggingPanelDockHeight;
             BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement;
             BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight;
+            ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked;
+            TaggingPanelLayoutLocked = source.TaggingPanelLayoutLocked;
+            BooruMediaSidebarLayoutLocked = source.BooruMediaSidebarLayoutLocked;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
             WindowPositionX = source.WindowPositionX;

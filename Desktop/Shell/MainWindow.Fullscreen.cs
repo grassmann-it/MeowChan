@@ -864,12 +864,25 @@ public partial class MainWindow
 
     internal void RouteTagPopoverShellKey(KeyEventArgs e) => OnShellKeyDown(this, e);
 
+    internal bool TryCancelWorkspaceDockDrag()
+    {
+        if (_largeReaderOpen) return _archivePage?.TryCancelMediaSidebarDrag() == true;
+        return _selectedPage switch
+        {
+            WorkspacePage.Downloads => TryCancelDownloadsDockDrag(),
+            WorkspacePage.Media => _mediaPage?.TryCancelPanelDrag() == true,
+            WorkspacePage.Archive => _archivePage?.TryCancelMediaSidebarDrag() == true,
+            WorkspacePage.Tagging => _taggingPage?.TryCancelPanelDockDrag() == true,
+            WorkspacePage.Booru => _booruPage?.View.TryCancelMediaSidebarDrag() == true,
+            _ => false
+        };
+    }
+
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
         if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
-        if (escape && (_selectedPage == WorkspacePage.Media && _mediaPage?.TryCancelPanelDrag() == true
-            || _selectedPage == WorkspacePage.Downloads && TryCancelDownloadsDockDrag()))
+        if (escape && TryCancelWorkspaceDockDrag())
         {
             e.Handled = true;
             return;

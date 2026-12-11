@@ -151,16 +151,10 @@ public partial class ArchivePage
         else if (!_mediaTiles)
         {
             DataGrid grid = ArchiveMediaGrid;
-            double header = MediaHeaderHeight(grid);
-            var firstVisible = grid.GetVisualDescendants().OfType<DataGridRow>()
-                .Where(row => row.IsVisible && row.DataContext is ArchiveAssetRow)
-                .Select(row => (Row: row, Point: row.TranslatePoint(default, grid)))
-                .Where(row => row.Point.HasValue && row.Point.Value.Y + row.Row.Bounds.Height > header)
-                .OrderBy(row => row.Point!.Value.Y).FirstOrDefault();
-            if (firstVisible.Row?.DataContext is ArchiveAssetRow asset)
+            if (CaptureMediaGridViewport(grid) is { } anchor)
             {
-                index = Math.Max(0, order.IndexOf(asset));
-                offset = Math.Max(0, header - firstVisible.Point!.Value.Y);
+                index = Math.Max(0, order.IndexOf(anchor.Asset));
+                offset = anchor.Inset;
             }
         }
         MediaIdentity[] selection = MediaSelectionKeys(_mediaTiles ? ArchiveMediaTiles.SelectedItems : ArchiveMediaGrid.SelectedItems).ToArray();
@@ -234,22 +228,7 @@ public partial class ArchivePage
                         _applyingMediaRestore = true;
                         try
                         {
-                            DataGridRow? row = grid.GetVisualDescendants().OfType<DataGridRow>()
-                                .FirstOrDefault(row => ReferenceEquals(row.DataContext, _shownMedia[target]));
-                            ScrollBar? scroll = grid.GetVisualDescendants().OfType<ScrollBar>()
-                                .FirstOrDefault(scroll => scroll.Name == "PART_VerticalScrollbar");
-                            if (row?.TranslatePoint(default, grid) is not { } point || scroll == null) return;
-                            double delta = point.Y - MediaHeaderHeight(grid) + Math.Min(retainedOffset, Math.Max(0, row.Bounds.Height - 1));
-                            // DataGrid owns a pixel scrollbar rather than a ScrollViewer.
-                            // Public PageUp/Down forwards Scroll to its native row presenter;
-                            // a temporary page size lets that presenter apply the exact delta.
-                            double page = scroll.LargeChange;
-                            try
-                            {
-                                scroll.SetCurrentValue(ScrollBar.LargeChangeProperty, Math.Abs(delta));
-                                if (delta > 0) scroll.PageDown(); else if (delta < 0) scroll.PageUp();
-                            }
-                            finally { scroll.SetCurrentValue(ScrollBar.LargeChangeProperty, page); }
+                            RestoreMediaGridInset(grid, _shownMedia[target], retainedOffset);
                         }
                         finally { _applyingMediaRestore = false; }
                     }, DispatcherPriority.Loaded);
@@ -257,5 +236,36 @@ public partial class ArchivePage
             }
             finally { _applyingMediaRestore = false; }
         }, DispatcherPriority.Loaded);
+    }
+
+    private static (ArchiveAssetRow Asset, double Inset)? CaptureMediaGridViewport(DataGrid grid)
+    {
+        double header = MediaHeaderHeight(grid);
+        var firstVisible = grid.GetVisualDescendants().OfType<DataGridRow>()
+            .Where(row => row.IsVisible && row.DataContext is ArchiveAssetRow)
+            .Select(row => (Row: row, Point: row.TranslatePoint(default, grid)))
+            .Where(row => row.Point.HasValue && row.Point.Value.Y + row.Row.Bounds.Height > header)
+            .OrderBy(row => row.Point!.Value.Y).FirstOrDefault();
+        return firstVisible.Row?.DataContext is ArchiveAssetRow asset
+            ? (asset, Math.Max(0, header - firstVisible.Point!.Value.Y))
+            : null;
+    }
+
+    private static void RestoreMediaGridInset(DataGrid grid, ArchiveAssetRow asset, double inset)
+    {
+        DataGridRow? row = grid.GetVisualDescendants().OfType<DataGridRow>()
+            .FirstOrDefault(row => ReferenceEquals(row.DataContext, asset));
+        ScrollBar? scroll = grid.GetVisualDescendants().OfType<ScrollBar>()
+            .FirstOrDefault(scroll => scroll.Name == "PART_VerticalScrollbar");
+        if (row?.TranslatePoint(default, grid) is not { } point || scroll == null) return;
+        double delta = point.Y - MediaHeaderHeight(grid) + Math.Min(inset, Math.Max(0, row.Bounds.Height - 1));
+        // PageUp/Down forwards the exact pixel delta to the DataGrid's row presenter.
+        double page = scroll.LargeChange;
+        try
+        {
+            scroll.SetCurrentValue(ScrollBar.LargeChangeProperty, Math.Abs(delta));
+            if (delta > 0) scroll.PageDown(); else if (delta < 0) scroll.PageUp();
+        }
+        finally { scroll.SetCurrentValue(ScrollBar.LargeChangeProperty, page); }
     }
 }

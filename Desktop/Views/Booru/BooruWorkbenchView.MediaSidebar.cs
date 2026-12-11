@@ -51,6 +51,8 @@ internal sealed partial class BooruWorkbenchView
     private MediaSidebarPlacement _mediaSidebarPlacement = MediaSidebarPlacement.Auto;
     private int _mediaSidebarDockHeight = Config.BooruMediaSidebarDockHeightDefault;
     private readonly AdaptiveMediaDockState _mediaDockState = new();
+    private AdaptivePanelDock? _sidebarDock;
+    private bool _mediaSidebarLayoutLocked;
     private bool _sidebarAtBottom;
     private bool _sidebarCollapsedByWidth;
     private bool _sidebarCollapsedByHeight;
@@ -78,6 +80,7 @@ internal sealed partial class BooruWorkbenchView
 
     internal Action<bool>? SaveMediaSidebar { get; set; }
     internal Action<MediaSidebarPlacement, int>? SaveMediaSidebarDock { get; set; }
+    internal Action<bool>? SaveMediaSidebarLayoutLock { get; set; }
     // The sidebar shares the media panel width with Media and Tagging (MediaLayout "pwidth", setting 240-900 DIP).
     internal Func<int>? ReadMediaSidebarWidth { get; set; }
     internal Action<int>? SaveMediaSidebarWidth { get; set; }
@@ -90,6 +93,7 @@ internal sealed partial class BooruWorkbenchView
     internal MediaSidebarPlacement MediaSidebarPlacement => _mediaSidebarPlacement;
     internal int MediaSidebarDockHeight => _mediaSidebarDockHeight;
     internal PanelResizeGrip? MediaSidebarResizeGrip => _mediaHandle;
+    internal bool TryCancelMediaSidebarDrag() => _sidebarDock?.TryCancel() == true;
 
     internal void RestoreMediaSidebar(bool open)
     {
@@ -101,7 +105,7 @@ internal sealed partial class BooruWorkbenchView
     internal void RestoreMediaSidebarDock(MediaSidebarPlacement placement, int dockHeight)
     {
         if (_closed) return;
-        _mediaSidebarPlacement = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        _mediaSidebarPlacement = Config.NormalizeMediaSidebarPlacement(placement);
         _mediaSidebarDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         _mediaDockState.ResetAppliedBottom();
         if (_mediaLayout is not null) RenderMediaSidebar(_model.Search.View);
@@ -110,7 +114,7 @@ internal sealed partial class BooruWorkbenchView
     internal void ApplyMediaSidebarPlacement(MediaSidebarPlacement placement)
     {
         if (_closed) return;
-        MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        MediaSidebarPlacement normalized = Config.NormalizeMediaSidebarPlacement(placement);
         if (_mediaSidebarPlacement == normalized) return;
         _mediaSidebarPlacement = normalized;
         _mediaDockState.ResetAppliedBottom();
@@ -129,6 +133,16 @@ internal sealed partial class BooruWorkbenchView
     }
 
 
+    internal void SetMediaSidebarLayoutLock(bool locked, bool save = true)
+    {
+        if (_closed || _mediaSidebarLayoutLocked == locked) return;
+        _mediaSidebarLayoutLocked = locked;
+        _mediaDockState.ClearDrag();
+        _sidebarDock?.RefreshGrip();
+        RenderMediaSidebar(_model.Search.View);
+        if (save) SaveMediaSidebarLayoutLock?.Invoke(locked);
+    }
+
     internal void ConfigureMediaStageBackdrop(Config config) =>
         _mediaSidebar.ConfigureStageBackdrop(config, () => _previewContent?.PreviewPrivacyEnabled == true);
 
@@ -136,6 +150,14 @@ internal sealed partial class BooruWorkbenchView
     {
         _mediaLayout = layout;
         _mediaHitsHost = hits;
+        _sidebarDock = new AdaptivePanelDock(_mediaSidebar, () => _mediaLayout,
+            () => !_closed && IsSearchItem(_tabs.SelectedItem) && _mediaSidebar.IsEffectivelyVisible,
+            MediaSidebarPlacementRoom, () => (_mediaSidebarPlacement, MediaPanelSide.Right),
+            (placement, _) => ApplyMediaSidebarPlacement(placement),
+            () => _mediaSidebarLayoutLocked, locked => SetMediaSidebarLayoutLock(locked),
+            () => CurrentSidebarResult()?.PostId is { } id ? Texts.T("booru.ui.post.title", id) : Texts.T("action.details"),
+            includeLeft: false, namePrefix: "BooruMediaSidebarDrag");
+        _mediaSidebar.InsertDockGrip(_sidebarDock.Grip);
         Grid.SetColumn(_mediaSidebarColumn, 2);
         _mediaSidebarColumn.Margin = _mediaSidebar.Margin;
         _mediaSidebar.Margin = default;
@@ -274,14 +296,7 @@ internal sealed partial class BooruWorkbenchView
             menu.Check("booru.sidebar.toggle", Texts.T("action.details"), _mediaSidebarOpen,
                 ToggleMediaSidebar, icon: "panel-right");
             menu.Section().GroupHeading("booru.sidebar.placement.heading", Texts.T("media.sidebar.placement"));
-            foreach ((MediaSidebarPlacement placement, string id, string textKey) in new[]
-                     {
-                         (MediaSidebarPlacement.Auto, "booru.sidebar.placement.auto", "detail.previewPlacementAuto"),
-                         (MediaSidebarPlacement.Right, "booru.sidebar.placement.right", "detail.previewPlacementRight"),
-                         (MediaSidebarPlacement.Bottom, "booru.sidebar.placement.bottom", "detail.previewPlacementBottom")
-                     })
-                menu.Radio("BooruSidebarPlacement", id, Texts.T(textKey), _mediaSidebarPlacement == placement,
-                    () => ApplyMediaSidebarPlacement(placement));
+            AppendMediaSidebarDockMenu(menu);
         }
         if (_resultView == BooruResultView.Grid)
         {
@@ -302,6 +317,11 @@ internal sealed partial class BooruWorkbenchView
                     () => { if (Current()) ChooseTileInfo(info); });
         }
         return menu;
+    }
+
+    private void AppendMediaSidebarDockMenu(ContextMenuBuilder menu)
+    {
+        if (_sidebarDock is { } dock) LayoutMenuBuilder.AppendTo(menu, dock.Menu(), dock.Apply);
     }
 
     private void RefreshSidebarFacts()
@@ -407,6 +427,10 @@ internal sealed partial class BooruWorkbenchView
         return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, 0, headerVisible: false);
     }
 
+    private MediaPanelPlacementRoom MediaSidebarPlacementRoom() => MediaPanelPlacementRoom.Measure(
+        MediaSidebarHostWidth(), SidebarPageMinimum, SidebarPageMinimum, MediaSidebarAvailableHeight(),
+        currentlyOnSide: _mediaDockState.WasOnSide, currentlyAtBottom: _mediaDockState.WasAtBottom);
+
     private void RenderMediaSidebar(BooruSearchView view, bool requestSample = false)
     {
         view = view with { Rows = view.VisibleRows };
@@ -452,6 +476,10 @@ internal sealed partial class BooruWorkbenchView
         bool wasVisible = _mediaSidebar.IsVisible;
         bool dockEdgeChanged = visible && wasVisible && atBottom != _sidebarAtBottom;
         Vector? resultOffset = dockEdgeChanged && !gallery ? _resultScroll.Offset : null;
+        Control? scrollAnchor = resultOffset is { Y: > 0 } previous && _tiles is { } tiles
+            ? tiles.Children.FirstOrDefault(tile => tile.Bounds.Bottom > previous.Y)
+            : null;
+        double anchorTop = scrollAnchor?.Bounds.Top ?? 0;
         _sidebarAtBottom = atBottom;
         _mediaSidebar.IsBottomDock = atBottom;
         _mediaSidebarColumn.IsVisible = _mediaSidebar.IsVisible = visible;
@@ -481,7 +509,11 @@ internal sealed partial class BooruWorkbenchView
             Dispatcher.UIThread.Post(() =>
             {
                 if (!_closed && _resultView != BooruResultView.Gallery && _resultScroll.IsAttachedToVisualTree())
+                {
+                    if (scrollAnchor is { IsEffectivelyVisible: true } && ReferenceEquals(scrollAnchor.Parent, _tiles))
+                        offset += new Vector(0, scrollAnchor.Bounds.Top - anchorTop);
                     _resultScroll.Offset = offset;
+                }
             }, DispatcherPriority.Loaded);
         if (!visible)
         {
@@ -754,7 +786,8 @@ internal sealed partial class BooruWorkbenchView
             () => RenderMediaSidebar(_model.Search.View),
             ApplyMediaSidebarDockHeight,
             () => _mediaSidebar.IsVisible && _sidebarAtBottom,
-            "media.panel.resize");
+            "media.panel.resize",
+            canResize: () => !_mediaSidebarLayoutLocked);
 
     private void ApplyMediaSidebarLayout(bool visible, AdaptiveMediaDockPlan dockPlan)
     {
@@ -765,7 +798,8 @@ internal sealed partial class BooruWorkbenchView
         {
             if (visible) ConfigureMediaHandleMode(handle, atBottom);
             AdaptiveMediaDockGrip.Localize(handle, "media.panel.resize");
-            handle.IsVisible = visible;
+            handle.IsEnabled = !_mediaSidebarLayoutLocked;
+            handle.IsVisible = visible && !_mediaSidebarLayoutLocked;
         }
 
         RowDefinitions rows = layout.RowDefinitions;
@@ -882,7 +916,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>One save after dragging or arrow keys; compared with the shown width, so a key on the handle in a narrow window saves nothing.</summary>
     private void CommitMediaSidebarWidth()
     {
-        if (_closed || _sidebarAtBottom || _mediaLayout is not { } layout || !_mediaSidebar.IsVisible) return;
+        if (_closed || _mediaSidebarLayoutLocked || _sidebarAtBottom || _mediaLayout is not { } layout || !_mediaSidebar.IsVisible) return;
         ColumnDefinition column = layout.ColumnDefinitions[2];
         double actual = (column.Width.IsAbsolute ? column.Width.Value : column.ActualWidth) - BooruMediaSidebar.HandleMargin;
         if (!double.IsFinite(actual) || actual <= 0 || Math.Abs(DisplayedMediaSidebarWidth - actual) < 1) return;
@@ -969,6 +1003,7 @@ internal sealed partial class BooruWorkbenchView
                 {
                     if (Current()) OpenContentRules();
                 }, availableWhen: () => Current() && CanOpenContentRules(), icon: "shield");
+            AppendMediaSidebarDockMenu(menu.Section());
             return menu;
         }
 

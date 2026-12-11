@@ -63,7 +63,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Action<string>? SelectionToggled { get; set; }
     private readonly Grid _header = new()
     {
-        Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,*,Auto,Auto,Auto,Auto"), RowDefinitions = new("*,*"),
+        Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,*,Auto,Auto,Auto,Auto,Auto"), RowDefinitions = new("*,*"),
         Height = DockStageMetrics.HeaderHeight,
         Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space4, 0)
     };
@@ -185,6 +185,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         if (menu != null) _postMenuHost.Children.Add(menu);
     }
 
+    internal void InsertDockGrip(Control grip)
+    {
+        SetColumn(grip, 5);
+        SetRowSpan(grip, 2);
+        _header.Children.Insert(_header.Children.IndexOf(Close), grip);
+    }
+
     internal ContentControl Tags { get; } = new()
     {
         Name = "BooruMediaTags", Margin = new Thickness(Inset, 0), Focusable = false, IsTabStop = false,
@@ -292,7 +299,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             DockStageMetrics.SizeAction(action, DockStageMetrics.CompactControl);
         SetColumn(Info, 3);
         SetColumn(_postMenuHost, 4);
-        SetColumn(Close, 5);
+        SetColumn(Close, 6);
         SetColumn(SourceTagsButton, 2);
         IconLabel sourceTags = new(CommandBindings.NamedIcon("tag"), new TextBlock { IsVisible = false });
         SourceTagsButton.Content = sourceTags;

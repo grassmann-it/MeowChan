@@ -219,6 +219,7 @@ internal sealed partial class ReaderMediaSidebar
     private void UpdateBottomTags()
     {
         if (!_horizontalContentApplied || _readingMetadata || _presentingMetadata || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
+        if (_adaptiveDock != null && _cancelTagEditor != null) return;
         if (!CanUseMediaActions || _bottomTagSubject == null || _bottomTagServices == null || _bottomTagsCurrent?.Invoke() == false)
         {
             ClearBottomTagEditor();
@@ -235,7 +236,9 @@ internal sealed partial class ReaderMediaSidebar
         using CancellationTokenSource lifetime = new();
         _bottomTagLifetime = lifetime;
         CancellationToken token = lifetime.Token;
-        bool Current() => !token.IsCancellationRequested && _horizontalContentApplied && IsEffectivelyVisible
+        bool Current() => !token.IsCancellationRequested && (_horizontalContentApplied
+                || _adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
+            && IsEffectivelyVisible
             && CanUseMediaActions && _bottomTagsCurrent?.Invoke() != false;
         Action? refreshHost = _bottomTagsChanged;
         bool changed = false;

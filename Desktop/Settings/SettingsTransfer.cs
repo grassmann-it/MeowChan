@@ -368,6 +368,9 @@ public static class SettingsTransfer
             TaggingPanelDockHeight = source.TaggingPanelDockHeight,
             BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement,
             BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight,
+            ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked,
+            TaggingPanelLayoutLocked = source.TaggingPanelLayoutLocked,
+            BooruMediaSidebarLayoutLocked = source.BooruMediaSidebarLayoutLocked,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,
@@ -1001,7 +1004,9 @@ public static class SettingsTransfer
             if (value.ValueKind != JsonValueKind.String)
                 return SettingsImportError.InvalidJson;
             string text = value.GetString()!;
-            return Enum.TryParse(text, ignoreCase: true, out MediaSidebarPlacement placement) && Enum.IsDefined(placement)
+            if (!Enum.TryParse(text, ignoreCase: true, out MediaSidebarPlacement placement) || !Enum.IsDefined(placement))
+                return SettingsImportError.OutOfRange;
+            return property.Name == nameof(Config.TaggingPanelPlacement) || Config.NormalizeMediaSidebarPlacement(placement) == placement
                 ? SettingsImportError.None
                 : SettingsImportError.OutOfRange;
         }

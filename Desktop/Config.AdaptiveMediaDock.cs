@@ -27,10 +27,17 @@ public partial class Config
     private MediaSidebarPlacement _taggingPanelPlacement = MediaSidebarPlacement.Auto;
     private MediaSidebarPlacement _booruMediaSidebarPlacement = MediaSidebarPlacement.Auto;
 
+    public bool ReaderMediaSidebarLayoutLocked { get; set; }
+    public bool TaggingPanelLayoutLocked { get; set; }
+    public bool BooruMediaSidebarLayoutLocked { get; set; }
+
+    internal static MediaSidebarPlacement NormalizeMediaSidebarPlacement(MediaSidebarPlacement value) =>
+        value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom ? value : MediaSidebarPlacement.Auto;
+
     public MediaSidebarPlacement MediaPanelPlacement
     {
         get => _mediaPanelPlacement;
-        set => _mediaPanelPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
+        set => _mediaPanelPlacement = NormalizeMediaSidebarPlacement(value);
     }
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
@@ -39,7 +46,7 @@ public partial class Config
     public MediaSidebarPlacement ReaderMediaSidebarPlacement
     {
         get => _readerMediaSidebarPlacement;
-        set => _readerMediaSidebarPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
+        set => _readerMediaSidebarPlacement = NormalizeMediaSidebarPlacement(value);
     }
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
@@ -57,7 +64,7 @@ public partial class Config
     public MediaSidebarPlacement BooruMediaSidebarPlacement
     {
         get => _booruMediaSidebarPlacement;
-        set => _booruMediaSidebarPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
+        set => _booruMediaSidebarPlacement = NormalizeMediaSidebarPlacement(value);
     }
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]

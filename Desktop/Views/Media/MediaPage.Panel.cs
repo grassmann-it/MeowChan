@@ -515,7 +515,7 @@ public sealed partial class MediaPage
     internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
     {
         if (_lifetime.IsCancellationRequested) return;
-        _panelPlacement = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        _panelPlacement = Config.NormalizeMediaSidebarPlacement(placement);
         _panelDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         if (_plan is { } plan) LayoutBody(plan);
     }
@@ -554,7 +554,7 @@ public sealed partial class MediaPage
     internal void ApplyPanelPlacement(MediaSidebarPlacement placement, bool save = true)
     {
         if (_lifetime.IsCancellationRequested || _layoutLocked) return;
-        MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
+        MediaSidebarPlacement normalized = Config.NormalizeMediaSidebarPlacement(placement);
         if (normalized == _panelPlacement) return;
         _panelPlacement = normalized;
         _panelDockState.ClearDrag();

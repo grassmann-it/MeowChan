@@ -16,6 +16,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -311,6 +312,43 @@ public sealed class TaggingPagePanelTests
         await fixture.ShowsAsync(3);
         Assert.Empty(fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
     }, clock: new ManualClock());
+
+    [Fact]
+    public void DockingKeepsTheOpenTagEditorAndItsDraft() => WithPage(false, async fixture =>
+    {
+        await fixture.ShowsAsync(1);
+        await fixture.WaitForEditorAsync();
+        fixture.Window.PlatformImpl!.Activated?.Invoke();
+        ReaderMediaSidebar sidebar = fixture.Panel;
+        Control grip = Assert.IsAssignableFrom<Control>(sidebar.DockDragGrip);
+        Grid host = Assert.IsType<Grid>(sidebar.GetVisualParent());
+        fixture.Click(fixture.Find<Button>(sidebar, EditId));
+        await fixture.WaitForPopoverAsync();
+        var editor = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        QuickTagSurface popover = Assert.IsType<QuickTagSurface>(editor.Surface);
+        popover.Input.Text = "draft in popup";
+        await fixture.WaitAsync(() => popover.Input.IsKeyboardFocusWithin, "tag field focus");
+
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom);
+        Assert.True(fixture.Page.IsPanelAtBottom);
+        Assert.Same(editor, QuickTagPopover.Current);
+        Assert.Equal("draft in popup", popover.Input.Text);
+        Assert.True(popover.Input.IsKeyboardFocusWithin);
+        editor.Close();
+
+        QuickTagSurface? inline = null;
+        await fixture.WaitAsync(() => (inline = sidebar.GetVisualDescendants().OfType<QuickTagSurface>()
+            .SingleOrDefault(surface => surface.IsEffectivelyVisible)) != null, "inline tag editor");
+        QuickTagSurface kept = Assert.IsType<QuickTagSurface>(inline);
+        kept.FocusField();
+        kept.Input.Text = "draft in inline editor";
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Left);
+        Assert.False(fixture.Page.IsPanelAtBottom);
+        Assert.Same(kept, Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>()));
+        Assert.Equal("draft in inline editor", kept.Input.Text);
+        Assert.True(kept.Input.IsKeyboardFocusWithin);
+        Assert.Empty(fixture.StoredTags(1));
+    });
 
     [Theory]
     [InlineData(false)]
