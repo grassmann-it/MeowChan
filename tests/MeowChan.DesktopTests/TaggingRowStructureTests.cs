@@ -193,8 +193,10 @@ public sealed class TaggingRowStructureTests
         page.RestorePreviewColumn(showPreview);
         page.RestorePanelEnabled(false);
         var resources = new ResourceDictionary();
-        DesignTokenRuntime.WriteResources(resources,
-            ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+        var theme = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens);
+        DesignTokenRuntime.WriteResources(resources, theme.Tokens!);
+        Color accent = theme.Palette!.Colors["Workspace.Accent"];
+        resources["Workspace.Accent"] = new SolidColorBrush(accent);
         page.Resources.MergedDictionaries.Add(resources);
         Window window = new() { Width = 1280, Height = 640, Content = page };
         try
@@ -219,7 +221,7 @@ public sealed class TaggingRowStructureTests
             Assert.Equal(item.Padding, presenter.Padding);
             Assert.Equal(item.BorderThickness, presenter.BorderThickness);
             Color border = Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color;
-            Assert.Equal(selected ? Assert.IsAssignableFrom<ISolidColorBrush>(item.FindResource("Workspace.Accent")).Color : Colors.Transparent, border);
+            Assert.Equal(selected ? accent : Colors.Transparent, border);
             Assert.Equal(expected, presenter.Bounds.Height);
             // Semi stretches the presenter and centers the natural row inside its padding and selection border.
             Assert.Equal(row.DesiredSize.Height, row.Bounds.Height, precision: 1);
