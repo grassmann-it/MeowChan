@@ -131,8 +131,12 @@ internal sealed class ArchiveFilterListLayout : Panel
 {
     // Keep a usable scrolling area after the fixed header and footer.
     private const double MinimumInlineFilterHeight = 192;
+    // Fractional scaling can round DesiredSize up by less than 1 DIP above the inline budget.
+    private const double InlineHeightTolerance = 1;
     private double _resultsTop;
     private double _reservedResultsHeight;
+    private double _measuredHeight;
+    private bool _inline;
 
     internal Func<double, double> ReserveResultsHeight { get; set; } = _ => 0;
 
@@ -143,8 +147,15 @@ internal sealed class ArchiveFilterListLayout : Panel
         double inlineHeight = availableSize.Height - _reservedResultsHeight - WorkspaceMetrics.Space8;
         bool inline = _reservedResultsHeight > 0 && inlineHeight >= MinimumInlineFilterHeight;
         filter.Measure(new Size(availableSize.Width, inline ? inlineHeight : availableSize.Height));
+        if (inline && filter.DesiredSize.Height + WorkspaceMetrics.Space8 + _reservedResultsHeight > availableSize.Height + InlineHeightTolerance)
+        {
+            inline = false;
+            filter.Measure(availableSize);
+        }
+        _inline = inline;
+        _measuredHeight = availableSize.Height;
         _resultsTop = inline ? filter.DesiredSize.Height + WorkspaceMetrics.Space8 : 0;
-        Size resultsSize = new(availableSize.Width, availableSize.Height - _resultsTop);
+        Size resultsSize = new(availableSize.Width, Math.Max(0, availableSize.Height - _resultsTop));
         results.Measure(resultsSize);
         empty.Measure(resultsSize);
         return new Size(Math.Max(filter.DesiredSize.Width, Math.Max(results.DesiredSize.Width, empty.DesiredSize.Width)),
@@ -155,7 +166,10 @@ internal sealed class ArchiveFilterListLayout : Panel
     {
         Control filter = Children[0];
         double filterHeight = Math.Min(filter.DesiredSize.Height, finalSize.Height);
-        double resultsTop = _resultsTop + _reservedResultsHeight <= finalSize.Height ? _resultsTop : 0;
+        bool keepInline = _inline && _resultsTop <= finalSize.Height
+            && (finalSize.Height >= _measuredHeight - InlineHeightTolerance
+                || _resultsTop + _reservedResultsHeight <= finalSize.Height + InlineHeightTolerance);
+        double resultsTop = keepInline ? _resultsTop : 0;
         Rect results = new(0, resultsTop, finalSize.Width, finalSize.Height - resultsTop);
         Children[1].Arrange(results);
         Children[2].Arrange(results);
