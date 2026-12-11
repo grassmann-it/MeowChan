@@ -460,13 +460,17 @@ public sealed class TaggingPagePanelTests
         fixture.Key(PhysicalKey.F);
         await fixture.WaitAsync(() => fixture.Session.GetFavorites().Any(entry => entry.Key == key), "favorite from F");
         await fixture.WaitAsync(() => fixture.Find<ToggleButton>(fixture.Panel, FavoriteId).IsChecked == true, "sidebar favorite");
+        await fixture.WaitAsync(() => fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingListEntry4") is { IsKeyboardFocusWithin: true } entry
+            && fixture.FindOrDefault<Control>(entry, "TaggingQueueRowFavorite") is { IsEffectivelyVisible: true }, "favorite on the focused row");
         fixture.Key(PhysicalKey.Digit0, RawInputModifiers.Shift);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == null, "clear rating by Shift+0");
+        await WaitForRatingRowAsync(null, "cleared list rating after Shift+0");
         fixture.Key(PhysicalKey.Digit3);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "rating by 3");
+        await WaitForRatingRowAsync("3", "updated list rating after 3");
         fixture.Key(PhysicalKey.Digit0);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == null, "clear rating by 0");
-        await fixture.WaitAsync(() => fixture.Find<TextBlock>(fixture.Entry(4), "TaggingQueueRowRating").Text == null, "cleared list rating");
+        await WaitForRatingRowAsync(null, "cleared list rating after 0");
 
         // Switch views after the store publishes the rating but before the page rebinds the rows.
         var execute = fixture.Page.ExecutePanelDecisionAsync!;
@@ -495,6 +499,12 @@ public sealed class TaggingPagePanelTests
 
         MediaBadgeView? CursorBadges() => fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingGridEntry4") is { } entry
             ? fixture.FindOrDefault<MediaBadgeView>(entry, "TaggingTileBadges") : null;
+
+        // Ratings can be read from storage before the page finishes rebinding the focused row.
+        Task WaitForRatingRowAsync(string? rating, string expected) => fixture.WaitAsync(() =>
+            fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingListEntry4") is { IsKeyboardFocusWithin: true } entry
+            && fixture.FindOrDefault<TextBlock>(entry, "TaggingQueueRowRating") is { } label && label.Text == rating,
+            expected + " on the focused row");
     }, macOS: macOS);
 
     [Theory]
