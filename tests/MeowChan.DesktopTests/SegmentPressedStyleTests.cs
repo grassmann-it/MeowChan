@@ -69,7 +69,8 @@ public sealed class SegmentPressedStyleTests
             Assert.True(candidate.IsPressed);
             Assert.Equal(pressedFill, ColorOf(presenter.Background));
             Assert.Equal(uncheckedEdge, ColorOf(presenter.BorderBrush));
-            Assert.Equal(accent, ColorOf(Presenter(segments.First).BorderBrush));
+            Assert.Equal(uncheckedEdge, ColorOf(Presenter(segments.First).BorderBrush));
+            Assert.Equal(Token("Workspace.AccentSurface", theme), ColorOf(Presenter(segments.First).Background));
             Assert.Equal(0, segments.SelectedIndex);
             window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
             window.MouseUp(outside, MouseButton.Left);
@@ -92,14 +93,14 @@ public sealed class SegmentPressedStyleTests
             Dispatcher.UIThread.RunJobs();
             Color checkedFill = Token("Workspace.AccentSurface", theme);
             Assert.Equal(checkedFill, ColorOf(presenter.Background));
-            Assert.Equal(accent, ColorOf(presenter.BorderBrush));
+            Assert.Equal(uncheckedEdge, ColorOf(presenter.BorderBrush));
             Border ring = Assert.Single(window.GetVisualDescendants().OfType<Border>(),
                 border => ReferenceEquals(border.GetValue(AdornerLayer.AdornedElementProperty), candidate));
             Assert.Equal(accent, ColorOf(ring.BorderBrush));
 
             window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
             Assert.Equal(pressedFill, ColorOf(presenter.Background));
-            Assert.Equal(accent, ColorOf(presenter.BorderBrush));
+            Assert.Equal(uncheckedEdge, ColorOf(presenter.BorderBrush));
             Assert.True(candidate.IsChecked);
             Assert.True(candidate.IsFocused);
             Assert.True(ring.IsEffectivelyVisible);
@@ -114,7 +115,7 @@ public sealed class SegmentPressedStyleTests
             window.MouseUp(candidatePoint, MouseButton.Left);
             Assert.False(candidate.IsPressed);
             Assert.Equal(checkedFill, ColorOf(presenter.Background));
-            Assert.Equal(accent, ColorOf(presenter.BorderBrush));
+            Assert.Equal(uncheckedEdge, ColorOf(presenter.BorderBrush));
             Assert.Equal(0.75, candidate.Opacity);
             Assert.Equal(1, selections);
         }
