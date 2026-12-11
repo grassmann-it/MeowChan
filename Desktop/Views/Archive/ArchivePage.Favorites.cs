@@ -182,6 +182,8 @@ public partial class ArchivePage
             ?? previews.GetValueOrDefault(favorite.Key)?.Asset.RequestedFileName ?? Texts.T("filename.search.unknown");
         string Label(FavoriteEntry favorite) =>
             $"{favorite.Key.Thread.Source} /{favorite.Key.Thread.Board}/ {favorite.Key.Thread.Thread} · {FileName(favorite)}";
+        string ThreadCaption(FavoriteEntry favorite, string? title = null) =>
+            ThreadTitlePresentation.WithBoard(favorite.Key.Thread, ThreadTitlePresentation.Display(favorite.Key.Thread, title));
         void Render()
         {
             bool detailsExpanded = details.IsExpanded;
@@ -189,9 +191,13 @@ public partial class ArchivePage
             visible = term.Length == 0 ? scoped : scoped.Where(entry =>
                 Label(entry).Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToArray();
             selection = SelectedFavorite()?.Key ?? selection;
-            InspectorDialogMediaItem[] rows = visible.Select(entry => new InspectorDialogMediaItem(entry, FileName(entry),
+            InspectorDialogMediaItem[] rows = visible.Select(entry => new InspectorDialogMediaItem(entry, FileName(entry), ThreadCaption(entry),
                 Status: missing.Contains(entry.Key) ? Texts.T("viewer.favorites.missing") : null)
-                { Preview = previews.GetValueOrDefault(entry.Key) }).ToArray();
+            {
+                Preview = previews.GetValueOrDefault(entry.Key),
+                ReadThreadCaption = async token => await ReadArchiveDialogTitleAsync(entry.Key.Thread, null, token) is { } title
+                    ? ThreadCaption(entry, title) : null
+            }).ToArray();
             int selectedIndex = Array.FindIndex(visible, entry => entry.Key == selection);
             list.SetDialogItems(rows, selectedIndex);
             emptyState.IsVisible = empty.IsVisible = !scopeLoading && rows.Length == 0 && (scoped.Length > 0 || string.IsNullOrEmpty(error.Text));
@@ -213,7 +219,7 @@ public partial class ArchivePage
             {
                 string mediaId = selected.Key.MediaIdentifier;
                 string assetId = previews.GetValueOrDefault(selected.Key)?.Asset.AssetId ?? mediaId;
-                identity = Label(selected) + " · " + SizeText.Format(selected.Length) + Environment.NewLine
+                identity = ThreadCaption(selected) + " · " + FileName(selected) + " · " + SizeText.Format(selected.Length) + Environment.NewLine
                     + (assetId == mediaId ? string.Empty : assetId + " · ") + FavoriteIdentity(selected.Key);
             }
             details.Present(identity, selected == null ? null : FileName(selected));

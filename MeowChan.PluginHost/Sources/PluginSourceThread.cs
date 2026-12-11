@@ -47,6 +47,11 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         get => _catalogOpeningText;
         set { _catalogOpeningText = value; SetOpeningTitle(value); }
     }
+    internal void SetCatalogOpeningText(string text, string? html)
+    {
+        _catalogOpeningText = text;
+        SetOpeningTitle(text, html: html);
+    }
     protected override TimeSpan MinimumRecheckInterval => TimeSpan.FromSeconds(10);
 
     public override async Task checkThreadAsync(DownloadQueue queue, CancellationToken cancellationToken = default)

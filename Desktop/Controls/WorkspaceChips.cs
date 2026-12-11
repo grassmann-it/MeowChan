@@ -316,8 +316,7 @@ internal static class WorkspaceChips
     {
         Border hover = new()
         {
-            Classes = { "tile-hover-edge" }, IsHitTestVisible = false,
-            Child = new Border { Classes = { "tile-hover-tint" } }
+            Classes = { "tile-hover-edge" }, IsHitTestVisible = false
         };
         AutomationProperties.SetAccessibilityView(hover, AccessibilityView.Raw);
         return hover;

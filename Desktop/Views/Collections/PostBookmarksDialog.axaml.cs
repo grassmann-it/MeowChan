@@ -28,6 +28,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
 {
     private readonly DesktopSessionHost _owner;
     private readonly Func<PostBookmarkKey, CancellationToken, Task<bool>> _open;
+    private readonly Func<MediaPostReadingOptions?> _titleOptions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _lifetimeToken;
     private PostBookmarkSnapshot? _snapshot;
@@ -65,7 +66,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         }
     }
 
-    internal PostBookmarksDialog(DesktopSessionHost owner, Func<PostBookmarkKey, CancellationToken, Task<bool>> open)
+    internal PostBookmarksDialog(DesktopSessionHost owner, Func<PostBookmarkKey, CancellationToken, Task<bool>> open,
+        Func<MediaPostReadingOptions?>? titleOptions = null)
     {
         _lifetimeToken = _lifetime.Token;
         AvaloniaXamlLoader.Load(this);
@@ -78,6 +80,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             new Control[] { B("Cancel") }, this.FindControl<ScrollViewer>("StatusHost"), statusAbove: true,
             leading: new Control[] { B("Reload") });
         _owner = owner; _open = open;
+        _titleOptions = titleOptions ?? (() => new(CompiledPostFilters.Empty, default, ReaderSpoilerMode.Hide));
         Title = Texts.T("bookmarks.title");
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T("bookmarks.select");
         TextBlock noteLabel = this.FindControl<TextBlock>("NoteLabel")!;
@@ -239,10 +242,11 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
                 await _rowResolves.WaitAsync(request.Token); entered = true;
                 await using ArchiveReader reader = await _owner.OpenArchiveReaderAsync(request.Token);
                 PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, entry.Key, request.Token);
+                string? title = target == null ? null : await DisplayThreadTitleAsync(target.View, request.Token);
                 if (!_closed && !request.IsCancellationRequested && ownGeneration == generation)
                 {
                     if (target == null) SetRowStatus("bookmarks.missing");
-                    else SetRowStatus("bookmarks.available", target.View.DisplayTitle);
+                    else SetRowStatus("bookmarks.available", title);
                 }
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -465,15 +469,23 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         {
             await using ArchiveReader reader = await _owner.OpenArchiveReaderAsync(_lifetimeToken);
             PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, key, _lifetimeToken);
+            string? title = target == null ? null : await DisplayThreadTitleAsync(target.View, _lifetimeToken);
             if (!IsCurrent()) return;
             _targetAvailable = target != null;
-            if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", target!.View.DisplayTitle);
+            if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", title);
             else SetAvailabilityStatus("bookmarks.missing");
         }
         catch (FileNotFoundException) { if (IsCurrent()) SetAvailabilityStatus("bookmarks.missing"); }
         catch (Exception error) when (error is not OutOfMemoryException)
         { if (IsCurrent()) SetAvailabilityStatus("bookmarks.failed", error.Message); }
         finally { if (IsCurrent()) Refresh(); }
+    }
+
+    private async Task<string> DisplayThreadTitleAsync(ArchivedThreadView view, CancellationToken token)
+    {
+        MediaPostReadingOptions? options = _titleOptions();
+        string opening = await Task.Run(() => ThreadTitlePresentation.OpeningText(view, options, token), token);
+        return ThreadTitlePresentation.Display(view.Summary.Id, view.Summary.Title, _titleOptions() == options ? opening : null);
     }
     private async Task SaveAsync()
     {

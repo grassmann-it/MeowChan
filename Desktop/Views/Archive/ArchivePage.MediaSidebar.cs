@@ -195,10 +195,19 @@ public partial class ArchivePage
     internal Func<Control, string, MeowChan.Desktop.Controls.ContextMenuBuilder>? BuildPanelTagMenu { get; set; }
 
     internal Func<int>? SidebarMetadataDelaySource { get; set; }
+    private bool? _sectionPreferencesForLargeReader;
+    internal MediaSectionPreferences? ArchiveSectionPreferences { get; set; }
+    internal MediaSectionPreferences? ReaderSectionPreferences { get; set; }
+    internal Func<FavoriteAssetKey, (bool Known, string? Color)>? SidebarSectionLabel { get; set; }
+    internal Func<FavoriteAssetKey, string?, Task>? SaveSidebarSectionLabel { get; set; }
 
     private ReaderMediaSidebar EnsureMediaSidebar()
     {
-        if (_mediaSidebar is { } existing) return existing;
+        if (_mediaSidebar is { } existing)
+        {
+            ConfigureReaderStageSections(existing);
+            return existing;
+        }
         // Publish only a fully configured sidebar: a failed reader move must
         // not leave an incomplete cached sidebar poisoning the next attempt.
         ReaderMediaSidebar sidebar = new ReaderMediaSidebar()
@@ -282,7 +291,8 @@ public partial class ArchivePage
         sidebar.GalleryRequested += (_, _) => OpenMediaSidebarMedia();
         CreateSidebarVideo(sidebar);
         // r93: the shared stage (no compact head in the picture, no frame, no filmstrip) with the shared bar under it.
-        MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu);
+        MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu, sections: true);
+        ConfigureReaderStageSections(sidebar);
         stageBar.Step = StepMediaSidebarStage;
         sidebar.SingleClickActs = true;
         sidebar.LocalPictureExposureChanged = () =>
@@ -358,6 +368,24 @@ public partial class ArchivePage
         return sidebar;
     }
 
+    private void ConfigureReaderStageSections(ReaderMediaSidebar sidebar)
+    {
+        bool large = _largeReader;
+        if (_sectionPreferencesForLargeReader == large) return;
+        _sectionPreferencesForLargeReader = large;
+        sidebar.ConfigureStageSections(large ? ReaderSectionPreferences : ArchiveSectionPreferences, preferences =>
+        {
+            if (large) ReaderSectionPreferences = preferences;
+            else ArchiveSectionPreferences = preferences;
+            if (SaveReaderMediaSwitches is { } save)
+                OpenActions.Start(() => save(config =>
+                {
+                    if (large) config.ReaderSections = preferences;
+                    else config.ArchiveSections = preferences;
+                }, []), "reader.media.sections");
+        });
+    }
+
     // A focused thumbnail is a selecting control: lift only the page-owned media/view routes before its type-ahead.
     // Space is deliberately left to ReaderMediaSidebar.OnStripKeyDown, and the actual inline-video surface keeps its own
     // slot handler. The sidebar can be a sibling of the pane, so it must route configured reader view options too.
@@ -369,6 +397,7 @@ public partial class ArchivePage
             e.Handled = true;
             return true;
         }
+        if (sidebar.IsStageSectionSource(e.Source) || e.Source is PanelResizeGrip) return false;
         // Enter activates the focused medium; Shift+Enter is the legacy alias.
         // Scope the native gesture to the strip item, not the sidebar's buttons or editors.
         bool mediumKey = IsMediumGalleryKey(e) && e.Source is ListBoxItem focusedItem
@@ -1251,7 +1280,7 @@ public partial class ArchivePage
         && ReferenceEquals(ArchivePosts.SelectedItem, shown.Post) && ReferenceEquals(CurrentSidebarAttachment(), shown.Attachment);
 
     private sealed record PostSidebarMetadata(ResolvedMediaAttachment? Resolved, ArchiveAssetRow? Saved, bool RatingKnown,
-        string[]? Tags, string? TagsBlocked);
+        string[]? Tags, string? TagsBlocked, MediaTagSubject? Subject);
 
     private void RefreshPostMediaSidebarDecisions()
     {
@@ -1295,7 +1324,7 @@ public partial class ArchivePage
             token.ThrowIfCancellationRequested();
             return Task.FromResult(new PostSidebarMetadata(resolved, saved, saved != null && !saved.RatingUnavailable && ratingsReadable,
                 subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
-                blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null)));
+                blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null), subject));
         }
 
         void Present(PostSidebarMetadata? result)
@@ -1311,6 +1340,7 @@ public partial class ArchivePage
             }
             else sidebar.ConfigureRating(null, null, null, readFailed: result == null);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
+            PresentSidebarSectionTags(sidebar, result?.Subject, saved, resource, Current);
             ConfigureArchiveBottomMedia(sidebar, thread, post.Id, saved?.Asset, Current);
             sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
                 saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
@@ -1330,6 +1360,19 @@ public partial class ArchivePage
                 InvalidateSidebarMediaMenu();
                 RefreshMediaSidebar();
             });
+    }
+
+    private void PresentSidebarSectionTags(ReaderMediaSidebar sidebar, MediaTagSubject? subject,
+        ArchiveAssetRow? saved, ResourceId thread, Func<bool> current)
+    {
+        Func<Control?>? label = null;
+        if (saved != null && SaveSidebarSectionLabel is { } write)
+        {
+            FavoriteAssetKey key = FavoriteAssetKey.From(thread, saved.Asset);
+            if (SidebarSectionLabel?.Invoke(key) is (true, var color))
+                label = () => sidebar.CreateSectionLabels(color, current, next => current() ? write(key, next) : Task.CompletedTask);
+        }
+        sidebar.SetSectionTagTarget(subject, MediaTagServices, current, label);
     }
 
     private void ConfigureArchiveBottomMedia(ReaderMediaSidebar sidebar, ArchivedThreadView thread, string? postId,

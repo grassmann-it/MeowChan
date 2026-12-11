@@ -5,6 +5,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -38,9 +40,9 @@ internal static class BooruTilePreferences
 
     internal static BooruTileInfo ParseInfo(string? text) => text?.Trim().ToLowerInvariant() switch
     {
-        "hover" => BooruTileInfo.Hover,
+        "always" => BooruTileInfo.Always,
         "off" => BooruTileInfo.Off,
-        _ => BooruTileInfo.Always
+        _ => BooruTileInfo.Hover
     };
 }
 
@@ -90,10 +92,10 @@ internal static class BooruTileMetrics
     };
 
     /// <summary>The caption over the picture, with the score when supplied by the provider.</summary>
-    internal static string Line(string postId, BooruRating rating, int? score) =>
+    internal static string Line(BooruRating rating, int? score) =>
         score is { } value
-            ? string.Join(" · ", "#" + postId, RatingCode(rating), value.ToString(Texts.Culture))
-            : string.Join(" · ", "#" + postId, RatingCode(rating));
+            ? string.Join(" · ", RatingCode(rating), value.ToString(Texts.Culture))
+            : RatingCode(rating);
 }
 
 /// <summary>
@@ -216,7 +218,7 @@ internal sealed partial class BooruWorkbenchView
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
     private BooruTileFit _tileFit;
-    private BooruTileInfo _tileInfo;
+    private BooruTileInfo _tileInfo = BooruTileInfo.Hover;
     private BooruTilePanel? _tiles;
     private readonly TileHoverPreview _tileHoverPreview = new();
     private TopLevel? _gridPreviewScaleOwner;
@@ -247,7 +249,7 @@ internal sealed partial class BooruWorkbenchView
 
     /// <summary>Restores the saved view and tile size (the shell, when the page is built); nothing is saved back.</summary>
     internal void RestoreResultView(BooruResultView view, MediaTileSize size,
-        BooruTileFit fit = BooruTileFit.Crop, BooruTileInfo info = BooruTileInfo.Always)
+        BooruTileFit fit = BooruTileFit.Crop, BooruTileInfo info = BooruTileInfo.Hover)
     {
         if (_closed) return;
         _resultView = view;
@@ -535,7 +537,7 @@ internal sealed partial class BooruWorkbenchView
 
         Panel badges = new() { IsHitTestVisible = false };
         WithPreviewCorners(preview, post, double.NaN, badges);
-        bool hasLocal = result.IsAvailable(ResultAction.ShowInMedia, row);
+        bool hasLocal = row.Load == BooruRowLoad.AlreadyLoaded;
         Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
         local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
         WorkspaceChips.SetCornerMark(local, hasLocal ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
@@ -581,8 +583,12 @@ internal sealed partial class BooruWorkbenchView
         tile.ShowSelection(_selectedResults.Contains(postId));
         ConfigureHitCard(tile, row, result);
         string providerFacts = BooruText.ProviderRatingAndScore(post);
-        tile.SetDescription(BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts,
+        string tooltip = Texts.T("booru.ui.post.title", postId) + " · " + providerFacts;
+        tile.SetDescription(BooruText.LocalLoad(row) is { } load ? tooltip + " · " + load : tooltip,
             AutomationProperties.GetName(tile), AutomationProperties.GetHelpText(tile));
+        tile.GotFocus += (_, e) => tile.Classes.Set("booru-tile-keyboard-focus", WorkspaceFocusInput.IsKeyboard(e.NavigationMethod));
+        tile.AddHandler(InputElement.PointerPressedEvent, (_, _) => tile.Classes.Remove("booru-tile-keyboard-focus"),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         tile.SetInfo(_tileInfo);
         picturePreview.TreatmentChanged = tile.SetTreatment;
         tile.SetTreatment(picturePreview.Presentation.Treatment);
@@ -593,7 +599,7 @@ internal sealed partial class BooruWorkbenchView
     {
         TrimTipTextBlock line = new()
         {
-            Name = "BooruTileLine:" + post.PostId, Text = BooruTileMetrics.Line(post.PostId, post.Rating, post.Score),
+            Name = "BooruTileLine:" + post.PostId, Text = BooruTileMetrics.Line(post.Rating, post.Score),
             Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
             [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim")
         };

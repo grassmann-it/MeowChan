@@ -305,7 +305,7 @@ internal static class DownloadsInspectorScaleChecks
                     && mediaBounds.Right <= workspace.Bounds.Width + 1 && mediaBounds.Bottom <= workspace.Bounds.Height + 1,
                     $"The post list and media overlap or overflow at {width} × {height}.");
                 // r87: Downloads › Posts shows the shared stage bar (attachment i / n) under a stage without filmstrip.
-                MediaStageBar splitBar = window.FindControl<Grid>("InspectorSplitPane")!.Children.OfType<MediaStageBar>().Single();
+                MediaStageBar splitBar = window.FindControl<Grid>("InspectorSplitPane")!.GetVisualDescendants().OfType<MediaStageBar>().Single();
                 Rect splitBarBounds = BoundsIn(splitBar, workspace);
                 Require(splitBar.Name == "InspectorSplitBar" && splitBar.IsEffectivelyVisible
                     && Math.Abs(splitBarBounds.Height - MediaStageBar.Height40) <= 1

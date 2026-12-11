@@ -141,6 +141,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         FactsFlyout.Hide();
         _isBottomDock = atBottom;
+        if (_sectionLayout != null) _sectionLayout.Horizontal = atBottom;
         _mediaPostDock?.SetBottom(atBottom);
         _bottomDockWidth = bottomWidth;
         _horizontalContentFit = null;
@@ -933,8 +934,11 @@ internal sealed partial class ReaderMediaSidebar
     private void LocalizeInfo()
     {
         _header.Localize();
+        _sectionLayout?.Localize();
+        if (_sections != null)
+            foreach (MediaInfoSection section in _sections.Sections) section.Localize();
         CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
-        string menu = Texts.T(_mediaPostDock == null ? "media.sidebar.settings" : "media.layout.name");
+        string menu = Texts.T(_mediaPostDock == null && _sectionLayout == null ? "media.sidebar.settings" : "media.layout.name");
         ToolTip.SetTip(SettingsButton, menu);
         AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);

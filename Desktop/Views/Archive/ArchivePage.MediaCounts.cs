@@ -34,6 +34,7 @@ public partial class ArchivePage
     {
         if (_obscuredByGallery == obscured) return;
         _obscuredByGallery = obscured;
+        _mediaSidebar?.SetSectionsObscured(obscured);
         ArchiveAttachmentView.SetLoadingSuspended(this, obscured);
         if (_largeReader) ArchiveAttachmentView.SetLoadingSuspended(ArchiveListPane, obscured || LargeReaderListBlocked);
         if (obscured)

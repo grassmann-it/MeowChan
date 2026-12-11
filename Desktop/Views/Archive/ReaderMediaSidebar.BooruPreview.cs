@@ -41,6 +41,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             if (_localPictureBinding.HasValue) RefreshLocalPicture();
             _stageBackdrop?.Refresh();
+            WatchSectionPrivacy();
         }
     }
 
@@ -85,6 +86,7 @@ internal sealed partial class ReaderMediaSidebar
     private void OnLocalPictureExposureChanged()
     {
         SyncLocalPictureExposure();
+        RefreshStageSections();
         LocalPictureExposureChanged?.Invoke();
     }
 
@@ -112,5 +114,6 @@ internal sealed partial class ReaderMediaSidebar
         if (removedLocal) SyncLocalPictureExposure();
         else if (_localPictureBinding.HasValue) RefreshLocalPicture();
         _stageBackdrop?.Refresh();
+        RefreshStageSections();
     }
 }

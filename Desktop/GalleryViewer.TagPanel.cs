@@ -483,11 +483,11 @@ internal sealed partial class GalleryViewer
     {
         if (!_tagPanelOpen || _tagSurface is not { } surface) return;
         int generation = _contextGeneration;
-        GalleryPostParts parts = BuildPostParts(entry, (panel, name, label, invoke) => Command(panel, name, label, () =>
+        Button ContextCommand(Panel panel, string name, string label, Action invoke) => Command(panel, name, label, () =>
         {
             if (ReferenceEquals(_tagSurface, surface) && generation == _contextGeneration) invoke();
-        }));
-        surface.SetSidebarInfo(parts.Info, parts.Actions);
+        });
+        surface.SetSidebarInfo(BuildPostInfo(entry, ContextCommand), BuildPostActions(entry, ContextCommand));
     }
 
     // ---- favorite and rating (PT6) ------------------------------------------------------------------------------------------

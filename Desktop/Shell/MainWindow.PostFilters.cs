@@ -78,7 +78,9 @@ public partial class MainWindow
 
     private void RefreshMediaPostRules()
     {
+        DownloadTitleRulesChanged?.Invoke();
         _mediaPage?.InvalidatePanelPostRules();
+        _taggingPage?.RefreshTaggingThreadTitles();
         _gallery?.InvalidateGalleryPostReplies();
     }
 

@@ -784,16 +784,17 @@ internal static partial class BooruWorkbenchChecks
 
                     BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
                     Rect frame = sidebar.PreviewFrameForTests.Bounds;
-                    Require(!sidebar.FactsFlyout.IsOpen, $"{stem}: the facts popup should start closed.");
-                    Click(sidebar.Info);
+                    Require(sidebar.Tags.IsEffectivelyVisible && !sidebar.Facts.IsEffectivelyVisible,
+                        $"{stem}: the source tags should start open and Info closed.");
+                    sidebar.ToggleFacts();
                     await SettleAsync(window);
-                    Require(sidebar.FactsFlyout.IsOpen && sidebar.FactsFlyout.Body.Bounds.Height > 0
-                        && sidebar.PreviewFrameForTests.Bounds == frame,
-                        $"{stem}: the facts popup changed the preview bounds.");
+                    Require(sidebar.Facts.IsEffectivelyVisible && sidebar.Facts.Bounds.Height > 0,
+                        $"{stem}: the inline facts did not open.");
                     Capture(window, shots, stem + "-info-open");
-                    Click(sidebar.Info);
+                    sidebar.ToggleFacts();
                     await SettleAsync(window);
-                    Require(!sidebar.FactsFlyout.IsOpen, $"{stem}: the facts popup did not close.");
+                    Require(!sidebar.Facts.IsEffectivelyVisible && sidebar.PreviewFrameForTests.Bounds == frame,
+                        $"{stem}: folding the inline facts changed the preview bounds.");
                 }
             }
         }

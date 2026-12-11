@@ -71,6 +71,8 @@ public partial class MainWindow
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadUserData = ReadMediaLibraryUserData,
             ReadIndexEntries = () => _mediaPage?.Snapshot?.Entries,
+            ReadThreadTitleOptions = CurrentMediaPostReadingOptions,
+            AllowsThreadTitle = AllowsInspectorThread,
             OpenGallery = OpenTaggingEntriesGalleryAsync,
             FindSimilar = FindSimilarForTaggingEntryAsync,
             ShowInThread = ShowTaggingEntryInThreadAsync,
@@ -95,6 +97,7 @@ public partial class MainWindow
                 }), "tagging.panel.dock"),
             SavePanelLayoutLock = locked => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.TaggingPanelLayoutLocked = locked), "tagging.panel.lock"),
+            SavePanelStageWidthAsync = width => _session.SaveViewPreferencesAsync(config => config.TaggingPanelStageWidth = width),
             SidebarVideoSettings = CreateQuickSettingsHost(),
             SavePanelSetting = update => OpenActions.Start(async () =>
             {

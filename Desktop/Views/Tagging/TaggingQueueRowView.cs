@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Tags;
@@ -111,6 +112,9 @@ internal sealed class TaggingQueueRowView : Grid
     private readonly ContentControl _stateIcon = new() { VerticalAlignment = VerticalAlignment.Center, Focusable = false };
     private readonly TextBlock _state = Cell(TextAlignment.Left);
     private string? _shownIcon;
+    private readonly ThreadTitleSlot _threadTitle;
+    private int? _shownTagCount;
+    internal Func<TagQueueItem, System.Threading.CancellationToken, System.Threading.Tasks.Task<string?>>? LoadThreadTitle { get; init; }
 
     internal TaggingQueueRowView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null,
         bool showPreview = true, bool compactTable = false, bool showKind = true, bool showGroup = true,
@@ -123,6 +127,7 @@ internal sealed class TaggingQueueRowView : Grid
         AutomationProperties.SetAutomationId(_state, "TaggingQueueRowState");
         _tagCount = tagCount;
         _decisionOf = decisionOf;
+        _threadTitle = new(this, PresentSource);
         ColumnDefinitions = BuildColumns(showPreview, compactTable, showKind, showGroup);
         ColumnSpacing = ColumnGap;
         _preview = new TaggingThumbnail(showText: false) { Source = thumbnails, IsVisible = showPreview, HorizontalAlignment = HorizontalAlignment.Left,
@@ -202,10 +207,12 @@ internal sealed class TaggingQueueRowView : Grid
         _preview.Item = row?.Item;
         _kind.Text = row?.KindText;
         _name.Text = row?.Name;
-        _source.Text = row?.SourceText;
         _group.Text = row?.GroupText;
         // TQ5: a known zero reads "0", an unknown count (tags unavailable, or a medium that cannot carry tags) reads "–" (the row's help text says "unknown", AccessibleDetails).
         int? tagCount = row == null ? null : _tagCount?.Invoke(row.Item);
+        _shownTagCount = tagCount;
+        var load = LoadThreadTitle;
+        _threadTitle.Bind(row != null && load != null ? token => load(row.Item, token) : null);
         _tags.Text = row == null ? null : tagCount is { } count ? count.ToString("N0", Localization.Texts.Culture) : "–";
         string? icon = row?.StateIcon;
         if (icon != _shownIcon) { _shownIcon = icon; _stateIcon.Content = icon == null ? null : CommandBindings.IconFromKey(icon, 14); }
@@ -217,5 +224,16 @@ internal sealed class TaggingQueueRowView : Grid
         if (rating.HasValue) _ratingMark.Content ??= CommandBindings.TintedIcon("star-half", 12, RatingStar.Token);
         _ratingValue.Text = rating?.ToString(Localization.Texts.Culture);
         // r92: no tip of its own: the name cell (TrimTipTextBlock) shows the full name only while it is shortened; the decisions are in the row's help text.
+    }
+
+    internal void RefreshThreadTitle() => _threadTitle.Restart();
+
+    private void PresentSource(string? title)
+    {
+        _source.Text = Row is { } row ? TaggingQueueView.SourceText(row.Item, title) : null;
+        if (Row is not { } current || this.FindAncestorOfType<ListBoxItem>() is not { } item) return;
+        (_, _, string? decisions) = _decisionOf?.Invoke(current.Item) ?? default;
+        string details = current.AccessibleDetails(_shownTagCount, _source.Text);
+        AutomationProperties.SetHelpText(item, decisions == null ? details : details + " · " + decisions);
     }
 }

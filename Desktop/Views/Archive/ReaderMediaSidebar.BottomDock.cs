@@ -88,6 +88,21 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
     }
 
+    internal void AttachSectionPostDock(Func<Control, Button, Button, Button, MediaStagePostSection> create)
+    {
+        UseDockStage();
+        UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
+        _headerFavorite.SetCaption(null);
+        int index = _layout.Children.IndexOf(_bottomColumns);
+        _layout.Children.RemoveAt(index);
+        var stage = create(_bottomColumns, _rateAndTagButton, _headerFavorite, Open);
+        _stageBar = stage.StageBar;
+        AutomationProperties.SetAutomationId(stage, "MediaSectionStage");
+        Grid.SetRow(stage, 1);
+        _layout.Children.Insert(index, stage);
+        PositionBars();
+    }
+
     private MediaStageBar? _stageBar;
 
     /// <summary>The shared bar under this stage (own bar or the Media page's post dock bar); null for hosts without one.</summary>
@@ -98,7 +113,7 @@ internal sealed partial class ReaderMediaSidebar
     /// <see cref="MediaStageBar"/> is its own 40 DIP row under it (‹ position › · ★ ♡ · … ⤢); ⓘ stays at the picture corner. No filmstrip:
     /// ‹ › step instead. The header above (file, location, ⋯, ✕) is the Media page's.
     /// </summary>
-    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true)
+    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true, bool sections = false)
     {
         if (_stageBar != null) return _stageBar;
         UseDockStage();
@@ -110,7 +125,9 @@ internal sealed partial class ReaderMediaSidebar
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
         Grid.SetRow(bar, 1);
-        Grid stage = new() { Name = name + "Stage", RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
+        Control stage = sections ? PlaceStageSections(_bottomColumns, bar)
+            : new Grid { RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
+        stage.Name = name + "Stage";
         Grid.SetRow(stage, 1);
         _layout.Children.Insert(index, stage);
         if (rate) bar.Attach(MediaStageSlot.Rate, _rateAndTagButton);
@@ -499,9 +516,12 @@ internal sealed partial class ReaderMediaSidebar
     /// picture's aspect: so neither the stage nor the editor moves when the next picture is portrait instead of landscape. Without a host
     /// (Archive, Reader) the old aspect rule stays.
     /// </summary>
-    internal void ConfigureBottomStageWidth(Func<int> read, Action<int> save) => _bottomColumns.ConfigureStage(read, save);
+    internal void ConfigureBottomStageWidth(Func<int> read, Func<int, Task> save) => _bottomColumns.ConfigureStage(read, save);
 
-    internal void SetBottomStageLock(bool locked) => _bottomColumns.SetStageLock(locked);
+    internal void RefreshBottomStageWidth() => _bottomColumns.InvalidateMeasure();
+
+    internal void SetBottomStageLocked(bool locked) => _bottomColumns.SetStageLocked(locked);
+
 
     internal Control? BottomStageGrip => _bottomColumns.Grip;
 
@@ -513,8 +533,12 @@ internal sealed partial class ReaderMediaSidebar
         private Func<double?> _aspect = null!;
         private Func<double> _controlsHeight = null!;
         private Func<int>? _readStage;
-        private Action<int>? _saveStage;
+        private Func<int, Task>? _saveStage;
         private Border? _grip;
+        private Avalonia.Input.IPointer? _dragPointer;
+        private bool _locked;
+        private int? _pendingWidth;
+        private int _saveRevision;
         private double? _dragWidth;
         private double _dragStartX, _dragStartWidth;
         internal bool HasDetails { get; set; }
@@ -531,15 +555,7 @@ internal sealed partial class ReaderMediaSidebar
             _controlsHeight = controlsHeight;
         }
 
-        internal void SetStageLock(bool locked)
-        {
-            if (_grip is not { } grip) return;
-            _dragWidth = null;
-            grip.IsEnabled = grip.IsTabStop = !locked;
-            InvalidateArrange();
-        }
-
-        internal void ConfigureStage(Func<int> read, Action<int> save)
+        internal void ConfigureStage(Func<int> read, Func<int, Task> save)
         {
             _readStage = read;
             _saveStage = save;
@@ -567,10 +583,11 @@ internal sealed partial class ReaderMediaSidebar
             grip.LostFocus += (_, _) => Accent(false);
             grip.PointerPressed += (_, e) =>
             {
-                if (!grip.IsEnabled || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+                if (_locked || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
                 _dragStartX = e.GetPosition(this).X;
                 _dragStartWidth = StageWidthFor(Bounds.Width);
                 _dragWidth = _dragStartWidth;
+                _dragPointer = e.Pointer;
                 e.Pointer.Capture(grip);
                 e.Handled = true;
             };
@@ -584,6 +601,7 @@ internal sealed partial class ReaderMediaSidebar
             {
                 if (_dragWidth is not { } width) return;
                 _dragWidth = null;
+                _dragPointer = null;
                 e.Pointer.Capture(null);
                 Commit(width);
                 Accent(grip.IsPointerOver);
@@ -592,27 +610,54 @@ internal sealed partial class ReaderMediaSidebar
             {
                 if (_dragWidth is not { } width) return;
                 _dragWidth = null;
+                _dragPointer = null;
                 Commit(width);
             };
             grip.KeyDown += (_, e) =>
             {
                 int step = e.Key switch { Avalonia.Input.Key.Left => -1, Avalonia.Input.Key.Right => 1, _ => 0 };
-                if (!grip.IsEnabled || step == 0 || e.KeyModifiers != Avalonia.Input.KeyModifiers.None) return;
+                if (_locked || step == 0 || e.KeyModifiers != Avalonia.Input.KeyModifiers.None) return;
                 e.Handled = true;
                 Commit(ClampStage(StageWidthFor(Bounds.Width) + step * AdaptiveMediaDockRules.KeyStep, Bounds.Width));
             };
             Children.Add(grip);
         }
 
-        private void Commit(double width)
+        internal void SetStageLocked(bool locked)
         {
-            int value = (int)Math.Round(width);
-            if (_readStage?.Invoke() != value) _saveStage?.Invoke(value);
-            _committed = value;
+            if (_locked == locked) return;
+            _locked = locked;
+            if (_grip != null) _grip.IsEnabled = !locked;
+            if (locked)
+            {
+                _dragWidth = null;
+                if (_dragPointer is { } pointer && ReferenceEquals(pointer.Captured, _grip)) pointer.Capture(null);
+                _dragPointer = null;
+            }
             InvalidateMeasure();
         }
 
-        private int? _committed;
+        private void Commit(double width)
+        {
+            if (_locked || _saveStage is not { } save) return;
+            int value = (int)Math.Round(width);
+            InvalidateMeasure();
+            if ((_pendingWidth ?? _readStage?.Invoke()) == value) return;
+            _pendingWidth = value;
+            int revision = ++_saveRevision;
+            OpenActions.Start(async () =>
+            {
+                try { await save(value); }
+                finally
+                {
+                    if (revision == _saveRevision)
+                    {
+                        _pendingWidth = null;
+                        InvalidateMeasure();
+                    }
+                }
+            }, "tagging.panel.stage-width");
+        }
 
         internal static double DefaultStageWidth(double total) => Math.Clamp(total * 0.28, Config.TaggingPanelStageWidthMinimum, 760);
 
@@ -625,7 +670,7 @@ internal sealed partial class ReaderMediaSidebar
         internal double StageWidthFor(double total)
         {
             if (_dragWidth is { } dragging) return dragging;
-            int saved = _committed ?? _readStage?.Invoke() ?? 0;
+            int saved = _pendingWidth ?? _readStage?.Invoke() ?? 0;
             return ClampStage(saved > 0 ? saved : DefaultStageWidth(total), total);
         }
 
@@ -642,7 +687,7 @@ internal sealed partial class ReaderMediaSidebar
 
         protected override Size MeasureOverride(Size availableSize)
         {
-            if (_grip != null) _grip.IsVisible = HasDetails && FixedStage;
+            if (_grip != null) _grip.IsVisible = HasDetails && FixedStage && !_locked;
             if (!HasDetails)
             {
                 _picture.Measure(availableSize);

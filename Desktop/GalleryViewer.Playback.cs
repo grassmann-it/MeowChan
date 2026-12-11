@@ -123,6 +123,7 @@ internal sealed partial class GalleryViewer
         if (availableChanged)
         {
             UpdateGifPresentation();
+            RefreshGallerySectionsPrivacy();
             RefreshGalleryPostReplies();
         }
         if (!SlideshowWindowAllows) HoldSlideshowAdvance();

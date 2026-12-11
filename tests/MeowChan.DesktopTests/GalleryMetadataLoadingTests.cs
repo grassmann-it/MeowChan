@@ -117,8 +117,11 @@ public sealed class GalleryMetadataLoadingTests
                 Assert.Equal(GalleryDecisionCoverage.All, row.View.Favorite);
                 Assert.Equal(priorBounds, slot.Bounds);
                 Assert.Equal(priorRating, row.Bounds);
-                Assert.Equal(priorTags, postTags?.Bounds);
-                if (postTags != null) Assert.Contains(first.Asset.AssetId, VisibleText(postTags));
+                if (postTags != null)
+                {
+                    Assert.False(postTags.IsAttachedToVisualTree());
+                    Assert.DoesNotContain(first.Asset.AssetId, VisibleText(postTags));
+                }
                 if (surface != null) Assert.Same(originalTarget, surface.Session.Target);
             }
         });
@@ -156,7 +159,7 @@ public sealed class GalleryMetadataLoadingTests
             AssertNoUnavailable(panel);
             Assert.True(IsPainted(row.RatingGroup));
             Assert.Equal(2, row.View.Rating);
-            Assert.Contains("old tag", VisibleText(tags));
+            Assert.DoesNotContain("old tag", VisibleText(tags));
 
             await viewer.MediaDetailsTask;
             window.UpdateLayout();

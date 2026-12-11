@@ -582,7 +582,7 @@ public partial class ArchivePage
         if (TagPopoverAsync is { } openPopover)
         {
             using CancellationTokenSource? popoverWrites = sidebarToken.CanBeCanceled ? new() : null;
-            Task editing = openPopover(editTarget, origin, QuickTagPopoverContext.ContextOf(editTarget, subject.GalleryEntries, thread.DisplayTitle),
+            Task editing = openPopover(editTarget, origin, QuickTagPopoverContext.ContextOf(editTarget, subject.GalleryEntries, ReaderTitleOf(thread)),
                 PopoverCurrent, new RateAndTagRequest(initialFocus, subject.TagsBlocked, FocusAfterRateAndTag, sidebarToken,
                     ColorLabelCurrent: sidebarToken.CanBeCanceled ? PopoverCurrent : null));
             // The host shows the popover before awaiting its result. Its writes end at Closed, while Advanced still uses the sidebar target's lifetime.

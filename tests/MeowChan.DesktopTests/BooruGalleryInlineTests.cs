@@ -432,8 +432,8 @@ public sealed class BooruGalleryInlineTests
             view.RestoreMediaSidebar(true);
             ContextGestures.Settle(host);
             BooruMediaSidebar sidebar = view.MediaSidebarForTests;
-            BooruMediaSidebarTests.ToggleSourceTagsFromMenu(sidebar);
-            ScrollViewer sidebarContent = Assert.IsType<ScrollViewer>(sidebar.Tags.Parent);
+            Assert.True(sidebar.TagsOpen);
+            ScrollViewer sidebarContent = sidebar.ContentScroll;
             ContextGestures.Settle(TopLevel.GetTopLevel(sidebarContent)!);
             Button[] chips = sidebarContent.GetVisualDescendants().OfType<Button>()
                 .Where(chip => chip.Name?.StartsWith("BooruPanelTag:", StringComparison.Ordinal) == true).ToArray();
@@ -441,7 +441,7 @@ public sealed class BooruGalleryInlineTests
             Assert.True(sidebarContent.Extent.Height > sidebarContent.Viewport.Height);
             Assert.True(chips[0].Focus(NavigationMethod.Tab));
             double before = sidebarContent.Offset.Y;
-            double dockTop = BooruMediaSidebarTests.In(view.MediaSidebarForTests.Info, view).Top;
+            double dockTop = BooruMediaSidebarTests.In(sidebar.HeaderRow, view).Top;
             for (int step = 0; step < chips.Length - 1 && sidebarContent.Offset.Y <= before; step++)
             {
                 ContextGestures.KeyStroke(chips[step], Key.Tab, PhysicalKey.Tab);
@@ -449,7 +449,7 @@ public sealed class BooruGalleryInlineTests
                 Assert.Equal("101", view.Gallery.CurrentPostId);
             }
             Assert.True(sidebarContent.Offset.Y > before, "Tab navigation must scroll the tags into view.");
-            Assert.Equal(dockTop, BooruMediaSidebarTests.In(view.MediaSidebarForTests.Info, view).Top);
+            Assert.Equal(dockTop, BooruMediaSidebarTests.In(sidebar.HeaderRow, view).Top);
             view.RestoreMediaSidebar(false);
 
             TextBox input = new() { Text = "Editable text" };

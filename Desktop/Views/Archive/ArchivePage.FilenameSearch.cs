@@ -115,7 +115,8 @@ public partial class ArchivePage
             if (!FilenameSearchMayReturn(operation)) return;
             var dialog = new FilenameSearchDialog(_openReader!, query, FilenameSearchPageSize,
                 ReadFilenamePreviewsAsync, _ => CanShowArchiveDialogMedia,
-                _thumbnailGate, ArchiveDialogFit?.Invoke(), ArchiveDialogVideo);
+                _thumbnailGate, ArchiveDialogFit?.Invoke(), ArchiveDialogVideo,
+                (hit, token) => ReadArchiveDialogTitleAsync(hit.Thread, hit.CatalogThreadRevision, token));
             using IDisposable? privacy = _archiveLocalPreview?.AttachTo(dialog);
             _postFilter.Changed += OnPreviewRulesChanged;
             _readerView.Changed += OnPreviewRulesChanged;

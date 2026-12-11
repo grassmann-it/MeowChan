@@ -48,7 +48,7 @@ internal sealed class MediaCompactHeader : Grid
     internal TextBlock Meta { get; } = new()
     {
         Name = "ReaderMediaSidebarMeta", Classes = { "workspace-meta", "tnum" }, MaxLines = 1, MinHeight = WorkspaceMetrics.Space16,
-        TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center
+        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
     };
 
     /// <summary>
@@ -145,6 +145,7 @@ internal sealed class MediaCompactHeader : Grid
         Meta.Text = location;
         Meta.IsVisible = _stageStatus?.IsVisible != true && !string.IsNullOrEmpty(location);
         ToolTip.SetTip(Meta, location);
+        AutomationProperties.SetName(Meta, location);
     }
 
     internal void ShowStageStatus(string text)

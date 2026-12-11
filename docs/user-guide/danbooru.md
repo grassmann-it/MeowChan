@@ -256,6 +256,25 @@ den neuesten von ihr gesehenen Post. Die Aktionen öffnen beziehungsweise kopier
 nur den Provider-Link; sie laden nicht automatisch das Original. Das bewusste
 Öffnen im Browser verlässt die lokale App und kann den Provider kontaktieren.
 
+## Treffer durchstöbern
+
+In **Details** stehen Rating, Punktzahl, Maße, Format und Dateigröße im Kopf,
+soweit die Quelle sie liefert. Unter dem Bild führt **Speichern** das Original
+der Download-Warteschlange zu. **Gespeichert** springt zur lokalen Datei in
+**Medien**, falls sie verfügbar ist. Bewerten, eigene Tags und Favoriten sind
+über das Kontextmenü eines gespeicherten Treffers erreichbar.
+
+Klicke in **Quelltags** auf einen Tag, um ihn ins Suchfeld zu übernehmen.
+Mit **Umschalt+Klick** oder **Alt+Klick** schließt du ihn aus. Rechtsklick öffnet
+weitere Aktionen. **+ n weitere** klappt eine lange Gruppe auf. Die Dateiangaben
+findest du unter **Info**. Ist die Leiste oben oder unten angedockt, ist **Info**
+offen. Am Seitenrand wechseln die Pfeile in **Details** zur vorherigen oder
+nächsten Ergebnisseite. In der Galerie bestätigst du den Wechsel auf der Endkarte.
+
+Kacheln zeigen Rating und Punktzahl beim Überfahren oder beim Tastaturfokus.
+Die Auswahl **Kachel-Infos** im Ansichtsmenü erlaubt auch eine dauerhafte Anzeige
+oder das Ausschalten der Zeile.
+
 ## Rating, Quelltags und Provenienz
 
 Das Danbooru-Rating (`g`, `s`, `q` oder `e`) ist ein **Provider-Metadatum** und

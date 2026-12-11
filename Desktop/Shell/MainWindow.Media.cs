@@ -125,9 +125,11 @@ public partial class MainWindow
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _mediaPage?.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
-        if (InspectorMediaStage is { } stage) ConfigureInspectorStageBackdrop(stage);
+        RefreshInspectorStageBackdrops();
         _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
+        _booruPage?.View.RefreshMediaSidebarPreferences();
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
+        _taggingPage?.RefreshPanelStageWidth();
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         _mediaPage?.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
         _taggingPage?.ConfigurePanelFit(fit);
@@ -272,6 +274,7 @@ public partial class MainWindow
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
         _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
         _mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);
+        _mediaPage.RestorePanelSections(_session.Config.MediaSections);
         _mediaPage.RestorePanelPost(_session.Config.MediaSidebarPostExpanded);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>

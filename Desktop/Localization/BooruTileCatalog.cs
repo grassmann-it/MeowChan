@@ -9,7 +9,7 @@ internal static class BooruTileCatalog
         ("booru.tiles.fit.letterbox", "Fit whole image", "Ganzes Bild einpassen"),
         ("booru.tiles.info", "Tile info", "Kachel-Infos"),
         ("booru.tiles.info.always", "Always", "Immer"),
-        ("booru.tiles.info.hover", "On hover", "Bei Hover"),
+        ("booru.tiles.info.hover", "On hover or keyboard focus", "Bei Hover oder Tastaturfokus"),
         ("booru.tiles.info.off", "Off", "Aus"),
     ];
 }

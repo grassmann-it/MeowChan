@@ -1146,13 +1146,13 @@
              suggestion popups. Menu items keep Semi's own item radius. -->
         <CornerRadius x:Key="MenuFlyoutCornerRadius">8</CornerRadius>
         <!-- Menu layout (CM1): a popup menu is as wide as its widest row between 224 and 480 dip (28 and 60 steps of 8); MenuLayout (code) reads
-             both keys and the label column gives way to the maximum with an ellipsis and a tooltip, never the shortcut column. The shortcut is
-             one right-aligned column for all rows, set off from the label by at least 24 dip (MenuItemInputGestureTextMargin, the room in front of
-             it). Rows are at least 32 dip high. From the row edge: 16 dip inset, 24 dip icon/state cell, 8 dip gap, label at 48.
+             both keys and the label column gives way to the maximum with an ellipsis and a tooltip. The right edge of the shared
+             trailing column aligns counts, shortcuts and submenu arrows. Text in that column has a 24 DIP gap before it. Rows are at least 32 dip high. From the row edge: 16 dip inset, 24 dip icon/state cell, 8 dip gap, label at 48.
              Levels without icons or switches start the label at 16. -->
         <x:Double x:Key="MenuFlyoutMinWidth">224</x:Double>
         <x:Double x:Key="MenuFlyoutMaxWidth">480</x:Double>
         <Thickness x:Key="MenuItemInputGestureTextMargin">24,0,8,0</Thickness>
+        <Thickness x:Key="MenuItemTrailingChevronMargin">6,0,8,0</Thickness>
         <x:Double x:Key="MenuItemInputGestureTextMaxWidth">176</x:Double>
         <Thickness x:Key="Workspace.Inset.MenuItem">15,3</Thickness>
         <Thickness x:Key="Workspace.Inset.MenuIconGap">0,0,8,0</Thickness>
@@ -4199,6 +4199,31 @@
         <Setter Property="StrokeThickness" Value="2" />
     </Style>
 
+    <Style Selector="controls|ChipOutline.chip-source.booru-sidebar-source-tag">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Padding" Value="10,0" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.booru-sidebar-source-tag TextBlock.chip-label">
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.booru-sidebar-source-tag.chip-selected">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="StrokeThickness" Value="1" />
+    </Style>
+    <Style Selector="controls|ChipOutline.chip-source.booru-sidebar-source-tag.chip-exclude">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Error}" />
+        <Setter Property="StrokeThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.booru-tag-limit">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Button.booru-stage-saved">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
     <!-- Tag pills share the chip fills and outlines. The full size leaves room for a shortcut keycap. -->
     <Style Selector="Button.chip.tag-pill">
         <Setter Property="Background" Value="{DynamicResource Workspace.ChipFill}" />
@@ -4361,10 +4386,6 @@
     </Style>
     <Style Selector="ListBoxItem:pointerover Border.tile-hover-edge, Border.tile-hover-edge.tile-hover-visible">
         <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Border.tile-hover-tint">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="Opacity" Value="{DynamicResource Workspace.Media.TileHoverTint}" />
     </Style>
     <Style Selector="Ellipse.tile-new-dot">
         <Setter Property="Width" Value="{DynamicResource Workspace.Layout.Space.ControlGap}" />
@@ -4859,7 +4880,7 @@
         <Setter Property="Opacity" Value="1" /><Setter Property="IsHitTestVisible" Value="True" />
     </Style>
     <Style Selector="Border.booru-tile.booru-tile-info-hover Border.booru-tile-caption"><Setter Property="Opacity" Value="0" /></Style>
-    <Style Selector="Border.booru-tile.booru-tile-info-hover:pointerover Border.booru-tile-caption, Border.booru-tile.booru-tile-info-hover:focus-within Border.booru-tile-caption">
+    <Style Selector="Border.booru-tile.booru-tile-info-hover:pointerover Border.booru-tile-caption, Border.booru-tile.booru-tile-info-hover.booru-tile-keyboard-focus:focus-within Border.booru-tile-caption">
         <Setter Property="Opacity" Value="1" />
     </Style>
     <!-- A card the keyboard reaches (Booru hit): the shared focus ring, drawn only for keyboard focus (Avalonia shows the adorner for Tab and arrow focus). -->

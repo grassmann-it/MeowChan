@@ -57,7 +57,7 @@ public sealed class TaggingPageTests : IDisposable
         Assert.Equal(new[] { 2 }, TaggingQueueView.Rows(queue, TaggingQueueFilter.Skipped).Select(row => row.Number));
         Assert.Equal("Entry 3: file-3.png, Open, the walk continues here", all[2].AccessibleName);
         Assert.Equal("Entry 1: file-1.png, Finished", all[0].AccessibleName);
-        Assert.Equal("4chan · /g/ · 123", all[0].SourceText);
+        Assert.Equal("4chan · /g/ · No. 123", all[0].SourceText);
         Assert.Equal("Image", all[0].KindText);
     }
 

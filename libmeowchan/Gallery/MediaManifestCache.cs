@@ -77,6 +77,7 @@ internal sealed class MediaManifestCache
             : new(visible, cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests, cached.ArchiveThreads);
     }
 
+
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
         new(_realReader ? null : _open, lifetime, _identity, _profileDirectory, _budget);
 

@@ -185,8 +185,7 @@ internal sealed partial class BooruWorkbenchView
             MenuItem item = _loadFilters[i];
             item.ToggleType = MenuItemToggleType.Radio;
             item.GroupName = "BooruDisplayedResults";
-            item.Header = _loadFilterOptions[i];
-            item[!HeaderedSelectingItemsControl.HeaderTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
+            _loadFilterOptions[i].BindMenuItem(item);
             AutomationProperties.SetAutomationId(item, "BooruLoadFilter:" + filter);
             item.Click += (_, _) => { if (SearchOptionsCurrent()) _model.Search.SetLoadFilter(filter); };
         }

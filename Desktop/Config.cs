@@ -138,7 +138,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 7;
+        internal const int CurrentPreferenceDefaultsRevision = 8;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1315,7 +1315,7 @@ namespace MeowChan
             get => _booruTileFit;
             set => _booruTileFit = Desktop.Booru.BooruTilePreferences.ParseFit(value).ToString();
         }
-        private string _booruTileInfo = "Always";
+        private string _booruTileInfo = "Hover";
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string BooruTileInfo
         {
@@ -3413,6 +3413,12 @@ namespace MeowChan
                 ReaderMediaSidebarScope = ReaderMediaSidebarScope,
                 MediaSidebarAutoHide = MediaSidebarAutoHide,
                 MediaSidebarPostExpanded = MediaSidebarPostExpanded,
+                MediaSections = MediaSections,
+                ArchiveSections = ArchiveSections,
+                ReaderSections = ReaderSections,
+                DownloadPostSections = DownloadPostSections,
+                DownloadMediaSections = DownloadMediaSections,
+                GallerySections = GallerySections,
                 MediaSidebarFacts = MediaSidebarFacts,
                 MediaSidebarPinned = MediaSidebarPinned,
                 MediaSidebarInfo = MediaSidebarInfo,
@@ -3592,6 +3598,7 @@ namespace MeowChan
                 TaggingPanelStageWidth = TaggingPanelStageWidth,
                 BooruMediaSidebarPlacement = BooruMediaSidebarPlacement,
                 BooruMediaSidebarDockHeight = BooruMediaSidebarDockHeight,
+                BooruMediaStageWidth = BooruMediaStageWidth,
                 ReaderMediaSidebarLayoutLocked = ReaderMediaSidebarLayoutLocked,
                 TaggingPanelLayoutLocked = TaggingPanelLayoutLocked,
                 BooruMediaSidebarLayoutLocked = BooruMediaSidebarLayoutLocked,
@@ -3957,6 +3964,12 @@ namespace MeowChan
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
             MediaSidebarPostExpanded = source.MediaSidebarPostExpanded;
+            MediaSections = source.MediaSections;
+            ArchiveSections = source.ArchiveSections;
+            ReaderSections = source.ReaderSections;
+            DownloadPostSections = source.DownloadPostSections;
+            DownloadMediaSections = source.DownloadMediaSections;
+            GallerySections = source.GallerySections;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;
             MediaSidebarInfo = source.MediaSidebarInfo;
@@ -4095,6 +4108,7 @@ namespace MeowChan
             TaggingPanelStageWidth = source.TaggingPanelStageWidth;
             BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement;
             BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight;
+            BooruMediaStageWidth = source.BooruMediaStageWidth;
             ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked;
             TaggingPanelLayoutLocked = source.TaggingPanelLayoutLocked;
             BooruMediaSidebarLayoutLocked = source.BooruMediaSidebarLayoutLocked;

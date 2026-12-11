@@ -465,6 +465,33 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         Assert.Single(harness.Queue.Loads);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlySavedHitsOfferLocalFileAndEditingActionsInTheContextMenu(bool grid) => Run(() =>
+    {
+        using var fixture = new Fixture(grid: grid);
+        fixture.Queue.States["102"] = BooruLocalState.Loaded;
+        fixture.Search("cat");
+        fixture.Until(() => fixture.Row("102").Load == BooruRowLoad.AlreadyLoaded, "the saved hit");
+        string[] localActions = ["favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
+            "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external",
+            "media.details", "gallery.show-in-thread"];
+
+        foreach (string id in new[] { "101", "102" })
+        {
+            Border hit = fixture.Hit(id);
+            ContextGestures.MenuKey(hit);
+            ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
+            var actions = MenuProbe.Entries(menu).Select(entry => entry.Id).ToHashSet();
+            Assert.Contains(BooruWorkbenchView.MenuOpenPost, actions);
+            Assert.Contains(BooruWorkbenchView.MenuCopyLink, actions);
+            foreach (string action in localActions)
+                Assert.Equal(id == "102", actions.Contains(action));
+            menu.Close();
+        }
+    });
+
     [Fact]
     public void RetryAndCancelInTheGridUseTheSameRowStateAsListButtons() => Run(() =>
     {

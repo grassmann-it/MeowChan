@@ -299,7 +299,7 @@ public sealed class ReadingHistoryRh1Tests : IDisposable
         ReadingHistoryRow shown = ReadingHistoryMenu.Rows(new[] { entry }, 10, 25, T0).Single();
         Assert.Equal("my_cat_thread", shown.Title); // a button, not a menu header: no access-key markers to double
         Assert.Equal("Continue reading “my_cat_thread” at post No. 77", ReadingHistoryMenu.EntryTip(entry.Position));
-        Assert.Equal("Continue reading “/g/ thread 3” at post No. 9", ReadingHistoryMenu.EntryTip(Place(3, "9") with { Title = null }));
+        Assert.Equal("Continue reading “No. 3” at post No. 9", ReadingHistoryMenu.EntryTip(Place(3, "9") with { Title = null }));
         Assert.Equal(ReadingHistoryMenu.EntryTip(entry.Position), shown.Tip);
         (string title, string detail) = ReadingHistoryMenu.Row(entry, T0.AddHours(2));
         Assert.Equal("my_cat_thread", title);

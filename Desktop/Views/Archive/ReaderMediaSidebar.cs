@@ -645,6 +645,7 @@ internal sealed partial class ReaderMediaSidebar : Border
                 player.DurationChanged += RefreshVideoDuration;
                 if (OperatingSystem.IsWindows()) ConfigureInfo(_infoPreferences);
             }
+            RefreshStageSections();
         };
         _extraFacts.Children.Add(_provenanceNote);
         if (colorLabelActions || bottomColorLabel)
@@ -886,6 +887,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         {
             InvalidateDecisionTarget();
             _mediumKey = mediumKey;
+            InvalidateSectionTagTarget();
             _dockPosterAspect = null;
             _localPicturePublished = false;
             _localPicture?.Reset();
@@ -955,7 +957,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_bottomTagSlot.Content is QuickTagSurface editor)
             editor.FocusField();
         else if (UsesTagFlyout || !_horizontalContentApplied)
-            return EditTagsAsync(!UsesTagFlyout && _mediaPostDock != null ? _rateAndTagButton : null);
+            return EditTagsAsync(!UsesTagFlyout && (_mediaPostDock != null || _sectionLayout != null) ? _rateAndTagButton : null);
         else
         {
             _inlineFocusRequested = true;
@@ -1008,7 +1010,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             // Tagging's side edit button is hidden when the bottom dock takes over.
             if (!UsesTagFlyout && DockDragHeader is { IsEffectivelyVisible: true } header) anchor = header;
             _tagEditorAnchor = anchor;
-            anchor.Classes.Set("dock-stage-active", _mediaPostDock != null);
+            anchor.Classes.Set("dock-stage-active", _mediaPostDock != null || _sectionLayout != null);
             anchorPath = anchor.GetSelfAndVisualAncestors().ToArray();
             foreach (Visual visual in anchorPath) visual.PropertyChanged += OnAnchorVisibilityChanged;
             anchor.DetachedFromVisualTree += OnAnchorDetached;
@@ -1043,6 +1045,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         FactsFlyout.Hide();
         _mediumRevision++;
+        InvalidateSectionTagTarget();
         ClearBottomTagEditor();
         _bottomTagSubject = null;
         _bottomTagServices = null;
@@ -1087,6 +1090,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshFacts()
     {
+        RefreshStageSections();
         if (_readingMetadata || _presentingMetadata) return;
         _heading.Text = !_dockStageHeader && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
@@ -1246,10 +1250,21 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal void SetTags(IReadOnlyList<string>? names, string? blocked)
     {
+        _sectionTagPresentationRevision = _mediumRevision;
         if (string.Equals(_tagsBlocked, blocked, StringComparison.Ordinal)
-            && (ReferenceEquals(_tags, names) || _tags != null && names != null && _tags.SequenceEqual(names))) return;
-        if (_tags != null && names != null && !_tags.SequenceEqual(names))
-            _live.Text = ReaderMediaSidebarRules.HeaderText(_postLine, Texts.T("tags.media.buttonCount", names.Count), string.Join(", ", names));
+            && (ReferenceEquals(_tags, names) || _tags != null && names != null && _tags.SequenceEqual(names)))
+        {
+            RefreshStageSections();
+            return;
+        }
+        if (_tags != null && names != null && !_tags.SequenceEqual(names)
+            && (_sections == null || CanExposeStageSections))
+        {
+            string announcement = ReaderMediaSidebarRules.HeaderText(_postLine, Texts.T("tags.media.buttonCount", names.Count),
+                string.Join(", ", names));
+            if (_sections != null) _sectionTagAnnouncement = announcement;
+            _live.Text = announcement;
+        }
         _tags = names;
         _tagsBlocked = blocked;
         RefreshTags();
@@ -1257,6 +1272,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshTags()
     {
+        RefreshStageSections();
         if (_readingMetadata || _presentingMetadata) return;
         string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
         bool canEdit = CanUseMediaActions && OpenTagsAsync != null;
@@ -1403,7 +1419,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ShowPicture(Bitmap bitmap, Action<Bitmap> release, bool playable, double maximumWidth, double maximumHeight,
         string? mediumKey = null, PixelSize? source = null, GalleryEntry? gif = null)
     {
-        ReleasePicture();
+        ClearPicture(answered: true, refreshSections: false);
         PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, primary: true, direct: PreviewPixelBudget.IsDirect(bitmap));
         _bitmap = bitmap;
         _release = release;
@@ -1424,6 +1440,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateBadges();
         UpdateFrameCursor();
         Load.Showed(mediumKey, bitmap.PixelSize, source);
+        RefreshStageSections();
         if (_dockStage && _videoFrame?.Aspect != null && DockPosterAspect == null && bitmap.PixelSize.Height > 0)
         {
             double aspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
@@ -1549,6 +1566,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateFrameCursor();
         UpdateInfoLayout();
         Load.Dimmed();
+        RefreshStageSections();
         RefreshStageFocus();
         RefreshStageBackdrop();
         _gif.Refresh();
@@ -1639,7 +1657,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>Gives the shown bitmap back (decoded images to the gallery cache, posters to the thumbnail cache).</summary>
     internal void ReleasePicture() => ClearPicture(answered: true);
 
-    private void ClearPicture(bool answered)
+    private void ClearPicture(bool answered, bool refreshSections = true)
     {
         _localPicturePublished = false;
         _localPicture?.Reset();
@@ -1650,6 +1668,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _release = null;
         _image.Source = null;
         Load.Cleared(answered);
+        if (refreshSections) RefreshStageSections();
         RefreshStageFocus();
         RefreshStageBackdrop();
         if (bitmap != null)

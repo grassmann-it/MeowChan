@@ -89,6 +89,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     internal TaggingPage(DesktopSessionHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _taggingThreadTitles = new(host.OpenArchiveReaderAsync);
         QueueActions = [_groupManage, _clearDone, _clear];
         SelectionActions = [_selTag, _selDone, _selStamp];
         _panelFit = ReaderSettingsPreferences.Gallery(_host.Config);
@@ -293,7 +294,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         bool kind = _showKindColumn, group = _showGroupColumn;
         return new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueRowView(_thumbnails, TagCountOf,
-            ShowPreviewColumn, _compactTable, kind, group, decisionOf: DecisionOf));
+            ShowPreviewColumn, _compactTable, kind, group, decisionOf: DecisionOf) { LoadThreadTitle = ReadTaggingThreadTitleAsync });
     }
 
     /// <summary>The number of own media tags of an entry, or null when the tag store is not known (shown as a dash).</summary>

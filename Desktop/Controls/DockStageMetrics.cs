@@ -20,6 +20,32 @@ internal static class DockStageMetrics
     internal const double BottomPostWidthShare = 0.36;
     internal const double SidePostHeightShare = 0.56;
 
+    internal const double StageSlotWidthRatio = 0.75;
+    internal const double StageSlotHeightShare = 0.62;
+    internal const double SectionHeaderHeight = 32;
+    internal const double InfoColumnMinimum = 280;
+    internal const double InfoColumnMaximum = 440;
+
+    // The host has already removed its fixed header and any tabs.
+    internal static double StageSlotHeight(double width, double bodyHeight, double band = BandHeight) =>
+        System.Math.Min(System.Math.Round(width * StageSlotWidthRatio),
+            System.Math.Round(System.Math.Max(0, bodyHeight - band) * StageSlotHeightShare));
+
+    internal const double StageHorizontalMinimumWidth = 480;
+
+    internal static double StagePictureWidth(double width, double height, int preferredWidth = 0)
+    {
+        double defaultWidth = System.Math.Min(height * 4 / 3, width / 2);
+        double maximum = System.Math.Max(0, width - InfoColumnMinimum - WorkspaceMetrics.Space8);
+        return System.Math.Min(preferredWidth == 0 ? defaultWidth : preferredWidth, maximum);
+    }
+
+    internal static int InfoColumnCount(double width, int groups)
+    {
+        if (double.IsPositiveInfinity(width)) return groups;
+        return System.Math.Clamp((int)((width + WorkspaceMetrics.Space16) / (InfoColumnMinimum + WorkspaceMetrics.Space16)), 1, groups);
+    }
+
     internal static Rect Fit(Size bounds, double aspect)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0 || !double.IsFinite(aspect) || aspect <= 0) return default;

@@ -68,6 +68,9 @@ public partial class MainWindow
             () => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebarLayoutLocked = locked), "booru.saveMediaSidebarLayoutLock");
         view.SavePreviewPrivacy = enabled => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPreviewPrivacy = enabled), "booru.savePreviewPrivacy");
         view.MediaSidebarSettings = CreateQuickSettingsHost();
+        view.ConfigureMediaSidebarStageWidth(
+            () => _session.Config.BooruMediaStageWidth is > 0 and var width ? width : null,
+            width => _session.SaveViewPreferencesAsync(config => config.BooruMediaStageWidth = (int)(width ?? 0)));
         // booru-design-final 3: confirmations of the page (a load queued, a tab notice of kind info) are toasts, not lines under the results.
         view.ShowInfoNotice = message => ShowNotification(Texts.T("nav.booru"), message,
             Avalonia.Controls.Notifications.NotificationType.Information, operation: "booru.notice");

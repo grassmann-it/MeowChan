@@ -135,7 +135,7 @@ public partial class MainWindow
     private void ShowRevealedSearchToast(ResourceId thread, Func<bool, Task<bool>> restore) => ShowActionNotification(Texts.T("nav.archive"),
         Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(thread)), NotificationType.Information,
         new[] { new FeedbackToastAction(Texts.T("archive.reveal.restoreSearch"), () => restore(false), "rotate-ccw") },
-        context: thread.Source + "/" + thread.Board + "/" + thread.Thread, operation: "archive.reveal");
+        context: ThreadTitlePresentation.WithBoard(thread, ArchivePage.TitleForThreadNotice(thread)), operation: "archive.reveal");
 
     private void ForgetMediaReturn()
     {

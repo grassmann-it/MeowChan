@@ -71,7 +71,7 @@ public partial class MainWindow
         _archivePage?.RevokeReaderHoverContent();
         _archivePage?.RefreshArchiveDialogPreviewRules();
         _mediaPage?.SetBooruPreviewPolicy(policy);
-        if (InspectorMediaStage is { } stage) ConfigureInspectorStageBackdrop(stage);
+        RefreshInspectorStageBackdrops();
         SetBooruFilmstripPreviewPolicy(policy);
         RefreshSimilarPhotosPreviewPresentation();
         RefreshBooruDialogPreviews();

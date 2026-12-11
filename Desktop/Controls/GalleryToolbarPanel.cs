@@ -250,7 +250,8 @@ internal sealed class GalleryToolbarActionContent : IconLabel
     internal IReadOnlyList<string> ReserveFull { get; init; } = [];
     internal IReadOnlyList<string> ReserveShort { get; init; } = [];
 
-    internal double FullLabelWidth => WidthFor(FullText ?? Text, ReserveFull);
+    internal double PreferredButtonWidth { get; init; }
+    internal double FullLabelWidth => Math.Max(WidthFor(FullText ?? Text, ReserveFull), PreferredButtonWidth - WorkspaceMetrics.InputHeight);
     internal double ShortLabelWidth => WidthFor(ShortText ?? FullText ?? Text, ReserveShort);
 
     internal void UseShortLabel(bool useShort)

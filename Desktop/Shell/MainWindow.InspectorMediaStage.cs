@@ -31,7 +31,7 @@ public partial class MainWindow
     private Button? _inspectorStageRate, _inspectorStageGallery, _inspectorStageMore;
     private ArchiveFavoriteButton? _inspectorStageFavorite;
     private (int Index, int Count)? _lastInspectorMediaPosition;
-    private Control? _inspectorMediaStagePictureHost;
+    private MediaInfoSection? _inspectorMediaPostSection;
     private ContextMenuHost? _inspectorStageMenu;
     private readonly MiddleClickTracker _inspectorStageMiddleClick = new();
     private readonly WheelSteps _inspectorStageWheel = new();
@@ -196,7 +196,6 @@ public partial class MainWindow
             EnsureInspectorMediaStage();
             InspectorMediaStageHost.IsVisible = true;
             InspectorMediaStage!.SetDockPlacement(bottom, InspectorMediaStageHost.Bounds.Width);
-            SizeInspectorMediaStagePicture();
             RefreshInspectorStagedEntry();
         }
         else StopInspectorMediaStage();
@@ -401,15 +400,10 @@ public partial class MainWindow
         _inspectorStageFavorite = favorite;
         _inspectorStageGallery = gallery;
         _inspectorStageMore = more;
-        var picture = new Panel { ClipToBounds = true, Children = { view } };
-        DeferredLayoutUpdate fitPicture = new(SizeInspectorMediaStagePicture);
-        picture.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fitPicture.Request(); };
-        Grid.SetRow(navigation, 1);
-        Grid content = new()
-        {
-            RowDefinitions = new("*,Auto"), Children = { picture, navigation }
-        };
-        bool InStage(object? source) => !view.IsInlineTagSource(source)
+        _inspectorMediaPostSection = view.CreatePostSection();
+        MediaStageLayout content = view.PlaceStageSections(view, navigation, _inspectorMediaPostSection);
+        ConfigureInspectorSections(view, posts: false);
+        bool InStage(object? source) => !view.IsInlineTagSource(source) && !view.IsStageSectionSource(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
         _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view, overflow: false),
             resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage, allowNativeContext: true);
@@ -418,7 +412,6 @@ public partial class MainWindow
         view.Frame.AddHandler(PointerPressedEvent, OnInspectorStageMiddlePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         view.Frame.AddHandler(PointerReleasedEvent, OnInspectorStageMiddleReleased, RoutingStrategies.Tunnel);
 
-        _inspectorMediaStagePictureHost = picture;
         _inspectorStageBar = navigation;
         _inspectorMediaStageUpdate = update;
         InspectorMediaStageVideo = video;
@@ -431,16 +424,17 @@ public partial class MainWindow
         InspectorMediaStageHost.Children.Add(content);
     }
 
-    private void ConfigureInspectorStageBackdrop(ReaderMediaSidebar view) =>
-        view.ConfigureStageBackdrop(Desktop.Effects.ViewerBackdropSettings.FromConfig(_config),
-            () => _session.LocalMediaContent.PreviewPrivacyEnabled && _inspectorStagedEntry is { } entry
-                && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread));
-
-    private void SizeInspectorMediaStagePicture()
+    private void RefreshInspectorStageBackdrops()
     {
-        if (InspectorMediaStage is { } view && _inspectorMediaStagePictureHost is { } picture)
-            view.SetDockPictureHeight(picture.Bounds.Height, _config.InspectorMediaHeightPercent);
+        if (InspectorMediaStage is { } media) ConfigureInspectorStageBackdrop(media);
+        if (InspectorSplitMedia is { } posts) ConfigureInspectorStageBackdrop(posts);
     }
+
+    private void ConfigureInspectorStageBackdrop(ReaderMediaSidebar view) =>
+        view.ConfigureStageBackdrop(Desktop.Effects.ViewerBackdropSettings.FromConfig(_session.Config),
+            () => _session.LocalMediaContent.PreviewPrivacyEnabled
+                && (ReferenceEquals(view, InspectorSplitMedia) ? InspectorSplitCurrent : _inspectorStagedEntry) is { } entry
+                && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread));
 
     private bool CanPresentInspectorMedia(GalleryEntry entry) => InspectorMediaBody.IsEffectivelyVisible
         && ActiveInspectorTab == InspectorDetailTab.Media && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp)
@@ -496,6 +490,7 @@ public partial class MainWindow
                 ? () => InspectorStageIsCurrent(entry) ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask
                 : null), entry.Post?.PostId);
             view.SetBottomVideoEntry(key, entry);
+            PresentInspectorSections(view, _inspectorMediaPostSection, entry, () => InspectorStageIsCurrent(entry));
             PresentInspectorStageBar();
             QueueInspectorStageUpdate();
         }
@@ -587,7 +582,9 @@ public partial class MainWindow
             && e.Source is Visual visual && _inspectorStageBar?.IsVisualAncestorOf(visual) == true) return;
         if (sender is Control content && InspectorMediaStage is { } stageView && CommandRouter.IsRoutingContextActive(content, e.Source)
             && TryRouteInspectorStageMediaCommand(e, entry, stageView)) return;
-        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.KeyModifiers != KeyModifiers.None || InspectorMediaStage?.IsStageSectionSource(e.Source) == true
+            || e.Source is MeowChan.Desktop.Controls.Docking.PanelResizeGrip
+            || CommandRouter.IsNativeInput(e.Source, e.Key) && e.Source is not GalleryTransportSlider) return;
         switch (e.Key)
         {
             case Key.Left:

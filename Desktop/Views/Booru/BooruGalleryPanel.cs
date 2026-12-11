@@ -333,6 +333,8 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal BooruPostKey? CurrentPost => _currentPost;
     internal string? CurrentPostId => _currentId;
     internal BooruGalleryPicture Picture => _playback?.IsPresenting == true ? BooruGalleryPicture.Playback : _picture;
+    internal IImage? ArchiveThumbnail => _presentation.Treatment == BooruPreviewTreatment.Show
+        ? _sampleBitmap ?? _previewBitmap : null;
     internal BooruPreviewState? PreviewDisplayState { get; private set; }
     internal bool HasDecodedPictureForTests => _previewBitmap != null || _sampleBitmap != null || _image.Source != null;
     internal BooruGallerySampleState SampleState => _sample.State;

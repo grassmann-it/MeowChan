@@ -75,6 +75,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
 
     internal event EventHandler? ProjectionChanged;
     internal Func<bool>? HoldProjection { get; set; }
+    internal IReadOnlyList<Control> TrailingActions { get; set; } = [];
 
     static ActionLabelRow()
     {
@@ -413,11 +414,20 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        double right = finalSize.Width;
+        for (int index = TrailingActions.Count - 1; index >= 0; index--)
+        {
+            Control child = TrailingActions[index];
+            if (!child.IsVisible) continue;
+            right -= child.DesiredSize.Width;
+            child.Arrange(new Rect(right, 0, child.DesiredSize.Width, finalSize.Height));
+            right -= ItemGap;
+        }
         double x = 0;
         bool first = true;
         foreach (Control child in Children)
         {
-            if (!child.IsVisible) continue;
+            if (!child.IsVisible || TrailingActions.Contains(child)) continue;
             if (!first) x += ItemGap;
             first = false;
             double width = child.DesiredSize.Width;

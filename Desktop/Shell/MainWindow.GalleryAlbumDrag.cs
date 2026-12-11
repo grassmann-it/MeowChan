@@ -41,7 +41,8 @@ public partial class MainWindow
         _galleryAlbumOpen = true;
         try
         {
-            var dialog = new MediaAlbumsDialog(_session.MediaAlbums, [member], page.ResolveAlbumAsync, navigation.Token, membershipOnly: true);
+            var dialog = new MediaAlbumsDialog(_session.MediaAlbums, [member], page.ResolveAlbumAsync, navigation.Token,
+                membershipOnly: true, readThreadTitle: ReadMediaDialogThreadTitleAsync);
             using CancellationTokenRegistration close = navigation.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (dialog.IsVisible) dialog.Close();

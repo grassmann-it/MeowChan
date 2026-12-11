@@ -439,7 +439,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal void ApplyListProfile(Config config)
     {
         _listProfile = config;
-        if (MediaSidebarSettings is null) _mediaSidebar.InfoMaximumShare = config.MediaSidebarInfoMaximumShare;
+        if (MediaSidebarSettings is null)
+        {
+            _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
+            _mediaSidebar.SetTagsOpen(config.BooruSourceTagsExpanded);
+        }
         foreach (SearchTabControl tab in _searchItems.Values) ApplyTabWidth(tab.Item);
         ApplyTabWidth(_watchersTab);
     }
@@ -1154,6 +1158,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (_pendingTabScroll is { Position.Cursor: { } cursor } pending && pending.Revision == view.ResultRevision
             && shown.Any(row => row.Post.PostId == cursor))
             _cursorPostId = cursor;
+        if (_sidebarPageEntry is { } entry && entry.Revision == view.ResultRevision && entry.Page == view.Page
+            && _resultView != BooruResultView.Gallery && !shown.IsEmpty)
+        {
+            _sidebarPageEntry = null;
+            _cursorPostId = (entry.FromEnd ? shown[^1] : shown[0]).Post.PostId;
+        }
         RenderResultSelection(view);
         if (view.HiddenCount > 0)
         {

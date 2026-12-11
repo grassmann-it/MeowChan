@@ -97,13 +97,15 @@ internal sealed partial class BooruWorkbenchView
         bool Current() => ownsTarget() && result.IsCurrent();
         bool CanPreview() => Current() && CanOpenResultMedia(result);
         var shell = TopLevel.GetTopLevel(origin) as MainWindow;
-        bool pending = shell != null && row?.Load == BooruRowLoad.AlreadyLoaded && CanPreview();
+        bool saved = row?.Load == BooruRowLoad.AlreadyLoaded;
+        bool CanUseLocal() => CanPreview() && result.CurrentRow()?.Load == BooruRowLoad.AlreadyLoaded;
+        bool pending = shell != null && saved && CanUseLocal();
         bool providerPost = result.CanRun(ResultAction.Open) || result.CanRun(ResultAction.Copy);
 
         ContextMenu Build(GalleryEntry? entry, bool resolving, ContextMenu? existing = null)
         {
             Dictionary<MediaMenuAction, Func<Task>> handlers = new();
-            if (entry != null) shell!.AddResolvedMediaActions(handlers, entry, origin, CanPreview);
+            if (entry != null) shell!.AddResolvedMediaActions(handlers, entry, origin, CanUseLocal);
             if (CanPreview()) handlers[MediaMenuAction.Open] = MediaSurfaceMenu.Action(() => openGallery());
             if (result.CanRun(ResultAction.Open))
                 handlers[MediaMenuAction.OpenProviderPost] = MediaSurfaceMenu.Action(() => result.Run(ResultAction.Open));
@@ -126,14 +128,15 @@ internal sealed partial class BooruWorkbenchView
                 {
                     GalleryUsesRemotePreview = CanPreview(),
                     FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
-                }, existingMenu: existing);
+                }, exclude: action => !saved && action is not (MediaMenuAction.Open
+                    or MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost), existingMenu: existing);
             Avalonia.Automation.AutomationProperties.SetName(built, Texts.T("booru.ui.post.title", result.PostId));
             return built;
         }
 
         ContextMenu context = Build(null, pending);
         if (pending)
-            MediaSurfaceMenu.ResolveWhenOpened(context, CanPreview, token => shell!.ResolveBooruMenuOriginalAsync(post, token),
+            MediaSurfaceMenu.ResolveWhenOpened(context, CanUseLocal, token => shell!.ResolveBooruMenuOriginalAsync(post, token),
                 entry => Build(entry, resolving: false, existing: context));
         return context;
     }

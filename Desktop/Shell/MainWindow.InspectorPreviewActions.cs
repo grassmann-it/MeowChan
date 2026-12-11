@@ -57,12 +57,13 @@ public partial class MainWindow
         _inspectorSplitBar.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Tab) return;
-            if (e.KeyModifiers == KeyModifiers.None && ReferenceEquals(e.Source, _inspectorSplitGallery))
+            if (e.KeyModifiers == KeyModifiers.None && ReferenceEquals(e.Source, _inspectorSplitGallery)
+                && !InspectorSplitMedia.CanExposeStageSections)
                 e.Handled = FocusInspectorPreviewTabs();
         };
-        InspectorSplitPane.RowDefinitions = new RowDefinitions("*,Auto");
-        Grid.SetRow(_inspectorSplitBar, 1);
-        InspectorSplitPane.Children.Add(_inspectorSplitBar);
+        _inspectorSplitPostSection = InspectorSplitMedia.CreatePostSection();
+        InspectorSplitPane.Children.Add(InspectorSplitMedia.PlaceStageSections(InspectorSplitMedia, _inspectorSplitBar, _inspectorSplitPostSection));
+        ConfigureInspectorSections(InspectorSplitMedia, posts: true);
     }
 
     private void DescribeInspectorSplitActions(GalleryEntry? entry)

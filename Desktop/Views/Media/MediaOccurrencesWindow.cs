@@ -40,6 +40,7 @@ internal sealed class MediaOccurrencesWindow : Window
         internal IReadOnlyList<BooruPostClaimTag>? Tags { get; set; }
     }
     private readonly Dictionary<MediaLibraryEntry, SourceTagRow> _sourceTagRows = new();
+    private readonly List<ThreadTitleSlot> _threadTitles = [];
     private readonly TextBlock _copyStatus = new()
     {
         TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "workspace-meta" }, IsVisible = false
@@ -55,7 +56,8 @@ internal sealed class MediaOccurrencesWindow : Window
         Func<MediaLibraryEntry, Action, Control?>? extraOf = null,
         Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? readSourceTags = null,
         Func<MediaLibraryEntry, bool>? allowsEntry = null,
-        Func<IClipboard?>? getClipboard = null)
+        Func<IClipboard?>? getClipboard = null,
+        Func<MediaLibraryEntry, CancellationToken, Task<string?>>? readThreadTitle = null)
     {
         _readSourceTags = readSourceTags;
         _allowsEntry = allowsEntry;
@@ -78,11 +80,11 @@ internal sealed class MediaOccurrencesWindow : Window
             // A folder file is told apart by its folder's name; it has no board or thread.
             bool folderFile = entry.FolderItemId != null;
             bool threadOccurrence = !folderFile && entry.BooruPostId == null;
-            string thread = ThreadTitleText.Display(entry.Thread, entry.ThreadTitle, null);
+            string? loadedThreadTitle = null;
             SelectableTextBlock where = new()
             {
                 Name = "MediaOccurrenceWhere",
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                MaxLines = 1, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
                 FontWeight = Avalonia.Media.FontWeight.SemiBold,
                 Focusable = true,
                 IsTabStop = false,
@@ -142,14 +144,33 @@ internal sealed class MediaOccurrencesWindow : Window
             }
             if (_readSourceTags != null && entry.BooruIdentity != null)
                 AddSourceTagControls(row, show, entry, where);
-            localizeRows.Add(() =>
+            if (readThreadTitle != null && entry.SourceKind == MediaSourceKind.Imageboard && string.IsNullOrWhiteSpace(entry.ThreadTitle))
+            {
+                var threadTitle = new ThreadTitleSlot(where, title =>
+                {
+                    loadedThreadTitle = title;
+                    PresentWhere();
+                    AutomationProperties.SetName(row, Description());
+                });
+                threadTitle.Bind(token => readThreadTitle(entry, token));
+                _threadTitles.Add(threadTitle);
+            }
+            void PresentWhere()
             {
                 where.Text = folderFile
                     ? Texts.T("folderSource.media.board", string.IsNullOrWhiteSpace(entry.ThreadTitle) ? Texts.T("folderSource.media.unknown") : entry.ThreadTitle)
                     : entry.BooruIdentity is { } identity
                         ? string.Join(" · ", identity.SourceId == BooruMediaIdentity.Source ? Texts.T("booru.media.source") : identity.SourceId,
                             identity.InstanceId, Texts.T("booru.ui.post.title", identity.PostId))
-                        : Texts.T("media.filter.boardOfSource", entry.Thread.Board, entry.Thread.Source) + " · " + thread;
+                        : Texts.T("media.filter.boardOfSource", entry.Thread.Board, entry.Thread.Source) + " · "
+                            + ThreadTitlePresentation.Display(entry.Thread, entry.ThreadTitle, loadedThreadTitle);
+                ToolTip.SetTip(where, where.Text);
+                AutomationProperties.SetName(show, ShowName(Texts.T("media.showInThread"), where.Text));
+                AutomationProperties.SetName(copyDetails, ShowName(Texts.T("media.occurrence.copy"), where.Text));
+            }
+            localizeRows.Add(() =>
+            {
+                PresentWhere();
                 file.Text = string.Join(" · ", new[] { entry.Name ?? entry.MediaId ?? string.Empty,
                     entry.BooruPostId != null || folderFile ? string.Empty : entry.PostId == null ? Texts.T("media.tile.unassigned") : "#" + entry.PostId }
                     .Where(part => part.Length > 0));
@@ -157,9 +178,7 @@ internal sealed class MediaOccurrencesWindow : Window
                 claims.Text = entry.BooruPostId == null ? null : providerOf?.Invoke(entry);
                 claims.IsVisible = !string.IsNullOrEmpty(claims.Text);
                 show.Content = Texts.T("media.showInThread");
-                AutomationProperties.SetName(show, ShowName((string)show.Content, where.Text));
                 copyDetails.Content = Texts.T("media.occurrence.copy");
-                AutomationProperties.SetName(copyDetails, ShowName((string)copyDetails.Content, where.Text));
                 string? showUnavailable = threadOccurrence && !show.IsEnabled && entry.PostId == null
                     ? Texts.T("media.tile.unassigned") : null;
                 ToolTip.SetTip(show, showUnavailable);
@@ -238,6 +257,11 @@ internal sealed class MediaOccurrencesWindow : Window
             foreach (Action localizeRow in localizeRows) localizeRow();
             if (_copyFeedback != CopyFeedback.None) RenderCopyStatus();
         }
+    }
+
+    internal void RefreshThreadTitles()
+    {
+        foreach (ThreadTitleSlot title in _threadTitles) title.Restart();
     }
 
     private void AddSourceTagControls(StackPanel row, Button show, MediaLibraryEntry entry, TextBlock where)

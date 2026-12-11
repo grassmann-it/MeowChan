@@ -52,6 +52,7 @@ internal sealed partial class GalleryViewer
     {
         CancelMediaDetails();
         _detailsPending = true;
+        ClearGalleryInfoSections();
         _nextFavorite = null;
     }
 

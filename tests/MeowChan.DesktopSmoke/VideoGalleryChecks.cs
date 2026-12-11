@@ -105,6 +105,7 @@ internal static class VideoGalleryChecks
     {
         await CheckSoftwareSurfaceAsync(window);
         await CheckDownloadsVideoTileAsync(window);
+        await MediaPageChecks.RunPanelMixedFormatsAsync(window);
         await window.OpenGalleryAsync(Id);
         ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
         GalleryViewer viewer = (GalleryViewer)host.Content!;

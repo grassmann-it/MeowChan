@@ -38,11 +38,7 @@ internal sealed class MediaAlbumsDialog : Window
     {
         ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((item, _) => Label(item?.Name))
     };
-    private readonly ListBox _members = new()
-    {
-        ItemTemplate = new FuncDataTemplate<MediaAlbumResolvedMember>((item, _) =>
-            Label(item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable")))
-    };
+    private readonly ListBox _members = new();
     private readonly TextBlock _status = Label(null);
     private readonly WorkspaceEmptyState _albumsEmpty = WorkspaceEmptyState.Create("MediaAlbumsEmpty", Texts.T("media.albums.empty"),
         sentenceName: "MediaAlbumsEmptyText");
@@ -90,10 +86,26 @@ internal sealed class MediaAlbumsDialog : Window
 
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
-        CancellationToken lifetime, bool membershipOnly = false)
+        CancellationToken lifetime, bool membershipOnly = false,
+        Func<MediaLibraryEntry, CancellationToken, Task<string?>>? readThreadTitle = null)
     {
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
         _membershipOnly = membershipOnly;
+        _members.ItemTemplate = new FuncDataTemplate<MediaAlbumResolvedMember>((item, _) =>
+        {
+            TextBlock label = Label(item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable"));
+            if (item?.Tile?.Entry is { SourceKind: MediaSourceKind.Imageboard } entry)
+            {
+                var title = new ThreadTitleSlot(label, loaded =>
+                {
+                    string description = label.Text + " · " + ThreadTitlePresentation.MediaHeader(entry, loaded);
+                    ToolTip.SetTip(label, description);
+                    AutomationProperties.SetName(label, description);
+                });
+                title.Bind(readThreadTitle == null ? null : token => readThreadTitle(entry, token));
+            }
+            return label;
+        });
         _albumActions = Actions(_create, _add, _albumMore);
         Title = Texts.T("media.albums.title");
         Identify(this, "Dialog", Title);

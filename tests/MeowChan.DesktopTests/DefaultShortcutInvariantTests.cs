@@ -51,6 +51,20 @@ public sealed class DefaultShortcutInvariantTests
     };
 
     [Theory, MemberData(nameof(Platforms))]
+    public void BooruContextsDoNotRouteKeysForLocalFavoritesRatingsOrLabels(ShortcutPlatform platform)
+    {
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
+        string[] ids = ["favorites.toggle", "favorites.add", "favorites.remove", "media.rating.edit", "media.rating.clear",
+            "media.rating.set-1", "media.rating.set-2", "media.rating.set-3", "media.rating.set-4", "media.rating.set-5",
+            "media.label.red", "media.label.yellow", "media.label.green", "media.label.blue"];
+        Key[] keys = [Key.F, Key.R, Key.D0, Key.D1, Key.D2, Key.D3, Key.D4, Key.D5, Key.D6, Key.D7, Key.D8, Key.D9];
+        foreach (string context in new[] { "booru", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer })
+            foreach (string command in ids)
+                foreach (Key key in keys)
+                    Assert.False(bindings.Matches(new KeyEventArgs { Key = key }, command, context), $"{context}: {key} routes {command}");
+    }
+
+    [Theory, MemberData(nameof(Platforms))]
     public void TheDefaultTableRaisesNoIssue(ShortcutPlatform platform) =>
         Assert.Empty(EffectiveShortcutBindings.Build(null, platform).Issues);
 

@@ -212,6 +212,7 @@ public sealed partial class MediaPage : UserControl
     {
         using var ctorPhase = PerformanceDiagnostics.Measure("media.page.ctor");
         _openReader = openReader ?? throw new ArgumentNullException(nameof(openReader));
+        _threadTitles = new(_openReader);
         _deferSetup = deferSetup;
         _deferSetupPending = deferSetup;
         _panelDeferOnColdStart = deferSetup;
@@ -271,6 +272,7 @@ public sealed partial class MediaPage : UserControl
             MediaLibraryTileView tile = new(_tileAppearance, stretchToCell: true)
             {
                 ThumbnailLoader = LoadThumbnailAsync,
+                ThreadTitleLoader = ReadMediaThreadTitleAsync,
                 ThumbnailCached = item => item.Occurrences.Any(IsProviderThumbnail) ? null : MediaTileThumbnails.TryGetCached(item),
                 ThumbnailAllowed = AllowsThumbnail,
                 ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,

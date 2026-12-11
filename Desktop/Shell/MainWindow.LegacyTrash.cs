@@ -46,7 +46,11 @@ public partial class MainWindow
                 (entry, consent, token) => RefreshAfterTrashMutationAsync(_session.PurgeLegacyTrashAsync(entry, token, consent: consent), entry),
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
                 _session.PrepareLegacyTrashReleaseOriginalAsync,
-                ReleaseOriginalAndRefreshAsync,
+                async (preview, token) =>
+                {
+                    LegacyTrashEntry released = await _session.ReleaseLegacyTrashOriginalAsync(preview, token);
+                    if (!_isClosing) RefreshTrashMediaViews([released]);
+                },
                 _session.CanPurgeLegacyTrash, _session.InspectLegacyTrashConflictAsync,
                 _session.FilterVisibleLegacyTrashAsync, new(
                     _session.ReadPendingMediaTrashAsync, _session.RemovePendingMediaTrashAsync,
@@ -61,7 +65,7 @@ public partial class MainWindow
                         if (!_isClosing) RefreshTrashMediaViews([moved]);
                     }, (preview, token) => _session.ReadTrashMoveWarningsAsync([preview], token)), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory),
                 LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), _session.AllowsLegacyTrashPreview,
-                _session.VerifyParkedTrashForPurgeAsync));
+                _session.VerifyParkedTrashForPurgeAsync, ReadMediaDialogThreadTitleAsync));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally
@@ -76,14 +80,6 @@ public partial class MainWindow
     {
         await mutation;
         if (!_isClosing) RefreshTrashMediaViews([entry]);
-    }
-
-    private async Task ReleaseOriginalAndRefreshAsync(LegacyTrashReleasePreview preview, CancellationToken token)
-    {
-        var entry = (await _session.ReadLegacyTrashAsync(token)).FirstOrDefault(row => row.Id == preview.Id);
-        await _session.ReleaseLegacyTrashOriginalAsync(preview, token);
-        if (_isClosing) return;
-        RefreshTrashMediaViews(entry == null ? [] : [entry]);
     }
 
     private void RebuildMediaAfterLegacyReturn()

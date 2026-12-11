@@ -208,6 +208,13 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
 
                 // Fixed 36x36 thumbnail slots keep card bounds stable when bitmaps arrive (no layout shift or cycle).
                 Assert.Equal(beforeDecode, afterDecode);
+                foreach (string pane in new[] { "MediaConflictActive", "MediaConflictCandidate" })
+                {
+                    var comparison = Find<Canvas>(dialog, pane);
+                    Image preview = Assert.Single(comparison.Children.OfType<Image>());
+                    Assert.NotNull(preview.Source);
+                    MediaPictureHoverTests.AssertPictureSurvivesHover(dialog, preview);
+                }
 
                 for (int index = 0; index < rows.Length; index++)
                 {

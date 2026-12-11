@@ -1234,11 +1234,48 @@ weichgezeichnete oder ausgeblendete Booru-Vorschauen bleibt die Vergrößerung
 gesperrt, auch wenn du ein weichgezeichnetes Bild kurz einblendest. Bewege
 den Zeiger weg, scrolle oder drücke **Esc**, um die vergrößerte Vorschau zu schließen.
 
-Choose **Gallery** above the results or **Open in gallery** on a result card.
-Enter or a double-click on the body of an unsaved result opens the gallery. For
-saved results, those gestures use **Show in Media**. **Open in new window** uses
-the same navigation and remembers its last normal size and position. The side
-panel shows copyable Danbooru tags grouped by category.
+Choose **Gallery** above the results, or press **Enter** or double-click a
+result to open it. In **Details**, the header summarizes the provider rating,
+score, dimensions, format and file size when available. Choose **Save** on the
+row under the preview to queue the original. During the download you can cancel
+from the same spot. **Saved** opens the local copy in **Media** when it is
+available. Use a saved result’s context menu to rate it, add your own tags or
+mark it as a favorite.
+
+**Source tags** are grouped by category below the actions. Click a tag to add
+it to the search field. Hold **Shift** or **Alt** while clicking to exclude it.
+Right-click for more actions. Use **Search** when the draft is ready. Expand
+a long tag group with **+ n more**. **Info** holds the full file details and
+opens by default in a top or bottom dock. At the ends of the result page, the
+arrows in **Details** go to the last result of the previous page or the first
+result of the next page. In **Gallery**, confirm on the end card to turn the page.
+
+In the grid, a tile shows its provider rating and score while you hover over it
+or focus it with the keyboard. Use **Tile info** in the view menu to show these
+details all the time or hide them. **Open in new window** remembers its last
+normal size and position.
+
+Öffne einen Treffer mit **Enter**, einem Doppelklick oder über **Galerie**.
+In **Details** stehen Anbieterbewertung, Punktzahl, Maße, Format und Dateigröße
+im Kopf, soweit vorhanden. Mit **Speichern** unter der Vorschau legst du das
+Original in die Download-Warteschlange. Während des Downloads kannst du dort
+abbrechen. **Gespeichert** springt zur lokalen Datei in **Medien**, sofern sie
+verfügbar ist. Über das Kontextmenü gespeicherter Treffer kannst du bewerten,
+eigene Tags vergeben oder einen Favoriten setzen.
+
+Unter der Aktionszeile stehen **Quelltags** nach Kategorie. Ein Klick fügt
+einen Tag ins Suchfeld ein. Halte beim Klick **Umschalt** oder **Alt** gedrückt,
+um ihn auszuschließen. Rechtsklick öffnet weitere Aktionen. Mit **Suchen**
+schickst du den Entwurf ab. **+ n weitere** klappt lange Tag-Gruppen auf.
+Unter **Info** stehen die ausführlichen Dateiangaben. Oben oder unten
+angedockt ist dieser Abschnitt offen. Am Seitenrand blättern die Pfeile in
+**Details** zum letzten Treffer der vorigen Seite oder zum ersten der nächsten.
+In der **Galerie** bestätigst du den Seitenwechsel auf der Endkarte.
+
+Im Raster zeigt eine Kachel Anbieterbewertung und Punktzahl beim Überfahren
+oder wenn du sie per Tastatur fokussierst. Im Ansichtsmenü kannst du die
+**Kachel-Infos** immer anzeigen oder ausschalten. **In neuem Fenster öffnen**
+merkt sich die letzte normale Größe und Position.
 
 In the gallery toolbar, the quiet navigation actions carry a label beside their
 icon while the bar has room, like **Download original**: opening the post on the

@@ -8,6 +8,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -21,6 +22,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Effects;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
@@ -1469,13 +1471,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
                 firstMount++;
                 Assert.NotNull(window.InspectorMediaStage);
-                var pictureHost = typeof(MainWindow).GetField("_inspectorMediaStagePictureHost",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-                Control picture = Assert.IsAssignableFrom<Control>(pictureHost.GetValue(window));
-                // Recreate the R48 ordering that let sizing run before the picture host was published.
-                pictureHost.SetValue(window, null);
-                try { downloads.CallWindow("SizeInspectorMediaStagePicture"); }
-                finally { pictureHost.SetValue(window, picture); }
+                MediaStageLayout content = Assert.IsType<MediaStageLayout>(Assert.Single(stageHost.Children));
+                Assert.Contains(window.InspectorMediaStage, content.GetLogicalDescendants());
+                Assert.Contains(content.GetLogicalDescendants(), child => child is MediaStageBar);
             };
 
             ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
@@ -2503,6 +2501,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 "the open stage and decoded tile for keyboard preview");
 
             ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1));
+            var tilePicture = Assert.Single(tile.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+            MediaPictureHoverTests.AssertPictureSurvivesHover(window, tilePicture);
+            media.DismissLargePreview();
             Assert.True(tile.Focus());
             Press(window, Key.P);
             Canvas? PreviewOverlay() => OverlayLayer.GetOverlayLayer(tile)?.Children.OfType<Canvas>()
@@ -2904,7 +2905,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         GalleryEntry postEntry = Assert.IsType<GalleryEntry>(window.InspectorSplitCurrent);
         // r87: the Posts ★ sits in the shared stage bar under the picture, not inside the stage itself.
         Button postStar = SidePanelDesignTests.ById<Button>(downloads.Find<Grid>("InspectorSplitPane"), "InspectorSplitRateAndTag");
-        Assert.Same(postStar, Assert.Single(downloads.Find<Grid>("InspectorSplitPane").Children.OfType<MediaStageBar>()).RateAndTag);
+        Assert.Same(postStar, Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>()).RateAndTag);
         await CheckWritesAsync(postEntry, postStar, postsPanel.Frame, "downloads-posts");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -3403,7 +3404,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         GalleryEntryKey selected = window.InspectorSplitCurrent!.EntryKey;
         // r87: the Posts stage has no header; ★ sits in the shared stage bar under the picture.
         Assert.False(sidebar.HeaderRow.IsEffectivelyVisible);
-        MediaStageBar splitBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").Children.OfType<MediaStageBar>());
+        MediaStageBar splitBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>());
         Button action = Assert.IsType<Button>(splitBar.RateAndTag);
         Assert.Equal("InspectorSplitRateAndTag", action.Name);
         Press(window, Key.F);
@@ -3447,6 +3448,41 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.DownloadsInspectorDockWidth = 880;
         config.DownloadsDetailsDockSize = DetailsDockSize.Large;
         config.InspectorSplitMode = InspectorSplitMode.On;
+    });
+
+    [Fact]
+    public Task PostsStageAppliesBackdropChangesAndStopsWatchingWhenSolid() => RunAsync(async (window, downloads, recent) =>
+    {
+        var savedProbe = EffectsEnvironment.ProbeForTests;
+        EffectsEnvironment.ProbeForTests = () => EffectsEnvironmentSnapshot.Normal;
+        try
+        {
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            window.PlatformImpl!.Resize(new Size(1380, 900), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
+            Assert.True(recent.TryRevealPost("105"));
+            ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
+            await UntilAsync(downloads, () => sidebar.Shown != null, "the Posts picture");
+            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+
+            await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeBlurredMedia);
+            downloads.CallWindow("ConfigureMediaPanel");
+            await UntilAsync(downloads, () => sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>()
+                .Any(layer => layer.IsEffectivelyVisible && layer.Picture.Source != null), "the newly enabled Posts backdrop");
+            Assert.True(sidebar.StageBackdropWatchesEnvironment);
+
+            await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeSolid);
+            downloads.CallWindow("ConfigureMediaPanel");
+            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+            Assert.DoesNotContain(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>(), layer => layer.IsVisible);
+            Assert.NotNull(sidebar.Shown);
+        }
+        finally { EffectsEnvironment.ProbeForTests = savedProbe; }
+    }, configure: config =>
+    {
+        config.InspectorSplitMode = InspectorSplitMode.On;
+        config.ViewerBackdropMode = Config.ViewerBackdropModeSolid;
     });
 
     [Fact]
@@ -3949,6 +3985,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         string[] postsActions = postsBar.VisibleControls().Skip(3).Select(Slot).ToArray();
         Assert.True(postsCard.Inflate(0.5).Contains(postsPicture), $"Posts picture {postsPicture} cut by {postsCard}");
         Assert.True(postsCard.Bottom <= StageBoundsIn(postsBar, window).Top + 0.5, "the Posts bar overlaps the picture");
+        MediaPictureHoverTests.AssertPictureSurvivesHover(window, window.InspectorSplitMedia.Picture);
         Capture(window, $"downloads-posts-{windowWidth}");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -3975,6 +4012,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(SameBounds(postsStage, mediaStage), $"the stage moved: Posts {postsStage}, Media {mediaStage}");
         Assert.True(SameBounds(postsPicture, mediaPicture), $"the picture moved or changed size: Posts {postsPicture}, Media {mediaPicture}");
         Assert.Equal(postsActions, mediaBar.VisibleControls().Skip(3).Select(Slot));
+        MediaPictureHoverTests.AssertPictureSurvivesHover(window, window.InspectorMediaStage.Picture);
         Capture(window, $"downloads-media-{windowWidth}");
 
         downloads.SelectInspectorTab("InspectorPostTab");

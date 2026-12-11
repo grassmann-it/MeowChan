@@ -6,12 +6,14 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
@@ -35,6 +37,71 @@ internal static partial class MediaPageChecks
             await PanelFollowsSelectionAsync(owner, profile);
         }
         finally { Texts.SetLanguage(language); }
+    }
+
+    internal static async Task RunPanelMixedFormatsAsync(MainWindow owner)
+    {
+        string profile = TemporaryWorkspacePaths.CreateDirectory("media-page-mixed-stage-");
+        new Config().SaveConfig(profile);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            await using var catalog = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile, lease);
+            foreach ((string number, string file) in new[] { ("800", "stage-landscape.png"), ("801", "stage-portrait.png"), ("802", "stage-clip.webm") })
+            {
+                ResourceId id = new("media-fixture", "g", number);
+                string directory = Path.Combine(profile, "media", number);
+                CapturedAttachment attachment = await WriteAsync(directory, id, (file, number, number));
+                await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://offline.invalid/" + number, number,
+                    ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory,
+                    [new CapturedPost(number, 0, PostFieldPresence.All, Html: "Stage geometry", Attachments: [attachment])]));
+            }
+        }
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync().WaitAsync(Deadline);
+        MediaPage page = new(host.OpenArchiveReaderAsync) { ReadUserData = () => UserData(host), IsAvailable = true };
+        page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+        page.ApplyLayout(page.PageLayout with { Panel = true, PanelWidth = 420, TagList = false }, save: false);
+        Window window = new() { Width = 1400, Height = 900, Content = page, ShowInTaskbar = false };
+        try
+        {
+            window.Show(owner);
+            await page.ActivateAsync().WaitAsync(Deadline);
+            await SelectAsync("stage-landscape.png");
+            ReaderMediaSidebar sidebar = page.Panel!;
+            MediaStagePostSection dock = page.PostDock!;
+            Rect BarBounds() => new(dock.StageBar.TranslatePoint(default, sidebar)!.Value, dock.StageBar.Bounds.Size);
+            Rect initial = BarBounds();
+            Control frame = sidebar.Frame;
+            int detaches = 0;
+            frame.DetachedFromVisualTree += (_, _) => detaches++;
+
+            await SelectAsync("stage-portrait.png");
+            Require(BarBounds() == initial, "The bar moved when the stage changed from landscape to portrait.");
+            await SelectAsync("stage-clip.webm", needsPicture: false);
+            ReaderInlineVideoSlot slot = page.PanelVideo!;
+            await PanelUntilAsync(() => slot.IsOffered, () => "The stage did not offer the selected WebM.");
+            await slot.PlayAsync().WaitAsync(Deadline);
+            await PanelUntilAsync(() => slot.Player?.IsPlayingNow == true && dock.HasPost, () => "The stage video or its post did not appear.");
+            GalleryVideoPlayer player = slot.Player!;
+            dock.Disclosure.IsChecked = false;
+            window.UpdateLayout();
+            dock.Disclosure.IsChecked = true;
+            window.UpdateLayout();
+            Require(BarBounds() == initial, "The bar moved when switching to video or toggling the post.");
+            Require(ReferenceEquals(sidebar.Frame, frame) && detaches == 0
+                && ReferenceEquals(slot.Player, player) && player.IsPlayingNow,
+                "Toggling the post retired the stage frame or interrupted its player.");
+        }
+        finally { page.EndLifetime(); window.Close(); }
+
+        async Task SelectAsync(string file, bool needsPicture = true)
+        {
+            page.Grid.SelectedIndex = page.Tiles.ToList().FindIndex(tile => tile.Entry.Name == file);
+            await PanelUntilAsync(() => page.PanelRow?.Entry.Name == file && page.PanelTask.IsCompleted
+                && (!needsPicture || page.PostDock is { HasPost: true }), () => "The stage did not publish " + file);
+            window.UpdateLayout();
+        }
     }
 
     private static async Task PanelFollowsSelectionAsync(MainWindow owner, string profile)
@@ -215,7 +282,7 @@ internal static partial class MediaPageChecks
             await VerifyPanelKeysAsync(window, page, panel, rows[0]);
             Texts.SetLanguage("de");
             await PanelUntilAsync(() => page.PanelRow?.Entry == rows[0].Entry && title.IsEffectivelyVisible && title.Text == rows[0].Name
-                    && Equals(ToolTip.GetTip(page.PostDock!.Toggle), CommandBindings.Tooltip("media.post.toggle", keyContext: "media")),
+                    && Equals(ToolTip.GetTip(page.PostDock!.Disclosure), Texts.T("media.sections.disclosure")),
                 () => "The media post command did not follow the language change.");
             await CheckPositionAsync(1, 3, "German header");
             Console.WriteLine("SMOKE media panel [en]: on by default right of the grid with its handle; sidebar/divider fill the host independently of the grid, title/actions at the top inside the sidebar; empty without a selection; follows a click (which only selects) and the grid's selection; header names the selected medium (post number, file name), picture named after it and changed with the tile; no overlay arrows or counter; Open in gallery starts at the panel's medium.");
@@ -225,7 +292,7 @@ internal static partial class MediaPageChecks
 
     private static async Task CheckMediaPostDockAsync(MediaPage page, Window window, MediaLibraryTileRow[] rows)
     {
-        MediaPostDock dock = page.PostDock!;
+        MediaStagePostSection dock = page.PostDock!;
         int saved = 0;
         Config config = new();
         page.SavePanelSetting = update => { update(config); ++saved; };
@@ -234,7 +301,7 @@ internal static partial class MediaPageChecks
         await PanelUntilAsync(() => page.PanelRow?.Entry == rows[1].Entry && dock.Disclosure.IsEffectivelyVisible
             && AutomationProperties.GetName(dock.Disclosure)?.Contains("1 reply", StringComparison.Ordinal) == true,
             () => "The collapsed summary did not show the post and its count.");
-        Require(!dock.IsExpanded && dock.Disclosure.Bounds.Height == 40 && dock.Replies.Opening == null
+        Require(!dock.IsExpanded && dock.Disclosure.Bounds.Height == DockStageMetrics.SectionHeaderHeight && dock.Replies.Opening == null
             && dock.Replies.LoadTask == null, "The closed post should only use its summary row.");
 
         void Press(Control source, Key key) =>
@@ -256,7 +323,7 @@ internal static partial class MediaPageChecks
         Press(dock.Disclosure, Key.Escape);
         Require(page.Grid.IsKeyboardFocusWithin, "The third Escape should focus the grid.");
 
-        dock.Disclosure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        dock.Disclosure.IsChecked = dock.Disclosure.IsChecked != true;
         Require(dock.IsExpanded && saved == 3, "Clicking the disclosure should open it.");
         for (int i = 0; i < 20; i++)
         {
@@ -275,16 +342,16 @@ internal static partial class MediaPageChecks
         {
             page.ApplyLayout(page.PageLayout with { PanelWidth = width }, save: false);
             window.UpdateLayout();
-            Require(Math.Abs(dock.Bounds.Width - width) <= 32 && dock.Disclosure.Bounds.Height == 40
+            Require(Math.Abs(dock.Bounds.Width - width) <= 32 && dock.Disclosure.Bounds.Height == DockStageMetrics.SectionHeaderHeight
                 && dock.Replies.Bounds.Width > 0 && dock.Replies.Bounds.Height > 0,
                 $"The post and stage must fit at {width} DIP.");
         }
         page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout, MediaSidebarPlacement.Bottom, 280), save: false);
         await PanelUntilAsync(() => page.IsPanelAtBottom && dock.Replies.Bounds.Width >= 316
-            && dock.StageBar.TranslatePoint(new Point(dock.StageBar.Bounds.Width, 0), dock)!.Value.X
-                < dock.Replies.TranslatePoint(default, dock)!.Value.X, () => "The post is not beside the bottom stage.");
+            && dock.StageBar.TranslatePoint(new Point(0, dock.StageBar.Bounds.Height), dock)!.Value.Y
+                <= dock.Replies.TranslatePoint(default, dock)!.Value.Y, () => "The post is not below the actions beside the bottom stage.");
         page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout with { PanelWidth = 480 }, MediaSidebarPlacement.Right, 280), save: false);
-        dock.Disclosure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        dock.Disclosure.IsChecked = dock.Disclosure.IsChecked != true;
         Require(!dock.IsExpanded && dock.Replies.Opening == null, "Closing by click must release the current post.");
         page.Grid.SelectedIndex = 2;
         await PanelUntilAsync(() => page.PanelRow?.Entry == rows[2].Entry, () => "The loose item was not restored.");

@@ -11,6 +11,42 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPostDockTests
 {
     [Theory]
+    [InlineData(320, 600, 240)]
+    [InlineData(420, 800, 315)]
+    [InlineData(560, 800, 420)]
+    [InlineData(675, 600, 317)]
+    [InlineData(675, 990, 506)]
+    public void FixedStageSlotDependsOnDockSize(double width, double dockHeight, double expected) =>
+        Assert.Equal(expected, DockStageMetrics.StageSlotHeight(width, dockHeight - DockStageMetrics.HeaderHeight));
+
+    [Theory]
+    [InlineData(280, 1)]
+    [InlineData(575, 1)]
+    [InlineData(576, 2)]
+    [InlineData(871, 2)]
+    [InlineData(872, 3)]
+    public void SharedSectionsKeepLaterGroupsInTheLastColumn(double width, int expected) =>
+        Assert.Equal(expected, DockStageMetrics.InfoColumnCount(width, 3));
+
+    [Fact]
+    public void HorizontalBodyUsesTheFullPictureHeightAndPersistsTheInnerDivider()
+    {
+        Assert.Equal(382 * 4.0 / 3, DockStageMetrics.StagePictureWidth(1900, 382), 8);
+        Config config = new() { ReaderSections = new() { PictureWidth = 640, TagsExpanded = false } };
+        Config restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config),
+            ConfigJsonContext.Default.Config)!;
+        Config copied = new();
+        copied.CopyFrom(restored.Clone());
+        copied.CopySettingsFieldsFrom(new Config());
+        Assert.False(copied.ReaderSections.TagsExpanded);
+        Assert.Equal(640, copied.ReaderSections.PictureWidth);
+        Assert.Equal(640, DockStageMetrics.StagePictureWidth(1900, 382, copied.ReaderSections.PictureWidth));
+        Assert.Equal(MediaSectionPreferences.PictureWidthMinimum, new MediaSectionPreferences { PictureWidth = 1 }.PictureWidth);
+        Assert.Equal(MediaSectionPreferences.PictureWidthMaximum, new MediaSectionPreferences { PictureWidth = 9000 }.PictureWidth);
+        Assert.Equal(MediaSectionPreferences.PictureWidthDefault, new Config().ReaderSections.PictureWidth);
+    }
+
+    [Theory]
     [InlineData(320)]
     [InlineData(360)]
     [InlineData(420)]
@@ -85,6 +121,14 @@ public sealed class MediaPostDockTests
             Assert.True(stage.TranslatePoint(default, dock)!.Value.X < replies.TranslatePoint(default, dock)!.Value.X);
             Assert.Null(replies.Children.OfType<InspectorRecentPostList>().Single().FocusAdorner);
         });
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "Opening text")]
+    [InlineData("This post has text.", "This post has text.")]
+    [InlineData("Opening text", null)]
+    public void CollapsedPostUsesTheThreadLabelForAnEmptyBodyAndSuppressesDuplicates(string? excerpt, string? expected) =>
+        Assert.Equal(expected, MediaPostDock.CollapsedText(excerpt, "Opening text"));
 
     [Theory]
     [InlineData(ShortcutPlatform.Windows)]

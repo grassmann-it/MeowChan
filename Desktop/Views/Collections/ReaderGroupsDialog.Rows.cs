@@ -65,8 +65,8 @@ public partial class ReaderGroupsDialog
 
         public ReaderGroupCandidate Item { get; private set; } = item;
         public string ThreadId => Identity(Item.Id);
-        public string Title => string.IsNullOrWhiteSpace(Item.Title) ? ThreadId : Item.Title;
-        public string Subtitle => Title == ThreadId ? "" : ThreadId;
+        public string Title => ThreadTitlePresentation.Display(Item.Id, Item.Title);
+        public string Subtitle => string.IsNullOrWhiteSpace(Item.Title) || Title == ThreadId ? "" : ThreadId;
         public bool HasSubtitle => Subtitle.Length > 0;
         public string Status => _status;
         public string Position => _position;
@@ -98,7 +98,7 @@ public partial class ReaderGroupsDialog
             Set(ref _downName, ActionName("reader-groups.move-down"), nameof(DownName));
             Set(ref _removeName, ActionName("reader-groups.remove-member"), nameof(RemoveName));
             RefreshAddLabel();
-            Display = $"{ThreadId}{(string.IsNullOrWhiteSpace(Item.Title) ? "" : " · " + Item.Title)} · {Status}";
+            Display = $"{ThreadId} · {Title} · {Status}";
         }
 
         private string ActionName(string id) => CommandCatalog.Label(id) + ": " + Title;

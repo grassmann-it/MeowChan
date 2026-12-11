@@ -77,6 +77,9 @@ public sealed partial class TaggingPage
     internal Action<MediaSidebarPlacement, int>? SavePanelDock { get; set; }
     internal Action<bool>? SavePanelLayoutLock { get; set; }
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
+    internal Func<int, Task>? SavePanelStageWidthAsync { get; set; }
+
+    internal void RefreshPanelStageWidth() => _taggingPanel?.RefreshBottomStageWidth();
     internal QuickSettingsHost? SidebarVideoSettings { get; init; }
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
     internal ToggleButton PanelToggle => _panelToggle;
@@ -167,7 +170,7 @@ public sealed partial class TaggingPage
     {
         if (_queueWork.Ended || _panelLayoutLocked == locked) return;
         _panelLayoutLocked = locked;
-        _taggingPanel?.SetBottomStageLock(locked);
+        _taggingPanel?.SetBottomStageLocked(locked);
         _panelDockState.ClearDrag();
         _taggingDock?.RefreshHeader();
         ApplyPanelLayout();
@@ -394,6 +397,7 @@ public sealed partial class TaggingPage
             Grid.SetRow(panel, atBottom ? tracks.Dock : 0);
             Grid.SetRowSpan(panel, atBottom ? 1 : 2);
             Grid.SetColumn(panel, pane);
+            panel.SetBottomStageLocked(_panelLayoutLocked);
             panel.SetDockPlacement(atBottom, Bounds.Width);
             // r93: the shared stage has no inset (as on the Media page): header, picture and bar reach the pane's edges.
             panel.Padding = default;
@@ -458,8 +462,7 @@ public sealed partial class TaggingPage
         panel.SingleClickActs = true;
         // r98: the stage beside the editor keeps its own (dragged, remembered) width instead of following each picture's aspect.
         panel.ConfigureBottomStageWidth(() => _host.Config.TaggingPanelStageWidth,
-            width => SavePanelSetting?.Invoke(config => config.TaggingPanelStageWidth = width));
-        panel.SetBottomStageLock(_panelLayoutLocked);
+            width => SavePanelStageWidthAsync?.Invoke(width) ?? Task.CompletedTask);
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
         _taggingDock = new AdaptivePanelDock(panel, panel.HeaderRow, () => _panelBody, () => IsPanelShown,
@@ -732,6 +735,7 @@ public sealed partial class TaggingPage
         _panelAnnounceTimer?.Stop();
         _panelThrottle.Reset();
         _panelRow = _panelWanted = null;
+        ResetTaggingThreadTitle();
         _panelMediaKey = null;
         _panelFileAvailable = null;
         _panelResizePending = _panelCursorPending = false;
@@ -918,8 +922,8 @@ public sealed partial class TaggingPage
         panel.Describe(string.Empty, row.Name,
             source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty, OpenGallery != null,
             threadPosition: position, savedBytes: entry.Length, mediumKey: key);
-        panel.DescribeMediaHeader(row.SourceText);
-        panel.SetSourceFacts(row.SourceText, null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,
+        DescribeTaggingThreadTitle(panel, row);
+        panel.SetSourceFacts(TaggingQueueView.SourceText(row.Item, _taggingPanelTitle), null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,
             provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         RefreshPanelActions();
         return position;

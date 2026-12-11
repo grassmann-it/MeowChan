@@ -79,6 +79,16 @@ public partial class Config
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
     public int BooruMediaSidebarDockHeight { get; set; } = BooruMediaSidebarDockHeightDefault;
 
+    internal const int BooruMediaStageWidthMinimum = 160;
+    internal const int BooruMediaStageWidthMaximum = 2400;
+    private int _booruMediaStageWidth;
+
+    public int BooruMediaStageWidth
+    {
+        get => _booruMediaStageWidth;
+        set => _booruMediaStageWidth = value <= 0 ? 0 : Math.Clamp(value, BooruMediaStageWidthMinimum, BooruMediaStageWidthMaximum);
+    }
+
     private void ClampAdaptiveMediaDockSettings()
     {
         MediaPanelDockHeight = Math.Clamp(MediaPanelDockHeight, MediaPanelDockHeightMinimum, MediaPanelDockHeightMaximum);

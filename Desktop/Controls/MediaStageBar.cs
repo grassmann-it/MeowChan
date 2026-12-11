@@ -42,6 +42,20 @@ internal sealed class MediaStageBar : Panel
         Classes = { "media-post-small", "tnum", "media-stage-position" }
     };
     internal Action<int>? Step { get; set; }
+    internal bool NavigationOnly { get; init; }
+    private bool _compactNavigation;
+    private double NavigationWidth => _compactNavigation ? 22 : Control;
+    internal bool CompactNavigation
+    {
+        set
+        {
+            if (_compactNavigation == value) return;
+            _compactNavigation = value;
+            Previous.Width = Next.Width = NavigationWidth;
+            Position.MinWidth = value ? 42 : DockStageMetrics.PositionWidth;
+            InvalidateMeasure();
+        }
+    }
 
     internal MediaStageBar(string name, string? partPrefix = null)
     {
@@ -139,7 +153,8 @@ internal sealed class MediaStageBar : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
+        double width = NavigationOnly ? 2 * Inset + 2 * NavigationWidth + PositionWidth()
+            : double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
         return new Size(Math.Max(0, width), Height40);
     }
 
@@ -152,7 +167,7 @@ internal sealed class MediaStageBar : Panel
         }
     }
 
-    private double PositionWidth() => Math.Max(DockStageMetrics.PositionWidth, Math.Ceiling(Position.DesiredSize.Width));
+    private double PositionWidth() => Math.Max(Position.MinWidth, Math.Ceiling(Position.DesiredSize.Width));
 
     internal double ActionGap(double width) => Math.Clamp(width - 2 * Inset - (2 + Order.Length) * Control - PositionWidth(),
         WorkspaceMetrics.Space4, GroupGap);
@@ -162,13 +177,13 @@ internal sealed class MediaStageBar : Panel
         _narrow = finalSize.Width < DockStageMetrics.OccurrenceOverflowWidth;
         double top = (finalSize.Height - Control) / 2;
         double x = Inset;
-        Previous.Arrange(new Rect(x, top, Control, Control));
-        x += Control;
+        Previous.Arrange(new Rect(x, top, NavigationWidth, Control));
+        x += NavigationWidth;
         double positionWidth = PositionWidth();
         Position.Arrange(new Rect(x, top, positionWidth, Control));
         x += positionWidth;
-        Next.Arrange(new Rect(x, top, Control, Control));
-        x += Control + ActionGap(finalSize.Width);
+        Next.Arrange(new Rect(x, top, NavigationWidth, Control));
+        x += NavigationWidth + ActionGap(finalSize.Width);
         double right = finalSize.Width - Inset - 2 * Control;
         for (int index = 0; index < Order.Length; index++)
         {
