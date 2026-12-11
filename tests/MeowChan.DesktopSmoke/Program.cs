@@ -315,6 +315,8 @@ internal static class Program
             int expectedExitCode = _lockedProfileMode ? 2 : 0;
             if (exitCode != expectedExitCode || !_checksPassed || !_closed || _failure != null || !sink.Errors.IsEmpty)
             {
+                if (sink.Errors.TryPeek(out string? first))
+                    Console.Error.WriteLine($"SMOKE AVALONIA FIRST: scene={selectorScenario} {first.ReplaceLineEndings(" ")}");
                 startupTiming?.Finish(false, $"exit={exitCode}, checks={_checksPassed}, closed={_closed}, errors={sink.Errors.Count}; {_failure}");
                 Console.Error.WriteLine($"SMOKE FAILED: exit={exitCode}, checks={_checksPassed}, closed={_closed}, errors={sink.Errors.Count}; {_failure}");
                 return 1;
@@ -1081,17 +1083,19 @@ internal static class Program
             bool cycle = area == "Layout" && (message.Contains("cycle", StringComparison.OrdinalIgnoreCase)
                 || message.Contains("loop", StringComparison.OrdinalIgnoreCase));
             string line = $"AVALONIA [{level}] [{area}] {message}";
+            bool failure = level >= LogEventLevel.Error || area == "Binding" || cycle;
+            if (failure)
+                line += " visual=" + (item == null ? "unavailable" :
+                    string.Join(" > ", item.GetSelfAndVisualAncestors().Select(visual =>
+                        string.IsNullOrEmpty(visual.Name) ? visual.GetType().Name : $"{visual.GetType().Name}#{visual.Name}")));
             if (cycle)
             {
                 Interlocked.Increment(ref _layoutCycleCount);
-                if (item != null)
-                    line += " [" + string.Join(" > ", item.GetSelfAndVisualAncestors().Select(visual =>
-                        string.IsNullOrEmpty(visual.Name) ? visual.GetType().Name : $"{visual.GetType().Name}#{visual.Name}")) + "]";
                 if (item is Layoutable layout)
                     line += $" (measure={LayoutInformation.GetPreviousMeasureConstraint(layout)}, bounds={layout.Bounds})";
             }
             Console.WriteLine(line);
-            if (level >= LogEventLevel.Error || area == "Binding" || cycle)
+            if (failure)
                 Errors.Enqueue(line);
         }
     }

@@ -330,6 +330,9 @@ def run_mode(mode: str, assembly: Path, destination: Path, environment: dict[str
         return run_mode_staged(mode, staged, destination, environment, isolated, timeout, expected_scenario)
 
 
+FIRST_AVALONIA_ERROR = re.compile(r"^SMOKE AVALONIA FIRST: .+$", re.MULTILINE)
+
+
 def run_mode_staged(mode: str, assembly: Path, destination: Path, environment: dict[str, str],
              isolated: bool, timeout: float, expected_scenario: str | None = None) -> dict[str, object]:
     destination = destination.resolve()
@@ -420,6 +423,7 @@ def run_mode_staged(mode: str, assembly: Path, destination: Path, environment: d
                     except (OSError, subprocess.TimeoutExpired) as exception:
                         error = f"Process cleanup failed: {exception}"
     log_text = (destination / "output.log").read_text(encoding="utf-8", errors="replace")
+    first_avalonia_error = FIRST_AVALONIA_ERROR.search(log_text)
     if "MEOWCHAN_MAC_SCREENSHOT_DIR" in child_environment:
         for line in log_text.splitlines():
             if line.startswith("WARNING macOS screenshot "):
@@ -470,9 +474,13 @@ def run_mode_staged(mode: str, assembly: Path, destination: Path, environment: d
     if not passed:
         if error:
             print(error, flush=True)
-        print("\n".join(log_text.splitlines()[-20:]), flush=True)
+        tail = FIRST_AVALONIA_ERROR.sub("", log_text).splitlines()[-20:]
+        print("\n".join(tail), flush=True)
+        if first_avalonia_error:
+            print(first_avalonia_error.group(0), flush=True)
     return {"mode": mode, "status": "passed" if passed else "failed", "exit_code": exit_code,
             "timed_out": timed_out, "interrupted": interrupted, "error": error, "passed": passed,
+            "first_avalonia_error": first_avalonia_error.group(0) if first_avalonia_error else None,
             "xvfb_teardown_ignored": xvfb_teardown_ignored,
             "expected_scenario": scenario, "scenario": observed_scenario,
             "watchdog": watchdog_result,
@@ -582,6 +590,8 @@ def run_registry(args: argparse.Namespace) -> int:
             results.append({"id": identifier, "kind": entry.get("kind"), "mode": entry["mode"], "scenario": entry["scenario"],
                             "status": "passed" if passed else "failed", "passed": passed, "attempts": attempts})
             print(f"Registry {identifier}: {'passed' if passed else 'FAILED'} ({entry['scenario']})", flush=True)
+            if not passed and attempts[-1].get("first_avalonia_error"):
+                print(attempts[-1]["first_avalonia_error"], flush=True)
             write_report(False)
     except (KeyboardInterrupt, InterruptedError):
         failed, counts = write_report(False, interrupted=True)
@@ -620,7 +630,8 @@ def child_result(destination: Path, mode: object) -> dict[str, object]:
                 line = None
             error = line.group(0)[:400] if line else f"exit {result.get('exit_code')} without a SMOKE failure line"
     return {"child_passed": result.get("passed"), "timed_out": result.get("timed_out"),
-            "observed_scenario": result.get("scenario"), "error": error}
+            "observed_scenario": result.get("scenario"), "error": error,
+            "first_avalonia_error": result.get("first_avalonia_error")}
 
 
 def main(argv: list[str] | None = None) -> int:
