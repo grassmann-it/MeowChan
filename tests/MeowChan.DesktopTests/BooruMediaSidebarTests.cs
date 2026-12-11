@@ -783,21 +783,19 @@ public sealed class BooruMediaSidebarTests
         Assert.True(view.OpenGallery("101"));
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
-
         foreach (double height in new[] { 28d, 32d })
         {
             sidebar.Resources[WorkspaceTokens.SizeControl] = height;
             Settle(window);
 
-            Assert.Equal(height, header.Bounds.Height);
-            Assert.Equal(new Size(height, height), sidebar.Close.Bounds.Size);
+            AssertDetailHeader(sidebar);
+            Assert.Equal(40d, sidebar.StageBar.Bounds.Height);
+            Assert.Equal(new Size(32, 32), sidebar.SourceTagsButton.Bounds.Size);
             Assert.Equal(height, sidebar.Actions.Bounds.Height);
             Button[] buttons = sidebar.Actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
             Assert.NotEmpty(buttons);
             Assert.All(buttons, button => Assert.Equal(height, button.Bounds.Height));
-            Assert.Equal(WorkspaceMetrics.Space8, In(header, sidebar).Top);
-            Assert.Equal(WorkspaceMetrics.Space8, sidebar.Bounds.Height - In(sidebar.Actions, sidebar).Bottom, 0);
+            Assert.Equal(sidebar.Bounds.Height, In(sidebar.Actions, sidebar).Bottom, precision: 0);
         }
     });
 
@@ -1187,13 +1185,14 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        TextBlock title = ById<TextBlock>(sidebar, "BooruMediaTitle");
+        (TextBlock title, TextBlock origin) = AssertDetailHeader(sidebar);
         Assert.Equal(Texts.T("booru.ui.post.title", "101"), title.Text);
-        Assert.Equal(In(sidebar.Select, sidebar).Center.Y, In(title, sidebar).Center.Y, precision: 0);
+        Assert.Contains(Texts.T("booru.ui.result.short.score", "12"), origin.Text);
         Assert.False(sidebar.Info.IsChecked);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         Assert.Equal(mode != BooruResultView.List, sidebar.SourceTagsButton.IsEffectivelyVisible);
         Assert.Equal(mode != BooruResultView.Gallery, sidebar.OpenGallery.IsEffectivelyVisible);
+        Size panelSize = sidebar.Bounds.Size;
         Rect preview = sidebar.PreviewFrameForTests.Bounds;
         Rect actions = sidebar.Actions.Bounds;
 
@@ -1201,6 +1200,7 @@ public sealed class BooruMediaSidebarTests
         Assert.Contains("101.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaSize")));
         Assert.True(Fact<Control>(sidebar, "BooruMediaShown").IsEffectivelyVisible);
+        Assert.Equal(panelSize, sidebar.Bounds.Size);
         Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
         Assert.Equal(actions, sidebar.Actions.Bounds);
 
@@ -1208,12 +1208,14 @@ public sealed class BooruMediaSidebarTests
         else view.SetCursor("102");
         Settle(window);
         Assert.Equal(Texts.T("booru.ui.post.title", "102"), title.Text);
+        Assert.Contains(Texts.T("booru.ui.result.short.score", "0"), origin.Text);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         ExpandInfo(sidebar, window);
         Assert.Equal("0", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         Assert.Contains("102.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         ContextGestures.Click(sidebar.Info);
         Assert.False(sidebar.FactsFlyout.IsOpen);
+        Assert.Equal(panelSize, sidebar.Bounds.Size);
         Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
         Assert.Equal(actions, sidebar.Actions.Bounds);
         AssertNoLocalEditing(sidebar);
@@ -1280,21 +1282,13 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
-        TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
         Assert.Equal("1/2", ById<TextBlock>(view, "BooruItemStepperValue").Text);
         foreach (int width in new[] { 240, 320, 400, 560, 900 })
         {
             view.ApplyMediaSidebarWidthForTests(width);
             Settle(window);
-            Assert.Equal(32, header.Bounds.Height);
+            var (title, _) = AssertDetailHeader(sidebar);
             Assert.Contains("101", title.Text);
-            double center = In(sidebar.Select, header).Center.Y;
-            Assert.All(new Control[] { title, sidebar.Close },
-                control => Assert.Equal(center, In(control, header).Center.Y, precision: 0));
-            Assert.True(In(sidebar.Select, header).Right < In(title, header).Left);
-            Assert.True(In(title, header).Right <= In(sidebar.Close, header).Left);
-            Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
         }
         Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
         // r93: the header keeps selection, ⓘ (in the gallery the stage shows the post) and ✕; source tags and the post menu are the
@@ -1312,8 +1306,11 @@ public sealed class BooruMediaSidebarTests
             Assert.True(button.IsFocused);
         }
         Assert.Same(sidebar.SourceTagsButton, sidebar.StageBar.RateAndTag);
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
-        Assert.True(ById<Button>(sidebar, "BooruPanelBooruLoad:101").IsFocused);
+        foreach (string action in new[] { "BooruPanelView:101", "BooruPanelBooruLoad:101" })
+        {
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Assert.True(ById<Button>(sidebar, action).IsFocused);
+        }
     });
 
     [Theory]
@@ -1339,8 +1336,6 @@ public sealed class BooruMediaSidebarTests
             Assert.Equal(scaling, window.RenderScaling);
 
             BooruMediaSidebar sidebar = Sidebar(view);
-            Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
-            TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
             string postTitle = Texts.T("booru.ui.post.title", postId);
             GalleryTagPanelPosition position = new(2, 2, More: false);
 
@@ -1350,23 +1345,16 @@ public sealed class BooruMediaSidebarTests
                 Settle(window);
                 Assert.True(sidebar.IsEffectivelyVisible && sidebar.SourceTagsButton.IsEffectivelyVisible);
                 Assert.InRange(sidebar.Bounds.Width, width - 0.5, width + 0.5);
-                Rect head = In(header, sidebar);
-                Assert.InRange(head.Top, 7.5, 8.5);
-                Assert.InRange(sidebar.Bounds.Height - In(sidebar.Actions, sidebar).Bottom, 7.5, 8.5);
-                Assert.InRange(head.Height, 31.5, 32.5);
-
-                Assert.Same(title, Assert.Single(header.GetVisualDescendants().OfType<TextBlock>()
-                    .Where(text => text.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(text.Text))));
+                var (title, _) = AssertDetailHeader(sidebar);
+                Assert.InRange(Math.Abs(sidebar.Bounds.Height - In(sidebar.Actions, sidebar).Bottom), 0, 0.5);
                 Assert.Equal(postTitle, title.Text);
-                Assert.Equal(postTitle, ToolTip.GetTip(title));
                 Assert.Equal(MediaPositionText.Long(position), AutomationProperties.GetHelpText(sidebar.Select));
-                Rect close = In(sidebar.Close, header);
-                Assert.True(close.Width >= 32 && close.Height >= 32);
-                Assert.True(In(title, header).Right <= close.Left);
 
-                Rect info = In(sidebar.Info, sidebar), tags = In(sidebar.SourceTagsButton, sidebar);
-                Assert.Equal(info.Top, tags.Top, precision: 0);
-                Assert.True(tags.Right <= info.Left);
+                Assert.Same(sidebar.SourceTagsButton, sidebar.StageBar.RateAndTag);
+                Rect bar = In(sidebar.StageBar, sidebar), tags = In(sidebar.SourceTagsButton, sidebar);
+                Assert.Equal(new Size(32, 32), tags.Size);
+                Assert.Equal(bar.Center.Y, tags.Center.Y, precision: 0);
+                Assert.True(In(sidebar.Info, sidebar).Bottom <= tags.Top);
 
                 double sidebarTop = In(sidebar, view).Top;
                 double selectionCenter = In(sidebar.Select, view).Center.Y;
@@ -1388,6 +1376,42 @@ public sealed class BooruMediaSidebarTests
             Settle(window);
             Assert.Equal(MediaPositionText.Long(new(1, 2, More: false)), AutomationProperties.GetHelpText(sidebar.Select));
         });
+
+    private static (TextBlock Title, TextBlock Origin) AssertDetailHeader(BooruMediaSidebar sidebar)
+    {
+        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
+        TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
+        TextBlock origin = Assert.Single(header.Children.OfType<TextBlock>(), text => !ReferenceEquals(text, title));
+        Assert.All(new[] { title, origin }, text =>
+        {
+            Assert.True(text.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(text.Text));
+            Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, text.TextTrimming);
+            Assert.Equal(text.Text, ToolTip.GetTip(text));
+        });
+
+        Rect bounds = In(header, sidebar);
+        Assert.Equal(48d, bounds.Height);
+        Assert.Equal(0d, bounds.Top);
+        Assert.Equal(12d, bounds.Left);
+        Assert.Equal(4d, sidebar.Bounds.Width - bounds.Right);
+
+        Rect titleBounds = In(title, header), originBounds = In(origin, header);
+        Assert.True(titleBounds.Bottom <= originBounds.Top);
+        Assert.Equal(titleBounds.Left, originBounds.Left);
+        Assert.True(In(sidebar.Select, header).Right < titleBounds.Left);
+        Assert.Equal(bounds.Height / 2, In(sidebar.Select, header).Center.Y, precision: 0);
+        Button[] actions = sidebar.ShowPreview ? [sidebar.Close] : [sidebar.Info, sidebar.Close];
+        foreach (Button action in actions)
+        {
+            Assert.True(action.IsEffectivelyVisible);
+            Rect button = In(action, header);
+            Assert.Equal(new Size(28, 28), button.Size);
+            Assert.Equal(bounds.Height / 2, button.Center.Y, precision: 0);
+            Assert.True(Math.Max(titleBounds.Right, originBounds.Right) <= button.Left);
+        }
+        Assert.Equal(bounds.Width, In(sidebar.Close, header).Right, precision: 0);
+        return (title, origin);
+    }
 
     [Fact]
     public void GalleryDetailsCanResizeOneDipAtATimeWithoutLayoutCycles() => InWindow((harness, model, view, window) =>
