@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -478,8 +480,15 @@ public sealed class QuotePreviewMediaTests : IDisposable
         FakePlayer previewPlayer = new(releasePreview);
         FakePlayer readerPlayer = new(releaseReader);
         PreviewTestOwner owner = new();
+        Window window = new() { Content = page, Width = 1100, Height = 750 };
         try
         {
+            window.Show();
+            ContextGestures.Settle(window);
+            Popup popup = page.FindControl<Popup>("QuotePreviewPopup")!;
+            popup.PlacementTarget = page;
+            popup.IsOpen = true;
+            Assert.True(page.IsQuotePreviewOpen);
             BooruComponentDispatcher.Wait(page.InlineVideo.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true }));
             Assert.True(BooruComponentDispatcher.Wait(page.InlineVideo.PlayAsync(owner, () => readerPlayer)));
             Assert.True(BooruComponentDispatcher.Wait(preview.PlayVideoAsync((_, _) => previewPlayer, ReaderInlineVideoOptions.Default)));
@@ -513,6 +522,7 @@ public sealed class QuotePreviewMediaTests : IDisposable
             releasePreview.TrySetResult();
             releaseReader.TrySetResult();
             page.EndLifetime();
+            window.Close();
         }
     });
 
