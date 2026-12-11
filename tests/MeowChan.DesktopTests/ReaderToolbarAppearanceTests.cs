@@ -169,7 +169,7 @@ public sealed class ReaderToolbarAppearanceTests
     });
 
     [Fact]
-    public void MediaLayoutMenuKeepsTheAppearanceOfItsNeighbourActionsWhenOpen() => BooruComponentDispatcher.Run(() =>
+    public void MediaLayoutMenuHighlightsTheTriggerOnlyWhileOpen() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaPage page = new(_ => throw new InvalidOperationException("This test does not read the media library."));
@@ -192,9 +192,14 @@ public sealed class ReaderToolbarAppearanceTests
             page.LayoutFlyout.ShowAt(page.LayoutButton);
             Settle(window);
             Assert.True(page.LayoutFlyout.IsOpen);
+            Assert.Contains("popup-open", page.LayoutButton.Classes);
+            Assert.Equal(Token("Workspace.AccentSurface", ThemeVariant.Dark), ColorOf(Presenter(page.LayoutButton).Background));
+            Assert.Equal(Token("Workspace.Accent", ThemeVariant.Dark), ColorOf(Presenter(page.LayoutButton).BorderBrush));
+            page.LayoutFlyout.Hide();
+            Settle(window);
+            Assert.DoesNotContain("popup-open", page.LayoutButton.Classes);
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(page.LayoutButton).Background));
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(page.LayoutButton).BorderBrush));
-            page.LayoutFlyout.Hide();
         }
         finally
         {
@@ -224,7 +229,11 @@ public sealed class ReaderToolbarAppearanceTests
             && (button is not ToggleButton || AutomationProperties.GetAutomationId(button) is "ReaderFindOpen" or "ReaderTagsOpen" or "ArchiveFavoritesFilter")).ToArray();
         if (!mayBeEmpty) Assert.True(actions.Length > 0, $"No visible flat actions in {name} for {page.ReaderWorkView}.");
         foreach (Button action in actions)
-            AssertFlatAction(action, ActionPadding);
+        {
+            bool square = action.Classes.Contains("icon-square");
+            if (square) Assert.Equal(32, action.Bounds.Width);
+            AssertFlatAction(action, square ? default : ActionPadding);
+        }
         return actions;
     }
 

@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.PluginSdk;
@@ -37,14 +38,22 @@ public sealed class BooruPageGeometryMatrixTests
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             page.View.RestoreMediaSidebar(true);
             ContextGestures.Settle(window);
-            page.View.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Top);
-            ContextGestures.Settle(window);
             var sidebar = page.GetVisualDescendants().OfType<BooruMediaSidebar>().Single();
+            var host = page.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "BooruPageLayout");
+            List<MediaSidebarPlacement> saves = [];
+            page.View.SaveMediaSidebarDock = (placement, _) => saves.Add(placement);
+            AdaptiveMediaPanelDockTests.DragDock(window, host, sidebar.HeaderRow, PanelDragEdge.Top, nearTop: true);
+            Assert.Equal(MediaSidebarPlacement.Top, page.View.MediaSidebarPlacement);
+            Assert.Equal(MediaSidebarPlacement.Top, Assert.Single(saves));
             Rect dock = new(sidebar.TranslatePoint(default, page)!.Value, sidebar.Bounds.Size);
             var header = page.View.Header;
             Rect tools = new(header.TranslatePoint(default, page)!.Value, header.Bounds.Size);
             Assert.True(sidebar.IsEffectivelyVisible && header.IsEffectivelyVisible);
             Assert.True(dock.Bottom <= tools.Top, $"Booru {dock} above {tools}");
+            AdaptiveMediaPanelDockTests.CheckEndActions(window, header);
+            AdaptiveMediaPanelDockTests.DragDock(window, host, sidebar.HeaderRow, PanelDragEdge.Right, nearTop: true);
+            Assert.Equal(MediaSidebarPlacement.Right, page.View.MediaSidebarPlacement);
+            Assert.Equal(new[] { MediaSidebarPlacement.Top, MediaSidebarPlacement.Right }, saves);
         }
         finally { window.Close(); }
     });

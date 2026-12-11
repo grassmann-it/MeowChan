@@ -14,9 +14,11 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output)
 {
     [Fact]
-    public void ReproducesTheSidebarCase() => InReader(1920, "en", sidebar: true, (window, archive, bar) =>
+    public void ResizingAndReopeningTheSidebarRestoresTheReaderProjection() => InReader(1920, "en", sidebar: true, (window, archive, bar) =>
     {
         Snapshot("1920, sidebar open");
+        var initial = Projection(bar);
+        int step = bar.SpaceStep;
         BooruReviewTestPlatform.Resize(window, 1280);
         Snapshot("1280, sidebar open");
         BooruReviewTestPlatform.Resize(window, 1920);
@@ -25,11 +27,14 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         Snapshot("1920, sidebar closed");
         archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = true });
         Snapshot("1920, sidebar reopened");
+        Assert.Equal(step, bar.SpaceStep);
+        Assert.Equal(initial, Projection(bar));
 
         void Snapshot(string stage)
         {
             WindowClipGuardTests.Layout(window, stage);
             Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
+            CheckProjection(window, bar);
             output.WriteLine($"{stage} | LabelDecisionWidth={bar.LabelDecisionWidth:F2} | LabelBudget={bar.LabelBudget:F2}"
                 + $" | SpaceStep={bar.SpaceStep} | UnusedWidth={bar.UnusedWidth:F2}");
             var widths = bar.GetActionWidths(window.RenderScaling);
