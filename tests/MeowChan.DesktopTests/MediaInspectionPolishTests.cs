@@ -390,12 +390,16 @@ public sealed class MediaInspectionPolishTests : IDisposable
                 await BooruTestSupport.WaitAsync(() => window.Overview?.Totals.Occurrences == 1, "size overview build");
 
                 ScrollViewer bodyHost = Find<ScrollViewer>(window, DialogFrame.BodyName);
-                StackPanel body = Assert.IsType<StackPanel>(bodyHost.Content);
-                Assert.Equal(new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset), body.Margin);
-                Assert.Equal(WorkspaceMetrics.Space8, body.Spacing);
+                Border inset = Assert.IsType<Border>(bodyHost.Content);
+                Assert.Equal(Assert.IsType<Thickness>(inset.FindResource("Workspace.Inset.DialogBody")), inset.Padding);
+                Assert.Equal(ScrollBarVisibility.Disabled, bodyHost.VerticalScrollBarVisibility);
+                Grid body = Assert.IsType<Grid>(inset.Child);
+                Assert.Equal(WorkspaceMetrics.Space8, body.RowSpacing);
+                Assert.True(body.RowDefinitions[1].Height.IsStar);
 
                 ListBox largest = Find<ListBox>(window, "MediaSizeLargest");
                 Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetHorizontalScrollBarVisibility(largest));
+                Assert.Contains(body, largest.GetVisualAncestors());
                 string rowText = Assert.IsType<string>(Assert.Single(largest.Items));
                 Assert.Contains(fileName, rowText, StringComparison.Ordinal);
 
