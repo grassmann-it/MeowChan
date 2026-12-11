@@ -3386,6 +3386,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             "the rating and tag flyout");
         QuickTagPopover popover = QuickTagPopover.Current!;
         Assert.Same(post, popover.Origin);
+        Assert.Same(action, popover.Anchor);
+        Assert.True(popover.Frame.MaxHeight > splitBar.Bounds.Height);
         Assert.True(player.IsPlaybackRequested);
         MediaColorLabelEditor label = Assert.Single(popover.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>());
         if (popover.Surface is { } surface)
@@ -3407,6 +3409,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(player.IsPlaybackRequested);
         Press(window, Key.T, OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift);
         await UntilAsync(downloads, () => QuickTagPopover.Current is { IsOpen: true }, "the tag shortcut in the right dock");
+        Assert.Same(action, QuickTagPopover.Current!.Anchor);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null && post.IsFocused, "focus back in the right dock");
         cycles.AssertNoCycles("Downloads Posts rating flyout");
