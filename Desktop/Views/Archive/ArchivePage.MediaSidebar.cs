@@ -141,6 +141,7 @@ public partial class ArchivePage
         Grid frame = _largeReaderFrame ??= CreateLargeReaderFrame();
         ReleaseLargeReaderPreviewRoot();
         _largeReaderPreviewRoot = _readerLocalPreview?.AttachTo(frame);
+        _largeReaderListPreviewRoot = _archiveLocalPreview?.AttachTo(ArchiveListPane);
         if (_largeReader) ReaderHostingStep("wrap.01");
         // From the archive view's pane (hidden first); the pane's columns give the posts card its whole width back.
         MoveMediaSidebarTo(frame);

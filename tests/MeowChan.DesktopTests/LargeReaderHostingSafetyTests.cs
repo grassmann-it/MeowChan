@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Archive;
 using MeowChan.Interfaces;
 
@@ -88,6 +89,37 @@ public sealed class LargeReaderHostingSafetyTests
         host.IsVisible = false;
         page.AttachReader(content);
         AssertRestored(page, root, host, pane, export);
+    });
+
+    [Fact]
+    public void DetachedThreadListKeepsArchivePreviewPrivacyUntilItReturns() => WithPage((page, _, host) =>
+    {
+        using LocalPreviewScope privacy = new();
+        privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
+        page.InstallLocalPreviewPrivacy(privacy);
+        Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+        LocalPreviewPolicy archivePolicy = Assert.IsType<LocalPreviewPolicy>(LocalPreviewPolicy.Get(page));
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+
+        page.HostLargeReader(host, () => { }, () => { });
+        Assert.Same(host.Content, list.Parent);
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+        privacy.ToggleSession(LocalPreviewArea.Archive);
+        Assert.Null(LocalPreviewPolicy.Get(list));
+        privacy.ToggleSession(LocalPreviewArea.Archive);
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+
+        Control content = Assert.IsAssignableFrom<Control>(host.Content);
+        host.Content = null;
+        host.IsVisible = false;
+        page.AttachReader(content);
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+        Assert.False(list.IsSet(LocalPreviewPolicy.ActiveProperty));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            page.HostLargeReader(host, () => throw new InvalidOperationException(), () => { }));
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+        Assert.False(list.IsSet(LocalPreviewPolicy.ActiveProperty));
     });
 
     [Fact]
