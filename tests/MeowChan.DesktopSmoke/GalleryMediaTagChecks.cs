@@ -113,7 +113,7 @@ internal static class GalleryMediaTagChecks
                 // (ui-ne3: a German panel used to show the English field label and suggestion texts until the next frame).
                 Require(editLabel.Text == Texts.T("gallery.post.tags.edit") && AutomationProperties.GetName(editTags) == editLabel.Text
                     && inspector.Input.PlaceholderText == Texts.T("tags.input.several")
-                    && inspector.MoreButton.Content?.ToString() == Texts.T("tags.quick.more")
+                    && inspector.MoreButton.Content?.ToString() == Texts.T("tags.quick.moreShort")
                     && AutomationProperties.GetName(inspector.MoreButton) == Texts.T("tags.quick.moreName")
                     && inspector.SuggestionsHeading.Text == Texts.T("tags.quick.suggestions"),
                     $"The tag panel kept texts or accessible names of the previous language after the switch to {counterLanguage}.");

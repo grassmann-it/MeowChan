@@ -211,19 +211,18 @@ public sealed class IconTextAlignmentTests
             {
                 Texts.SetLanguage(language.Code);
                 ContextGestures.Settle(window);
-                AssertEqualActions(stacked.UndoButton, stacked.StampButton, stacked.AdvancedButton);
                 AssertEqualActions(sidebar.UndoButton, sidebar.StampButton);
                 AssertEqualActions(show, sidebar.AdvancedButton);
                 Assert.Equal(Texts.T("gallery.post.tags.edit"), Content(sidebar.AdvancedButton).Text);
                 AssertWrappingLabel(wrapping.UndoButton, "tags.quick.undo");
-                AssertWrappingLabel(wrapping.StampButton, "tags.quick.stamp.button");
+                Assert.False(wrapping.StampButton.IsVisible); // r92: an empty stamp takes no room outside the gallery panel
                 AssertWrappingLabel(wrapping.AdvancedButton, "tags.quick.advanced");
             }
 
             Texts.SetLanguage("en");
             ContextGestures.Settle(window);
-            Button undo = wrapping.UndoButton;
-            NearPixel(96, undo.Bounds.Width, window);
+            // r92: Undo left the footer (status row, shown only with a step); the footer's own button keeps the slot-then-center rule.
+            Button undo = wrapping.AdvancedButton;
             IconLabel content = Content(undo);
             Assert.False(content.SlotThenCenter);
             AssertGroupCentered(undo, content, content.Label, window);

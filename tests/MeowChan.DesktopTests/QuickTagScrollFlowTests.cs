@@ -121,7 +121,11 @@ public sealed class QuickTagScrollFlowTests
                 Layout();
                 ScrollContentPresenter presenter = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().Single();
                 Assert.Equal(60, surface.AssignedButtons.Count);
-                Assert.Equal(18, surface.Shown.Count);
+                // r92: the flyout caps the strip at two rows; the gallery panel (FillSuggestions) keeps every chip of its viewport.
+                bool capped = host != "panel";
+                int shownBefore = surface.Shown.Count;
+                if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
+                else Assert.Equal(18, surface.Shown.Count);
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height * 2, $"extent={scroll.Extent}; viewport={scroll.Viewport}; scroll={scroll.Bounds}; presenter={presenter.Bounds}; presenterExtent={presenter.Extent}; presenterViewport={presenter.Viewport}; content={contentSize(scroll)}");
                 // Ignore the input's closed autocomplete template; neither tag block has an inner viewport.
                 Grid content = Assert.IsType<Grid>(scroll.Content);
@@ -141,7 +145,7 @@ public sealed class QuickTagScrollFlowTests
                 Layout();
                 var fullyVisibleRows = surface.SuggestionButtons.Select(button => (Y: button.TranslatePoint(default, presenter)!.Value.Y, button.Bounds.Height))
                     .Where(row => row.Y >= 0 && row.Y + row.Height <= scroll.Viewport.Height).Select(row => row.Y).Distinct().Count();
-                Assert.True(fullyVisibleRows >= 3, $"visible suggestion rows={fullyVisibleRows}; viewport={scroll.Viewport}");
+                Assert.True(fullyVisibleRows >= (capped ? QuickTagSurface.FlowSuggestionRows : 3), $"visible suggestion rows={fullyVisibleRows}; viewport={scroll.Viewport}");
                 Assert.True(surface.AssignedButtons[0].Chip.TranslatePoint(default, presenter)!.Value.Y < 0, "assigned tags scroll away in the same flow");
                 // Exercise the routed focus-reveal path (managed event, not native focus/input acceptance).
                 scroll.Offset = default;
@@ -157,7 +161,8 @@ public sealed class QuickTagScrollFlowTests
                 Layout();
                 Assert.Equal(61, surface.AssignedButtons.Count);
                 Assert.Same(content, scroll.Content);
-                Assert.Equal(17, surface.SuggestionButtons.Count);
+                if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
+                else Assert.Equal(17, surface.SuggestionButtons.Count);
                 Assert.True(((Control)surface.SuggestionButtons[0].Parent!).Parent is WrapPanel);
             }
             finally { root.Child = null; popover?.Close(); Texts.SetLanguage("en"); }

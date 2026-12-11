@@ -216,7 +216,7 @@ internal static class QuickTagKeys
 /// the width, rows without line spacing) over the chips' measured sizes. The first <c>minimum</c> chips (the configured suggestion count)
 /// are always taken, even when they overflow; later ones only while their row still fits the height. Pure, so it is tested without a window.
 /// </summary>
-internal struct QuickTagStripFit(double width, double height, double itemSpacing, int minimum, int minimumRows = 0)
+internal struct QuickTagStripFit(double width, double height, double itemSpacing, int minimum, int minimumRows = 0, int maximumRows = 0)
 {
     private double _x, _used, _rowHeight;
     private int _row = 1;
@@ -228,6 +228,7 @@ internal struct QuickTagStripFit(double width, double height, double itemSpacing
         double rowsAbove = newRow ? _used + _rowHeight : _used;
         double thisRow = newRow ? size.Height : Math.Max(_rowHeight, size.Height);
         int row = newRow ? _row + 1 : _row;
+        if (maximumRows > 0 && row > maximumRows) return false;
         if (index >= minimum && row > minimumRows && rowsAbove + thisRow > height) return false;
         _row = row;
         if (newRow) { _used += _rowHeight; _x = size.Width; _rowHeight = size.Height; }
@@ -352,10 +353,15 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private const double AssignedItemSpacing = 8, AssignedLineSpacing = 8;
     /// <summary>Minimum suggestion capacity in the shared scroll flow; each 28 dip pill has an 8 dip vertical hit-zone inset.</summary>
     internal const int MinimumSuggestionRows = 3;
+    /// <summary>
+    /// r92: the tag field of the tagging page and the ★ flyout show at most two rows of suggestions; the rest is one click away in the
+    /// "More…" list of the heading row. Only the gallery panel, which fills a tall viewport, keeps the three-row floor.
+    /// </summary>
+    internal const int FlowSuggestionRows = 2;
     internal const double SuggestionRowHeight = 36;
     /// <summary>Delay of the re-fit after the panel was resized, in milliseconds (a drag fires many size changes).</summary>
     private const int FitDebounceMs = 60;
-    private const string UndoIcon = "corner-up-left", StampIcon = "check-square", AdvancedIcon = "external-link";
+    private const string UndoIcon = "corner-up-left", StampIcon = "check-square", StampDoneIcon = "check", AdvancedIcon = "external-link";
     private readonly QuickTagSession _session;
     private readonly QuickTagOptions _options;
     private readonly ShortcutPlatform _platform;
@@ -380,7 +386,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly TextBlock _title = new() { Classes = { "workspace-panel-title" }, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
     private readonly PanelCloseButton _close;
     private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
-    private readonly TextBlock _suggestionsHeading = new() { FontWeight = FontWeight.SemiBold, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _suggestionsHeading = new TrimTipTextBlock { FontWeight = FontWeight.SemiBold, Classes = { "workspace-meta" } };
     private readonly TextBlock _layerHeading = new() { Classes = { "workspace-meta" }, IsVisible = false };
     private readonly TextBlock _layerActions = new TrimTipTextBlock { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _layerEscape = new() { Classes = { "workspace-meta" } };
@@ -390,6 +396,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly TextBlock _suggestionLegend = new() { Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
     private IReadOnlyList<ShortcutGesture>[] _suggestionGestures = Array.Empty<IReadOnlyList<ShortcutGesture>>();
     private (string? Legend, string?[] PerChip) _writingBadges = (null, []);
+    private ShortcutGesture?[] _writingLegendGestures = [], _pictureLegendGestures = [];
     private (string? Legend, string?[] PerChip) _pictureBadges = (null, []);
     private bool ShowsPictureBindings => HasPictureLayer && _layer == TagKeyLayer.Picture;
     private Window? _chordWindow;
@@ -401,7 +408,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly Border _stripHost = new();
     private readonly Border _upper = new();
     private readonly TextBlock _stripEmpty = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _more = new() { Classes = { "subtle" }, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Button _more = new() { Classes = { "subtle" }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    // r92: the status line of the last change and, beside it, Undo while there is something to undo (tag field and flyout).
+    private readonly Grid _statusRow;
+    // r92: true while Undo sits in the status row and Stamp under the suggestions (tag field, flyout); false in the gallery panel.
+    private bool _actionsInFlow = true;
     private readonly TextBlock _allHeading = new() { Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly WrapPanel _allChips = new() { ItemSpacing = AssignedItemSpacing, LineSpacing = AssignedLineSpacing };
     private readonly TextBlock _someHeading = new() { Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
@@ -484,24 +495,39 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         // Natural-height siblings: scroll past every assigned row to reach the complete suggestion block.
         _upper.Child = new StackPanel { Spacing = 8, Children = { _assigned, _extra } };
         _stripHost.Child = new StackPanel { Children = { _strip, _stripEmpty } };
+        // r92: heading row "Suggestions · Alt+1–9 · More… · ?", at most two rows of chips, and the stamp under them while it holds tags.
         Grid suggestionArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = 4, Name = _name + "SuggestionArea" };
         Control suggestionsHeader = SuggestionsHeader();
         suggestionArea.Children.Add(suggestionsHeader);
         suggestionArea.Children.Add(_stripHost); Grid.SetRow(_stripHost, 1);
-        suggestionArea.Children.Add(_more); Grid.SetRow(_more, 2);
-        _more.VerticalAlignment = VerticalAlignment.Bottom;
-        _more.Margin = new Thickness(0, 4, 0, 0);
+        suggestionArea.Children.Add(_stamp); Grid.SetRow(_stamp, 2);
+        _stamp.Margin = new Thickness(0, 4, 0, 0);
 
-        // The footer: three buttons of icon and text. In a narrow host (the side panel) they are stacked at full width, otherwise in a row.
+        // r92: the status of the last change with Undo at its right end; one fixed row, so neither appearing moves anything.
+        _statusRow = new Grid
+        {
+            Name = _name + "StatusRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8,
+            MinHeight = WorkspaceMetrics.InputHeight, Children = { _status, _undo }
+        };
+        Grid.SetColumn(_undo, 1);
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        _undo.VerticalAlignment = VerticalAlignment.Center;
+
+        // The footer: the commands that leave the editor ("Open tag editor…", performers). In the gallery panel also Undo and Stamp.
         Grid actions = new() { Name = _name + "Actions" };
-        actions.Children.Add(_undo);
-        actions.Children.Add(_stamp);
         actions.Children.Add(_advanced);
         Footer = actions;
         BuildFooterButton(_undo, UndoIcon);
         BuildFooterButton(_stamp, StampIcon);
         BuildFooterButton(_advanced, AdvancedIcon);
+        SizeFooterButton(_undo, compactSpacing: true);
+        SizeFooterButton(_stamp, compactSpacing: true, fill: true);
+        ((IconLabel)_stamp.Content!).SlotThenCenter = false;
+        ((IconLabel)_stamp.Content!).Label.TextTrimming = TextTrimming.CharacterEllipsis;
+        _stamp.Classes.Add("quick-tag-stamp");
+        _undo.Classes.Add("quick-tag-undo");
         ApplyFooterLayout(stacked: false);
+        _advanced.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateFooterVisibility(); };
 
         Grid layout = new() { RowDefinitions = new RowDefinitions("32,Auto,Auto,Auto,Auto,Auto"), RowSpacing = 12, VerticalAlignment = VerticalAlignment.Top };
         layout.Children.Add(header);
@@ -511,17 +537,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         layout.Children.Add(fieldArea); Grid.SetRow(fieldArea, 1);
         layout.Children.Add(_upper); Grid.SetRow(_upper, 2);
         layout.Children.Add(suggestionArea); Grid.SetRow(suggestionArea, 3);
-        layout.Children.Add(_status); Grid.SetRow(_status, 4);
+        layout.Children.Add(_statusRow); Grid.SetRow(_statusRow, 4);
         layout.Children.Add(actions); Grid.SetRow(actions, 5);
         if (inline)
         {
             layout.Children.Clear();
             _allHeading.IsVisible = false;
             _advanced.IsVisible = false;
+            // The field of the tagging page: nothing leaves it, so there is no footer (the stage bar has the media commands).
+            _assigned.MinHeight = SuggestionRowHeight - WorkspaceMetrics.Space8;
             Content = new StackPanel
             {
-                Spacing = WorkspaceMetrics.Space4,
-                Children = { _upper, fieldArea, suggestionArea, _status, actions }
+                Spacing = WorkspaceMetrics.Space8,
+                Children = { _upper, fieldArea, suggestionArea, _statusRow }
             };
         }
         else
@@ -535,7 +563,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             if (_flow.BringIntoViewOnFocusChange && e.Source is Control control) control.BringIntoView();
         });
         Header = header;
-        // Focus order (the visual one): field, assigned chips, extra section, suggestions, "More…", undo, stamp, "Open tag editor", and the close button last
+        // Focus order (the visual one): field, assigned chips, extra section, "More…", suggestions, stamp, undo, "Open tag editor", and the close button last
         // (a popover cycles, so Shift+Tab from the field reaches it directly).
         KeyboardNavigation.SetTabIndex(header, 1);
 
@@ -639,9 +667,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         HelpButton help = new() { Name = _name + "SuggestionsHelp", HelpKey = "help.tagSuggestions" };
         _suggestionsHeading.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_suggestionLegend, 1);
-        Grid.SetColumn(help, 2);
-        return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8,
-            Children = { _suggestionsHeading, _suggestionLegend, help } };
+        Grid.SetColumn(_more, 2);
+        Grid.SetColumn(help, 3);
+        _more.MinHeight = 0;
+        _more.Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 8, Name = _name + "SuggestionsHeader",
+            Children = { _suggestionsHeading, _suggestionLegend, _more, help } };
     }
 
     internal QuickTagSession Session => _session;
@@ -654,6 +685,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal Button AdvancedButton => _advanced;
     internal TextBlock SuggestionsHeading => _suggestionsHeading;
     internal Button MoreButton => _more;
+    /// <summary>"Alt+1–9" in the heading row: the number keys of the chips on screen.</summary>
+    internal TextBlock SuggestionLegend => _suggestionLegend;
+    /// <summary>The status of the last change with Undo at its end (tag field and flyout).</summary>
+    internal Grid StatusRow => _statusRow;
     internal TextBlock Status => _status;
     internal TextBlock Title => _title;
     internal Grid Header { get; }
@@ -662,6 +697,23 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal void UseSidebarHeader()
     {
         if (_sidebarSections != null) return;
+        // The gallery panel keeps Undo and Stamp in its pinned footer row and the status as a line of its own.
+        _actionsInFlow = false;
+        Detach(_undo); Detach(_stamp); Detach(_status);
+        _stamp.Margin = default;
+        _undo.ClearValue(VerticalAlignmentProperty);
+        if (_stamp.Content is IconLabel stampContent) stampContent.Label.ClearValue(TextBlock.TextTrimmingProperty);
+        _stamp.Classes.Remove("quick-tag-stamp");
+        _undo.Classes.Remove("quick-tag-undo");
+        // The flow hid them while unusable; the panel shows both (disabled while unusable) in its pinned row.
+        _undo.ClearValue(IsVisibleProperty);
+        _stamp.ClearValue(IsVisibleProperty);
+        _stamp.Classes.Remove("stamp-complete");
+        if (_stamp.Content is IconLabel { IconSlot.Tag: not StampIcon } stampFace)
+        {
+            stampFace.IconSlot.Tag = StampIcon;
+            stampFace.Icon = new ContentControl();
+        }
         BuildFooterButton(_advanced, CommandCatalog.Get("media.tags.edit").Icon);
         Grid layout = (Grid)_flow.Content!;
         Control suggestionArea = layout.Children[3];
@@ -817,17 +869,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         Footer.ColumnDefinitions = new ColumnDefinitions("*,*");
         Footer.RowDefinitions = new RowDefinitions("Auto,Auto");
         Footer.ColumnSpacing = Footer.RowSpacing = WorkspaceMetrics.Space8;
-        Button[] buttons = additional == null ? [_undo, _stamp, _advanced] : [_undo, _stamp, _advanced, additional];
+        Button[] buttons = FooterButtons(additional);
         for (int index = 0; index < buttons.Length; index++)
         {
             Button button = buttons[index];
             SizeFooterButton(button, compactSpacing: true, fill: true);
             Grid.SetRow(button, index / 2);
             Grid.SetColumn(button, index % 2);
-            if (index == 2 && additional == null) Grid.SetColumnSpan(button, 2);
+            // Rule 1/2: a button alone in its row fills the row; pairs share two equal columns.
+            Grid.SetColumnSpan(button, index == buttons.Length - 1 && index % 2 == 0 ? 2 : 1);
             Footer.Children.Add(button);
         }
         FooterStacked = false;
+        UpdateFooterVisibility();
     }
 
     internal void UseWrappingActions(Button? additional = null)
@@ -835,7 +889,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         Footer.Children.Clear();
         Footer.ColumnDefinitions.Clear();
         Footer.RowDefinitions.Clear();
-        Button[] buttons = additional == null ? [_undo, _stamp, _advanced] : [_undo, _stamp, _advanced, additional];
+        Button[] buttons = FooterButtons(additional);
         PanelActionStack actions = new(_name + "FooterActions");
         foreach (Button button in buttons)
         {
@@ -846,6 +900,27 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         }
         Footer.Children.Add(actions);
         FooterStacked = false;
+        UpdateFooterVisibility();
+    }
+
+    // The footer's buttons: in the tag field and the flyout only the commands that leave the editor; the gallery panel adds Undo and Stamp.
+    private Button[] FooterButtons(Button? additional)
+    {
+        List<Button> buttons = _actionsInFlow ? [_advanced] : [_undo, _stamp, _advanced];
+        if (additional != null) buttons.Add(additional);
+        return buttons.ToArray();
+    }
+
+    private static void Detach(Control control)
+    {
+        if (control.Parent is Panel panel) panel.Children.Remove(control);
+    }
+
+    // A footer without a visible button takes no row (the flyout without "Open tag editor…").
+    private void UpdateFooterVisibility()
+    {
+        if (!_actionsInFlow) return;
+        Footer.IsVisible = Footer.Children.Any(child => child is Panel panel ? panel.Children.Any(item => item.IsVisible) : child.IsVisible);
     }
 
     internal void SetSidebarInfo(Control info, PanelActionStack actions)
@@ -1209,7 +1284,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _stripMeasured = measurable;
         int limit = measurable ? _candidates.Count : Math.Min(_candidates.Count, _options.SuggestionCount);
         int count = 0;
-        QuickTagStripFit fit = new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows);
+        QuickTagStripFit fit = new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows);
         for (int index = 0; index < limit; index++)
         {
             StripItem item = EnsureItem(index);
@@ -1227,13 +1302,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             count++;
         }
         TrimItems(count);
-        _strip.MinHeight = !_compactSuggestionStrip && count > 0 ? MinimumSuggestionRows * SuggestionRowHeight : 0;
+        // The rows the strip may take stay reserved, so accepting a chip (which leaves the strip) never moves what lies below it.
+        _strip.MinHeight = count == 0 ? 0 : MaximumSuggestionRows > 0 ? MaximumSuggestionRows * SuggestionRowHeight
+            : !_compactSuggestionStrip ? MinimumSuggestionRows * SuggestionRowHeight : 0;
         _shown = count == _candidates.Count ? _candidates : _candidates.Take(count).ToArray();
         Letters = count == _candidateLetters.Length ? _candidateLetters : _candidateLetters.Take(count).ToArray();
         for (int index = 0; index < count; index++)
             AutomationProperties.SetName(_stripItems[index].Chip.Button, AccessibleName(_shown[index], index, count));
         ShowLetters(_strip.IsKeyboardFocusWithin);
+        PresentSuggestionLegend();
     }
+
+    /// <summary>The most rows of suggestion chips: two in the tag field and the flyout, no cap in the gallery panel (0).</summary>
+    internal int MaximumSuggestionRows => _actionsInFlow && !_fillSuggestions ? FlowSuggestionRows : 0;
 
     private StripItem EnsureItem(int index)
     {
@@ -1389,12 +1470,14 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
         // Not disabled while a write runs (the session ignores the click), so a focused undo button keeps the focus.
         int extraSteps = _extraUndo?.Steps ?? 0;
-        _undo.IsEnabled = _session.HasUndoTarget || extraSteps > 0;
+        bool canUndo = _session.HasUndoTarget || extraSteps > 0;
+        _undo.IsEnabled = canUndo;
         AutomationProperties.SetName(_undo, Texts.T("tags.quick.undoName", _session.UndoSteps.Count + extraSteps));
         _stamp.IsEnabled = _session.Snapshot != null && _session.Stamp.Count > 0;
         string stampName = StampName();
         AutomationProperties.SetName(_stamp, stampName);
-        ToolTip.SetTip(_stamp, FooterTip("tags.quick.stamp.button", stampName));
+        ToolTip.SetTip(_stamp, _actionsInFlow ? stampName + Environment.NewLine + StampHelp() : FooterTip("tags.quick.stamp.button", stampName));
+        if (_actionsInFlow) PresentFlowActions(canUndo);
         _advanced.IsEnabled = _session.Snapshot != null;
 
         AutomationProperties.SetName(this, Texts.T("tags.quick.name", label.Length == 0 ? Texts.T("tags.quick.heading") : label));
@@ -1417,10 +1500,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             .Select(id => (IReadOnlyList<ShortcutGesture>)bindings.For(id)
                 .Where(gesture => !bindings.IsYielded(id, gesture, ShortcutContext))
                 .Where(gesture => HasPictureLayer || !bindings.IsPictureOnlyTagSuggestion(id, gesture)).ToArray()).ToArray();
-        _writingBadges = QuickTagBadges.Legend(_suggestionGestures.Select((gestures, index) => gestures.FirstOrDefault(gesture =>
-            !bindings.IsPictureOnlyTagSuggestion(QuickTagCommands.Suggestion(index + 1), gesture))).ToArray(), _platform);
-        _pictureBadges = HasPictureLayer ? QuickTagBadges.Legend(_suggestionGestures.Select(gestures => gestures.FirstOrDefault()).ToArray(), _platform)
-            : _writingBadges;
+        _writingLegendGestures = _suggestionGestures.Select((gestures, index) => gestures.FirstOrDefault(gesture =>
+            !bindings.IsPictureOnlyTagSuggestion(QuickTagCommands.Suggestion(index + 1), gesture))).ToArray();
+        _pictureLegendGestures = HasPictureLayer ? _suggestionGestures.Select(gestures => gestures.FirstOrDefault()).ToArray() : _writingLegendGestures;
+        _writingBadges = QuickTagBadges.Legend(_writingLegendGestures, _platform);
+        _pictureBadges = HasPictureLayer ? QuickTagBadges.Legend(_pictureLegendGestures, _platform) : _writingBadges;
         PresentSuggestionLegend();
         PresentLayer();
         AutomationProperties.SetName(_strip, Texts.T("tags.quick.suggestions"));
@@ -1429,7 +1513,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _markedClear.Content = Texts.T("tags.quick.marked.clear");
         AutomationProperties.SetName(_markedClear, Texts.T("tags.quick.marked.clearName"));
         ToolTip.SetTip(_markedClear, Texts.T("tags.quick.marked.clearName"));
-        _more.Content = Texts.T("tags.quick.more");
+        _more.Content = Texts.T("tags.quick.moreShort");
+        AutomationProperties.SetHelpText(_more, Texts.T("tags.quick.more"));
         AutomationProperties.SetName(_more, Texts.T("tags.quick.moreName"));
         ToolTip.SetTip(_more, Texts.T("tags.quick.moreName"));
         AutomationProperties.SetHelpText(_allChips, Texts.T("tags.quick.assigned.help"));
@@ -1517,7 +1602,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         if (_dockChrome || Footer.Children is [PanelActionStack]) return;
         FooterStacked = stacked;
-        Button[] buttons = [_undo, _stamp, _advanced];
+        Button[] buttons = FooterButtons(null);
         Footer.ColumnDefinitions.Clear();
         Footer.RowDefinitions.Clear();
         if (stacked)
@@ -1530,10 +1615,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         }
         else
         {
-            // Two buttons take their text on the left; the last one ("Edit tags…", it leaves the surface) sits at the right edge, in the column that takes the
-            // rest of the row, and trims when a language needs more.
-            Footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            Footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            // The first buttons take their text on the left; the last one ("Edit tags…", it leaves the surface) sits at the right edge, in the column that
+            // takes the rest of the row, and trims when a language needs more.
+            for (int index = 0; index < buttons.Length - 1; index++) Footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             Footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             Footer.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             Footer.RowSpacing = 0;
@@ -1556,7 +1640,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         ApplyFooterLayout(_sidebarSections != null || _compact && _decisionContent == null);
         SetFooterLabel(_undo, Texts.T("tags.quick.undo"));
-        SetFooterLabel(_stamp, Texts.T("tags.quick.stamp.button"));
+        SetFooterLabel(_stamp, StampLabel());
         SetFooterLabel(_advanced, Texts.T(AdvancedLabelKey));
     }
 
@@ -1570,7 +1654,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (_sidebarSections != null && ReferenceEquals(button, _advanced)) AutomationProperties.SetName(button, label);
         content.Label.Classes.Set("compact-action-label", _sidebarSections != null);
         // At the popover minimum keep the full command names; the outbound editor retains its arrow.
-        content.IconSlot.IsVisible = _dockChrome || Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
+        content.IconSlot.IsVisible = _dockChrome || Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced)
+            || _actionsInFlow;
         // The icon follows the label's foreground (also its disabled look). Only a control in a window can load it.
         if (_attached && content.Icon is ContentControl)
             content.Icon = CommandBindings.ButtonIcon(icon, (int)WorkspaceMetrics.IconNormal, content.Label, byKey: true);
@@ -1701,6 +1786,41 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     // The tooltip and name of the footer button: what it gives (or why it cannot), with its key.
+    // r92: in the tag field and the flyout an action that cannot be used takes no room. Undo shows at the end of the status row while there
+    // is a step to take back; the stamp shows under the suggestions while it holds tags, with its tags in the label and a check once all are set.
+    private void PresentFlowActions(bool canUndo)
+    {
+        if (!canUndo && _undo.IsKeyboardFocusWithin) _input.Focus(WorkspaceFocusInput.Current);
+        _undo.IsVisible = canUndo;
+        bool stamped = _session.Stamp.Count > 0 && _session.Snapshot != null;
+        if (!stamped && _stamp.IsKeyboardFocusWithin) _input.Focus(WorkspaceFocusInput.Current);
+        _stamp.IsVisible = stamped;
+        bool complete = stamped && !_session.Busy && _session.Ready && !_session.CanApplyStamp;
+        _stamp.Classes.Set("stamp-complete", complete);
+        string icon = complete ? StampDoneIcon : StampIcon;
+        if (_stamp.Content is IconLabel content && !Equals(content.IconSlot.Tag, icon))
+        {
+            content.IconSlot.Tag = icon;
+            // Loaded now when attached, else on attach (SetFooterLabel loads a placeholder).
+            content.Icon = _attached ? CommandBindings.ButtonIcon(icon, (int)WorkspaceMetrics.IconNormal, content.Label, byKey: true) : new ContentControl();
+        }
+        SetFooterLabel(_stamp, StampLabel());
+    }
+
+    /// <summary>True when the stamp's tags are all set on the target (the stamp row shows a check and "Stamp set: …").</summary>
+    internal bool StampShownComplete => _stamp.Classes.Contains("stamp-complete");
+
+    // The visible label: "Stamp" in the gallery panel's footer; "Apply stamp: a, b" or "Stamp set: a, b" in the tag field and the flyout.
+    private string StampLabel()
+    {
+        if (!_actionsInFlow) return Texts.T("tags.quick.stamp.button");
+        string names = string.Join(", ", _session.Stamp.Resolve(_session.Snapshot).Select(tag => tag.Name.Display));
+        if (names.Length == 0) names = string.Join(", ", _session.Stamp.Names.Select(name => name.Display));
+        return Texts.T(_stamp.Classes.Contains("stamp-complete") ? "tags.quick.stamp.doneLabel" : "tags.quick.stamp.applyLabel", names);
+    }
+
+    private string StampHelp() => QuickTagKeys.TextWithKey("tags.quick.stamp.help", QuickTagKeys.StampGesture(_platform));
+
     private string StampName()
     {
         string? gesture = QuickTagKeys.StampGesture(_platform);
@@ -2018,6 +2138,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void PresentSuggestionLegend()
     {
         _suggestionLegend.Text = ShowsPictureBindings ? _pictureBadges.Legend : _writingBadges.Legend;
+        // With a row cap fewer chips than numbers can be on screen: the legend names the numbers that have a chip ("Alt+1–6").
+        if (MaximumSuggestionRows > 0 && _stripMeasured && _shown.Count < QuickTagOptions.NumberedSuggestions)
+        {
+            ShortcutGesture?[] gestures = ShowsPictureBindings ? _pictureLegendGestures : _writingLegendGestures;
+            _suggestionLegend.Text = _shown.Count == 0 ? null : QuickTagBadges.Legend(gestures.Take(_shown.Count).ToArray(), _platform).Legend;
+        }
         _suggestionLegend.IsVisible = _suggestionLegend.Text != null;
     }
 

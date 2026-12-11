@@ -227,7 +227,6 @@ public sealed partial class TaggingPage
             if (e.Container.DataContext is not TaggingQueueRow row) return;
             (_, _, string? decisions) = DecisionOf(row.Item);
             AutomationProperties.SetHelpText(e.Container, decisions);
-            ToolTip.SetTip(e.Container, decisions);
         };
     }
 
