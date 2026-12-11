@@ -61,6 +61,6 @@ public partial class MainWindow
         await ArchivePage.ActivateAsync();
         if (_isClosing || _selectedPage != WorkspacePage.Archive) return;
         ArchivePage.ThreadReveal reveal = await ArchivePage.RevealThreadInListAsync(thread);
-        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(thread, restore);
+        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(thread, () => restore(false));
     }
 }

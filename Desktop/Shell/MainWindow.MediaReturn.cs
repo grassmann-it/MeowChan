@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -22,7 +23,8 @@ public partial class MainWindow
     /// <summary>Where the jump's way back goes: the Media page's view (tile, selection, scroll) or the Tagging page's row.</summary>
     private abstract record PageReturn
     {
-        internal Func<Task<bool>>? RestoreArchiveSearch { get; set; }
+        internal Func<bool, Task<bool>>? RestoreArchiveSearch { get; set; }
+        internal FeedbackToastContent? ArchiveSearchToast { get; set; }
         internal Action? ResumePlayback { get; init; }
     }
     private sealed record MediaPageReturn(MediaLibraryReturnPoint Point) : PageReturn;
@@ -104,9 +106,16 @@ public partial class MainWindow
         bool Current() => request == _mediaJumpRequest && !_isClosing && _selectedPage == WorkspacePage.Archive;
         ArchivePage archive = ArchivePage;
         ArchivePage.ThreadReveal reveal = await archive.RevealThreadInListAsync(thread);
-        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(thread, restore);
         if (!Current() || _mediaReturn is not { } target) return;
-        target.RestoreArchiveSearch = reveal.RestoreSearch;
+        if (reveal.RestoreSearch is { } restore)
+        {
+            target.RestoreArchiveSearch = restore;
+            target.ArchiveSearchToast = ShowTransientActionNotification(
+                () => (Texts.T("nav.archive"), Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(thread))),
+                TimeSpan.FromSeconds(_config.GetFeedbackLimitOptions().Clamped().ToastActionSeconds),
+                [new FeedbackToastAction(() => Texts.T("archive.reveal.restoreSearch"), () => restore(false), "rotate-ccw")],
+                () => target.ArchiveSearchToast = null, "archive.reveal");
+        }
         await archive.LoadThreadAsync(thread);
         if (!Current() || _gallery != null) return;
         if (!_largeReaderOpen) OpenLargeReader(archive.ThreadListFocusTarget);
@@ -161,7 +170,11 @@ public partial class MainWindow
                 break;
         }
         if (restorePlace && _selectedPage == destination && target.RestoreArchiveSearch is { } restore)
-            OpenActions.Start(() => restore(), "archive.reveal.restore");
+            OpenActions.Start(async () =>
+            {
+                if (await restore(true) && target.ArchiveSearchToast is { } toast)
+                    WorkspaceToasts.Close(toast);
+            }, "archive.reveal.restore");
     }
 
     // One Back gesture (Alt+Left, Command-Left on macOS) for three "back" buttons that are never needed at the same time:

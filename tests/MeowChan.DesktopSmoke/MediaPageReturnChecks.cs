@@ -9,6 +9,7 @@ using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -252,6 +253,8 @@ internal static partial class MediaPageChecks
                     await InArchiveAsync(opened.Thread.Thread!, opened.PostId!);
                     Require(!originalSearch.Equals(archive.AppliedSearchSpec) && archive.AppliedSearchSpec!.Boards.Count == 1,
                         "A3 must exercise an archive search that was replaced by the jump.");
+                    FeedbackToastContent? revealToast = shell.GetVisualDescendants().OfType<FeedbackToastContent>()
+                        .FirstOrDefault(toast => toast.Message == Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(opened.Thread)));
                     HeaderBar header = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
                     Require(ReferenceEquals(header.Children.First(), mediaReturn) && mediaReturn.IsEffectivelyVisible && !archiveNavigation.IsSelected,
                         "A3 must put the Media pill at the left of the header and keep the footer on the origin.");
@@ -275,6 +278,9 @@ internal static partial class MediaPageChecks
                         "A3 must restore the exact selection, grid anchor and tile focus at width " + width + ".");
                     Require(search.Text == originalSearch.Text && threadCards.ItemCount == 0,
                         "The original archive search must be restored in the editor and results.");
+                    Require(archive.CurrentThread == null, "The restored search must clear the jumped thread from the inline reader.");
+                    Require(revealToast == null || !revealToast.IsAttachedToVisualTree(),
+                        "The temporary board-search toast must close when the original search is restored.");
                 }
 
                 // Choosing Archive in the footer commits the visit. A reader opened there closes back to Archive.
