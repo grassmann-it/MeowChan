@@ -27,7 +27,7 @@ namespace MeowChan.DesktopTests;
 public sealed class RadiusAndSelectionBarGeometryTests
 {
     [Theory, InlineData(false), InlineData(true)]
-    public void SelectionBarsAreThreeDipAndReserveWidthWithoutShiftingContent(bool dark) => BooruComponentDispatcher.Run(() =>
+    public void SelectionBarsUseRoleThicknessAndReserveRoomWithoutShiftingContent(bool dark) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ThemeTokenTheme theme = dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
@@ -85,6 +85,8 @@ public sealed class RadiusAndSelectionBarGeometryTests
             Settle(window);
 
             Color accent = ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Accent"));
+            Thickness bottom = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, DesignTokenKeys.AccentSelectionBarBottom));
+            Assert.Equal(new Thickness(0, 0, 0, 2), bottom);
 
             // Lists with leading selection bars: 3 DIP bar reserved transparently at rest, 12 DIP total start inset, zero shift on select.
             foreach (var (list, item, label, checkTwelveInset) in new[]
@@ -124,12 +126,13 @@ public sealed class RadiusAndSelectionBarGeometryTests
             Assert.Equal(barRest.X, barSelected.X, precision: 2);
             Assert.Equal(barRest.Y, barSelected.Y, precision: 2);
 
-            // Button.nav switches from 1 DIP frame + (11,7) inset to 3 DIP bottom bar + (12,8,12,5) inset: zero shift in X and Y.
-            Assert.Equal(new Thickness(1), nav.BorderThickness);
+            // Footer buttons reserve their two-DIP selection edge and only change its brush.
+            Assert.Equal(bottom, nav.BorderThickness);
+            Assert.Equal(0, ColorOf(nav.BorderBrush).A);
             Point navRest = Origin(navLabel, nav);
             nav.Classes.Add("selected");
             Settle(window);
-            Assert.Equal(new Thickness(0, 0, 0, 3), nav.BorderThickness);
+            Assert.Equal(bottom, nav.BorderThickness);
             Assert.Equal(accent, ColorOf(nav.BorderBrush));
             Point navSelected = Origin(navLabel, nav);
             Assert.Equal(navRest.X, navSelected.X, precision: 2);
@@ -151,16 +154,16 @@ public sealed class RadiusAndSelectionBarGeometryTests
             Assert.Equal(new Thickness(3, 1, 1, 1), activeCard.BorderThickness);
             Assert.Equal(accent, ColorOf(activeCard.BorderBrush));
 
-            // TabItem reserves its 3 DIP bottom bar transparently at rest: zero vertical shift on selection.
+            // TabItem reserves its bottom edge transparently at rest: zero vertical shift on selection.
             Border tabRoot = Part<Border>(firstTab, "PART_RootBorder");
             ContentPresenter tabHeader = Part<ContentPresenter>(firstTab, "PART_HeaderPresenter");
-            Assert.Equal(new Thickness(0, 0, 0, 3), tabRoot.BorderThickness);
+            Assert.Equal(bottom, tabRoot.BorderThickness);
             Assert.Equal(0, ColorOf(tabRoot.BorderBrush).A);
             double tabRestY = Origin(tabHeader, firstTab).Y;
             double tabRestHeight = firstTab.Bounds.Height;
             tabs.SelectedIndex = 0;
             Settle(window);
-            Assert.Equal(new Thickness(0, 0, 0, 3), tabRoot.BorderThickness);
+            Assert.Equal(bottom, tabRoot.BorderThickness);
             Assert.Equal(accent, ColorOf(tabRoot.BorderBrush));
             Assert.Equal(tabRestY, Origin(tabHeader, firstTab).Y, precision: 2);
             Assert.Equal(tabRestHeight, firstTab.Bounds.Height, precision: 2);

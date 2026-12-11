@@ -244,8 +244,8 @@ public sealed class FocusSelectionStyleTests
             .Elements().Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim();
 
     private static string? Setting(string selector, string property) =>
-        (string?)Assert.Single(Assert.Single(Styles().Elements(A + "Style").Where(style => (string?)style.Attribute("Selector") == selector))
-            .Elements(A + "Setter").Where(setter => (string?)setter.Attribute("Property") == property)).Attribute("Value");
+        (string?)Assert.Single(Styles().Elements(A + "Style").Where(style => (string?)style.Attribute("Selector") == selector)
+            .SelectMany(style => style.Elements(A + "Setter")).Where(setter => (string?)setter.Attribute("Property") == property)).Attribute("Value");
 
     private static XElement Styles() => XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
 
