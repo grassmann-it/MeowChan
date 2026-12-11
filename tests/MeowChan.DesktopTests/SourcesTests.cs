@@ -82,6 +82,7 @@ public sealed class SourcesTests
 
                 DataGrid table = page.FindControl<DataGrid>("SourceOverviewTable")!;
                 Assert.True(table.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("sources.overview.allGood", 1, 2), page.FindControl<TextBlock>("SourceOverviewAttention")!.Text);
                 Assert.Equal(new[] { "Name", "Status", "Threads", "Last error" }, table.Columns.Select(column => column.Header as string));
                 SourceOverviewRow row = Assert.Single(table.ItemsSource!.OfType<SourceOverviewRow>());
                 Assert.Equal(active.DisplayName, row.Name);
@@ -99,6 +100,7 @@ public sealed class SourcesTests
                 WorkspaceEmptyState state = Assert.Single(empty.Children.OfType<WorkspaceEmptyState>());
                 Button add = page.FindControl<Button>("SourceOverviewAdd")!;
                 Assert.False(table.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("sources.overview.allGood", 0, 2), page.FindControl<TextBlock>("SourceOverviewAttention")!.Text);
                 Assert.True(state.Mascot.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("sources.overview.noActive"), state.Sentence!.Text);
                 Assert.Equal(Texts.T("plugins.add"), Avalonia.Automation.AutomationProperties.GetName(add));
