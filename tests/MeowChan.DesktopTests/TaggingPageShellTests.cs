@@ -1022,7 +1022,7 @@ public sealed class TaggingPageShellTests
         }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
 
     [Theory]
-    [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 886)] // 640 DIP for the list, 6 for the splitter, 240 for the sidebar.
+    [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 888)] // 640 DIP for the list, 8 for the splitter, 240 for the sidebar.
     [InlineData(Config.MediaPanelMinimumPageWidthDefault, Config.MediaPanelMinimumPageWidthDefault)]
     public void SidebarShortcutsWorkWhileTheTaggingSidebarIsClosed(int minimumPageWidth, int effectiveMinimumWidth) => WithTaggingPage(false, async (window, session, _) =>
     {

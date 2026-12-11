@@ -53,20 +53,27 @@ public partial class ReaderAndRasterDeltaTests
             Assert.Equal(("cat", 1), (tag.Name, tag.Count));
         }
 
-        library.Tag(library.Entries[11]);
-        old.Add(WeakCountIndex(page));
-        page.RefreshUserData();
-        await page.PresentTask;
-        await page.TagCountTask;
-        Assert.Equal(0, CountIndex(page).Reused);
-        Assert.Equal(2, Assert.Single(page.TagCounts!.Own).Count);
+        old.Add(await PublishLastTagChangeAsync(page, library));
 
+        Assert.Equal(11, old.Count);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         Assert.All(old, reference => Assert.False(reference.TryGetTarget(out _)));
         GC.KeepAlive(page);
     });
+
+    private static async Task<WeakReference<MediaTagCountIndex>> PublishLastTagChangeAsync(MediaPage page, RasterLibrary library)
+    {
+        library.Tag(library.Entries[11]);
+        WeakReference<MediaTagCountIndex> previous = WeakCountIndex(page);
+        page.RefreshUserData();
+        await page.PresentTask;
+        await page.TagCountTask;
+        Assert.Equal(0, CountIndex(page).Reused);
+        Assert.Equal(2, Assert.Single(page.TagCounts!.Own).Count);
+        return previous;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference<MediaTagCountIndex> WeakCountIndex(MediaPage page) => new(CountIndex(page));

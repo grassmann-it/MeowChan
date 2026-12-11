@@ -329,7 +329,8 @@ public sealed class TaggingPagePanelTests
         popover.Input.Text = "draft in popup";
         await fixture.WaitAsync(() => popover.Input.IsKeyboardFocusWithin, "tag field focus");
 
-        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom);
+        Point titleHit = Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, grip));
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom, localStart: titleHit);
         Assert.True(fixture.Page.IsPanelAtBottom);
         Assert.Same(editor, QuickTagPopover.Current);
         Assert.Equal("draft in popup", popover.Input.Text);
@@ -470,7 +471,8 @@ public sealed class TaggingPagePanelTests
         Button chip = fixture.FindOrDefault<Button>(fixture.Panel, "ReaderMediaSidebarTagsEmpty") ?? fixture.Find<Button>(fixture.Panel, EditId);
         fixture.Click(chip);
         Control popup = await fixture.WaitForPopoverAsync();
-        Assert.Contains("file-4.png", fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        Assert.Equal(QuickTagPopover.DockHeading, fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        await fixture.ShowsAsync(4);
         Button stamp = fixture.Find<Button>(popup, "TaggingTagPopoverStamp");
         Assert.True(stamp.IsEffectivelyEnabled);
         fixture.Click(stamp);
@@ -667,7 +669,13 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitForEditorAsync();
         fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
         popup = await fixture.WaitForPopoverAsync();
-        Assert.Contains("file-3.png", fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        Assert.Equal(QuickTagPopover.DockHeading, fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        QuickTagSurface editor = Assert.IsType<QuickTagSurface>(QuickTagPopover.Current?.Surface);
+        editor.Input.Text = "available file tag";
+        Assert.True(await editor.CommitTypedAsync());
+        await fixture.WaitAsync(() => fixture.StoredTags(3).Contains("available file tag"), "the tag on the next available asset");
+        for (int number = 1; number <= fixture.Items.Length; number++)
+            Assert.Equal(number == 3 ? new[] { "available file tag" } : Array.Empty<string>(), fixture.StoredTags(number));
         fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
     }, missing: 2);
 
@@ -688,7 +696,8 @@ public sealed class TaggingPagePanelTests
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         Control listArea = fixture.Find<Control>(fixture.Window, "TaggingListArea");
         Rect list = BoundsIn(listArea, fixture.Window), panel = BoundsIn(fixture.Panel, fixture.Window);
-        Assert.InRange(panel.Width, Math.Min(panelWidth, width - 646) - .5, Math.Min(panelWidth, width - 646) + .5);
+        double expectedWidth = Math.Min(panelWidth, fixture.Page.Bounds.Width - 640 - MediaPage.HandleWidth);
+        Assert.InRange(panel.Width, expectedWidth - .5, expectedWidth + .5);
         Assert.InRange(panel.Top, -.5, .5);
         Assert.True(panel.Top < list.Top);
         Control handleTop = fixture.Find<Control>(fixture.Window, HandleId);
@@ -721,9 +730,11 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap, "the starting decode before dragging");
         // The first decode goes back to the cache once the larger one is shown; keep its size, not the bitmap.
         int before = ((Bitmap)fixture.Picture.Source!).PixelSize.Width;
-        GridSplitter handle = fixture.Find<GridSplitter>(fixture.Window, HandleId);
+        PanelResizeGrip handle = fixture.Find<PanelResizeGrip>(fixture.Window, HandleId);
         Assert.True(handle.Focus());
         Point center = BoundsIn(handle, fixture.Window).Center;
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Assert.Contains(handle, Assert.IsAssignableFrom<Visual>(fixture.Window.InputHitTest(center)).GetSelfAndVisualAncestors());
         const int drag = 96;
         Point end = new(center.X + (left ? drag : -drag), center.Y);
         fixture.Window.MouseDown(center, MouseButton.Left);

@@ -787,23 +787,22 @@ public sealed class SavedMediaReaderTests
             tiles.SelectedItem = first;
             page.TickMediaSidebarFollow();
             WaitUntil(() => sidebar.Load.ShownSource == new PixelSize(17, 11));
-            // W112-72 §§1,3: “Die Leisten nehmen im Overlay nie Layoutplatz”.
+            // The shared stage keeps its action bar outside the picture.
             sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true });
             FocusSidebarFrame(sidebar);
             Layout(window);
-            Control overlay = ById<Control>(sidebar, "ReaderMediaSidebarOverlay");
+            Button enlarge = Assert.IsType<Button>(sidebar.StageBar?.Gallery);
             Image picture = ById<Image>(sidebar, "ReaderMediaSidebarPicture");
             Point imagePoint = HitPoint(window, picture);
-            Assert.False(overlay.IsVisualAncestorOf(Assert.IsAssignableFrom<Visual>(window.InputHitTest(imagePoint))));
+            Assert.False(sidebar.StageBar!.IsVisualAncestorOf(Assert.IsAssignableFrom<Visual>(window.InputHitTest(imagePoint))));
             PressKey(window, PhysicalKey.M);
             BooruComponentDispatcher.Wait(page.FavoriteKeyTask);
             MiddleClick(imagePoint, imagePoint);
             Assert.Equal(first.Asset.Path, Assert.Single(opened));
-            sidebar.RevealBars();
-            Point overlayPoint = HitPoint(window, overlay);
-            MiddleClick(overlayPoint, overlayPoint);
+            Point actionPoint = HitPoint(window, enlarge);
+            MiddleClick(actionPoint, actionPoint);
             Assert.Single(opened);
-            MiddleClick(imagePoint, overlayPoint);
+            MiddleClick(imagePoint, actionPoint);
             Assert.Single(opened);
 
             window.MouseDown(imagePoint, MouseButton.Middle, RawInputModifiers.None);
@@ -1005,8 +1004,7 @@ public sealed class SavedMediaReaderTests
         TextBlock heading = ById<TextBlock>(window, "ReaderMediaSidebarHeading");
         Control Target(ArchiveAssetRow row) => grid ? ById<ListBoxItem>(tiles, "ArchiveMediaTile", row)
             : ById<DataGridRow>(table, "ArchiveMediaTableRow", row);
-        void AssertShown(int index, PixelSize size) => WaitUntil(() => heading.IsEffectivelyVisible
-            && heading.Text == rows[index].Version && sidebar.Load.ShownSource == size);
+        void AssertShown(int index, PixelSize size) => WaitUntil(() => ShowsRevision(sidebar, heading, rows[index], size));
 
         Assert.True(page.IsMediaSidebarShown);
         Control first = Target(rows[0]);
@@ -1068,7 +1066,7 @@ public sealed class SavedMediaReaderTests
         Assert.Equal(rows, page.SelectedMediaRows());
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
         TextBlock heading = ById<TextBlock>(sidebar, "ReaderMediaSidebarHeading");
-        WaitUntil(() => heading.IsEffectivelyVisible && heading.Text == rows[1].Version);
+        WaitUntil(() => ShowsRevision(sidebar, heading, rows[1], new PixelSize(19, 13)));
 
         Assert.True(list.IsKeyboardFocusWithin);
         PressKey(window, PhysicalKey.Q);
@@ -1080,6 +1078,13 @@ public sealed class SavedMediaReaderTests
             paths => Assert.Equal(rows.Select(row => row.Asset.Path), paths),
             paths => Assert.Equal(rows[1].Asset.Path, Assert.Single(paths)));
     }, gridPreference: grid);
+
+    private static bool ShowsRevision(ReaderMediaSidebar sidebar, TextBlock heading, ArchiveAssetRow row, PixelSize size)
+    {
+        string key = $"saved\n{ThreadId}\n{row.Manifest.Directory}\n{row.Asset.AssetId}\n{row.Asset.Sha256}";
+        return heading.IsEffectivelyVisible && heading.Text == row.Name
+            && sidebar.DescribedMediumKey == key && sidebar.Load.ShownKey == key && sidebar.Load.ShownSource == size;
+    }
 
     [Theory]
     [InlineData("de", false)]

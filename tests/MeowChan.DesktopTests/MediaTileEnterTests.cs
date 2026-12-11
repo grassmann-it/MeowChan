@@ -178,22 +178,32 @@ public sealed class MediaTileEnterTests
     });
 
     [Fact]
-    public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() => Run(fixture =>
+    public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
         fixture.Grid.SelectedIndex = -1;
         MediaPage page = fixture.Page;
         page.RestoreLayout(page.PageLayout with { Panel = true });
-        ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-        WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
-        Assert.True(empty.IsVisible);
-        Border icon = Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
-        Assert.Equal(40d, icon.Width);
-        Assert.Equal(40d, icon.Height);
-        Assert.Equal(Texts.T("emptyState.media.noPicture"), empty.Title);
-        Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
-        Assert.Null(empty.Action);
-        fixture.Grid.SelectedIndex = 0;
-        Assert.False(empty.IsVisible);
+        Window window = new() { Content = fixture.RootControl, Width = 1600, Height = 800 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+            Assert.True(empty.IsEffectivelyVisible);
+            Border icon = Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
+            Assert.True(icon.IsEffectivelyVisible);
+            Assert.Equal(new Size(40, 40), icon.Bounds.Size);
+            Assert.Equal(Texts.T("emptyState.media.noPicture"), empty.Title);
+            Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
+            Assert.Null(empty.Action);
+            fixture.Grid.SelectedIndex = 0;
+            ContextGestures.Settle(window);
+            Assert.False(empty.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
     });
 
     [Fact]
@@ -390,16 +400,19 @@ public sealed class MediaTileEnterTests
             // Without the image load, stand in for its result: the shown file was checked (73-2: actions wait for that check).
             panel.SetImageVerification(true);
 
-            // Attach the header to the page so the real key event bubbles through both.
+            // Attach the stage to the page so key events bubble through the panel and page.
             _page.ApplyTemplate();
             _page.Presenter!.UpdateChild();
-            Assert.Contains(panel, panel.Open.GetVisualAncestors());
-            Assert.Contains(_page, panel.Open.GetVisualAncestors());
             _page.RestorePanelPost(expanded: false);
-            Assert.True(panel.Open.IsEffectivelyVisible && panel.Open.IsEffectivelyEnabled);
-            Assert.True(panel.Open.Focusable);
+            MediaStageBar bar = Assert.IsType<MediaStageBar>(panel.StageBar);
+            Button enlarge = Assert.IsType<Button>(bar[MediaStageSlot.Enlarge]);
+            Assert.Contains(enlarge, bar.VisibleControls());
+            Assert.Contains(panel, enlarge.GetVisualAncestors());
+            Assert.Contains(_page, enlarge.GetVisualAncestors());
+            Assert.True(enlarge.IsEffectivelyVisible && enlarge.IsEffectivelyEnabled);
+            Assert.True(enlarge.Focusable);
             Assert.True(panel.Frame.Focusable);
-            return SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarOpen");
+            return enlarge;
         }
 
         internal Control Container(int index) => Grid.ContainerFromIndex(index)

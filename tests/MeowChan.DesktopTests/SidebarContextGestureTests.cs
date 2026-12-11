@@ -205,11 +205,7 @@ public sealed class SidebarContextGestureTests
 
         Assert.True(page.NameFilter.Focus());
         ContextGestures.Click(picture);
-        Assert.True(frame.IsFocused, "A single click must focus the panel after the occurrence changes.");
-        Assert.Empty(galleryPaths);
-        Point imageCenter = new Rect(picture.Bounds.Size).Center;
-        ContextGestures.DoubleClick(picture, new Point(imageCenter.X + picture.Bounds.Width / 3, imageCenter.Y));
-        await BooruTestSupport.WaitAsync(() => galleryPaths.Count != 0, "the new occurrence to open in the gallery");
+        await BooruTestSupport.WaitAsync(() => galleryPaths.Count != 0, "one picture click to open the new occurrence in the gallery");
         Assert.Equal(media[1].Path, Assert.Single(galleryPaths));
 
         ContextGestures.MiddleClick(picture);
@@ -300,8 +296,6 @@ public sealed class SidebarContextGestureTests
             sidebar = await MediaSidebarAsync(window, page, "a.png");
             mediaMenu = () => page.MediaMenu;
         }
-        Image picture = Picture(sidebar);
-        ContextGestures.Click(picture);
         QuickTagSurface editor = await OpenDockTagPopupAsync(sidebar, expectedTags: 1);
         Button chip = Assert.Single(editor.AssignedButtons).Chip;
         Assert.True(chip.IsTabStop);
@@ -334,9 +328,8 @@ public sealed class SidebarContextGestureTests
         List<string> opened = [];
         window.OpenFileForTests = path => { opened.Add(path); return Task.CompletedTask; };
         Image picture = Picture(sidebar);
-        ContextGestures.Click(picture);
-        Button close = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarClose");
-        Button edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
+        Button close = sidebar.Close;
+        Button edit = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
 
         ContextGestures.MiddleClick(close);
         ContextGestures.MiddleClick(edit);
@@ -360,15 +353,13 @@ public sealed class SidebarContextGestureTests
         window.OpenFileForTests = path => { opened.Add(path); return Task.CompletedTask; };
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.SidebarInlineVideo);
         await page.InlineVideo.ConfigureAsync(page.InlineVideo.Options with { Enabled = true, SidebarAutoplay = false });
-        sidebar.LimitPicture(120, 120);
         slot.Offer(page.InlineVideo, "idle-video", _ => Task.FromResult<GalleryEntry?>(null), "Video with narrow poster");
         ContextGestures.Settle(window);
         Button activator = slot.Activator;
         Assert.True(activator.IsEffectivelyVisible);
         Image poster = Picture(sidebar);
         Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, activator));
-        Point margin = new(8, posterCenter.Y);
-        Assert.True(posterCenter.X - poster.Bounds.Width / 2 > margin.X);
+        Point margin = PointOutsidePicture(activator, poster);
 
         ContextGestures.MiddleClick(activator, margin);
         ContextGestures.Press(activator, MouseButton.Middle, posterCenter);
@@ -453,14 +444,17 @@ public sealed class SidebarContextGestureTests
         foreach (string name in tags)
             await window.SessionHost.DefineAndSetMediaSubjectTagAsync(name, media[0].Subject);
         (ReaderMediaSidebar sidebar, _, Func<ContextMenu?> menu) = await OpenPreviewAsync(window, reader);
-        Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
-        QuickTagPopover popup = await RateAndTagWindowFixture.OpenEditorAsync(window);
-        await BooruTestSupport.WaitAsync(() => popup.Surface?.AssignedButtons.Count == tags.Length, "the assigned tags in the popup");
-        QuickTagSurface editor = popup.Surface!;
+        Button rate = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
+        await BooruTestSupport.WaitAsync(() => rate.IsEffectivelyVisible && rate.IsEffectivelyEnabled, "the visible stage's rating action");
+        ContextGestures.KeyStroke(rate, Key.Space, PhysicalKey.Space);
+        QuickTagSurface editor = await WaitForTagTargetAsync();
+        QuickTagPopover popup = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        await BooruTestSupport.WaitAsync(() => editor.AssignedButtons.Count == tags.Length, "the assigned tags in the popup");
         Button first = editor.AssignedButtons[0].Chip;
         Button last = editor.AssignedButtons[^1].Chip;
         Assert.True(first.Focus(NavigationMethod.Tab));
-        TopLevel popupRoot = TopLevel.GetTopLevel(first)!;
+        TopLevel popupRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(popup.Frame));
+        Assert.Same(popupRoot, TopLevel.GetTopLevel(first));
         for (int i = 0; i < tags.Length * 2 && !last.IsFocused; i++) Tab();
         Assert.True(last.IsFocused);
         ContextGestures.ShiftF10(last);
@@ -557,7 +551,6 @@ public sealed class SidebarContextGestureTests
         Image picture = Picture(sidebar);
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
         frame.Focusable = true;
-        sidebar.LimitPicture(120, 120);
         ContextGestures.Settle(window);
         object? previous = picture.Source;
         if (host != "saved")
@@ -618,15 +611,7 @@ public sealed class SidebarContextGestureTests
             resumeDecode.TrySetResult();
         }
 
-        Point MarginPoint()
-        {
-            sidebar.LimitPicture(120, 120);
-            ContextGestures.Settle(window);
-            Point middle = Assert.IsType<Point>(picture.TranslatePoint(new Rect(picture.Bounds.Size).Center, frame));
-            Point margin = new(8, middle.Y);
-            Assert.True(middle.X - picture.Bounds.Width / 2 > margin.X);
-            return margin;
-        }
+        Point MarginPoint() => PointOutsidePicture(frame, picture);
 
         (string Name, Action Run)[] ContextActions() =>
         [
@@ -645,6 +630,29 @@ public sealed class SidebarContextGestureTests
             finally { ContextClick.MacOSForTests = null; }
         }
     });
+
+    private static Point PointOutsidePicture(Control frame, Image picture)
+    {
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(frame));
+        ContextGestures.Settle(root);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Point imageOrigin = Assert.IsType<Point>(picture.TranslatePoint(default, root));
+        Rect image = new(imageOrigin, picture.Bounds.Size);
+        Point frameOrigin = Assert.IsType<Point>(frame.TranslatePoint(default, root));
+        Rect bounds = new(frameOrigin, frame.Bounds.Size);
+        Point[] candidates =
+        [
+            new((bounds.X + image.X) / 2, image.Center.Y),
+            new((bounds.Right + image.Right) / 2, image.Center.Y),
+            new(image.Center.X, (bounds.Y + image.Y) / 2),
+            new(image.Center.X, (bounds.Bottom + image.Bottom) / 2)
+        ];
+        foreach (Point point in candidates)
+            if (bounds.Contains(point) && !image.Contains(point) && root.InputHitTest(point) is Visual hit
+                && hit.GetSelfAndVisualAncestors().Contains(frame))
+                return Assert.IsType<Point>(root.TranslatePoint(point, frame));
+        throw new InvalidOperationException($"No visible point of {frame.Name} outside the picture {image} in {bounds}.");
+    }
 
     [Theory]
     [InlineData(false)]
@@ -720,7 +728,7 @@ public sealed class SidebarContextGestureTests
     [InlineData("mark")]
     [InlineData("unmark")]
     [InlineData("enter")]
-    [InlineData("double-click")]
+    [InlineData("picture-click")]
     public void ReaderThumbnailActsOnlyForThePostAndAttachmentItShows(string input) => Run(async (window, media) =>
     {
         long now = 0;
@@ -728,8 +736,10 @@ public sealed class SidebarContextGestureTests
         (ArchivePage page, ReaderMediaSidebar sidebar) = await OpenReaderAsync(window);
         ListBox posts = SidePanelDesignTests.ById<ListBox>(page, "ArchivePosts");
         ArchivePostRow next = Assert.Single(posts.Items.OfType<ArchivePostRow>(), post => post.Id == "44");
-        ListBoxItem previousThumbnail = SidebarSecondThumbnail(sidebar);
-        Assert.Contains("b.png", AutomationProperties.GetName(previousThumbnail));
+        Assert.False(sidebar.StripVisible);
+        await AdvanceReaderStageAsync(window, page, sidebar, "b.png");
+        Control frame = sidebar.Frame;
+        frame.Focusable = true;
         List<GalleryEntryKey> gallery = [];
         page.OpenGallery = (_, entry, _) =>
         {
@@ -754,30 +764,42 @@ public sealed class SidebarContextGestureTests
             return Task.CompletedTask;
         };
 
+        Image picture = Picture(sidebar);
+        bool opensGallery = input is "enter" or "picture-click";
+        if (opensGallery) ContextGestures.Press(picture, MouseButton.Left);
         posts.SelectedItem = next;
         ContextGestures.Settle(window);
         Assert.Same(next, posts.SelectedItem);
-        Assert.Contains("a.png", sidebar.HeaderLine);
-        Assert.Same(previousThumbnail, SidebarSecondThumbnail(sidebar));
+        Assert.Contains("b.png", sidebar.HeaderLine);
+        Assert.Equal(1, page.MediaSidebarIndex);
 
-        Invoke(previousThumbnail);
-        await page.FavoriteKeyTask;
-        Assert.False(page.ArchiveMediaMenu?.IsOpen == true);
+        if (!opensGallery)
+        {
+            Invoke();
+            await page.FavoriteKeyTask;
+            if (page.ArchiveMediaMenu is { IsOpen: true } staleMenu)
+            {
+                MenuProbe.Entry edit = Assert.Single(MenuProbe.Entries(staleMenu), item => item.Id == "media.rating.edit");
+                if (edit.Enabled) edit.Activate();
+                Assert.Null(QuickTagPopover.Current);
+                if (staleMenu.IsOpen) staleMenu.Close();
+            }
+        }
         Assert.Empty(favorites);
         Assert.Empty(gallery);
-        Assert.Contains("a.png", sidebar.HeaderLine);
-        Assert.Equal(0, sidebar.StripCurrent);
         Assert.All(media, file => Assert.Empty(ReadSavedTags(window).TagsOf(file.Subject)));
 
         now += ReaderMediaSidebarRules.FollowIntervalMs;
         page.TickMediaSidebarFollow();
         await BooruTestSupport.WaitAsync(() => sidebar.HeaderLine.Contains("c.png", StringComparison.Ordinal)
             && Picture(sidebar).IsEffectivelyVisible && !sidebar.IsDimmed, "the Reader to present the next post");
-        await page.MediaSidebarStripTask;
-        ContextGestures.Settle(window);
-        ListBoxItem thumbnail = SidebarSecondThumbnail(sidebar);
-        Assert.Contains("d.png", AutomationProperties.GetName(thumbnail));
-        Invoke(thumbnail);
+        await AdvanceReaderStageAsync(window, page, sidebar, "d.png", pointer: !opensGallery);
+        if (opensGallery)
+        {
+            ContextGestures.Release(picture, MouseButton.Left);
+            Assert.Empty(gallery);
+        }
+        Invoke();
         await page.FavoriteKeyTask;
         switch (input)
         {
@@ -791,8 +813,8 @@ public sealed class SidebarContextGestureTests
                 Assert.All(media.Take(3), file => Assert.Empty(tags.TagsOf(file.Subject)));
                 break;
             case "enter":
-            case "double-click":
-                await BooruTestSupport.WaitAsync(() => gallery.Count != 0, "the thumbnail to open in the gallery");
+            case "picture-click":
+                await BooruTestSupport.WaitAsync(() => gallery.Count != 0, "the stage to open the second attachment in the gallery");
                 GalleryEntryKey entry = Assert.Single(gallery);
                 Assert.Equal("44", entry.PostId);
                 Assert.Equal(1, entry.AttachmentPosition);
@@ -806,17 +828,17 @@ public sealed class SidebarContextGestureTests
                 break;
         }
 
-        void Invoke(ListBoxItem thumbnail)
+        void Invoke()
         {
             switch (input)
             {
-                case "right-click": ContextGestures.RightClick(thumbnail); break;
-                case "menu-key": ContextGestures.MenuKey(thumbnail); break;
-                case "favorite": ContextGestures.KeyStroke(thumbnail, Key.F, PhysicalKey.F); break;
-                case "mark": ContextGestures.KeyStroke(thumbnail, Key.M, PhysicalKey.M); break;
-                case "unmark": ContextGestures.KeyStroke(thumbnail, Key.U, PhysicalKey.U); break;
-                case "enter": ContextGestures.KeyStroke(thumbnail, Key.Enter, PhysicalKey.Enter); break;
-                case "double-click": ContextGestures.DoubleClick(thumbnail); break;
+                case "right-click": ContextGestures.RightClick(picture); break;
+                case "menu-key": ContextGestures.MenuKey(frame); break;
+                case "favorite": ContextGestures.KeyStroke(frame, Key.F, PhysicalKey.F); break;
+                case "mark": ContextGestures.KeyStroke(frame, Key.M, PhysicalKey.M); break;
+                case "unmark": ContextGestures.KeyStroke(frame, Key.U, PhysicalKey.U); break;
+                case "enter": ContextGestures.KeyStroke(frame, Key.Enter, PhysicalKey.Enter); break;
+                case "picture-click": ContextGestures.Click(picture, point: new Point(picture.Bounds.Width * .75, picture.Bounds.Height / 2)); break;
             }
         }
     }, readerStrip: true);
@@ -827,45 +849,37 @@ public sealed class SidebarContextGestureTests
         long now = 0;
         window.ArchivePage.UseManualReaderTicks(() => now);
         (ArchivePage page, ReaderMediaSidebar sidebar) = await OpenReaderAsync(window);
-        await page.MediaSidebarStripTask;
         ListBox posts = SidePanelDesignTests.ById<ListBox>(page, "ArchivePosts");
         ArchivePostRow post = Assert.IsType<ArchivePostRow>(posts.SelectedItem);
         ArchiveAttachmentRow old = Assert.Single(post.Attachments, item => item.Attachment.Position == 1);
-        ListBoxItem thumbnail = SidebarSecondThumbnail(sidebar);
-        Assert.Contains("b.png", AutomationProperties.GetName(thumbnail));
-        Assert.True(sidebar.HasStripPicture(1));
+        await AdvanceReaderStageAsync(window, page, sidebar, "b.png");
+        Image picture = Picture(sidebar);
+        string? oldKey = sidebar.Load.ShownKey;
 
         List<string> opened = [];
         page.OpenGallery = (_, _, _) => { opened.Add("b.png"); return Task.CompletedTask; };
-        TaskCompletionSource loading = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ArchiveAttachmentRow replacement = old with
         {
             Attachment = old.Attachment with { OriginalFileName = "b-revised.png", AttachmentRevisionKey = "revised" },
-            OpenPreview = () => opened.Add("b-revised.png"),
-            LoadStripThumbnail = async (_, _, token) => { await loading.Task.WaitAsync(token); return null; }
+            OpenPreview = () => opened.Add("b-revised.png")
         };
         ArchivePostRow revised = post with { Attachments = [.. post.Attachments.Select(row => ReferenceEquals(row, old) ? replacement : row)] };
-        try
-        {
-            posts.ItemsSource = new[] { revised };
-            posts.SelectedItem = revised;
-            ContextGestures.Settle(window);
-            Assert.Same(thumbnail, SidebarSecondThumbnail(sidebar));
+        ContextGestures.Press(picture, MouseButton.Left);
+        posts.ItemsSource = new[] { revised };
+        posts.SelectedItem = revised;
+        now += ReaderMediaSidebarRules.FollowIntervalMs;
+        page.TickMediaSidebarFollow();
+        await page.MediaSidebarTask;
+        Assert.Same(revised, posts.SelectedItem);
+        Assert.Equal(1, page.MediaSidebarIndex);
+        Assert.Contains("b-revised.png", sidebar.HeaderLine);
+        Assert.NotEqual(oldKey, sidebar.DescribedMediumKey);
 
-            ContextGestures.DoubleClick(thumbnail);
-            Assert.Empty(opened);
-
-            now += ReaderMediaSidebarRules.FollowIntervalMs;
-            page.TickMediaSidebarFollow();
-            ContextGestures.Settle(window);
-            ListBoxItem current = SidebarSecondThumbnail(sidebar);
-            Assert.Contains("b-revised.png", AutomationProperties.GetName(current));
-            Assert.False(sidebar.HasStripPicture(1));
-
-            ContextGestures.KeyStroke(current, Key.Enter, PhysicalKey.Enter);
-            Assert.Equal("b-revised.png", Assert.Single(opened));
-        }
-        finally { loading.TrySetResult(); }
+        ContextGestures.Release(picture, MouseButton.Left);
+        Assert.Empty(opened);
+        sidebar.Frame.Focusable = true;
+        ContextGestures.KeyStroke(sidebar.Frame, Key.Enter, PhysicalKey.Enter);
+        Assert.Equal("b-revised.png", Assert.Single(opened));
     });
 
     [Theory]
@@ -877,7 +891,7 @@ public sealed class SidebarContextGestureTests
         long now = 0;
         window.ArchivePage.UseManualReaderTicks(() => now);
         (ArchivePage page, ReaderMediaSidebar sidebar) = await OpenReaderAsync(window);
-        await page.MediaSidebarStripTask;
+        await AdvanceReaderStageAsync(window, page, sidebar, "b.png");
         ListBox posts = SidePanelDesignTests.ById<ListBox>(page, "ArchivePosts");
         ArchivePostRow post = Assert.IsType<ArchivePostRow>(posts.SelectedItem);
         ArchiveAttachmentRow old = Assert.Single(post.Attachments, row => row.Attachment.Position == 1);
@@ -887,14 +901,9 @@ public sealed class SidebarContextGestureTests
         ArchiveAttachmentRow replacement = old with
         {
             Attachment = old.Attachment with { ExpectedMd5 = other.Attachment.ExpectedMd5 },
-            // A context click can select the thumbnail for the full preview too.
-            ResolveEntry = other.ResolveEntry,
-            LoadStripThumbnail = async (width, height, token) =>
-            {
-                await loadReplacement.Task.WaitAsync(token);
-                return await other.LoadStripThumbnail!(width, height, token);
-            }
+            ResolveEntry = other.ResolveEntry
         };
+        replacement.SetDisplayEntry(other.DisplayEntry);
         MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(Path.GetDirectoryName(media[0].Path)!);
         Assert.Equal(media[1].Path, MediaAttachmentResolver.Resolve(manifest, Thread, post.Id, old.Attachment)?.Asset.Path);
         Assert.Equal(media[0].Path, MediaAttachmentResolver.Resolve(manifest, Thread, post.Id, replacement.Attachment)?.Asset.Path);
@@ -905,10 +914,10 @@ public sealed class SidebarContextGestureTests
         page.ToggleArchiveFavoriteAsync = entry => Record(entry.Asset.Path);
         page.CopyFilePathAsync = Record;
         page.OpenMediaExternallyAsync = entry => Record(entry.Asset.Path);
-        ListBoxItem thumbnail = SidebarSecondThumbnail(sidebar);
-        Assert.True(sidebar.HasStripPicture(1));
-        await InvokeIfOpenAsync(thumbnail);
-        await BooruTestSupport.WaitAsync(() => targets.Count > 0, "the original thumbnail file command");
+        Image picture = Picture(sidebar);
+        string? originalKey = sidebar.Load.ShownKey;
+        await InvokeIfOpenAsync(picture);
+        await BooruTestSupport.WaitAsync(() => targets.Count > 0, "the original file command");
         Assert.Equal(media[1].Path, Assert.Single(targets));
         targets.Clear();
 
@@ -916,41 +925,92 @@ public sealed class SidebarContextGestureTests
         posts.ItemsSource = new[] { revised };
         posts.SelectedItem = revised;
         ContextGestures.Settle(window);
-        Assert.Same(thumbnail, SidebarSecondThumbnail(sidebar));
-        await InvokeIfOpenAsync(thumbnail);
+        Assert.Equal(originalKey, sidebar.Load.ShownKey);
+        await InvokeIfOpenAsync(picture, waitForEnabled: false);
         Assert.DoesNotContain(media[0].Path, targets);
 
         now += ReaderMediaSidebarRules.FollowIntervalMs;
+        sidebar.BeforePreviewDecodeForTests = (path, token) => path == media[0].Path ? loadReplacement.Task.WaitAsync(token) : Task.CompletedTask;
         try
         {
             page.TickMediaSidebarFollow();
-            ContextGestures.Settle(window);
-            Assert.False(sidebar.HasStripPicture(1), "The new binding must release the old file's thumbnail.");
+            await BooruTestSupport.WaitAsync(() => sidebar.IsShowingStalePicture && sidebar.DescribedMediumKey != originalKey,
+                "the changed checksum to retire the previous picture's actions");
+            await InvokeIfOpenAsync(picture, waitForEnabled: false);
+            Assert.DoesNotContain(media[0].Path, targets);
         }
-        finally { loadReplacement.TrySetResult(); }
-        await Task.WhenAll(page.MediaSidebarTask, page.MediaSidebarStripTask);
+        finally { loadReplacement.TrySetResult(); sidebar.BeforePreviewDecodeForTests = null; }
+        await page.MediaSidebarTask;
         ContextGestures.Settle(window);
-        Assert.True(sidebar.HasStripPicture(1));
+        Assert.Equal(1, page.MediaSidebarIndex);
+        Assert.False(sidebar.IsShowingStalePicture);
+        Assert.NotEqual(originalKey, sidebar.Load.ShownKey);
         targets.Clear();
-        await InvokeIfOpenAsync(SidebarSecondThumbnail(sidebar));
-        await BooruTestSupport.WaitAsync(() => targets.Count > 0, "the replacement thumbnail file command");
+        await InvokeIfOpenAsync(picture);
+        await BooruTestSupport.WaitAsync(() => targets.Count > 0, "the replacement file command");
         Assert.Equal(media[0].Path, Assert.Single(targets));
 
-        async Task InvokeIfOpenAsync(ListBoxItem item)
+        if (command == "media.open-external")
+        {
+            GalleryEntry original = Assert.IsType<GalleryEntry>(await old.ResolveEntry!(CancellationToken.None));
+            GalleryEntry resolved = Assert.IsType<GalleryEntry>(await replacement.ResolveEntry!(CancellationToken.None));
+            await CheckLegacyFilmstripAsync(resolved, original, media[0].Path, media[1].Path);
+        }
+
+        async Task InvokeIfOpenAsync(Control item, bool waitForEnabled = true)
         {
             ContextGestures.RightClick(item);
             if (page.ArchiveMediaMenu is not { IsOpen: true } menu) return;
-            await BooruTestSupport.WaitAsync(() => MenuProbe.Entries(menu).Any(entry => entry.Id == command && entry.Enabled),
-                "the file command to be ready");
+            if (waitForEnabled)
+                await BooruTestSupport.WaitAsync(() => MenuProbe.Entries(menu).Any(entry => entry.Id == command && entry.Enabled),
+                    "the file command to be ready");
             MenuProbe.Entry action = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == command);
-            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(action.Item));
-            Point center = action.Item.TranslatePoint(new Rect(action.Item.Bounds.Size).Center, root)!.Value;
-            Assert.Contains(action.Item, Assert.IsAssignableFrom<Visual>(root.InputHitTest(center)).GetSelfAndVisualAncestors());
-            action.Activate();
+            if (action.Enabled)
+                ContextGestures.ClickMenuItem(action.Item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(action.Item)));
             ContextGestures.Settle(window);
             if (menu.IsOpen) menu.Close();
         }
     }, legacy: true);
+
+    private static async Task CheckLegacyFilmstripAsync(GalleryEntry replacement, GalleryEntry original, string newPath, string oldPath)
+    {
+        List<string> opened = [];
+        PostMediaView view = new() { Width = 460 };
+        view.Configure(null, () => (280, 4), null);
+        view.Items = [replacement, original];
+        view.MediaAction = (action, entry) =>
+        {
+            Assert.Equal(InspectorPreviewAction.OpenExternal, action);
+            opened.Add(entry.Asset.Path);
+        };
+        view.SetDecodePaused(false);
+        Window owner = new() { Width = 500, Height = 520, Content = view };
+        try
+        {
+            owner.Show();
+            ContextGestures.Settle(owner);
+            ContextGestures.RightClick(Assert.IsType<ListBoxItem>(view.Filmstrip.ItemAt(1)));
+            ContextMenu menu = Assert.IsType<ContextMenu>(view.Filmstrip.ContextMenu);
+            Assert.True(menu.IsOpen);
+            MenuProbe.Entry oldAction = Assert.Single(MenuProbe.Entries(menu), item => item.Id == "media.open-external");
+            oldAction.Activate();
+            await BooruTestSupport.WaitAsync(() => opened.Count > 0, "the original legacy filmstrip file command");
+            Assert.Equal(oldPath, Assert.Single(opened));
+
+            // Same slot, changed entry. The old command must not address the replacement.
+            view.Items = [original, replacement];
+            oldAction.Item.Command!.Execute(null);
+            Assert.Equal(oldPath, Assert.Single(opened));
+            ContextGestures.Settle(owner);
+            ContextGestures.RightClick(Assert.IsType<ListBoxItem>(view.Filmstrip.ItemAt(1)));
+            menu = Assert.IsType<ContextMenu>(view.Filmstrip.ContextMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Single(MenuProbe.Entries(menu), item => item.Id == "media.open-external").Activate();
+            await BooruTestSupport.WaitAsync(() => opened.Count > 1, "the replacement legacy filmstrip file command");
+            Assert.Equal(new[] { oldPath, newPath }, opened);
+        }
+        finally { owner.Close(); }
+    }
 
     [Fact]
     public void ControlClickOnADetachedReaderThumbnailOpensThatFilesMenu() => Run(async (window, media) =>
@@ -964,15 +1024,14 @@ public sealed class SidebarContextGestureTests
         {
             detached.Show();
             detached.PlatformImpl!.Activated?.Invoke();
-            await BooruTestSupport.WaitAsync(() =>
-            {
-                detached.UpdateLayout();
-                return page.MediaSidebar is { StripVisible: true } sidebar && sidebar.HasStripPicture(1);
-            }, "the detached reader's thumbnail strip");
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            ContextGestures.Settle(detached);
+            Assert.Same(detached, TopLevel.GetTopLevel(sidebar));
+            await AdvanceReaderStageAsync(detached, page, sidebar, "b.png");
             List<string> paths = [];
             page.CopyFilePathAsync = path => { paths.Add(path); return Task.CompletedTask; };
             ContextClick.MacOSForTests = true;
-            ContextGestures.ControlClick(SidebarSecondThumbnail(page.MediaSidebar!));
+            ContextGestures.ControlClick(Picture(sidebar));
             ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
             Assert.True(menu.IsOpen);
             Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-path").Activate();
@@ -1011,11 +1070,19 @@ public sealed class SidebarContextGestureTests
         Assert.Equal(media[0].Path, Assert.Single(manifest.GetPage(), asset => asset.AssetId == entry.Asset.AssetId).Path);
     }, readerStrip: true);
 
-    private static ListBoxItem SidebarSecondThumbnail(ReaderMediaSidebar sidebar)
+    internal static async Task AdvanceReaderStageAsync(TopLevel root, ArchivePage page, ReaderMediaSidebar sidebar, string file, bool pointer = true)
     {
-        Border thumbnail = Assert.Single(sidebar.GetVisualDescendants().OfType<Border>(), control =>
-            Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == "ReaderMediaSidebarThumbnail2");
-        return Assert.IsType<ListBoxItem>(ItemActivation.ContainerAt(thumbnail, sidebar.Strip));
+        Button next = Assert.IsType<MediaStageBar>(sidebar.StageBar).Next;
+        Assert.True(next.IsEffectivelyVisible && next.IsEffectivelyEnabled);
+        if (pointer) ContextGestures.Click(next);
+        else ContextGestures.KeyStroke(next, Key.Space, PhysicalKey.Space);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            root.UpdateLayout();
+            return page.MediaSidebarIndex == 1 && sidebar.HeaderLine.Contains(file, StringComparison.Ordinal)
+                && Picture(sidebar).IsEffectivelyVisible && !sidebar.IsShowingStalePicture;
+        }, "the Reader stage to show " + file + " as the second attachment");
+        await page.MediaSidebarTask;
     }
 
     [Theory]
@@ -1106,6 +1173,8 @@ public sealed class SidebarContextGestureTests
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
         TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int starts = 0;
+        int opens = 0;
+        page.OpenGallery = (_, _) => { opens++; return Task.CompletedTask; };
         Image picture = Picture(sidebar);
         object? old = picture.Source;
         sidebar.BeforePreviewDecodeForTests = (path, token) => path == media[1].Path ? resume.Task.WaitAsync(token) : Task.CompletedTask;
@@ -1128,10 +1197,13 @@ public sealed class SidebarContextGestureTests
             ContextGestures.Release(picture, MouseButton.Left, modifiers: RawInputModifiers.Control);
             await slot.ActivationTask;
             Assert.Equal(0, starts);
+            Assert.Equal(0, opens);
             Assert.False(menu()?.IsOpen == true);
-            ContextGestures.Click(slot.Activator);
+            ContextClick.MacOSForTests = null;
+            ContextGestures.KeyStroke(FocusMediaTile(window, page), Key.Space, PhysicalKey.Space);
             await slot.ActivationTask;
             Assert.Equal(1, starts);
+            Assert.Equal(0, opens);
         }
         finally { resume.TrySetResult(); sidebar.BeforePreviewDecodeForTests = null; ContextClick.MacOSForTests = null; }
     });
@@ -1158,19 +1230,22 @@ public sealed class SidebarContextGestureTests
             await BooruTestSupport.WaitAsync(() => sidebar.IsShowingStalePicture, "the pending poster");
             Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
             frame.Focusable = true;
-            Assert.True(frame.Focus());
+            if (reader) Assert.True(frame.Focus());
+            else FocusMediaTile(window, media!);
             slot.Offer(controller, "pending-video", _ => { starts++; return Task.FromResult<GalleryEntry?>(null); },
                 "b.mp4", posterKey: reader ? null : MediaPage.PanelVideoKey(media!.PanelRow!.Entry));
             Assert.True(sidebar.IsShowingStalePicture);
             ContextGestures.Settle(window);
-            Assert.True(slot.Activator.IsEffectivelyVisible);
-            Point posterPoint = new(40, 35);
-            Point position = Picture(sidebar).TranslatePoint(posterPoint, window)!.Value;
+            Image picture = Picture(sidebar);
+            Control target = reader ? slot.Activator : picture;
+            Assert.True(target.IsEffectivelyVisible);
+            Point posterPoint = new Rect(picture.Bounds.Size).Center;
+            Point position = picture.TranslatePoint(posterPoint, window)!.Value;
             window.MouseMove(position);
             await BooruTestSupport.WaitAsync(() =>
-                window.InputHitTest(position) is Visual hit && (ReferenceEquals(hit, slot.Activator) || slot.Activator.IsVisualAncestorOf(hit)),
-                "the arranged play button under the pointer");
-            ContextGestures.Click(slot.Activator, point: Picture(sidebar).TranslatePoint(posterPoint, slot.Activator));
+                window.InputHitTest(position) is Visual hit && (ReferenceEquals(hit, target) || target.IsVisualAncestorOf(hit)),
+                "the arranged video target under the pointer");
+            ContextGestures.Click(target, point: picture.TranslatePoint(posterPoint, target));
             await slot.ActivationTask;
             Assert.Equal(0, starts);
             Assert.True(work.IsKeyboardFocusWithin, "The rejected play click must return the keys to the working list.");
@@ -1194,6 +1269,15 @@ public sealed class SidebarContextGestureTests
             sidebar.BeforePreviewDecodeForTests = null;
         }
     });
+
+    internal static Control FocusMediaTile(Window window, MediaPage page)
+    {
+        page.FocusGrid();
+        ContextGestures.Settle(window);
+        Control focused = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+        Assert.Contains(page.Grid, focused.GetSelfAndVisualAncestors());
+        return focused;
+    }
 
     [Fact]
     public void InlineVideoOfferChangingDuringFactoryYieldDoesNotRegisterTheOldPlayer() => Run(async (window, media) =>
@@ -1268,7 +1352,9 @@ public sealed class SidebarContextGestureTests
 
     private static async Task<QuickTagSurface> OpenDockTagPopupAsync(ReaderMediaSidebar sidebar, int expectedTags)
     {
-        ContextGestures.Click(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag"));
+        Button rate = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
+        await BooruTestSupport.WaitAsync(() => rate.IsEffectivelyVisible && rate.IsEffectivelyEnabled, "the stage's rating action");
+        ContextGestures.Click(rate);
         await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current?.Surface?.AssignedButtons.Count == expectedTags,
             "the assigned tags in the popup");
         return QuickTagPopover.Current!.Surface!;

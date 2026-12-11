@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -451,8 +452,22 @@ public sealed class TaggingDecisionLogTests : IDisposable
             try
             {
                 viewer.StartTaggingMode(walk, owner);
-                Assert.Equal(new[] { "GalleryTaggingBack", "GalleryTaggingSkip", "GalleryTaggingFavorite", "GalleryTaggingStamp", "GalleryTaggingDone" },
-                    Assert.IsType<WrapPanel>(viewer.TaggingBackButton.Parent).Children.Select(child => child.Name));
+                UniformGrid walkActions = Assert.IsType<UniformGrid>(viewer.TaggingBackButton.Parent);
+                Assert.Equal(1, walkActions.Rows);
+                Assert.Equal(3, walkActions.Columns);
+                Assert.Equal(new[] { "GalleryTaggingBack", "GalleryTaggingSkip", "GalleryTaggingDone" },
+                    walkActions.Children.Select(child => child.Name));
+                MinLineWrapPanel actions = Assert.IsType<MinLineWrapPanel>(walkActions.Parent);
+                MinLineWrapPanel extraActions = Assert.IsType<MinLineWrapPanel>(actions.Children[1]);
+                Assert.Same(walkActions, actions.Children[0]);
+                Assert.Equal(new[] { "GalleryTaggingFavorite", "GalleryTaggingStamp" }, extraActions.Children.Select(child => child.Name));
+                window.UpdateLayout();
+                Assert.All(walkActions.Children.Concat(extraActions.Children), action =>
+                {
+                    Assert.True(action.IsEffectivelyVisible && action.Bounds.Width > 0);
+                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(action)));
+                });
+                Assert.All(walkActions.Children, action => Assert.Equal(viewer.TaggingBackButton.Bounds.Width, action.Bounds.Width, 0));
                 Check("command.gallery.previous", enabled: false);
                 GalleryTagPanelController controller = viewer.TagPanelController!;
                 await controller.Session.AddAsync("tagging-flow-test");

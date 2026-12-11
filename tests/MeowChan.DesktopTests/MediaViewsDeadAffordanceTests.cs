@@ -97,8 +97,9 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     public void BothHostsSayWhetherASingleClickOnThePictureActs()
     {
         string panel = Source("Desktop/Views/Media/MediaPage.Panel.cs"), reader = Source("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
-        Assert.Contains("panel.SingleClickActs = slot.IsOffered;", panel);
+        Assert.Contains("panel.SingleClickActs = row != null;", panel);
         Assert.Contains("UseGalleryCursor = true", panel);
+        Assert.Contains("private void OnPanelPictureActivated() => StartOpenPanelMedia();", panel);
         // r93: the reader's sidebar is the shared stage: a click is one step larger (the gallery), the play button plays.
         Assert.Contains("sidebar.SingleClickActs = true;", Source("Desktop/Views/Archive/ArchivePage.MediaSidebar.cs"));
         Assert.Contains("private void OnMediaSidebarPictureActivated() => OpenMediaSidebarMedia();", reader);
@@ -286,7 +287,9 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
             Assert.Contains(MediaBadgeModel.Resolve(favourite, options), badge => badge.Id == MediaBadgeId.Favorite);
 
         ReaderMediaSidebar sidebar = new();
+        MediaStageBar? bar = docked ? sidebar.AttachStageBar("TestStage") : null;
         sidebar.Describe("No. 7", "cat.png", "", true);
+        sidebar.SetImageVerification(true);
         sidebar.ConfigureFavorite(() => true, () => true, () => Task.CompletedTask);
         sidebar.ConfigureRating(() => true, () => 3, _ => Task.CompletedTask);
         sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = !docked });
@@ -305,7 +308,13 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
                 sidebar.ObserveIdle(idle);
                 sidebar.ObserveIdle(idle + System.Diagnostics.Stopwatch.Frequency);
             }
-            Assert.Equal(docked, sidebar.IsVisualAncestorOf(sidebar.DecisionRow) && sidebar.DecisionRow.IsEffectivelyVisible);
+            Assert.False(sidebar.DecisionRow.IsEffectivelyVisible);
+            if (bar != null)
+            {
+                Assert.Same(sidebar.FavoriteButton, bar.Favorite);
+                Assert.True(bar.Favorite!.IsEffectivelyVisible);
+                Assert.DoesNotContain(sidebar.FavoriteButton, sidebar.HeaderRow.GetVisualDescendants());
+            }
             Assert.Equal(true, sidebar.FavoriteButton.IsChecked);
             Assert.DoesNotContain(sidebar.Badges.Plan.Badges, placed => placed.Badge.Id == MediaBadgeId.Favorite);
             Assert.Equal(!docked, sidebar.Badges.Plan.Badges.Any(placed => placed.Badge.Id == MediaBadgeId.Rating));
@@ -608,18 +617,20 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     }
 
     [Fact]
-    public void AViewNobodyAsksToActIsNoHitTargetAtAll()
+    public void AViewNobodyAsksToActIsNoHitTargetAtAll() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         (_, MediaBadgeView badges) = Arranged(new MediaBadgeState(TagCount: 3, Queued: true));
         Assert.False(badges.IsHitTestVisible);
         Assert.Null(badges.Cursor);
         Assert.Empty(badges.Zones());
         Assert.Null(badges.ZoneAt(new Point(160, 110)));
-    }
+    });
 
     [Fact]
-    public void OnlyTheNamedBadgesHaveAZoneAndAZoneIsNeverSmallerThanAPointerTarget()
+    public void OnlyTheNamedBadgesHaveAZoneAndAZoneIsNeverSmallerThanAPointerTarget() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         (_, MediaBadgeView badges) = Arranged(new MediaBadgeState(Favorite: true, TagCount: 3, Queued: true, Kind: MediaBadgeKind.Video));
         badges.Activatable = id => id is MediaBadgeId.TagCount or MediaBadgeId.Queued;
         Assert.True(badges.IsHitTestVisible);
@@ -642,7 +653,7 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
         badges.Activatable = null;
         Assert.False(badges.IsHitTestVisible);
         Assert.False(hit.HitTest(count.Bounds.Center));
-    }
+    });
 
     [Fact]
     public void AClickOnAZoneIsTheZonesAloneAndAClickElsewhereOrWithTheOtherButtonIsNot()

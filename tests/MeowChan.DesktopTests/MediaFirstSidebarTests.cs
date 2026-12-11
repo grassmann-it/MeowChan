@@ -127,8 +127,9 @@ public sealed class MediaFirstSidebarTests
     });
 
     [Fact]
-    public void MacDetailsAndImportKeepTheirOwnGestures()
+    public void MacDetailsAndImportKeepTheirOwnGestures() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: true);
         var bindings = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
         KeyEventArgs KeyI(KeyModifiers modifiers) => new() { Key = Key.I, KeyModifiers = modifiers };
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Shift), "media.sidebar.info", "reader"));
@@ -139,9 +140,26 @@ public sealed class MediaFirstSidebarTests
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Shift }, "gallery.layout.info", "gallery"));
         Assert.False(bindings.Matches(KeyI(KeyModifiers.Shift), "gallery.layout.info", "gallery"));
         KeyEventArgs shiftA = new() { Key = Key.A, KeyModifiers = KeyModifiers.Shift };
-        foreach (string context in new[] { "reader", "media", "tagging", "booru", "downloads" })
-            Assert.False(bindings.Matches(shiftA, "gallery.post-overlay-toggle", context));
         Assert.True(bindings.Matches(shiftA, "gallery.post-overlay-toggle", "gallery"));
+        Assert.Equal(CommandScope.Gallery, CommandCatalog.Get("gallery.post-overlay-toggle").Scope);
+
+        ShortcutService.Publish(new ShortcutBindingsSection());
+        await using GalleryViewer viewer = new();
+        Button work = new() { Content = "Workspace action" };
+        Window window = new() { Width = 900, Height = 720, Content = new StackPanel { Children = { work, viewer } } };
+        List<bool> placementChanges = [];
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences { OverlayPostContext = false });
+        viewer.PlaybackPreferencesChanged += preference => placementChanges.Add(preference.OverlayPostContext);
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.KeyStroke(work, Key.A, PhysicalKey.A, RawInputModifiers.Shift);
+            Assert.Empty(placementChanges);
+            ContextGestures.KeyStroke(viewer, Key.A, PhysicalKey.A, RawInputModifiers.Shift);
+            Assert.True(Assert.Single(placementChanges));
+        }
+        finally { window.Close(); }
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Meta), "media.details", "media"));
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Meta | KeyModifiers.Shift), "import.open", "shell"));
         Assert.True(CommandRouter.IsNativeInput(new TextBox(), Key.I));
@@ -154,7 +172,7 @@ public sealed class MediaFirstSidebarTests
                 Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.D0 + value, KeyModifiers = KeyModifiers.Shift },
                     value == 0 ? "media.rating.clear" : "media.rating.set-" + value, context));
         }
-    }
+    });
 
     [Fact]
     public void GalleryInfoOverridesMustBeDistinctAndTheNewDefaultYieldsToAnOlderReaderBinding()
@@ -525,7 +543,11 @@ public sealed class MediaFirstSidebarTests
                 Assert.Equal(new Thickness(8, 0), button.Padding);
                 Assert.Equal(Math.Ceiling(label.TextLayout.Width) + 40, button.Width);
             }
-            Assert.Equal(WorkspaceMetrics.InputHeight, gear.Bounds.Width);
+            StackPanel gearContent = Assert.IsType<StackPanel>(gear.Content);
+            Assert.All(gearContent.Children, child => Assert.True(child.IsEffectivelyVisible && child.Bounds.Width > 0));
+            Assert.Equal(2, gearContent.Children.Count);
+            Assert.Equal(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact, gear.Bounds.Width);
+            Assert.True(gearContent.Bounds.Width <= gear.Bounds.Width);
             Assert.Equal(default, gear.Padding);
             Assert.True(close.IsEffectivelyVisible);
             Assert.False(close.Focusable);
@@ -667,7 +689,15 @@ public sealed class MediaFirstSidebarTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Config saved = new();
-        ReaderMediaSidebar sidebar = new() { SaveSidebarSetting = update => update(saved) };
+        ReaderMediaSidebar sidebar = new()
+        {
+            SaveSidebarSetting = update => update(saved),
+            SidebarVideoSettings = new QuickSettingsHost
+            {
+                CurrentConfig = () => saved,
+                SaveAsync = update => { update(saved); return Task.CompletedTask; }
+            }
+        };
         sidebar.Describe("No. 42", "fixture.jpg", "", true);
         Window window = new() { Width = 320, Height = 640, Content = sidebar };
         try
@@ -695,7 +725,7 @@ public sealed class MediaFirstSidebarTests
             Assert.False(gear.IsChecked);
             var first = Open();
             Assert.False(first.Items[0].IsChecked);
-            first.Items[1].Command!.Execute(null);
+            ContextGestures.ClickMenuItem(first.Items[1], Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(first.Items[1])));
             first.Menu.Hide();
             Assert.NotEqual(new Config().ReaderSidebarVideoAutoplay, saved.ReaderSidebarVideoAutoplay);
             ContextGestures.Click(sidebar.InfoToggle);

@@ -58,7 +58,8 @@ public sealed class StatusDeepLinkTests : IDisposable
         window.SessionHost.Config.StatsTrayMenu = true;
         presenter.Refresh();
         NativeMenuItem line = presenter.Items[0];
-        MethodInfo click = typeof(NativeMenuItem).GetMethod("INativeMenuItemExporterEventsImplBridge.RaiseClicked", privateInstance)!;
+        MethodInfo click = typeof(NativeMenuItem).GetMethods(privateInstance | BindingFlags.Public)
+            .Single(method => method.Name.EndsWith("INativeMenuItemExporterEventsImplBridge.RaiseClicked", StringComparison.Ordinal));
 
         Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
         window.Hide();
