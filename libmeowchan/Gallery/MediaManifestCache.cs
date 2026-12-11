@@ -57,15 +57,24 @@ internal sealed class MediaManifestCache
     internal bool MayReuseDirectory(string? directory) => string.IsNullOrEmpty(directory)
         || _reservations?.Value.ContainsDirectory(directory) != true;
 
-    internal MediaLibrarySnapshot ForCachedDisplay(MediaLibrarySnapshot cached)
+    internal async Task<MediaLibrarySnapshot> ForCachedDisplayAsync(MediaLibrarySnapshot cached, CancellationToken token)
     {
         if (_reservations?.Value.IsEmpty != false) return cached;
-        var heldDirectories = cached.Entries.Select(entry => entry.Directory).OfType<string>()
-            .Distinct(LegacyTrashReservations.Paths).Where(directory => !MayReuseDirectory(directory))
-            .ToHashSet(LegacyTrashReservations.Paths);
-        if (heldDirectories.Count == 0) return cached;
-        return new(cached.Entries.Where(entry => entry.Directory is not { } dir || !heldDirectories.Contains(dir)),
-            cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests, cached.ArchiveThreads);
+        Dictionary<string, MediaAssetSnapshot> refreshed = new(LegacyTrashReservations.Paths);
+        foreach (string directory in cached.Entries.Select(entry => entry.Directory).OfType<string>()
+            .Distinct(LegacyTrashReservations.Paths).Where(directory => !MayReuseDirectory(directory)))
+        {
+            token.ThrowIfCancellationRequested();
+            // The manifest owns the exact on-disk leaf name. A cached caption can be the provider's original filename.
+            refreshed.Add(directory, (await ReadAsync(directory, token).ConfigureAwait(false)).Snapshot);
+        }
+        if (refreshed.Count == 0) return cached;
+        var visible = cached.Entries.Where(entry => entry.Directory is not { } dir
+            || !refreshed.TryGetValue(dir, out var manifest)
+            || (entry.AssetId is { } asset ? manifest.FindById(asset) != null
+                : entry.Presence != MediaLibraryPresence.Present)).ToArray();
+        return visible.Length == cached.Entries.Count ? cached
+            : new(visible, cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests, cached.ArchiveThreads);
     }
 
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
@@ -309,7 +318,9 @@ internal sealed class MediaManifestCache
     private async Task<MediaManifestRead> RevalidateAsync(string directory, Task<MediaManifestRead> earlier)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // never on the caller's (UI) thread
-        if (earlier.IsCompletedSuccessfully && earlier.Result.Identity is { } identity && Probe(directory) == identity) return earlier.Result;
+        if (earlier.IsCompletedSuccessfully && earlier.Result.Identity is { } identity
+            && !earlier.Result.Snapshot.HasReservedAssets && MayReuseDirectory(directory) && Probe(directory) == identity)
+            return earlier.Result;
         return await ReadFreshAsync(directory, _lifetime).ConfigureAwait(false);
     }
 

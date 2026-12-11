@@ -261,23 +261,54 @@ public sealed class ArchiveIndexFirstViewTests
         Assert.NotNull(await rebuilt.ReadAsync(default));
     }
 
-    [Fact]
-    public async Task CachedFirstPageUsesTheDisplayReservationCheck()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedFirstPageRemovesOnlyTheReservedOriginal(bool purged)
     {
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
+        string directory = Path.Combine(temp.Path, "media", "a");
         if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
         ArchiveIndexSession Start() => Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
         await Start().RefreshAsync();
         using ProfileLease owner = ProfileLease.Acquire(temp.Path);
-        LegacyTrashMediaAccessTests.Reserve(owner, Path.Combine(temp.Path, "media", "a", "shared.png"), [1, 2, 3], LegacyTrashPhase.Parked);
+        LegacyTrashMediaAccessTests.Reserve(owner, Path.Combine(directory, "shared.png"), [1, 2, 3],
+            purged ? LegacyTrashPhase.Purged : LegacyTrashPhase.Parked);
         ArchiveIndexSession restarted = Start();
         ArchiveIndexPreview preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(default));
         Assert.NotNull(await restarted.ReadAsync(default));
-        Assert.Contains(preview.Snapshot.Entries, entry => entry.Thread == A);
-        MediaLibrarySnapshot display = new MediaManifestCache(profileDirectory: temp.Path).ForCachedDisplay(preview.Snapshot);
-        Assert.DoesNotContain(display.Entries, entry => entry.Thread == A);
-        Assert.Equal(B, Assert.Single(display.Entries).Thread);
+        Assert.Contains(preview.Snapshot.Entries, entry => entry.Thread == A && entry.Name == "shared.png");
+        Assert.Contains(preview.Snapshot.Entries, entry => entry.Thread == A && entry.Name == "loose.webm");
+        MediaLibrarySnapshot display = await new MediaManifestCache(profileDirectory: temp.Path)
+            .ForCachedDisplayAsync(preview.Snapshot, default);
+        Assert.DoesNotContain(display.Entries, entry => entry.Thread == A && entry.Name == "shared.png");
+        Assert.Contains(display.Entries, entry => entry.Thread == A && entry.Name == "loose.webm");
+        Assert.Single(display.Entries.Where(entry => entry.Thread == B));
+    }
+
+    [Fact]
+    public async Task DirtyArchiveThreadReconcilesAChangedTrashReservationWithoutManifestChanges()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        using var lifetime = new CancellationTokenSource(TestTimeout);
+        var index = Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token), lifetime.Token);
+        Assert.True(IsPresent(await index.RefreshAsync()));
+        using ProfileLease owner = ProfileLease.Acquire(temp.Path);
+        var parked = LegacyTrashMediaAccessTests.Reserve(owner, Path.Combine(temp.Path, "media", "a", "shared.png"),
+            [1, 2, 3], LegacyTrashPhase.Parked);
+        index.MarkDirty([A]);
+        Assert.False(IsPresent(await index.ReconcileAsync(checkExternal: false)));
+        // Force a retry without changing files. Marking this thread again must bypass its backoff.
+        index.MarkDirty([A]);
+        Assert.False(IsPresent(await index.ReconcileAsync(checkExternal: false)));
+        new LegacyTrashStore(owner).Remove(parked);
+        index.MarkDirty([A]);
+        Assert.True(IsPresent(await index.ReconcileAsync(checkExternal: false)));
+
+        static bool IsPresent(MediaLibrarySnapshot view) =>
+            view.Entries.Any(entry => entry.Thread == A && entry.Name == "shared.png" && entry.Presence == MediaLibraryPresence.Present);
     }
 
     private static ArchiveIndexSession Open(string profile, Func<CancellationToken, Task<ArchiveReader>> reader,

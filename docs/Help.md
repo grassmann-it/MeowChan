@@ -5846,7 +5846,9 @@ permanently…**. One confirmation shows the file name or count and the total si
 It lists favorites, ratings, private tags and album memberships. **Empty
 recycle bin…** keeps these files unless you tick the box to include them.
 **Cancel** has initial focus, Esc closes the dialog and Enter leaves the files
-intact. Files in a folder shared by another known profile are kept. If an
+intact. The confirmation names any other known profile that uses or may use the folder.
+The deleted file will also be missing from profiles that use it. The predecessor
+of the current upgrade is excluded from that warning. If an
 original path is occupied, the parked file stays in the trash. After permanent
 deletion, the former path remains reserved. See
 [what that means for deleting archived threads](#permanently-deleting-archived-threads).
@@ -5922,9 +5924,12 @@ nennt den Dateinamen oder die Anzahl sowie die Gesamtgröße. Sie weist auf
 Favoriten, Bewertungen, eigene Tags und Alben hin. Beim Leeren bleiben solche
 Dateien erhalten, solange du das Häkchen zum Einschließen nicht setzt.
 **Abbrechen** hat den Anfangsfokus, Esc schließt die Rückfrage und Enter
-lässt die Dateien unangetastet. Nutzt ein anderes bekanntes Profil denselben
-Medienordner oder ist der ursprüngliche Pfad inzwischen belegt, bleibt die
-Datei erhalten. Nach erfolgreicher Löschung bleibt der frühere Pfad reserviert.
+lässt die Dateien unangetastet. Die Rückfrage nennt andere bekannte Profile,
+die den Ordner ebenfalls benutzen oder möglicherweise benutzen. Dort fehlt die
+Datei danach ebenfalls, wenn das andere Profil denselben Ordner verwendet.
+Das Vorgängerprofil deiner Aktualisierung wird dabei ausgelassen. Ist der
+ursprüngliche Pfad inzwischen belegt, bleibt die Datei erhalten. Nach
+erfolgreicher Löschung bleibt der frühere Pfad reserviert.
 Siehe [Auswirkungen auf das Löschen von Archivthreads](#permanently-deleting-archived-threads).
 
 Unter **Einstellungen → Speicher und Grenzen** stehen die maximale

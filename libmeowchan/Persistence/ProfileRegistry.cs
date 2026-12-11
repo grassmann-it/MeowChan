@@ -243,11 +243,13 @@ internal sealed class ProfileRegistry
         if (item.ValueKind != JsonValueKind.Object) throw new InvalidDataException("A profile entry is not an object.");
         if (!newer && item.EnumerateObject().Any(property => property.Name is not ("name" or "path" or "id" or "lastOpenedUtc")))
             throw new InvalidDataException("A profile entry has unknown properties.");
-        string path = item.GetProperty("path").GetString() ?? throw new InvalidDataException("A profile entry has no folder.");
+        string path = item.TryGetProperty("path", out JsonElement folder) && folder.ValueKind == JsonValueKind.String
+            ? folder.GetString()! : throw new InvalidDataException("A profile entry has no folder.");
         if (!System.IO.Path.IsPathFullyQualified(path) || path.Length > MaximumPathLength || path.Any(char.IsControl))
             throw new InvalidDataException("A profile entry has an invalid folder.");
         path = ProfileLease.NormalizeDirectory(path);
-        string name = item.GetProperty("name").GetString() ?? throw new InvalidDataException("A profile entry has no name.");
+        string name = item.TryGetProperty("name", out JsonElement label) && label.ValueKind == JsonValueKind.String
+            ? label.GetString()! : throw new InvalidDataException("A profile entry has no name.");
         if (name.Length == 0 || name.Length > MaximumNameLength || name.Any(char.IsControl))
             throw new InvalidDataException("A profile entry has an invalid name.");
         Guid? id = null;

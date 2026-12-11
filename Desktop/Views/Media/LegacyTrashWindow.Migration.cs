@@ -19,7 +19,8 @@ internal sealed partial class LegacyTrashWindow
         Func<CancellationToken, Task<IReadOnlyList<FavoriteAssetKey>>> Read,
         Func<FavoriteAssetKey, CancellationToken, Task> Remove,
         Func<FavoriteAssetKey, CancellationToken, Task<LegacyTrashPreview>> Prepare,
-        Func<LegacyTrashPreview, FavoriteAssetKey, CancellationToken, Task> Park);
+        Func<LegacyTrashPreview, FavoriteAssetKey, CancellationToken, Task> Park,
+        Func<LegacyTrashPreview, CancellationToken, Task<IReadOnlyList<TrashProfileWarning>>>? ReadWarnings = null);
 
     private readonly ListBox _pending = CreateList();
     private readonly Button _switchList = Button("MediaTrashSwitchList", "legacyTrash.title");
@@ -82,10 +83,15 @@ internal sealed partial class LegacyTrashWindow
             SetMessage(_error, Texts.T("mediaTrash.shared"));
             return;
         }
+        var warnings = migration.ReadWarnings is { } read
+            ? await read(preview, token) : [];
+        if (revision != _boundaryRevision) return;
+        string detail = string.Join(Environment.NewLine, warnings.Select(warning => warning.LocalizedMessage)
+            .Prepend(Texts.T("mediaTrash.pendingParkHint")));
         var prompt = DialogPrompt.Build(Texts.T("existingMediaTrash.action"),
             Texts.T("mediaTrash.pendingPark", preview.Snapshot.Original.Name, SizeText.Format(preview.Snapshot.Evidence.Length)),
             Texts.T("existingMediaTrash.action"), Texts.T("action.cancel"), danger: false, automationId: "MediaTrashMigrationConfirm",
-            detail: Texts.T("mediaTrash.pendingParkHint"));
+            detail: detail);
         if (await ShowConfirmationAsync<bool>(prompt.Window) && revision == _boundaryRevision)
             await MutateAndRefreshAsync(ct => migration.Park(preview, key, ct), token);
     }

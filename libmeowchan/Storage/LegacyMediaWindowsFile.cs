@@ -20,7 +20,7 @@ namespace MeowChan.Storage;
 internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
 {
     private const uint ReadData = 0x0001, AddFile = 0x0002, AddSubdirectory = 0x0004, Traverse = 0x0020,
-        ReadAttributes = 0x0080, Delete = 0x00010000, Synchronize = 0x00100000;
+        ReadAttributes = 0x0080, Delete = 0x00010000, ReadControl = 0x00020000, Synchronize = 0x00100000;
     private const uint ShareReadWrite = 3, ShareAll = 7;
     private const uint Open = 1, Create = 2, DirectoryFile = 1, NonDirectoryFile = 0x40,
         SynchronousIo = 0x20, OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
@@ -191,7 +191,7 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         LegacyTrashService.ValidateSnapshot(parked.Snapshot);
         var snapshot = parked.Snapshot;
         using SafeFileHandle root = OpenDirectory(snapshot.Root, 0, snapshot.RootIdentity);
-        using SafeFileHandle stage = OpenRelative(root, parked.StageName, ReadAttributes | ReadData | Traverse | Synchronize,
+        using SafeFileHandle stage = OpenRelative(root, parked.StageName, ReadAttributes | ReadData | Traverse | ReadControl | Synchronize,
             ShareReadWrite, Open, DirectoryFile) ?? throw new LegacyTrashRecoveryRequiredException();
         RequireDirectory(stage);
         if (DirectoryToken(ReadIdentity(stage)) != parked.StageIdentity || !HasOnlyEntries(stage, allowPayload: true))
@@ -204,17 +204,51 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         if (commitIntent == null) return;
 
         commitIntent();
-        VerifyNames();
         if (ReadEvidence(payload._file, token).Evidence != snapshot.Evidence)
             throw new LegacyTrashRecoveryRequiredException();
+        VerifyNames();
         payload.Purge(token);
         if (!HasOnlyEntries(stage)) throw new LegacyTrashRecoveryRequiredException();
 
         void VerifyNames()
         {
+            RequirePrivateStage(stage);
             if (!HasOnlyEntries(stage, allowPayload: true)) throw new LegacyTrashRecoveryRequiredException();
             if (InspectRelative(original, snapshot.Original.Name).Kind != LegacyTrashEntryKind.Missing)
                 throw new LegacyTrashNameConflictException();
+        }
+    }
+
+    private static void RequirePrivateStage(SafeFileHandle stage)
+    {
+        const int fileObject = 1;
+        const uint ownerAndDacl = 0x1 | 0x4;
+        IntPtr descriptor = IntPtr.Zero;
+        try
+        {
+            if (GetSecurityInfo(stage, fileObject, ownerAndDacl, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+                    out descriptor) != 0 || descriptor == IntPtr.Zero)
+                throw new LegacyTrashRecoveryRequiredException();
+            uint length = GetSecurityDescriptorLength(descriptor);
+            if (length is < 20 or > 131072) throw new LegacyTrashRecoveryRequiredException();
+            byte[] binary = new byte[length];
+            Marshal.Copy(descriptor, binary, 0, binary.Length);
+            var security = new RawSecurityDescriptor(binary, 0);
+            using WindowsIdentity user = WindowsIdentity.GetCurrent();
+            if (user.User is not { } current || !current.Equals(security.Owner)
+                || (security.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0
+                || security.DiscretionaryAcl is not { } rules)
+                throw new LegacyTrashRecoveryRequiredException();
+            foreach (GenericAce rule in rules)
+            {
+                if (rule is not CommonAce access || access.IsCallback
+                    || access.AceQualifier == AceQualifier.AccessAllowed && !current.Equals(access.SecurityIdentifier))
+                    throw new LegacyTrashRecoveryRequiredException();
+            }
+        }
+        finally
+        {
+            if (descriptor != IntPtr.Zero) _ = LocalFree(descriptor);
         }
     }
 
@@ -549,6 +583,19 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     [DllImport("ntdll.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern uint RtlNtStatusToDosError(int status);
+
+    [DllImport("advapi32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetSecurityInfo(SafeFileHandle handle, int type, uint information,
+        IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl, out IntPtr descriptor);
+
+    [DllImport("advapi32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetSecurityDescriptorLength(IntPtr descriptor);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr LocalFree(IntPtr memory);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode,
         ExactSpelling = true, SetLastError = true)]

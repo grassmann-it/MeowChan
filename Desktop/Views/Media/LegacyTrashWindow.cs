@@ -558,7 +558,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         var prompt = MediaTrashPrompt.Build("LegacyTrashPurgeConfirm",
             Texts.T(all ? "legacyTrash.emptyBin" : "legacyTrash.purge"),
             !all && review.Candidates.Count == 1 ? review.Candidates[0].Entry.Snapshot.Original.Name : null,
-            review.Candidates.Select(candidate => (candidate.Entry.Snapshot.Evidence.Length, candidate.Protection)).ToArray(),
+            review.Candidates.Select(candidate => (candidate.Entry.Snapshot.Evidence.Length, candidate.Protection, candidate.ProfileWarnings)).ToArray(),
             emptyBin: all);
         if (!await ShowConfirmationAsync<bool>(prompt.Window) || revision != _boundaryRevision) return;
         bool includeProtected = !all || prompt.Remember?.IsChecked == true;

@@ -13,6 +13,17 @@ public sealed class ProfileRegistryTests
 
     private static string Folder(TempDirectory temp, string name) => Path.Combine(temp.Path, name);
 
+    [Theory]
+    [InlineData("""{"name":"Other"}""")]
+    [InlineData("""{"path":"/other"}""")]
+    public void MissingEntryFieldsAreReportedAsADamagedRegistry(string entry)
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, "profiles.json");
+        File.WriteAllText(path, "{\"schemaVersion\":1,\"profiles\":[" + entry + "]}");
+        Assert.Equal(ProfileRegistryState.Damaged, new ProfileRegistry(path).Read().State);
+    }
+
     [Fact]
     public void AMissingListIsEmptyAndReadingItWritesNothing()
     {

@@ -187,8 +187,27 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(conflict.Payload).Kind);
     }
 
+    [Fact]
+    public void RecursiveSourcesSeeSubtreeBindsThroughTheirOwnRoot()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var mounts = LegacyMediaPosixFile.ParseLinuxMountDirectories([
+            "20 1 8:1 / / rw - ext4 /dev/sda1 rw",
+            "21 20 8:1 /downloads/pictures /source/copies rw - ext4 /dev/sda1 rw",
+            "22 20 8:2 / /other rw - ext4 /dev/sda2 rw"
+        ]);
+        Assert.True(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source", "/downloads/pictures/album", recursive: true));
+        Assert.False(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source", "/downloads/pictures/album", recursive: false));
+        Assert.True(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source/copies", "/downloads/pictures", recursive: false));
+        Assert.False(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source", "/downloads/pictures-backup", recursive: true));
+        Assert.False(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source", "/other/downloads/pictures/album", recursive: true));
+    }
+
     [Theory]
     [InlineData("41 21 8:1 / /media rw - ext4 /dev/sda1 rw", true)]
+    [InlineData("41 21 8:1 /@ /media rw - btrfs /dev/sda1 rw,subvolid=256,subvol=/@", true)]
+    [InlineData("41 21 8:1 /@/data /media rw - btrfs /dev/sda1 rw,subvolid=256,subvol=/@", false)]
+    [InlineData("41 21 8:1 /@ /media rw - btrfs /dev/sda1 rw,subvol=/@", false)]
     [InlineData("41 21 0:44 / /temp rw - tmpfs tmpfs rw", true)]
     [InlineData("41 21 8:1 /protected/subtree /media rw - ext4 /dev/sda1 rw", false)]
     [InlineData("41 21 0:44 / /media rw - nfs4 host:/volume rw", false)]

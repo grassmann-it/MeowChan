@@ -134,14 +134,12 @@ public partial class MainWindow
             if (permanently)
             {
                 LegacyTrashPreview preview = previews[0];
-                TrashProtection consent = await _session.ReadDirectTrashProtectionAsync(preview, ct);
+                DirectTrashProtection review = await _session.ReadDirectTrashProtectionAsync(preview, ct);
+                TrashProtection consent = review.Protection;
                 if (!Current()) return false;
                 var prompt = MediaTrashPrompt.Build("ExistingMediaTrashDeleteConfirm", title,
-                    preview.Snapshot.Original.Name, [(preview.Snapshot.Evidence.Length, consent)]);
-                _trashMoveConfirmation = prompt.Window;
-                using CancellationTokenRegistration close = ct.Register(() =>
-                    Dispatcher.UIThread.Post(() => { if (prompt.Window.IsVisible) prompt.Window.Close(); }));
-                if (!await prompt.Window.ShowDialog<bool>(this) || !Current()) return false;
+                    preview.Snapshot.Original.Name, [(preview.Snapshot.Evidence.Length, consent, review.ProfileWarnings)]);
+                if (!await ShowTrashOperationPromptAsync(prompt.Window, ct) || !Current()) return false;
                 await ReleaseTrashOriginalReadersAsync();
                 if (!Current()) return false;
                 unfinished = preview;
@@ -155,6 +153,22 @@ public partial class MainWindow
             }
             else
             {
+                var warnings = await _session.ReadTrashMoveWarningsAsync(previews, ct);
+                if (!Current()) return false;
+                if (warnings.Count != 0)
+                {
+                    long bytes = 0;
+                    foreach (var preview in previews)
+                        bytes += Math.Min(preview.Snapshot.Evidence.Length, long.MaxValue - bytes);
+                    var prompt = DialogPrompt.Build(title, Texts.T("mediaTrash.moveReview", previews.Count, SizeText.Format(bytes)),
+                        Texts.T("media.managed.park"), Texts.T("action.cancel"), danger: true,
+                        automationId: "ExistingMediaTrashMoveConfirm",
+                        detail: string.Join(Environment.NewLine, warnings.Select(warning => warning.LocalizedMessage)),
+                        order: DialogButtonOrder.PrimaryRight);
+                    if (!await ShowTrashOperationPromptAsync(prompt.Window, ct) || !Current()) return false;
+                    await ReleaseTrashOriginalReadersAsync();
+                }
+
                 // A failed operation may have advanced the journal. Undo only the rows actually returned as Parked.
                 foreach (var approved in previews)
                 {
@@ -218,11 +232,20 @@ public partial class MainWindow
         return moved.Count > 0 || directParked != null;
     }
 
+    private async Task<bool> ShowTrashOperationPromptAsync(Window prompt, CancellationToken token)
+    {
+        _trashMoveConfirmation = prompt;
+        using CancellationTokenRegistration close = token.Register(() =>
+            Dispatcher.UIThread.Post(() => { if (prompt.IsVisible) prompt.Close(); }));
+        return await prompt.ShowDialog<bool>(this);
+    }
+
     private void ReportMediaTrashMoveFailure(string title, string? filename, Exception error)
     {
         string detail = DesktopLog.RedactText(error.Message);
         string reason = error switch
         {
+            LegacyTrashRefusal refusal => refusal.LocalizedMessage,
             MediaTrashCapacityException => Texts.T("mediaTrash.capacity"),
             _ when DesktopSessionHost.IsMediaTrashFileBusy(error) => Texts.T("mediaTrash.fileBusy"),
             FileNotFoundException or DirectoryNotFoundException => Texts.T("legacyTrash.candidate.Missing"),
@@ -296,9 +319,10 @@ public partial class MainWindow
 
     private void RefreshTrashMediaViews(IReadOnlyList<LegacyTrashEntry> changed)
     {
+        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
+        _archiveIndex?.MarkDirty(threads.OfType<MeowChan.Archive.ResourceId>());
         _legacyMediaRebuildPending = true;
         RebuildMediaAfterLegacyReturn();
-        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
         _archivePage?.RefreshParkedMedia(threads);
         if (_inspectorMediaStamp is { } stamp && threads.Contains(stamp.Thread))
         {

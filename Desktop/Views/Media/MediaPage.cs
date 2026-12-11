@@ -528,7 +528,7 @@ public sealed partial class MediaPage : UserControl
                         {
                             ArchiveIndexPreview? prefix = await archive.ReadCachePreviewAsync(building.Token).ConfigureAwait(false);
                             return (prefix, prefix?.Snapshot is { Entries.Count: > 0 } snapshot
-                                ? _manifests.ForCachedDisplay(snapshot) : null);
+                                ? await _manifests.ForCachedDisplayAsync(snapshot, building.Token).ConfigureAwait(false) : null);
                         }, building.Token);
                         if (_snapshot == null && ReferenceEquals(_building, building) && !building.IsCancellationRequested
                             && preview != null && display is { Entries.Count: > 0 } && archive.IsPublishedCachePreview(preview)
@@ -567,9 +567,9 @@ public sealed partial class MediaPage : UserControl
                 await PresentTask.WaitAsync(building.Token);
             if (loaded != null && (_snapshot == null || _archiveCachePreview))
             {
-                var (visible, providerEntries) = await Task.Run(() =>
+                var (visible, providerEntries) = await Task.Run(async () =>
                 {
-                    MediaLibrarySnapshot display = _manifests.ForCachedDisplay(loaded);
+                    MediaLibrarySnapshot display = await _manifests.ForCachedDisplayAsync(loaded, building.Token).ConfigureAwait(false);
                     return (display, CountProviderEntries(display));
                 }, building.Token);
                 bool canValidateInBackground = (refresh || archive != null) && visible.Complete;
@@ -614,7 +614,8 @@ public sealed partial class MediaPage : UserControl
                     }
                     MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
                         previous, progress, building.Token, readBooru, readImports, readFolders,
-                        publishFirstTiles: publishFirstTiles, archiveIndex: latest == null ? null : manifests.ForCachedDisplay(latest)).ConfigureAwait(false);
+                        publishFirstTiles: publishFirstTiles, archiveIndex: latest == null ? null
+                            : await manifests.ForCachedDisplayAsync(latest, building.Token).ConfigureAwait(false)).ConfigureAwait(false);
                     bool differs = !refresh || displayed?.Complete != index.Complete
                         || !MediaLibrarySnapshot.SameContent(displayed, index)
                         || !displayed!.Warnings.SequenceEqual(index.Warnings);

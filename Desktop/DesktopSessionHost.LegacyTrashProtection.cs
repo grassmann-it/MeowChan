@@ -12,6 +12,7 @@ using MeowChan.Persistence;
 using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Transfer;
 using Serilog;
 
 namespace MeowChan.Desktop;
@@ -62,12 +63,14 @@ internal sealed partial class DesktopSessionHost
 
             var queueKey = TagQueueKey.From(occurrence.Thread, occurrence.Directory!, occurrence.AssetId!,
                 occurrence.PostId, occurrence.Position, occurrence.ImportItemId, occurrence.BooruPostId);
+            MediaIdentity? boundIdentity = occurrence.PostId is { } post && occurrence.Position is { } position
+                && occurrence.AttachmentRevisionKey != null
+                ? new(occurrence.Thread, post, position, key.MediaIdentifier, key.Variant,
+                    TransferMediaRole.Original, key.Sha256.ToLowerInvariant()) : null;
             return new(key, favorites?.Where(item => Matches(item.Key)).ToArray() ?? [],
                 ratings?.Item1.Where(item => Matches(item.Key)).Select(item => item.Key).ToArray() ?? [],
                 ratings?.Item2.Where(item => Matches(item.Key)).Select(item => item.Key).ToArray() ?? [],
-                tags?.MediaAssignments.Where(item => item.Target.Reference.Resource == key.Thread
-                    && item.Target.MediaId == key.MediaIdentifier && item.Target.Variant == key.Variant
-                    && string.Equals(item.Target.Sha256, key.Sha256, StringComparison.OrdinalIgnoreCase)).ToArray() ?? [],
+                tags?.MediaAssignments.Where(item => item.Target.Identity == boundIdentity).ToArray() ?? [],
                 registration?.Target is { } target ? tags!.LocalAssignments.Where(item => item.Target == target).ToArray() : [],
                 albums?.Contains(member) == true ? member : null,
                 queue?.Where(item => item.Key == queueKey && item.Length == occurrence.Length
@@ -98,8 +101,9 @@ internal sealed partial class DesktopSessionHost
             var metadata = ReadTrashMetadata(occurrence, local, CancellationToken.None);
             var rejects = new MediaRejectStore(_profileLease);
             bool marked = rejects.Read().Contains(metadata.Key);
-            bool keyIsOrphaned = !marked && metadata.Favorites.Length + metadata.Ratings.Length + metadata.Labels.Length
-                + metadata.BoundTags.Length == 0 || !HasOtherTrashKeyOwner(purged, occurrence, metadata.Key);
+            bool hasKeyMetadata = marked || metadata.Favorites.Length + metadata.Ratings.Length + metadata.Labels.Length > 0;
+            bool keyIsOrphaned = hasKeyMetadata && !HasOtherTrashKeyOwner(purged, occurrence, metadata.Key);
+            bool albumIsOrphaned = metadata.AlbumMember is { } albumMember && !HasOtherTrashAlbumMember(purged, albumMember);
             if (keyIsOrphaned)
             {
                 var favorites = new FavoriteStore(ProfileDirectory, _profileLease);
@@ -110,11 +114,10 @@ internal sealed partial class DesktopSessionHost
                 foreach (var key in metadata.Labels) ratings.SetLabel(key, null);
                 if (marked) rejects.SetAdmitted(metadata.Key, false, admission, CancellationToken.None);
             }
-            var bound = keyIsOrphaned ? metadata.BoundTags : [];
-            if (bound.Length + metadata.LocalTags.Length > 0)
+            if (metadata.BoundTags.Length + metadata.LocalTags.Length > 0)
                 new PrivateTagStore(ProfileDirectory, _profileLease, _privateTagLimits)
-                    .RemoveTrashAssignmentsAdmitted(bound, metadata.LocalTags, admission);
-            if (metadata.AlbumMember is { } member && !HasOtherTrashAlbumMember(purged, member))
+                    .RemoveTrashAssignmentsAdmitted(metadata.BoundTags, metadata.LocalTags, admission);
+            if (albumIsOrphaned && metadata.AlbumMember is { } member)
                 new MediaAlbumStore(_profileLease).RemoveMemberAdmitted(member, admission);
             if (metadata.Queue.Length > 0)
                 new TagQueueStore(ProfileDirectory, _profileLease).Remove(metadata.Queue);
@@ -163,7 +166,7 @@ internal sealed partial class DesktopSessionHost
 
     private bool HasOtherTrashKeyOwner(LegacyTrashEntry purged, MediaLibraryEntry occurrence, FavoriteAssetKey key)
     {
-        if (LegacyTrash.Read().Any(entry => entry.Id != purged.Id
+        if (LegacyTrash.Read().Any(entry => entry.Id != purged.Id && entry.Phase != LegacyTrashPhase.Purged
             && LegacyTrashSelection.TryReadOwner(entry, out var owner) && MediaRejectStore.KeyOf(owner!.Occurrence) == key))
             return true;
         if (occurrence.IsCatalogMedium) return false;
@@ -172,11 +175,11 @@ internal sealed partial class DesktopSessionHost
         {
             await using var reader = await ArchiveReader.OpenAsync(ProfileDirectory).ConfigureAwait(false);
             var thread = await reader.ReadThreadAsync(occurrence.Thread).ConfigureAwait(false);
-            if (thread == null) return false;
+            if (thread == null) throw LegacyTrashSelection.Unavailable();
             foreach (string directory in thread.MediaDirectories.Distinct(StorageRelocationPaths.Comparer))
             {
                 var manifest = await MediaAssetReader.OpenAsync(directory).ConfigureAwait(false);
-                if (manifest.Status == MediaManifestStatus.Corrupt) throw LegacyTrashSelection.Unavailable();
+                if (manifest.Status != MediaManifestStatus.Available) throw LegacyTrashSelection.Unavailable();
                 for (int offset = 0; offset < manifest.Count; offset += 500)
                     if (manifest.GetPage(offset, 500).Any(asset => asset.MediaIdentifier == key.MediaIdentifier
                         && asset.Variant == key.Variant && string.Equals(asset.Sha256, key.Sha256, StringComparison.OrdinalIgnoreCase)
@@ -190,7 +193,8 @@ internal sealed partial class DesktopSessionHost
     {
         if (asset.PreviewOnly || StorageRelocationPaths.Equal(asset.Path, purged.OriginalPath)) return false;
         try { return (File.GetAttributes(asset.Path) & FileAttributes.Directory) == 0; }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { throw LegacyTrashSelection.Unavailable(); }
     }
 
     private bool HasOtherTrashAlbumMember(LegacyTrashEntry purged, MediaAlbumMemberKey key)
@@ -216,7 +220,7 @@ internal sealed partial class DesktopSessionHost
             foreach (string directory in directories)
             {
                 var manifest = await MediaAssetReader.OpenAsync(directory).ConfigureAwait(false);
-                if (manifest.Status == MediaManifestStatus.Corrupt) throw LegacyTrashSelection.Unavailable();
+                if (manifest.Status != MediaManifestStatus.Available) throw LegacyTrashSelection.Unavailable();
                 for (int offset = 0; offset < manifest.Count; offset += 500)
                     if (manifest.GetPage(offset, 500).Any(asset => MediaAlbumMemberKey.BytesOf(asset.Sha256, asset.Length) == key
                         && IsOtherTrashAsset(asset, purged)))

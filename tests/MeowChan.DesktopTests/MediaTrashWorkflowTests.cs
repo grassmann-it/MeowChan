@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -20,6 +22,7 @@ using MeowChan.Persistence;
 using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using Microsoft.Data.Sqlite;
 
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
@@ -639,7 +642,7 @@ public sealed class MediaTrashWorkflowTests
             Assert.Equal(bytes, await File.ReadAllBytesAsync(original));
             if (expected is { } directConsent)
             {
-                Assert.Equal(directConsent, await host.ReadDirectTrashProtectionAsync(preview, default));
+                Assert.Equal(directConsent, (await host.ReadDirectTrashProtectionAsync(preview, default)).Protection);
                 parked = await host.ParkLegacyTrashAsync(preview, purgeConsent: directConsent);
             }
             else
@@ -731,7 +734,10 @@ public sealed class MediaTrashWorkflowTests
     [InlineData("download")]
     [InlineData("source")]
     [InlineData("unreadable")]
-    public async Task ASecondKnownProfileBlocksParkingAndDeletionWithoutChangingThatProfile(string kind)
+    [InlineData("backup")]
+    [InlineData("archive")]
+    [InlineData("stage")]
+    public async Task ASecondKnownProfileWarnsBeforeDeletionWithoutChangingThatProfile(string kind)
     {
         using TempDirectory temp = new();
         var (profile, files) = await SeedAsync(temp);
@@ -746,37 +752,230 @@ public sealed class MediaTrashWorkflowTests
         string foreign = Path.Combine(temp.Path, "foreign");
         Directory.CreateDirectory(foreign);
         string settings = Path.Combine(foreign, "settings.json");
+        string otherDownloads = Path.Combine(temp.Path, "other-downloads");
         if (kind == "unreadable")
             await File.WriteAllTextAsync(settings, "{");
         else
         {
-            new Config { DownloadPath = kind == "download" ? host.Config.DownloadPath : Path.Combine(temp.Path, "other-downloads") }
+            new Config { DownloadPath = kind is "download" or "backup" ? host.Config.DownloadPath : otherDownloads }
                 .SaveConfig(foreign);
-            if (kind == "source")
+            if (kind == "backup")
+            {
+                File.Copy(settings, settings + ".bak", overwrite: true);
+                await File.WriteAllTextAsync(settings, System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    DownloadPath = otherDownloads,
+                    MaxParallelDownloads = "invalid"
+                }));
+            }
+            if (kind is "source" or "stage")
             {
                 using var foreignLease = ProfileLease.Acquire(foreign);
-                new FolderSourceCatalog(foreign, foreignLease).AddRoot(host.Config.DownloadPath, "Shared",
+                new FolderSourceCatalog(foreign, foreignLease).AddRoot(
+                    kind == "stage" ? parked.Payload.AbsoluteDirectory : host.Config.DownloadPath, "Shared",
                     includeSubfolders: true, DateTimeOffset.UtcNow, default);
+            }
+            if (kind == "archive")
+            {
+                using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = Path.Combine(foreign, "archive.db"), Pooling = false
+                }.ToString());
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE archive_threads(media_directory TEXT NOT NULL);
+                    CREATE TABLE archive_media_directories(directory TEXT NOT NULL);
+                    INSERT INTO archive_threads VALUES ($current);
+                    INSERT INTO archive_media_directories VALUES ($historical);
+                    """;
+                command.Parameters.AddWithValue("$current", otherDownloads);
+                command.Parameters.AddWithValue("$historical", Path.GetDirectoryName(parked.OriginalPath)!);
+                command.ExecuteNonQuery();
             }
         }
         var registry = new ProfileRegistry(Path.Combine(temp.Path, "profiles.json"));
         Assert.Equal(ProfileRegistryChange.Added, registry.Register(foreign, "Other profile", null, null, ProfileRegistry.DefaultLimit));
         host.ReadKnownTrashProfiles = registry.Read;
         var before = Directory.GetFiles(foreign).ToDictionary(path => path, File.ReadAllBytes);
-        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
-        byte[] parkedBytes = await File.ReadAllBytesAsync(payload);
-        byte[] untouched = await File.ReadAllBytesAsync(preview.Snapshot.OriginalPath);
-
-        var refusal = await Assert.ThrowsAsync<LegacyTrashRefusal>(() => host.ParkLegacyTrashAsync(preview));
-        string message = Texts.T(kind == "unreadable" ? "mediaTrash.profileUnreadable" : "mediaTrash.profileShared", "Other profile");
-        Assert.Equal(message, refusal.LocalizedMessage);
-        Assert.Equal(message, (await Assert.ThrowsAsync<LegacyTrashRefusal>(() => host.PurgeLegacyTrashAsync(parked))).LocalizedMessage);
-        Assert.Equal(parkedBytes, await File.ReadAllBytesAsync(payload));
-        Assert.Equal(untouched, await File.ReadAllBytesAsync(preview.Snapshot.OriginalPath));
-        Assert.True(DesktopSessionHost.MatchesLegacyTrashRow(parked, Assert.Single(await host.ReadLegacyTrashAsync())));
+        var direct = await host.ReadDirectTrashProtectionAsync(preview, default);
+        Assert.Equal(direct.ProfileWarnings.ToArray(), (await host.ReadTrashMoveWarningsAsync([preview], default)).ToArray());
+        if (kind is "stage" or "archive") Assert.Empty(direct.ProfileWarnings);
+        else Assert.Equal(new TrashProfileWarning("Other profile", Possible: kind == "unreadable"), Assert.Single(direct.ProfileWarnings));
+        var review = await host.VerifyParkedTrashForPurgeAsync([parked], default);
+        Assert.Null(review.Failure);
+        Assert.Equal(new TrashProfileWarning("Other profile", Possible: kind == "unreadable"),
+            Assert.Single(Assert.Single(review.Candidates).ProfileWarnings!));
         Assert.Equal(before.Keys.Order(), Directory.GetFiles(foreign).Order());
         foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+        await host.PurgeLegacyTrashAsync(parked);
+        Assert.Equal(LegacyTrashPhase.Purged, await host.ReadVisibleLegacyTrashPhaseAsync(parked));
+        Assert.False(File.Exists(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+        Assert.True(File.Exists(files.Single(file => file != parked.OriginalPath)));
+        Assert.Equal(before.Keys.Order(), Directory.GetFiles(foreign).Order());
+        foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task BoundTagsFollowTheDeletedPostWhileTheSharedFavoriteSurvives()
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp, fileCount: 1);
+        string directory = Path.GetDirectoryName(files[0])!;
+        string firstName = Path.GetFileName(files[0]), secondName = "same-bytes.bmp";
+        byte[] bytes = await File.ReadAllBytesAsync(files[0]);
+        await ArchiveCleanupFixtures.AssetsAsync(directory,
+            new ArchiveCleanupFixtures.Asset("17", "original", firstName, firstName, bytes),
+            new ArchiveCleanupFixtures.Asset("17", "original", secondName, secondName, bytes));
+        ResourceId id = ArchiveCleanupFixtures.Id("1");
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+            CapturedPost MakePost(string post, int ordinal, string name) =>
+                new(post, ordinal, PostFieldPresence.Attachments, Attachments: [new(0, "17",
+                    Url: "https://offline.invalid/" + name, OriginalFileName: name,
+                    PlannedPath: Path.Combine(directory, name), ExpectedSize: bytes.Length)]);
+            await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/1", "Two posts",
+                ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, [MakePost("1", 1, firstName), MakePost("2", 2, secondName)]));
+        }
+
+        await using var host = CreateHost(profile);
+        await host.StartAsync();
+        if (!host.CanPurgeLegacyTrash) return;
+        GalleryEntry[] gallery;
+        await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
+        {
+            var thread = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(id));
+            gallery = GallerySelection.Build(thread, [await host.OpenMediaManifestAsync(directory, default)]).Entries.ToArray();
+        }
+        Assert.Equal(2, gallery.Length);
+        var first = await host.ResolveGalleryTrashOccurrenceAsync(gallery[0], default);
+        var second = await host.ResolveGalleryTrashOccurrenceAsync(gallery[1], default);
+        var key = MediaRejectStore.KeyOf(first)!;
+        Assert.Equal(key, MediaRejectStore.KeyOf(second));
+        var tags = new PrivateTagStore(profile, host.ProfileLeaseForTests);
+        var tagSubject = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(gallery[0]));
+        Assert.True(tags.DefineAndSetMediaSubjects("only first", [tagSubject]).Changed);
+        var favorites = new FavoriteStore(profile, host.ProfileLeaseForTests);
+        Assert.True(favorites.SetFavorite(new(key, bytes.Length, first.Name), true));
+
+        var firstPreview = await host.PrepareLegacyTrashAsync(first);
+        var secondPreview = await host.PrepareLegacyTrashAsync(second);
+        Assert.Equal(TrashProtection.Favorite | TrashProtection.Tagged,
+            (await host.ReadDirectTrashProtectionAsync(firstPreview, default)).Protection);
+        Assert.Equal(TrashProtection.Favorite, (await host.ReadDirectTrashProtectionAsync(secondPreview, default)).Protection);
+        var parked = await host.ParkLegacyTrashAsync(firstPreview);
+        await host.PurgeLegacyTrashAsync(parked, consent: TrashProtection.Favorite | TrashProtection.Tagged);
+        Assert.Empty(tags.ReadSnapshot().MediaAssignments);
+        Assert.True(favorites.Contains(key));
+        Assert.False(File.Exists(firstPreview.Snapshot.OriginalPath));
+        Assert.True(File.Exists(secondPreview.Snapshot.OriginalPath));
+    }
+
+    [Fact]
+    public async Task ATemporarilyUnavailableAlbumOriginalKeepsItsProtectionAndCleanupResumes()
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp, sameBytes: true);
+        await using var host = CreateHost(profile);
+        await host.StartAsync();
+        if (!host.CanPurgeLegacyTrash) return;
+        var entries = await ReadGalleryAsync(host);
+        var first = await host.ResolveGalleryTrashOccurrenceAsync(entries[0], default);
+        MediaAlbumMemberKey member = MediaAlbumMemberKey.BytesOf(first)!.Value;
+        await host.MediaAlbums.CreateAsync(await host.MediaAlbums.ReadAsync(), "Keep both", [member]);
+        var preview = await host.PrepareLegacyTrashAsync(first);
+        string second = files.Single(file => file != preview.Snapshot.OriginalPath);
+        string directory = Path.GetDirectoryName(second)!;
+        string offline = directory + "-offline";
+        var parked = await host.ParkLegacyTrashAsync(preview, purgeConsent: TrashProtection.Album);
+        Directory.Move(directory, offline);
+        try
+        {
+            await host.PurgeLegacyTrashAsync(parked, consent: TrashProtection.Album);
+            var pending = Assert.IsType<LegacyTrashEntry>(LegacyTrashService.FindByOriginalPath(profile, preview.Snapshot.OriginalPath));
+            Assert.Equal(LegacyTrashPhase.Purged, pending.Phase);
+            Assert.NotNull(pending.MetadataCleanupSlot);
+            Assert.Contains(member, Assert.Single((await host.MediaAlbums.ReadAsync()).Albums).Members);
+        }
+        finally { Directory.Move(offline, directory); }
+
+        await host.RetryLegacyTrashMetadataAsync(default);
+        var committed = Assert.IsType<LegacyTrashEntry>(LegacyTrashService.FindByOriginalPath(profile, preview.Snapshot.OriginalPath));
+        Assert.Null(committed.MetadataCleanupSlot);
+        Assert.Contains(member, Assert.Single((await host.MediaAlbums.ReadAsync()).Albums).Members);
+        Assert.True(File.Exists(second));
+    }
+
+    [Fact]
+    public async Task UpgradePredecessorWithTheSameExternalDownloadsDoesNotWarn()
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        string downloads = Config.LoadConfig(profile).DownloadPath;
+        UpgradeProfileFixtureSupport.WriteV113Settings(profile, downloads, settings =>
+        {
+            settings["DownloadsPaused"] = true;
+            settings["AutomaticUpdateChecks"] = false;
+        });
+        string working;
+        using (ProfileLease upgraded = ProfileUpgrade.Open(profile, downloads))
+        {
+            working = upgraded.ProfileDirectory;
+            Assert.NotEqual(profile, working);
+            ProfileUpgrade.Complete(upgraded, [downloads]);
+        }
+        await using var host = CreateHost(working);
+        await host.StartAsync();
+        if (!host.CanPurgeLegacyTrash) return;
+        Assert.Equal(downloads, host.Config.DownloadPath);
+        var registry = new ProfileRegistry(Path.Combine(temp.Path, "profiles.json"));
+        Assert.Equal(ProfileRegistryChange.Added, registry.Register(profile, "Legacy 1.1.3", null, null, ProfileRegistry.DefaultLimit));
+        host.ReadKnownTrashProfiles = registry.Read;
+        var original = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
+        var preview = await host.PrepareLegacyTrashAsync(original);
         Assert.Contains(preview.Snapshot.OriginalPath, files);
+        Assert.Empty((await host.ReadDirectTrashProtectionAsync(preview, default)).ProfileWarnings);
+        var parked = await host.ParkLegacyTrashAsync(preview, purgeConsent: TrashProtection.None);
+        Assert.Empty(Assert.Single((await host.VerifyParkedTrashForPurgeAsync([parked], default)).Candidates).ProfileWarnings!);
+        await host.PurgeLegacyTrashAsync(parked);
+        Assert.False(File.Exists(preview.Snapshot.OriginalPath));
+        Assert.True(Directory.Exists(profile));
+    }
+
+    [Fact]
+    public async Task WindowsPurgeRefusesAStageThatGainedAnotherWriter()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        var (profile, _) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        await host.StartAsync();
+        Assert.True(host.CanPurgeLegacyTrash);
+        var original = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
+        var parked = await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(original));
+        Assert.Single((await host.VerifyParkedTrashForPurgeAsync([parked], default)).Candidates);
+        var stage = new DirectoryInfo(parked.Payload.AbsoluteDirectory);
+        string payload = Path.Combine(stage.FullName, parked.Payload.Name);
+        byte[] before = await File.ReadAllBytesAsync(payload);
+        var acl = stage.GetAccessControl();
+        var extra = new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+            FileSystemRights.Write, AccessControlType.Allow);
+        acl.AddAccessRule(extra);
+        stage.SetAccessControl(acl);
+        try
+        {
+            Assert.Empty((await host.VerifyParkedTrashForPurgeAsync([parked], default)).Candidates);
+            await Assert.ThrowsAsync<LegacyTrashRecoveryRequiredException>(() => host.PurgeLegacyTrashAsync(parked));
+            Assert.Equal(before, await File.ReadAllBytesAsync(payload));
+        }
+        finally
+        {
+            acl.RemoveAccessRuleSpecific(extra);
+            stage.SetAccessControl(acl);
+        }
+        await host.PurgeLegacyTrashAsync(parked);
+        Assert.False(File.Exists(payload));
     }
 
     [Fact]
@@ -923,7 +1122,7 @@ public sealed class MediaTrashWorkflowTests
         return window;
     }
 
-    private static async Task<(string Profile, string[] Files)> SeedAsync(TempDirectory temp, int capacityGiB = MediaTrashPolicy.DefaultGiB, int fileCount = 2)
+    private static async Task<(string Profile, string[] Files)> SeedAsync(TempDirectory temp, int capacityGiB = MediaTrashPolicy.DefaultGiB, int fileCount = 2, bool sameBytes = false)
     {
         string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
         string profile = Path.Combine(root, "profile"), downloads = Path.Combine(root, "downloads");
@@ -942,7 +1141,7 @@ public sealed class MediaTrashWorkflowTests
             string name = "image-" + number + ".bmp";
             string path = Path.Combine(directory, name);
             byte[] bmp = Convert.FromHexString("424D3A00000000000000360000002800000001000000010000000100180000000000040000000000000000000000000000000000000000000000");
-            bmp[54] = (byte)number;
+            bmp[54] = sameBytes ? (byte)1 : (byte)number;
             await ArchiveCleanupFixtures.AssetsAsync(directory, new ArchiveCleanupFixtures.Asset("17", "original", name, name, bmp));
             CapturedPost post = new(id.Thread!, 1, PostFieldPresence.Attachments, Attachments:
                 [new(0, "17", Url: "https://offline.invalid/" + name, OriginalFileName: name, PlannedPath: path, ExpectedSize: bmp.Length)]);

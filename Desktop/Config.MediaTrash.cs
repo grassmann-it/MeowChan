@@ -37,20 +37,13 @@ public partial class Config
 
     internal static string ReadForeignTrashDownloadPath(string profileDirectory)
     {
-        // Read the saved primary document without activating or recovering the profile.
         string path = Path.Combine(profileDirectory, SettingsFileName);
-        string text = ReadSettingsText(path, foreignRead: true);
-        using var document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
-        var settings = document.RootElement;
-        if (settings.ValueKind != JsonValueKind.Object
-            || settings.TryGetProperty(nameof(SchemaVersion), out var version) && (!version.TryGetInt32(out int schema) || schema != 1))
-            throw new InvalidDataException("Foreign profile settings are unsupported.");
-        if (!settings.TryGetProperty(nameof(DownloadPath), out var saved))
-            return GetDefaultDownloadPath("oChan");
-        string? downloads = saved.GetString();
-        if (downloads == null || !Path.IsPathFullyQualified(downloads))
-            throw new InvalidDataException("The saved download path is ambiguous.");
-        return Path.GetFullPath(downloads);
+        string relativeBase = Path.GetFullPath(Environment.CurrentDirectory);
+        if (TryRead(path, relativeBase, out Config? primary, out _, foreignRead: true) == LoadStatus.Valid)
+            return primary!.DownloadPath;
+        if (TryRead(path + ".bak", relativeBase, out Config? backup, out _, foreignRead: true) == LoadStatus.Valid)
+            return backup!.DownloadPath;
+        throw new InvalidDataException("The saved profile settings could not be read.");
     }
 
     private void CopyMediaTrashSettings(Config source) =>

@@ -124,6 +124,8 @@ internal sealed partial class DesktopSessionHost
                     {
                         var (local, metadata) = ReadPurgeAuthorization(approved, current, token);
                         RequireTrashConsent(metadata.Protection, TrashProtection.None);
+                        var warnings = ReadTrashProfileWarnings(current.OriginalPath, current.Payload.AbsoluteDirectory, token);
+                        if (warnings.Count != 0) throw LegacyTrashSelection.Unavailable();
                         slot = local.Locator.RequestedFileName;
                     },
                     error => Log.Warning("Media trash retention skipped a row ({FailureType})", error.GetType().Name),

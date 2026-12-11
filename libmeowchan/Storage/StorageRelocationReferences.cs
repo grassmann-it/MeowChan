@@ -76,6 +76,55 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             imports.Read(token).Batches.ToArray(), external, profileRoots);
     });
 
+    internal static IReadOnlyList<string> ReadForeignArchiveDirectories(string profileDirectory, CancellationToken token)
+    {
+        string path = Path.Combine(profileDirectory, "archive.db");
+        RequireNoSidecars();
+        if (!RegularProfileFile.TryGetEntryAttributes(path, out _)) return [];
+        using var file = RegularProfileFile.OpenForeignProfileRead(path);
+        var before = Stamp();
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = new Uri(path).AbsoluteUri + "?immutable=1", Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private, Pooling = false
+        }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='archive_media_directories'";
+        bool hasHistoricalDirectories = command.ExecuteScalar() != null;
+        command.CommandText = hasHistoricalDirectories
+            ? "SELECT media_directory FROM archive_threads UNION SELECT directory FROM archive_media_directories LIMIT 4097"
+            : "SELECT DISTINCT media_directory FROM archive_threads LIMIT 4097";
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<string> directories = new();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            string directory = reader.GetString(0);
+            if (!Path.IsPathFullyQualified(directory) || directories.Count == 4096)
+                throw new InvalidDataException("The archive media directories could not be verified.");
+            directories.Add(Path.GetFullPath(directory));
+        }
+        RequireNoSidecars();
+        if (before != Stamp() || file.Length != before.Length)
+            throw new InvalidDataException("The foreign archive catalog changed during inspection.");
+        return directories;
+
+        (long Length, DateTime WriteTime) Stamp()
+        {
+            FileInfo info = new(path);
+            return (info.Length, info.LastWriteTimeUtc);
+        }
+
+        void RequireNoSidecars()
+        {
+            if (RegularProfileFile.TryGetEntryAttributes(path + "-journal", out _)
+                || RegularProfileFile.TryGetEntryAttributes(path + "-wal", out _)
+                || RegularProfileFile.TryGetEntryAttributes(path + "-shm", out _))
+                throw new InvalidDataException("The foreign archive catalog needs a stable snapshot.");
+        }
+    }
+
     internal RelocationSwitchUpdates Switch(ProfileAdmissionToken admission, RelocationStage stage, string target,
         Action beforeWrite, bool recovering)
     {

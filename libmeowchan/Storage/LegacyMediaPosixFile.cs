@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
@@ -374,6 +375,58 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         return status.MountId;
     }
 
+    internal readonly record struct LinuxMountDirectory(string Device, string FileSystemRoot, string MountPoint);
+
+    internal static IReadOnlyList<LinuxMountDirectory> ParseLinuxMountDirectories(IEnumerable<string> lines)
+    {
+        List<LinuxMountDirectory> mounts = new();
+        foreach (string line in lines)
+        {
+            string[] fields = line.Split(' ');
+            if (fields.Length < 10 || !fields[3].StartsWith('/') || !fields[4].StartsWith('/'))
+                throw new InvalidDataException("A Linux mount directory could not be verified.");
+            mounts.Add(new(fields[2], Decode(fields[3]), Decode(fields[4])));
+        }
+        if (mounts.Count == 0) throw new InvalidDataException("The Linux mount inventory is unavailable.");
+        return mounts;
+
+        static string Decode(string path) => path.Replace(@"\040", " ", StringComparison.Ordinal)
+            .Replace(@"\011", "\t", StringComparison.Ordinal).Replace(@"\012", "\n", StringComparison.Ordinal)
+            .Replace(@"\134", "\\", StringComparison.Ordinal);
+    }
+
+    internal static bool LinuxMountSharesDirectory(IReadOnlyList<LinuxMountDirectory> mounts,
+        string registeredRoot, string target, bool recursive)
+    {
+        var targetMounts = VisibleMounts(target);
+        var rootMounts = VisibleMounts(registeredRoot);
+        foreach (var targetMount in targetMounts)
+        {
+            string targetLocation = LocalPath(targetMount, target);
+            if (rootMounts.Any(root => root.Device == targetMount.Device
+                && (recursive ? Under(LocalPath(root, registeredRoot), targetLocation)
+                    : LocalPath(root, registeredRoot) == targetLocation)))
+                return true;
+            if (recursive && mounts.Any(mount => mount.Device == targetMount.Device
+                && Under(registeredRoot, mount.MountPoint) && Under(mount.FileSystemRoot, targetLocation)))
+                return true;
+        }
+        return false;
+
+        LinuxMountDirectory[] VisibleMounts(string path)
+        {
+            var covering = mounts.Where(mount => Under(mount.MountPoint, path)).ToArray();
+            if (covering.Length == 0) throw new InvalidDataException("A Linux mount directory was not found.");
+            int longest = covering.Max(mount => mount.MountPoint.Length);
+            return covering.Where(mount => mount.MountPoint.Length == longest).ToArray();
+        }
+
+        static string LocalPath(LinuxMountDirectory mount, string path) => path == mount.MountPoint
+            ? mount.FileSystemRoot : Path.Combine(mount.FileSystemRoot, Path.GetRelativePath(mount.MountPoint, path));
+
+        static bool Under(string root, string path) => path == root || root == "/" || path.StartsWith(root + "/", StringComparison.Ordinal);
+    }
+
     internal static bool IsLocalLinuxPurgeMount(IEnumerable<string> mountInfo, ulong mountId)
     {
         string id = mountId.ToString(CultureInfo.InvariantCulture);
@@ -382,15 +435,22 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         {
             string[] fields = line.Split(' ');
             if (fields[0] != id) continue;
-            // Accept only an identified local filesystem mounted at its own root. A subtree bind, ambiguous
-            // mount record or layered filesystem cannot establish that the registered path exposes the whole tree.
-            if (found || fields.Length < 10 || fields[3] != "/" || fields[4].Length == 0 || fields[4][0] != '/'
+            // A Linux Btrfs subvolume mounted at its own root is equivalent to a whole filesystem here.
+            // A bind of a directory inside that subvolume has a different mount root.
+            if (found || fields.Length < 10 || !fields[4].StartsWith('/')
                 || Array.IndexOf(fields[5].Split(','), "rw") < 0)
                 return false;
             int separator = Array.IndexOf(fields, "-", 6);
             if (separator < 0 || separator + 3 >= fields.Length
-                || fields[separator + 1] is not ("ext2" or "ext3" or "ext4" or "xfs" or "f2fs" or "btrfs" or "zfs" or "bcachefs" or "tmpfs")
-                || Array.IndexOf(fields[separator + 3].Split(','), "rw") < 0)
+                || fields[separator + 1] is not ("ext2" or "ext3" or "ext4" or "xfs" or "f2fs" or "btrfs" or "zfs" or "bcachefs" or "tmpfs"))
+                return false;
+            string[] options = fields[separator + 3].Split(',');
+            if (!options.Contains("rw", StringComparer.Ordinal)
+                || fields[3] != "/" && (fields[separator + 1] != "btrfs"
+                    || !options.Contains("subvol=" + fields[3], StringComparer.Ordinal)
+                    || !options.Any(option => option.StartsWith("subvolid=", StringComparison.Ordinal)
+                        && ulong.TryParse(option.AsSpan("subvolid=".Length), NumberStyles.None, CultureInfo.InvariantCulture, out ulong number)
+                        && number > 0)))
                 return false;
             found = true;
         }

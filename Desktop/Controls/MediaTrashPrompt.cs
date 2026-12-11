@@ -12,7 +12,7 @@ namespace MeowChan.Desktop.Controls;
 internal static class MediaTrashPrompt
 {
     internal static DialogPrompt.Parts Build(string id, string title, string? fileName,
-        IReadOnlyList<(long Bytes, TrashProtection Protection)> files, bool emptyBin = false)
+        IReadOnlyList<(long Bytes, TrashProtection Protection, IReadOnlyList<TrashProfileWarning>? Warnings)> files, bool emptyBin = false)
     {
         int protectedCount = files.Count(file => file.Protection != TrashProtection.None);
         string? checkBoxLabel = emptyBin && protectedCount > 0
@@ -55,11 +55,13 @@ internal static class MediaTrashPrompt
             bool includeProtected = !emptyBin || prompt.Remember?.IsChecked == true;
             int count = 0;
             long bytes = 0;
+            List<TrashProfileWarning> warnings = new();
             foreach (var file in files)
             {
                 if (!includeProtected && file.Protection != TrashProtection.None) continue;
                 count++;
                 bytes += Math.Min(file.Bytes, long.MaxValue - bytes);
+                if (file.Warnings != null) warnings.AddRange(file.Warnings);
             }
             string size = SizeText.Format(bytes);
             prompt.Message.Text = fileName == null
@@ -68,6 +70,8 @@ internal static class MediaTrashPrompt
             string detail = Texts.T(count == 1 ? "mediaTrash.purgeIrreversibleOne" : "mediaTrash.purgeIrreversible");
             if (protections.Count != 0)
                 detail += Environment.NewLine + Texts.T("mediaTrash.protectionSummary", string.Join(", ", protections));
+            foreach (var profile in warnings.GroupBy(warning => warning.Name, StringComparer.CurrentCulture))
+                detail += Environment.NewLine + new TrashProfileWarning(profile.Key, profile.All(warning => warning.Possible)).LocalizedMessage;
             prompt.Detail!.Text = detail;
             prompt.Accept.IsEnabled = count > 0;
         }

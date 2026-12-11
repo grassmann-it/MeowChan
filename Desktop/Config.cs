@@ -4779,14 +4779,14 @@ namespace MeowChan
             return reader.ReadToEnd();
         }
 
-        private static LoadStatus TryRead(string filePath, string relativePathBaseDirectory, out Config? config, out string? error)
+        private static LoadStatus TryRead(string filePath, string relativePathBaseDirectory, out Config? config, out string? error, bool foreignRead = false)
         {
             config = null;
             error = null;
             string json;
             try
             {
-                json = ReadSettingsText(filePath);
+                json = ReadSettingsText(filePath, foreignRead);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {

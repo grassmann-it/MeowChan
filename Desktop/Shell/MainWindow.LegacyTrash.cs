@@ -44,7 +44,7 @@ public partial class MainWindow
                 (entry, consent, token) => RefreshAfterTrashMutationAsync(_session.PurgeLegacyTrashAsync(entry, token, consent: consent), entry),
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
                 _session.PrepareLegacyTrashReleaseOriginalAsync,
-                (preview, token) => RefreshAfterReturnAsync(_session.ReleaseLegacyTrashOriginalAsync(preview, token)),
+                ReleaseOriginalAndRefreshAsync,
                 _session.CanPurgeLegacyTrash, _session.InspectLegacyTrashConflictAsync,
                 _session.FilterVisibleLegacyTrashAsync, new(
                     _session.ReadPendingMediaTrashAsync, _session.RemovePendingMediaTrashAsync,
@@ -57,7 +57,7 @@ public partial class MainWindow
                         await ReleaseTrashOriginalReadersAsync();
                         var moved = await _session.ParkLegacyTrashAsync(preview, token, key);
                         if (!_isClosing) RefreshTrashMediaViews([moved]);
-                    }), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory),
+                    }, (preview, token) => _session.ReadTrashMoveWarningsAsync([preview], token)), () => _session.Config.TrashPolicy, SavedPhotoPoster.CacheDirectory(_session.ProfileDirectory),
                 LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), _session.AllowsLegacyTrashPreview,
                 _session.VerifyParkedTrashForPurgeAsync));
             _legacyTrashDialog = dialog;
@@ -76,14 +76,12 @@ public partial class MainWindow
         if (!_isClosing) RefreshTrashMediaViews([entry]);
     }
 
-    private async Task RefreshAfterReturnAsync(Task mutation)
+    private async Task ReleaseOriginalAndRefreshAsync(LegacyTrashReleasePreview preview, CancellationToken token)
     {
-        // A failed command may still update the journal. Only a completed restore or verified
-        // release of the original path makes the indexed original available again.
-        await mutation;
+        var entry = (await _session.ReadLegacyTrashAsync(token)).FirstOrDefault(row => row.Id == preview.Id);
+        await _session.ReleaseLegacyTrashOriginalAsync(preview, token);
         if (_isClosing) return;
-        _legacyMediaRebuildPending = true;
-        RebuildMediaAfterLegacyReturn();
+        RefreshTrashMediaViews(entry == null ? [] : [entry]);
     }
 
     private void RebuildMediaAfterLegacyReturn()
