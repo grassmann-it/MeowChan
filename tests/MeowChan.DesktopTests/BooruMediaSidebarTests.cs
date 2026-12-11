@@ -167,12 +167,10 @@ public sealed class BooruMediaSidebarTests
         Assert.True(sidebar.Actions.Bounds.Height > 0);
         AssertReachable(ById<Button>(sidebar, "BooruPanelBooruLoad:101"));
         AssertReachable(ById<Button>(sidebar, "BooruPanelPostActions:101"));
-        Button sourceTags = ById<Button>(sidebar, "BooruMediaTagsFlyoutButton");
-        AssertReachable(sourceTags);
-        sourceTags.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ToggleSourceTagsFromMenu(sidebar);
         BooruComponentDispatcher.WaitUntil(() => sidebar.ShowsSourceTagContent && sidebar.Tags.Content != null, "source tags in the flyout");
         Assert.Equal("BooruPanelTag:blue_eyes", AutomationProperties.GetAutomationId(ById<Button>(sidebar.Tags, "BooruPanelTag:blue_eyes")));
-        sourceTags.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        sidebar.CloseSourceTags();
         Assert.False(sidebar.ShowsSourceTagContent);
 
         void AssertReachable(Button button)
@@ -226,7 +224,7 @@ public sealed class BooruMediaSidebarTests
             Assert.DoesNotContain(sidebar.Tags, sidebar.GetVisualDescendants());
             Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
             Assert.Equal(actions, sidebar.Actions.Bounds);
-            ToggleSourceTagsFromKey(sidebar);
+            ToggleSourceTagsFromMenu(sidebar);
             BooruComponentDispatcher.WaitUntil(() => !sidebar.ShowsSourceTagContent && sidebar.Tags.Content == null, "tag chips released");
 
             ExpandInfo(sidebar, window);
@@ -270,9 +268,9 @@ public sealed class BooruMediaSidebarTests
             Settle(window);
             Assert.True(sidebar.SourceTagsAvailable);
             Assert.False(sidebar.ShowsSourceTagContent);
-            ToggleSourceTagsFromKey(sidebar);
+            ToggleSourceTagsFromMenu(sidebar);
             Assert.True(ById<Button>(sidebar.Tags, "BooruPanelTag:blue_eyes").IsEffectivelyVisible);
-            ToggleSourceTagsFromKey(sidebar);
+            ToggleSourceTagsFromMenu(sidebar);
             Assert.False(sidebar.ShowsSourceTagContent);
         }
     });
@@ -372,6 +370,18 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal("https://saucenao.com/search.php?url=https%3A%2F%2Fdanbooru.donmai.us%2Fposts%2F102", harness.Links.Opened.Last());
         Assert.Equal("sky alice", harness.Links.Copied.Last());
     });
+
+    internal static void ToggleSourceTagsFromMenu(BooruMediaSidebar sidebar)
+    {
+        if (sidebar.ShowsSourceTagContent)
+        {
+            sidebar.CloseSourceTags();
+            return;
+        }
+        string name = Assert.IsType<Button>(sidebar.StageBar.More).Name!;
+        ActivateSidebarMenu(sidebar, name["BooruPanelPostActions:".Length..], CommandCatalog.BooruSourceTags);
+        BooruComponentDispatcher.WaitUntil(() => sidebar.ShowsSourceTagContent && sidebar.Tags.Content != null, "source tags in the flyout");
+    }
 
     internal static void ActivateSidebarMenu(BooruMediaSidebar sidebar, string postId, string command)
     {
@@ -1291,7 +1301,7 @@ public sealed class BooruMediaSidebarTests
             Assert.Contains("101", title.Text);
         }
         Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
-        // The post menu follows the tabs. The provider tags remain reachable through the menu and their shortcut.
+        // The post menu follows the tabs. The provider tags remain reachable through the menu.
         foreach (Control button in new Control[] { sidebar.Info, sidebar.Close })
         {
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");

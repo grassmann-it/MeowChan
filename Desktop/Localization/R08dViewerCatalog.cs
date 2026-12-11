@@ -29,7 +29,7 @@ internal static class R08dViewerCatalog
         ("viewer.video.seekKeyForward", "Jump {1} s forward: {0}", "{1} s vorspringen: {0}"),
         ("gallery.video.loopOn", "Repeat on", "Wiederholen an"),
         ("gallery.video.loopOff", "Repeat off", "Wiederholen aus"),
-        ("settings.galleryVideoSeekStep", "Video jump (comma / period)", "Videosprung (Komma / Punkt)"),
+        ("settings.galleryVideoSeekStep", "Video jump", "Videosprung"),
         ("settings.galleryVideoSeekStepHint", "How many seconds to jump back or forward in a video. You can change the default keys in Shortcuts. Default {0}, from {1} to {2}.", "Wie viele Sekunden ein Video vor- oder zurückspringt. Die Standardtasten lassen sich unter „Tastenkürzel“ ändern. Standard {0}, von {1} bis {2}."),
         ("settings.galleryFrameDirectory", "Saved video frames folder", "Ordner für gespeicherte Video-Einzelbilder"),
         ("settings.galleryFrameDirectoryHint", "Folder used by “Save frame as image” in the gallery. Leave empty to be asked on the next save; must differ from the archive export folder.", "Ordner für „Einzelbild speichern“ in der Galerie. Leer lassen, um beim nächsten Speichern erneut gefragt zu werden; darf nicht der Archiv-Exportordner sein."),

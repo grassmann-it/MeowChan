@@ -94,7 +94,7 @@ public partial class SourcesPage
         table.IsVisible = rows.Length > 0;
 
         var empty = this.FindControl<Grid>("SourceOverviewEmpty")!;
-        empty.IsVisible = rows.Length == 0 && (!_earlySourcesStateActive || _available);
+        empty.IsVisible = scroll.IsVisible && rows.Length == 0 && (!_earlySourcesStateActive || _available);
         Grid.SetRow(scroll, empty.IsVisible ? 1 : 2);
         scroll.MaxHeight = _narrow || empty.IsVisible ? 220 : double.PositiveInfinity;
         this.FindControl<TextBlock>("SourceOverviewEmptyHint")!.Text = Texts.T("sources.overview.noActive");

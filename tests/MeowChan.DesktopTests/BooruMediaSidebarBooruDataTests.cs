@@ -263,7 +263,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Settle(window);
             Assert.True(sidebar.SourceTagsAvailable);
             Assert.Equal(Texts.T("booru.tags.sourceCount", 0), AutomationProperties.GetHelpText(sidebar.Tags));
-            BooruMediaSidebarTests.ToggleSourceTagsFromKey(sidebar);
+            BooruMediaSidebarTests.ToggleSourceTagsFromMenu(sidebar);
             Assert.True(sidebar.ShowsSourceTagContent);
             Assert.Equal(Texts.T("media.tags.none"), Assert.IsType<TextBlock>(sidebar.Tags.Content).Text);
 

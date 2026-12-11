@@ -174,8 +174,9 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     // r93: the post's menu is the bar's "…" (the same menu as before, now under the picture instead of in the header).
     internal void SetPostMenu(Button? menu)
     {
-        _sourceTagsFlyout.Hide();
         StageBar.Attach(MediaStageSlot.More, menu);
+        if (_sourceTagsFlyout.IsOpen)
+            _sourceTagsFlyout.OverlayInputPassThroughElement = menu;
     }
 
     /// <summary>The shared stage bar under the preview. Provider tags are in its post menu.</summary>
@@ -242,12 +243,12 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal bool ToggleSourceTags()
     {
         if (_sourceTagsFlyout.IsOpen) { CloseSourceTags(); return true; }
-        if (!SourceTagsAvailable || StageBar.More is not { IsEffectivelyVisible: true } anchor) return false;
+        if (!SourceTagsAvailable || StageBar.More is not { IsEffectivelyVisible: true } more) return false;
         FactsFlyout.Hide();
-        if (!DockFlyoutPlacement.Prepare(_sourceTagsFlyout, _sourceTagsFrame, anchor, this, _header, DockFlyoutPlacement.RatingWidth))
+        if (!DockFlyoutPlacement.Prepare(_sourceTagsFlyout, _sourceTagsFrame, StageBar, this, _header, DockFlyoutPlacement.RatingWidth))
             return false;
-        _sourceTagsFlyout.OverlayInputPassThroughElement = anchor;
-        _sourceTagsFlyout.ShowAt(anchor);
+        _sourceTagsFlyout.OverlayInputPassThroughElement = more;
+        _sourceTagsFlyout.ShowAt(StageBar);
         return true;
     }
 
@@ -304,14 +305,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _sourceTagsFlyout.FlyoutPresenterClasses.Add("dock-media-flyout");
         _sourceTagsFlyout.Content = _sourceTagsFrame;
         _sourceTagsScroll.Content = Tags;
-        _sourceTagsFrame.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (!ShortcutService.IsCapturing && ShortcutService.Current.Matches(e, CommandCatalog.BooruSourceTags, "booru"))
-            {
-                e.Handled = true;
-                CloseSourceTags();
-            }
-        }, RoutingStrategies.Tunnel);
         _sourceTagsFlyout.Opened += (_, _) =>
         {
             TagsFlyoutChanged?.Invoke();

@@ -1,5 +1,6 @@
 using System.Net;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
@@ -106,6 +107,15 @@ public sealed class SourcesTests
                 Assert.Equal(Texts.T("plugins.add"), Avalonia.Automation.AutomationProperties.GetName(add));
                 Assert.Equal(state.Bounds.Width, add.Bounds.Width, precision: 0);
                 Assert.Equal(empty.Bounds.Height / 2, state.Bounds.Center.Y, precision: 0);
+
+                BooruReviewTestPlatform.Resize(window, 800);
+                var disclosure = page.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
+                Assert.True(disclosure.IsEffectivelyVisible);
+                Assert.False(empty.IsEffectivelyVisible);
+                disclosure.IsChecked = true;
+                Assert.True(empty.IsEffectivelyVisible);
+                disclosure.IsChecked = false;
+                Assert.False(empty.IsEffectivelyVisible);
             }
             finally
             {

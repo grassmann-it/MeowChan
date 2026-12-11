@@ -366,8 +366,6 @@ internal sealed partial class BooruWorkbenchView
             SetMediaSidebarOpen(open: true, returnFocus: false);
             if (wasShown || _mediaSidebar.Info.IsChecked != true) _mediaSidebar.ToggleFacts();
         }
-        else if (bindings.Matches(e, CommandCatalog.BooruSourceTags, "booru") && _mediaSidebar.IsEffectivelyVisible)
-            e.Handled = _mediaSidebar.ToggleSourceTags();
     }
 
     private ResultActions? CurrentFindSimilarResult()
@@ -1000,7 +998,8 @@ internal sealed partial class BooruWorkbenchView
 
         if (row.Load == BooruRowLoad.AlreadyLoaded && CanOpenResultMedia(result) && TopLevel.GetTopLevel(this) is MainWindow shell)
         {
-            Button rate = MediaStageBar.Action("BooruStageRateAndTag", "star", "media.rating.edit", Rate);
+            Button rate = null!;
+            rate = MediaStageBar.Action("BooruStageRateAndTag", "star", "media.rating.edit", Rate);
             void Rate() => OpenActions.Start(async () =>
             {
                 bool CanRate() => Current() && CanOpenResultMedia(result) && rate.IsEffectivelyVisible;
@@ -1030,7 +1029,7 @@ internal sealed partial class BooruWorkbenchView
                 menu.Command(CommandCatalog.BooruSourceTags, () => Dispatcher.UIThread.Post(() =>
                 {
                     if (Current()) _mediaSidebar.ToggleSourceTags();
-                }), availableWhen: () => Current() && _mediaSidebar.SourceTagsAvailable, keyContext: "booru");
+                }), availableWhen: () => Current() && _mediaSidebar.SourceTagsAvailable, showShortcut: false);
             foreach (var (action, menuId) in new[]
             {
                 (ResultAction.Copy, MenuCopyLink), (ResultAction.Open, MenuOpenPost), (ResultAction.FindSimilar, MenuFindSimilar)

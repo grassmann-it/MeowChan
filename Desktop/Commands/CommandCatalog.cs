@@ -150,7 +150,7 @@ public static class CommandCatalog
         new("booru.tabs.next", "booru.tabs.next", "Next Booru tab", "Nächster Booru-Tab", "chevron-right", "Primary+PageDown", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "image", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new(BooruSelectResult, "booru.shortcuts.select", "Toggle result selection", "Ergebnisauswahl umschalten", "check", "Space", CommandScope.None, new[] { "booru-hit", "booru-gallery" }, new[] { "booru", BooruInlineGallery, BooruViewer }),
-        new(BooruSourceTags, "booru.tags.sourceLabel", "Source tags", "Quell-Tags", "tag", "T", CommandScope.None, new[] { "booru-stage-menu" }, new[] { "booru" }),
+        new(BooruSourceTags, "booru.tags.sourceLabel", "Source tags", "Quell-Tags", "tag", null, CommandScope.None, new[] { "booru-stage-menu" }, new[] { "booru" }),
         new(BooruRevealPreview, "booru.shortcuts.reveal", "Reveal blurred preview (hold)", "Unscharfe Vorschau aufdecken (halten)", "eye", "V", CommandScope.None, new[] { "booru-preview" }, new[] { "booru", BooruInlineGallery, BooruViewer, "media", "reader", "gallery", "tagging", "dialog:similar-photos", "archive", "downloads" }),
         new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
         new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),

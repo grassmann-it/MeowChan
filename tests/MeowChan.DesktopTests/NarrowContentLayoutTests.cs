@@ -204,7 +204,8 @@ public sealed class NarrowContentLayoutTests
                 Assert.False(string.IsNullOrWhiteSpace(header.Text));
                 header.Text = longLabel;
                 AssertTrimmedTip(header, longLabel, 80);
-                Assert.IsType<WrapPanel>(controls.Single(control => control.Name == "TaggingEmptyActions"));
+                StackPanel emptyActions = Assert.IsType<StackPanel>(controls.Single(control => control.Name == "TaggingEmptyActions"));
+                Assert.Contains("workspace-empty-actions", emptyActions.Classes);
                 DockPanel progress = Assert.IsAssignableFrom<DockPanel>(controls.Single(control => control.Name == "TaggingProgress"));
                 Assert.True(progress.LastChildFill);
                 Assert.Equal(Dock.Right, DockPanel.GetDock(progress.Children[0]));
