@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
@@ -43,12 +44,18 @@ public partial class SettingsEditor
     {
         if (_isClosed || FindSettingRow(target) is not { } row) return null;
         Config defaults = ResetDefaults.Values;
-        DefaultSetting? setting = row.Element.GetSelfAndLogicalDescendants().OfType<Control>()
-            .Where(IsSettingInput).Select(input => input.Name).Where(name => name != null)
-            .Select(name => DefaultSettings().GetValueOrDefault(name!)).FirstOrDefault(found => found != null);
+        Dictionary<string, DefaultSetting> defaultsByInput = DefaultSettings();
+        Control[] inputs = row.Element.GetSelfAndLogicalDescendants().OfType<Control>()
+            .Where(input => IsSettingInput(input) && input.Name is { } name && defaultsByInput.ContainsKey(name)).ToArray();
+        Visual[] targetPath = target.GetSelfAndVisualAncestors().ToArray();
+        Control? chosenInput = inputs.FirstOrDefault(input => targetPath.Contains(input)
+            || AutomationProperties.GetLabeledBy(input) is { } fieldLabel && targetPath.Contains(fieldLabel)) ?? inputs.FirstOrDefault();
+        DefaultSetting? setting = chosenInput?.Name is { } inputName ? defaultsByInput[inputName] : null;
         SettingsRowMenu.ResetState state = setting == null ? SettingsRowMenu.ResetState.NoDefault
             : setting.IsAtDefault(defaults) ? SettingsRowMenu.ResetState.AtDefault : SettingsRowMenu.ResetState.Resettable;
-        return SettingsRowMenu.Compose(row.Label, row.Key, state,
+        string? key = inputs.Length > 1 ? SettingsFieldId.FromInputName(chosenInput?.Name) : row.Key;
+        string label = inputs.Length > 1 && chosenInput != null ? AutomationProperties.GetName(chosenInput) ?? row.Label : row.Label;
+        return SettingsRowMenu.Compose(label, key, state,
             reset: () =>
             {
                 if (setting == null || _isClosed || !IsEditable) return;
@@ -56,7 +63,7 @@ public partial class SettingsEditor
                 setting.Apply(defaults);
                 ShowDraftResetStatus();
             },
-            copyId: () => _ = CopySettingIdAsync(row.Key ?? string.Empty),
+            copyId: () => _ = CopySettingIdAsync(key ?? string.Empty),
             canReset: IsEditable);
     }
 
@@ -293,7 +300,8 @@ public partial class SettingsEditor
             Choice(OverlayDepthInput, () => SelectedOverlayDepth?.Value, value => SelectedOverlayDepth = Choice(OverlayDepthChoices, value), config => config.OverlayDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
             new(ReadingFontSizeInput.Name!, config => string.Equals(SelectedReadingFontSize?.Value, config.ReadingFontSize, StringComparison.Ordinal)
-                && PersonalAppearanceDraft.ReaderFontDip == null, ResetReadingFontSizeRowDraft),
+                && PersonalAppearanceDraft.ReaderFontDip == null
+                && !NumberDraftChanged(ReaderFontDipInput, ReaderFontDip, (decimal)config.EffectiveReaderFontDip), ResetReadingFontSizeRowDraft),
             Number(ReaderFontDipInput, () => ReaderFontDip, value => ReaderFontDip = value, config => (decimal)config.EffectiveReaderFontDip),
             Number(ReaderLineHeightPercentInput, () => ReaderLineHeightPercent, value => ReaderLineHeightPercent = value, config => config.EffectiveReaderLineHeightPercent),
             Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),

@@ -348,8 +348,8 @@ public partial class SettingsEditor
             _personalAppearanceDraft = PersonalAppearanceDraft with { ReaderFontDip = null };
         _readingFontSizeEdited = true;
         SetReadingFontSizeChoiceWithoutDraftEdit(Choice(ReadingFontSizeChoices, defaults.ReadingFontSize) ?? SelectedReadingFontSize);
-        if (_importedReadingFontSize != null)
-            SetReaderFontDip((int)defaults.EffectiveReaderFontDip);
+        SetReaderFontDip((int)defaults.EffectiveReaderFontDip);
+        ClearResetNumberError(ReaderFontDipInput);
         _draftRevision++;
         RetireSavedStatus();
         RaisePersonalAppearanceResetAvailability();
