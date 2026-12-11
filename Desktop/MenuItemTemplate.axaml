@@ -83,7 +83,7 @@
                                     </TextBlock>
                                     <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="2" Role="chevron-right"
                                                         SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
-                                                        Margin="{DynamicResource Workspace.Inset.ChevronBefore}" />
+                                                        Margin="{DynamicResource MenuItemTrailingChevronMargin}" />
                                 </Grid>
                             </Grid>
                         </Border>

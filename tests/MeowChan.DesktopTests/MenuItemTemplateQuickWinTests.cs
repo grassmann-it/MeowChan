@@ -55,6 +55,7 @@ public sealed class MenuItemTemplateQuickWinTests
             Assert.Equal(edge, Right(combinedChevron), 0);
             Assert.True(Right(combinedKey) <= combinedChevron.TranslatePoint(default, menu)!.Value.X);
             Assert.Equal("20", number.Text);
+            Assert.Contains(number.FontFeatures!, feature => feature.Tag == "tnum");
             Assert.Equal(ResourceColor(counted, "Workspace.Muted"), ColorOf(number.Foreground));
             count.Update("All results", 1212);
             Settle(menu);
