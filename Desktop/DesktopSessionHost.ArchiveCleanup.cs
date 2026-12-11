@@ -280,7 +280,8 @@ internal sealed partial class DesktopSessionHost
             Rows = rows.Select(row => row.EvidenceToken).ToArray(), before.ProtectionToken, before.WorkToken });
         return new(ArchiveCleanupProfileBinding, 1, Array.AsReadOnly(rows.ToArray()), Array.AsReadOnly(open), evidence,
             before.ProtectionToken, before.WorkToken, before.Reliable && after.Reliable, stale,
-            Array.AsReadOnly(errors.Distinct().ToArray())) { MediaAnnotationsProof = before.MediaAnnotationsProof };
+            Array.AsReadOnly(errors.Distinct().ToArray()))
+            { MediaAnnotationsProof = before.MediaAnnotationsProof, AlbumMembers = before.AlbumMembers };
     }
 
     private async Task<IReadOnlyList<ArchiveDeletedThread>> ReadCleanupCatalogAsync(CancellationToken token)

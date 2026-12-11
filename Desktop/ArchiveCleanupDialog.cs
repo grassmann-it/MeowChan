@@ -20,8 +20,8 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
 
-/// <summary>Read-only archive inventory and candidate selection preview.</summary>
-internal sealed class ArchiveCleanupDialog : Window
+/// <summary>Archive inventory and review of files to move to the media trash.</summary>
+internal sealed partial class ArchiveCleanupDialog : Window
 {
     private readonly Func<IReadOnlyCollection<ResourceId>, CancellationToken, Task<ArchiveCleanupPreview>> _preview;
     private readonly Func<IReadOnlyCollection<ResourceId>> _openThreads;
@@ -63,13 +63,18 @@ internal sealed class ArchiveCleanupDialog : Window
     private bool _inspectingSelection;
     private int _generation, _focusGeneration;
 
-    // Kept for existing smoke callers while their assertions move to preview-only behavior.
-    internal bool ArchiveChanged => false;
+    internal bool ArchiveChanged => MoveResult?.Moved.Count > 0;
+    internal bool ShowInTrashRequested { get; private set; }
+    internal ArchiveCleanupTrashResult? MoveResult { get; private set; }
 
     internal ArchiveCleanupDialog(DesktopSessionHost host, Func<IReadOnlyCollection<ResourceId>> openThreads,
-        Action<string>? openFolder = null, CancellationToken lifetime = default)
+        Action<string>? openFolder = null, CancellationToken lifetime = default, Func<Task>? releaseReaders = null)
         : this((ids, token) => host.PrepareArchiveCleanupAsync(ids, token), openThreads, openFolder, lifetime)
     {
+        _trashHost = host;
+        _releaseReaders = releaseReaders;
+        _selection.CanMoveFiles = row => _trashInventory?.Files.ContainsKey(row.Id) == true;
+        Localize();
         void Changed() => Dispatcher.UIThread.Post(() =>
         {
             if (!_closed && host.State != DesktopSessionState.Ready) InvalidatePreview();
@@ -111,6 +116,8 @@ internal sealed class ArchiveCleanupDialog : Window
         Named(_refresh, "Refresh");
         Named(_selectShown, "SelectShown"); Named(_clear, "ClearSelection");
         Named(_inspectSelection, "InspectSelection");
+        Named(_move, "Move"); Named(_showInTrash, "ShowInTrash"); Named(_includeProtected, "IncludeProtected");
+        Named(_reviewFiles, "ReviewFiles"); Named(_moveSummary, "MoveSummary"); Named(_selectFiles, "SelectFiles"); Named(_clearFiles, "ClearFiles");
         Named(_back, "Back"); Named(_cancel, "Cancel"); Named(_close, "Close"); Named(_folder, "OpenFolder");
         _error.Classes.Add("workspace-error");
         _hint.Classes.Add("workspace-help"); _scope.Classes.Add("workspace-meta");
@@ -146,6 +153,11 @@ internal sealed class ArchiveCleanupDialog : Window
         };
         _resetFilters.Click += (_, _) => ResetFilters();
         _inspectSelection.Click += (_, _) => InspectSelection();
+        _move.Click += async (_, _) => await MoveToTrashAsync();
+        _showInTrash.Click += (_, _) => { ShowInTrashRequested = true; RequestClose(); };
+        _includeProtected.IsCheckedChanged += (_, _) => ToggleProtectedFiles();
+        _selectFiles.Click += (_, _) => SelectReviewFiles(select: true);
+        _clearFiles.Click += (_, _) => SelectReviewFiles(select: false);
         _back.Click += (_, _) => GoBack();
         _cancel.Click += (_, _) => CancelOperation();
         _close.Click += (_, _) => RequestClose();
@@ -180,15 +192,20 @@ internal sealed class ArchiveCleanupDialog : Window
         _selectionSummary.VerticalAlignment = VerticalAlignment.Center;
         _selectionBar.Children.Add(_inspectSelection); _selectionBar.Children.Add(_selectionSummary); _selectionBar.Children.Add(_clear);
         // The selection summary stands directly under the list it summarises, not in the footer.
-        bottom.Children.Add(_selectionBar); bottom.Children.Add(_selectionTotals); bottom.Children.Add(_detailsSection);
+        bottom.Children.Add(_selectionBar); bottom.Children.Add(_selectionTotals); bottom.Children.Add(_moveSummary); bottom.Children.Add(_detailsSection);
         _statusHost = new() { Content = _status, MaxHeight = 120, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsVisible = false };
         _status.PropertyChanged += (_, e) =>
         { if (e.Property == TextBlock.TextProperty) UpdateStatusVisibility(); };
-        Border footer = DialogFooter.Build(null, new Control[] { _close, _cancel, _back }, _statusHost, statusAbove: true, leading: new Control[] { _refresh });
+        Border footer = DialogFooter.Build(_move, [_close, _cancel, _back, _showInTrash], _statusHost, statusAbove: true, leading: [_refresh]);
         // Inventory controls, the list (filling the free height, so it grows when maximised) and the selection summary with details.
         Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space12 };
-        body.Children.Add(_inventoryControls); body.Children.Add(_selectedHeading);
+        body.Children.Add(_inventoryControls);
+        _reviewControls.Children.Add(_selectedHeading);
+        _fileControls.Children.Add(_includeProtected); _fileControls.Children.Add(_selectFiles); _fileControls.Children.Add(_clearFiles);
+        _reviewControls.Children.Add(_fileControls);
+        body.Children.Add(_reviewControls);
         body.Children.Add(_list); Grid.SetRow(_list, 1);
+        body.Children.Add(_reviewFiles); Grid.SetRow(_reviewFiles, 1);
         _empty.IsVisible = false;
         body.Children.Add(_empty); Grid.SetRow(_empty, 1);
         body.Children.Add(bottom); Grid.SetRow(bottom, 2);
@@ -222,11 +239,17 @@ internal sealed class ArchiveCleanupDialog : Window
     private void Localize()
     {
         if (_closed) return;
-        Title = Texts.T("archive.cleanup.inventory");
+        Title = Texts.T(_trashHost == null ? "archive.cleanup.inventory" : "archive.cleanup.title").TrimEnd('…');
         _candidatesHeading.Text = Texts.T("archive.preview");
         _selectedHeading.Text = Texts.T("archive.cleanup.selection.heading");
         _detailsSection.Header = Texts.T("archive.cleanup.details.heading");
-        _hint.Text = Texts.T("archive.cleanup.hint");
+        _hint.Text = Texts.T(_trashHost == null ? "archive.cleanup.hint" : "archive.cleanup.trash.hint");
+        _move.Content = Texts.T("media.managed.park");
+        _showInTrash.Content = Texts.T("archive.cleanup.trash.show");
+        _includeProtected.Content = Texts.T("archive.cleanup.trash.includeProtected");
+        _selectFiles.Content = Texts.T("command.selection.select-all");
+        _clearFiles.Content = Texts.T("archive.cleanup.clearSelection");
+        if (ReviewingFiles) RenderReviewFiles();
         _search.PlaceholderText = Texts.T("archive.cleanup.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText);
         AutomationProperties.SetName(_filter, Texts.T("archive.cleanup.filter.label"));
@@ -258,7 +281,8 @@ internal sealed class ArchiveCleanupDialog : Window
         string query = _search.Text?.Trim() ?? string.Empty;
         return _selection.Preview?.Rows.Where(row => (_filter.SelectedIndex switch
         {
-            1 => row.Eligibility == ArchiveCleanupEligibility.Candidate,
+            1 => _trashHost == null ? row.Eligibility == ArchiveCleanupEligibility.Candidate
+                : _trashInventory?.Files.ContainsKey(row.Id) == true,
             2 => row.Eligibility == ArchiveCleanupEligibility.Protected,
             3 => row.Eligibility == ArchiveCleanupEligibility.Active,
             4 => row.Eligibility == ArchiveCleanupEligibility.Unknown,
@@ -326,7 +350,8 @@ internal sealed class ArchiveCleanupDialog : Window
         var preview = _selection.Preview;
         _scope.Text = preview == null ? Texts.T("archive.cleanup.scope.unchecked")
             : Texts.T("archive.cleanup.scope.whole", preview.Rows.Count,
-                preview.Rows.Count(row => row.Eligibility == ArchiveCleanupEligibility.Candidate))
+                preview.Rows.Count(row => _trashHost == null ? row.Eligibility == ArchiveCleanupEligibility.Candidate
+                    : _trashInventory?.Files.ContainsKey(row.Id) == true))
                 + (!preview.Complete ? Texts.T("archive.cleanup.scope.incomplete")
                     : _selection.Invalidated || preview.IsStale ? ArchiveCleanupText.Stale : Texts.T("archive.cleanup.scope.nothingSelected"));
         var selected = _selection.SelectedRows;
@@ -360,7 +385,12 @@ internal sealed class ArchiveCleanupDialog : Window
         bool hasSelection = _selection.SelectedRows.Count > 0;
         _hint.IsVisible = _inventoryControls.IsVisible = inventory;
         _scope.IsVisible = !_inspectingSelection;
-        _selectedHeading.IsVisible = _inspectingSelection;
+        _reviewControls.IsVisible = _inspectingSelection;
+        _fileControls.IsVisible = ReviewingFiles;
+        _reviewFiles.IsVisible = ReviewingFiles;
+        _reviewFiles.IsEnabled = ReviewingFiles && !_busy;
+        _showInTrash.IsVisible = !_busy && MoveResult?.Moved.Count > 0;
+        UpdateMoveActions();
         bool hasArchiveRows = _selection.Preview is { Rows.Count: > 0 };
         bool showEmpty = inventory && !_busy && _selection.Preview is { } preview && _list.ItemCount == 0
             && (hasArchiveRows || (preview.Complete && !_selection.Invalidated));
@@ -369,12 +399,12 @@ internal sealed class ArchiveCleanupDialog : Window
                 hasArchiveRows ? _resetFilters : null);
         _empty.IsVisible = showEmpty;
         _resetFilters.IsEnabled = choosing;
-        _list.IsVisible = !showEmpty;
+        _list.IsVisible = !showEmpty && !ReviewingFiles;
         _selectionBar.IsVisible = inventory && hasSelection;
-        _selectionTotals.IsVisible = hasSelection;
+        _selectionTotals.IsVisible = hasSelection && !ReviewingFiles;
         UpdateStatusVisibility();
         AutomationProperties.SetName(_list, _inspectingSelection ? _selectedHeading.Text : Texts.T("archive.cleanup.list.label"));
-        _detailsSection.IsVisible = _details.IsVisible = _list.SelectedItem is ArchiveCleanupPreviewRow;
+        _detailsSection.IsVisible = _details.IsVisible = !ReviewingFiles && _list.SelectedItem is ArchiveCleanupPreviewRow;
         _folder.IsVisible = _details.IsVisible && _openFolder != null;
         _list.IsEnabled = !_busy && _selection.CanChoose;
         _search.IsEnabled = _filter.IsEnabled = choosing;
@@ -389,7 +419,7 @@ internal sealed class ArchiveCleanupDialog : Window
         _close.IsVisible = !_busy; _close.IsEnabled = !_busy; _folder.IsEnabled = !_busy;
     }
 
-    private void UpdateStatusVisibility() => _statusHost.IsVisible = !_inspectingSelection && !string.IsNullOrEmpty(_status.Text);
+    private void UpdateStatusVisibility() => _statusHost.IsVisible = !string.IsNullOrEmpty(_status.Text);
 
     private void SetError(string summary, string? reason = null)
     {
@@ -424,9 +454,12 @@ internal sealed class ArchiveCleanupDialog : Window
         try
         {
             ResourceId[] open = _openThreads().Distinct().ToArray();
-            var preview = await Task.Run(() => _preview(open, operation.Token), operation.Token);
+            var inventory = _trashHost == null ? null : await Task.Run(
+                () => _trashHost.PrepareArchiveCleanupTrashAsync(open, operation.Token), operation.Token);
+            var preview = inventory?.Preview ?? await Task.Run(() => _preview(open, operation.Token), operation.Token);
             if (_closed || generation != _generation) return;
             operation.Token.ThrowIfCancellationRequested();
+            _trashInventory = inventory;
             _selection.Load(preview); RenderRows();
             SetError(string.Join("\n", preview.Errors));
             _status.Text = preview.IsStale ? ArchiveCleanupText.Stale : string.Empty;
@@ -456,8 +489,9 @@ internal sealed class ArchiveCleanupDialog : Window
     {
         if (!_inspectSelection.IsEnabled) return;
         _inspectingSelection = true;
+        if (_trashInventory != null) BeginFileReview();
         RenderRows();
-        FocusAfterLayout(_back, _list);
+        FocusAfterLayout(_back, ReviewingFiles ? _reviewFiles : _list);
     }
     private void GoBack()
     {

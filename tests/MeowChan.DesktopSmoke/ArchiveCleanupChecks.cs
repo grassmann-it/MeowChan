@@ -252,9 +252,22 @@ internal static class ArchiveCleanupChecks
         dialog = owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Single(); await Ready(dialog);
         foreach (var (thread, reason) in Annotated)
             await CheckAnnotatedRowAsync(dialog, thread, reason);
-        await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown"); await SearchAsync(dialog, "102", [Id("102")]); Click(dialog, "SelectShown");
+        await SearchAsync(dialog, "100", [Id("100")], selectShownEnabled: false);
+        await SearchAsync(dialog, "101", [Id("101")]); Click(dialog, "SelectShown");
+        await SearchAsync(dialog, "102", [Id("102")]); Click(dialog, "SelectShown");
         await CheckSelectionSummaryAsync(dialog, 2, 1);
-        await InspectSelectionAsync(dialog, [Id("100"), Id("102")]);
+        Click(dialog, "InspectSelection");
+        await CheckFocusAsync(dialog, "Back", "real-file-review");
+        ListBox reviewedFiles = C<ListBox>(dialog, "ReviewFiles");
+        await Program.WaitUntilAsync(() => reviewedFiles.GetVisualDescendants().OfType<CheckBox>()
+            .Any(choice => choice.Name == "ArchiveCleanupChooseFile" && choice.IsChecked == true
+                && VisibilityOf(choice, dialog).FullyVisible));
+        var reviewItems = reviewedFiles.Items.Cast<ArchiveCleanupTrashFile>().ToArray();
+        Require(reviewItems.Length == 3 && reviewItems.Select(file => file.Occurrence.Thread)
+            .ToHashSet().SetEquals([Id("101"), Id("102")]), "The review did not retain the selection across filters.");
+        Require(C<TextBlock>(dialog, "MoveSummary").Text == Texts.T("archive.cleanup.trash.selection", 3, SizeText.Format(12)),
+            "The review did not include all three unprotected files.");
+        Require(C<Button>(dialog, "Move").IsEnabled, "The verified files did not offer a move to trash.");
         Click(dialog, "Back"); await CheckFocusAsync(dialog, "InspectSelection", "real-selection-back");
         Capture(dialog, "real-selection");
         Require(!dialog.ArchiveChanged, "Selection inspection changed the archive.");
@@ -290,7 +303,8 @@ internal static class ArchiveCleanupChecks
     private static async Task CheckAnnotatedRowAsync(Window dialog, string thread, ArchiveCleanupReason reason)
     {
         ResourceId id = Id(thread);
-        await SearchAsync(dialog, thread, [id], selectShownEnabled: false);
+        bool canOptIn = reason == ArchiveCleanupReason.MediaLabel;
+        await SearchAsync(dialog, thread, [id], selectShownEnabled: canOptIn);
         ListBox list = C<ListBox>(dialog, "List");
         ArchiveCleanupPreviewRow row = list.Items.Cast<ArchiveCleanupPreviewRow>().Single();
         Require(row.Id == id && row.Eligibility == ArchiveCleanupEligibility.Protected && row.Media.SavedAssetCount == 1
@@ -304,7 +318,8 @@ internal static class ArchiveCleanupChecks
             checkbox = list.GetVisualDescendants().OfType<CheckBox>().SingleOrDefault(control => control.Name == "ArchiveCleanupChoose"
                 && AutomationProperties.GetName(control)?.StartsWith(ArchiveCleanupText.Identity(id) + " · ", StringComparison.Ordinal) == true);
             return reasonLabel is not null && VisibilityOf(reasonLabel, dialog).FullyVisible
-                && checkbox is { IsEffectivelyEnabled: false, IsChecked: false } && VisibilityOf(checkbox, dialog).FullyVisible;
+                && checkbox is { IsChecked: false } && checkbox.IsEffectivelyEnabled == canOptIn
+                && VisibilityOf(checkbox, dialog).FullyVisible;
         }, () => "Protection label or disabled checkbox not visible for " + thread);
         Require(!C<Button>(dialog, "InspectSelection").IsEnabled, "Protected row enabled selection inspection for " + thread);
         await CheckSelectionSummaryAsync(dialog, 0, 0);
@@ -315,6 +330,22 @@ internal static class ArchiveCleanupChecks
             selectable = displayedChoice.IsEffectivelyEnabled, checkboxChecked = displayedChoice.IsChecked,
             reasonGeometry = VisibilityOf(displayedReason, dialog), checkboxGeometry = VisibilityOf(displayedChoice, dialog) });
         Capture(dialog, "protected-annotation-" + thread);
+        if (!canOptIn) return;
+
+        Click(dialog, "SelectShown");
+        Click(dialog, "InspectSelection");
+        var review = C<ListBox>(dialog, "ReviewFiles");
+        await Program.WaitUntilAsync(() => review.GetVisualDescendants().OfType<CheckBox>().Any(choice =>
+            choice.Name == "ArchiveCleanupChooseFile" && !choice.IsEffectivelyEnabled && choice.IsChecked == false
+            && VisibilityOf(choice, dialog).FullyVisible));
+        Require(!C<Button>(dialog, "Move").IsEnabled, "The review selected a protected file by default.");
+        var include = C<CheckBox>(dialog, "IncludeProtected");
+        include.IsChecked = true;
+        await Program.WaitUntilAsync(() => C<Button>(dialog, "Move").IsEnabled);
+        include.IsChecked = false;
+        Require(!C<Button>(dialog, "Move").IsEnabled, "Turning off protection override retained a protected selection.");
+        Click(dialog, "Back");
+        Click(dialog, "ClearSelection");
     }
 
     private static Task Show(ArchiveCleanupDialog dialog, Window owner)

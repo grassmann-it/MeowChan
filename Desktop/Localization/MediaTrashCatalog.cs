@@ -58,6 +58,7 @@ internal static class MediaTrashCatalog
         ("mediaTrash.protectedFavorite.one", "{0} favorite", "{0} Favorit"),
         ("mediaTrash.protectedRated", "{0} rated files", "{0} mit Bewertung"),
         ("mediaTrash.protectedRated.one", "{0} rated file", "{0} mit Bewertung"),
+        ("mediaTrash.protectedLabelled", "With a color label: {0:N0}", "{0:N0} mit Farblabel"),
         ("mediaTrash.protectedTagged", "{0} with private tags", "{0} mit eigenen Tags"),
         ("mediaTrash.protectedTagged.one", "{0} with private tags", "{0} mit eigenen Tags"),
         ("mediaTrash.protectedAlbum", "{0} in albums", "{0} in Alben"),

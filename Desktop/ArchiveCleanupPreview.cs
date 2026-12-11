@@ -63,6 +63,7 @@ internal sealed record ArchiveCleanupPreview(string ProfileBinding, int PolicyVe
     string EvidenceToken, string ProtectionToken, string WorkToken, bool Complete, bool IsStale,
     IReadOnlyList<string> Errors)
 {
+    internal IReadOnlyCollection<MediaAlbumMemberKey> AlbumMembers { get; init; } = [];
     internal string MediaAnnotationsProof { get; init; } = string.Empty;
     public const int MaximumSavedAssets = 2;
 }

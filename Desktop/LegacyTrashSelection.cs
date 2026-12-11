@@ -27,22 +27,28 @@ internal sealed record LegacyTrashOwner(MediaLibraryEntry Entry, string? ImportI
 internal sealed record LegacyTrashSelection(string Root, string Path, string OwnerRevision,
     IReadOnlyList<string> References, bool IsShared)
 {
+    internal string? ManifestGeneration { get; init; }
     internal LocalMediaObservation? LocalTagObservation { get; init; }
 
-    internal static bool CanOffer(MediaLibraryEntry entry) => entry.Presence == MediaLibraryPresence.Present
+    internal static bool CanOffer(MediaLibraryEntry entry) => CanOffer(entry, allowUnassignedArchive: false);
+
+    internal static bool CanOffer(MediaLibraryEntry entry, bool allowUnassignedArchive) => entry.Presence == MediaLibraryPresence.Present
         && entry.Directory is { Length: > 0 } directory && System.IO.Path.IsPathFullyQualified(directory)
         && !VirtualMediaManifests.OwnsDirectory(directory) && entry.FolderItemId == null
         && entry.AssetId is { Length: > 0 } && entry.Sha256 is { Length: 64 } hash && hash.All(Uri.IsHexDigit)
         && entry.Length >= 0 && !ArchivePreviewMedia.IsPreviewVariant(entry.Variant) && (entry.IsCatalogMedium
             ? entry.BooruIdentity != null || ManualImportIdentity.IsImportThread(entry.Thread)
                 && ManualImportIdentity.TryParseId(entry.ImportItemId, out _)
-            : entry.ThreadRevision > 0 && entry.PostId != null && entry.Position >= 0 && !entry.Unassigned);
+            : entry.ThreadRevision > 0 && (entry.Unassigned
+                ? allowUnassignedArchive && entry.PostId == null && entry.Position == null && entry.LocalSlot != null
+                : entry.PostId != null && entry.Position >= 0));
 
     internal static async Task<LegacyTrashSelection> ResolveAsync(MediaLibraryEntry entry, RelocationReferences registry,
         ManualImportCatalogSnapshot imports, string profile, Func<ResourceId, CancellationToken, Task<ArchivedThreadView?>> readThread,
-        Func<string, CancellationToken, Task<MediaAssetSnapshot>> readManifest, CancellationToken token, string? returnPath = null)
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> readManifest, CancellationToken token, string? returnPath = null,
+        bool allowUnassignedArchive = false)
     {
-        if (!CanOffer(entry)) throw Unavailable();
+        if (!CanOffer(entry, allowUnassignedArchive)) throw Unavailable();
         string directory = StorageRelocationPaths.Normalize(entry.Directory!);
         var physical = new Dictionary<string, (string Path, ProfileDirectoryIdentity Identity)?>(StorageRelocationPaths.Comparer);
         (string Path, ProfileDirectoryIdentity Identity)? Locate(string path)
@@ -105,8 +111,8 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
             archiveEntries = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true, token: token).Entries.ToArray();
             resolved = archiveEntries.SingleOrDefault(view => MediaMenuIdentity.Matches(entry, view));
             // A legacy digested file with the same name elsewhere cannot supply this occurrence's missing planned path.
-            if (resolved?.Attachment is not { IsDeleted: false, PlannedPath: { Length: > 0 } planned }
-                || !Same(planned, System.IO.Path.Combine(directory, resolved.Asset.RequestedFileName))) throw Unavailable();
+            if (!entry.Unassigned && (resolved?.Attachment is not { IsDeleted: false, PlannedPath: { Length: > 0 } planned }
+                || !Same(planned, System.IO.Path.Combine(directory, resolved.Asset.RequestedFileName)))) throw Unavailable();
         }
         if (resolved == null || !MediaMenuIdentity.Matches(entry, resolved)
             || resolved.Manifest.Generation is not { Length: 64 } generation || !generation.All(Uri.IsHexDigit)
@@ -213,7 +219,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
             resolved.Asset.AssetId, resolved.Asset.Length, resolved.Asset.Sha256, out var localTagObservation);
         return new(root, pathOnDisk, JsonSerializer.Serialize(ownerRevision), refs.ToArray(), shared)
         {
-            LocalTagObservation = localTagObservation
+            LocalTagObservation = localTagObservation, ManifestGeneration = generation
         };
     }
 

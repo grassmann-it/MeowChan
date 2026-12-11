@@ -191,7 +191,11 @@ public partial class MainWindow
         _archivePage.AttachPrivateTags(_session);
         _archivePage.AttachArchiveCleanup(_session, () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully
             ? Array.Empty<ResourceId>() : _galleryThreads.Concat(_galleryEntries.Select(entry => entry.Key.Thread)).Distinct().ToArray(),
-            () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen);
+            () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen,
+            ReleaseTrashOriginalReadersAsync, result =>
+            {
+                if (!_isClosing && result.AffectedThreads.Count > 0) RefreshTrashMediaViews(result.Moved, result.AffectedThreads);
+            }, () => OpenLegacyTrashAsync());
         _archivePage.ExportHistory = _session.ExportHistory;
         _archivePage.CollectionExportHistory = _session.CollectionExportHistory;
         _archivePage.BackgroundNotification = request => NotifyBackgroundOperation(request);
