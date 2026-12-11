@@ -286,7 +286,7 @@
     "mediaTrash.keepOriginal": "Conserver l’original",
     "mediaTrash.migrationReadFailed": "Impossible de lire les anciennes entrées de la corbeille.",
     "mediaTrash.days": "Durée de conservation dans la corbeille (jours)",
-    "mediaTrash.includeProtected": "Supprimer aussi les favoris et les fichiers notés, étiquetés ou dans des albums ({0})",
+    "mediaTrash.includeProtected": "Supprimer aussi les fichiers protégés ({0})",
     "mediaTrash.protectionSummary": "Fichiers protégés parmi les candidats ({0}).",
     "mediaTrash.protectedFavorite": "{0} favoris",
     "mediaTrash.protectedFavorite.one": "{0} favori",

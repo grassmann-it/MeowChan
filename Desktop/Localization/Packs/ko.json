@@ -285,7 +285,7 @@
     "mediaTrash.keepOriginal": "원본 유지",
     "mediaTrash.migrationReadFailed": "이전 휴지통 항목을 읽을 수 없습니다.",
     "mediaTrash.days": "휴지통 보관 기간(일)",
-    "mediaTrash.includeProtected": "즐겨찾기, 평점 또는 태그가 있거나 앨범에 포함된 파일도 삭제 ({0}개)",
+    "mediaTrash.includeProtected": "보호된 파일도 삭제 ({0}개)",
     "mediaTrash.protectionSummary": "후보 중 보호된 파일 ({0}).",
     "mediaTrash.protectedFavorite": "즐겨찾기 {0}개",
     "mediaTrash.protectedRated": "평점 있음 {0}개",

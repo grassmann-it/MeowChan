@@ -285,7 +285,7 @@
     "mediaTrash.keepOriginal": "原本を残す",
     "mediaTrash.migrationReadFailed": "以前のごみ箱の項目を読み込めませんでした。",
     "mediaTrash.days": "ごみ箱での保存期間（日）",
-    "mediaTrash.includeProtected": "お気に入り、評価済み、タグ付き、アルバム内のファイルも削除する（{0} 件）",
+    "mediaTrash.includeProtected": "保護されたファイルも削除する（{0} 件）",
     "mediaTrash.protectionSummary": "候補に含まれる保護対象（{0}）。",
     "mediaTrash.protectedFavorite": "お気に入り {0} 件",
     "mediaTrash.protectedRated": "評価済み {0} 件",

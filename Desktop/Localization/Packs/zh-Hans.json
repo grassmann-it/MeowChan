@@ -285,7 +285,7 @@
     "mediaTrash.keepOriginal": "保留原始文件",
     "mediaTrash.migrationReadFailed": "无法读取旧的回收站条目。",
     "mediaTrash.days": "回收站保留期限（天）",
-    "mediaTrash.includeProtected": "也删除已收藏、已评分、带私有标签或位于相册中的文件（{0} 个）",
+    "mediaTrash.includeProtected": "也删除受保护的文件（{0} 个）",
     "mediaTrash.protectionSummary": "候选文件中以下文件受到保护（{0}）。",
     "mediaTrash.protectedFavorite": "{0} 个已收藏",
     "mediaTrash.protectedRated": "{0} 个已评分",

@@ -53,7 +53,7 @@ internal static class MediaTrashCatalog
         ("mediaTrash.keepOriginal", "Keep original", "Original behalten"),
         ("mediaTrash.migrationReadFailed", "Previous trash entries could not be read.", "Frühere Papierkorbeinträge konnten nicht gelesen werden."),
         ("mediaTrash.days", "Trash retention period (days)", "Aufbewahrungsdauer im Papierkorb (Tage)"),
-        ("mediaTrash.includeProtected", "Also delete favorites and files with ratings, tags or album memberships ({0})", "Auch Favoriten, bewertete und getaggte Dateien sowie Albumdateien löschen ({0})"),
+        ("mediaTrash.includeProtected", "Also delete protected files ({0})", "Auch geschützte Dateien löschen ({0})"),
         ("mediaTrash.protectionSummary", "Protected files among the candidates ({0}).", "Darunter sind geschützte Dateien ({0})."),
         ("mediaTrash.protectedFavorite", "{0} favorites", "{0} Favoriten"),
         ("mediaTrash.protectedFavorite.one", "{0} favorite", "{0} Favorit"),

@@ -286,7 +286,7 @@
     "mediaTrash.keepOriginal": "Conservar original",
     "mediaTrash.migrationReadFailed": "No se pudieron leer las entradas anteriores de la papelera.",
     "mediaTrash.days": "Periodo de conservación en la papelera (días)",
-    "mediaTrash.includeProtected": "Eliminar también favoritos y archivos con valoraciones, etiquetas o en álbumes ({0})",
+    "mediaTrash.includeProtected": "Eliminar también los archivos protegidos ({0})",
     "mediaTrash.protectionSummary": "Archivos protegidos entre los candidatos ({0}).",
     "mediaTrash.protectedFavorite": "{0} favoritos",
     "mediaTrash.protectedFavorite.one": "{0} favorito",

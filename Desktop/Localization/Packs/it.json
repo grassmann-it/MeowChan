@@ -286,7 +286,7 @@
     "mediaTrash.keepOriginal": "Conserva l’originale",
     "mediaTrash.migrationReadFailed": "Impossibile leggere le voci precedenti del cestino.",
     "mediaTrash.days": "Periodo di conservazione nel cestino (giorni)",
-    "mediaTrash.includeProtected": "Elimina anche preferiti e file con valutazioni, tag o inclusi in album ({0})",
+    "mediaTrash.includeProtected": "Elimina anche i file protetti ({0})",
     "mediaTrash.protectionSummary": "File protetti tra i candidati ({0}).",
     "mediaTrash.protectedFavorite": "{0} preferiti",
     "mediaTrash.protectedFavorite.one": "{0} preferito",

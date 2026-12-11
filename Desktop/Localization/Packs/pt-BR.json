@@ -286,7 +286,7 @@
     "mediaTrash.keepOriginal": "Manter original",
     "mediaTrash.migrationReadFailed": "Não foi possível ler as entradas anteriores da lixeira.",
     "mediaTrash.days": "Período de retenção na lixeira (dias)",
-    "mediaTrash.includeProtected": "Excluir também favoritos e arquivos com avaliações, etiquetas ou em álbuns ({0})",
+    "mediaTrash.includeProtected": "Excluir também os arquivos protegidos ({0})",
     "mediaTrash.protectionSummary": "Arquivos protegidos entre os candidatos ({0}).",
     "mediaTrash.protectedFavorite": "{0} favoritos",
     "mediaTrash.protectedFavorite.one": "{0} favorito",

@@ -287,7 +287,7 @@
     "mediaTrash.keepOriginal": "Zachowaj oryginał",
     "mediaTrash.migrationReadFailed": "Nie udało się odczytać wcześniejszych pozycji kosza.",
     "mediaTrash.days": "Okres przechowywania w koszu (dni)",
-    "mediaTrash.includeProtected": "Usuń także ulubione, ocenione, otagowane pliki i pliki w albumach ({0})",
+    "mediaTrash.includeProtected": "Usuń także chronione pliki ({0})",
     "mediaTrash.protectionSummary": "Chronione pliki wśród kandydatów ({0}).",
     "mediaTrash.protectedFavorite": "Ulubione ({0})",
     "mediaTrash.protectedFavorite.one": "{0} ulubiony plik",

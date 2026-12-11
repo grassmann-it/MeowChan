@@ -287,7 +287,7 @@
     "mediaTrash.keepOriginal": "Оставить оригинал",
     "mediaTrash.migrationReadFailed": "Не удалось прочитать старые записи корзины.",
     "mediaTrash.days": "Срок хранения в корзине (дни)",
-    "mediaTrash.includeProtected": "Также удалить избранное и файлы с оценками, метками или в альбомах ({0})",
+    "mediaTrash.includeProtected": "Также удалить защищённые файлы ({0})",
     "mediaTrash.protectionSummary": "Защищённые файлы среди кандидатов ({0}).",
     "mediaTrash.protectedFavorite": "Избранное ({0})",
     "mediaTrash.protectedFavorite.one": "{0} файл в избранном",
