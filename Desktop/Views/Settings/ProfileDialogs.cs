@@ -486,11 +486,11 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         }
         if (_closed || version != _loadVersion) return;
         _snapshot = snapshot;
-        ProfileRegistryEntry current = snapshot.Entries.FirstOrDefault(entry => ProfileRegistry.SamePath(entry.Path, _service.CurrentProfile))
-            ?? new ProfileRegistryEntry(ProfileRegistry.NormalizeName(null, _service.CurrentProfile), _service.CurrentProfile, null, null);
+        ProfileRegistryEntry current = snapshot.Entries.FirstOrDefault(entry => _service.IsCurrent(entry.Path))
+            ?? new ProfileRegistryEntry(ProfileRegistry.NormalizeName(null, _service.CurrentProfileAlias ?? _service.CurrentProfile), _service.CurrentProfile, null, null);
         _model.Clear();
         _model.Add(new RowState(current, isCurrent: true, canForget: false) { Status = ProfileRowStatus.Ready });
-        foreach (ProfileRegistryEntry entry in snapshot.Entries.Where(entry => !ProfileRegistry.SamePath(entry.Path, _service.CurrentProfile)))
+        foreach (ProfileRegistryEntry entry in snapshot.Entries.Where(entry => !_service.IsCurrent(entry.Path)))
             _model.Add(new RowState(entry, isCurrent: false, canForget: snapshot.State != ProfileRegistryState.Unsupported));
         Render();
 

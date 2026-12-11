@@ -362,6 +362,38 @@ public sealed class ProfileSwitchTests
     }
 
     [Fact]
+    public void UpgradedProfileIsCurrentUnderItsOldPathAndReplacesTheDuplicateListEntry()
+    {
+        using Fixture fixture = new();
+        string source = fixture.In("previous");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "settings.json"), "{}");
+        string downloads = fixture.In("previous-downloads");
+        Directory.CreateDirectory(downloads);
+        fixture.Registry.Register(source, "My old profile", null, null, fixture.Limit);
+
+        using ProfileLease upgraded = ProfileUpgrade.Open(source, downloads);
+        ProfileUpgrade.Complete(upgraded, [downloads]);
+        string working = upgraded.ProfileDirectory;
+        Assert.NotEqual(source, working);
+        var service = new ProfileSwitchService(fixture.Registry, fixture.Launcher, working, downloads, () => fixture.Limit);
+
+        Assert.True(service.IsCurrent(source));
+        Assert.Equal(ProfileActionStatus.Current, service.Open(source).Status);
+        Assert.Equal(ProfileForgetOutcome.NotListed, service.TryForget(source));
+        Assert.Equal(ProfileActionStatus.InUse, fixture.Service().Open(source).Status);
+        Assert.Equal(ProfileRowStatus.InUse, ProfileRowProbe.Probe(source));
+        Assert.Contains(working, fixture.Service().KnownProfileFolders());
+        Assert.Empty(fixture.Launcher.Started);
+
+        fixture.Registry.Register(working, "profile", null, null, fixture.Limit);
+        Assert.Equal(ProfileRegistryChange.Updated, service.RecordCurrent(ProfileInstanceIdentity.TryRead(working)?.Id));
+        ProfileRegistryEntry entry = Assert.Single(fixture.Registry.Read().Entries);
+        Assert.Equal(working, entry.Path);
+        Assert.Equal("My old profile", entry.Name);
+    }
+
+    [Fact]
     public void AMissingOrForeignListedFolderIsNeitherCreatedNorStarted()
     {
         using Fixture fixture = new();

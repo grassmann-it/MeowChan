@@ -344,6 +344,7 @@ internal static class ProfileOpenPolicy
     /// window holds are not started again (one window per profile); a vanished folder is not recreated from the list.</summary>
     internal static ProfileOpenCheck CheckOpen(string target, string currentProfile)
     {
+        target = ProfileUpgrade.WorkingDirectoryFor(target);
         if (ProfileRegistry.SamePath(target, currentProfile)) return ProfileOpenCheck.Current;
         switch (Classify(target))
         {

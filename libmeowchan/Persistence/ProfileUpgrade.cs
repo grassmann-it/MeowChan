@@ -114,6 +114,9 @@ internal static class ProfileUpgrade
         return HasPublishedGeneration(directory) ? Path.Combine(directory + GenerationSuffix, WorkingDirectoryName) : directory;
     }
 
+    internal static string? WorkingDirectoryAlias(string profile) =>
+        GenerationFor(profile) is { } generation ? generation[..^GenerationSuffix.Length] : null;
+
     internal static StartupWork StartupWorkFor(string source)
     {
         string profile = WorkingDirectoryFor(source);

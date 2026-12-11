@@ -108,11 +108,14 @@ internal sealed class ProfileRegistry
     /// <paramref name="openedUtc"/> keeps what the entry already has. A new entry beyond <paramref name="limit"/> is not
     /// added (<see cref="ProfileRegistryChange.LimitReached"/>); nothing is ever dropped to make room. A file written by
     /// a newer version is never replaced (<see cref="ProfileRegistryChange.Refused"/>).
+    /// An <paramref name="upgradeSource"/> entry is replaced by the working folder, retaining its label.
     /// </summary>
     /// <exception cref="IOException">The registry is locked by another window for too long, or cannot be written.</exception>
-    internal ProfileRegistryChange Register(string path, string? name, Guid? id, DateTimeOffset? openedUtc, int limit)
+    internal ProfileRegistryChange Register(string path, string? name, Guid? id, DateTimeOffset? openedUtc, int limit,
+        string? upgradeSource = null)
     {
         string normalized = NormalizeEntryPath(path);
+        string? previous = upgradeSource == null ? null : NormalizeEntryPath(upgradeSource);
         int effectiveLimit = Math.Clamp(limit, MinimumLimit, LimitCeiling);
         return WithLock(() =>
         {
@@ -120,6 +123,18 @@ internal sealed class ProfileRegistry
             if (loaded.State == ProfileRegistryState.Unsupported) return ProfileRegistryChange.Refused;
             List<ProfileRegistryEntry> entries = loaded.Entries.ToList();
             int index = entries.FindIndex(entry => string.Equals(entry.Path, normalized, PathComparison));
+            int previousIndex = previous == null ? -1 : entries.FindIndex(entry => string.Equals(entry.Path, previous, PathComparison));
+            if (previousIndex >= 0 && previousIndex != index)
+            {
+                ProfileRegistryEntry source = entries[previousIndex];
+                ProfileRegistryEntry? working = index >= 0 ? entries[index] : null;
+                if (index >= 0) entries.RemoveAt(index);
+                if (index >= 0 && index < previousIndex) previousIndex--;
+                entries[previousIndex] = new(name == null ? source.Name : NormalizeName(name, normalized), normalized,
+                    id ?? working?.Id ?? source.Id, openedUtc?.ToUniversalTime() ?? working?.LastOpenedUtc ?? source.LastOpenedUtc);
+                Write(entries, loaded.State);
+                return ProfileRegistryChange.Updated;
+            }
             ProfileRegistryChange change;
             if (index >= 0)
             {
@@ -136,7 +151,7 @@ internal sealed class ProfileRegistry
             else
             {
                 if (entries.Count >= effectiveLimit) return ProfileRegistryChange.LimitReached;
-                entries.Add(new(NormalizeName(name, normalized), normalized, id, openedUtc?.ToUniversalTime()));
+                entries.Add(new(NormalizeName(name, previous ?? normalized), normalized, id, openedUtc?.ToUniversalTime()));
                 change = ProfileRegistryChange.Added;
             }
             Write(entries, loaded.State);
