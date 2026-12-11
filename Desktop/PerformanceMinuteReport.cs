@@ -286,7 +286,7 @@ internal readonly record struct PerformancePhaseSummary(
             return builder.ToString();
         }
 
-        List<PerformancePhaseTotal> counted = new(phases);
+        List<PerformancePhaseTotal> counted = [.. phases];
         counted.Sort(static (left, right) =>
         {
             int byCount = right.Count.CompareTo(left.Count);

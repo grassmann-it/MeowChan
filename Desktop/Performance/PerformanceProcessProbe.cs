@@ -113,7 +113,7 @@ internal static class PerformanceProcessProbe
     {
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1);
         Span<byte> bytes = stackalloc byte[output.Length];
-        int length = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+        int length = stream.ReadAtLeast(bytes, bytes.Length, false);
         return length == bytes.Length ? -1 : Encoding.Latin1.GetChars(bytes[..length], output);
     }
 

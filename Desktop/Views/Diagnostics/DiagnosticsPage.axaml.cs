@@ -432,8 +432,8 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         detailPane.IsVisible = selected != null;
         if (detailHadFocus)
         {
-            Control target = focusFallback is { IsEffectivelyVisible: true } ? focusFallback : DiagnosticGrid;
-            target.Focus(focusMethod ?? MeowChan.Desktop.Controls.WorkspaceFocusInput.Current);
+            Control focusTarget = focusFallback is { IsEffectivelyVisible: true } ? focusFallback : DiagnosticGrid;
+            focusTarget.Focus(focusMethod ?? MeowChan.Desktop.Controls.WorkspaceFocusInput.Current);
         }
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
         copy.IsEnabled = !_ended && _copy != null && selected != null;

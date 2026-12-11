@@ -23,6 +23,7 @@ using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using Path = System.IO.Path;
 
 namespace MeowChan.Desktop;
 

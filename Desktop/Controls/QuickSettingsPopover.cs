@@ -652,7 +652,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
 
     private double MeasureTextWidth(string text)
     {
-        double size = TryFindResource("Workspace.Type.Body.Size", ActualThemeVariant, out object? resource) && resource is double body ? body : DefaultBodySize;
+        double size = this.TryFindResource("Workspace.Type.Body.Size", ActualThemeVariant, out object? resource) && resource is double body ? body : DefaultBodySize;
         return MeasureTextWidth(text, size, FontFamily, FlowDirection);
     }
 

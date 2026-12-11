@@ -537,7 +537,7 @@ internal sealed class MediaConflictsDialog : Window
         {
             Name = "MediaConflictCardGrid",
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            ColumnSpacing = WorkspaceMetrics.Space10,
+            ColumnSpacing = WorkspaceMetrics.Space8,
             Children = { thumbs, info }
         };
         Border border = new()

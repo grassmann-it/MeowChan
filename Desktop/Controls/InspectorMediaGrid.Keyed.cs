@@ -47,7 +47,7 @@ internal sealed partial class InspectorMediaGrid
     {
         InspectorKeyedMediaItem keyed => keyed.Key,
         GalleryEntry entry => entry.EntryKey,
-        InspectorDialogMediaItem item => item.Value,
+        InspectorDialogMediaItem dialogItem => dialogItem.Value,
         _ => null
     };
 
