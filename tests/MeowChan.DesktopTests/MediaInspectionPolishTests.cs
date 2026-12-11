@@ -88,8 +88,16 @@ public sealed class MediaInspectionPolishTests : IDisposable
                     TextBlock nameBlock = Assert.Single(entries.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == longName);
                     Assert.Equal(TextWrapping.Wrap, nameBlock.TextWrapping);
                     Assert.Equal(TextTrimming.None, nameBlock.TextTrimming);
-                    Assert.All(nameBlock.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
-                    Assert.Equal(longName.Length, nameBlock.TextLayout.TextLines.Sum(line => line.Length));
+                    int visibleEnd = 0;
+                    foreach (var line in nameBlock.TextLayout.TextLines)
+                    {
+                        Assert.False(line.HasCollapsed);
+                        Assert.Equal(visibleEnd, line.FirstTextSourceIndex);
+                        // The terminal line may include the formatter's end-of-paragraph marker.
+                        visibleEnd = Math.Min(longName.Length, line.FirstTextSourceIndex + line.Length);
+                        Assert.True(line.WidthIncludingTrailingWhitespace <= nameBlock.Bounds.Width);
+                    }
+                    Assert.Equal(longName.Length, visibleEnd);
 
                     Click(close);
                     await shown;
