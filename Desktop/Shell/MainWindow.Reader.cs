@@ -80,6 +80,7 @@ public partial class MainWindow
             {
                 WorkspacePage.Downloads => "command.reader.close.toDownloads",
                 WorkspacePage.Archive => "command.reader.close.toArchive",
+                WorkspacePage.Media => "command.reader.close.toMedia",
                 _ => null
             });
             ArchivePage.HostLargeReader(ReaderHost,

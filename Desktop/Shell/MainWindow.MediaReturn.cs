@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -31,6 +32,26 @@ public partial class MainWindow
     internal bool MediaReturnAvailableForTests => _mediaReturn != null;
     internal bool TaggingReturnAvailableForTests => _mediaReturn is TaggingPageReturn;
     internal Task MediaReturnTask { get; private set; } = Task.CompletedTask;
+
+    private MediaPostReadingOptions? CurrentMediaPostReadingOptions() => InspectorPostFiltersReady
+        ? new(InspectorPostFilters, ReaderSettingsPreferences.DateStyle(_config), ReaderSettingsPreferences.Spoilers(_config)) : null;
+
+    private bool CanReturnToMediaPostDock => _largeReaderOpen && _readerOriginPage == WorkspacePage.Media && _gallery == null;
+
+    private async Task OpenMediaPanelPostAsync(MediaPostCapture capture, Control origin)
+    {
+        if (_isClosing || _selectedPage != WorkspacePage.Media || _largeReaderOpen || _gallery != null) return;
+        ArchivePage archive = ArchivePage;
+        if (CurrentMediaPostReadingOptions() is not { } options) return;
+        ResourceId thread = capture.Thread.Summary.Id;
+        bool Current() => !_isClosing && _selectedPage == WorkspacePage.Media && _gallery == null
+            && options == CurrentMediaPostReadingOptions() && AllowsInspectorThread(thread);
+        if (await archive.OpenReaderAtPostAsync(capture.Thread, capture.Post.PostId, () =>
+        {
+            OpenLargeReader(origin, [thread]);
+            return _largeReaderOpen;
+        }, Current)) archive.EnsureLargeReaderFocus();
+    }
 
     private async Task ShowMediaLibraryEntryInThreadAsync(MediaLibraryEntry entry)
     {
@@ -145,7 +166,7 @@ public partial class MainWindow
     {
         "reader.history-back" => (_gallery == null || _gallerySuspended) && _archivePage?.CanGoHistoryBack == true,
         "gallery.return" => _archivePage?.CanReturnToGallery == true,
-        _ => CanReturnToMedia
+        _ => CanReturnToMedia || CanReturnToMediaPostDock
     };
 
     private bool CanRunQuoteForward => (_gallery == null || _gallerySuspended) && _archivePage?.CanGoHistoryForward == true;
@@ -156,7 +177,7 @@ public partial class MainWindow
         {
             case "reader.history-back": _archivePage?.GoHistoryBackByShortcut(); break;
             case "gallery.return": _archivePage?.ReturnToGalleryByShortcut(); break;
-            default: ReturnToMedia(); break;
+            default: if (CanReturnToMediaPostDock) CloseLargeReader(); else ReturnToMedia(); break;
         }
     }
 

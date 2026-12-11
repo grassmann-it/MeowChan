@@ -80,6 +80,9 @@ public partial class MainWindow
     {
         if (_shortcutRouter == null || _mediaPage is not { } media || _mediaSidebarInfoCommandsRegistered) return;
         _mediaSidebarInfoCommandsRegistered = true;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.post.toggle", media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null && media.CanTogglePanelPost,
+            () => media.CanTogglePanelPost, () => media.TogglePanelPost(focus: true), Priority: 100));
         foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
         {
             void Report(string? hint)
@@ -180,6 +183,8 @@ public partial class MainWindow
             ResolveComparisonAsync = ResolveMediaComparisonAsync,
             ReadComparisonContentGeneration = GalleryContentGeneration,
             ShowInThread = ShowMediaLibraryEntryInThreadAsync,
+            ReadPostOptions = CurrentMediaPostReadingOptions,
+            ReadPanelPost = (capture, origin) => OpenActions.Start(() => OpenMediaPanelPostAsync(capture, origin), "media.post.read"),
             FindSimilarPhotosRequested = OpenSimilarPhotos,
             EditThreadRules = entry => EditFrozenRules(entry.Thread),
             EditTags = EditMediaLibraryTagsAsync,
@@ -271,6 +276,7 @@ public partial class MainWindow
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
         _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
         _mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);
+        _mediaPage.RestorePanelPost(_session.Config.MediaSidebarPostExpanded);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
@@ -372,6 +378,7 @@ public partial class MainWindow
             RefreshSimilarPhotosContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(ratingsChanged);
+            if (!ratingsChanged) RefreshMediaPostRules();
             _mediaPage?.RefreshTagQueue(contentChanged: true);
             _archivePage?.RevokeReaderHoverContent();
             _archivePage?.RefreshFavoriteContentBoundary();

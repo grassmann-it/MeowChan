@@ -929,6 +929,9 @@ public partial class MainWindow
                 (_archivePage?.TryDismissOverlay(e.Source) ?? false))
             { e.Handled = true; return; }
             if (_archivePage?.IsReaderDialogOpen == true) return;
+            if (CanReturnToMediaPostDock) { e.Handled = true; CloseLargeReader(); return; }
+            if (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null
+                && _mediaPage?.TryRoutePanelPostKey(e, escapeOnly: true) == true) return;
             if (_selectedPage == WorkspacePage.Rules && _rulesPage?.TryDismissRuleDecision() == true)
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _pluginsPage?.IsDiscardConfirmationOpen == true)

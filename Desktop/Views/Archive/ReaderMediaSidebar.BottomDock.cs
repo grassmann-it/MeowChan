@@ -51,6 +51,27 @@ internal sealed partial class ReaderMediaSidebar
     private readonly bool _bottomColorLabelOnly;
     private Action? _configureBottomColorLabel;
 
+    private MediaPostDock? _mediaPostDock;
+
+    internal void AttachMediaPostDock(Func<Control, Button, Button, Button, MediaPostDock> create)
+    {
+        _header.UseMediaStageHeader(_bottomRateAndTag, _headerFavorite, Open);
+        _headerFavorite.SetCaption(null);
+        int index = _layout.Children.IndexOf(_bottomColumns);
+        _layout.Children.RemoveAt(index);
+        _mediaPostDock = create(_bottomColumns, _bottomRateAndTag, _headerFavorite, Open);
+        Grid.SetRow(_mediaPostDock, 1);
+        _layout.Children.Insert(index, _mediaPostDock);
+        _edge.IsVisible = false;
+        PositionBars();
+        _headBar[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Panel");
+    }
+
+    internal void DescribeMediaHeader(string? location)
+    {
+        _header.DescribeMediaLocation(location);
+    }
+
     internal void SetBottomActions(BottomMediaActions actions, string? postNumber = null)
     {
         _bottomHandlers = actions;

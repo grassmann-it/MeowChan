@@ -229,6 +229,7 @@ public sealed partial class MediaPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
             MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
+        panel.AttachMediaPostDock((stage, tags, favorite, enlarge) => CreatePanelPostDock(stage, tags, favorite, enlarge));
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
         // The full-height panel owns the header and card, with a horizontal inset from both edges.
@@ -366,6 +367,8 @@ public sealed partial class MediaPage
         _panelObscured = covers;
         if (covers)
         {
+            ClearPanelPostReads();
+            _panelDirty |= _panelShown;
             CancelPanelDrag();
             _tileHoverPreview.Clear();
             if (_localPreviewPolicy?.IsActive == true)
@@ -396,6 +399,7 @@ public sealed partial class MediaPage
 
     private void StopHiddenPanel()
     {
+        ClearPanelPostReads();
         CancelPanelDrag();
         _tileHoverPreview.Clear();
         ResetPanelLocalPreview();
@@ -491,6 +495,8 @@ public sealed partial class MediaPage
         if (_panel is not { } panel) return;
         panel.Localize();
         LocalizePanelDrag();
+        ClearPanelPostReads();
+        LocalizePanelPost();
         if (_panelShown) RefreshPanel();
     }
 
@@ -613,6 +619,7 @@ public sealed partial class MediaPage
         if (pick == null) return;
         // The layout can mount the panel and adopt this selection before the selection handler gets here.
         _pendingPanelSelection = ReferenceEquals(pick, _panelWanted) ? null : (pick, _panelWanted);
+        if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
         if (_pendingPanelSelection == null) return;
         (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
     }
@@ -746,6 +753,7 @@ public sealed partial class MediaPage
             ResetPanelLocalPreview();
             OfferPanelVideo(null);
             panel.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
+            panel.DescribeMediaHeader(null);
             panel.ShowEmpty();
             ScheduleAnnouncement(Texts.T("media.panel.regionEmpty"));
             return;
@@ -799,6 +807,7 @@ public sealed partial class MediaPage
     {
         bool changed = !SamePanelTagTarget(_panelRow?.Entry, row?.Entry);
         _panelRow = row;
+        RefreshPanelPost();
         if (changed)
         {
             _panelMetadata = null;
@@ -813,6 +822,8 @@ public sealed partial class MediaPage
     {
         MediaLibraryEntry entry = PanelEntry(row);
         bool alternate = PanelShowsAlternateVersion(row);
+        panel.DescribeMediaHeader(entry.SourceKind == MediaSourceKind.Imageboard
+            ? "/" + entry.Thread.Board + "/ · " + entry.ThreadTitle : entry.ThreadTitle);
         string postLine = entry.PostId != null ? Texts.T("reader.postNumber", entry.PostId)
             : row.IsProviderMedium ? Texts.T("reader.postNumber", entry.BooruPostId!) : string.Empty;
         panel.Describe(postLine, entry.Name ?? row.Name, _panelDimensions, OpenGallery != null && entry.Presence == MediaLibraryPresence.Present,
@@ -1198,6 +1209,7 @@ public sealed partial class MediaPage
     /// <summary>Application shutdown: seals the panel against new starts, joins any in-flight activation and waits for every release.</summary>
     internal Task ReleasePanelVideosForShutdown()
     {
+        ClearPanelPostReads();
         _panelVideoStopping = true;
         _panelAutoplay?.Stop();
         Task slot = _panelVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
@@ -1219,7 +1231,16 @@ public sealed partial class MediaPage
     // ---- opening, closing ------------------------------------------------------------------------------------------------------
 
     /// <summary>"Open in gallery" (or a double-click in the panel): the gallery at the panel's medium, the same path as Enter on the tile.</summary>
-    internal Task OpenPanelMediaAsync() => _panelRow is { } row ? OpenRowAsync(row, PanelEntry(row)) : Task.CompletedTask;
+    internal Task OpenPanelMediaAsync()
+    {
+        if (_panelRow is not { } row) return Task.CompletedTask;
+        MediaLibraryEntry entry = PanelEntry(row);
+        if (row.Index >= 0) return OpenRowAsync(row, entry);
+        if (OpenGallery is not { } open || !CanRunPanel || _panelObscured || !AllowsPanelPostThread(entry.Thread))
+            return Task.CompletedTask;
+        _ = PausePanelVideo();
+        return open([entry], 0);
+    }
 
     // Every click, key and menu entry starts the open through the shared safe path: a failure is shown in the error banner, never lost in a discarded task.
     private void StartOpenPanelMedia() => OpenActions.Start(OpenPanelMediaAsync, "media.panel.open");
@@ -1236,7 +1257,7 @@ public sealed partial class MediaPage
 
     private void OnPanelGridKeyDown(object? sender, KeyEventArgs e)
     {
-        if (!TryDismissPanelTagEditor(e)) TryRoutePanelKey(e, fromPanel: false);
+        if (!TryDismissPanelTagEditor(e) && !TryRoutePanelPostKey(e)) TryRoutePanelKey(e, fromPanel: false);
     }
 
     internal bool TryDismissPanelTagEditor(KeyEventArgs e)
@@ -1252,7 +1273,8 @@ public sealed partial class MediaPage
     {
         if (_panel?.IsInlineTagSource(e.Source) == true) return;
         _panelPointerContext.Reset(); // a key ends a pointer gesture whose release never came
-        if (TryDismissPanelTagEditor(e)) return;
+        if (TryDismissPanelTagEditor(e) || TryRoutePanelPostKey(e)) return;
+        if (_postDock?.OwnsPostSource(e.Source) == true) return;
         if (_panelShown && _panel is { } panel && _panelRow is { } row && ContextClick.IsKey(e) && OwnsPanelMenu(e.Source, panel))
         {
             if (panel.IsShowingStalePicture) { ContextClick.RejectKeyPress(panel, e); return; }
@@ -1266,6 +1288,7 @@ public sealed partial class MediaPage
 
     private bool OwnsPanelMenu(object? source, ReaderMediaSidebar panel) =>
         (_panelRow == null || !PanelShowsAlternateVersion(_panelRow)) && !IsNativeContextSource(source) && !panel.IsInfoMenuSource(source)
+        && _postDock?.OwnsPostSource(source) != true
         && (!ItemActivation.IsOwnedByInteractivePart(source, panel) || panel.IsMediaSurfaceSource(source, _panelVideo));
 
     private bool TryRoutePanelKey(KeyEventArgs e, bool fromPanel)

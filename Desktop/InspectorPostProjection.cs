@@ -5,6 +5,8 @@ using System.Text;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -13,7 +15,9 @@ internal sealed record InspectorOpeningPost(CapturedPost Post, ReaderBodyDocumen
 internal sealed record InspectorRecentPost(string Id, string Metadata, string PostedFull, string Excerpt, string ExpandedText, string MediaCount,
     Lazy<ReaderBodyDocument>? Body = null, string? Subject = null)
 {
-    public string AccessibleName => string.Join(" · ", new[] { Metadata, MediaCount, Subject, Excerpt }.Where(part => !string.IsNullOrEmpty(part)));
+    internal string? ReplyNumber { get; init; }
+
+    public string AccessibleName => string.Join(" · ", new[] { ReplyNumber, Metadata, MediaCount, Subject, Excerpt }.Where(part => !string.IsNullOrEmpty(part)));
 }
 
 internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IReadOnlyList<InspectorRecentPost> Recent)
@@ -117,6 +121,44 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
         return new InspectorNestedPost(post.PostId, metadata, ReaderDateText.PostedFull(post.PostedAt),
             mediaCount == 0 ? string.Empty : Texts.T("detail.mediaCount", mediaCount), BodyDocument(thread, verdicts, post));
+    }
+
+    internal static List<GalleryEntry> ResolveMedia(ArchivedThreadView thread, CapturedPost post,
+        MediaAttachmentResolver.SnapshotSet resolver, bool unreadableDirectory, bool displaySavedVersions, CancellationToken token)
+    {
+        List<GalleryEntry> images = new();
+        if (post.Attachments is not { Count: > 0 } attachments) return images;
+        foreach (CapturedAttachment attachment in attachments.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
+        {
+            token.ThrowIfCancellationRequested();
+            // A legacy match depends on comparing all roots. An explicit revision has its own receipt.
+            if (unreadableDirectory && attachment.AttachmentRevisionKey == null) continue;
+            ResolvedMediaAttachment? match = displaySavedVersions
+                ? resolver.ResolveForDisplay(thread.Summary.Id, post.PostId, attachment, cancellationToken: token)
+                : resolver.Resolve(thread.Summary.Id, post.PostId, attachment)
+                    ?? resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
+            if (match == null) continue;
+            GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
+            GalleryEntry entry = new(key, match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)
+            {
+                ThreadUrl = thread.Summary.Url,
+                AttachmentResolution = match
+            };
+            images.Add(entry);
+        }
+        return images;
+    }
+
+    internal static InspectorRecentPost ReplyRow(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts,
+        CapturedPost post, string key, ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers)
+    {
+        string number = "#" + post.PostId;
+        string metadata = string.Join(" · ", new[] { post.Author,
+            ReaderDateText.Posted(post.PostedAt, dateStyle, null, DateTimeOffset.UtcNow) }.Where(value => !string.IsNullOrEmpty(value)));
+        string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
+        return new InspectorRecentPost(key, metadata, ReaderDateText.PostedFull(post.PostedAt),
+            ArchivePage.ShortenText(text, 2, ExcerptTextLimit), text, string.Empty,
+            new Lazy<ReaderBodyDocument>(() => BodyDocument(thread, verdicts, post))) { ReplyNumber = number };
     }
 
     // The same document the opening post and the reader show: quotes resolve to links, spoiler marks stay for the display mode.

@@ -306,6 +306,7 @@ internal sealed partial class GalleryViewer
         else ReleaseTagPanel();
         OnFooterWorkChanged();
         EnsureContextCurrent();
+        RefreshGalleryPostReplies();
         LayoutContext();
         UpdateContextButton();
         RefreshPlaybackControls();

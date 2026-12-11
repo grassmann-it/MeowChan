@@ -100,7 +100,7 @@ internal sealed partial class ReaderMediaSidebar
         Name = "ReaderMediaSidebarRateAndTag", Classes = { "media-header-action", "icon-square" },
         Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, Padding = default, IsVisible = false
     };
-    private bool UsesTagFlyout => _stageFacts || _rateAndTag != null || _isBottomDock && !_keepBottomEditor;
+    private bool UsesTagFlyout => _mediaPostDock != null || _stageFacts || _rateAndTag != null || _isBottomDock && !_keepBottomEditor;
     private bool FactsVisible => _infoPreferences.MediaSidebarInfo != "Off" && _infoPreferences.MediaSidebarFacts;
     private bool SizesDiffer => _savedBytes.HasValue && _sourceBytes.HasValue && _savedBytes != _sourceBytes;
     private readonly Grid _layout = new()
@@ -142,6 +142,7 @@ internal sealed partial class ReaderMediaSidebar
         bool transferDecisionFocus = !_keepBottomEditor && previousDecision.IsFocused;
         NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(previousDecision);
         _isBottomDock = atBottom;
+        _mediaPostDock?.SetBottom(atBottom);
         _bottomDockWidth = bottomWidth;
         _horizontalContentFit = null;
         _metadataSlot.ClearValue(HeightProperty);
@@ -782,6 +783,13 @@ internal sealed partial class ReaderMediaSidebar
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
         if (focused != null) RestoreDockFocus(focused, focusMethod);
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
+        if (_mediaPostDock != null)
+        {
+            _headBar.Padding = new Thickness(12, 0, 4, 0);
+            _closeFace.Margin = new Thickness(0, 0, 4, 0);
+            _card.Margin = default;
+            return;
+        }
         _headBar.Padding = new Thickness(inset, WorkspaceMetrics.Space4);
         _closeFace.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
     }
@@ -868,7 +876,7 @@ internal sealed partial class ReaderMediaSidebar
         _infoBar.IsVisible = !flyout && !_horizontalContentApplied;
         _tagsReadNotice.IsVisible = !flyout && _tagsReadNotice.Text?.Length > 0;
         _header.ShowsFileFacts = !flyout && !_horizontalContentApplied;
-        _headerFavorite.IsVisible = !flyout && !_postWithoutMedia;
+        _headerFavorite.IsVisible = (_mediaPostDock != null || !flyout) && !_postWithoutMedia;
         _bottomRateAndTag.IsVisible = _rateAndTag == null && !_stageFacts && flyout && !_postWithoutMedia && _fileName.Length > 0;
         _bottomRateAndTag.IsEnabled = CanUseMediaActions && OpenTagsAsync != null;
         bool showCompactFacts = !flyout && !_horizontalContentApplied && FactsVisible;

@@ -1031,6 +1031,7 @@ namespace MeowChan
         };
         private string _mediaSidebarInfo = "Auto";
         public bool MediaSidebarAutoHide { get; set; }
+        public bool MediaSidebarPostExpanded { get; set; }
         public bool MediaSidebarFacts { get; set; } = true;
         public bool MediaSidebarPinned { get; set; }
 
@@ -2060,7 +2061,7 @@ namespace MeowChan
         /// The gallery side panel's width in dip (V2), dragged at its left edge. A view preference of the layout profile, kept as
         /// ColumnWidths["gallery.panelWidth"]; outside the limits it is clamped.
         /// </summary>
-        internal const int GalleryPanelWidthDefault = 320, GalleryPanelWidthMinimum = 280, GalleryPanelWidthMaximum = 480;
+        internal const int GalleryPanelWidthDefault = 360, GalleryPanelWidthMinimum = 280, GalleryPanelWidthMaximum = 480;
         /// <summary>
         /// Width of the archive list pane (left of the detail pane) in dip, dragged at the splitter; a view preference of the layout
         /// profile. The default holds the complete English search placeholder next to the scope chip and the search button
@@ -3384,6 +3385,7 @@ namespace MeowChan
                 ReaderMediaSidebarSide = ReaderMediaSidebarSide,
                 ReaderMediaSidebarScope = ReaderMediaSidebarScope,
                 MediaSidebarAutoHide = MediaSidebarAutoHide,
+                MediaSidebarPostExpanded = MediaSidebarPostExpanded,
                 MediaSidebarFacts = MediaSidebarFacts,
                 MediaSidebarPinned = MediaSidebarPinned,
                 MediaSidebarInfo = MediaSidebarInfo,
@@ -3916,6 +3918,7 @@ namespace MeowChan
             ReaderMediaSidebarSide = source.ReaderMediaSidebarSide;
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
+            MediaSidebarPostExpanded = source.MediaSidebarPostExpanded;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;
             MediaSidebarInfo = source.MediaSidebarInfo;

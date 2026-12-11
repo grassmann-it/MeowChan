@@ -120,7 +120,11 @@ internal sealed partial class GalleryViewer
         _interactionAvailable = available;
         _slideshowSurface = surface;
         ObserveSlideshowWindow();
-        if (availableChanged) UpdateGifPresentation();
+        if (availableChanged)
+        {
+            UpdateGifPresentation();
+            RefreshGalleryPostReplies();
+        }
         if (!SlideshowWindowAllows) HoldSlideshowAdvance();
         if (!available && availableChanged)
         {

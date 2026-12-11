@@ -1067,7 +1067,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void RefreshFacts()
     {
         if (_readingMetadata || _presentingMetadata) return;
-        _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
+        _heading.Text = _mediaPostDock == null && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
         _header.ShowsFileFacts = !_horizontalContentApplied && !UsesTagFlyout;
         string size = (_savedBytes ?? _sourceBytes) is long length ? SizeText.Format(length) : "";

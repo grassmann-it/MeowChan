@@ -274,7 +274,13 @@ public partial class MainWindow
             AllowsStampWrite = checkLocalContent ? AllowsLocalGalleryStampWrite : null,
             StampOmittedEntries = stampOmittedEntries,
             StampScopeTotal = stampScopeTotal,
-            ProtectWatcherPreviews = protectWatcherPreviews
+            ProtectWatcherPreviews = protectWatcherPreviews,
+            GalleryPostReader = new(_session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, AllowsInspectorThread),
+            GalleryPostReadingOptions = CurrentMediaPostReadingOptions,
+            GalleryPostPrivacy = LocalMediaPreviewPrivacy.For(LocalPreviewArea.GalleryFilmstrip),
+            GalleryPostPixelsAllowed = AllowsInspectorPixels,
+            GalleryReplyReadRequested = capture => OpenActions.Start(() => ReadGalleryReplyAsync(capture), "gallery.readReply"),
+            GalleryReplyMediaRequested = entry => OpenActions.Start(() => ShowGalleryReplyMediaAsync(entry), "gallery.replyMedia")
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
         _gallery.ConfigureFilmstripLocalPreview(LocalMediaPreviewPrivacy.For(LocalPreviewArea.GalleryFilmstrip));
@@ -687,6 +693,33 @@ public partial class MainWindow
         if (current == null) return null;
         return TaggingPosition(_galleryEntries[_galleryIndex]) ?? (_galleryThreadPositions is { } media
             ? new(media.NumberAt(_galleryIndex) ?? 0, media.Count, false) : current);
+    }
+
+    private async Task ReadGalleryReplyAsync(MediaPostCapture capture)
+    {
+        if (_isClosing || _gallery == null || _gallerySuspended || !AllowsInspectorThread(capture.Thread.Summary.Id)) return;
+        if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
+        OpenGalleryReader();
+        if (!_largeReaderOpen) return;
+        SuspendGallery();
+        int request = _galleryRequest;
+        await ArchivePage.LoadThreadAsync(capture.Thread.Summary.Id);
+        if (request == _galleryRequest && _gallerySuspended && _gallery != null)
+            await ArchivePage.FocusPostAsync(capture.Post.PostId);
+    }
+
+    private async Task ShowGalleryReplyMediaAsync(GalleryEntry entry)
+    {
+        if (_gallery == null || _gallerySuspended || _isClosing || _gallery.AllowsMedia?.Invoke(entry) == false) return;
+        int index = _galleryEntries.FindIndex(item => item.EntryKey == entry.EntryKey);
+        if (index < 0)
+        {
+            index = _galleryEntries.Count;
+            _galleryEntries.Add(entry);
+            ++_galleryAssociationsRevision;
+        }
+        _galleryIndex = index;
+        await ShowGalleryEntryAsync();
     }
 
     private async Task ReadGalleryPostAsync(GalleryEntry entry)

@@ -1,0 +1,347 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+
+namespace MeowChan;
+
+public sealed partial class MediaPage
+{
+    private MediaPostDock? _postDock;
+    private MediaPostReader? _postReader;
+    private bool _panelPostExpanded;
+    private MediaLibraryEntry? _postOccurrence;
+    private MediaLibraryEntry[] _postOccurrences = [];
+    private MediaLibraryTileKey? _postTile;
+    private (ArchivePostId Id, long Revision)? _postTarget;
+    private CancellationTokenSource? _postCountRead;
+    private int? _postCount;
+    private Button? _stagePrevious, _stageNext, _stageOccurrences;
+    private TextBlock? _stagePosition;
+    private ContextMenu? _postOccurrenceMenu;
+
+    internal MediaPostDock? PostDock => _postDock;
+    internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
+    internal Action<MediaPostCapture, Control>? ReadPanelPost { get; set; }
+    internal void RestorePanelPost(bool expanded)
+    {
+        _panelPostExpanded = expanded;
+        _postDock?.SetExpanded(expanded);
+        RefreshPanelPost();
+    }
+
+    private MediaPostDock CreatePanelPostDock(Control stage, Button tags, Button favorite, Button enlarge)
+    {
+        _postReader = new(_openReader, OpenManifestAsync, AllowsPanelPostThread);
+        MediaPostRepliesView replies = new(includeOpening: true)
+        {
+            Reader = _postReader, Options = PanelPostOptions, AllowsMedia = entry => AllowsPanelPostThread(entry.Key.Thread),
+            MediaRequested = ShowPanelReplyMedia,
+            ReadRequested = capture => ReadPanelPost?.Invoke(capture, _grid),
+            Loaded = () =>
+            {
+                if (_postDock is not { } dock) return;
+                dock.Read.IsEnabled = true;
+                if (dock.Disclosure.IsFocused) dock.Replies.FocusPost();
+            }
+        };
+        MediaPostDock post = _postDock = new(stage, replies) { ToggleRequested = TogglePanelPost };
+        post.Read.Click += (_, _) =>
+        {
+            if (replies.Opening is { } opening) ReadPanelPost?.Invoke(opening, _grid);
+        };
+        post.Occurrences.Click += (_, _) => ShowPostOccurrences(post.Occurrences);
+        post.SetExpanded(_panelPostExpanded);
+        _stagePrevious = StageButton("MediaStagePrevious", "chevron-left", () => StepMediaStage(-1));
+        _stageNext = StageButton("MediaStageNext", "chevron-right", () => StepMediaStage(1));
+        _stageOccurrences = StageButton("MediaStageOccurrences", "copy", () => ShowPostOccurrences(_stageOccurrences!));
+        _stagePosition = new TextBlock
+        {
+            Name = "MediaStagePosition", MinWidth = 52, Classes = { "media-post-small", "tnum" },
+            TextAlignment = Avalonia.Media.TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(_stagePosition, "MediaStagePosition");
+        MediaPostDock.Add(post.StageBar, _stagePrevious, 0);
+        MediaPostDock.Add(post.StageBar, _stagePosition, 1);
+        MediaPostDock.Add(post.StageBar, _stageNext, 2);
+        MediaPostDock.Add(post.StageBar, tags, 4);
+        MediaPostDock.Add(post.StageBar, favorite, 5);
+        MediaPostDock.Add(post.StageBar, post.Toggle, 6);
+        MediaPostDock.Add(post.StageBar, _stageOccurrences, 7);
+        MediaPostDock.Add(post.StageBar, enlarge, 9);
+        foreach (Button button in new[] { tags, favorite, enlarge })
+        {
+            button.Width = button.Height = 32;
+            button.MinWidth = 0;
+            button.Padding = default;
+            button.Focusable = button.IsTabStop = true;
+            button.VerticalAlignment = VerticalAlignment.Center;
+        }
+        post.StageBar.SizeChanged += (_, e) => _stageOccurrences.IsVisible = e.NewSize.Width >= 292;
+        LocalizePanelPost();
+        return post;
+    }
+
+    private static Button StageButton(string name, string icon, Action click)
+    {
+        Button button = new() { Name = name, Classes = { "ghost", "icon-only", WorkspaceIcons.SquareClass },
+            Width = 32, Height = 32, MinWidth = 0, Padding = default, Content = CommandBindings.NamedIcon(icon),
+            VerticalAlignment = VerticalAlignment.Center };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private bool AllowsPanelPostThread(ResourceId thread) =>
+        new MediaContentBoundary(_contentProfile?.Filter, ReadBooruCatalog).Allows(thread);
+
+    private MediaPostReadingOptions? PanelPostOptions() =>
+        ReadPostOptions == null ? new(CompiledPostFilters.Empty, default, ReaderSpoilerMode.Hide) : ReadPostOptions();
+
+    internal void InvalidatePanelPostRules()
+    {
+        ClearPanelPostReads();
+        RefreshPanelPost();
+    }
+
+    private void LocalizePanelPost()
+    {
+        if (_postDock == null) return;
+        _postDock.Localize();
+        Localize(_stagePrevious, "gallery.previous");
+        Localize(_stageNext, "gallery.next");
+        if (_stageOccurrences is { } occurrences)
+        {
+            string label = Texts.T("media.occurrences");
+            ToolTip.SetTip(occurrences, label);
+            AutomationProperties.SetName(occurrences, label);
+        }
+        static void Localize(Button? button, string id)
+        {
+            if (button == null) return;
+            ToolTip.SetTip(button, CommandCatalog.Label(id));
+            AutomationProperties.SetName(button, CommandCatalog.Label(id));
+        }
+    }
+
+    private void StepMediaStage(int delta)
+    {
+        if (_tiles.Count == 0) return;
+        int index = Math.Clamp(_grid.SelectedIndex + delta, 0, _tiles.Count - 1);
+        if (_grid.SelectedIndex != index) _grid.SelectedIndex = index;
+        else if (_panelWanted?.Index == -1) RequestPanel(SelectedRow);
+        _grid.ScrollIntoView(index);
+    }
+
+    private void RefreshPanelPost()
+    {
+        if (_postDock is not { } dock) return;
+        MediaLibraryTileRow? row = CanRunPanel && !_panelObscured ? _panelRow : null;
+        dock.StageBar.IsVisible = row != null;
+        if (row != null)
+        {
+            GalleryTagPanelPosition position = PanelPositionOf(row);
+            _stagePosition!.Text = row.Index >= 0 ? MediaPositionText.Short(position) : string.Empty;
+            _stagePrevious!.IsEnabled = _grid.SelectedIndex > 0;
+            _stageNext!.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
+            string? label = row.Index >= 0 ? MediaPositionText.Long(position) : null;
+            ToolTip.SetTip(_stagePosition, label);
+            AutomationProperties.SetName(_stagePosition, label);
+        }
+        MediaLibraryTileKey? tile = row == null ? null : MediaLibraryTileKey.Of(row.Tile);
+        if (_postTile != tile) _postOccurrence = null;
+        _postTile = tile;
+        MediaContentBoundary boundary = new(_contentProfile?.Filter, ReadBooruCatalog);
+        _postOccurrences = row?.Tile.Occurrences.Where(boundary.Allows).ToArray() ?? [];
+        if (_postOccurrence is { } previous)
+            _postOccurrence = _postOccurrences.FirstOrDefault(entry => SamePanelTagTarget(entry, previous));
+        MediaLibraryEntry? current = _postOccurrence ?? _postOccurrences.FirstOrDefault(entry => entry == row?.Entry);
+        _stageOccurrences!.IsEnabled = row?.Tile.IsGroup == true;
+        (ArchivePostId Id, long Revision)? target = current is { PostId: { } id, IsCatalogMedium: false }
+            ? (new ArchivePostId(current.Thread, id), current.ThreadRevision) : null;
+        if (_postTarget != target)
+        {
+            ClearPanelPostReads();
+            _postTarget = target;
+        }
+        string age = current == null ? string.Empty : ReaderDateText.Posted(current.PostedAt, ReaderDateStyle.RelativeToNow, null, DateTimeOffset.UtcNow);
+        dock.Describe(target?.Id.PostId, current == null ? string.Empty : "/" + current.Thread.Board + "/",
+            current?.ThreadTitle ?? string.Empty, age, row?.Tile.Occurrences.Count ?? 0);
+        dock.Read.IsEnabled = dock.Replies.Opening != null;
+        dock.Occurrences.IsEnabled = row?.Tile.IsGroup == true;
+        UpdatePanelPostRead();
+    }
+
+    internal bool CanTogglePanelPost => _postTarget != null && _postDock?.HasPost == true && CanRunPanel && !_panelObscured;
+
+    internal void TogglePanelPost(bool focus)
+    {
+        if (_postDock is not { } dock || !CanTogglePanelPost) return;
+        _panelPostExpanded = !dock.IsExpanded;
+        dock.SetExpanded(_panelPostExpanded);
+        bool expanded = _panelPostExpanded;
+        SavePanelSetting?.Invoke(config => config.MediaSidebarPostExpanded = expanded);
+        UpdatePanelPostRead();
+        if (focus)
+        {
+            dock.Disclosure.Focus(NavigationMethod.Tab);
+            if (dock.IsExpanded && dock.Replies.Opening != null) dock.Replies.FocusPost();
+        }
+    }
+
+    internal bool TryRoutePanelPostKey(KeyEventArgs e, bool escapeOnly = false)
+    {
+        if (e.Handled || ShortcutService.IsCapturing || !_panelShown || _panelObscured || _postDock is not { } dock
+            || CommandRouter.IsNativeInput(e.Source, e.Key) || e.Source is not Visual source
+            || !source.GetSelfAndVisualAncestors().Contains(this)) return false;
+        if (!escapeOnly && CanTogglePanelPost && ShortcutService.Current.Matches(e, "media.post.toggle", "media"))
+        {
+            e.Handled = true;
+            TogglePanelPost(focus: true);
+            return true;
+        }
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return false;
+        if (dock.IsExpanded && dock.Replies.FoldReply()) { e.Handled = true; return true; }
+        if (dock.IsExpanded) { e.Handled = true; TogglePanelPost(focus: true); return true; }
+        if (!dock.IsPostFocused && _panel?.IsKeyboardFocusWithin != true) return false;
+        e.Handled = true;
+        FocusGridNow();
+        return true;
+    }
+
+    private void ClearPanelPostReads()
+    {
+        CancelPostCount();
+        _postTarget = null;
+        _postCount = null;
+        _postDock?.SetCount(null);
+        _postDock?.Replies.Clear();
+        _postOccurrenceMenu?.Close();
+        _postOccurrenceMenu = null;
+        if (_postDock is { } dock) dock.Read.IsEnabled = false;
+    }
+
+    private void CancelPostCount()
+    {
+        _postCountRead?.Cancel();
+        _postCountRead = null;
+    }
+
+    private void UpdatePanelPostRead()
+    {
+        if (_postDock is not { } dock || _postTarget is not { } post || !CanRunPanel || _panelObscured) return;
+        if (dock.IsExpanded)
+        {
+            CancelPostCount();
+            dock.Replies.Select(post.Id);
+            dock.Read.IsEnabled = dock.Replies.Opening != null;
+            return;
+        }
+        dock.Replies.Clear();
+        if (_postCount != null || _postCountRead != null || PanelPostOptions() == null) return;
+        var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+        OpenActions.Start(() => ReadPostCountAsync(post, request), "media.post.summary");
+    }
+
+    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, CancellationTokenSource request)
+    {
+        CancellationToken token = request.Token;
+        try
+        {
+            await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
+            int count = await _postReader!.CountAsync(post.Id, token);
+            if (token.IsCancellationRequested || _postTarget != post || _postDock is not { IsExpanded: false } dock) return;
+            _postCount = count;
+            dock.SetCount(count);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            if (!token.IsCancellationRequested)
+                Serilog.Log.Debug("Could not read the media post summary ({FailureType}).", error.GetType().Name);
+        }
+        finally
+        {
+            if (ReferenceEquals(_postCountRead, request)) _postCountRead = null;
+            request.Dispose();
+        }
+    }
+
+    private void ShowPostOccurrences(Control anchor)
+    {
+        if (_panelRow is not { } row || row.Tile.Occurrences.Count < 2) return;
+        if (_postOccurrences.Length < 2) { ShowOccurrences(row.Tile); return; }
+        _postOccurrenceMenu?.Close();
+        var menu = _postOccurrenceMenu = new ContextMenu();
+        foreach (MediaLibraryEntry occurrence in _postOccurrences)
+        {
+            bool selected = occurrence == (_postOccurrence ?? row.Entry);
+            var choice = new MenuItem
+            {
+                Header = occurrence.PostId is { } id
+                    ? "/" + occurrence.Thread.Board + "/ · " + GalleryViewer.FormatPostAssociation(id, occurrence.Position)
+                    : occurrence.Name ?? occurrence.ThreadTitle,
+                ToggleType = MenuItemToggleType.Radio, GroupName = "MediaPostOccurrence", IsChecked = selected
+            };
+            choice.Click += (_, _) =>
+            {
+                if (!ReferenceEquals(_panelRow, row) || !AllowsPanelPostThread(occurrence.Thread)) return;
+                _postOccurrence = occurrence;
+                RefreshPanelPost();
+            };
+            menu.Items.Add(choice);
+        }
+        var all = new MenuItem { Header = Texts.T("media.occurrences") };
+        all.Click += (_, _) => { if (ReferenceEquals(_panelRow, row)) ShowOccurrences(row.Tile); };
+        menu.Items.Add(all);
+        anchor.ContextMenu = menu;
+        menu.Closed += (_, _) => { if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null; };
+        menu.Open(anchor);
+    }
+
+    private void ShowPanelReplyMedia(GalleryEntry medium)
+    {
+        if (!CanRunPanel || _panelObscured || medium.Post is not { } post || !AllowsPanelPostThread(medium.Key.Thread)) return;
+        bool Match(MediaLibraryEntry entry) => entry.Thread == medium.Key.Thread && entry.Directory == medium.Key.Directory
+            && entry.AssetId == medium.Key.AssetId && entry.PostId == post.PostId && entry.Position == medium.Attachment?.Position;
+        if (_grid.ItemsSource is IReadOnlyList<MediaLibraryTileRow> rows)
+        {
+            MediaLibraryTileRow? found = rows.FirstOrDefault(row => Match(row.Entry) || row.Tile.Occurrences.Any(Match));
+            if (found != null)
+            {
+                _postTile = MediaLibraryTileKey.Of(found.Tile);
+                _postOccurrence = found.Tile.Occurrences.FirstOrDefault(Match) ?? found.Entry;
+                _grid.SelectedIndex = found.Index;
+                _grid.ScrollIntoView(found.Index);
+                if (ReferenceEquals(found, _panelRow)) RefreshPanelPost();
+                FocusGridNow();
+                return;
+            }
+        }
+
+        // A filtered-out reply still has a locally verified stage source. Its row is never inserted into the grid.
+        ArchivedThreadView? thread = _postDock?.Replies.ThreadFor(medium.Key.Thread);
+        MediaLibraryEntry entry = new(medium.Key.Thread, thread?.Summary.Title ?? string.Empty,
+            thread?.Summary.Revision ?? 0, thread?.Summary.FirstSeenAt ?? default, thread?.Summary.LastCapturedAt,
+            post.PostId, null, post.PostedAt,
+            medium.Attachment?.Position, medium.Attachment?.AttachmentRevisionKey, medium.Key.Directory, medium.Key.AssetId,
+            medium.Asset.Sha256, medium.Asset.Length, medium.Asset.MediaIdentifier, medium.Asset.Variant,
+            medium.Asset.OriginalFileName ?? medium.Asset.RequestedFileName, medium.Kind, MediaLibraryPresence.Present,
+            medium.Unassigned, medium.Historical);
+        _pendingPanelSelection = null;
+        RequestPanel(new(new(entry, [entry]), -1));
+        if (_panel is { } panel) { panel.Frame.Focusable = true; panel.Frame.Focus(); }
+    }
+}

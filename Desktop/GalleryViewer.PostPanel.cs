@@ -40,6 +40,58 @@ internal sealed partial class GalleryViewer
         }
     }
 
+    private MediaPostRepliesView? _galleryPostReplies;
+    internal MediaPostReader? GalleryPostReader { get; init; }
+    internal Func<MediaPostReadingOptions?>? GalleryPostReadingOptions { get; init; }
+    internal LocalPreviewPolicy? GalleryPostPrivacy { get; init; }
+    internal Func<ResourceId, bool>? GalleryPostPixelsAllowed { get; init; }
+    internal Action<MediaPostCapture>? GalleryReplyReadRequested { get; init; }
+    internal Action<GalleryEntry>? GalleryReplyMediaRequested { get; init; }
+
+    private MediaPostRepliesView? BuildGalleryPostReplies(GalleryEntry entry)
+    {
+        if (GalleryPostReader == null || entry.Post == null) return null;
+        MediaPostRepliesView replies = new(includeOpening: false)
+        {
+            Name = "GalleryIncomingReplies",
+            MaxHeight = WorkspaceMetrics.MediaFactStackWidth,
+            Reader = GalleryPostReader,
+            Options = GalleryPostReadingOptions,
+            AllowsMedia = medium => AllowsMedia?.Invoke(medium) != false && GalleryPostPixelsAllowed?.Invoke(medium.Key.Thread) != false,
+            ReadRequested = capture => { PauseSlideshow(pauseVideo: false); GalleryReplyReadRequested?.Invoke(capture); },
+            MediaRequested = medium => { PauseSlideshow(pauseVideo: false); GalleryReplyMediaRequested?.Invoke(medium); }
+        };
+        IDisposable? privacy = null;
+        replies.AttachedToVisualTree += (_, _) =>
+        {
+            privacy = GalleryPostPrivacy?.AttachTo(replies);
+            RefreshGalleryPostReplies();
+        };
+        replies.DetachedFromVisualTree += (_, _) =>
+        {
+            privacy?.Dispose();
+            privacy = null;
+        };
+        return _galleryPostReplies = replies;
+    }
+
+    private void RefreshGalleryPostReplies()
+    {
+        if (_galleryPostReplies is not { } replies) return;
+        if (!_interactionAvailable || !PostContextVisible || _entry?.Post is not { } post)
+        {
+            replies.Clear();
+            return;
+        }
+        replies.Select(new(_entry.Key.Thread, post.PostId));
+    }
+
+    internal void InvalidateGalleryPostReplies()
+    {
+        _galleryPostReplies?.Clear();
+        RefreshGalleryPostReplies();
+    }
+
     private GalleryDecisionRow? _postDecision;
     private StackPanel? _postDecisionSection;
     private ScrollViewer? _postTagsSlot;
