@@ -303,15 +303,15 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// QW6: the way back of a gallery that was opened over the Tagging page ("Back to Tagging page", Esc): the page is the shown one
-    /// again (it still is unless the person navigated away meanwhile) with the row of the medium shown last selected and in view.
+    /// Returns to the queue. A reader visit restores the saved selection and focus. A gallery return selects the medium shown last.
     /// </summary>
-    private void ReturnToTaggingPage(TagQueueKey? lastShown)
+    private void ReturnToTaggingPage(TagQueueKey? lastShown, Action? restorePlace = null)
     {
         if (_isClosing || _gallery != null) return;
         if (_selectedPage != WorkspacePage.Tagging && !ShowTaggingPage()) return;
         if (_taggingPage == null) return;
-        if (lastShown is { } key) _taggingPage.SelectKey(key);
+        if (restorePlace != null) restorePlace();
+        else if (lastShown is { } key) _taggingPage.SelectKey(key);
         else _taggingPage.FocusContent();
     }
 

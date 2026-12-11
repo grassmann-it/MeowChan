@@ -29,7 +29,8 @@ public partial class MainWindow
     /// <summary>The tagging page once it has been opened; null before.</summary>
     internal TaggingPage? TaggingPage => _taggingPage;
 
-    private bool CanShowTaggingPage => StartupPageAdmission.CanSelectTaggingSurface(CurrentShellNavigationContext);
+    private bool CanShowTaggingPage => StartupPageAdmission.CanSelectTaggingSurface(
+        CurrentShellNavigationContext with { LargeReaderOpen = _largeReaderOpen && !LargeReaderHasMediaOrigin });
 
     private void InitializeTaggingPage()
     {
@@ -43,7 +44,7 @@ public partial class MainWindow
         Closed += (_, _) => _taggingPage?.End();
     }
 
-    /// <summary>Opens the tagging page. False while the window cannot navigate (busy editors, blocking profile decision, gallery or reader open).</summary>
+    /// <summary>Opens the tagging page when the window can navigate, including from the exposed footer of a reader visit.</summary>
     internal bool ShowTaggingPage()
     {
         if (!CanShowTaggingPage) return false;
@@ -283,8 +284,7 @@ public partial class MainWindow
         }
     }
 
-    // The post in its thread (the archive reader), as the Media page's "Show in thread". F5 (16.11.2026): with its own way back, "Back to
-    // Tagging" (the reader's header and Alt+Left, MainWindow.MediaReturn.cs), which selects this row on the Tagging page again.
+    // The post in its thread, with a way back to the Tagging queue.
     private async Task ShowTaggingEntryInThreadAsync(TagQueueItem item)
     {
         if (_isClosing || item.PostId == null) return;
@@ -292,9 +292,12 @@ public partial class MainWindow
         int request = ++_mediaJumpRequest;
         // F1: a thread the archive does not hold leaves the Tagging page and the archive's loaded thread as they are.
         if (!await ArchiveHoldsJumpTargetAsync(item.Thread, JumpStillRequested(request))) return;
+        int returnVisit = _taggingPageVisit + 1; // Leaving Tagging advances the visit once.
+        Action? restoreQueuePlace = _taggingPage?.CaptureFocusWalkReturn(() => returnVisit == _taggingPageVisit
+            && _selectedPage == WorkspacePage.Tagging && !_largeReaderOpen && TaggingEntryCurrent());
+        Action? resumePlayback = _taggingPage?.PanelVideo?.CapturePlayingReturn();
         if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
-        _mediaReturn = new TaggingPageReturn(item.Key);
-        ArchivePage.MediaReturn = ReturnToMedia;
+        _mediaReturn = new TaggingPageReturn(item.Key, restoreQueuePlace) { ResumePlayback = resumePlayback };
         UpdateMediaReturn();
         await ShowThreadPostInLargeReaderAsync(item.Thread, item.PostId, request);
     }

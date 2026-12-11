@@ -11,11 +11,38 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _largeReaderOpen;
+    private PageReturn? _largeReaderMediaReturn;
     private Action? _readerRestoreOrigin;
     private WorkspacePage _readerOriginPage;
     private Control? _readerOriginFocus;
     private sealed record ReaderSettingsVisit(WorkspacePage Origin, Action RestorePlace);
     private ReaderSettingsVisit? _readerSettingsVisit;
+
+    private bool LargeReaderHasMediaOrigin => _largeReaderOpen && _largeReaderMediaReturn != null
+        && ReferenceEquals(_largeReaderMediaReturn, _mediaReturn);
+
+    private WorkspacePage FooterSelectedPage => _selectedPage == WorkspacePage.Archive && LargeReaderHasMediaOrigin
+        ? _largeReaderMediaReturn is TaggingPageReturn ? WorkspacePage.Tagging : WorkspacePage.Media
+        : _selectedPage;
+
+    private void UpdateReaderOriginFooter(PageReturn origin)
+    {
+        WorkspacePage page = FooterSelectedPage;
+        ArchiveNavigationButton.IsSelected = page == WorkspacePage.Archive;
+        MediaNavigationButton.IsSelected = page == WorkspacePage.Media;
+        TaggingNavigationButton.IsSelected = page == WorkspacePage.Tagging;
+        // The ordinary footer plan also updates the active destination under More.
+        if (!ArchiveNavigationButton.IsVisible || !(origin is TaggingPageReturn ? TaggingNavigationButton : MediaNavigationButton).IsVisible)
+            UpdatePageNavigation();
+    }
+
+    private void CloseLargeReaderFromEscape()
+    {
+        if (LargeReaderHasMediaOrigin && CanReturnToMedia)
+            ReturnToMedia(restorePlace: true);
+        else
+            CloseLargeReader();
+    }
 
     private void ShowReaderSettingsAt(string? fieldId)
     {
@@ -55,6 +82,7 @@ public partial class MainWindow
         UpdateMediaFocusChrome();
         RefreshReadingResumePresentation();
         UpdateMediaReturn();
+        if (LargeReaderHasMediaOrigin && _largeReaderMediaReturn is { } origin) UpdateReaderOriginFooter(origin);
         Dispatcher.UIThread.Post(visit.RestorePlace, DispatcherPriority.Loaded);
     }
 
@@ -144,6 +172,12 @@ public partial class MainWindow
         Control pane = (Control)host.Content!;
         host.Content = null;
         host.IsVisible = false;
+        if (_largeReaderMediaReturn is { } mediaOrigin)
+        {
+            _largeReaderMediaReturn = null;
+            Grid.SetRowSpan(host, 2);
+            if (_selectedPage == WorkspacePage.Archive && !_isClosing) UpdateReaderOriginFooter(mediaOrigin);
+        }
         ArchivePage.AttachReader(pane);
         _largeReaderOpen = false;
         UpdateMediaPerformancePhase();

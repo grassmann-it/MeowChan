@@ -332,6 +332,7 @@ public partial class MainWindow
             return _largeReaderOpen;
         };
         _archivePage.CloseReaderRequested = () => CloseLargeReader();
+        _archivePage.MediaReturn = () => ReturnToMedia(restorePlace: true);
         _archivePage.GoToDownloadsRequested = GoToDownloads;
         // AP2 search carry-over: Archive (or the reader) -> Media file name search.
         _archivePage.SearchInMediaRequested = query =>
@@ -788,6 +789,11 @@ public partial class MainWindow
                 break;
         }
         if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
+        if (!preserveReader && page != WorkspacePage.Archive && LargeReaderHasMediaOrigin && _gallery == null)
+        {
+            if (_archivePage?.IsReaderDialogOpen == true) return false;
+            CloseLargeReader(restoreOrigin: false);
+        }
         if (!preserveReader && page != WorkspacePage.Settings && _readerSettingsVisit != null)
         {
             if (_gallerySuspended) CloseGallery(restoreOrigin: false);
@@ -1144,7 +1150,7 @@ public partial class MainWindow
             for (int index = 0; index < destinations.Length; index++)
             {
                 var destination = destinations[index];
-                bool current = destination.Page == _selectedPage;
+                bool current = destination.Page == FooterSelectedPage;
                 destination.Button.IsVisible = direct[index];
                 if (current && destination.Available && !direct[index]) currentOverflowId = destination.Id;
             }
@@ -1280,6 +1286,14 @@ public partial class MainWindow
     private void OnArchiveNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
+        if (LargeReaderHasMediaOrigin && _gallery == null)
+        {
+            if (!CanSelectPage(WorkspacePage.Archive) || _archivePage?.IsReaderDialogOpen == true) return;
+            CloseLargeReader();
+            ForgetMediaReturn();
+            RecordStartupInputAccepted(WorkspacePage.Archive);
+            return;
+        }
         if (NavigateWorkspace(WorkspacePage.Archive)) RecordStartupInputAccepted(WorkspacePage.Archive);
     }
 

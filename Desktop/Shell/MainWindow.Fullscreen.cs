@@ -990,7 +990,7 @@ public partial class MainWindow
             { e.Handled = true; return; }
             if (WindowState == WindowState.FullScreen) { e.Handled = true; LeaveFullscreen(); return; }
             if (_gallery != null && !_gallerySuspended) { e.Handled = true; CloseGallery(); return; }
-            if (_largeReaderOpen) { e.Handled = true; CloseLargeReader(); return; }
+            if (_largeReaderOpen) { e.Handled = true; CloseLargeReaderFromEscape(); return; }
             return;
         }
         if (HasBlockingPageDecision()) return;
