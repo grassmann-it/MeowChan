@@ -29,7 +29,7 @@ public sealed class DockedMediaFlyoutTests
         RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
         {
             window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User);
-            window.UpdateLayout();
+            ContextGestures.Settle(window);
             page.ConfigurePanelInfo(ReaderMediaPreferences.Default with
             {
                 MediaSidebarInfo = "Always", MediaSidebarFacts = true, MediaSidebarPinned = true
@@ -42,8 +42,9 @@ public sealed class DockedMediaFlyoutTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return page.IsPanelShown && page.Panel is ReaderMediaSidebar { CanUseMediaActions: true };
-            }, "the verified Media dock");
+                return page.IsPanelShown && page.Panel is ReaderMediaSidebar { CanUseMediaActions: true } panel
+                    && panel.IsBottomDock == bottom && panel.Load.ShownKey == panel.DescribedMediumKey;
+            }, $"the verified {placement} Media dock at {width} DIP with the picture arranged");
 
             ReaderMediaSidebar mediaPanel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             Assert.Equal(bottom, mediaPanel.IsBottomDock);
@@ -69,8 +70,9 @@ public sealed class DockedMediaFlyoutTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return archive.IsMediaSidebarShown && archive.MediaSidebar is { CanUseMediaActions: true };
-            }, "the verified Archive dock");
+                return archive.IsMediaSidebarShown && archive.MediaSidebar is { CanUseMediaActions: true } panel
+                    && panel.IsBottomDock == bottom && panel.Load.ShownKey == panel.DescribedMediumKey;
+            }, $"the verified {placement} Archive dock at {width} DIP with the picture arranged");
 
             ReaderMediaSidebar archivePanel = archive.MediaSidebar!;
             Assert.Equal(bottom, archivePanel.IsBottomDock);
@@ -211,6 +213,7 @@ public sealed class DockedMediaFlyoutTests
         }
         surface.Suggestions = new DelegateQuickTagSuggestions(request =>
             [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Recent, 4)]);
+        await BooruTestSupport.WaitAsync(() => surface.SuggestionButtons.Count == 1, "the published mouse tag suggestion");
         Button suggestion = Assert.Single(surface.SuggestionButtons);
         suggestion.BringIntoView();
         ContextGestures.Click(suggestion);
