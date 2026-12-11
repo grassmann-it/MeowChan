@@ -199,9 +199,12 @@ public sealed class PolishEContractTests : IDisposable
                 // X4: Feedback status lives inside the dialog footer, not above the list.
                 TextBlock status = dialog.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "MediaCollectionsStatus");
                 Assert.Contains(status.GetVisualAncestors().OfType<Border>(), b => b.Classes.Contains("workspace-dialog-footer"));
-                Border body = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == DialogFrame.BodyName);
-                Assert.Equal(new Thickness(16, 0, 16, 8), body.Margin);
-                Assert.True(body.Margin.Bottom > 0); // Keep the last editor row clear of the bottom window edge.
+                ScrollViewer frameBody = dialog.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Single(scroll => scroll.Name == DialogFrame.BodyName);
+                Border body = Assert.IsType<Border>(frameBody.Content);
+                Assert.Equal(Assert.IsType<Thickness>(body.FindResource("Workspace.Inset.DialogBody")), body.Padding);
+                Assert.True(body.Padding.Bottom > 0); // Keep the last editor row clear of the footer.
+                Assert.Contains(body, leading.GetVisualAncestors());
             }
             finally
             {
