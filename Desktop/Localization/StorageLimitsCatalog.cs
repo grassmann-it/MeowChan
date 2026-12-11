@@ -10,6 +10,7 @@ internal static class StorageLimitsCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("budgets.themeManifest", "Theme v2 manifest size (KiB)", "Größe des Theme-v2-Manifests (KiB)"),
+        ("budgets.languagePackEntries", "Entries per external language pack (after restart)", "Einträge je externem Sprachpaket (nach Neustart)"),
         ("budgets.themeTokenEntries", "Color and elevation entries per theme", "Farb- und Höheneinträge je Theme"),
         ("budgets.themePack", "Uncompressed theme pack size (MiB)", "Entpackte Größe eines Theme-Pakets (MiB)"),
         ("budgets.themeFonts", "Total font size per theme pack (MiB)", "Gesamtgröße der Schriftdateien je Theme-Paket (MiB)"),

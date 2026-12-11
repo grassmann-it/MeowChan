@@ -68,6 +68,7 @@
     "theme.studio.sample.toast": "Mensaje en una superposición",
     "theme.colors.blockedDetail": "No se puede aplicar todavía: en {0}, «{1}» sobre «{2}» tiene solo {3} : 1, pero el texto necesita {4} : 1.",
     "budgets.themeManifest": "Tamaño del manifiesto del tema v2 (KiB)",
+    "budgets.languagePackEntries": "Entradas por paquete de idioma externo (tras reiniciar)",
     "budgets.themeTokenEntries": "Entradas de color y elevación por tema",
     "budgets.themePack": "Tamaño descomprimido del paquete de tema (MiB)",
     "budgets.themeFonts": "Tamaño total de fuentes por paquete de tema (MiB)",

@@ -1508,6 +1508,14 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ElevationAndFocusGlow { get; set; }
 
+        internal const int LanguagePackEntriesDefault = 13_000, LanguagePackEntriesMinimum = 12_000, LanguagePackEntriesMaximum = 16_000;
+        private int _languagePackEntries = LanguagePackEntriesDefault;
+        public int LanguagePackEntries
+        {
+            get => _languagePackEntries;
+            set => _languagePackEntries = Math.Clamp(value, LanguagePackEntriesMinimum, LanguagePackEntriesMaximum);
+        }
+
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Language
         {
@@ -3547,6 +3555,7 @@ namespace MeowChan
                 MotionEasing = MotionEasing,
                 MotionCategories = MotionCategories,
                 OverlayDepth = OverlayDepth,
+                LanguagePackEntries = LanguagePackEntries,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
                 CompactDensity = CompactDensity,
@@ -4087,6 +4096,7 @@ namespace MeowChan
             MotionEasing = source.MotionEasing;
             MotionCategories = source.MotionCategories;
             OverlayDepth = source.OverlayDepth;
+            LanguagePackEntries = source.LanguagePackEntries;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
             CompactDensity = source.CompactDensity;
@@ -4586,6 +4596,7 @@ namespace MeowChan
             MotionEasing = source.MotionEasing;
             MotionCategories = source.MotionCategories;
             OverlayDepth = source.OverlayDepth;
+            LanguagePackEntries = source.LanguagePackEntries;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
             {

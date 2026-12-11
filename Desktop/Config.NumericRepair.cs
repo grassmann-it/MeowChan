@@ -372,6 +372,7 @@ public partial class Config
         [nameof(ThemeFontsMiB)] = new(ThemePackageLimits.FontsMinimum, ThemePackageLimits.FontsMaximum),
         [nameof(ThemeManifestKiB)] = new(DesignTokenBounds.ThemeFileLimitKiBMinimum, DesignTokenBounds.ThemeFileLimitKiBMaximum),
         [nameof(ThemePackMiB)] = new(ThemePackageLimits.PackMinimum, ThemePackageLimits.PackMaximum),
+        [nameof(LanguagePackEntries)] = new(LanguagePackEntriesMinimum, LanguagePackEntriesMaximum),
         [nameof(ThemeTokenEntries)] = new(DesignTokenBounds.ThemeTokenMaxEntriesMinimum, DesignTokenBounds.ThemeTokenMaxEntriesMaximum),
         [nameof(ThumbnailCacheMiB)] = new(ThumbnailCacheMiBMinimum, ThumbnailCacheMiBMaximum),
         [nameof(ThumbnailCacheTiles)] = new(ThumbnailCacheTilesMinimum, ThumbnailCacheTilesMaximum),

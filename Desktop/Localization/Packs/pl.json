@@ -69,6 +69,7 @@
     "theme.studio.sample.toast": "Wiadomość w nakładce",
     "theme.colors.blockedDetail": "Na razie nie można zastosować: w {0} „{1}” na „{2}” ma tylko {3} : 1, a tekst wymaga {4} : 1.",
     "budgets.themeManifest": "Rozmiar manifestu motywu v2 (KiB)",
+    "budgets.languagePackEntries": "Liczba wpisów w zewnętrznym pakiecie językowym (po ponownym uruchomieniu)",
     "budgets.themeTokenEntries": "Wpisy kolorów i poziomów głębi na motyw",
     "budgets.themePack": "Rozmiar rozpakowanego pakietu motywu (MiB)",
     "budgets.themeFonts": "Łączny rozmiar czcionek w pakiecie motywu (MiB)",

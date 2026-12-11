@@ -84,6 +84,19 @@ public sealed class BundledLanguagePackTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ProfilePackLimitHasItsOwnBoundsAndDoesNotChangeTheBundleReserve()
+    {
+        Config config = new();
+        Assert.Equal(13_000, config.LanguagePackEntries);
+        config.LanguagePackEntries = int.MaxValue;
+        Assert.Equal(16_000, config.Clone().LanguagePackEntries);
+        config.LanguagePackEntries = 1;
+        Assert.Equal(12_000, config.LanguagePackEntries);
+        Assert.Equal(9_750, Texts.MaximumPackKeys * 3 / 4);
+        Assert.Equal(2 * 1024 * 1024, Texts.MaximumPackBytes);
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(1, false)]
@@ -100,6 +113,11 @@ public sealed class BundledLanguagePackTests : IDisposable
 
         Assert.Equal(loads, Texts.Languages.Any(language => language.Code == "nl"));
         Assert.Equal(loads ? 0 : 1, Texts.Warnings.Count(warning => warning.StartsWith("nl.json:", StringComparison.Ordinal)));
+
+        Texts.Initialize(directory.Path, Config.LanguagePackEntriesMinimum);
+        Assert.DoesNotContain(Texts.Languages, language => language.Code == "nl");
+        Texts.Initialize(directory.Path, Config.LanguagePackEntriesMaximum);
+        Assert.Contains(Texts.Languages, language => language.Code == "nl");
     }
 
     [Fact]

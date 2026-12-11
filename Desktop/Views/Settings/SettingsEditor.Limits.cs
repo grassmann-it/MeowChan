@@ -43,6 +43,10 @@ public partial class SettingsEditor
             GtkCssColorExtractor.DefaultKiB, GtkCssColorExtractor.MinimumKiB, GtkCssColorExtractor.MaximumKiB,
             config => config.GtkCssImportLimitKiB, (config, value) => config.GtkCssImportLimitKiB = value,
             "settings.unitKiB", host: LimitsThemeImportRows, scope: SettingsResetScope.LimitsImport);
+        AddCatalogLimitRow(nameof(Config.LanguagePackEntries), "budgets.languagePackEntries",
+            Config.LanguagePackEntriesDefault, Config.LanguagePackEntriesMinimum, Config.LanguagePackEntriesMaximum,
+            config => config.LanguagePackEntries, (config, value) => config.LanguagePackEntries = value,
+            host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
         AddCatalogLimitRow(nameof(Config.ThemeManifestKiB), "budgets.themeManifest",
             DesignTokenBounds.ThemeFileLimitKiBDefault, DesignTokenBounds.ThemeFileLimitKiBMinimum, DesignTokenBounds.ThemeFileLimitKiBMaximum,
             config => config.ThemeManifestKiB, (config, value) => config.ThemeManifestKiB = value,

@@ -101,7 +101,8 @@ public partial class MainWindow : Window
             InitializeLocalMediaPreviewPrivacy();
             InitializeStartupWindowSize();
             AttachStartupTiming();
-            using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.texts-init")) Texts.Initialize(Path.Combine(_session.ProfileDirectory, "LanguagePacks"));
+            using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.texts-init"))
+                Texts.Initialize(Path.Combine(_session.ProfileDirectory, "LanguagePacks"), _config.LanguagePackEntries);
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
