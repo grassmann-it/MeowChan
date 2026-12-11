@@ -625,7 +625,7 @@ public sealed class BooruPaginationTests
         Window window = new() { Content = page, Width = 1280, Height = 670 };
         try
         {
-            ShortcutService.Publish(new ShortcutBindingsSection().Set(command, [ShortcutGesture.Parse("Primary+Alt+F9")]));
+            ShortcutService.Publish(new ShortcutBindingsSection().Set(command, [ShortcutGesture.Parse("Shift+F9")]));
             window.Show();
             page.ShowQuery("cat");
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
@@ -634,7 +634,7 @@ public sealed class BooruPaginationTests
             Button refresh = SidePanelDesignTests.ById<Button>(page, "BooruRefresh");
             Assert.True(refresh.IsEnabled);
             string shortcut = Assert.IsType<string>(CommandCatalog.ShortcutTooltipDisplay(command, "booru"));
-            Assert.Contains("F9", shortcut);
+            Assert.Equal(ShortcutGesture.Parse("Shift+F9").Display(EffectiveShortcutBindings.CurrentPlatform), shortcut);
             Assert.Equal(shortcut, AutomationProperties.GetAcceleratorKey(refresh));
             AssertHelp(reason: null);
 
