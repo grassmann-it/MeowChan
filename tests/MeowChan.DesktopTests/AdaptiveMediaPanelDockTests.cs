@@ -2145,6 +2145,95 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         menu.Hide();
     }
 
+    // ---- r111: a top dock stands above every tool row and side list of the page ----
+
+    [Fact]
+    public void MediaPanelAtTheTopStandsAboveTheToolbarAndTheTagList() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaPage page = new(_ => throw new InvalidOperationException("The fixture uses a synthetic index."))
+            {
+                IsAvailable = true,
+                PanelMinimumPageWidthSource = () => 1000,
+                TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+            };
+            page.ApplyLayout(page.PageLayout with
+            {
+                Panel = true, TagList = true, PanelSide = MediaPanelSide.Right, TagListSide = MediaTagListSide.Left,
+                PanelWidth = 420, TagListWidth = 260
+            }, save: false);
+            Window window = new() { Content = page, Width = 1600, Height = 1000 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                page.ShowSnapshotForTests(new MediaLibrarySnapshot([MediaTagCountsTests.Entry(1)], [], [], complete: true));
+                Settle(window, 1600, 1000);
+                page.SelectFirstShownMedium();
+                Settle(window, 1600, 1000);
+                ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                Visual panelParent = panel.GetVisualParent()!;
+
+                page.ApplyPanelPlacement(MediaSidebarPlacement.Top, save: false);
+                Settle(window, 1600, 1000);
+                Control header = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaPageHeader");
+                Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+                Rect dock = In(panel), tools = In(header), tags = In(page.TagSidebar);
+                Assert.Same(panelParent, panel.GetVisualParent());
+                Assert.InRange(dock.Top, 0, 1);
+                Assert.True(dock.Bottom <= tools.Top + 1, $"{dock} above {tools}");
+                Assert.True(dock.Bottom <= tags.Top + 1, $"{dock} above {tags}");
+                Assert.True(dock.Width >= tools.Width + tags.Width, "The top dock spans the tag list and the grid.");
+                Assert.True(page.TagSidebar.IsEffectivelyVisible);
+                Assert.Equal(0, page.Grid.SelectedIndex);
+
+                page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
+                Settle(window, 1600, 1000);
+                Assert.Same(panelParent, panel.GetVisualParent());
+                Assert.InRange(In(page.TagSidebar).Top, 0, 1);
+                Assert.True(In(panel).Left > In(header).Left);
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
+    [Fact]
+    public void FilterToggleSpansTheThreadListAndAClickStaysAClick() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
+            Window window = new() { Content = page, Width = 1450, Height = 900 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle(window, 1450, 900);
+                Grid header = page.FindControl<Grid>("ArchiveThreadListHeader")!;
+                FilterToggleButton filters = page.FindControl<FilterToggleButton>("ArchiveFilters")!;
+                Assert.Equal(HorizontalAlignment.Stretch, filters.HorizontalAlignment);
+                Assert.True(filters.Bounds.Width >= header.Bounds.Width - 64, $"{filters.Bounds.Width} of {header.Bounds.Width}");
+                Assert.Equal(HorizontalAlignment.Center, filters.HorizontalContentAlignment);
+                Point centre = filters.TranslatePoint(new Rect(filters.Bounds.Size).Center, window)!.Value;
+                window.MouseMove(centre);
+                window.MouseDown(centre, MouseButton.Left);
+                window.MouseMove(centre + new Vector(3, 0), RawInputModifiers.LeftMouseButton);
+                window.MouseUp(centre + new Vector(3, 0), MouseButton.Left);
+                Settle(window, 1450, 900);
+                Assert.True(filters.IsChecked == true);
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
     private static void Settle(Window window, int width, int height)
     {
         if (window.ClientSize != new Size(width, height))
