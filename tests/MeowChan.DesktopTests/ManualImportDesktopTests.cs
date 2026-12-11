@@ -197,10 +197,69 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Equal((ManualImportStage.Selecting, "import.check.cancelled"), (session.Stage, session.MessageKey));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovingTheLastSourceRetiresItsCheckEvenIfItCompletesLate(bool finishBeforeReplacement) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            TaskCompletionSource<ManualImportPlan> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<ManualImportPlan> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            List<(string Source, IProgress<ManualImportCheckProgress> Progress, CancellationToken Token)> checks = [];
+            List<ManualImportPlan> imports = [];
+            ManualImportSession session = new((request, progress, token) =>
+            {
+                checks.Add((Path.GetFileName(Assert.Single(request.Roots)), progress, token));
+                return checks.Count == 1 ? first.Task : second.Task;
+            }, (plan, _, _, _) =>
+            {
+                imports.Add(plan);
+                return Task.FromResult(new ManualImportOutcome(SummaryBatch(true, SummaryItem(ManualImportItemState.Committed)),
+                    false, false, null));
+            }, DateTimeOffset.UnixEpoch);
+            List<int> reports = [];
+            session.ProgressUpdated += () => reports.Add(session.CheckProgress!.FilesDone);
+            session.AddRoots(["first.png"]);
+            Task old = session.WorkTask;
+            session.RemoveRoot(0);
+            Assert.True(Assert.Single(checks).Token.IsCancellationRequested);
+            Assert.Empty(session.Roots);
+            Assert.Equal(ManualImportStage.Selecting, session.Stage);
+            Assert.Null(session.Plan);
+            Assert.Null(session.CheckProgress);
+            Assert.False(session.CanImport);
+            if (finishBeforeReplacement) await FinishFirst();
+
+            session.AddRoots(["second.png"]);
+            Assert.Equal(new[] { "first.png", "second.png" }, checks.Select(check => check.Source));
+            Assert.Equal(ManualImportStage.Checking, session.Stage);
+            checks[0].Progress.Report(new(1, 2, 10, 20));
+            checks[1].Progress.Report(new(2, 2, 20, 20));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { 2 }, reports);
+            ManualImportPlan current = Plan(Candidate("second.png", ManualImportDisposition.New));
+            second.SetResult(current);
+            await session.WorkTask;
+            if (!finishBeforeReplacement) await FinishFirst();
+            Assert.Same(current, session.Plan);
+            Assert.True(session.CanImport);
+            Assert.Null(session.MessageKey);
+            await session.ImportAsync();
+            Assert.Same(current, Assert.Single(imports));
+            Assert.Equal(ManualImportStage.Done, session.Stage);
+
+            async Task FinishFirst()
+            {
+                first.SetResult(Plan(Candidate("first.png", ManualImportDisposition.New)));
+                await old;
+            }
+        });
+
     // S4 F4: the shutdown start cancels a running import through the dialog's session (MainWindow.CancelLongOperationsForShutdown), so the
     // session's stop does not wait for the whole copy until the time limit ends the process in its middle. The copy sees the cancellation.
     [Fact]
-    public async Task CancelAtTheShutdownStartStopsTheRunningImport()
+    public async Task SessionCancelStopsTheRunningImport()
     {
         TaskCompletionSource<CancellationToken> copying = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ManualImportSession session = new((_, _, _) => Task.FromResult(Plan(Candidate("a.png", ManualImportDisposition.New))),
@@ -276,6 +335,56 @@ public sealed class ManualImportDesktopTests : IDisposable
             await BooruTestSupport.WaitAsync(() => imports == 1, "Enter ran the link-only main action");
         }
         finally { dialog.CloseForLifetime(); }
+    });
+
+    [Fact]
+    public void ShortImportWindowScrollsTheBodyAndKeepsTheFooterReachable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        ManualImportPlan plan = Plan(Enumerable.Range(1, 200)
+            .Select(i => Candidate($"file-{i}.png", ManualImportDisposition.New)).ToArray());
+        TaskCompletionSource<ManualImportOutcome> copy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ManualImportSession session = new((_, _, _) => Task.FromResult(plan), (_, _, _, _) => copy.Task,
+            DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => folder.Path, () => null) { ShowBatch = _ => { } };
+        try
+        {
+            dialog.Show();
+            dialog.MinHeight = 300;
+            dialog.PlatformImpl!.Resize(new Size(780, 400), WindowResizeReason.User);
+            session.AddRoots(Enumerable.Range(1, 30).Select(i => Path.Combine(folder.Path, $"file-{i}.png")));
+            await session.WorkTask;
+            ContextGestures.Settle(dialog);
+            var scroll = FindNamed<ScrollViewer>(dialog, DialogFrame.BodyName);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            scroll.ScrollToEnd();
+            ContextGestures.Settle(dialog);
+            Assert.True(scroll.Offset.Y > 0);
+            Check(dialog.ImportButton);
+            ContextGestures.Click(dialog.ImportButton);
+            Assert.Equal(ManualImportStage.Importing, session.Stage);
+            Check(dialog.CancelButton);
+            copy.SetResult(new ManualImportOutcome(SummaryBatch(false, SummaryItem(ManualImportItemState.Committed)),
+                false, false, null));
+            await session.WorkTask;
+            ContextGestures.Settle(dialog);
+            Check(dialog.ShowBatchButton);
+            Check(FindNamed<TextBlock>(dialog, "ManualImportStatus"));
+
+            void Check(Control item)
+            {
+                Assert.True(item.IsEffectivelyVisible && item.IsEffectivelyEnabled, item.Name);
+                Assert.DoesNotContain(scroll, item.GetVisualAncestors());
+                Rect bounds = new(item.TranslatePoint(default, dialog)!.Value, item.Bounds.Size);
+                Assert.True(bounds.Height > 0 && new Rect(dialog.ClientSize).Contains(bounds), $"{item.Name} {bounds}");
+            }
+        }
+        finally
+        {
+            copy.TrySetCanceled();
+            dialog.CloseForLifetime();
+        }
     });
 
     [Fact]

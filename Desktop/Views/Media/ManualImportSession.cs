@@ -147,8 +147,10 @@ internal sealed class ManualImportSession
 
     internal void Recheck()
     {
-        _work?.Cancel();
+        CancellationTokenSource? previous = _work;
+        _work = null;
         int generation = ++_generation;
+        previous?.Cancel();
         Plan = null;
         CheckProgress = null;
         SetMessage(null);
