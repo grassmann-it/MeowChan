@@ -22,7 +22,7 @@ folders before you first start 1.2.0. · **Kein Downgrade von 1.2.0 auf 1.1.3:**
 Sichere Profil und Medienordner, bevor du 1.2.0 zum ersten Mal startest.
 
 For local images and downloaded originals, see
-[Managed images and recycle bins](#managed-images-and-recycle-bins).
+[Managed images and the trash](#managed-images-and-the-trash).
 
 The supplied payload contains **22 plugins**, including **17 source-plugin entries**
 and **5 image filters**. It includes
@@ -5794,7 +5794,7 @@ setting under **Storage and limits** that you can raise.
 For backups, keep the profile (including `local-imports.json`), the
 `meowchan-import/` folder, and any existing media to which the catalog links.
 
-## Managed images and recycle bins
+## Managed images and the trash
 
 Open **Media → page menu (⋯) → Managed images…** and choose **Import as managed…** to store image
 copies inside the profile. For an eligible image from **Own imports**, open the
@@ -5840,11 +5840,10 @@ release original path…**, when offered, verifies the file and the empty parkin
 folder before releasing the reservation.
 
 On Windows, Linux and macOS, select one or more files in the trash and choose
-**Delete permanently**, or choose **Empty recycle bin…** for all eligible files.
+**Delete permanently**, or choose **Empty trash…** for all eligible files.
 For a single image in **Media**, its context menu also offers **Delete
 permanently…**. One confirmation shows the file name or count and the total size.
-It lists favorites, ratings, private tags and album memberships. **Empty
-recycle bin…** keeps these files unless you tick the box to include them.
+It lists favorites, ratings, private tags and album memberships. **Empty trash…** keeps these files unless you tick the box to include them.
 **Cancel** has initial focus, Esc closes the dialog and Enter leaves the files
 intact. The confirmation names any other known profile that uses or may use the folder.
 The deleted file will also be missing from profiles that use it. The predecessor
@@ -5964,7 +5963,7 @@ automatically.
 3. Choose **Review deletion…**. Check the selected threads, captured posts,
    saved versions and size. Use **Back to selection** to change your choices.
 4. Acknowledge that deletion is permanent and choose **Permanently delete
-   locally**. This archive cleanup bypasses the media recycle bins. Closing the
+   locally**. This archive cleanup bypasses the media trash. Closing the
    preview before this confirmation leaves the archive unchanged.
 
 Thread and media favorites, ratings and color labels (including older versions),
@@ -5975,7 +5974,7 @@ their own. Explicit deletion from the archive remains available.
 Threads open in a reader, gallery or export are protected too, as are unfinished
 download/watch jobs, including paused work or work needing attention. The preview
 explains protected or uncertain entries instead of selecting them. A path reserved
-by the recycle bin also protects its archived thread.
+by the trash also protects its archived thread.
 
 Cleanup removes selected local archive content. Download and watch jobs remain
 unchanged; cleanup does not pause or stop them. Existing rules for adding or
@@ -6008,8 +6007,8 @@ Exports and unrelated files remain available. Directories shared with unselected
 archived threads or with unverifiable ownership block deletion. Changed files or
 other failures are reported; affected archive records remain for another attempt.
 
-A file still parked in the recycle bin blocks **Delete from archive…** for its
-thread. Once **Empty recycle bin…** has permanently deleted the file,
+A file still parked in the trash blocks **Delete from archive…** for its
+thread. Once **Empty trash…** has permanently deleted the file,
 only its former name in that folder stays reserved: archive deletion skips that
 name. Unless something else blocks deletion, confirming **Delete from archive…**
 can permanently remove the thread, its posts and its other archive files.

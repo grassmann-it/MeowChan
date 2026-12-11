@@ -25,7 +25,7 @@ Use one term per concept. Do not mix synonyms within a page, dialog or catalog.
 | **Download folder** | `download folder` | `Downloadordner` | Closed compound in German (`Downloadordner`, not `Download-Ordner`) in new 1.2.0 texts. |
 | **Storage settings section** | `Settings → Storage and limits` | `Einstellungen → Speicher und Grenzen` | Always cite the exact section name (`settings.storageLimits`), never `Speicher und Limits`. |
 | **Plugin & model catalog** | `Marketplace` | `Marktplatz`, `Marktplatz-Pakete` | Use `Marktplatz` consistently in German (never unlocalized `Marketplace-Pakete`). |
-| **Trash / Recycle bin** | `Trash` (managed images) · `recycle bin` / `media trash` (downloads & imports) | `Papierkorb` · `Papierkorb für Downloads und Importe` / `Medienpapierkorb` | Keep the two scopes distinct: profile-internal managed images use `Trash` (`Papierkorb`); parked originals from downloads/imports use `recycle bin` / `media trash` (`Papierkorb für Downloads und Importe` / `Medienpapierkorb`). Avoid Title Case `Media Trash`. |
+| **Trash** | `Trash` (label) · `trash` (prose) | `Papierkorb` | Use the same label for the tab in Managed images and the Media menu entry for parked originals. Qualify the name in help when the storage location matters. |
 | **Color labels** | `color label`, `color labels` | `Farblabel`, `Farblabels` | German plural is `Farblabels` (not `Farblabel`). |
 | **Tag / person aliases** | `alias`, `aliases` | `Alias`, `Aliase` | Use `Aliase` consistently in German (not `Aliasse`). |
 | **File stamp** | `file stamp` | `Dateistempel` | Closed compound in German (not `Datei-Stempel`). |
