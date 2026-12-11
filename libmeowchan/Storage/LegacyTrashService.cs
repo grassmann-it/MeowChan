@@ -118,7 +118,8 @@ internal sealed class LegacyTrashService
         string stageIdentity = _backend.CreateStageDirectory(approved.Root, approved.RootIdentity, entry.StageName);
         LegacyTrashEntry parking = entry with { StageIdentity = stageIdentity, Phase = LegacyTrashPhase.Parking };
         _store.Update(entry, parking);
-        LegacyTrashEntry current = Move(original, approved.Original, parking.Payload, parking, token);
+        // After recording the intent, finish parking even if the caller cancels.
+        LegacyTrashEntry current = Move(original, approved.Original, parking.Payload, parking);
         LegacyTrashEntry parked = current with { Phase = LegacyTrashPhase.Parked };
         _store.Update(current, parked);
         return parked;
