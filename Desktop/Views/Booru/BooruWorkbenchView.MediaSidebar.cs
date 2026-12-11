@@ -449,7 +449,53 @@ internal sealed partial class BooruWorkbenchView
     private double MediaSidebarAvailableHeight()
     {
         double hostHeight = _mediaLayout?.Bounds.Height ?? 0;
-        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, 0, headerVisible: false);
+        // Below a top dock the page header shares the host; the room stays the same on either side of the move.
+        double header = _headerHome != null ? Header.Bounds.Height + Header.Margin.Top + Header.Margin.Bottom : 0;
+        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight - header, 0, headerVisible: false);
+    }
+
+    private Decorator? _headerHome;
+    private Thickness _headerHomeMargin;
+
+    // A dock at the top stands above the whole page: the page header (tabs and search tools) moves below it into the
+    // results host and returns to its own slot afterwards. Only a header in a plain slot (the Booru page) moves.
+    private void PlaceHeaderBelowTopDock(bool below)
+    {
+        if (_mediaLayout is not { } layout) return;
+        Control header = Header;
+        if (below == (_headerHome != null)) return;
+        bool focused = header.IsKeyboardFocusWithin;
+        if (below)
+        {
+            if (header.Parent is not Decorator home) return;
+            _headerHome = home;
+            _headerHomeMargin = home.Margin;
+            home.Child = null;
+            home.IsVisible = false;
+            Grid.SetRow(header, HorizontalDockRows.FirstHeaderRowBelowDock);
+            Grid.SetColumn(header, 0);
+            Grid.SetColumnSpan(header, 3);
+            header.Margin = new Thickness(0, 0, 0, _headerHomeMargin.Bottom);
+            layout.Children.Add(header);
+        }
+        else
+        {
+            layout.Children.Remove(header);
+            Grid.SetRow(header, 0);
+            Grid.SetColumnSpan(header, 1);
+            header.Margin = default;
+            if (_headerHome is { } home)
+            {
+                home.Child = header;
+                home.IsVisible = true;
+            }
+            _headerHome = null;
+        }
+        if (focused)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_closed && _input.IsEffectivelyVisible) _input.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Loaded);
     }
 
     private MediaPanelPlacementRoom MediaSidebarPlacementRoom() => MediaPanelPlacementRoom.Measure(
@@ -847,7 +893,18 @@ internal sealed partial class BooruWorkbenchView
             _mediaSidebarColumns = null;
             double minimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
                 Math.Max(0, MediaSidebarAvailableHeight() - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-            HorizontalDockRows tracks = HorizontalDockRows.Apply(rows, 0, atTop, dockPlan.BottomHeight, minimum);
+            HorizontalDockRows tracks;
+            if (atTop)
+            {
+                PlaceHeaderBelowTopDock(true);
+                tracks = HorizontalDockRows.ApplyAbove(rows, 1, dockPlan.BottomHeight, minimum);
+            }
+            else
+            {
+                PlaceHeaderBelowTopDock(false);
+                HorizontalDockRows.Clear(rows, 0);
+                tracks = HorizontalDockRows.Apply(rows, 0, atTop: false, dockPlan.BottomHeight, minimum);
+            }
             ColumnDefinitions definitions = layout.ColumnDefinitions;
             for (int i = 0; i < 3; i++)
             {
@@ -871,6 +928,7 @@ internal sealed partial class BooruWorkbenchView
         }
 
         _mediaDockState.ResetAppliedBottom();
+        PlaceHeaderBelowTopDock(false);
         if (rows.Count == 0) rows.Add(new RowDefinition(GridLength.Star));
         HorizontalDockRows.Clear(rows, 0);
         bool onLeft = visible && MediaSidebarOnLeft;

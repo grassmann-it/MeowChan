@@ -95,10 +95,15 @@ public sealed class DownloadsDetailsDockTests
         var detailsGrip = fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip");
         var resultsBody = fixture.Find<Control>("ThreadsResultPanel");
         double Top(Control control) => control.TranslatePoint(default, workspace)!.Value.Y;
-        Assert.True(Top(results) < Top(panel));
-        Assert.True(Top(tools) + tools.Bounds.Height <= Top(panel) + 1);
+        // Top means the top of the page: intake, tabs, toolbar and table follow undivided below the grip.
+        var intake = fixture.Find<Control>("DownloadsIntakeSection");
+        Assert.InRange(Top(panel), -1, 1);
         Assert.True(Top(panel) + panel.Bounds.Height <= Top(detailsGrip) + 1);
-        Assert.True(Top(detailsGrip) + detailsGrip.Bounds.Height <= Top(resultsBody) + 1);
+        Assert.True(Top(detailsGrip) + detailsGrip.Bounds.Height <= Top(intake) + 1);
+        Assert.True(Top(intake) < Top(results));
+        Assert.True(Top(tools) + tools.Bounds.Height <= Top(resultsBody) + 1);
+        double tableRow = fixture.Find<DataGrid>("ThreadsDataGrid").RowHeight;
+        if (double.IsFinite(tableRow)) Assert.True(resultsBody.Bounds.Height >= 3 * tableRow);
         Assert.True(close.IsFocused);
         Drag(PanelDragEdge.Bottom);
         Assert.Equal(2, Grid.GetRow(panel));

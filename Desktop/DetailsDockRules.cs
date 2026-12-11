@@ -13,6 +13,8 @@ internal static class DetailsDockRules
     internal const double BarHeight = Grip + Head, CompactHeight = 160;
     internal const double Magnet = 12, KeyStep = WorkspaceMetrics.Space8, StageGap = 48, SingleLineHeadWidth = 640;
     internal const double SplitMinimumContentHeight = 160, InfoColumnsWidth = 720;
+    /// <summary>Table rows that stay visible below a dock at the top of the page.</summary>
+    internal const int TopListRows = 3;
 
     internal static double ListMinimum(double listHeader, double tableHeader, double rowHeight, int rows) =>
         listHeader + tableHeader + rowHeight * rows;

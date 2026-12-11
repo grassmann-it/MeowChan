@@ -439,6 +439,8 @@ public partial class ArchivePage
             sidebar.SetDockPlacement(atBottom: false);
             if (_largeReader) ReaderHostingStep("sidebar.10");
             int rowSpan = Math.Max(1, host.RowDefinitions.Count);
+            Grid.SetColumnSpan(sidebar, 1);
+            Grid.SetColumnSpan(splitter, 1);
             Grid.SetRow(sidebar, 0);
             Grid.SetRowSpan(sidebar, rowSpan);
             if (_largeReader) ReaderHostingStep("sidebar.11");
@@ -488,12 +490,16 @@ public partial class ArchivePage
     {
         Grid pane = ArchiveReaderPane;
         if (pane.RowDefinitions.Count <= 2) return;
-        HorizontalDockRows.Clear(pane.RowDefinitions, 1);
+        HorizontalDockRows.Restore(pane.RowDefinitions, 1);
         Grid.SetRow(ArchiveReaderContent, 1);
         Grid.SetRow(ArchiveReaderEmptyStates, 0);
         Grid.SetRowSpan(ArchiveReaderEmptyStates, 2);
         pane.RowSpacing = WorkspaceMetrics.Space8;
-        if (ReaderHeaderRows is { } header) header.Margin = default;
+        if (ReaderHeaderRows is { } header)
+        {
+            header.Margin = default;
+            Grid.SetRow(header, 0);
+        }
     }
 
     // The host spans posts and media. Its width remains the input when either column is hidden or resized.
@@ -523,7 +529,7 @@ public partial class ArchivePage
         ReaderMediaPreferences media = ReaderMedia;
         double gaps = ReaderMediaSidebarRules.Gaps(_largeReader);
         return MediaPanelPlacementRoom.Measure(
-            MediaSidebarReaderWidth(host?.Bounds.Width ?? 0, !dockState.WasOnSide),
+            MediaSidebarReaderWidth(Math.Max(0, (host?.Bounds.Width ?? 0) - (_mediaSidebarAtTop ? _topThreadListRoom : 0)), !dockState.WasOnSide),
             ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: null, gaps),
             ReaderMediaSidebarRules.HardMinimumReaderWidth(media, gaps),
             MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, dockState.WasAtBottom),
@@ -553,7 +559,8 @@ public partial class ArchivePage
         bool ready = large ? host.Children.Contains(pane) : ReferenceEquals(pane.Parent, ArchiveSplit) && pane.IsVisible;
         AdaptiveMediaDockState dockState = ActiveMediaSidebarDockState;
         bool? previousCollapse = dockState.WasOnSide.HasValue ? !dockState.WasOnSide.Value : null;
-        double hostWidth = host.Bounds.Width;
+        // A dock at the top spans the thread list's columns as well; the posts keep the width beside the list.
+        double hostWidth = Math.Max(0, host.Bounds.Width - (_mediaSidebarAtTop ? _topThreadListRoom : 0));
         double readerWidth = MediaSidebarReaderWidth(hostWidth, previousCollapse);
         double availableHeight = MediaSidebarAvailableHeight(host.Bounds.Height, dockState.WasAtBottom);
         double gaps = ReaderMediaSidebarRules.Gaps(large);
@@ -590,19 +597,18 @@ public partial class ArchivePage
         double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, media.ContentMinimumWidth);
         double width = Math.Min(media.SidebarWidth, maximum);
         double bottomContentMinimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
-            Math.Max(0, (large && !atTop ? host.Bounds.Height : availableHeight) - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-        RowDefinitions contentRows = large && !atTop ? host.RowDefinitions : pane.RowDefinitions;
-        int contentRow = atTop ? 3 : large ? 0 : 1;
-        double topOffset = atTop && large && ReaderHeaderRows is { IsVisible: true } header ? header.Bounds.Height : 0;
+            Math.Max(0, (large ? host.Bounds.Height : availableHeight) - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+        RowDefinitions contentRows = large ? host.RowDefinitions : pane.RowDefinitions;
+        int contentRow = atTop ? (large ? 2 : 3) : large ? 0 : 1;
+        double dockWidth = atTop ? host.Bounds.Width : readerWidth;
         if (!force && shown == _mediaSidebarShown && atBottom == _mediaSidebarAtBottom && atTop == _mediaSidebarAtTop
             && onRight == _mediaSidebarRight
             && (!shown || (atBottom
                 ? dockPlan.BottomHeight == dockState.AppliedBottomHeight
                     && contentRows.Count > contentRow && contentRows[contentRow].MinHeight == bottomContentMinimum
-                    && (!atTop || !large || sidebar.Margin.Top == topOffset)
                 : (width == _mediaSidebarAppliedWidth && maximum == side.MaxWidth && media.ContentMinimumWidth == postsTrack.MinWidth))))
         {
-            sidebar.SetDockPlacement(atBottom, readerWidth);
+            sidebar.SetDockPlacement(atBottom, dockWidth);
             return;
         }
         bool dockEdgeChanged = shown && _mediaSidebarShown
@@ -619,13 +625,10 @@ public partial class ArchivePage
             dockState.AppliedBottomHeight = dockPlan.BottomHeight;
             _mediaSidebarAppliedWidth = double.NaN;
             ConfigureMediaSidebarSplitterMode(atBottom: true);
-            // The large reader's header stays inside the pane. Reserve its top dock
-            // there and position the still-mounted sidebar in the surrounding frame.
-            bool overlayTop = large && atTop;
-            sidebar.VerticalAlignment = splitter.VerticalAlignment = overlayTop ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-            sidebar.Height = overlayTop ? dockPlan.BottomHeight : double.NaN;
-            sidebar.Margin = overlayTop ? new Thickness(0, topOffset, 0, 0) : default;
-            splitter.Margin = overlayTop ? new Thickness(0, topOffset + dockPlan.BottomHeight, 0, 0) : default;
+            // At the top the dock sits above everything of the page: header rows, posts and (beside it) the thread list.
+            sidebar.VerticalAlignment = splitter.VerticalAlignment = VerticalAlignment.Stretch;
+            sidebar.Height = double.NaN;
+            sidebar.Margin = splitter.Margin = default;
 
             if (large)
             {
@@ -637,18 +640,18 @@ public partial class ArchivePage
                 }
                 Grid.SetColumn(pane, 0);
                 Grid.SetRowSpan(pane, 1);
-                if (overlayTop)
-                {
-                    if (host.RowDefinitions.Count > 0) host.RowDefinitions.Clear();
-                    Grid.SetRow(pane, 0);
-                }
-                else CollapseArchiveViewBottomRows();
+                CollapseArchiveViewBottomRows();
             }
             else CollapseArchiveViewColumns();
 
-            HorizontalDockRows tracks = HorizontalDockRows.Apply(contentRows, large && !atTop ? 0 : 1,
-                atTop, dockPlan.BottomHeight, bottomContentMinimum);
-            if (large && !atTop)
+            HorizontalDockRows tracks;
+            if (atTop && !large) tracks = HorizontalDockRows.ApplyAbove(pane.RowDefinitions, 1, dockPlan.BottomHeight, bottomContentMinimum);
+            else
+            {
+                if (!large) HorizontalDockRows.Restore(pane.RowDefinitions, 1);
+                tracks = HorizontalDockRows.Apply(contentRows, large ? 0 : 1, atTop, dockPlan.BottomHeight, bottomContentMinimum);
+            }
+            if (large)
             {
                 Grid.SetRow(pane, tracks.Content);
             }
@@ -656,18 +659,23 @@ public partial class ArchivePage
             {
                 pane.RowSpacing = 0;
                 if (ReaderHeaderRows is { } headerRows)
-                    headerRows.Margin = large ? default : new Thickness(0, 0, 0, WorkspaceMetrics.Space8);
+                {
+                    headerRows.Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8);
+                    Grid.SetRow(headerRows, atTop ? HorizontalDockRows.FirstHeaderRowBelowDock : 0);
+                }
                 Grid.SetRow(ArchiveReaderContent, tracks.Content);
                 Grid.SetRow(ArchiveReaderEmptyStates, atTop ? tracks.Content : 0);
                 Grid.SetRowSpan(ArchiveReaderEmptyStates, atTop ? 1 : 2);
             }
-            Grid.SetRow(splitter, overlayTop ? 0 : tracks.Grip);
+            Grid.SetRow(splitter, tracks.Grip);
             Grid.SetRowSpan(splitter, 1);
             Grid.SetColumn(splitter, 0);
-            Grid.SetRow(sidebar, overlayTop ? 0 : tracks.Dock);
+            Grid.SetColumnSpan(splitter, 3);
+            Grid.SetRow(sidebar, tracks.Dock);
             Grid.SetRowSpan(sidebar, 1);
             Grid.SetColumn(sidebar, 0);
-            sidebar.SetDockPlacement(atBottom: true, width: readerWidth);
+            Grid.SetColumnSpan(sidebar, 3);
+            sidebar.SetDockPlacement(atBottom: true, width: dockWidth);
             sidebar.BorderThickness = default;
             sidebar.Classes.Set(ToastHost.RightPaneClass, false);
             sidebar.Classes.Set(ToastHost.BottomBarClass, !atTop);
@@ -688,6 +696,9 @@ public partial class ArchivePage
                 Grid.SetRowSpan(pane, 1);
             }
             int rowSpan = Math.Max(1, host.RowDefinitions.Count);
+            // A top dock spanned every column; on a side both take their own column again.
+            Grid.SetColumnSpan(sidebar, 1);
+            Grid.SetColumnSpan(splitter, 1);
             Grid.SetRow(sidebar, 0);
             Grid.SetRowSpan(sidebar, rowSpan);
             Grid.SetRow(splitter, 0);
@@ -725,6 +736,7 @@ public partial class ArchivePage
         }
         _mediaSidebarAtBottom = atBottom;
         _mediaSidebarAtTop = atTop;
+        ArrangeThreadListBelowTopDock();
         sidebar.Classes.Set(ToastHost.TopBarClass, atTop);
         bool wasSidebarVisible = sidebar.IsVisible;
         sidebar.IsVisible = shown;

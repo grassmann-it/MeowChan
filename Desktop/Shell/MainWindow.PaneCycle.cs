@@ -27,8 +27,7 @@ public partial class MainWindow
         ],
         (WorkspacePage.Downloads, false) =>
         [
-            new(DownloadsPaneTarget, DownloadsListColumn,
-                OrderAnchor: _downloadsDetailsAtTop ? DownloadsPaneTarget : DownloadsListColumn),
+            new(DownloadsPaneTarget, DownloadsListColumn, OrderAnchor: DownloadsListColumn),
             new(InspectorPreviewTabs.SelectedItem as TabItem, InspectorLayout, OrderAnchor: WorkspaceInspector),
             InspectorMediaStageHost.IsEffectivelyVisible
                 ? new(InspectorMediaStage, InspectorMediaStageHost, OrderAnchor: WorkspaceInspector)

@@ -337,7 +337,13 @@ public sealed partial class TaggingPage
             _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
             double minimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
                 Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-            tracks = HorizontalDockRows.Apply(rows, 1, atTop, dockPlan.BottomHeight, minimum);
+            // At the top the dock sits above the sections header, so the page below stays whole.
+            if (atTop) tracks = HorizontalDockRows.ApplyAbove(rows, 1, dockPlan.BottomHeight, minimum);
+            else
+            {
+                HorizontalDockRows.Restore(rows, 1);
+                tracks = HorizontalDockRows.Apply(rows, 1, atTop: false, dockPlan.BottomHeight, minimum);
+            }
             for (int i = 0; i < 3; i++)
             {
                 columns[i].MinWidth = 0;
@@ -353,7 +359,7 @@ public sealed partial class TaggingPage
         else
         {
             _panelDockState.ResetAppliedBottom();
-            HorizontalDockRows.Clear(rows, 1);
+            HorizontalDockRows.Restore(rows, 1);
             Grid.SetRow(_listColumn, 1);
             Grid.SetColumn(_listColumn, list);
             Grid.SetRow(_panelHandle, 0);
@@ -367,7 +373,11 @@ public sealed partial class TaggingPage
             columns[pane].Width = new GridLength(onSide ? Math.Min(layout.PanelWidth, room) : 0);
             columns[1].Width = new GridLength(onSide ? MediaPage.HandleWidth : 0);
         }
-        if (_sectionsHeader is { } header) Grid.SetColumn(header, list);
+        if (_sectionsHeader is { } header)
+        {
+            Grid.SetColumn(header, list);
+            Grid.SetRow(header, atTop ? HorizontalDockRows.FirstHeaderRowBelowDock : 0);
+        }
         ConfigurePanelHandleMode(atBottom);
         _panelHandle.IsEnabled = !_panelLayoutLocked;
         _panelHandle.IsVisible = visible && !_panelLayoutLocked;
