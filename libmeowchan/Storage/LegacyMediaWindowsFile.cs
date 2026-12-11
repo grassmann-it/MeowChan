@@ -235,7 +235,7 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             Marshal.Copy(descriptor, binary, 0, binary.Length);
             var security = new RawSecurityDescriptor(binary, 0);
             using WindowsIdentity user = WindowsIdentity.GetCurrent();
-            if (user.User is not { } current || !current.Equals(security.Owner)
+            if (user.User is not { } current || security.Owner is not { } owner || !current.Equals(owner)
                 || (security.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0
                 || security.DiscretionaryAcl is not { } rules)
                 throw new LegacyTrashRecoveryRequiredException();

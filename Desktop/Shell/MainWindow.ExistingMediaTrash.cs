@@ -320,7 +320,7 @@ public partial class MainWindow
     private void RefreshTrashMediaViews(IReadOnlyList<LegacyTrashEntry> changed)
     {
         var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
-        _archiveIndex?.MarkDirty(threads.OfType<MeowChan.Archive.ResourceId>());
+        _archiveIndex?.MarkDirty(threads.OfType<ResourceId>());
         _legacyMediaRebuildPending = true;
         RebuildMediaAfterLegacyReturn();
         _archivePage?.RefreshParkedMedia(threads);
