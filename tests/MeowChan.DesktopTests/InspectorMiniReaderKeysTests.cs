@@ -3279,6 +3279,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(recent.IsPostExpanded("102"));
             Assert.True(postRow.IsFocused);
 
+            downloads.CallWindow("RefreshWorkspaceInspector");
+            downloads.Layout();
             Press(window, Key.Escape);
             await AssertReturnedToStageAsync();
 
@@ -3317,6 +3319,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     && window.InspectorMediaStage is { IsEffectivelyVisible: true, IsFocused: true, Shown: not null },
                     "Escape returning from Posts to the stage on the same tile");
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                Assert.True(inspector.IsEffectivelyVisible);
                 Assert.False(reader.IsVisible);
                 Assert.False(gallery.IsVisible);
             }
@@ -3496,6 +3499,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                             && window.InspectorSplitVideo.IsOffered,
                             $"the split video offered without auto-leaking playback at {width}x{height}");
 
+                    downloads.CallWindow("RefreshWorkspaceInspector");
+                    downloads.Layout();
                     Press(window, Key.Escape);
                     await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, mediaTab)
                         && stageHost.IsEffectivelyVisible
@@ -3506,6 +3511,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true },
                         $"Escape returning to the stage video and selection at {width}x{height}");
                     Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                    Assert.True(inspector.IsEffectivelyVisible);
                     Assert.False(reader.IsVisible);
                     Assert.False(gallery.IsVisible);
                     cycles.AssertNoCycles($"Downloads stage Go to post and Escape return at {width}x{height}");
