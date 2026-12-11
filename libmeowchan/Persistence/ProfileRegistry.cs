@@ -205,23 +205,27 @@ internal sealed class ProfileRegistry
         {
             byte[]? saved = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
             if (saved == null)
-            {
-                try
-                {
-                    _ = File.GetAttributes(path);
-                    return new(null, false, false);
-                }
-                catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-                {
-                    return new(null, Missing: new FileInfo(path).LinkTarget == null, false);
-                }
-            }
+                return new(null, Missing: RegistryEntryMissing(path), false);
             bytes = saved;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         { return new(null, false, false); }
         try { return Parse(bytes); }
         catch (InvalidDataException) { return new(null, false, false); }
+    }
+
+    private static bool RegistryEntryMissing(string path)
+    {
+        string entry = path;
+        while (true)
+        {
+            try
+            {
+                if (!RegularProfileFile.TryGetEntryAttributes(entry, out FileAttributes attributes)) return true;
+                return entry != path && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
+            }
+            catch (DirectoryNotFoundException) when (Path.GetDirectoryName(entry) is { } parent) { entry = parent; }
+        }
     }
 
     private static ReadResult Parse(byte[] bytes)

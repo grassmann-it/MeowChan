@@ -60,8 +60,9 @@ internal sealed partial class DesktopSessionHost
                     || predecessor != null && ProfileRegistry.SamePath(physical.Path, predecessor))
                     continue;
 
-                bool shared = UsesFolder(physical.Path, recursive: true);
+                bool shared = false;
                 bool uncertain = false;
+                Inspect(() => UsesFolder(physical.Path, recursive: true));
                 Inspect(() => UsesFolder(global::MeowChan.Config.ReadForeignTrashDownloadPath(physical.Path), recursive: true));
                 Inspect(() => FolderSourceCatalog.ReadForeignRoots(physical.Path)
                     .Any(source => UsesFolder(source.Path, source.IncludeSubfolders)));

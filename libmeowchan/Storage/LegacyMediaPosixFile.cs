@@ -383,8 +383,16 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         foreach (string line in lines)
         {
             string[] fields = line.Split(' ');
-            if (fields.Length < 10 || !fields[3].StartsWith('/') || !fields[4].StartsWith('/'))
+            if (fields.Length < 10 || !fields[4].StartsWith('/'))
                 throw new InvalidDataException("A Linux mount directory could not be verified.");
+            // Namespace handles are mounted files, with roots such as net:[4026531992].
+            // They cannot contain a directory from a recursive source.
+            if (!fields[3].StartsWith('/'))
+            {
+                int separator = Array.IndexOf(fields, "-", 6);
+                if (separator >= 0 && separator + 1 < fields.Length && fields[separator + 1] == "nsfs") continue;
+                throw new InvalidDataException("A Linux mount directory could not be verified.");
+            }
             mounts.Add(new(fields[2], Decode(fields[3]), Decode(fields[4])));
         }
         if (mounts.Count == 0) throw new InvalidDataException("The Linux mount inventory is unavailable.");

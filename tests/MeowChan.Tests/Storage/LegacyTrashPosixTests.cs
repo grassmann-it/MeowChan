@@ -194,7 +194,8 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         var mounts = LegacyMediaPosixFile.ParseLinuxMountDirectories([
             "20 1 8:1 / / rw - ext4 /dev/sda1 rw",
             "21 20 8:1 /downloads/pictures /source/copies rw - ext4 /dev/sda1 rw",
-            "22 20 8:2 / /other rw - ext4 /dev/sda2 rw"
+            "22 20 8:2 / /other rw - ext4 /dev/sda2 rw",
+            "23 20 0:4 net:[4026531992] /source/network-namespace rw - nsfs nsfs rw"
         ]);
         Assert.True(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source", "/downloads/pictures/album", recursive: true));
         Assert.False(LegacyMediaPosixFile.LinuxMountSharesDirectory(mounts, "/source", "/downloads/pictures/album", recursive: false));

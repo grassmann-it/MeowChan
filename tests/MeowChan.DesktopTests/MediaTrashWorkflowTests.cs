@@ -1,5 +1,8 @@
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -828,15 +831,33 @@ public sealed class MediaTrashWorkflowTests
             new ArchiveCleanupFixtures.Asset("17", "original", firstName, firstName, bytes),
             new ArchiveCleanupFixtures.Asset("17", "original", secondName, secondName, bytes));
         ResourceId id = ArchiveCleanupFixtures.Id("1");
+        MediaAssetSnapshot assets = await MediaAssetReader.OpenAsync(directory);
+        Dictionary<string, MediaAttachmentBinding> bindings = new();
+        CapturedPost MakePost(string post, int ordinal, string name)
+        {
+            var asset = Assert.Single(assets.GetPage(), candidate => candidate.RequestedFileName == name);
+            string md5 = Convert.ToBase64String(MD5.HashData(bytes));
+            MediaProviderMetadata provider = new("17", "original", "https://offline.invalid/" + name, name,
+                bytes.Length, md5, asset.Sha256);
+            string revision = MediaRevisionKeys.CreateAttachmentKey(id, post, 0, provider);
+            bindings.Add(revision, new(new(id, post, 0, revision), MediaRevisionKeys.CreateAcquisitionKey(id, provider),
+                asset.AssetId, provider, new(bytes.Length, md5, asset.Sha256),
+                new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UnixEpoch)));
+            return new(post, ordinal, PostFieldPresence.Attachments, Attachments: [new(0, "17", Url: provider.Url,
+                OriginalFileName: name, PlannedPath: Path.Combine(directory, name), ExpectedSize: bytes.Length, ExpectedMd5: md5)
+                { ExpectedSha256 = asset.Sha256, AttachmentRevisionKey = revision }]);
+        }
+        CapturedPost[] posts = [MakePost("1", 1, firstName), MakePost("2", 2, secondName)];
+        string manifestPath = Path.Combine(directory, ".meowchan-manifest.json");
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        manifest["Version"] = 3;
+        manifest["AttachmentBindings"] = JsonSerializer.SerializeToNode(bindings);
+        await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString());
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
             await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-            CapturedPost MakePost(string post, int ordinal, string name) =>
-                new(post, ordinal, PostFieldPresence.Attachments, Attachments: [new(0, "17",
-                    Url: "https://offline.invalid/" + name, OriginalFileName: name,
-                    PlannedPath: Path.Combine(directory, name), ExpectedSize: bytes.Length)]);
             await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/1", "Two posts",
-                ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, [MakePost("1", 1, firstName), MakePost("2", 2, secondName)]));
+                ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, posts));
         }
 
         await using var host = CreateHost(profile);
