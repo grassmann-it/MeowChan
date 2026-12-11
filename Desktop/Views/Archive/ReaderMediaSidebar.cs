@@ -1257,8 +1257,14 @@ internal sealed partial class ReaderMediaSidebar : Border
             RefreshStageSections();
             return;
         }
-        if (_tags != null && names != null && !_tags.SequenceEqual(names))
-            _live.Text = ReaderMediaSidebarRules.HeaderText(_postLine, Texts.T("tags.media.buttonCount", names.Count), string.Join(", ", names));
+        if (_tags != null && names != null && !_tags.SequenceEqual(names)
+            && (_sections == null || CanExposeStageSections))
+        {
+            string announcement = ReaderMediaSidebarRules.HeaderText(_postLine, Texts.T("tags.media.buttonCount", names.Count),
+                string.Join(", ", names));
+            if (_sections != null) _sectionTagAnnouncement = announcement;
+            _live.Text = announcement;
+        }
         _tags = names;
         _tagsBlocked = blocked;
         RefreshTags();

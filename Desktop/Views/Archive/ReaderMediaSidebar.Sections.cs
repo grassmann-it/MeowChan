@@ -28,6 +28,7 @@ internal sealed partial class ReaderMediaSidebar
     private Action<bool>? _sectionExposure;
     private HashSet<TagId> _sectionSeenTags = new();
     private int _sectionTagPresentationRevision = -1;
+    private string? _sectionTagAnnouncement;
     private (string Dimensions, long? Bytes, TimeSpan? Duration, long? SourceBytes)? _sectionFacts;
     private bool _sectionWasExposed;
     private LocalPreviewScope? _sectionPrivacy;
@@ -231,6 +232,8 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_sections == null) return;
         foreach (MediaInfoSection section in _sections.Sections) section.Clear();
+        if (_sectionTagAnnouncement != null && _live.Text == _sectionTagAnnouncement) _live.Text = null;
+        _sectionTagAnnouncement = null;
         _sectionFacts = null;
         _sectionTagNames = null;
         _sectionTagsBlocked = null;
