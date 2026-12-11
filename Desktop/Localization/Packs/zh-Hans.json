@@ -8570,7 +8570,7 @@
     "emptyState.downloads.searchTitle": "没有匹配的下载",
     "emptyState.downloads.searchDescription": "请尝试其他搜索或清除当前查询。",
     "emptyState.archive.title": "打开帖子",
-    "emptyState.archive.description": "在左侧选择帖子，或通过链接打开已归档的帖子。",
+    "emptyState.archive.description": "选择一个主题帖，或通过链接打开已归档的帖子。",
     "emptyState.archive.openReader": "打开阅读器",
     "emptyState.archive.noMediaTitle": "没有已保存的媒体",
     "emptyState.archive.noMediaDescription": "此帖子还没有已保存的媒体。",

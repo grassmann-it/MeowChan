@@ -8803,7 +8803,7 @@
     "emptyState.downloads.searchTitle": "Brak pasujących pobrań",
     "emptyState.downloads.searchDescription": "Spróbuj innego wyszukiwania lub wyczyść bieżące zapytanie.",
     "emptyState.archive.title": "Otwórz wątek",
-    "emptyState.archive.description": "Wybierz wątek po lewej lub otwórz zarchiwizowany post za pomocą odnośnika.",
+    "emptyState.archive.description": "Wybierz wątek lub otwórz zarchiwizowany post za pomocą odnośnika.",
     "emptyState.archive.openReader": "Otwórz czytnik",
     "emptyState.archive.noMediaTitle": "Brak zapisanych mediów",
     "emptyState.archive.noMediaDescription": "Ten wątek nie ma jeszcze zapisanych mediów.",

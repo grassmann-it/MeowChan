@@ -8722,7 +8722,7 @@
     "emptyState.downloads.searchTitle": "No hay descargas coincidentes",
     "emptyState.downloads.searchDescription": "Prueba otra búsqueda o borra la consulta actual.",
     "emptyState.archive.title": "Abrir un hilo",
-    "emptyState.archive.description": "Selecciona un hilo a la izquierda o abre una publicación archivada por enlace.",
+    "emptyState.archive.description": "Selecciona un hilo o abre una publicación archivada por enlace.",
     "emptyState.archive.openReader": "Abrir lector",
     "emptyState.archive.noMediaTitle": "No hay medios guardados",
     "emptyState.archive.noMediaDescription": "Este hilo aún no tiene medios guardados.",

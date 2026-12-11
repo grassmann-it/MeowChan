@@ -8722,7 +8722,7 @@
     "emptyState.downloads.searchTitle": "Aucun téléchargement correspondant",
     "emptyState.downloads.searchDescription": "Essayez une autre recherche ou effacez la requête actuelle.",
     "emptyState.archive.title": "Ouvrir un fil",
-    "emptyState.archive.description": "Sélectionnez un fil à gauche ou ouvrez une publication archivée par lien.",
+    "emptyState.archive.description": "Sélectionnez un fil ou ouvrez une publication archivée par lien.",
     "emptyState.archive.openReader": "Ouvrir le lecteur",
     "emptyState.archive.noMediaTitle": "Aucun média enregistré",
     "emptyState.archive.noMediaDescription": "Ce fil n’a pas encore de média enregistré.",

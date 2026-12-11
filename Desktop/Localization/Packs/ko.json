@@ -8570,7 +8570,7 @@
     "emptyState.downloads.searchTitle": "일치하는 다운로드가 없습니다",
     "emptyState.downloads.searchDescription": "다른 검색을 시도하거나 현재 쿼리를 지우세요.",
     "emptyState.archive.title": "스레드 열기",
-    "emptyState.archive.description": "왼쪽에서 스레드를 선택하거나 링크로 보관된 게시물을 여세요.",
+    "emptyState.archive.description": "스레드를 선택하거나 링크로 보관된 게시물을 여세요.",
     "emptyState.archive.openReader": "리더 열기",
     "emptyState.archive.noMediaTitle": "저장된 미디어가 없습니다",
     "emptyState.archive.noMediaDescription": "이 스레드에는 아직 저장된 미디어가 없습니다.",

@@ -8728,7 +8728,7 @@
     "emptyState.downloads.searchTitle": "Nenhum download correspondente",
     "emptyState.downloads.searchDescription": "Tente outra pesquisa ou limpe a consulta atual.",
     "emptyState.archive.title": "Abrir um tópico",
-    "emptyState.archive.description": "Selecione um tópico à esquerda ou abra uma publicação arquivada por link.",
+    "emptyState.archive.description": "Selecione um tópico ou abra uma publicação arquivada por link.",
     "emptyState.archive.openReader": "Abrir leitor",
     "emptyState.archive.noMediaTitle": "Nenhuma mídia salva",
     "emptyState.archive.noMediaDescription": "Este tópico ainda não tem mídias salvas.",

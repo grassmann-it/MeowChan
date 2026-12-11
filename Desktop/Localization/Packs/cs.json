@@ -8803,7 +8803,7 @@
     "emptyState.downloads.searchTitle": "Žádná odpovídající stahování",
     "emptyState.downloads.searchDescription": "Zkuste jiné hledání nebo vymažte aktuální dotaz.",
     "emptyState.archive.title": "Otevřít vlákno",
-    "emptyState.archive.description": "Vyberte vlákno vlevo nebo otevřete archivovaný příspěvek pomocí odkazu.",
+    "emptyState.archive.description": "Vyberte vlákno nebo otevřete archivovaný příspěvek pomocí odkazu.",
     "emptyState.archive.openReader": "Otevřít čtečku",
     "emptyState.archive.noMediaTitle": "Žádná uložená média",
     "emptyState.archive.noMediaDescription": "Toto vlákno zatím nemá uložená média.",

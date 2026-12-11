@@ -8782,7 +8782,7 @@
     "emptyState.downloads.searchTitle": "Подходящих загрузок нет",
     "emptyState.downloads.searchDescription": "Попробуйте другой поиск или очистите текущий запрос.",
     "emptyState.archive.title": "Открыть тред",
-    "emptyState.archive.description": "Выберите тред слева или откройте сохранённую публикацию по ссылке.",
+    "emptyState.archive.description": "Выберите тред или откройте сохранённую публикацию по ссылке.",
     "emptyState.archive.openReader": "Открыть читалку",
     "emptyState.archive.noMediaTitle": "Нет сохранённых медиа",
     "emptyState.archive.noMediaDescription": "У этого треда пока нет сохранённых медиа.",

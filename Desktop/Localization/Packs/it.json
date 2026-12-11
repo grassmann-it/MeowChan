@@ -8728,7 +8728,7 @@
     "emptyState.downloads.searchTitle": "Nessun download corrispondente",
     "emptyState.downloads.searchDescription": "Prova un’altra ricerca o cancella la query corrente.",
     "emptyState.archive.title": "Apri un thread",
-    "emptyState.archive.description": "Seleziona un thread a sinistra oppure apri un post archiviato tramite link.",
+    "emptyState.archive.description": "Seleziona un thread oppure apri un post archiviato tramite link.",
     "emptyState.archive.openReader": "Apri lettore",
     "emptyState.archive.noMediaTitle": "Nessun media salvato",
     "emptyState.archive.noMediaDescription": "Questo thread non ha ancora media salvati.",

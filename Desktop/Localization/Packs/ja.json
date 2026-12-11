@@ -8570,7 +8570,7 @@
     "emptyState.downloads.searchTitle": "一致するダウンロードがありません",
     "emptyState.downloads.searchDescription": "別の検索を試すか、現在のクエリをクリアしてください。",
     "emptyState.archive.title": "スレッドを開く",
-    "emptyState.archive.description": "左からスレッドを選択するか、リンクからアーカイブ済みの投稿を開いてください。",
+    "emptyState.archive.description": "スレッドを選択するか、リンクからアーカイブ済みの投稿を開いてください。",
     "emptyState.archive.openReader": "リーダーを開く",
     "emptyState.archive.noMediaTitle": "保存されたメディアはありません",
     "emptyState.archive.noMediaDescription": "このスレッドにはまだ保存されたメディアがありません。",
