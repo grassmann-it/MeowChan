@@ -496,7 +496,13 @@ public sealed class BooruPreviewRestoreTests
             Button refresh = SidePanelDesignTests.ById<Button>(page, "BooruRefresh");
             TextBox input = SidePanelDesignTests.ById<TextBox>(page, BooruWorkbenchView.InputName);
             Assert.True(refresh.IsEffectivelyVisible && refresh.IsEnabled);
-            Assert.Equal(Texts.T("booru.ui.search.refresh"), ToolTip.GetTip(refresh));
+            Assert.Equal(Texts.T("booru.ui.search.refresh"), AutomationProperties.GetName(refresh));
+            string shortcut = Assert.IsType<string>(AutomationProperties.GetAcceleratorKey(refresh));
+            Assert.Contains(ShortcutGesture.Parse("F5").Display(EffectiveShortcutBindings.CurrentPlatform), shortcut);
+            string tip = Assert.IsType<string>(ToolTip.GetTip(refresh));
+            Assert.Contains(Texts.T("booru.ui.search.refresh"), tip);
+            Assert.Contains(shortcut, tip);
+            Assert.Equal(tip, AutomationProperties.GetHelpText(refresh));
             input.Text = "dog";
             refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitForRefresh(3);

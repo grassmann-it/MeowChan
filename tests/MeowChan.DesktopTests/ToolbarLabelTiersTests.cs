@@ -99,6 +99,9 @@ public sealed class ToolbarLabelTiersTests
         CommandBindings.ShowIconBeforeText(thread, "file-text", opensMenu: true);
         full.Classes.Add("bar-flat");
         full.Classes.Add("icon-square");
+        // The Reader toolbar styles its right slot with the same input size on both axes.
+        full[!Control.HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Input");
+        full[!Control.MinWidthProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Input");
         ActionToolBar.SetPanelSlot(full, ToolBarPanelSlot.Right);
 
         foreach (Control item in new Control[] { reader, gallery, find, thread, display, full }) bar.Items.Add(item);
@@ -181,7 +184,8 @@ public sealed class ToolbarLabelTiersTests
         static Button Tool(string command, string policyTool)
         {
             string id = "reader.toolbar." + policyTool;
-            Button button = new() { Name = command.Replace('.', '_'), MinWidth = command == "window.fullscreen" ? 0 : 40 };
+            Button button = new() { Name = command.Replace('.', '_') };
+            if (command != "window.fullscreen") button.MinWidth = 40;
             CommandBindings.Apply(button, command, iconOnly: command == "window.fullscreen", iconWithLabel: command != "window.fullscreen");
             WorkViewElement.SetId(button, id);
             ToolBar.SetOverflowMode(button, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Get(id).Advanced));

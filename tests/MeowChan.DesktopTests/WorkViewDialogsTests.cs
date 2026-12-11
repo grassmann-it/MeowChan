@@ -154,7 +154,8 @@ public sealed class WorkViewDialogsTests : IDisposable
         {
             Assert.False(WorkViewHelp.UnderMore("watch.copy-all-links", view, downloads));
             Assert.False(WorkViewHelp.UnderMore("input.focus-download-search", view, downloads));
-            Assert.True(WorkViewHelp.UnderMore("table.choose-columns", view, downloads));
+            Assert.False(WorkViewHelp.UnderMore("table.choose-columns", view, downloads));
+            Assert.True(WorkViewHelp.UnderMore("watch.remove", view, downloads));
         });
         Assert.False(WorkViewHelp.UnderMore("watch.copy-all-links", WorkView.Barebones, WorkViewHelp.HelpPages("Archive", false)));
         // Footer destinations are in the shell's Tools menu where the view reduces them.

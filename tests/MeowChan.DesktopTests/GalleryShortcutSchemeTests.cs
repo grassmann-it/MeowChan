@@ -109,7 +109,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
             // Product verdict §1 Z3: "Die Taste B schaltet weiter".
             ["A"] = "video.ab-loop", ["B"] = "gallery.background", ["C"] = "video.speed-up", ["F"] = "favorites.toggle", ["I"] = "media.details",
             ["L"] = "video.loop", ["M"] = "favorites.add", ["Q"] = "media.queue.add", ["R"] = "media.rating.edit", ["S"] = "tags.queue.skip",
-            ["T"] = "gallery.show-in-thread", ["U"] = "favorites.remove", ["X"] = "video.speed-down", ["Z"] = "gallery.actual-size"
+            ["T"] = "gallery.show-in-thread", ["U"] = "favorites.remove", ["V"] = CommandCatalog.BooruRevealPreview, ["X"] = "video.speed-down", ["Z"] = "gallery.actual-size"
         }.OrderBy(pair => pair.Key), letters.ToDictionary(pair => pair.Key, pair => pair.Value[0]).OrderBy(pair => pair.Key));
         // The playback letters of the scheme are among them.
         foreach (string id in GalleryShortcutScheme.PlaybackLetterIds)

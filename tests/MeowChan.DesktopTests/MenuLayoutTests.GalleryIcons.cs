@@ -355,7 +355,13 @@ public sealed partial class MenuIconLayoutTests
             Assert.True(sidePanel.Focus(NavigationMethod.Tab));
             window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
             window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.Same(viewer.OverflowButton, Focused(viewer));
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
             Assert.Same(layout, Focused(viewer));
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.Same(viewer.OverflowButton, Focused(viewer));
             window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             Assert.Same(sidePanel, Focused(viewer));

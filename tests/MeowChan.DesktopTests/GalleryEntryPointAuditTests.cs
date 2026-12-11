@@ -7,10 +7,13 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
@@ -278,29 +281,44 @@ public sealed class GalleryEntryPointAuditTests
         return new(new(new("fixture", "b", "42"), manifest.Directory, asset.AssetId), manifest, asset, null, null, false, true);
     }
 
-    // WRONG TARGET: the Menu key with the focus on a tool of the dock opened the media menu; the dock's own menu is the layout menu (GL3).
     [Fact]
-    public void TheMenuKeyOnADockToolOpensTheLayoutMenuAndStaysTheMediaMenuElsewhere() => WithViewer(viewer =>
+    public void TheMenuKeyOnADockToolOpensTheLayoutMenuAndStaysTheMediaMenuElsewhere() => BooruComponentDispatcher.Run(async () =>
     {
-        Assert.True(viewer.IsLayoutMenuKeySource(Get<Button>(viewer, "_fit")));
-        Assert.True(viewer.IsLayoutMenuKeySource(viewer.OverflowButton));
-        Assert.False(viewer.IsLayoutMenuKeySource(viewer));            // the picture: the media menu
-        Assert.False(viewer.IsLayoutMenuKeySource(viewer.Filmstrip));  // a thumbnail: the shown medium's media menu
-        Assert.False(viewer.IsLayoutMenuKeySource(null));
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        await using GalleryViewer viewer = new();
+        viewer.ApplyWorkView(WorkView.Advanced);
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false));
+        Window host = new() { Content = viewer, Width = 1440, Height = 900 };
+        try
+        {
+            host.Show();
+            host.PlatformImpl!.Activated?.Invoke();
+            Set(viewer, "_entry", LooseImage());
+            ContextGestures.Settle(host);
 
-        // Sweep S2 F4: a control with a menu of its own gets the key before the layout and the media menu. The slideshow toggle is a dock tool
-        // (IsLayoutMenuKeySource) but its own flyout comes first; chips and the speed button own a ContextMenu; the gallery's tools do not.
-        ToggleButton toggle = Get<ToggleButton>(viewer, "_slideshowToggle");
-        Assert.Same(toggle, viewer.ContextKeyOwner(toggle)); // its own flyout wins whether or not the windowless viewer counts it as a dock tool
-        Button chip = new() { Name = "GalleryTagPanelAssignedChip", ContextMenu = new ContextMenu() };
-        Assert.Same(chip, viewer.ContextKeyOwner(chip));
-        Button speed = new() { Name = "GalleryVideoSpeed", ContextMenu = new ContextMenu() };
-        Assert.Same(speed, viewer.ContextKeyOwner(speed));
-        Assert.Null(viewer.ContextKeyOwner(Get<Button>(viewer, "_fit")));
-        Assert.Null(viewer.ContextKeyOwner(viewer.OverflowButton));
-        Assert.Null(viewer.ContextKeyOwner(viewer));
-        Assert.Null(viewer.ContextKeyOwner(viewer.Filmstrip));
-        Assert.Null(viewer.ContextKeyOwner(null));
+            Button tool = Get<Button>(viewer, "_fit");
+            var toolbar = Assert.Single(tool.GetVisualAncestors().OfType<GalleryToolbarPanel>());
+            ContextMenu customization = Assert.IsType<ContextMenu>(toolbar.ContextMenu);
+            foreach (Control anchor in new[] { tool, viewer.OverflowButton })
+            {
+                ContextGestures.MenuKey(anchor);
+                ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
+                PopupContentAssertions.Rendered(layout, "Gallery layout context menu");
+                Assert.False(customization.IsOpen);
+                Assert.Null(viewer.MediaMenu);
+
+                MenuItem row = layout.Items.OfType<MenuItem>().First(item => item.IsEnabled);
+                ContextGestures.KeyStroke(row, Avalonia.Input.Key.Escape, PhysicalKey.Escape);
+                Assert.Null(viewer.LayoutContextMenu);
+            }
+
+            Assert.False(viewer.IsLayoutMenuKeySource(viewer.Filmstrip));
+            ContextGestures.MenuKey(viewer);
+            PopupContentAssertions.Rendered(Assert.IsType<ContextMenu>(viewer.MediaMenu), "Gallery media context menu");
+            Assert.Null(viewer.LayoutContextMenu);
+            Assert.False(customization.IsOpen);
+        }
+        finally { host.Close(); }
     });
 
     // WRONG TARGET (sweep S2 F4): the Menu key and Shift+F10 on a tag chip, the slideshow toggle or the speed button opened the gallery's media or

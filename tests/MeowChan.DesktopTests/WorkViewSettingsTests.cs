@@ -1,5 +1,7 @@
 using System.Xml.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop.WorkViews;
 
@@ -69,32 +71,38 @@ public sealed class WorkViewSettingsTests
     // consciously adds it here, so the reduced views cannot silently grow back.
     private static readonly string[] CoreInputs =
     [
-        "WorkspaceModeInput", "LanguageInput", "ThemeInput",
+        "WorkspaceModeInput", "LanguageInput", "ThemeInput", "UseSystemAccentInput", "UseSystemFontInput",
+        "WindowMaterialInput", "WindowMaterialTitleBarInput", "WindowMaterialNavigationInput", "WindowMaterialDocksInput",
+        "WindowMaterialSettingsAndAboutInput", "WindowMaterialGrainInput", "WindowMaterialPauseDuringActivityInput",
+        "MascotModeInput", "MascotLicenseInput", "WindowBorderColorInput",
         "DownloadPathInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
-        "AutomaticUpdatesInput", "PrereleaseUpdatesInput",
+        "AutomaticUpdatesInput", "PrereleaseUpdatesInput", "UpdateIntervalInput", "UpdateRetryInput",
         "InformationNotificationsInput", "WarningNotificationsInput", "ErrorNotificationsInput",
+        "ToastPositionInput", "DownloadToastLevelInput", "LibraryToastLevelInput", "SourceToastLevelInput",
+        "ApplicationToastLevelInput", "ToastVisibleCountInput", "ToastMinimumWidthInput", "ToastMaximumWidthInput",
         "WorkViewSwitchNoticeSecondsInput",
         // F1: "Show Booru actions" sits with the footer setting in the main interface section (it replaces the footer's "Show Booru" box).
         "ShowBooruActionsInput",
     ];
 
-    private static readonly string[] InputElements = ["CheckBox", "ToggleSwitch", "ComboBox", "TextBox", "NumericUpDown", "SettingsNumberInput", "AccessibleNumberInput"];
-
     [Fact]
-    public void EverySettingIsCoreOrInAGroupAndCoreFieldsAreNeverInOne()
+    public void EverySettingIsCoreOrInAGroupAndCoreFieldsAreNeverInOne() => BooruComponentDispatcher.Run(() =>
     {
-        XDocument markup = Markup();
-        XElement[] inputs = markup.Descendants().Where(element => InputElements.Contains(element.Name.LocalName)
-            && NameOf(element)?.EndsWith("Input", StringComparison.Ordinal) == true).ToArray();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using SettingsEditor editor = new();
+        Control[] inputs = editor.GetLogicalDescendants().OfType<Control>()
+            .Where(control => control is CheckBox or ToggleSwitch or ComboBox or TextBox or NumericUpDown)
+            .Where(control => control.Name?.EndsWith("Input", StringComparison.Ordinal) == true).ToArray();
         Assert.True(inputs.Length > 60);
-        foreach (XElement input in inputs)
+        foreach (Control input in inputs)
         {
-            bool grouped = input.Ancestors().Any(IsGroup);
-            bool core = CoreInputs.Contains(NameOf(input));
-            Assert.True(grouped != core, NameOf(input) + (core ? " is a core field but sits in a group." : " is neither core nor in a group."));
+            bool grouped = input.GetLogicalAncestors().OfType<Expander>().Any(expander =>
+                WorkViewElement.GetId(expander)?.StartsWith(WorkViewPolicy.SettingsGroupPrefix, StringComparison.Ordinal) == true);
+            bool core = CoreInputs.Contains(input.Name);
+            Assert.True(grouped != core, input.Name + (core ? " is a core field but sits in a group." : " is neither core nor in a group."));
         }
-        foreach (string name in CoreInputs) Assert.Contains(inputs, input => NameOf(input) == name);
-    }
+        foreach (string name in CoreInputs) Assert.Single(inputs, input => input.Name == name);
+    });
 
     [Theory]
     [InlineData("settings.group.interface-more", "SettingsInterfaceMoreGroup", new[] { "AnimationsInput", "CompactDensityInput" })]

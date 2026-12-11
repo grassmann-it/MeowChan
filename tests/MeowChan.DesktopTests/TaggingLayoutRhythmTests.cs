@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
+using Avalonia.Headless;
 using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using Avalonia.LogicalTree;
@@ -144,9 +145,13 @@ public sealed class TaggingLayoutRhythmTests
             Button showAll = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "TaggingEmptyShowAll");
             Assert.True(showAll.IsEffectivelyVisible);
-            BooruResultActionsTests.Click(showAll);
-            window.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
+            ContextGestures.Settle(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            ContextGestures.Settle(window);
+            Point centre = Assert.IsType<Point>(showAll.TranslatePoint(new Rect(showAll.Bounds.Size).Center, window));
+            Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(centre));
+            Assert.Contains(showAll, hit.GetSelfAndVisualAncestors());
+            ContextGestures.Click(showAll);
 
             Assert.Null(page.SelectedGroupId);
             Assert.Equal(TaggingQueueFilter.All, page.Filter);

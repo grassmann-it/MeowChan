@@ -301,6 +301,7 @@ public sealed class TaggingPageSelectionTests
             Button footer = window.FindControl<Button>("TaggingNavigationButton")!;
             await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
             Assert.True(window.ShowTaggingPage());
+            await BooruTestSupport.WaitAsync(() => window.TaggingPage is not null, "the Tagging page is mounted");
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
             Assert.True(page.GridViewAction.IsChecked);
             Assert.False(page.ListViewAction.IsChecked);
@@ -340,6 +341,7 @@ public sealed class TaggingPageSelectionTests
             Button footer = window.FindControl<Button>("TaggingNavigationButton")!;
             await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
             Assert.True(window.ShowTaggingPage());
+            await BooruTestSupport.WaitAsync(() => window.TaggingPage is not null, "the Tagging page is mounted");
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
             await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 1 && page.ColumnsButton.IsEffectivelyVisible,
                 "Tagging page is ready with a queue result");

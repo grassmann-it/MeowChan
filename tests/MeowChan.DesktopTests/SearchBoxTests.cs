@@ -289,8 +289,13 @@ public sealed class SearchBoxTests : IDisposable
     {
         var section = new ShortcutBindingsSection().Set("input.focus-media-search", new[] { ShortcutGesture.Parse("Primary+Shift+K") });
         var bindings = EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux);
-        Assert.Empty(bindings.Issues);
-        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift }, "input.focus-media-search"));
+        var rebound = new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift };
+        ShortcutIssue navigationConflict = Assert.Single(bindings.Issues);
+        Assert.False(navigationConflict.BlocksSave);
+        Assert.Equal("navigation.tagging", navigationConflict.CommandId);
+        Assert.Equal("input.focus-media-search", navigationConflict.OtherCommandId);
+        Assert.True(bindings.Matches(rebound, "input.focus-media-search", "media"));
+        Assert.False(bindings.Matches(rebound, "navigation.tagging", "media"));
         Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
 
         // A saved binding of another Media command on the same gesture wins: the new default yields instead of
@@ -302,7 +307,9 @@ public sealed class SearchBoxTests : IDisposable
             && (issue.CommandId == "input.focus-media-search" || issue.OtherCommandId == "input.focus-media-search"));
         Assert.Contains(saved.Issues, issue => !issue.BlocksSave && issue.CommandId == "input.focus-media-search"
             && issue.OtherCommandId == "media.rating.edit");
-        Assert.False(saved.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
+        var previousDefault = new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control };
+        Assert.False(saved.Matches(previousDefault, "input.focus-media-search", "media"));
+        Assert.True(saved.Matches(previousDefault, "media.rating.edit", "media"));
     }
 
     [Fact]

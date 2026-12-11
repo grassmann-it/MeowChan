@@ -148,6 +148,9 @@ public sealed class HeaderIoMenuTests : IDisposable
                 await session.RememberReadingPositionAsync(new LocalReadingPosition("offline", "a", "1", "10", 0, "10", "A remembered thread"),
                     session.ReadingPositionGeneration);
                 await window.RefreshReadingHistorySnapshotAsync();
+                Control historyTrigger = window.FindControl<Control>("ContinueReadingHistoryButton")!;
+                await BooruTestSupport.WaitAsync(() => historyTrigger.IsEffectivelyVisible && historyTrigger.IsEffectivelyEnabled,
+                    "the reading history trigger for the saved place");
             }
 
             Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
@@ -158,7 +161,7 @@ public sealed class HeaderIoMenuTests : IDisposable
             Assert.False(frame.IsVisible);
 
             window.MouseMove(strip.TranslatePoint(new Point(strip.Bounds.Width / 2, 3), window)!.Value);
-            window.UpdateLayout();
+            ContextGestures.Settle(window);
             Assert.True(frame.IsVisible);
             Control anchor = window.FindControl<Control>(popup switch
             {
