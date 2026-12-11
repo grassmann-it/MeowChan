@@ -95,6 +95,7 @@ public partial class MainWindow
                 }), "tagging.panel.dock"),
             SavePanelLayoutLock = locked => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.TaggingPanelLayoutLocked = locked), "tagging.panel.lock"),
+            SavePanelStageWidthAsync = width => _session.SaveViewPreferencesAsync(config => config.TaggingPanelStageWidth = width),
             SidebarVideoSettings = CreateQuickSettingsHost(),
             SavePanelSetting = update => OpenActions.Start(async () =>
             {

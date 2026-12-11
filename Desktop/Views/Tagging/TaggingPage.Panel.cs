@@ -77,6 +77,9 @@ public sealed partial class TaggingPage
     internal Action<MediaSidebarPlacement, int>? SavePanelDock { get; set; }
     internal Action<bool>? SavePanelLayoutLock { get; set; }
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
+    internal Func<int, Task>? SavePanelStageWidthAsync { get; set; }
+
+    internal void RefreshPanelStageWidth() => _taggingPanel?.RefreshBottomStageWidth();
     internal QuickSettingsHost? SidebarVideoSettings { get; init; }
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
     internal ToggleButton PanelToggle => _panelToggle;
@@ -443,7 +446,7 @@ public sealed partial class TaggingPage
         panel.SingleClickActs = true;
         // r98: the stage beside the editor keeps its own (dragged, remembered) width instead of following each picture's aspect.
         panel.ConfigureBottomStageWidth(() => _host.Config.TaggingPanelStageWidth,
-            width => SavePanelSetting?.Invoke(config => config.TaggingPanelStageWidth = width));
+            width => SavePanelStageWidthAsync?.Invoke(width) ?? Task.CompletedTask);
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
         _taggingDock = new AdaptivePanelDock(panel, panel.HeaderRow, () => _panelBody, () => IsPanelShown,

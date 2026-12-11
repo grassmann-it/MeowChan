@@ -499,7 +499,9 @@ internal sealed partial class ReaderMediaSidebar
     /// picture's aspect: so neither the stage nor the editor moves when the next picture is portrait instead of landscape. Without a host
     /// (Archive, Reader) the old aspect rule stays.
     /// </summary>
-    internal void ConfigureBottomStageWidth(Func<int> read, Action<int> save) => _bottomColumns.ConfigureStage(read, save);
+    internal void ConfigureBottomStageWidth(Func<int> read, Func<int, Task> save) => _bottomColumns.ConfigureStage(read, save);
+
+    internal void RefreshBottomStageWidth() => _bottomColumns.InvalidateMeasure();
 
     internal void SetBottomStageLocked(bool locked) => _bottomColumns.SetStageLocked(locked);
 
@@ -513,10 +515,12 @@ internal sealed partial class ReaderMediaSidebar
         private Func<double?> _aspect = null!;
         private Func<double> _controlsHeight = null!;
         private Func<int>? _readStage;
-        private Action<int>? _saveStage;
+        private Func<int, Task>? _saveStage;
         private Border? _grip;
         private Avalonia.Input.IPointer? _dragPointer;
         private bool _locked;
+        private int? _pendingWidth;
+        private int _saveRevision;
         private double? _dragWidth;
         private double _dragStartX, _dragStartWidth;
         internal bool HasDetails { get; set; }
@@ -533,7 +537,7 @@ internal sealed partial class ReaderMediaSidebar
             _controlsHeight = controlsHeight;
         }
 
-        internal void ConfigureStage(Func<int> read, Action<int> save)
+        internal void ConfigureStage(Func<int> read, Func<int, Task> save)
         {
             _readStage = read;
             _saveStage = save;
@@ -617,14 +621,25 @@ internal sealed partial class ReaderMediaSidebar
 
         private void Commit(double width)
         {
-            if (_locked) return;
+            if (_locked || _saveStage is not { } save) return;
             int value = (int)Math.Round(width);
-            if (_readStage?.Invoke() != value) _saveStage?.Invoke(value);
-            _committed = value;
             InvalidateMeasure();
+            if ((_pendingWidth ?? _readStage?.Invoke()) == value) return;
+            _pendingWidth = value;
+            int revision = ++_saveRevision;
+            OpenActions.Start(async () =>
+            {
+                try { await save(value); }
+                finally
+                {
+                    if (revision == _saveRevision)
+                    {
+                        _pendingWidth = null;
+                        InvalidateMeasure();
+                    }
+                }
+            }, "tagging.panel.stage-width");
         }
-
-        private int? _committed;
 
         internal static double DefaultStageWidth(double total) => Math.Clamp(total * 0.28, Config.TaggingPanelStageWidthMinimum, 760);
 
@@ -637,7 +652,7 @@ internal sealed partial class ReaderMediaSidebar
         internal double StageWidthFor(double total)
         {
             if (_dragWidth is { } dragging) return dragging;
-            int saved = _committed ?? _readStage?.Invoke() ?? 0;
+            int saved = _pendingWidth ?? _readStage?.Invoke() ?? 0;
             return ClampStage(saved > 0 ? saved : DefaultStageWidth(total), total);
         }
 

@@ -133,6 +133,42 @@ public sealed class ReaderMediaSidebarLayoutTests
         });
 
     [Fact]
+    public void ConfirmedTaggingStageWidthFollowsAnImportedValueAndThenAReset() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ReaderMediaSidebar sidebar = new(keyboardActions: true, colorLabelActions: true, keepInlineEditor: true);
+        int saved = 220;
+        sidebar.ConfigureBottomStageWidth(() => saved, width => { saved = width; return Task.CompletedTask; });
+        Window window = new() { Content = sidebar, Width = 1080, Height = 500 };
+        try
+        {
+            window.Show();
+            sidebar.Describe("No. 42", "medium.png", "160 × 120", true, mediumKey: "medium");
+            sidebar.SetDockPlacement(atBottom: true, width: window.Width);
+            ContextGestures.Settle(window);
+            Assert.True(sidebar.UsesHorizontalContentLayout);
+            var grip = Assert.IsAssignableFrom<Control>(sidebar.BottomStageGrip);
+            Assert.Equal(220, sidebar.BottomStageWidth);
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            BooruComponentDispatcher.WaitUntil(() => saved > 220, "stage width saved after resizing");
+            Assert.Equal(saved, sidebar.BottomStageWidth);
+
+            saved = 360;
+            sidebar.RefreshBottomStageWidth();
+            ContextGestures.Settle(window);
+            Assert.Equal(360, sidebar.BottomStageWidth);
+            double importedGripX = grip.Bounds.X;
+
+            saved = 0;
+            sidebar.RefreshBottomStageWidth();
+            ContextGestures.Settle(window);
+            Assert.InRange(sidebar.BottomStageWidth, 270, 310);
+            Assert.True(grip.Bounds.X < importedGripX);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void TaggingBottomDockActionsLeaveWorkspaceShortcutsWithTheirOwners() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

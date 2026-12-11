@@ -128,6 +128,7 @@ public partial class MainWindow
         if (InspectorMediaStage is { } stage) ConfigureInspectorStageBackdrop(stage);
         _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
+        _taggingPage?.RefreshPanelStageWidth();
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         _mediaPage?.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
         _taggingPage?.ConfigurePanelFit(fit);
