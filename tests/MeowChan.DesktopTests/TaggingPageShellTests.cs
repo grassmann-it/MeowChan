@@ -30,6 +30,46 @@ namespace MeowChan.DesktopTests;
 public sealed class TaggingPageShellTests
 {
     [Fact]
+    public void LeavingTaggingClosesTheStampAndReleasesLegacyKeysUntilNeededAgain() => WithTaggingPage(false, async (window, session, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        TagQueueItem item = Assert.Single(page.Queue.Items);
+        TagQueueItem legacy = item with { AttachmentRevisionKey = null, PostId = "1", Position = 1 };
+        MediaLibraryEntry bound = legacy.ToLibraryEntry() with { AttachmentRevisionKey = "fixture-revision" };
+        TagQueueItem missing = legacy with { Position = legacy.Position + 1 };
+        IReadOnlyList<MediaLibraryEntry> index = [bound];
+        page.ReadIndexEntries = () => index;
+        Assert.Equal(bound.AttachmentRevisionKey, page.Effective(legacy).AttachmentRevisionKey);
+
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo resolver = typeof(TaggingPage).GetField("_keyResolver", members)!;
+        FieldInfo source = typeof(TaggingPage).GetField("_resolverSource", members)!;
+        Assert.NotNull(resolver.GetValue(page));
+        Assert.Same(index, source.GetValue(page));
+
+        Assert.IsType<Flyout>(page.StampButton.Flyout).ShowAt(page.StampButton);
+        Assert.True(page.StampOpen);
+        Find<Button>(window, "DownloadsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(page.StampOpen);
+        Assert.Null(resolver.GetValue(page));
+        Assert.Null(source.GetValue(page));
+        await session.SetTagQueueStatesAsync([new(item.Key, TagQueueState.Done)]);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Null(resolver.GetValue(page));
+
+        Assert.True(window.ShowTaggingPage());
+        await WaitAsync(window, () => !page.IsBusy && page.Queue.Items[0].State == TagQueueState.Done, "the refreshed tagging queue");
+        Assert.Same(missing, page.Effective(missing));
+        Assert.Equal(bound.AttachmentRevisionKey, page.Effective(legacy).AttachmentRevisionKey);
+        index = [bound, bound with { AttachmentRevisionKey = "another-revision" }];
+        Assert.Same(legacy, page.Effective(legacy));
+
+        page.ReleaseHiddenState();
+        Assert.Null(resolver.GetValue(page));
+        Assert.Null(source.GetValue(page));
+    });
+
+    [Fact]
     public void LoweringTheCeilingRevokesQueuedFileHandoffsAndPreservesTheRow() => WithTaggingPage(false, async (window, session, _) =>
     {
         const string id = "741";

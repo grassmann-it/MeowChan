@@ -663,12 +663,13 @@ public sealed partial class TaggingPage
         _ = ReleasePanelVideos();
     }
 
-    /// <summary>Releases the panel's picture lease and cached manifest views while the main window is hidden.</summary>
+    /// <summary>Releases previews and the cached queue key resolver while the main window is hidden.</summary>
     internal void ReleaseHiddenState()
     {
         if (_queueWork.Ended) return;
         StopPanel();
         _thumbnails.Clear();
+        ReleaseKeyResolver();
     }
 
     /// <summary>Restores the panel's preview when returning from the tray or minimize if nothing is shown yet.</summary>
