@@ -28,8 +28,7 @@ internal static class ToastPolicy
     internal static ToastImportance Classify(string operation, FeedbackCategory category, bool hasAction)
     {
         if (category is FeedbackCategory.Error or FeedbackCategory.Warning) return ToastImportance.Important;
-        // Release notes are optional reading even when the toast offers a button to open them.
-        if (operation == "about.whatsNew") return ToastImportance.Information;
+        if (operation is "about.whatsNew" or "profile.upgrade.completed" or "setup.done") return ToastImportance.Important;
         if (category == FeedbackCategory.Success) return ToastImportance.Success;
         return hasAction ? ToastImportance.Important : ToastImportance.Information;
     }
