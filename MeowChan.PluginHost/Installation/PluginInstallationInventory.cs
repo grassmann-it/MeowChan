@@ -29,7 +29,7 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
         if (candidate.Kind != PluginCandidateKind.PrebuiltManifest || candidate.Diagnostics.Count != 0 ||
             !string.Equals(Path.GetDirectoryName(fullPath), root, comparison) ||
             !string.Equals(CompilerWire.ResolvePath(root, Path.GetFileName(fullPath)), fullPath, comparison) ||
-            candidate.CandidateId != CompilerWire.Hash(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath)))
+            candidate.CandidateId != CandidateIdForPath(fullPath))
             throw new InvalidDataException("Candidate is not an exact validated member of the shipped inventory.");
         byte[] bytes = await CompilerWire.ReadBoundedAsync(fullPath, 1024 * 1024, cancellationToken).ConfigureAwait(false);
         PluginBundleManifest manifest = JsonSerializer.Deserialize<PluginBundleManifest>(bytes, CompilerWire.JsonOptions)
@@ -144,10 +144,11 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or NotSupportedException)
         { issues.Add(new("MCIO", exception.Message, path)); }
-        string identityPath = OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
-        string candidateId = CompilerWire.Hash(Encoding.UTF8.GetBytes(identityPath));
-        return new(candidateId, path, kind, size, issues);
+        return new(CandidateIdForPath(path), path, kind, size, issues);
     }
+
+    internal static string CandidateIdForPath(string path) =>
+        CompilerWire.Hash(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path));
 
     private async Task<PluginInventory> ScanAsyncCore(string directory, CancellationToken cancellationToken)
     {

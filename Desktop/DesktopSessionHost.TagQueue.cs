@@ -238,10 +238,12 @@ internal sealed partial class DesktopSessionHost
         return TagQueueCommandAsync(nameof(AssignTagQueueGroupAsync), store => store.AssignGroup(frozen, groupId, token), token);
     }
 
-    internal Task<TagQueueSnapshot> SetTagQueueGroupStampAsync(string groupId, IReadOnlyList<string> names, CancellationToken token = default)
+    internal Task<TagQueueSnapshot> SetTagQueueGroupStampAsync(string groupId, IReadOnlyList<string> names, CancellationToken token = default,
+        IReadOnlyList<string>? expectedStamp = null)
     {
         string[] frozen = names.ToArray();
-        return TagQueueCommandAsync(nameof(SetTagQueueGroupStampAsync), store => store.SetGroupStamp(groupId, frozen, token), token);
+        string[]? expected = expectedStamp?.ToArray();
+        return TagQueueCommandAsync(nameof(SetTagQueueGroupStampAsync), store => store.SetGroupStamp(groupId, frozen, token, expected), token);
     }
 
     internal Task<TagQueueSnapshot> SetTagQueueChecklistAsync(string? groupId, IReadOnlyList<string> names, CancellationToken token = default)

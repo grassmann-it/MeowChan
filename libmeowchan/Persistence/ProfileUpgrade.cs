@@ -266,8 +266,12 @@ internal static class ProfileUpgrade
             operation.Token.ThrowIfCancellationRequested();
             VerifyUpgrade(snapshot, manifest, backup, operation);
             operation.Token.ThrowIfCancellationRequested();
-            if (manifest.State == ProfileManifest.Preparing && snapshot.ExcludedMediaLinks is { Length: > 0 } links)
-                mediaLinksSkipped?.Invoke(links);
+            if (manifest.State == ProfileManifest.Preparing)
+            {
+                lease.StartupPluginCopy = (snapshot.SourceDirectory, snapshot.Files.Where(file =>
+                    ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(file.Name), "plugins")).ToArray());
+                if (snapshot.ExcludedMediaLinks is { Length: > 0 } links) mediaLinksSkipped?.Invoke(links);
+            }
             return LegacySourceChanged(snapshot, source ?? snapshot.SourceDirectory, operation);
         }
         if (manifest.State == ProfileManifest.Preparing)

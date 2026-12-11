@@ -11,11 +11,14 @@ public partial class ArchivePage
     internal Action<string>? ReaderHostingStepCompletedForTests { get; set; }
     private void ReaderHostingStep(string step) => ReaderHostingStepCompletedForTests?.Invoke(step);
     private IDisposable? _largeReaderPreviewRoot;
+    private IDisposable? _largeReaderListPreviewRoot;
 
     private void ReleaseLargeReaderPreviewRoot()
     {
         _largeReaderPreviewRoot?.Dispose();
         _largeReaderPreviewRoot = null;
+        _largeReaderListPreviewRoot?.Dispose();
+        _largeReaderListPreviewRoot = null;
     }
 
     // Includes shell attachment: a frame returned by DetachReader is not yet
@@ -72,8 +75,8 @@ public partial class ArchivePage
             // can fail again. Each repair runs even if another repair fails.
             _largeReader = false;
             _movingMediaSidebar = true;
-            Restore(ReleaseLargeReaderPreviewRoot);
             Restore(ReturnThreadListToArchive);
+            Restore(ReleaseLargeReaderPreviewRoot);
             Restore(() => Reparent(pane, ArchiveSplit, paneIndex));
             Restore(() => Grid.SetColumn(pane, column));
             Restore(() => Reparent(export, ArchiveRoot, exportIndex));

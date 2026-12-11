@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -56,6 +57,8 @@ internal sealed partial class ReaderMediaSidebar
     private Func<QuickTagPopoverOptions>? _bottomTagOptions;
     private MediaTagSubject? _bottomTagSubject;
     private MediaSelectionTagServices? _bottomTagServices;
+    private TagQueueGroup? _bottomTagStampGroup;
+    private Func<QuickTagStamp, bool>? _bottomTagStampCurrent;
     private Action? _bottomTagsChanged;
     private CancellationTokenSource? _bottomTagLifetime;
     private bool _bottomTagAttempted;
@@ -158,14 +161,20 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     internal void SetBottomTagTarget(MediaTagSubject? subject, MediaSelectionTagServices? services = null,
-        Func<QuickTagPopoverOptions>? options = null, Func<bool>? current = null, Action? changed = null)
+        Func<QuickTagPopoverOptions>? options = null, Func<bool>? current = null, Action? changed = null,
+        TagQueueGroup? stampGroup = null, Func<QuickTagStamp, bool>? stampCurrent = null)
     {
-        if (_bottomTagSubject != subject || !ReferenceEquals(_bottomTagServices, services)) ClearBottomTagEditor();
+        if (_bottomTagSubject != subject || !ReferenceEquals(_bottomTagServices, services)
+            || _bottomTagStampGroup?.Id != stampGroup?.Id
+            || stampGroup != null && !_bottomTagStampGroup!.Stamp.SequenceEqual(stampGroup.Stamp, StringComparer.Ordinal))
+            ClearBottomTagEditor();
         _bottomTagSubject = subject;
         _bottomTagServices = services;
         _bottomTagOptions = options;
         _bottomTagsCurrent = current;
         _bottomTagsChanged = changed;
+        _bottomTagStampGroup = stampGroup;
+        _bottomTagStampCurrent = stampCurrent;
         UpdateBottomTags();
     }
 
@@ -265,6 +274,7 @@ internal sealed partial class ReaderMediaSidebar
             && IsEffectivelyVisible
             && CanUseMediaActions && _bottomTagsCurrent?.Invoke() != false;
         Action? refreshHost = _bottomTagsChanged;
+        Func<QuickTagStamp, bool>? stampCurrent = _bottomTagStampCurrent;
         bool changed = false, shown = false, failed = false;
         GalleryTagPanelSuggestions? ranking = null;
         QuickTagSurface? surface = null;
@@ -283,6 +293,7 @@ internal sealed partial class ReaderMediaSidebar
             {
                 FocusOnAttach = false, ShortcutContext = _decision.KeyContext ?? "gallery", ReadSourceTags = options.ReadSourceTags,
                 CanEditTarget = () => !_readingMetadata && Current(), CanUndoTarget = Current, WriteToken = token,
+                CanUseStamp = stampCurrent == null ? null : () => Current() && stampCurrent(session.Stamp),
                 VerifyBeforeWriteAsync = async ct => Current() && await VerifyImageActionAsync(ct) && Current()
             };
             surface = editor;
@@ -342,6 +353,7 @@ internal sealed partial class ReaderMediaSidebar
             UpdateBottomTagNotice();
         }
     }
+
 
     private const int BottomTagRetryLimit = 3;
 

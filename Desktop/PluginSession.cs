@@ -35,6 +35,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
 
     private const string DanbooruPluginId = "meowchan.official.danbooru";
     private readonly object _state = new object();
+    private readonly (string SourceDirectory, ProfileSnapshotFile[] Files)? _startupPluginCopy;
     private readonly Dictionary<string, PluginActivationSnapshot> _active = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IPluginWorkerClient> _clients = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SemaphoreSlim> _clientGates = new(StringComparer.Ordinal);
@@ -96,6 +97,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         _sourceMediaIntegrityPolicyFactory = sourceMediaIntegrityPolicyFactory;
         string applicationDirectory = ProcessEntry.PayloadDirectory();
         PluginDirectory = Path.Combine(profileDirectory, "plugins");
+        _startupPluginCopy = profileLease.StartupPluginCopy;
         LocalTaggerModels = new(profileLease, config.LocalTaggerSettings()) { MeasureVerificationReads = queue.MeasureVerificationReads };
         SiteSwitches = new ChanSiteSwitches(profileDirectory, logger);
         _shippedDirectory = Path.Combine(applicationDirectory, "plugins");
@@ -213,7 +215,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
 
     /// <summary>What the read-only probe observed; activation consumes it unchanged and in inventory order.</summary>
     private sealed record StartupProbe(PluginProfileSnapshot Previous, PluginInstallationCandidate[] Ordered,
-        HashSet<string> ShippedIds, PluginCandidateObservation[] Probed, List<string> Warnings);
+        HashSet<string> ShippedIds, PluginCandidateObservation[] Probed, List<string> Warnings,
+        IReadOnlyDictionary<string, string>? LocalMoves);
 
     /// <summary>
     /// Starts the read-only part of plugin startup (profile read, inventory, import, describe) in the background,
@@ -253,7 +256,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             token.ThrowIfCancellationRequested();
         }
         (PluginProfileSnapshot previous, PluginInstallationCandidate[] ordered, HashSet<string> shippedIds,
-            PluginCandidateObservation[] probed, List<string> warnings) = probe;
+            PluginCandidateObservation[] probed, List<string> warnings, IReadOnlyDictionary<string, string>? localMoves) = probe;
         // An exception owned by a replaced single-site plugin that already left the profile restricts nothing any more.
         Volatile.Write(ref _repairRestrictedSourceIds, RepairRestrictedSourceIds(_savedSourcePermissions, previous, probed));
         if (_config.Origin == ProfileOrigin.ConfirmedNew) SiteSwitches.EnableBundledDefaultsForNewProfile();
@@ -293,7 +296,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
         provenance.Dispose();
         PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "begin", Runtime);
         PluginProfileSnapshot activated = await MeasureStartupAsync("activation", null,
-            () => ProfileStore.ApplyBundledStartupAsync(observations, delivered, Volatile.Read(ref _repairRestrictedSourceIds), previous.Revision, token)).ConfigureAwait(false);
+            () => ProfileStore.ApplyBundledStartupAsync(observations, delivered, Volatile.Read(ref _repairRestrictedSourceIds),
+                previous.Revision, token, localMoves)).ConfigureAwait(false);
         if (_acceptBundledPlugins)
             activated = await AutoAcceptBundledPluginsAsync(observations, delivered, activated, token).ConfigureAwait(false);
         PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "end", Runtime);
@@ -531,7 +535,36 @@ internal sealed partial class PluginSession : IAsyncDisposable
             finally { lanes.Release(); }
         })).ConfigureAwait(false);
         imports.Dispose(); // The shared toolchain result serves this probe pass only.
-        return new(previous, ordered, shippedIds, probed, warnings);
+        return new(previous, ordered, shippedIds, probed, warnings, VerifiedLocalMoves(previous, local.Candidates, token));
+    }
+
+    private IReadOnlyDictionary<string, string>? VerifiedLocalMoves(PluginProfileSnapshot previous,
+        IReadOnlyList<PluginInstallationCandidate> candidates, CancellationToken token)
+    {
+        if (_startupPluginCopy is not { } copy || copy.Files.Length == 0) return null;
+        var savedFiles = copy.Files.ToDictionary(file => Path.GetFileName(file.Name), ProfileSnapshot.PathComparer);
+        HashSet<string> selected = previous.Plugins.Where(plugin => plugin.Enabled && plugin.Pinned is null)
+            .Select(plugin => plugin.SelectedCandidateId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, string> moves = new(StringComparer.Ordinal);
+        ProfileCopyOperation verify = new(null, null, token);
+        foreach (PluginInstallationCandidate candidate in candidates)
+        {
+            if (candidate.Diagnostics.Count != 0 || !savedFiles.TryGetValue(Path.GetFileName(candidate.Path), out var saved)
+                || candidate.Size != saved.Length) continue;
+            string priorId = PluginInstallationInventory.CandidateIdForPath(Path.Combine(copy.SourceDirectory, saved.Name));
+            if (!selected.Contains(priorId) || priorId == candidate.CandidateId) continue;
+            try
+            {
+                ProfileSnapshot.CheckProfileEntry(candidate.Path);
+                verify.Verify(candidate.Path, saved);
+                moves.Add(priorId, candidate.CandidateId);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                _logger.Debug(error, "Local plugin candidate did not match the pre-upgrade snapshot");
+            }
+        }
+        return moves;
     }
 
     private Task<T> MeasureStartupAsync<T>(string phase, string? candidate, Func<Task<T>> operation) =>

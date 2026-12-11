@@ -104,9 +104,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         long expectedRevision, CancellationToken cancellationToken = default) =>
         ApplyStartupCoreAsync(candidates, delivered, restrictedSourceIds, expectedRevision, cancellationToken);
 
+    internal Task<PluginProfileSnapshot> ApplyBundledStartupAsync(IReadOnlyList<PluginCandidateObservation> candidates,
+        IReadOnlyList<DeliveredCandidateProvenance> delivered, IReadOnlyList<string> restrictedSourceIds,
+        long expectedRevision, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? localMoves) =>
+        ApplyStartupCoreAsync(candidates, delivered, restrictedSourceIds, expectedRevision, cancellationToken, localMoves);
+
     private Task<PluginProfileSnapshot> ApplyStartupCoreAsync(IReadOnlyList<PluginCandidateObservation> candidates,
         IReadOnlyList<DeliveredCandidateProvenance>? delivered, IReadOnlyList<string>? restrictedSourceIds,
-        long expectedRevision, CancellationToken cancellationToken)
+        long expectedRevision, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? localMoves = null)
     {
         PluginCandidateObservation[] observations = Clone(candidates.ToArray());
         DeliveredCandidateProvenance[]? proofs = delivered is null ? null : Clone(delivered.ToArray());
@@ -193,6 +198,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     LastGood = old.Active ?? old.LastGood, AutomaticSdkTransition = null,
                     LifecycleRevision = checked(old.LifecycleRevision + 1), Problem = null };
                 PluginReleaseSnapshot? release = null;
+                PluginReleaseSnapshot? movedLocalBasis = null;
                 BundledRepairBinding? automaticBinding = null;
                 BundledBooruStartup.Update? booruUpdate = null;
                 (string From, string Path, string Carried)? carryOver = null;
@@ -254,9 +260,23 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     string effectiveCandidate = binding?.TargetCandidateId ?? selected;
                     PluginCandidateSnapshot? candidate = inventory.FirstOrDefault(item => item.CandidateId == effectiveCandidate);
                     PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, old);
+                    bool localMoveNeedsReview = false;
+                    // The snapshot proves the path move. Only an established identical build can keep its consent.
+                    if (binding is null && candidate?.IsPresent != true && old.Enabled &&
+                        (old.Active ?? old.LastGood) is { } established && established.CandidateId == selected &&
+                        established.Artifact.MarketplacePackageId is null && !history.Contains(selected) &&
+                        localMoves?.TryGetValue(selected, out string? localId) == true &&
+                        inventory.FirstOrDefault(item => item.CandidateId == localId) is
+                            { IsPresent: true, Problem: null, Artifact: { MarketplacePackageId: null }, Description: not null } local &&
+                        IsProfileLocal(local) && !history.Contains(local.CandidateId))
+                    {
+                        movedLocalBasis = BundledCandidateMigration.IdenticalEstablishedLocalAlias(document, old, local, profileLocal: true);
+                        if (movedLocalBasis is null) localMoveNeedsReview = true;
+                        else candidate = local;
+                    }
                     bool canSerializePermissions = repairRestrictedSources is null || repairPermissionGate is not null;
                     bool booruFamily = BundledBooruStartup.IsFamily(pluginId);
-                    if (canSerializePermissions && present.Length == 1)
+                    if (movedLocalBasis is null && !localMoveNeedsReview && canSerializePermissions && present.Length == 1)
                     {
                         PluginCandidateSnapshot replacement = ToSnapshot(present[0]);
                         if (booruFamily)
@@ -406,6 +426,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     }
                     if (automaticUpdateProblem is not null)
                         next = next with { Problem = automaticUpdateProblem };
+                    else if (localMoveNeedsReview)
+                        next = next with { Problem = PluginActivationProblems.InstalledBuildChanged };
                     else if (candidate is null || !candidate.IsPresent || candidate.Problem is not null || candidate.Artifact is null || candidate.Description is null)
                         next = next with { Problem = candidate?.Problem ?? "Selected candidate is unavailable." };
                     else if (binding is not null && !bindingMatches)
@@ -434,7 +456,9 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     else
                     {
                         PluginReleaseSnapshot? basis = MatchingBasis(old, candidate.CandidateId);
-                        if (automaticBundleUpdate)
+                        if (movedLocalBasis is not null)
+                            release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, movedLocalBasis.Configuration);
+                        else if (automaticBundleUpdate)
                             release = new(candidate.CandidateId, candidate.Artifact, candidate.Description,
                                 booruUpdate?.Configuration ?? old.Pending?.Configuration ?? previous.Release!.Configuration);
                         else if (basis?.ExecutionRevision == candidate.Artifact.ExecutionRevision &&
@@ -490,7 +514,13 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             document = document with { ReselectionBackupSha256 = backupHash };
                         }
                         PluginReleaseSnapshot? lastGood = old.LastGood;
-                        if (old.Active is not null && !SameBuild(old.Active, release)) lastGood = old.Active;
+                        if (movedLocalBasis is not null)
+                        {
+                            if (lastGood is not null && lastGood.CandidateId == movedLocalBasis.CandidateId &&
+                                lastGood.ExecutionRevision == release.ExecutionRevision)
+                                lastGood = lastGood with { CandidateId = release.CandidateId, Artifact = release.Artifact };
+                        }
+                        else if (old.Active is not null && !SameBuild(old.Active, release)) lastGood = old.Active;
                         PluginSdkTransitionSnapshot? sdkTransition = sdkUpgrade
                             ? new((old.Active ?? old.LastGood)!.Description.SdkVersion, release.Description.SdkVersion, release.ExecutionRevision)
                             : old.AutomaticSdkTransition is { } existingTransition &&
@@ -500,7 +530,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                     ? existingTransition : null;
                         next = next with { Active = release, Pending = null, LastGood = lastGood ?? release,
                             ExplicitlySelectedBuild = null, UnconfiguredInstalledBuild = null,
-                            SelectedCandidateId = movedBundle ? release.CandidateId : next.SelectedCandidateId,
+                            SelectedCandidateId = movedBundle || movedLocalBasis is not null ? release.CandidateId : next.SelectedCandidateId,
                             BundledSourceOptIn = booruUpdate?.AddedSource ?? old.BundledSourceOptIn,
                             Pinned = old.Pinned is null ? null : release, AutomaticSdkTransition = sdkTransition,
                             LifecycleRevision = checked(old.LifecycleRevision + 1),
