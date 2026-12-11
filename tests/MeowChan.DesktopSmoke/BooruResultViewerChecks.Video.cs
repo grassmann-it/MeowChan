@@ -50,7 +50,6 @@ internal static partial class BooruResultViewerChecks
         view.PlaybackGate = new() { VideoDecoding = host.VideoDecoding };
         view.RestoreMediaSidebar(true);
         Window window = new() { Content = page, Width = 1400, Height = 880, ShowInTaskbar = false };
-        using MediaNativeInput native = new(window);
         BooruResultViewerWindow? popup = null;
         HashSet<string> temporaryBefore = PlaybackFiles();
         try
@@ -62,7 +61,8 @@ internal static partial class BooruResultViewerChecks
             view.RestoreMediaSidebar(true);
             await Program.WaitUntilAsync(() => view.MediaSidebarForTests.IsEffectivelyVisible,
                 () => "the Booru details column for the video result");
-            await CheckInlineVideoAsync(portrait, (288, 512), withAudio: false);
+            using MediaNativeInput native = new(window);
+            await CheckInlineVideoAsync(native, portrait, (288, 512), withAudio: false);
             Require(view.OpenResultViewer(portrait.PostId), "The portrait video did not open in the Booru popout.");
             popup = window.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
             GalleryVideoPlayer portraitPlayer = await FindPlayingVideoAsync(popup, withAudio: false);
@@ -72,7 +72,7 @@ internal static partial class BooruResultViewerChecks
             popup = null;
             await SmokeDispatcher.SettleAsync();
 
-            GalleryVideoPlayer stage = await CheckInlineVideoAsync(video, (160, 90), withAudio: true);
+            GalleryVideoPlayer stage = await CheckInlineVideoAsync(native, video, (160, 90), withAudio: true);
             Require(view.OpenResultViewer(video.PostId), "The video did not open in the Booru popout.");
             popup = window.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
             GalleryVideoPlayer fullscreen = await FindPlayingVideoAsync(popup, withAudio: true);
@@ -122,7 +122,8 @@ internal static partial class BooruResultViewerChecks
             await view.DisposeAsync();
         }
 
-        async Task<GalleryVideoPlayer> CheckInlineVideoAsync(DanbooruStubPost post, (int Width, int Height) size, bool withAudio)
+        async Task<GalleryVideoPlayer> CheckInlineVideoAsync(MediaNativeInput native, DanbooruStubPost post,
+            (int Width, int Height) size, bool withAudio)
         {
             view.SetResultView(BooruResultView.List, save: false);
             string resultName = "BooruResult:" + post.PostId;
