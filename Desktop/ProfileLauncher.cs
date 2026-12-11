@@ -344,13 +344,14 @@ internal static class ProfileOpenPolicy
     /// window holds are not started again (one window per profile); a vanished folder is not recreated from the list.</summary>
     internal static ProfileOpenCheck CheckOpen(string target, string currentProfile)
     {
-        if (ProfileRegistry.SamePath(target, currentProfile)) return ProfileOpenCheck.Current;
-        switch (Classify(target))
+        string working = ProfileUpgrade.WorkingDirectoryFor(target);
+        if (ProfileRegistry.SamePath(working, ProfileUpgrade.WorkingDirectoryFor(currentProfile))) return ProfileOpenCheck.Current;
+        switch (Classify(working))
         {
-            case ProfileFolderKind.New when !Directory.Exists(target): return ProfileOpenCheck.Missing;
+            case ProfileFolderKind.New when !Directory.Exists(working): return ProfileOpenCheck.Missing;
             case ProfileFolderKind.Foreign or ProfileFolderKind.Unusable: return ProfileOpenCheck.NotAProfile;
         }
-        return ProfileLease.IsInUse(target) ? ProfileOpenCheck.InUse : ProfileOpenCheck.Ready;
+        return ProfileLease.IsInUse(working) ? ProfileOpenCheck.InUse : ProfileOpenCheck.Ready;
     }
 
     /// <summary>True when one folder is the other or lies inside it.</summary>

@@ -57,6 +57,7 @@ internal sealed class ProfileSwitchService
     private readonly ILogger _logger;
 
     internal string CurrentProfile { get; }
+    internal string CurrentRegistryDirectory => ProfileUpgrade.RegistryDirectoryFor(CurrentProfile);
     internal string CurrentDownloadPath { get; }
     internal ProfileRegistry? Registry => _registry;
     private readonly Func<int> _limit;
@@ -85,7 +86,8 @@ internal sealed class ProfileSwitchService
         if (mediaFolder == null) return null;
         string target = ProfileLease.NormalizeDirectory(folder!.Trim());
         // A folder that already is a profile keeps its own download folder, which is unknown here; the new window checks it again.
-        string? downloads = ProfileOpenPolicy.Classify(target) == ProfileFolderKind.Existing ? null : ProfileLease.NormalizeDirectory(downloadFolder!.Trim());
+        string? downloads = ProfileOpenPolicy.Classify(ProfileUpgrade.WorkingDirectoryFor(target)) == ProfileFolderKind.Existing
+            ? null : ProfileLease.NormalizeDirectory(downloadFolder!.Trim());
         return MediaFolderProblem(mediaFolder, target, downloads);
     }
 
@@ -118,7 +120,12 @@ internal sealed class ProfileSwitchService
         if (_registry == null) return folders;
         try
         {
-            folders.AddRange(ReadList().Entries.Select(entry => entry.Path));
+            foreach (ProfileRegistryEntry entry in ReadList().Entries)
+            {
+                folders.Add(entry.Path);
+                string working = ProfileUpgrade.WorkingDirectoryFor(entry.Path);
+                if (!ProfileRegistry.SamePath(entry.Path, working)) folders.Add(working);
+            }
             if (Path.GetDirectoryName(_registry.FilePath) is { Length: > 0 } listFolder) folders.Add(listFolder);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -132,10 +139,10 @@ internal sealed class ProfileSwitchService
         if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder.Trim())) return "profile.error.folderAbsolute";
         string target = ProfileLease.NormalizeDirectory(folder.Trim());
         if (target.Length > ProfileRegistry.MaximumPathLength) return "profile.error.folderAbsolute";
-        if (ProfileRegistry.SamePath(target, CurrentProfile)) return "profile.error.folderCurrent";
+        if (IsCurrentProfile(target)) return "profile.error.folderCurrent";
         if (ProfileOpenPolicy.Overlaps(target, CurrentProfile)) return "profile.error.folderNested";
         if (_registry != null && ProfileOpenPolicy.Overlaps(target, Path.GetDirectoryName(_registry.FilePath)!)) return "profile.error.folderNested";
-        ProfileFolderKind kind = ProfileOpenPolicy.Classify(target);
+        ProfileFolderKind kind = ProfileOpenPolicy.Classify(ProfileUpgrade.WorkingDirectoryFor(target));
         if (kind == ProfileFolderKind.Foreign) return "profile.error.folderForeign";
         if (kind == ProfileFolderKind.Unusable) return "profile.error.folderUnusable";
         if (kind == ProfileFolderKind.Existing) return null; // an existing profile keeps its own download folder
@@ -154,8 +161,9 @@ internal sealed class ProfileSwitchService
     {
         if (Validate(request.Name, request.Folder, request.DownloadFolder, request.MediaFolder) is { } problem) return new(ProfileActionStatus.Refused, problem);
         string target = ProfileLease.NormalizeDirectory(request.Folder.Trim());
+        string working = ProfileUpgrade.WorkingDirectoryFor(target);
         Guid? id = null;
-        if (ProfileOpenPolicy.Classify(target) == ProfileFolderKind.New)
+        if (ProfileOpenPolicy.Classify(working) == ProfileFolderKind.New && ProfileRegistry.SamePath(target, working))
         {
             try { id = PrepareNew(target, ProfileLease.NormalizeDirectory(request.DownloadFolder.Trim()), request.Language); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
@@ -173,7 +181,7 @@ internal sealed class ProfileSwitchService
                 case not ProfileOpenCheck.Ready: return new(ProfileActionStatus.Refused, "profile.status.notProfile");
             }
             // The identity only labels the list entry: a damaged, linked or unreadable file leaves it out and never stops the opening.
-            try { id = ProfileInstanceIdentity.TryRead(target)?.Id; }
+            try { id = ProfileInstanceIdentity.TryRead(working)?.Id; }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
             {
                 _logger.Warning(error, "The identity of an existing profile could not be read.");
@@ -206,7 +214,7 @@ internal sealed class ProfileSwitchService
     /// <see cref="ForgetAsync"/>.</summary>
     internal ProfileForgetOutcome TryForget(string folder)
     {
-        if (_registry == null || ProfileRegistry.SamePath(folder, CurrentProfile)) return ProfileForgetOutcome.NotListed;
+        if (_registry == null || IsCurrentProfile(folder)) return ProfileForgetOutcome.NotListed;
         try { return _registry.Forget(folder) ? ProfileForgetOutcome.Removed : ProfileForgetOutcome.NotListed; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -214,6 +222,9 @@ internal sealed class ProfileSwitchService
             return ProfileForgetOutcome.Failed;
         }
     }
+
+    internal bool IsCurrentProfile(string folder) => ProfileRegistry.SamePath(
+        ProfileUpgrade.RegistryDirectoryFor(folder), CurrentRegistryDirectory);
 
     /// <summary>"Remove from list" off the calling thread: the list's lock file can be held by another window for up to three seconds.</summary>
     internal Task<ProfileForgetOutcome> ForgetAsync(string folder) => Task.Run(() => TryForget(folder));

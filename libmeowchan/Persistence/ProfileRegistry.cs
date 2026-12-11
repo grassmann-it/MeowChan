@@ -100,7 +100,7 @@ internal sealed class ProfileRegistry
     internal ProfileRegistrySnapshot Read()
     {
         Loaded loaded = Load();
-        return new(loaded.Entries, loaded.State);
+        return new(MergeUpgradeAliases(loaded.Entries), loaded.State);
     }
 
     /// <summary>
@@ -112,13 +112,13 @@ internal sealed class ProfileRegistry
     /// <exception cref="IOException">The registry is locked by another window for too long, or cannot be written.</exception>
     internal ProfileRegistryChange Register(string path, string? name, Guid? id, DateTimeOffset? openedUtc, int limit)
     {
-        string normalized = NormalizeEntryPath(path);
+        string normalized = ProfileUpgrade.RegistryDirectoryFor(NormalizeEntryPath(path));
         int effectiveLimit = Math.Clamp(limit, MinimumLimit, LimitCeiling);
         return WithLock(() =>
         {
             Loaded loaded = Load();
             if (loaded.State == ProfileRegistryState.Unsupported) return ProfileRegistryChange.Refused;
-            List<ProfileRegistryEntry> entries = loaded.Entries.ToList();
+            List<ProfileRegistryEntry> entries = MergeUpgradeAliases(loaded.Entries);
             int index = entries.FindIndex(entry => string.Equals(entry.Path, normalized, PathComparison));
             ProfileRegistryChange change;
             if (index >= 0)
@@ -130,7 +130,7 @@ internal sealed class ProfileRegistry
                     Id = id ?? current.Id,
                     LastOpenedUtc = openedUtc?.ToUniversalTime() ?? current.LastOpenedUtc
                 };
-                if (entries[index] == current) return ProfileRegistryChange.Updated;
+                if (entries[index] == current && entries.SequenceEqual(loaded.Entries)) return ProfileRegistryChange.Updated;
                 change = ProfileRegistryChange.Updated;
             }
             else
@@ -147,16 +147,31 @@ internal sealed class ProfileRegistry
     /// <summary>Removes the entry of <paramref name="path"/> from the list only; the folder itself is never touched.</summary>
     internal bool Forget(string path)
     {
-        string normalized = NormalizeEntryPath(path);
+        string normalized = ProfileUpgrade.RegistryDirectoryFor(NormalizeEntryPath(path));
         return WithLock(() =>
         {
             Loaded loaded = Load();
             if (loaded.State == ProfileRegistryState.Unsupported) return false;
-            List<ProfileRegistryEntry> entries = loaded.Entries.ToList();
+            List<ProfileRegistryEntry> entries = MergeUpgradeAliases(loaded.Entries);
             if (entries.RemoveAll(entry => string.Equals(entry.Path, normalized, PathComparison)) == 0) return false;
             Write(entries, loaded.State);
             return true;
         });
+    }
+
+    private static List<ProfileRegistryEntry> MergeUpgradeAliases(IReadOnlyList<ProfileRegistryEntry> entries)
+    {
+        List<ProfileRegistryEntry> merged = new(entries.Count);
+        foreach (var group in entries.GroupBy(entry => ProfileUpgrade.RegistryDirectoryFor(entry.Path),
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+        {
+            string path = group.Key;
+            ProfileRegistryEntry latest = group.OrderByDescending(entry => entry.LastOpenedUtc).First();
+            ProfileRegistryEntry? source = group.FirstOrDefault(entry => string.Equals(entry.Path, path, PathComparison));
+            string name = source?.Name ?? (latest.Name == ProfileUpgrade.WorkingDirectoryName ? NormalizeName(null, path) : latest.Name);
+            merged.Add(new(name, path, latest.Id ?? source?.Id, latest.LastOpenedUtc));
+        }
+        return merged;
     }
 
     private static string NormalizeEntryPath(string path)

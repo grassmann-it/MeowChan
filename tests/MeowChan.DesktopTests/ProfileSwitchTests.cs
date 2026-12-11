@@ -39,6 +39,34 @@ public sealed class ProfileSwitchTests
     }
 
     [Fact]
+    public void UpgradedProfileAliasesShareOneListEntryAndTheWorkingLease()
+    {
+        using Fixture fixture = new();
+        string source = fixture.In(".Collection");
+        string working = fixture.In(".Collection.1.2.0", ProfileUpgrade.WorkingDirectoryName);
+        using ProfileLease owner = ProfileLease.Acquire(working);
+        Guid id = Guid.NewGuid();
+        DateTimeOffset opened = DateTimeOffset.UnixEpoch;
+        ProfileRegistry registry = fixture.Registry;
+        Directory.CreateDirectory(Path.GetDirectoryName(registry.FilePath)!);
+        // A list already written with both the 1.1.3 and 1.2.0 spellings.
+        File.WriteAllBytes(registry.FilePath, ProfileRegistry.Serialize([
+            new("My collection", source, id, opened), new("profile", working, id, opened.AddDays(1))]));
+
+        var current = new ProfileSwitchService(registry, fixture.Launcher, working, fixture.CurrentDownloads, () => 1);
+        Assert.Equal(new ProfileRegistryEntry("My collection", source, id, opened.AddDays(1)), Assert.Single(current.ReadList().Entries));
+        Assert.Equal(ProfileActionStatus.Current, current.Open(source).Status);
+        Assert.False(current.Forget(source));
+        Assert.Equal(ProfileActionStatus.InUse, fixture.Service().Open(source).Status);
+        Assert.Equal(ProfileRowStatus.InUse, ProfileRowProbe.Probe(source));
+        Assert.Contains(working, fixture.Service().KnownProfileFolders());
+        Assert.Empty(fixture.Launcher.Started);
+        Assert.Equal(ProfileRegistryChange.Updated, current.RecordCurrent(id));
+        using var persisted = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(registry.FilePath));
+        Assert.Equal(1, persisted.RootElement.GetProperty("profiles").GetArrayLength());
+    }
+
+    [Fact]
     public void TheProfileArgumentIsRemovedAndEveryOtherArgumentPassesThrough()
     {
         string folder = Path.Combine(Path.GetTempPath(), "meowchan-profile-arg");

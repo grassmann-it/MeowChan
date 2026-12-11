@@ -114,6 +114,14 @@ internal static class ProfileUpgrade
         return HasPublishedGeneration(directory) ? Path.Combine(directory + GenerationSuffix, WorkingDirectoryName) : directory;
     }
 
+    internal static string RegistryDirectoryFor(string profile)
+    {
+        string directory = ProfileLease.NormalizeDirectory(profile);
+        if (GenerationFor(directory) is not { } generation) return directory;
+        string source = generation[..^GenerationSuffix.Length];
+        return Path.GetFileName(source).Length > 0 ? source : directory;
+    }
+
     internal static StartupWork StartupWorkFor(string source)
     {
         string profile = WorkingDirectoryFor(source);

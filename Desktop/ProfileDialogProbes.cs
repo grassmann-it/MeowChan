@@ -117,8 +117,9 @@ internal static class ProfileRowProbe
     {
         try
         {
-            if (!Directory.Exists(folder)) return ProfileRowStatus.Missing;
-            return ProfileLease.IsInUse(folder) ? ProfileRowStatus.InUse : ProfileRowStatus.Ready;
+            string working = ProfileUpgrade.WorkingDirectoryFor(folder);
+            if (!Directory.Exists(working)) return ProfileRowStatus.Missing;
+            return ProfileLease.IsInUse(working) ? ProfileRowStatus.InUse : ProfileRowStatus.Ready;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return ProfileRowStatus.Unknown; }
