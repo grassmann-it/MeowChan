@@ -112,6 +112,7 @@ internal static class EarlyArchiveChecks
         await VisitBeforeReadableAsync(window, Path.Combine(fixtures, "before-readable"));
         await PrefixMatrixAsync(window, fixtures);
         await MediaPageChecks.RunEarlyMediaChecksAsync(window, Path.Combine(fixtures, "media"));
+        await MediaPageChecks.RunWarmDownloadsToMediaAsync(window, Path.Combine(fixtures, "warm-downloads"));
     }
 
     private static async Task VisitBeforeReadableAsync(MainWindow owner, string profile)
@@ -231,6 +232,7 @@ internal static class EarlyArchiveChecks
         {
             window.Show(owner);
             Task load = page.ActivateAsync();
+            Task<MediaLibrarySnapshot?> whole = index.ReadAsync(lifetime.Token);
             await Task.WhenAll(live.Entered.Task, body.Entered.Task).WaitAsync(Deadline);
             int prefixCount = Math.Min(Math.Min(threadCount, pageSize), savedLimit);
             await Program.WaitUntilAsync(() => Rows(page) == prefixCount);
@@ -242,7 +244,7 @@ internal static class EarlyArchiveChecks
                 "The displayed rows did not match the checked prefix.");
 
             body.Release.TrySetResult();
-            await index.DrainAsync().WaitAsync(Deadline);
+            Require((await whole.WaitAsync(Deadline) == null) == corruptBody, "Unexpected cache body validation result.");
             if (corruptBody)
             {
                 await Program.WaitUntilAsync(() => Rows(page) == 0);

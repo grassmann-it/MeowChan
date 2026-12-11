@@ -44,7 +44,7 @@ public partial class MainWindow
         get
         {
             if (!_isClosing && _mediaPage == null && Dispatcher.UIThread.CheckAccess())
-                EnsureMediaPage(warmArchiveIndex: false);
+                EnsureMediaPage();
             return _mediaPage;
         }
     }
@@ -156,7 +156,7 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
     }
 
-    private void EnsureMediaPage(bool warmArchiveIndex = true)
+    private void EnsureMediaPage()
     {
         if (_isClosing) return;
         if (_mediaPage != null)
@@ -166,10 +166,6 @@ public partial class MainWindow
         }
         using var phase = PerformanceDiagnostics.Measure("media.host.ensure");
         var prepare = PerformanceDiagnostics.Measure("media.host.ensure.prepare");
-        // A first Media visit needs the shared index. Start its bounded prefix
-        // read while the dispatcher builds the page and applies its preferences.
-        if (warmArchiveIndex && _restoreCompleted)
-            OpenActions.Start(WarmArchiveIndexForListAsync, "media.archive-index");
         InitializeMediaHostAutomation();
         prepare.Dispose();
         _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, profileDirectory: _session.ProfileDirectory, deferSetup: true)

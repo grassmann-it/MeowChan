@@ -123,6 +123,35 @@ public sealed class ArchiveIndexFirstViewTests
         }
     }
 
+    [Fact]
+    public async Task WarmPreviewAndBackgroundPollsDoNotOpenTheCacheBodyBeforeDemand()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        MediaLibrarySnapshot saved = await Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token)).RefreshAsync();
+        int reads = 0;
+        ArchiveIndexSession restarted = Open(temp.Path, _ => throw new InvalidOperationException("The live catalog was opened."),
+            beforeCacheBody: _ => Interlocked.Increment(ref reads));
+
+        ArchiveIndexPreview preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(default));
+        for (int i = 0; i < 10; i++) await restarted.ReconcileAsync();
+        restarted.MarkDirty([A]);
+        await restarted.ReconcileAsync(checkExternal: false);
+        Assert.Equal(0, reads);
+        Assert.Null(restarted.Current);
+        Assert.Same(preview, await restarted.ReadCachePreviewAsync(default));
+
+        MediaLibrarySnapshot whole = Assert.IsType<MediaLibrarySnapshot>(await restarted.ReadAsync(default));
+        Assert.True(whole.Complete);
+        Assert.True(MediaLibrarySnapshot.SameContent(saved, whole));
+        Assert.Equal(saved.ArchiveThreads, whole.ArchiveThreads);
+        Assert.All(preview.Snapshot.Entries, entry => Assert.Contains(whole.Entries, loaded => ReferenceEquals(entry, loaded)));
+        Assert.Same(whole, await restarted.RefreshAsync());
+        Assert.Equal(1, reads);
+        Assert.Equal(default(ArchiveIndexWork), restarted.Work);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

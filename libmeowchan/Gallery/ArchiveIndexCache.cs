@@ -38,14 +38,21 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
     internal MediaLibraryIndexCacheWrite? LoadedWrite(long limit) => _file is { } file
         ? new(MediaLibraryIndexCacheWriteStatus.Unchanged, file.Size, limit, file) : null;
 
-    internal (ArchiveIndexProjection Projection, long DecodedBytes)? Load(ArchiveIndexScope scope, long limit, CancellationToken token,
-        Action<ArchiveIndexPreview> publishPreview, Action<CancellationToken>? beforeBody)
+    internal ArchiveIndexPreview? LoadPreview(ArchiveIndexScope scope, long limit, CancellationToken token)
     {
-        lock (_gate) return LoadCore(scope, limit, token, publishPreview, beforeBody);
+        lock (_gate) return LoadCore(scope, limit, token, loadBody: false, null, null)?.Preview;
     }
 
-    private (ArchiveIndexProjection Projection, long DecodedBytes)? LoadCore(ArchiveIndexScope scope, long limit, CancellationToken token,
-        Action<ArchiveIndexPreview> publishPreview, Action<CancellationToken>? beforeBody)
+    internal (ArchiveIndexProjection? Projection, ArchiveIndexPreview Preview, long DecodedBytes)? LoadBody(
+        ArchiveIndexScope scope, long limit, CancellationToken token, ArchiveIndexPreview? publishedPreview,
+        Action<CancellationToken>? beforeBody)
+    {
+        lock (_gate) return LoadCore(scope, limit, token, loadBody: true, publishedPreview, beforeBody);
+    }
+
+    private (ArchiveIndexProjection? Projection, ArchiveIndexPreview Preview, long DecodedBytes)? LoadCore(
+        ArchiveIndexScope scope, long limit, CancellationToken token, bool loadBody,
+        ArchiveIndexPreview? publishedPreview, Action<CancellationToken>? beforeBody)
     {
         if (!File.Exists(_path)) return null;
         try
@@ -71,7 +78,11 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
 
             ArchiveIndexPreview preview = ReadPreview(db, read, generation, count, identity, token);
             if (!IsPreviewCurrent(preview)) throw Invalid();
-            publishPreview(preview);
+            if (!loadBody) return (null, preview, preview.DecodedBytes);
+            if (publishedPreview is { } published && published.File == preview.File && published.ThreadCount == count
+                && published.Snapshot.ArchiveThreads.SequenceEqual(preview.Snapshot.ArchiveThreads)
+                && published.Snapshot.Entries.SequenceEqual(preview.Snapshot.Entries))
+                preview = published;
             beforeBody?.Invoke(token);
 
             using var bodyPhase = PerformanceDiagnostics.Measure("archive.index.cache.body");
@@ -123,7 +134,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
             _file = identity;
             _scope = scope;
             _saved = saved;
-            return (new ArchiveIndexProjection(loaded.ToImmutable()), decodedBytes);
+            return (new ArchiveIndexProjection(loaded.ToImmutable()), preview, decodedBytes);
         }
         catch (Exception error) when (IsCacheError(error))
         {
