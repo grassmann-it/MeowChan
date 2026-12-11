@@ -128,6 +128,9 @@ public sealed class ViewportFrameClipTests
         using BooruWorkbenchModel model = new(ports.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         view.SetResultView(mode, save: false);
+        // A 1920-DIP viewport fits the default page into two medium rows. Large tiles give the tooltip test an offscreen row.
+        if (decoration == BooruDecoration.RatingTip && viewportWidth == 1920)
+            Assert.True(view.ChooseTileSize(MediaTileSize.Large));
         InWindow(view, window =>
         {
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
