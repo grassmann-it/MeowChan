@@ -43,6 +43,12 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         LegacyTrashFileEvidence evidence, bool confirmed)
         => (_directory, _file, _name, _version, Evidence, _confirmed) = (directory, file, name, version, evidence, confirmed);
 
+    public bool CanParkUnder(string root, string rootIdentity)
+    {
+        using SafeFileHandle handle = OpenDirectory(root, 0, rootIdentity);
+        return ReadIdentity(handle).VolumeId == Evidence.Identity.VolumeId;
+    }
+
     internal static string CaptureDirectoryToken(string directory)
     {
         using SafeFileHandle handle = OpenDirectory(directory, 0, expectedToken: null, captureIdentity: true);

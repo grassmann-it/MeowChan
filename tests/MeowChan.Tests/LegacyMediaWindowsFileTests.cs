@@ -454,6 +454,7 @@ public sealed class LegacyMediaWindowsFileTests
         private sealed class CheckedFile(ILegacyTrashFile file, Action checkpoint) : ILegacyTrashFile
         {
             public LegacyTrashFileEvidence Evidence => file.Evidence;
+            public bool CanParkUnder(string root, string rootIdentity) => file.CanParkUnder(root, rootIdentity);
             public void Purge() => file.Purge();
             public void Dispose() => file.Dispose();
 

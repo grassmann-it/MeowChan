@@ -87,6 +87,7 @@ internal sealed class LegacyTrashService
         _store.RequireUnreserved(path, original.DirectoryIdentity);
         using ILegacyTrashFile opened = _backend.OpenVerified(original, expected: null, token)
             ?? throw new FileNotFoundException("The selected original no longer exists.");
+        if (!opened.CanParkUnder(root, rootToken)) throw new LegacyTrashVolumeException();
         if (opened.Evidence.Length != expectedLength || !string.Equals(opened.Evidence.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The selected original does not match the catalog hash and size.");
         LegacyTrashSnapshot snapshot = new(root, rootToken, original, opened.Evidence);
@@ -103,8 +104,8 @@ internal sealed class LegacyTrashService
         _lease.EnsureDirectoryIdentity();
         _store.RequireUnreserved(approved.OriginalPath, approved.Original.DirectoryIdentity);
         LegacyTrashStore.RequireDirectoryAvailable(_lease, approved.Original.AbsoluteDirectory);
-        RequireRoot(approved);
         using ILegacyTrashFile original = OpenExact(approved.Original, approved.Evidence, token);
+        if (!original.CanParkUnder(approved.Root, approved.RootIdentity)) throw new LegacyTrashVolumeException();
         authorize();
         new StorageRelocationJournal(_lease).RequireNoSwitchingDirectory(approved.Original.AbsoluteDirectory);
         token.ThrowIfCancellationRequested();

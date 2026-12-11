@@ -252,6 +252,7 @@
     "mediaTrash.moveReview": "Přesunout vybrané soubory do koše ({0}, {1})?",
     "mediaTrash.moveFailed": "Výběr se nepodařilo přesunout do koše. {0}",
     "mediaTrash.moveFileFailed": "Soubor „{0}“ se nepodařilo přesunout do koše. {1}",
+    "mediaTrash.differentVolume": "Soubor a koš musí být na stejném svazku.",
     "mediaTrash.moveAccessDenied": "Přístup k souboru nebo koši byl odepřen.",
     "mediaTrash.open": "Otevřít koš",
     "mediaTrash.shared": "Nejméně jeden soubor používá více zaznamenaných položek. Vyberte soubory s jediným výskytem.",

@@ -44,6 +44,14 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     internal static bool IsSupported => (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
 
+    public bool CanParkUnder(string root, string rootIdentity)
+    {
+        using SafeFileHandle handle = OpenMatchingDirectory(root, rootIdentity);
+        if (ReadHandle(handle).Identity.VolumeId != Evidence.Identity.VolumeId) return false;
+        // Linux also rejects rename across bind mounts of the same device.
+        return !OperatingSystem.IsLinux() || TryReadMountId(handle) == TryReadMountId(_directory);
+    }
+
     internal static string CaptureDirectoryToken(string directory)
     {
         using SafeFileHandle handle = OpenDirectory(directory);
@@ -366,12 +374,15 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         }
     }
 
-    private static ulong ReadLinuxPurgeMountId(SafeFileHandle directory, string? name = null)
+    private static ulong ReadLinuxPurgeMountId(SafeFileHandle directory, string? name = null) =>
+        TryReadMountId(directory, name) ?? throw new LegacyTrashRecoveryRequiredException();
+
+    private static ulong? TryReadMountId(SafeFileHandle directory, string? name = null)
     {
         const uint mountIdMask = 0x1000;
         if (LinuxStatx(directory, name ?? string.Empty, name == null ? AtEmptyPath : AtSymlinkNoFollow, mountIdMask, out var status) != 0
             || (status.Mask & mountIdMask) == 0 || status.MountId == 0)
-            throw new LegacyTrashRecoveryRequiredException();
+            return null;
         return status.MountId;
     }
 

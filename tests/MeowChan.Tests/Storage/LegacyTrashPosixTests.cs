@@ -712,6 +712,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
             Action<LegacyTrashEntryObservation>? afterDisplacement, Action<LegacyTrashNativeResult>? afterRename) : ILegacyTrashFile
         {
             public LegacyTrashFileEvidence Evidence => file.Evidence;
+            public bool CanParkUnder(string root, string rootIdentity) => file.CanParkUnder(root, rootIdentity);
             public void Purge() => file.Purge();
             public void Dispose() => file.Dispose();
 

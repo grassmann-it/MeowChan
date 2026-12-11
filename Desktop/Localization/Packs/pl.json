@@ -252,6 +252,7 @@
     "mediaTrash.moveReview": "Przenieść wybrane pliki do kosza ({0}, {1})?",
     "mediaTrash.moveFailed": "Nie udało się przenieść zaznaczenia do kosza. {0}",
     "mediaTrash.moveFileFailed": "Nie udało się przenieść pliku „{0}” do kosza. {1}",
+    "mediaTrash.differentVolume": "Plik i kosz muszą znajdować się na tym samym woluminie.",
     "mediaTrash.moveAccessDenied": "Odmówiono dostępu do pliku lub kosza.",
     "mediaTrash.open": "Otwórz kosz",
     "mediaTrash.shared": "Co najmniej jeden plik ma kilka zapisanych odwołań. Wybierz pliki z jednym odwołaniem.",

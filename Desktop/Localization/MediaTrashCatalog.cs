@@ -18,6 +18,7 @@ internal static class MediaTrashCatalog
         ("mediaTrash.moveReview", "Move the selected files to the trash ({0}, {1})?", "Die ausgewählten Dateien in den Papierkorb verschieben ({0}, {1})?"),
         ("mediaTrash.moveFailed", "Could not move the selection to the trash. {0}", "Auswahl konnte nicht in den Papierkorb verschoben werden. {0}"),
         ("mediaTrash.moveFileFailed", "Could not move “{0}” to the trash. {1}", "„{0}“ konnte nicht in den Papierkorb verschoben werden. {1}"),
+        ("mediaTrash.differentVolume", "The file and the trash must be on the same volume.", "Die Datei und der Papierkorb müssen auf demselben Datenträger liegen."),
         ("mediaTrash.moveAccessDenied", "Permission was denied while accessing the file or the trash.", "Der Zugriff auf die Datei oder den Papierkorb wurde verweigert."),
         ("mediaTrash.open", "Open trash", "Papierkorb öffnen"),
         ("mediaTrash.shared", "At least one file is used by multiple recorded occurrences. Select files with a unique occurrence.", "Mindestens eine Datei gehört zu mehreren erfassten Fundstellen. Wähle Dateien mit eindeutiger Fundstelle."),

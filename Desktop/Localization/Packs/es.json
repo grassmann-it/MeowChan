@@ -251,6 +251,7 @@
     "mediaTrash.moveReview": "¿Mover los archivos seleccionados a la papelera ({0}, {1})?",
     "mediaTrash.moveFailed": "No se pudo mover la selección a la papelera. {0}",
     "mediaTrash.moveFileFailed": "No se pudo mover «{0}» a la papelera. {1}",
+    "mediaTrash.differentVolume": "El archivo y la papelera deben estar en el mismo volumen.",
     "mediaTrash.moveAccessDenied": "Se denegó el acceso al archivo o a la papelera.",
     "mediaTrash.open": "Abrir la papelera",
     "mediaTrash.shared": "Al menos un archivo se usa en varias ubicaciones registradas. Selecciona archivos con una sola ubicación.",

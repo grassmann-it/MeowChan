@@ -195,6 +195,7 @@ public partial class MainWindow
                 string key = error switch
                 {
                     MediaTrashCapacityException => "mediaTrash.capacity",
+                    LegacyTrashVolumeException => "mediaTrash.differentVolume",
                     _ when DesktopSessionHost.IsMediaTrashFileBusy(error) => "mediaTrash.fileBusy",
                     _ => "mediaTrash.directInterrupted"
                 };
@@ -247,6 +248,7 @@ public partial class MainWindow
         {
             LegacyTrashRefusal refusal => refusal.LocalizedMessage,
             MediaTrashCapacityException => Texts.T("mediaTrash.capacity"),
+            LegacyTrashVolumeException => Texts.T("mediaTrash.differentVolume"),
             _ when DesktopSessionHost.IsMediaTrashFileBusy(error) => Texts.T("mediaTrash.fileBusy"),
             FileNotFoundException or DirectoryNotFoundException => Texts.T("legacyTrash.candidate.Missing"),
             UnauthorizedAccessException => Texts.T("mediaTrash.moveAccessDenied"),
