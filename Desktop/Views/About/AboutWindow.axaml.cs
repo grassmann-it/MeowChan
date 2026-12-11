@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 
@@ -30,7 +31,7 @@ public partial class AboutWindow : Window
     private readonly Func<string, Task> _openFolder;
     private bool _updateActionFailed;
     private readonly string _version;
-    private readonly string? _releaseNotesVersion;
+    private readonly Func<IReadOnlyList<AboutReleaseNoteSection>?> _readReleaseNotes;
     private OfflineLegalCatalog? _legal;
     private bool _loadingLegal;
     private bool _stackLicenses;
@@ -48,7 +49,8 @@ public partial class AboutWindow : Window
     public AboutWindow() : this(null) { }
 
     internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null,
-        Func<Task<OfflineLegalCatalog>>? loadLegal = null, Func<string?>? getLogDirectory = null, Func<string, Task>? openFolder = null)
+        Func<Task<OfflineLegalCatalog>>? loadLegal = null, Func<string?>? getLogDirectory = null, Func<string, Task>? openFolder = null,
+        Func<IReadOnlyList<AboutReleaseNoteSection>?>? readReleaseNotes = null)
     {
         _getLogDirectory = getLogDirectory ?? (() => DesktopLog.Directory);
         _openFolder = openFolder ?? ExternalLauncher.OpenAsync;
@@ -56,6 +58,9 @@ public partial class AboutWindow : Window
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
         _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
         InitializeComponent();
+        MeowChan.Desktop.Controls.SegmentOperation.Describe(WhatsNewNavigation);
+        WhatsNewScroll.ScrollChanged += (_, _) => UpdateReleaseNoteNavigation();
+        WhatsNewScroll.LayoutUpdated += (_, _) => UpdateReleaseNoteNavigation();
         ReportIssueLink.Tag = ReportIssueUrl;
         // The frame owns the dialog inset; only the gap below the tab strip belongs to the tabs.
         AboutTabs.Padding = new Thickness(0, WorkspaceMetrics.Space12, 0, 0);
@@ -83,9 +88,11 @@ public partial class AboutWindow : Window
         MeowChan.Desktop.Controls.DialogEscape.Attach(this);
         Assembly assembly = typeof(AboutWindow).Assembly;
         informationalVersion ??= assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        string version = informationalVersion?.Split('+', 2)[0] ?? assembly.GetName().Version?.ToString() ?? Texts.T("about.unknownVersion");
+        string[]? versionParts = informationalVersion?.Split('+', 2);
+        string version = versionParts?[0] ?? assembly.GetName().Version?.ToString() ?? Texts.T("about.unknownVersion");
         _version = InstallChannelDetector.Current.FormatVersion(version, showUnspecifiedChannel: false);
-        _releaseNotesVersion = version;
+        string? revision = versionParts?.Length == 2 ? versionParts[1] : null;
+        _readReleaseNotes = readReleaseNotes ?? (() => AboutReleaseNotes.ReadBundled(version, revision));
         VersionText.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(VersionText, "about.version");
         AutomationProperties.SetAutomationId(CopyVersionButton, "about.copy-version");
@@ -243,6 +250,7 @@ public partial class AboutWindow : Window
     private void OnAboutTabChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, AboutTabs)) return;
+        if (AboutTabs.SelectedItem == WhatsNewTab) WhatsNewScroll.Offset = default;
         LoadReleaseNotesIfSelected();
         OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
     }
@@ -256,6 +264,7 @@ public partial class AboutWindow : Window
             Height = WorkspaceMetrics.DialogPreferredSize(DialogSize.L).Height;
         }
         AboutTabs.SelectedItem = WhatsNewTab;
+        WhatsNewScroll.Offset = default;
         LoadReleaseNotesIfSelected();
     }
 

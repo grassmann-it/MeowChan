@@ -12,14 +12,43 @@
         <Style Selector="TextBlock.release-notes-heading">
             <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Subtitle.Size}"/>
             <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Subtitle.LineHeight}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}"/>
         </Style>
-        <Style Selector="SelectableTextBlock.release-notes-text">
+        <Style Selector="TextBlock.release-notes-heading.release-notes-highlights">
+            <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Title.Size}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Title.LineHeight}"/>
+        </Style>
+        <Style Selector="TextBlock.release-notes-text, SelectableTextBlock.release-notes-text">
             <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}"/>
             <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Body.LineHeight}"/>
+            <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.Body.Weight}"/>
         </Style>
-        <Style Selector="SelectableTextBlock.release-notes-title">
-            <Setter Property="FontWeight" Value="SemiBold"/>
+        <Style Selector="TextBlock.release-notes-summary, SelectableTextBlock.release-notes-summary">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}"/>
+        </Style>
+        <Style Selector="TextBlock.release-notes-title">
+            <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}"/>
+            <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}"/>
+            <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}"/>
+        </Style>
+        <Style Selector="Border.release-notes-entry.release-notes-divided">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+        </Style>
+        <Style Selector="Border.release-notes-entry.release-notes-expandable:pointerover">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Hover}"/>
+        </Style>
+        <Style Selector="ToggleButton.release-notes-toggle">
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="TextBlock.release-notes-navigation-label">
+            <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}"/>
+        </Style>
+        <Style Selector="Border.release-notes-details">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Panel}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}"/>
+            <Setter Property="BorderThickness" Value="2,0,0,0"/>
+            <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Overlay}"/>
         </Style>
     </Window.Styles>
     <Grid x:Name="AboutRoot" RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
@@ -168,14 +197,15 @@
             </TabItem>
             <TabItem x:Name="WhatsNewTab" AutomationProperties.AutomationId="about.whats-new">
                 <Grid RowDefinitions="Auto,Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
-                    <TextBlock x:Name="WhatsNewLanguageNote" Classes="workspace-help" IsVisible="False" />
-                    <WrapPanel x:Name="WhatsNewNavigation" Grid.Row="1" ItemSpacing="{StaticResource Workspace.Space.12}"
+                    <WrapPanel x:Name="WhatsNewNavigation" ItemSpacing="{StaticResource Workspace.Space.4}"
                                LineSpacing="{StaticResource Workspace.Space.4}" IsVisible="False" />
+                    <TextBlock x:Name="WhatsNewLanguageNote" Grid.Row="1" Classes="workspace-help" IsVisible="False" />
                     <ScrollViewer x:Name="WhatsNewScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Focusable="True">
-                        <StackPanel Margin="{StaticResource Workspace.Inset.Right12}">
+                        <StackPanel x:Name="WhatsNewScrollContent" Margin="{StaticResource Workspace.Inset.Right12}">
                             <SelectableTextBlock x:Name="WhatsNewUnavailable" Classes="release-notes-text" TextWrapping="Wrap" IsVisible="False" />
-                            <StackPanel x:Name="WhatsNewSections" Spacing="{StaticResource Workspace.Space.24}" />
+                            <StackPanel x:Name="WhatsNewSections" Spacing="{StaticResource Workspace.Space.16}" />
+                            <Border x:Name="WhatsNewEndSpace" Height="0" />
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

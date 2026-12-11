@@ -1,11 +1,20 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -13,16 +22,24 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class AboutReleaseNotesTests
 {
-    private static string? RenderedNotesText(SelectableTextBlock notes) =>
-        notes.Inlines is { Count: > 0 } inlines
-            ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
-            : notes.Text;
+    private static string? RenderedNotesText(TextBlock notes) => notes.Inlines is { Count: > 0 } inlines
+        ? string.Concat(inlines.Select(inline => inline switch
+        {
+            Run run => run.Text,
+            InlineUIContainer { Child: HyperlinkButton { Content: TextBlock label } } => label.Text,
+            _ => throw new InvalidOperationException("Unexpected release note inline.")
+        }))
+        : notes.Text;
 
-    private static string SpanText(IEnumerable<AboutReleaseNoteSpan> spans) =>
-        string.Concat(spans.Select(span => span.Text));
+    private static string SpanText(IEnumerable<AboutReleaseNoteSpan> spans) => string.Concat(spans.Select(span => span.Text));
+    private static StackPanel CardContent(Control card) => Assert.IsType<StackPanel>(Assert.IsType<Border>(card).Child);
+    private static TextBlock Heading(Control card) => Assert.IsType<TextBlock>(CardContent(card).Children[0]);
+    private static Panel Rows(Control card) => Assert.IsAssignableFrom<Panel>(CardContent(card).Children[^1]);
+    private static DisclosureButton Toggle(Border row) => Assert.IsType<DisclosureButton>(Assert.IsType<StackPanel>(row.Child).Children[0]);
+    private static Border Details(Border row) => Assert.IsType<Border>(Assert.IsType<StackPanel>(row.Child).Children[1]);
 
     [Theory]
-    [InlineData("1.2.0", "Installed version")]
+    [InlineData("1.2.0", "- Installed version")]
     [InlineData("1.2", null)]
     [InlineData("1.2.1", null)]
     [InlineData("9.0.0", null)]
@@ -50,9 +67,9 @@ public sealed class AboutReleaseNotesTests
         }
         else
         {
-            AboutReleaseNoteEntry entry = Assert.Single(Assert.Single(sections!).Entries);
-            Assert.True(entry.IsListItem);
-            Assert.Equal(expected, SpanText(entry.Summary));
+            AboutReleaseNoteSection section = Assert.Single(sections!);
+            Assert.True(section.IsPlainText);
+            Assert.Equal(expected, SpanText(Assert.Single(section.Entries).Summary));
         }
     }
 
@@ -70,7 +87,7 @@ public sealed class AboutReleaseNotesTests
               Open **Settings → Downloads** to configure
               **Parallel downloads** and reply quotes such as `>>123`.
 
-              See the [release notes](docs/releases/v1.2.0.md).
+              See the [release notes](./docs/releases/v1.2.0.md#downloads).
 
               A second detail paragraph.
 
@@ -82,6 +99,7 @@ public sealed class AboutReleaseNotesTests
 
         AboutReleaseNoteSection section = Assert.Single(AboutReleaseNotes.ReadSection(markdown, "1.2.0")!);
         Assert.Equal("Highlights", section.Heading);
+        Assert.False(section.IsPlainText);
         Assert.Equal(2, section.Entries.Count);
         AboutReleaseNoteEntry titled = section.Entries[0];
         Assert.Equal("Download checks", titled.Title);
@@ -89,7 +107,10 @@ public sealed class AboutReleaseNotesTests
         Assert.Contains(new AboutReleaseNoteSpan("Settings → Downloads", AboutReleaseNoteStyle.Bold), titled.Summary);
         Assert.Contains(new AboutReleaseNoteSpan("Parallel downloads", AboutReleaseNoteStyle.Bold), titled.Summary);
         Assert.Contains(new AboutReleaseNoteSpan(">>123", AboutReleaseNoteStyle.Code), titled.Summary);
-        Assert.Equal(["See the release notes (docs/releases/v1.2.0.md).", "A second detail paragraph."], titled.Details.Select(SpanText));
+        Assert.Equal(["See the release notes.", "A second detail paragraph."], titled.Details.Select(SpanText));
+        AboutReleaseNoteSpan link = Assert.Single(titled.Details[0], span => span.Link != null);
+        Assert.Equal("release notes", link.Text);
+        Assert.Equal("https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/releases/v1.2.0.md#downloads", link.Link!.AbsoluteUri);
 
         AboutReleaseNoteEntry legacy = section.Entries[1];
         Assert.Null(legacy.Title);
@@ -109,6 +130,8 @@ public sealed class AboutReleaseNotesTests
         Assert.DoesNotContain("\n  ", bundledText, StringComparison.Ordinal);
         Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Bold);
         Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Code);
+        Assert.Contains(spans, span => span.Text == "source maturity tiers" && span.Link?.AbsoluteUri ==
+            "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental");
     }
 
     [Theory]
@@ -118,54 +141,60 @@ public sealed class AboutReleaseNotesTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
-        AboutWindow? window = null;
+        AboutWindow window = new(null, informationalVersion: versionOverride);
         try
         {
             Texts.SetLanguage("en");
-            window = new AboutWindow(null, informationalVersion: versionOverride);
             window.Show();
             Assembly assembly = typeof(AboutWindow).Assembly;
             string version = versionOverride ?? assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2)[0];
             IReadOnlyList<AboutReleaseNoteSection>? expected = AboutReleaseNotes.ReadBundled(version);
-            if (versionOverride == null)
-                Assert.NotNull(expected);
-            else
-                Assert.Null(expected);
+            if (versionOverride == null) Assert.NotNull(expected);
+            else Assert.Null(expected);
             Assert.Contains(version + " · ", window.FindControl<SelectableTextBlock>("VersionText")!.Text ?? string.Empty);
 
             TabItem tab = window.FindControl<TabItem>("WhatsNewTab")!;
             StackPanel sections = window.FindControl<StackPanel>("WhatsNewSections")!;
             SelectableTextBlock fallback = window.FindControl<SelectableTextBlock>("WhatsNewUnavailable")!;
             WrapPanel navigation = window.FindControl<WrapPanel>("WhatsNewNavigation")!;
+            TextBlock languageNote = window.FindControl<TextBlock>("WhatsNewLanguageNote")!;
             Assert.Equal("What's new", tab.Header);
             Assert.Empty(sections.Children);
             window.FindControl<TabControl>("AboutTabs")!.SelectedItem = tab;
-            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(sections) == window && sections.IsEffectivelyVisible
-                && sections.Bounds.Width > 0, "the What's new tab");
+            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(sections) == window && sections.Bounds.Width > 0
+                && (navigation.IsEffectivelyVisible || fallback.IsEffectivelyVisible), "the loaded What's new tab");
+            Assert.False(languageNote.IsVisible);
 
             if (expected != null)
             {
                 Assert.False(fallback.IsVisible);
-                AssertNavigation(["Highlights", "New", "Improved", "Fixed", "Platforms"]);
+                AssertNavigation(["Highlights", "New", "Improved", "Fixed", "Platforms"], expected);
                 Assert.Equal(expected.Count, sections.Children.Count);
                 for (int i = 0; i < expected.Count; i++)
                 {
-                    StackPanel section = Assert.IsType<StackPanel>(sections.Children[i]);
-                    Assert.Equal(expected[i].Entries.Count + 1, section.Children.Count);
-                    foreach (var (item, control) in expected[i].Entries.Zip(section.Children.Skip(1)))
+                    Border card = Assert.IsType<Border>(sections.Children[i]);
+                    Assert.Contains("dialog-section-card", card.Classes);
+                    Assert.Equal(new Thickness(12), card.Padding);
+                    Panel rows = Rows(card);
+                    Assert.Equal(expected[i].Entries.Count, rows.Children.Count);
+                    foreach (var (item, control) in expected[i].Entries.Zip(rows.Children))
                     {
-                        StackPanel entry = Assert.IsType<StackPanel>(control);
-                        Assert.Equal(item.Title, Assert.IsType<SelectableTextBlock>(entry.Children[0]).Text);
-                        Assert.Equal(SpanText(item.Summary), RenderedNotesText(Assert.IsType<SelectableTextBlock>(entry.Children[1])));
-                        if (item.Details.Count == 0)
-                        {
-                            Assert.Equal(2, entry.Children.Count);
-                            continue;
-                        }
-                        Expander expander = Assert.IsType<Expander>(entry.Children[2]);
-                        Assert.False(expander.IsExpanded);
-                        StackPanel details = Assert.IsType<StackPanel>(expander.Content);
-                        Assert.Equal(item.Details.Select(SpanText), details.Children.Cast<SelectableTextBlock>().Select(RenderedNotesText));
+                        Border row = Assert.IsType<Border>(control);
+                        Grid header = item.Details.Count == 0 ? Assert.IsType<Grid>(row.Child) : Assert.IsType<Grid>(Toggle(row).Content);
+                        StackPanel text = Assert.IsType<StackPanel>(header.Children[^1]);
+                        Assert.Equal(item.Title, Assert.IsType<TextBlock>(text.Children[0]).Text);
+                        Assert.Equal(SpanText(item.Summary), RenderedNotesText(Assert.IsAssignableFrom<TextBlock>(text.Children[1])));
+                        if (item.Details.Count == 0) continue;
+
+                        DisclosureButton toggle = Toggle(row);
+                        Border details = Details(row);
+                        Assert.False(toggle.IsChecked);
+                        Assert.False(details.IsVisible);
+                        Assert.Equal(item.Title, ControlAutomationPeer.CreatePeerForElement(toggle).GetName());
+                        toggle.IsChecked = true;
+                        StackPanel paragraphs = Assert.IsType<StackPanel>(details.Child);
+                        Assert.Equal(item.Details.Select(SpanText), paragraphs.Children.Cast<TextBlock>().Select(RenderedNotesText));
+                        toggle.IsChecked = false;
                     }
                 }
             }
@@ -180,109 +209,238 @@ public sealed class AboutReleaseNotesTests
             Texts.SetLanguage("de");
             await BooruTestSupport.WaitAsync(() => Equals(tab.Header, "Neu in dieser Version"), "the German What's new tab title");
             if (expected != null)
-                AssertNavigation(["Das Wichtigste", "Neu", "Verbessert", "Behoben", "Plattformen"]);
+            {
+                AssertNavigation(["Das Wichtigste", "Neu", "Verbessert", "Behoben", "Plattformen"], expected);
+                Assert.True(languageNote.IsVisible);
+                Assert.Equal(Texts.T("about.whatsNewEnglishOnly"), languageNote.Text);
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(() => !languageNote.IsVisible, "the English-only hint to disappear in English");
+            }
             else
             {
                 Assert.Equal("Für diese Version sind keine lokalen Versionshinweise verfügbar.", fallback.Text);
                 Assert.True(fallback.IsEffectivelyVisible);
+                Assert.False(languageNote.IsEffectivelyVisible);
                 Assert.False(navigation.IsEffectivelyVisible);
                 Assert.Empty(navigation.Children);
             }
 
-            void AssertNavigation(string[] labels)
+            void AssertNavigation(string[] labels, IReadOnlyList<AboutReleaseNoteSection> notes)
             {
                 Assert.True(navigation.IsEffectivelyVisible);
-                Assert.Equal(labels, navigation.Children.Cast<Button>().Select(button => button.Content as string));
-                Assert.Equal(labels, sections.Children.Cast<StackPanel>()
-                    .Select(section => Assert.IsType<TextBlock>(section.Children[0]).Text));
+                Assert.Equal(labels, navigation.Children.Cast<ToggleButton>().Select(button => Assert.IsType<TextBlock>(button.Content).Text));
+                Assert.Equal(labels.Zip(notes, (label, section) => $"{label} · {section.Entries.Count}"),
+                    sections.Children.Select(card => Heading(card).Text));
             }
         }
         finally
         {
-            window?.Close();
+            window.Close();
             Texts.SetLanguage(previousLanguage);
         }
     });
 
     [Fact]
-    public void WhatsNewTabShowsEnglishOnlyNoteInNonEnglishLocalesAndOpensDirectly() => BooruComponentDispatcher.Run(async () =>
+    public void DisclosureUsesTheWholeHeaderAndIndependentDetailLinksWithTextFallback() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string revision = "0123456789abcdef0123456789abcdef01234567";
+        const string markdown = """
+            ## 1.2.0
+            ### Future section
+
+            Intro before a fenced example.
+            ~~~
+            ## This heading belongs to the example
+            ~~~
+
+            ### Added
+
+            - **Configurable checks**
+              Choose when to check.
+
+              Read the [setup guide](docs/guide.md#setup) and **options** such as `auto`.
+
+            - **Simple entry**
+              This needs no disclosure.
+
+            ### Highlights
+
+            - **Fast action**
+              Start the action from the toolbar.
+
+            ### Improved
+
+            > An unusual note stays visible.
+            """;
+        List<string> opened = [];
+        AboutWindow window = new(null, openBrowser: url => { opened.Add(url); return Task.CompletedTask; }, readReleaseNotes: () =>
+        {
+            Assert.False(Dispatcher.UIThread.CheckAccess());
+            using StringReader reader = new(markdown);
+            return AboutReleaseNotes.ReadSection(reader, "1.2.0", revision);
+        });
         string previousLanguage = Texts.Language;
-        AboutWindow? window = null;
-        AboutWindow? missingWindow = null;
         try
         {
             Texts.SetLanguage("en");
-            window = new AboutWindow(null);
             window.SelectWhatsNewTab();
             window.Show();
+            window.Activate();
+            BooruReviewTestPlatform.Resize(window, window.MinWidth);
+            WrapPanel navigation = window.FindControl<WrapPanel>("WhatsNewNavigation")!;
+            StackPanel sections = window.FindControl<StackPanel>("WhatsNewSections")!;
+            await BooruTestSupport.WaitAsync(() => navigation.IsEffectivelyVisible && sections.Children[^1].Bounds.Height > 0,
+                "the release notes fixture");
+            Assert.Equal(["Highlights · 1", "Future section", "New · 2", "Improved"], sections.Children.Select(card => Heading(card).Text));
+            Assert.Contains("## This heading belongs to the example", RenderedNotesText(Assert.IsType<SelectableTextBlock>(
+                Assert.Single(Rows(sections.Children[1]).Children))));
+            Assert.Equal("> An unusual note stays visible.", RenderedNotesText(Assert.IsType<SelectableTextBlock>(
+                Assert.Single(Rows(sections.Children[3]).Children))));
 
+            Panel added = Rows(sections.Children[2]);
+            Border expandable = Assert.IsType<Border>(added.Children[0]);
+            Border simple = Assert.IsType<Border>(added.Children[1]);
+            DisclosureButton toggle = Toggle(expandable);
+            Border details = Details(expandable);
+            Grid header = Assert.IsType<Grid>(toggle.Content);
+            Grid simpleHeader = Assert.IsType<Grid>(simple.Child);
+            IconGlyph arrow = Assert.IsType<IconGlyph>(header.Children[0]);
+            Assert.Equal(16, arrow.Width);
+            Assert.Equal(WorkspaceIcons.ChevronRight, arrow.Role);
+            Assert.Equal(simpleHeader.Children[0].Bounds.X, header.Children[1].Bounds.X, precision: 1);
+            Assert.True(navigation.Children[^1].Focus());
+            for (int attempt = 0; attempt < 3 && !toggle.IsFocused; attempt++) Press(Key.Tab, PhysicalKey.Tab);
+            Assert.True(toggle.IsFocused);
+            var peer = ControlAutomationPeer.CreatePeerForElement(toggle);
+            Assert.Equal("Configurable checks", peer.GetName());
+            IExpandCollapseProvider state = Assert.IsAssignableFrom<IExpandCollapseProvider>(peer);
+            Assert.Equal(ExpandCollapseState.Collapsed, state.ExpandCollapseState);
+
+            double rowTop = expandable.Bounds.Y;
+            double simpleTop = simple.Bounds.Y;
+            Press(Key.Space, PhysicalKey.Space);
+            await BooruTestSupport.WaitAsync(() => details.IsEffectivelyVisible && details.Bounds.Height > 0, "opening with Space");
+            Assert.Equal(ExpandCollapseState.Expanded, state.ExpandCollapseState);
+            Assert.Equal(WorkspaceIcons.ChevronDown, arrow.Role);
+            Assert.Equal(rowTop, expandable.Bounds.Y);
+            Assert.True(simple.Bounds.Y > simpleTop);
+            Assert.Equal(new Thickness(2, 0, 0, 0), details.BorderThickness);
+            TextBlock paragraph = Assert.IsType<SelectableTextBlock>(Assert.Single(Assert.IsType<StackPanel>(details.Child).Children));
+            Assert.Equal("Read the setup guide and options such as auto.", RenderedNotesText(paragraph));
+            Assert.Contains(paragraph.Inlines!.OfType<Run>(), run => run.FontWeight == FontWeight.SemiBold);
+            Assert.True(Application.Current!.TryGetResource(ReaderFonts.MonoFamilyResource, Application.Current.ActualThemeVariant, out object? resource));
+            FontFamily mono = Assert.IsType<FontFamily>(resource);
+            Assert.Contains(paragraph.Inlines!.OfType<Run>(), run => run.FontFamily.Name == mono.Name);
+            HyperlinkButton link = Assert.IsType<HyperlinkButton>(Assert.Single(paragraph.Inlines!.OfType<InlineUIContainer>()).Child);
+            Point click = link.TranslatePoint(new Point(link.Bounds.Width / 2, link.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(click, MouseButton.Left);
+            window.MouseUp(click, MouseButton.Left);
+            await BooruTestSupport.WaitAsync(() => opened.Count == 1, "opening the detail link");
+            Assert.Equal($"https://github.com/grassmann-it/MeowChan/blob/{revision}/docs/guide.md#setup", opened[0]);
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.True(toggle.Focus());
+            Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => !details.IsEffectivelyVisible && simple.Bounds.Y == simpleTop, "closing with Enter");
+            Assert.Equal(ExpandCollapseState.Collapsed, state.ExpandCollapseState);
+            Assert.Equal(rowTop, expandable.Bounds.Y);
+
+            // The empty space to the right of the title belongs to the same switch.
+            Point headerClick = toggle.TranslatePoint(new Point(toggle.Bounds.Width - 4, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(headerClick, MouseButton.Left);
+            window.MouseUp(headerClick, MouseButton.Left);
+            Assert.True(toggle.IsChecked);
+
+            void Press(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+            }
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void StickyNavigationTracksScrollAndWrapsAcrossTheTwelveLanguages() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        AboutWindow window = new(null);
+        try
+        {
+            window.SelectWhatsNewTab();
+            window.Show();
             TabControl tabs = window.FindControl<TabControl>("AboutTabs")!;
             TabItem whatsNew = window.FindControl<TabItem>("WhatsNewTab")!;
             ScrollViewer scroll = window.FindControl<ScrollViewer>("WhatsNewScroll")!;
             StackPanel sections = window.FindControl<StackPanel>("WhatsNewSections")!;
             WrapPanel navigation = window.FindControl<WrapPanel>("WhatsNewNavigation")!;
-            TextBlock languageNote = window.FindControl<TextBlock>("WhatsNewLanguageNote")!;
-
-            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(sections) == window && sections.IsEffectivelyVisible
-                && sections.Bounds.Width > 0 && sections.Bounds.Height > 0, "the direct What's new tab");
+            await BooruTestSupport.WaitAsync(() => navigation.IsEffectivelyVisible && sections.Children[^1].Bounds.Height > 0,
+                "the direct What's new tab");
             Assert.Same(whatsNew, tabs.SelectedItem);
+            Assert.Equal(0, scroll.Offset.Y);
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
-            Button improved = navigation.Children.Cast<Button>().Single(button => Equals(button.Content, "Improved"));
-            TextBlock improvedHeading = Assert.Single(sections.Children.Cast<StackPanel>()
-                .Select(section => Assert.IsType<TextBlock>(section.Children[0])), heading => heading.Text == "Improved");
-            improved.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            double headingOffset = improvedHeading.TranslatePoint(default, Assert.IsAssignableFrom<Control>(scroll.Content))!.Value.Y;
-            await BooruTestSupport.WaitAsync(() => Math.Abs(scroll.Offset.Y - headingOffset) < 1, "aligning the next section with the viewport top");
-            Button platforms = navigation.Children.Cast<Button>().Single(button => Equals(button.Content, "Platforms"));
-            platforms.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await BooruTestSupport.WaitAsync(() => scroll.Offset.Y > headingOffset + scroll.Viewport.Height, "jumping to Platforms");
+            ToggleButton[] buttons = navigation.Children.Cast<ToggleButton>().ToArray();
+            Assert.Same(buttons[0], Assert.Single(buttons, button => button.IsChecked == true));
 
-            StackPanel added = Assert.Single(sections.Children.Cast<StackPanel>(),
-                section => Assert.IsType<TextBlock>(section.Children[0]).Text == "New");
-            StackPanel themes = added.Children.OfType<StackPanel>()
-                .Single(entry => Equals((entry.Children[0] as SelectableTextBlock)?.Text, "Theme Studio and theme packs"));
-            Expander detail = Assert.Single(themes.Children.OfType<Expander>());
-            detail.IsExpanded = true;
-            StackPanel paragraphs = Assert.IsType<StackPanel>(detail.Content);
-            SelectableTextBlock notes = Assert.IsType<SelectableTextBlock>(Assert.Single(paragraphs.Children));
-            await BooruTestSupport.WaitAsync(() => notes.IsEffectivelyVisible && notes.Bounds.Height > 0, "expanded release note details");
-            Assert.NotNull(notes.Inlines);
-            Assert.Contains(notes.Inlines.OfType<Run>(), run => run.FontWeight == FontWeight.SemiBold);
-            Assert.True(Avalonia.Application.Current!.TryGetResource(ReaderFonts.MonoFamilyResource, Avalonia.Application.Current.ActualThemeVariant, out object? monoResource),
-                "The Workspace.Font.Mono resource is missing.");
-            FontFamily mono = Assert.IsType<FontFamily>(monoResource);
-            Assert.Contains(notes.Inlines.OfType<Run>(), run => run.FontFamily.Name == mono.Name);
-            Assert.False(languageNote.IsVisible);
+            Point navPosition = navigation.TranslatePoint(default, window)!.Value;
+            double Offset(int i) => Heading(sections.Children[i]).TranslatePoint(default, Assert.IsAssignableFrom<Control>(scroll.Content))!.Value.Y;
+            scroll.Offset = new Vector(0, Offset(1) + 60);
+            await BooruTestSupport.WaitAsync(() => buttons[1].IsChecked == true, "tracking the active section during scrolling");
+            Assert.Same(buttons[1], Assert.Single(buttons, button => button.IsChecked == true));
+            Assert.Equal(navPosition, navigation.TranslatePoint(default, window)!.Value);
+            foreach (int i in new[] { 2, buttons.Length - 1 })
+            {
+                buttons[i].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => Math.Abs(scroll.Offset.Y - Offset(i)) < 1 && buttons[i].IsChecked == true,
+                    "jumping exactly to a section heading");
+            }
+            tabs.SelectedIndex = 0;
+            tabs.SelectedItem = whatsNew;
+            await BooruTestSupport.WaitAsync(() => scroll.Offset.Y == 0 && buttons[0].IsChecked == true, "reopening at the top");
 
-            Texts.SetLanguage("de");
-            await BooruTestSupport.WaitAsync(() => languageNote.IsVisible
-                && languageNote.Text == Texts.T("about.whatsNewEnglishOnly"), "the German English-only release notes hint");
+            Panel highlights = Rows(sections.Children[0]);
+            BooruReviewTestPlatform.Resize(window, 1100);
+            Assert.True(highlights.Children[1].Bounds.X > highlights.Children[0].Bounds.X);
+            Assert.Equal(highlights.Children[0].Bounds.Y, highlights.Children[1].Bounds.Y);
+            Border wideEntry = Assert.IsType<Border>(Rows(sections.Children[1]).Children[0]);
+            Grid wideHeader = Assert.IsType<Grid>(Toggle(wideEntry).Content);
+            TextBlock wideText = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(wideHeader.Children[^1]).Children[1]);
+            Assert.InRange(wideText.Bounds.Width, 1, 520);
+            BooruReviewTestPlatform.Resize(window, window.MinWidth);
+            Assert.Equal(highlights.Children[0].Bounds.X, highlights.Children[1].Bounds.X);
+            Assert.True(highlights.Children[1].Bounds.Y > highlights.Children[0].Bounds.Y);
 
-            Assert.Equal("Das Wichtigste", Assert.IsType<Button>(navigation.Children[0]).Content);
-            Assert.Equal("Das Wichtigste", Assert.IsType<TextBlock>(((StackPanel)sections.Children[0]).Children[0]).Text);
-            Assert.True(detail.IsExpanded);
-            Assert.Equal(Texts.T("action.details"), detail.Header);
-
-            Texts.SetLanguage("en");
-            await BooruTestSupport.WaitAsync(() => !languageNote.IsVisible, "hiding the English-only hint in English");
-
-            // Unavailable release notes stay silent about the English-only note even in non-English locales.
-            Texts.SetLanguage("de");
-            missingWindow = new AboutWindow(null, informationalVersion: "0.0.0-missing");
-            missingWindow.SelectWhatsNewTab();
-            missingWindow.Show();
-            TextBlock missingNote = missingWindow.FindControl<TextBlock>("WhatsNewLanguageNote")!;
-            SelectableTextBlock missingNotes = missingWindow.FindControl<SelectableTextBlock>("WhatsNewUnavailable")!;
-            await BooruTestSupport.WaitAsync(() => TopLevel.GetTopLevel(missingNotes) == missingWindow
-                && missingNotes.IsEffectivelyVisible && missingNotes.Bounds.Height > 0, "the unavailable What's new fallback");
-            Assert.False(missingNote.IsVisible);
+            string[] keys = ["highlights", "added", "improved", "fixed", "platforms"];
+            Assert.Equal(12, Texts.Languages.Count);
+            foreach (var language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                BooruComponentDispatcher.DrainJobs();
+                window.UpdateLayout();
+                Assert.Equal(Texts.T("about.tab.whatsNew"), whatsNew.Header);
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    TextBlock label = Assert.IsType<TextBlock>(buttons[i].Content);
+                    string key = "about.whatsNew." + keys[i];
+                    Assert.NotNull(Texts.Own(key));
+                    Assert.Equal(Texts.T(key), label.Text);
+                    Assert.True(double.IsNaN(buttons[i].Width));
+                    Assert.True(buttons[i].Bounds.Right <= navigation.Bounds.Width + 1);
+                    Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+                    Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+                }
+            }
         }
         finally
         {
-            missingWindow?.Close();
-            window?.Close();
+            window.Close();
             Texts.SetLanguage(previousLanguage);
         }
     });

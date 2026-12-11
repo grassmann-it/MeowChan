@@ -114,13 +114,15 @@ public partial class MainWindow
         hasBundledNotes && !string.IsNullOrWhiteSpace(currentVersion)
         && !string.Equals(seenVersion, currentVersion, StringComparison.Ordinal);
 
-    internal void OfferWhatsNewAfterUpgradeIfNeeded()
+    private async Task OfferWhatsNewAfterUpgradeIfNeededAsync()
     {
         if (_whatsNewUpgradeHandled || _isClosing || !_restoreCompleted || !_config.AllowsOrdinaryWrites) return;
         string currentVersion = Config.CurrentInstalledVersion();
+        if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes: true)) return;
         bool hasBundledNotes = false;
-        try { hasBundledNotes = AboutReleaseNotes.ReadBundled(currentVersion) != null; }
+        try { hasBundledNotes = await Task.Run(() => AboutReleaseNotes.ReadBundled(currentVersion) != null); }
         catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
+        if (_whatsNewUpgradeHandled || _isClosing || !_config.AllowsOrdinaryWrites) return;
         if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes)) return;
         _whatsNewUpgradeHandled = true;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(c => c.WhatsNewSeenVersion = currentVersion), "whatsNew.seen");
