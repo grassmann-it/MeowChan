@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
@@ -100,6 +103,34 @@ public sealed class BooruSidebarInteractionTests
         Assert.False(filter.IsEffectivelyVisible);
         Assert.Equal("cat", model.Search.View.Input);
         Assert.Equal(1, harness.Search.Requests);
+    });
+
+    [Fact]
+    public void GalleryUsesAccentForSavingOnStageInDetailsAndInViewer() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve();
+        Search(model, view);
+        Assert.True(view.OpenGallery("101"));
+        Settle(window);
+        Check(ById<Button>(Sidebar(view), "BooruPanelBooruLoad:101"));
+        view.RestoreMediaSidebar(open: false);
+        Settle(window);
+        Check(view.Gallery.DownloadButton);
+
+        BooruGalleryToolbar toolbar = new("BooruViewer", popout: true);
+        window.Content = toolbar;
+        toolbar.Present(model.Search.View.Rows[0], 0, 3, selected: false);
+        Settle(window);
+        Check(toolbar.Download);
+
+        void Check(Button save)
+        {
+            Assert.True(save.IsEffectivelyVisible && save.IsEffectivelyEnabled);
+            Assert.Equal(Colour("Workspace.Accent"), Assert.IsAssignableFrom<ISolidColorBrush>(save.Background).Color);
+            Assert.Equal(Colour("Workspace.OnAccent"), Assert.IsAssignableFrom<ISolidColorBrush>(save.Foreground).Color);
+        }
+
+        Color Colour(string name) => Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, name)).Color;
     });
 
     private static BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with
