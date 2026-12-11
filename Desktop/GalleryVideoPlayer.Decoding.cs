@@ -35,6 +35,7 @@ internal sealed partial class GalleryVideoPlayer
         }
         try
         {
+            playback.Surface?.ResumeCapture();
             StartFrameProbe(playback);
             if (playback.Player.Play(playback.Media)) return true;
         }
@@ -49,6 +50,7 @@ internal sealed partial class GalleryVideoPlayer
     private void StopNative(Playback playback)
     {
         playback.Probe = null;
+        playback.Surface?.StopCapture();
         playback.Player.Stop();
         ReleaseDecoderMarker(playback);
     }

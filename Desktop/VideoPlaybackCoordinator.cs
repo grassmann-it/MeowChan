@@ -59,6 +59,7 @@ internal sealed class VideoPlaybackHost
     private readonly Control _control;
     private readonly Action<bool> _changed;
     private readonly List<Visual> _observedVisuals = [];
+    private Window? _window;
 
     internal VideoPlaybackHost(Control control, Action<bool> changed)
     {
@@ -75,7 +76,11 @@ internal sealed class VideoPlaybackHost
 
     internal static bool CanPlay(Control control) =>
         control.IsAttachedToVisualTree() && control.IsEffectivelyVisible
-        && (TopLevel.GetTopLevel(control) is not Window window || window.IsVisible && window.WindowState != WindowState.Minimized);
+        && (ContainingWindow(control) is not { } window || window.IsVisible && window.WindowState != WindowState.Minimized);
+
+    // The Window can sit below a visual root that holds its decorations.
+    private static Window? ContainingWindow(Control control) =>
+        TopLevel.GetTopLevel(control) as Window ?? control.FindAncestorOfType<Window>();
 
     private bool _visible;
 
@@ -83,11 +88,14 @@ internal sealed class VideoPlaybackHost
     {
         UnwatchVisuals();
         if (_control.IsAttachedToVisualTree())
+        {
             foreach (Visual visual in _control.GetSelfAndVisualAncestors())
-            {
                 _observedVisuals.Add(visual);
+            _window = ContainingWindow(_control);
+            if (_window != null && !_observedVisuals.Contains(_window)) _observedVisuals.Add(_window);
+            foreach (Visual visual in _observedVisuals)
                 visual.PropertyChanged += OnVisualChanged;
-            }
+        }
         Refresh();
     }
 
@@ -95,6 +103,7 @@ internal sealed class VideoPlaybackHost
     {
         foreach (Visual visual in _observedVisuals) visual.PropertyChanged -= OnVisualChanged;
         _observedVisuals.Clear();
+        _window = null;
     }
 
     private void OnVisualChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
@@ -106,7 +115,7 @@ internal sealed class VideoPlaybackHost
     // framework may still be propagating effective visibility through descendants.
     private void Refresh() => SetVisible(_observedVisuals.Count != 0
         && _observedVisuals.TrueForAll(static visual => visual.IsVisible)
-        && (_observedVisuals[^1] is not Window window || window.WindowState != WindowState.Minimized));
+        && _window?.WindowState != WindowState.Minimized);
 
     private void SetVisible(bool visible)
     {

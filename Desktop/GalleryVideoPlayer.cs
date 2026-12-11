@@ -36,6 +36,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 {
     internal const double NativeMinimumHeight = 100;
+    private static readonly TimeSpan PausedPictureRefresh = TimeSpan.FromSeconds(1);
     private readonly VideoView _video = new() { Name = "GalleryNativeVideo", MinHeight = NativeMinimumHeight };
     private readonly Image _softwareVideo = new() { Name = "GallerySoftwareVideo", MinHeight = NativeMinimumHeight, Stretch = Avalonia.Media.Stretch.Uniform };
     // Status and time belong to the themed transport below the black media viewport.
@@ -304,6 +305,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         }
         else requested = _intent.Set(generation, mode);
         if (requested == null) return Task.CompletedTask;
+        if (mode != VideoPlaybackMode.Playing) StopPlaybackTimers();
         if (mode == VideoPlaybackMode.Stopped)
         {
             CancelSeekGesture();
@@ -322,12 +324,15 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             else if (mode == VideoPlaybackMode.Paused)
             {
                 playback.Probe = null;
+                if (player.State == VLCState.Paused) playback.Surface?.PauseCapture();
                 player.SetPause(true);
             }
-            else if (player.State == VLCState.Paused)
+            else if (player.State is VLCState.Paused or VLCState.Playing)
             {
+                // Queue resume even if VLC has yet to acknowledge the preceding pause.
+                playback.Surface?.ResumeCapture();
                 player.SetPause(false);
-                StartFrameProbe(playback);
+                if (playback.Probe == null) StartFrameProbe(playback);
             }
             else if (!player.IsPlaying) PlayCurrent(playback, () => _transportIntent.IsCurrent(command));
         });
@@ -785,6 +790,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private void RefreshTransportPresentation()
     {
         if (UsesSoftwareVideo) SetPlayingForWindowMaterial(IsEffectivelyVisible && _isPlaying);
+        UpdateScrubWatchdog();
         void ActionName(Control control, string id, string label)
         {
             string tip = CommandCatalog.ShortcutTooltipDisplay(id, ShortcutContext) is string gesture ? label + " · " + gesture : label;
@@ -1060,8 +1066,18 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     if (!_hoverPreview) RequestAudioTrackRefresh(generation, ownedPlayer);
                 });
             };
-            player.Paused += (_, _) => PostPlayerIntent(intent =>
-            { if (intent.Mode == VideoPlaybackMode.Paused) { _isPlaying = false; RefreshTransportPresentation(); } });
+            player.Paused += (_, _) =>
+            {
+                if (!CurrentPlayer() || _intent.Current.Mode != VideoPlaybackMode.Paused) return;
+                surfaceForEvents?.PauseCapture();
+                PostPlayer(() =>
+                {
+                    if (_intent.Current.Mode != VideoPlaybackMode.Paused) return;
+                    _isPlaying = false;
+                    StopPlaybackTimers();
+                    RefreshTransportPresentation();
+                });
+            };
             player.Stopped += (_, _) => PostPlayerIntent(intent =>
             {
                 if (intent.Mode != VideoPlaybackMode.Stopped) return;
@@ -1089,11 +1105,12 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             });
             player.TimeChanged += (_, args) =>
             {
-                if (_hoverPreview) return;
+                if (_hoverPreview || !CurrentPlayer() || _intent.Current.Mode != VideoPlaybackMode.Playing) return;
                 long revision = _timeline.Revision;
-                PostPlayer(() =>
+                PostPlayerIntent(intent =>
                 {
-                    if (!_ended && _timeline.Observe(generation, revision, args.Time))
+                    if (intent.Mode != VideoPlaybackMode.Playing || _ended) return;
+                    if (_timeline.Observe(generation, revision, args.Time))
                     {
                         RenderTime();
                         CheckAbLoop(args.Time);
@@ -1115,6 +1132,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             player.ESSelected += (_, _) => TrackChanged();
             player.EndReached += (_, _) =>
             {
+                if (!CurrentPlayer()) return;
+                surfaceForEvents?.StopCapture();
                 // A seek to the terminal position is an interaction, not slideshow progress.
                 bool naturalEnd = !_timeline.HasGesture && !_timeline.HasPendingSeek;
                 VideoPlaybackIntentStamp intent = _intent.Current;
@@ -1125,7 +1144,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     if (!_intent.TryAcceptEnd(intent)) return;
                     _ended = _length > 0;
                     if (_ended) { _canSeek = _knownSeekable; UpdateTime(_length); EnableTransport(true); }
-                    _isPlaying = false; RefreshTransportPresentation();
+                    _isPlaying = false;
+                    StopPlaybackTimers();
+                    RefreshTransportPresentation();
                     if (_length <= 0) QueueDecodeFailure(ownedPlayer, generation, VideoDecodeFailure.NoFrame);
                     // A loop whose B lies at the very end meets the natural end first: it returns to A as well.
                     else if (_abLoop.IsActive && JumpToLoopStart()) { }
@@ -1351,7 +1372,11 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             try
             {
                 using (PerformanceDiagnostics.Measure("video.seek.set-time", revision: request.Generation))
+                {
+                    if (_intent.Current.Mode == VideoPlaybackMode.Paused)
+                        playback.Surface?.RequestPausedRefresh(PausedPictureRefresh);
                     player.Time = position;
+                }
                 if (Math.Abs(player.Time - position) > 250)
                 {
                     try { await observed.Task.WaitAsync(TimeSpan.FromMilliseconds(500), playback.Token).ConfigureAwait(false); }
@@ -1561,6 +1586,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         if (!Dispatcher.UIThread.CheckAccess()) return StopOnUiAsync();
         _claimGeneration = 0;
         _intent.Set(_generation, VideoPlaybackMode.Stopped);
+        Volatile.Read(ref _playback)?.Surface?.StopCapture();
+        StopPlaybackTimers();
         CancelScrubPreviewRequest();
         CancelSeekGesture();
         Task cleanup = _lifetime.StopAsync();
@@ -1611,6 +1638,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         if (playback == null || playback.Generation > notNewerThan) return;
         playback.Retired = true;
         playback.Probe = null;
+        playback.Surface?.StopCapture();
         bool watching = _lifetime.Cleanup.Begin(notNewerThan);
         _lifetime.Cleanup.Owns("native operation, player/drawable, callback roots, media/input, verified stream, native file, engine");
         try
@@ -1699,6 +1727,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _claimGeneration = 0;
         ReleaseInlineHost = null;
         _intent.Set(_generation, VideoPlaybackMode.Stopped);
+        Volatile.Read(ref _playback)?.Surface?.StopCapture();
+        StopPlaybackTimers();
         CancelSeekGesture();
         Task cleanup = _lifetime.DisposeAsync();
         VideoPlaybackCoordinator.Shared.Release(this, cleanup);

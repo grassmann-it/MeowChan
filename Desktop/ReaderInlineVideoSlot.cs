@@ -307,26 +307,6 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         {
             if (!visible) HidePlayback();
         });
-        // The Window can sit below the visual root that holds its decorations.
-        // Observe minimization on the containing Window itself.
-        Window? window = null;
-        void OnWindowStateChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
-        {
-            if (change.Property == Window.WindowStateProperty && window?.WindowState == WindowState.Minimized)
-                HidePlayback();
-        }
-        void WatchWindow()
-        {
-            window = TopLevel.GetTopLevel(area) as Window;
-            if (window != null) window.PropertyChanged += OnWindowStateChanged;
-        }
-        area.AttachedToVisualTree += (_, _) => WatchWindow();
-        area.DetachedFromVisualTree += (_, _) =>
-        {
-            if (window != null) window.PropertyChanged -= OnWindowStateChanged;
-            window = null;
-        };
-        if (area.IsAttachedToVisualTree()) WatchWindow();
         // Keys on the video's own surface (not its buttons, which handle Enter and Space themselves): Enter and Space play or pause, the
         // reader's video keys act on it (bubble). The reader's navigation keys come first (tunnel): the timeline never keeps the arrows.
         if (silentPreview) return;
