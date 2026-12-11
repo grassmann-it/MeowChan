@@ -72,7 +72,7 @@ public partial class MainWindow
             : id switch
             {
                 "thread.read" => frozen.Threads.Length == 1 ? "menu.unavailable.nothingCaptured" : "menu.unavailable.singleThread",
-                "watch.check" => "menu.unavailable.nothingToCheck",
+                "watch.check" => _session.Projection.IsPaused ? "check.paused" : "menu.unavailable.nothingToCheck",
                 "watch.retry-media" => "menu.unavailable.nothingToRetry",
                 _ => "menu.unavailable.selection"
             });
