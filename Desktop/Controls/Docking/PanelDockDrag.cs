@@ -141,7 +141,6 @@ internal sealed class PanelDockDrag
             {
                 PanelDragEdge.Left => MediaPanelKeys.PlacementLeftCommandId,
                 PanelDragEdge.Right => MediaPanelKeys.PlacementRightCommandId,
-                PanelDragEdge.Top => MediaPanelKeys.PlacementTopCommandId,
                 _ => MediaPanelKeys.PlacementBottomCommandId
             };
             // Dock zones keep their own highlighted and disabled opacity styles.

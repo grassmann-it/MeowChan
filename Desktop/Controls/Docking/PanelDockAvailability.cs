@@ -4,9 +4,9 @@ namespace MeowChan.Desktop.Controls.Docking;
 
 internal static class PanelDockAvailability
 {
-    private static readonly PanelDragEdge[] Windows = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Bottom, PanelDragEdge.Top];
-    private static readonly PanelDragEdge[] MacOS = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Bottom, PanelDragEdge.Top];
-    private static readonly PanelDragEdge[] Other = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Bottom, PanelDragEdge.Top];
+    private static readonly PanelDragEdge[] Windows = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Bottom];
+    private static readonly PanelDragEdge[] MacOS = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Bottom];
+    private static readonly PanelDragEdge[] Other = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Bottom];
 
     private static readonly PanelDragEdge[] Current = OperatingSystem.IsWindows() ? Windows
         : OperatingSystem.IsMacOS() ? MacOS : Other;
@@ -24,7 +24,6 @@ internal static class PanelDockAvailability
         MediaSidebarPlacement.FixedRight => Allows(PanelDragEdge.Right),
         MediaSidebarPlacement.Right => SideAllowed,
         MediaSidebarPlacement.Bottom => Allows(PanelDragEdge.Bottom),
-        MediaSidebarPlacement.Top => Allows(PanelDragEdge.Top),
         _ => true
     };
 }

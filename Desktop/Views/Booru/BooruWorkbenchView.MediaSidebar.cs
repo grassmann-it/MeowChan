@@ -54,7 +54,6 @@ internal sealed partial class BooruWorkbenchView
     private AdaptivePanelDock? _sidebarDock;
     private bool _mediaSidebarLayoutLocked;
     private bool _sidebarAtBottom;
-    private bool _sidebarAtTop;
     private bool _sidebarAtLeft;
     private bool _sidebarCollapsedByWidth;
     private bool _sidebarCollapsedByHeight;
@@ -93,7 +92,7 @@ internal sealed partial class BooruWorkbenchView
     internal Control? ResultsPaneFocusScope => _mediaHitsHost;
 
     internal bool IsMediaSidebarShown => _mediaSidebar.IsVisible;
-    internal bool IsMediaSidebarAtBottom => _sidebarAtBottom && !_sidebarAtTop;
+    internal bool IsMediaSidebarAtBottom => _sidebarAtBottom;
     internal bool IsMediaSidebarCollapsedByWidth => _sidebarCollapsedByWidth;
     internal bool IsMediaSidebarCollapsedByHeight => _sidebarCollapsedByHeight;
     internal MediaSidebarPlacement MediaSidebarPlacement => _mediaSidebarPlacement;
@@ -477,8 +476,7 @@ internal sealed partial class BooruWorkbenchView
             recordHistory: supported && _mediaSidebarOpen && measured);
 
         bool visible = supported && _mediaSidebarOpen && dockPlan.IsShown;
-        bool atBottom = visible && dockPlan.IsHorizontal;
-        bool atTop = visible && dockPlan.IsTop;
+        bool atBottom = visible && dockPlan.IsBottom;
         _sidebarCollapsedByWidth = supported && _mediaSidebarOpen && measured && !dockPlan.IsShown && dockPlan.CollapsedByWidth;
         _sidebarCollapsedByHeight = supported && _mediaSidebarOpen && measured && !dockPlan.IsShown && dockPlan.CollapsedByHeight;
 
@@ -501,22 +499,20 @@ internal sealed partial class BooruWorkbenchView
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
         bool atLeft = visible && !atBottom && MediaSidebarOnLeft;
-        bool dockEdgeChanged = visible && wasVisible && (atBottom != _sidebarAtBottom || atTop != _sidebarAtTop || atLeft != _sidebarAtLeft);
+        bool dockEdgeChanged = visible && wasVisible && (atBottom != _sidebarAtBottom || atLeft != _sidebarAtLeft);
         Vector? resultOffset = dockEdgeChanged && !gallery ? _resultScroll.Offset : null;
         Control? scrollAnchor = resultOffset is { Y: > 0 } previous && _tiles is { } tiles
             ? tiles.Children.FirstOrDefault(tile => tile.Bounds.Bottom > previous.Y)
             : null;
         double anchorTop = scrollAnchor?.Bounds.Top ?? 0;
         _sidebarAtBottom = atBottom;
-        _sidebarAtTop = atTop;
         _sidebarAtLeft = atLeft;
         _mediaSidebar.IsBottomDock = atBottom;
         _mediaSidebarColumn.IsVisible = _mediaSidebar.IsVisible = visible;
         // The post's download is visible exactly once: in the panel while it is shown, else on the gallery stage.
         _gallery.ShowStageOverlays = gallery && supported && _gallery.CurrentPostId is not null && !visible;
         _mediaSidebar.Classes.Set(ToastHost.RightPaneClass, visible && !atBottom && !MediaSidebarOnLeft);
-        _mediaSidebar.Classes.Set(ToastHost.BottomBarClass, visible && atBottom && !atTop);
-        _mediaSidebar.Classes.Set(ToastHost.TopBarClass, visible && atTop);
+        _mediaSidebar.Classes.Set(ToastHost.BottomBarClass, visible && atBottom);
         // In the gallery the stage shows the post: the panel holds no picture of its own and requests no sample. Back in the
         // list or grid the panel presents its post again, so it decodes its preview anew.
         if (_mediaSidebar.ShowPreview == gallery)
@@ -530,8 +526,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.ShowSourceTags = showSourceTags;
         if (visible && !wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar,
-                atTop ? MeowChan.Desktop.Motion.DockEdge.Top
-                : atBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
+                atBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
                 : MediaSidebarOnLeft ? MeowChan.Desktop.Motion.DockEdge.Left : MeowChan.Desktop.Motion.DockEdge.Right);
         else if (!visible && wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_mediaSidebar);
@@ -823,14 +818,12 @@ internal sealed partial class BooruWorkbenchView
             ApplyMediaSidebarDockHeight,
             () => _mediaSidebar.IsVisible && _sidebarAtBottom,
             "media.panel.resize",
-            canResize: () => !_mediaSidebarLayoutLocked,
-            atTop: () => _sidebarAtTop);
+            canResize: () => !_mediaSidebarLayoutLocked);
 
     private void ApplyMediaSidebarLayout(bool visible, AdaptiveMediaDockPlan dockPlan)
     {
         if (_mediaLayout is not { } layout) return;
-        bool atBottom = visible && dockPlan.IsHorizontal;
-        bool atTop = visible && dockPlan.IsTop;
+        bool atBottom = visible && dockPlan.IsBottom;
         PanelResizeGrip? handle = visible ? EnsureMediaHandle(layout) : _mediaHandle;
         if (handle != null)
         {
@@ -845,9 +838,13 @@ internal sealed partial class BooruWorkbenchView
         {
             _mediaDockState.AppliedBottomHeight = dockPlan.BottomHeight;
             _mediaSidebarColumns = null;
-            double minimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
+            while (rows.Count < 3) rows.Add(new RowDefinition(new GridLength(0)));
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = Math.Min(
+                AdaptiveMediaDockRules.ContentMinimumHeight,
                 Math.Max(0, MediaSidebarAvailableHeight() - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-            HorizontalDockRows tracks = HorizontalDockRows.Apply(rows, 0, atTop, dockPlan.BottomHeight, minimum);
+            rows[1].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
+            rows[2].Height = new GridLength(dockPlan.BottomHeight);
             ColumnDefinitions definitions = layout.ColumnDefinitions;
             for (int i = 0; i < 3; i++)
             {
@@ -857,15 +854,15 @@ internal sealed partial class BooruWorkbenchView
             }
             if (_mediaHitsHost != null)
             {
-                Grid.SetRow(_mediaHitsHost, tracks.Content);
+                Grid.SetRow(_mediaHitsHost, 0);
                 Grid.SetColumn(_mediaHitsHost, 0);
             }
             if (handle != null)
             {
-                Grid.SetRow(handle, tracks.Grip);
+                Grid.SetRow(handle, 1);
                 Grid.SetColumn(handle, 0);
             }
-            Grid.SetRow(_mediaSidebarColumn, tracks.Dock);
+            Grid.SetRow(_mediaSidebarColumn, 2);
             Grid.SetColumn(_mediaSidebarColumn, 0);
             _mediaSidebarColumn.Margin = default;
             return;
@@ -873,7 +870,9 @@ internal sealed partial class BooruWorkbenchView
 
         _mediaDockState.ResetAppliedBottom();
         if (rows.Count == 0) rows.Add(new RowDefinition(GridLength.Star));
-        HorizontalDockRows.Clear(rows, 0);
+        rows[0].Height = GridLength.Star;
+        rows[0].MinHeight = 0;
+        while (rows.Count > 1) rows.RemoveAt(rows.Count - 1);
         bool onLeft = visible && MediaSidebarOnLeft;
         if (_mediaHitsHost != null)
         {

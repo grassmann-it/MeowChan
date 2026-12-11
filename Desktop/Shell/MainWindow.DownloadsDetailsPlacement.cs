@@ -6,7 +6,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -18,7 +17,6 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _downloadsDetailsAtBottom;
-    private bool _downloadsDetailsAtTop;
     private bool _downloadsDetailsOnLeft;
     private bool _downloadsDetailsBar;
     private bool _downloadsDetailsFullHeight;
@@ -41,7 +39,7 @@ public partial class MainWindow
         DownloadsDetailsGrip.ResizeStarted = () => _downloadsDetailsDragOrigin = _downloadsDetailsFit.Height;
         DownloadsDetailsGrip.ResizeMoved = delta =>
         {
-            _downloadsDetailsDrag = DetailsDockRules.Snap(_downloadsDetailsDragOrigin + (_downloadsDetailsAtTop ? delta : -delta), _downloadsDetailsAvailable,
+            _downloadsDetailsDrag = DetailsDockRules.Snap(_downloadsDetailsDragOrigin - delta, _downloadsDetailsAvailable,
                 _downloadsDetailsListMinimum, !DownloadsDetailsGrip.ShiftDown);
             UpdateWorkspaceLayout();
         };
@@ -55,27 +53,25 @@ public partial class MainWindow
         DownloadsDetailsGrip.ResetRequested = CycleDownloadsDetailsSize;
     }
 
-    private void ApplyDownloadsDetailsPlacement(bool bottom, bool top, bool left, bool visible, double tableHeaderHeight, double feedbackListMinimum)
+    private void ApplyDownloadsDetailsPlacement(bool bottom, bool left, bool visible, double tableHeaderHeight, double feedbackListMinimum)
     {
         if (!visible) ClearInspectorMediaPostOrigin();
         bool returnGripFocus = !bottom && (DownloadsDetailsGrip.IsFocused || DownloadsDetailsControls.IsKeyboardFocusWithin)
             || bottom && WorkspaceInspectorSplitter.IsFocused;
         bool contentOpen = visible && (DownloadsStageOpen || DownloadsSplitInUse);
         if (!contentOpen) _keepDownloadsDockContent = false;
-        if (bottom != _downloadsDetailsAtBottom || top != _downloadsDetailsAtTop || left != _downloadsDetailsOnLeft)
+        if (bottom != _downloadsDetailsAtBottom || left != _downloadsDetailsOnLeft)
         {
             if (visible && WorkspaceInspector.IsVisible) BeginDownloadsDockMove();
             _downloadsDetailsAtBottom = bottom;
-            bool changedVerticalEdge = top != _downloadsDetailsAtTop;
-            _downloadsDetailsAtTop = top;
             _downloadsDetailsOnLeft = left;
-            if (!bottom || changedVerticalEdge)
+            if (!bottom)
             {
                 _downloadsDetailsFullHeight = false;
                 _downloadsDetailsDrag = null;
             }
             // Keep the preview in the visual tree while the dock changes edges.
-            Grid.SetRow(WorkspaceInspector, bottom && !top ? 2 : 0);
+            Grid.SetRow(WorkspaceInspector, bottom ? 2 : 0);
             UpdateInspectorInfoSectionsLayout();
             QueueInspectorContentLayout();
         }
@@ -95,8 +91,6 @@ public partial class MainWindow
         DetailsDockFit fit = bottom
             ? DetailsDockRules.Fit(wish.Item1, wish.Item2, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum)
             : default;
-        double toolbarHeight = DownloadsResultsHeader.Bounds.Height;
-        if (top && fit.ListHidden) fit = fit with { Height = Math.Max(0, fit.Height - toolbarHeight) };
         if (bottom && _keepDownloadsDockContent && !_downloadsDetailsDrag.HasValue && !fit.ListHidden)
         {
             double minimum = Math.Min(DownloadsActivePreviewMinimumHeight(bottom: true), _downloadsDetailsAvailable - _downloadsDetailsListMinimum);
@@ -108,8 +102,7 @@ public partial class MainWindow
             || InspectorPreviewHeader.IsKeyboardFocusWithin || InspectorProblemsBody.IsKeyboardFocusWithin
             || DownloadsWatcherInspector.IsKeyboardFocusWithin
             || DownloadsWatcherResultsBody.IsKeyboardFocusWithin);
-        bool focusList = fit.ListHidden && DownloadsPanel.IsKeyboardFocusWithin
-            && (!top || !DownloadsResultsHeader.IsKeyboardFocusWithin);
+        bool focusList = fit.ListHidden && DownloadsPanel.IsKeyboardFocusWithin;
         bool barChanged = _downloadsDetailsBar != bar;
         bool fitChanged = _downloadsDetailsFit != fit;
         bool wasListHidden = _downloadsDetailsFit.ListHidden;
@@ -134,29 +127,11 @@ public partial class MainWindow
         double listMinimum = bottom ? Math.Min(_downloadsDetailsListMinimum, Math.Max(0, _downloadsDetailsAvailable - fit.Height)) : 0;
         double intakeHeight = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
         rows[0].MinHeight = fit.ListHidden ? 0 : intakeHeight + Math.Max(listMinimum, feedbackListMinimum);
-        rows[0].Height = fit.ListHidden && !top ? GridLength.Auto : GridLength.Star;
-        DownloadsPanel.IsVisible = top || !fit.ListHidden;
+        rows[0].Height = fit.ListHidden ? GridLength.Auto : GridLength.Star;
+        DownloadsPanel.IsVisible = !fit.ListHidden;
         double grip = bottom && !fit.ListHidden ? Math.Min(DetailsDockRules.Grip, fit.Height) : 0;
-        double dockHeight = Math.Max(0, fit.Height - grip);
-        rows[1].Height = new GridLength(top ? 0 : grip);
-        rows[2].Height = new GridLength(bottom && !top ? dockHeight : 0);
-        // Keep the intake and results toolbar mounted above the top dock.
-        DownloadsResultsLayout.RowDefinitions[1].Height = new GridLength(top ? fit.Height : 0);
-        ArrangeEmptyLayer(DownloadsThreadsEmptyLayer);
-        ArrangeEmptyLayer(DownloadsBoardsEmptyLayer);
-        ArrangeEmptyLayer(DownloadsWatchersEmptyLayer);
-        void ArrangeEmptyLayer(Control layer)
-        {
-            Grid.SetRow(layer, top ? 2 : 0);
-            Grid.SetRowSpan(layer, top ? 1 : 3);
-        }
-        double topOffset = intakeHeight + DownloadsPanel.BorderThickness.Top + DownloadsPanel.Padding.Top + toolbarHeight;
-        WorkspaceInspector.VerticalAlignment = DownloadsDetailsGrip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        WorkspaceInspector.Height = top ? dockHeight : double.NaN;
-        if (top) WorkspaceInspector.Margin = new Thickness(0, topOffset, 0, 0);
-        Grid.SetRow(DownloadsDetailsGrip, top ? 0 : 1);
-        DownloadsDetailsGrip.Height = top ? grip : double.NaN;
-        DownloadsDetailsGrip.Margin = top ? new Thickness(0, topOffset + dockHeight, 0, 0) : default;
+        rows[1].Height = new GridLength(grip);
+        rows[2].Height = new GridLength(bottom ? Math.Max(0, fit.Height - grip) : 0);
         DownloadsDetailsGrip.IsVisible = grip > 0;
         DownloadsDetailsControls.IsVisible = bottom;
         DownloadsDetailsCollapse.IsVisible = bottom && !fit.ListHidden;
@@ -256,9 +231,8 @@ public partial class MainWindow
             case Key.End: SetDownloadsDetailsSize(DetailsDockSize.Compact); return true;
             case Key.Up:
             case Key.Down:
-                bool grow = _downloadsDetailsAtTop ? key == Key.Down : key == Key.Up;
-                double height = _downloadsDetailsFit.Height + (grow ? DetailsDockRules.KeyStep : -DetailsDockRules.KeyStep);
-                if (_downloadsDetailsBar && grow) ToggleDownloadsDetailsCollapsed();
+                double height = _downloadsDetailsFit.Height + (key == Key.Up ? DetailsDockRules.KeyStep : -DetailsDockRules.KeyStep);
+                if (_downloadsDetailsBar && key == Key.Up) ToggleDownloadsDetailsCollapsed();
                 else
                 {
                     var snap = DetailsDockRules.Snap(height, _downloadsDetailsAvailable, _downloadsDetailsListMinimum, magnet: false);
@@ -333,10 +307,9 @@ public partial class MainWindow
         DownloadsDetailsGrip.SetText(Texts.T("detail.dock.resize"), Texts.T("detail.dock.resizeHint"));
         AutomationProperties.SetItemStatus(DownloadsDetailsGrip, size);
         SetInspectorText(DownloadsDetailsAnnouncement, _downloadsDetailsAtBottom ? size : null);
-        bool expandDown = _downloadsDetailsAtTop;
-        ApplyDownloadsDetailsButton(DownloadsDetailsCollapse, _downloadsDetailsBar != expandDown ? "chevron-up" : "chevron-down",
+        ApplyDownloadsDetailsButton(DownloadsDetailsCollapse, _downloadsDetailsBar ? "chevron-up" : "chevron-down",
             _downloadsDetailsBar ? "detail.dock.expand" : "detail.dock.collapse");
-        ApplyDownloadsDetailsButton(DownloadsDetailsFull, _downloadsDetailsFullHeight != expandDown ? "chevrons-down" : "chevrons-up",
+        ApplyDownloadsDetailsButton(DownloadsDetailsFull, _downloadsDetailsFullHeight ? "chevrons-down" : "chevrons-up",
             _downloadsDetailsFullHeight ? "detail.dock.restore" : "detail.dock.maximize");
         ApplyDownloadsDetailsButton(DownloadsDetailsPrevious, "chevron-left", "detail.dock.previous");
         ApplyDownloadsDetailsButton(DownloadsDetailsNext, "chevron-right", "detail.dock.next");

@@ -104,9 +104,6 @@ internal sealed class AdaptivePanelDock
             case MediaLayoutMenu.PanelPlacementBottomId:
                 _place(MediaSidebarPlacement.Bottom, side);
                 break;
-            case MediaLayoutMenu.PanelPlacementTopId:
-                _place(MediaSidebarPlacement.Top, side);
-                break;
             case MediaLayoutMenu.PanelPlacementAutoId:
                 _place(MediaSidebarPlacement.Auto, side);
                 break;

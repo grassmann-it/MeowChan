@@ -55,7 +55,6 @@ internal static class MediaPanelKeys
     internal const string ToggleCommandId = "media.panel.toggle";
     internal const string PlacementLeftCommandId = "media.panel.placement.left";
     internal const string PlacementRightCommandId = "media.panel.placement.right";
-    internal const string PlacementTopCommandId = "media.panel.placement.top";
     internal const string PlacementBottomCommandId = "media.panel.placement.bottom";
     internal const string PlacementAutoCommandId = "media.panel.placement.auto";
 
@@ -64,7 +63,6 @@ internal static class MediaPanelKeys
         PlacementLeftCommandId,
         PlacementRightCommandId,
         PlacementBottomCommandId,
-        PlacementTopCommandId,
         PlacementAutoCommandId
     ];
 

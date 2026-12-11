@@ -170,7 +170,7 @@ public partial class MainWindow
         if (row is MediaLayoutMenu.PanelSideLeftId or MediaLayoutMenu.PanelSideRightId && height > DownloadsSideDockAvailableHeight)
             return Texts.T("media.layout.panelPlacement.needsHeight", Math.Ceiling(height));
         double width = DownloadsActivePreviewMinimumWidth(bottom: true);
-        if (row is MediaLayoutMenu.PanelPlacementBottomId or MediaLayoutMenu.PanelPlacementTopId && width > WorkspaceContentGrid.Bounds.Width)
+        if (row == MediaLayoutMenu.PanelPlacementBottomId && width > WorkspaceContentGrid.Bounds.Width)
             return Texts.T("media.layout.panelPlacement.needsWidth", Math.Ceiling(width));
         return MediaLayoutMenu.PlacementRoomDisabledReason(row, DownloadsPlacementRoom());
     }
@@ -180,7 +180,6 @@ public partial class MainWindow
         MediaPanelKeys.PlacementLeftCommandId => ThreadPreviewPlacement.Left,
         MediaPanelKeys.PlacementRightCommandId => ThreadPreviewPlacement.Right,
         MediaPanelKeys.PlacementBottomCommandId => ThreadPreviewPlacement.Bottom,
-        MediaPanelKeys.PlacementTopCommandId => ThreadPreviewPlacement.Top,
         MediaPanelKeys.PlacementAutoCommandId => ThreadPreviewPlacement.Auto,
         _ => null
     };
@@ -212,7 +211,6 @@ public partial class MainWindow
         {
             ThreadPreviewPlacement.Left or ThreadPreviewPlacement.Right => MediaSidebarPlacement.Right,
             ThreadPreviewPlacement.Bottom => MediaSidebarPlacement.Bottom,
-            ThreadPreviewPlacement.Top => MediaSidebarPlacement.Top,
             _ => MediaSidebarPlacement.Auto
         };
         MediaPanelSide side = _config.ThreadPreviewPlacement == ThreadPreviewPlacement.Left ? MediaPanelSide.Left : MediaPanelSide.Right;

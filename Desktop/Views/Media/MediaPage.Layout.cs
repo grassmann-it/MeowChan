@@ -466,12 +466,8 @@ public sealed partial class MediaPage
         bool collapseEmptyFocusBottom = _focusMode && dockPlan.IsBottom && _grid.Selection.Count == 0;
         bool panelShown = dockPlan.IsShown && _panelHasItems && !collapseEmptyFocusBottom;
         bool panelOnSide = dockPlan.IsSide && panelShown;
-        bool panelHorizontal = dockPlan.IsHorizontal && panelShown;
-        bool panelAtTop = dockPlan.IsTop && panelShown;
-        (int Index, double Offset)? gridAnchor = panelShown && _panelShown
-            && (panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
-                || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
-                    != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0))
+        bool panelAtBottom = dockPlan.IsBottom && panelShown;
+        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && panelAtBottom != _panelAtBottom
             ? TilePanel()?.CaptureAnchor() : null;
         MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
 
@@ -499,33 +495,34 @@ public sealed partial class MediaPage
             : new Thickness(SidebarMargin, 0, 0, density.MediaGridGap);
 
         bool panelRight = PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right);
-        int panelColumn = panelHorizontal ? 0 : (panelRight ? 2 : 0);
-        int surfaceColumn = panelHorizontal ? 0 : (panelRight ? 0 : 2);
+        int panelColumn = panelAtBottom ? 0 : (panelRight ? 2 : 0);
+        int surfaceColumn = panelAtBottom ? 0 : (panelRight ? 0 : 2);
         // The handle owns the gap when the tag list adjoins the panel.
         double edge = shown && right == panelRight ? 0 : density.SpaceControlGap;
         _panelEdge = edge;
         _appliedPanelWidth = panelOnSide ? panelColumns.PanelWidth : plan.PanelWidth;
 
         RowDefinitions contentRows = content.RowDefinitions;
-        HorizontalDockRows tracks = default;
-        if (panelHorizontal)
+        if (panelAtBottom)
         {
+            while (contentRows.Count < 4) contentRows.Add(new RowDefinition(new GridLength(0)));
             _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
-            double minimum = Math.Min(contentMinimumHeight,
+            contentRows[1].MinHeight = Math.Min(contentMinimumHeight,
                 Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-            tracks = HorizontalDockRows.Apply(contentRows, 1, panelAtTop, dockPlan.BottomHeight, minimum);
+            contentRows[2].Height = new GridLength(AdaptiveMediaDockRules.GripHeight);
+            contentRows[3].Height = new GridLength(dockPlan.BottomHeight);
         }
         else if (contentRows.Count > 2)
         {
             _panelDockState.ResetAppliedBottom();
-            HorizontalDockRows.Clear(contentRows, 1);
+            contentRows[1].MinHeight = 0;
+            while (contentRows.Count > 2) contentRows.RemoveAt(contentRows.Count - 1);
         }
 
         ColumnDefinitions inner = content.ColumnDefinitions;
         Avalonia.Controls.Grid.SetColumn(_pageHeader, surfaceColumn);
         Avalonia.Controls.Grid.SetColumn(surface, surfaceColumn);
-        Avalonia.Controls.Grid.SetRow(surface, panelHorizontal ? tracks.Content : 1);
-        if (panelHorizontal)
+        if (panelAtBottom)
         {
             for (int i = 0; i < 3; i++)
             {
@@ -533,7 +530,7 @@ public sealed partial class MediaPage
                 inner[i].MaxWidth = double.PositiveInfinity;
                 inner[i].Width = i == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             }
-            Avalonia.Controls.Grid.SetRow(_panelHandle, tracks.Grip);
+            Avalonia.Controls.Grid.SetRow(_panelHandle, 2);
             Avalonia.Controls.Grid.SetRowSpan(_panelHandle, 1);
             Avalonia.Controls.Grid.SetColumn(_panelHandle, 0);
         }
@@ -551,11 +548,11 @@ public sealed partial class MediaPage
             inner[surfaceColumn].MaxWidth = double.PositiveInfinity;
             inner[surfaceColumn].Width = new GridLength(1, GridUnitType.Star);
         }
-        ConfigurePanelHandleMode(panelHorizontal);
+        ConfigurePanelHandleMode(panelAtBottom);
         bool handleFocusLost = ApplyHandleLockState(restoreGridFocus: false);
         _panelHandle.IsVisible = panelShown;
         // Tab follows what is seen: panel, handle, grid on the left; grid, handle, panel on the right or bottom.
-        bool gridFirst = panelHorizontal ? !panelAtTop : panelRight;
+        bool gridFirst = panelAtBottom || panelRight;
         KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : 2);
         KeyboardNavigation.SetTabIndex(_panelHandle, 1);
         if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, gridFirst ? 2 : 0);
@@ -563,10 +560,9 @@ public sealed partial class MediaPage
         bool leftBlock = shown && !right || panelOnSide && !panelRight, rightBlock = shown && right || panelOnSide && panelRight;
         double leftInset = leftBlock ? 0 : density.SpaceControlGap;
         double rightInset = rightBlock ? 0 : density.SpaceControlGap;
-        Thickness dockMargin = new(leftInset, 0, rightInset, panelAtTop ? 0 : density.SpaceControlGap);
-        surface.Margin = new Thickness(leftInset, 0, rightInset, panelHorizontal && !panelAtTop ? 0 : density.SpaceControlGap);
-        _panelAtBottom = panelHorizontal;
-        _panelAtTop = panelAtTop;
+        Thickness bottomMargin = new(leftInset, 0, rightInset, density.SpaceControlGap);
+        surface.Margin = new Thickness(leftInset, 0, rightInset, panelAtBottom ? 0 : density.SpaceControlGap);
+        _panelAtBottom = panelAtBottom;
         _panelCollapsed = dockPlan.CollapsedByWidth && !dockPlan.IsShown;
         _panelCollapsedByHeight = dockPlan.CollapsedByHeight && !dockPlan.IsShown;
         bool focusLost = !panelShown && _panelShown && (_panel?.IsKeyboardFocusWithin == true || _panelHandle.IsFocused);
@@ -586,17 +582,16 @@ public sealed partial class MediaPage
         if (_panel is { } panel)
         {
             bool wasVisible = panel.IsVisible;
-            Avalonia.Controls.Grid.SetRow(panel, panelHorizontal ? tracks.Dock : 0);
-            Avalonia.Controls.Grid.SetRowSpan(panel, panelHorizontal ? 1 : 2);
+            Avalonia.Controls.Grid.SetRow(panel, panelAtBottom ? 3 : 0);
+            Avalonia.Controls.Grid.SetRowSpan(panel, panelAtBottom ? 1 : 2);
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
             double tagListRoom = shown ? width + SidebarMargin + HandleWidth : 0;
-            panel.SetDockPlacement(panelHorizontal, Math.Max(0, bodyWidth - tagListRoom - leftInset - rightInset));
+            panel.SetDockPlacement(panelAtBottom, Math.Max(0, bodyWidth - tagListRoom - leftInset - rightInset));
             panel.BorderThickness = default;
             panel.IsVisible = panelShown;
             if (panelShown && !wasVisible)
                 MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel,
-                    panelAtTop ? MeowChan.Desktop.Motion.DockEdge.Top
-                    : panelHorizontal ? MeowChan.Desktop.Motion.DockEdge.Bottom
+                    panelAtBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
                     : panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
             else if (!panelShown && wasVisible)
             {
@@ -612,12 +607,11 @@ public sealed partial class MediaPage
         if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {
-            aligned.Classes.Set(ToastHost.TopBarClass, panelAtTop);
-            if (panelHorizontal)
+            if (panelAtBottom)
             {
-                aligned.Margin = dockMargin;
+                aligned.Margin = bottomMargin;
                 aligned.Classes.Set(ToastHost.RightPaneClass, false);
-                aligned.Classes.Set(ToastHost.BottomBarClass, !panelAtTop);
+                aligned.Classes.Set(ToastHost.BottomBarClass, true);
             }
             else
             {

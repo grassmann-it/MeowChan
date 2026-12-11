@@ -375,7 +375,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         [
             MediaLayoutMenu.TagListId, MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
             MediaLayoutMenu.PanelId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId,
+            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
             MediaLayoutMenu.ChipsId, MediaLayoutMenu.StatusId,
             MediaLayoutMenu.CaptionNameId, MediaLayoutMenu.CaptionTagsId, MediaLayoutMenu.CaptionQueueId, MediaLayoutMenu.CaptionSourceId, MediaLayoutMenu.CaptionDetailsId,
             MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId, MediaLayoutMenu.SizeLargeId,
@@ -419,12 +419,12 @@ public sealed class MediaPageLayoutTests : IDisposable
         {
             MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
             MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId
+            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId
         }, id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
     }
 
     [Fact]
-    public void UnifiedInspectorPlacementRowsSwitchAllPositionsDisableUnfittingOnesAndResetCompletelyWithoutAWindow()
+    public void UnifiedInspectorPlacementRowsSwitchAllFourPositionsDisableUnfittingOnesAndResetCompletelyWithoutAWindow()
     {
         MediaPageLayout custom = MediaPageLayout.Standard with
         {
@@ -436,13 +436,12 @@ public sealed class MediaPageLayoutTests : IDisposable
         };
         MediaPageLayoutChoice start = new(custom, MediaSidebarPlacement.Auto, 420);
 
-        // 1. All placement choices belong to one exclusive group, carry their rebindable command IDs, and transition cleanly.
+        // 1. All four choices belong to one exclusive group, carry their rebindable command IDs, and transition cleanly.
         (string RowId, string CommandId, MediaPanelSide ExpectedSide, MediaSidebarPlacement ExpectedPlacement)[] cases =
         [
             (MediaLayoutMenu.PanelSideLeftId, MediaPanelKeys.PlacementLeftCommandId, MediaPanelSide.Left, MediaSidebarPlacement.Right),
             (MediaLayoutMenu.PanelSideRightId, MediaPanelKeys.PlacementRightCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Right),
             (MediaLayoutMenu.PanelPlacementBottomId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Bottom),
-            (MediaLayoutMenu.PanelPlacementTopId, MediaPanelKeys.PlacementTopCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Top),
             (MediaLayoutMenu.PanelPlacementAutoId, MediaPanelKeys.PlacementAutoCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Auto)
         ];
 
@@ -458,7 +457,7 @@ public sealed class MediaPageLayoutTests : IDisposable
 
             LayoutMenuModel menu = MediaLayoutMenu.Rows(current.Layout, panelPlacement: current.PanelPlacement);
             LayoutMenuRow[] groupRows = menu.Rows.Where(row => row.Group == MediaLayoutMenu.PanelSideGroup).ToArray();
-            Assert.Equal(cases.Length, groupRows.Length);
+            Assert.Equal(4, groupRows.Length);
             LayoutMenuRow checkedRow = Assert.Single(groupRows, row => row.Checked);
             Assert.Equal(rowId, checkedRow.Id);
             Assert.Equal(commandId, checkedRow.CommandId);
@@ -602,7 +601,6 @@ public sealed class MediaPageLayoutTests : IDisposable
             MediaLayoutMenu.PanelSideLeftId,
             MediaLayoutMenu.PanelSideRightId,
             MediaLayoutMenu.PanelPlacementBottomId,
-            MediaLayoutMenu.PanelPlacementTopId,
             MediaLayoutMenu.PanelPlacementAutoId
         ];
         foreach (string positionRowId in lockedPositionRowIds)

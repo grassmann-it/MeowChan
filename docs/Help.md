@@ -2211,13 +2211,12 @@ The panel's edge cycles through 320, 560 and 880 DIP on double-click, within a
 range of 288–1200 DIP as space permits.
 
 Drag the details header or open its **⋯** menu to dock it on the left,
-on the right, above, or below the list. **Automatic** puts it below the Downloads list
+on the right, or below the list. **Automatic** puts it below the Downloads list
 in narrow windows. A fixed side opens as an overlay in narrow windows. On the
 left, the media stage sits at the outer edge, beside the posts or media grid.
-Booru, Media, Archive, Reader, and Tagging offer the same directions.
-A top dock sits below the toolbar and leaves the Downloads URL field above it.
-Resize it at its lower edge. The top and bottom positions share the saved height.
-Drag the bottom dock’s top grip to resize it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
+The Booru results details use the same placement menu and header drag.
+Drag the bottom dock’s top grip to resize
+it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
 the height. MeowChan remembers the height, starting at 300 DIP, with a minimum
 pinned height of 160 DIP and a maximum of 70% of the available content height.
 The dock leaves at least 240 DIP for the list when pinned and opens as an overlay
@@ -2265,15 +2264,13 @@ fest. In den Einstellungen
 findest du auch **Zeilen je Post** (Standard 3, Bereich 1–8) und **Leseaufbau**. Ein Doppelklick auf den Rand wechselt durch 320, 560 und
 880 DIP im verfügbaren Bereich von 288–1200 DIP.
 
-Ziehe am Detailkopf oder öffne dort **⋯**, um die Leiste links, rechts, oberhalb
-oder unterhalb der Liste anzudocken. **Automatisch** platziert sie in schmalen Fenstern
+Ziehe am Detailkopf oder öffne dort **⋯**, um die Leiste links, rechts oder
+unter der Liste anzudocken. **Automatisch** platziert sie in schmalen Fenstern
 unter der Downloadliste. Bei einer festen Seitenposition öffnet sie sich in
 schmalen Fenstern als Überlagerung. Links steht die Medienbühne außen, neben
-den Posts oder dem Medienraster. Booru, Medien, Archiv, Reader und Tagging
-bieten dieselben Richtungen. Oben sitzt das Dock unter der Werkzeugleiste und
-unter dem URL-Feld in Downloads. Ziehe am unteren Rand, um seine Höhe zu
-ändern. Für oben und unten merkt sich MeowChan dieselbe Höhe.
-Ziehe für die Höhe des unteren Docks am
+den Posts oder dem Medienraster. Die Details der Booru-Suchergebnisse lassen
+sich genauso über das Menü oder durch Ziehen am Kopf verschieben.
+Ziehe für die Höhe des gesamten Docks am
 oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
 **Enter** oder Doppelklick stellt die Standardhöhe wieder her. MeowChan
 speichert die Höhe. Der Standard beträgt 300 DIP, angeheftet sind mindestens

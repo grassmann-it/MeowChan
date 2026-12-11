@@ -8727,7 +8727,6 @@
     "media.sidebar.dock.resizeHint": "끌거나 위아래 화살표 키를 누르세요. 두 번 클릭하면 기본 높이로 초기화됩니다.",
     "reader.sidebar.collapsedHeight": "리더 너비와 높이({0}px) 모두 미디어 사이드바를 표시하기에 부족한 동안 숨겨집니다.",
     "media.layout.panelPlacement.bottom": "미디어 사이드바를 아래에",
-    "media.layout.panelPlacement.top": "미디어 사이드바를 위쪽에 배치",
     "media.layout.panelPlacement.auto": "미디어 사이드바: 자동",
     "media.layout.panelPlacement.needsPanel": "위치를 고르려면 미디어 사이드바를 켜세요.",
     "media.layout.panelDrag.hint": "머리글을 끌어 미디어 사이드바를 이동하세요. Esc 키를 누르면 취소됩니다.",
@@ -8739,7 +8738,6 @@
     "media.layout.dockLeft": "왼쪽에 도킹",
     "media.layout.dockRight": "오른쪽에 도킹",
     "media.layout.dockBottom": "아래에 도킹",
-    "media.layout.dockTop": "위쪽에 도킹",
     "media.layout.lockedDrag": "레이아웃이 잠겨 있습니다 · 패널 메뉴에서 잠금을 해제하세요",
     "media.layout.lockedReason": "위치를 바꾸려면 레이아웃 잠금을 해제하세요.",
     "media.layout.reset.locked": "초기화하려면 먼저 레이아웃 잠금을 해제하세요."

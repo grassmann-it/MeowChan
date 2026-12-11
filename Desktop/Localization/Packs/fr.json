@@ -8874,7 +8874,6 @@
     "media.sidebar.dock.resizeHint": "Faites glisser ou utilisez les flèches haut et bas. Un double-clic rétablit la hauteur par défaut.",
     "reader.sidebar.collapsedHeight": "Masqué tant que ni la largeur du lecteur ni la hauteur ({0} px) ne suffisent pour le panneau média.",
     "media.layout.panelPlacement.bottom": "Panneau des médias en bas",
-    "media.layout.panelPlacement.top": "Barre latérale des médias en haut",
     "media.layout.panelPlacement.auto": "Panneau des médias : automatique",
     "media.layout.panelPlacement.needsPanel": "Active le panneau des médias pour choisir sa position.",
     "media.layout.panelDrag.hint": "Faites glisser l’en-tête pour déplacer la barre latérale des médias. Appuyez sur Échap pour annuler.",
@@ -8886,7 +8885,6 @@
     "media.layout.dockLeft": "Ancrer à gauche",
     "media.layout.dockRight": "Ancrer à droite",
     "media.layout.dockBottom": "Ancrer en bas",
-    "media.layout.dockTop": "Ancrer en haut",
     "media.layout.lockedDrag": "La disposition est verrouillée · déverrouillez-la dans le menu du panneau",
     "media.layout.lockedReason": "Déverrouillez la disposition pour changer les positions.",
     "media.layout.reset.locked": "Déverrouillez la disposition pour la réinitialiser."

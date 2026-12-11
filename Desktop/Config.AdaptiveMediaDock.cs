@@ -32,7 +32,7 @@ public partial class Config
     public bool BooruMediaSidebarLayoutLocked { get; set; }
 
     internal static MediaSidebarPlacement NormalizeMediaSidebarPlacement(MediaSidebarPlacement value) =>
-        value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom or MediaSidebarPlacement.Top ? value : MediaSidebarPlacement.Auto;
+        value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom ? value : MediaSidebarPlacement.Auto;
 
     internal static MediaSidebarPlacement NormalizeBooruMediaSidebarPlacement(MediaSidebarPlacement value) =>
         value == MediaSidebarPlacement.Left ? value : NormalizeMediaSidebarPlacement(value);

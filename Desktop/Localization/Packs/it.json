@@ -8880,7 +8880,6 @@
     "media.sidebar.dock.resizeHint": "Trascina o usa i tasti freccia su/giù. Il doppio clic ripristina l’altezza predefinita.",
     "reader.sidebar.collapsedHeight": "Nascosta finché né la larghezza del lettore né l’altezza ({0} px) bastano per la barra laterale multimediale.",
     "media.layout.panelPlacement.bottom": "Barra laterale dei media in basso",
-    "media.layout.panelPlacement.top": "Barra laterale dei media in alto",
     "media.layout.panelPlacement.auto": "Barra laterale dei media: automatica",
     "media.layout.panelPlacement.needsPanel": "Attiva la barra laterale dei media per scegliere la sua posizione.",
     "media.layout.panelDrag.hint": "Trascina l’intestazione per spostare la barra laterale dei media. Premi Esc per annullare.",
@@ -8892,7 +8891,6 @@
     "media.layout.dockLeft": "Aggancia a sinistra",
     "media.layout.dockRight": "Aggancia a destra",
     "media.layout.dockBottom": "Aggancia in basso",
-    "media.layout.dockTop": "Aggancia in alto",
     "media.layout.lockedDrag": "Disposizione bloccata · sbloccala nel menu del pannello",
     "media.layout.lockedReason": "Sblocca la disposizione per cambiare le posizioni.",
     "media.layout.reset.locked": "Sblocca la disposizione per ripristinarla."

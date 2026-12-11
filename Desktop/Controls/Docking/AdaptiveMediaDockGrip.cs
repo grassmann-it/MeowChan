@@ -28,8 +28,7 @@ internal static class AdaptiveMediaDockGrip
         bool sideToolTip = true,
         double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight,
         Func<double>? readContentMinimumHeight = null,
-        Func<bool>? canResize = null,
-        Func<bool>? atTop = null)
+        Func<bool>? canResize = null)
     {
         if (grip.AdaptiveDockBottomMode == atBottom && (!atBottom || grip.ResizeMoved != null))
             return;
@@ -54,7 +53,7 @@ internal static class AdaptiveMediaDockGrip
             {
                 AdaptiveMediaDockState state = readState();
                 if (!CanResize()) { state.ClearDrag(); return; }
-                state.DragBottomHeight = state.DragOrigin + (atTop?.Invoke() == true ? delta : -delta);
+                state.DragBottomHeight = state.DragOrigin - delta;
                 onDragMoved();
             };
             grip.ResizeCompleted = () =>
@@ -81,8 +80,8 @@ internal static class AdaptiveMediaDockGrip
                     Key.Enter => AdaptiveMediaDockKeyStep.Default,
                     Key.Home => AdaptiveMediaDockKeyStep.Maximum,
                     Key.End => AdaptiveMediaDockKeyStep.Minimum,
-                    Key.Up => atTop?.Invoke() == true ? AdaptiveMediaDockKeyStep.Shrink : AdaptiveMediaDockKeyStep.Grow,
-                    Key.Down => atTop?.Invoke() == true ? AdaptiveMediaDockKeyStep.Grow : AdaptiveMediaDockKeyStep.Shrink,
+                    Key.Up => AdaptiveMediaDockKeyStep.Grow,
+                    Key.Down => AdaptiveMediaDockKeyStep.Shrink,
                     _ => null
                 };
                 if (step is not { } action) return false;
