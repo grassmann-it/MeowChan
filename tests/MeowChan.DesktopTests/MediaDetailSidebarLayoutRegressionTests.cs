@@ -55,6 +55,7 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
         page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { MediaSidebarPinned = true });
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 480, TagList = false }, save: false);
+        page.RestorePanelDock(MediaSidebarPlacement.Right, AdaptiveMediaDockRules.BottomHeightDefault);
         Window window = new() { Content = page, Width = 1600, Height = 820, Classes = { MotionPolicy.OffClass } };
         ILogSink? previousSink = Logger.Sink;
         LayoutCycleLog log = new(previousSink);
@@ -78,6 +79,10 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
             Assert.False(panel.FactsFlyout.IsOpen);
             Point start = page.PanelHandle.TranslatePoint(new Rect(page.PanelHandle.Bounds.Size).Center, window)!.Value;
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Assert.Contains(page.PanelHandle, Assert.IsAssignableFrom<Visual>(window.InputHitTest(start)).GetSelfAndVisualAncestors());
+            bool dragStarted = false;
+            page.PanelHandle.DragStarted += (_, _) => dragStarted = true;
+            window.MouseMove(start);
             window.MouseDown(start, MouseButton.Left);
             double narrowest = double.PositiveInfinity, widest = 0;
             double shortest = double.PositiveInfinity, tallest = 0;
@@ -96,6 +101,9 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
                 };
                 panel.SizeChanged += select;
                 window.MouseMove(new Point(start.X + deltas[step], start.Y), RawInputModifiers.LeftMouseButton);
+                window.UpdateLayout();
+                narrowest = Math.Min(narrowest, panel.Bounds.Width);
+                widest = Math.Max(widest, panel.Bounds.Width);
                 window.PlatformImpl!.Resize(new Size(1600, step % 3 == 0 ? 980 : step % 3 == 1 ? 570 : 740), WindowResizeReason.User);
                 window.UpdateLayout();
                 await BooruTestSupport.WaitAsync(() => selectedDuringLayout && page.PanelRow?.Index == index
@@ -110,14 +118,13 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
                     .Children.OfType<MediaFactGrid>().Single();
                 Assert.Contains(facts.Children.OfType<SelectableTextBlock>(), field => Avalonia.Automation.AutomationProperties.GetName(field) == rows[index].Name);
                 AssertValidCells(facts);
-                narrowest = Math.Min(narrowest, panel.Bounds.Width);
-                widest = Math.Max(widest, panel.Bounds.Width);
                 shortest = Math.Min(shortest, panel.Bounds.Height);
                 tallest = Math.Max(tallest, panel.Bounds.Height);
             }
             window.MouseUp(start, MouseButton.Left);
             await page.PanelTask;
             ContextGestures.Settle(window);
+            Assert.True(dragStarted, "The pointer press must start a drag on the Media divider.");
             Assert.True(widest - narrowest >= 250, $"Splitter sweep only covered {narrowest}–{widest} DIP.");
             Assert.True(tallest - shortest >= 250, $"Height sweep only covered {shortest}–{tallest} DIP.");
             Assert.Empty(log.Cycles);
