@@ -15,6 +15,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -71,9 +72,12 @@ public sealed partial class MediaPage : UserControl
     private readonly Button _importFiles = new() { Name = "MediaImportFiles", Classes = { "primary" } };
     private readonly Button _linkFolder = new() { Name = "MediaLinkFolder" };
     private readonly TextBlock _emptyHelp = new() { Name = "MediaEmptyHelp", TextWrapping = Avalonia.Media.TextWrapping.Wrap, TextAlignment = Avalonia.Media.TextAlignment.Center, MaxWidth = 520 };
-    private readonly WrapPanel _emptyActions = new() { Name = "MediaEmptyActions", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _emptyActions = new()
+    {
+        Name = "MediaEmptyActions", Spacing = WorkspaceMetrics.Space8, Classes = { "workspace-empty-actions" }
+    };
     // The shared empty state (centered, one sentence, one primary action); its sentence and actions are added in the constructor.
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", IconRole = "search-field", IsVisible = false };
     // Everything under the title: it is hidden while the library is empty, so the empty page shows the sentence and its action only.
     private readonly StackPanel _headerBody = new() { Spacing = 8 };
     private MediaLibrarySnapshot? _snapshot;
@@ -295,7 +299,7 @@ public sealed partial class MediaPage : UserControl
         AutomationProperties.SetHeadingLevel(_mediaAccessibleHeading, 1);
         body.Children.Add(_grid); body.Children.Add(_emptyState);
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
-        Border surface = new() { Name = "MediaGridSurface", Child = body, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), Classes = { "workspace-section-flush" } };
+        Border surface = new() { Name = "MediaGridSurface", Child = body, [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.WorkArea"), Classes = { "workspace-section-flush", "workspace-pane" } };
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
         ThemeRuntime.FollowApplied(this, ApplyBodyDensity);
         ActualThemeVariantChanged += (_, _) => ApplyBodyDensity();
@@ -1211,7 +1215,6 @@ public sealed partial class MediaPage : UserControl
         _presentedQueryVersion = _queryVersion;
         _shownArchiveCachePreview = _archiveCachePreview && input.Holder != null;
         _shown = result.Shown;
-        UpdatePanelEmptyAction();
         _mediaViewRanks = null;
         PresentPositions = result.PresentPositions;
         _shownMissing = result.ShownMissing;
@@ -1251,8 +1254,8 @@ public sealed partial class MediaPage : UserControl
         UpdateSortDirection();
         UpdateStatus();
         RefreshTagSidebar(); // MP4: the tag list counts the tiles now shown
-        // No results: nothing to choose, so the panel gives its place to the empty state (the choice stays); results again bring it back.
-        if (_panelHasItems != _tiles.Count > 0) ApplyLayoutPlan();
+        // A search with no matches keeps an open panel available for the next selection.
+        if (_panelHasItems != ShowPanelEmptyState) ApplyLayoutPlan();
         SyncPanelToRows(); // the media panel keeps its medium (by its key) or follows the restored selection
         // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
@@ -1290,14 +1293,17 @@ public sealed partial class MediaPage : UserControl
         UpdateSizeOverview();
         UpdateStatusText();
         UpdateManagedMatchesLink();
+        string name = _nameFilter.Text ?? string.Empty;
+        bool namedSearch = _filterActive && MediaLibraryFilter.HasText(name);
         bool boundaryEmpty = !_filterActive && _boundaryHidden > 0;
         _empty.Text = boundaryEmpty ? MediaLibraryCatalog.ContentBoundaryCount(_boundaryHidden)
-            : Texts.T(_filterActive ? "media.filter.noMatch" : "media.empty");
+            : Texts.T(namedSearch ? "emptyState.downloads.searchDescription" : _filterActive ? "media.filter.noMatch" : "media.empty");
         // A refused filter explains itself above the grid; the grid stays empty.
         bool showEmpty = _snapshot != null && _shown.Count == 0 && !_managedMatches.IsVisible && _building == null && !_filterFailed && !_presentPending;
         _emptyState.Title = !showEmpty ? null
             : boundaryEmpty ? Texts.T("media.title")
-            : _filterActive ? Texts.T("media.filters")
+            : namedSearch ? Texts.T("emptyState.media.noQueryMatches", name)
+            : _filterActive ? Texts.T("emptyState.filtered.title")
             : Texts.T("emptyState.archive.noMediaTitle");
         _emptyState.RefreshAutomation();
         _empty.IsVisible = showEmpty;
@@ -1319,8 +1325,7 @@ public sealed partial class MediaPage : UserControl
         _goDownloads.Classes.Set("primary", _goDownloads.IsVisible && !_importFiles.IsVisible && !_linkFolder.IsVisible);
         _emptyReset.IsVisible = _filterActive;
         // AP2/A6: a file name that matches nothing here can be tried in Archive in one step.
-        string name = _nameFilter.Text ?? string.Empty;
-        _emptySearchInArchive.IsVisible = showEmpty && _filterActive && MediaLibraryFilter.HasText(name) && SearchInArchiveRequested != null;
+        _emptySearchInArchive.IsVisible = showEmpty && namedSearch && SearchInArchiveRequested != null;
         if (_emptySearchInArchive.IsVisible)
         {
             _emptySearchInArchive.Content = Texts.T("search.carry.toArchive", name);
@@ -1876,6 +1881,12 @@ public sealed partial class MediaPage : UserControl
     {
         if (_lifetime.IsCancellationRequested || !_grid.IsEffectivelyVisible) return false;
         if (SelectedRow is { } row && _grid.ContainerFromItem(row) is Control tile && tile.Focus(method)) return true;
+        if (_grid.ContainerFromIndex(0) is Control first && first.Focus(method)) return true;
+        if (_emptyState.IsVisible)
+        {
+            if (EmptyPrimaryAction?.Focus(method) == true) return true;
+            if (_nameFilter.IsEffectivelyVisible && _nameFilter.Focus(method)) return true;
+        }
         return _grid.Focus(method);
     }
 

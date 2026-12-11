@@ -18,13 +18,13 @@ public sealed class FocusSelectionStyleTests
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     [Theory, InlineData("Workspace.FocusAdorner", "-1", "False"), InlineData("Workspace.InsetViewportFocusAdorner", null, "True")]
-    public void FocusAdornersUseOneThinStrokeWithTheCorrectViewportClip(string key, string? margin, string clip)
+    public void FocusAdornersUseTheTwoDipFocusTokenWithTheCorrectViewportClip(string key, string? margin, string clip)
     {
         XElement ring = FocusRing(key);
         Assert.Equal("WorkspaceFocusRing", ring.Name.LocalName);
         const string rings = "Border.workspace-focus-ring, Border.workspace-inset-focus-ring";
-        Assert.Equal("{DynamicResource Workspace.Accent}", Setting(rings, "BorderBrush"));
-        Assert.Equal("1", Setting(rings, "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.FocusRing}", Setting(rings, "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.FocusRing.InsetThickness}", Setting(rings, "BorderThickness"));
         Assert.Equal(margin, (string?)ring.Attribute("Margin"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", (string?)ring.Attribute("CornerRadius"));
         Assert.Equal("False", (string?)ring.Attribute("IsHitTestVisible"));
@@ -36,12 +36,10 @@ public sealed class FocusSelectionStyleTests
     [Theory, InlineData("Dark"), InlineData("Light")]
     public void TheRenderedFocusStrokeReadsOnWorkspaceSurfaces(string theme)
     {
-        double opacity = double.Parse(Setting("Border.workspace-focus-ring", "Opacity")!, CultureInfo.InvariantCulture);
-        Assert.InRange(opacity, 0.01, 0.99);
         foreach (string surface in new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay", "Workspace.AccentSurface" })
         {
             string background = Color(theme, surface);
-            double a = Luminance(Color(theme, "Workspace.Accent"), background, opacity), b = Luminance(background);
+            double a = Luminance(Color(theme, "Workspace.FocusRing")), b = Luminance(background);
             double contrast = (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
             Assert.True(contrast >= 3, $"{theme}: focus stroke on {surface} is {contrast:0.00}:1");
         }
@@ -108,13 +106,28 @@ public sealed class FocusSelectionStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-check", "Background"));
         Assert.Equal("{DynamicResource Workspace.OnAccent}", Setting("Path.tile-selection-glyph", "Stroke"));
-        Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-ring", "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Shape.Radius.Band}", Setting("Border.tile-selection-ring", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Muted}", Setting("Border.tile-selection-ring", "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Elevation.E0}", Setting("Border.tile-selection-ring > Border.tile-selection-gap", "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Band}", Setting("Border.tile-selection-ring", "CornerRadius"));
         foreach (string theme in new[] { "Dark", "Light" })
             Assert.True(Contrast(theme, "Workspace.OnAccent", "Workspace.Accent") >= 4.5, theme + ": the check on the accent");
         foreach (string selector in new[] { "Border.tile-selection-check", "Path.tile-selection-glyph", "Border.tile-selection-ring" })
             Assert.DoesNotContain(Styles().Elements(A + "Style").Single(style => (string?)style.Attribute("Selector") == selector).Elements(A + "Setter"),
                 setter => (string?)setter.Attribute("Property") == "Transitions");
+    }
+
+    [Fact]
+    public void WorkspaceTableRowsUseSelectionTokensWithoutHorizontalRules()
+    {
+        Assert.Equal("None", Setting("DataGrid", "GridLinesVisibility"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}",
+            Setting("DataGridRow /template/ Border#BackgroundBorder", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Hover}",
+            Setting("DataGridRow:pointerover:not(:selected) /template/ Border#BackgroundBorder", "Background"));
+        const string selected = "DataGridRow:selected /template/ Border#BackgroundBorder, DataGridRow:selected:pointerover /template/ Border#BackgroundBorder";
+        Assert.Equal("{DynamicResource Workspace.SelectionSurface}", Setting(selected, "Background"));
+        Assert.Equal("{DynamicResource Workspace.Accent}", Setting(selected, "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.SelectionForeground}", Setting("DataGridRow:selected", "Foreground"));
     }
 
     [Fact]
@@ -134,10 +147,9 @@ public sealed class FocusSelectionStyleTests
         Assert.Equal("0", Setting(Grid, "Padding"));
         Assert.Equal("0", Setting(Grid, "BorderThickness"));
         Assert.Equal("0", Setting(Grid, "Margin"));
-        XElement selected = Assert.Single(Styles().Elements(A + "Style").Where(style => (string?)style.Attribute("Selector") == Grid + ":selected"));
-        // The only selected state of the grid is its fill; the tile itself draws the square ring.
-        Assert.Equal(new[] { "Background" }, selected.Elements(A + "Setter").Select(setter => (string?)setter.Attribute("Property")).ToArray());
-        Assert.Equal("{DynamicResource Workspace.AccentSurface}", (string?)Assert.Single(selected.Elements(A + "Setter")).Attribute("Value"));
+        XElement selected = Assert.Single(Styles().Elements(A + "Style").Where(style =>
+            ((string?)style.Attribute("Selector"))!.Contains("ListBox.media-tile-grid > ListBoxItem:selected /template/ ContentPresenter", StringComparison.Ordinal)));
+        Assert.Equal("Transparent", (string?)Assert.Single(selected.Elements(A + "Setter")).Attribute("Value"));
     }
 
     [Fact]

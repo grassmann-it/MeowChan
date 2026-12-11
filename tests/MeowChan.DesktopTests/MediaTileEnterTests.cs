@@ -178,7 +178,7 @@ public sealed class MediaTileEnterTests
     });
 
     [Fact]
-    public void TheMediaPanelWithoutSelectionShowsTheSharedStateAndSelectsTheFirstTile() => Run(fixture =>
+    public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() => Run(fixture =>
     {
         fixture.Grid.SelectedIndex = -1;
         MediaPage page = fixture.Page;
@@ -186,14 +186,14 @@ public sealed class MediaTileEnterTests
         ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
         WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
         Assert.True(empty.IsVisible);
-        Assert.NotNull(empty.Mascot);
-        Assert.Equal(Texts.T("emptyState.media.title"), empty.Title);
+        Border icon = Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
+        Assert.Equal(40d, icon.Width);
+        Assert.Equal(40d, icon.Height);
+        Assert.Equal(Texts.T("emptyState.media.noPicture"), empty.Title);
         Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
-        Button action = Assert.IsType<Button>(empty.Action);
-        Assert.True(action.IsVisible && action.IsEnabled);
-        Assert.Equal(Texts.T("emptyState.media.selectFirst"), action.Content);
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(0, fixture.Grid.SelectedIndex);
+        Assert.Null(empty.Action);
+        fixture.Grid.SelectedIndex = 0;
+        Assert.False(empty.IsVisible);
     });
 
     [Fact]

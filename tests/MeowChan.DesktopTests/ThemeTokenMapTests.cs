@@ -111,7 +111,7 @@ public sealed class ThemeTokenMapTests
             Assert.Equal("Workspace.Overlay", mirrors[key]);
         Assert.Equal(ThemeTokenVariation.ChipFill, ThemeTokens.ForTheme(theme).Variations["ClosableTagBackground"]);
         Assert.Equal("Workspace.ChipBorder", mirrors["ClosableTagBorder"]);
-        Assert.Equal("Workspace.AccentSurface", mirrors["DataGridRowSelectedBackground"]);
+        Assert.Equal("Workspace.SelectionSurface", mirrors["DataGridRowSelectedBackground"]);
         Assert.Equal("Workspace.ControlBorder", mirrors["TextBoxDefaultBorderBrush"]);
         Assert.Equal("Workspace.OnAccent", mirrors["ButtonSolidForeground"]);
         // These Semi fills are Accent, not the separately styled Workspace progress colour.
@@ -233,7 +233,7 @@ public sealed class ThemeTokenMapTests
     {
         string[] lightOnly =
         {
-            "ScrollBarThumbForeground", "ScrollBarThumbPointeroverForeground", "TextBoxPlaceholderForeground",
+            "TextBoxPlaceholderForeground",
             "ComboBoxSelectorPlaceHolderForeground", "CheckBoxDisabledForeground", "RadioButtonDisabledForeground",
             "ExpanderHeaderDisabledForeground", "TextBoxDisabledForeground", "ExpanderIconForeground",
             "ExpanderContentForeground", "ExpanderHeaderForeground", "ExpanderSeparatorBorderBrush",

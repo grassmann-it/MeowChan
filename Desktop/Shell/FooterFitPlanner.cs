@@ -65,10 +65,13 @@ internal static class FooterFitPlanner
                 + separatorCount * separatorWidth + Math.Max(0, count - 1) * spacing;
         }
 
-        if (Required() > available) pagesIcons = true;
-        if (Required() > available) settingsIcon = true;
-        if (Required() > available) downloadsIcon = true;
-        if (Required() > available) moreIcon = true;
+        // Fixed-width navigation slots keep their labels because hiding one cannot make room.
+        if (Required() > available && pages.Any(page => page.Id != downloadsId && page.IconWidth < page.LabelledWidth))
+            pagesIcons = true;
+        if (Required() > available && settings.IconWidth < settings.LabelledWidth) settingsIcon = true;
+        if (Required() > available && pages.Any(page => page.Id == downloadsId && page.IconWidth < page.LabelledWidth))
+            downloadsIcon = true;
+        if (Required() > available && more.IconWidth < more.LabelledWidth) moreIcon = true;
         // The rightmost page leaves first, so the pages the person put at the front stay longest.
         for (int index = pages.Count - 1; index >= 0 && Required() > available; index--)
             if (pages[index].Id != downloadsId) direct[index] = false;

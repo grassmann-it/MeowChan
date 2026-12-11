@@ -51,6 +51,23 @@ internal sealed class WorkspaceEmptyState : StackPanel
     internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
 
     private Image? _mascot;
+    private Border? _iconField;
+    private Control? HeaderGraphic => (Control?)_iconField ?? _mascot;
+
+    public string? IconRole
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Classes.Set("workspace-empty-icon-state", value != null);
+            if (_titleText is null) return;
+            RemoveHeaderGraphic();
+            EnsureHeaderGraphic();
+            PlaceHeader();
+        }
+    }
     private bool _mascotFollowing;
     private TextBlock? _titleText;
     private StackPanel? _compactContent;
@@ -98,7 +115,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
             EnsureTitleText().Text = normalized;
             if (newHeader)
             {
-                EnsureMascot();
+                EnsureHeaderGraphic();
                 PlaceHeader();
             }
             UpdateAutomation();
@@ -117,7 +134,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
             {
                 StackPanel compact = new() { Name = CompactContentName, Classes = { CompactContentClass } };
                 _compactContent = compact;
-                Control[] content = Children.Where(child => !ReferenceEquals(child, _mascot)).ToArray();
+                Control[] content = Children.Where(child => !ReferenceEquals(child, HeaderGraphic)).ToArray();
                 foreach (Control child in content) Children.Remove(child);
                 // The title is already one of the children (PlaceHeader put it there): each child moves exactly once.
                 foreach (Control child in content) compact.Children.Add(child);
@@ -194,6 +211,21 @@ internal sealed class WorkspaceEmptyState : StackPanel
         return _titleText;
     }
 
+    private void EnsureHeaderGraphic()
+    {
+        if (IconRole is null)
+        {
+            EnsureMascot();
+            return;
+        }
+        _iconField = new Border
+        {
+            Classes = { "workspace-empty-icon" }, IsHitTestVisible = false,
+            Child = new IconGlyph { Role = IconRole }
+        };
+        AutomationProperties.SetAccessibilityView(_iconField, AccessibilityView.Raw);
+    }
+
     private Image EnsureMascot()
     {
         if (_mascot != null) return _mascot;
@@ -222,10 +254,10 @@ internal sealed class WorkspaceEmptyState : StackPanel
     {
         if (_compact)
         {
-            if (_mascot != null)
+            if (HeaderGraphic is { } graphic)
             {
-                Children.Remove(_mascot);
-                Children.Insert(0, _mascot);
+                Children.Remove(graphic);
+                Children.Insert(0, graphic);
             }
             if (_titleText != null && _compactContent != null)
             {
@@ -235,15 +267,15 @@ internal sealed class WorkspaceEmptyState : StackPanel
             return;
         }
 
-        if (_mascot != null)
+        if (HeaderGraphic is { } header)
         {
-            Children.Remove(_mascot);
-            Children.Insert(0, _mascot);
+            Children.Remove(header);
+            Children.Insert(0, header);
         }
         if (_titleText != null)
         {
             Children.Remove(_titleText);
-            Children.Insert(_mascot != null ? 1 : 0, _titleText);
+            Children.Insert(HeaderGraphic != null ? 1 : 0, _titleText);
         }
     }
 
@@ -251,8 +283,14 @@ internal sealed class WorkspaceEmptyState : StackPanel
     {
         if (_titleText?.Parent is Panel titleOwner) titleOwner.Children.Remove(_titleText);
         _titleText = null;
-        if (_mascot?.Parent is Panel mascotOwner) mascotOwner.Children.Remove(_mascot);
+        RemoveHeaderGraphic();
+    }
+
+    private void RemoveHeaderGraphic()
+    {
+        if (HeaderGraphic is { Parent: Panel owner } graphic) owner.Children.Remove(graphic);
         _mascot = null;
+        _iconField = null;
     }
 
     internal void RefreshAutomation() => UpdateAutomation();

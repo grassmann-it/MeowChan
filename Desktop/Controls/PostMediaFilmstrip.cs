@@ -33,6 +33,7 @@ public sealed class PostMediaFilmstrip : ListBox
         internal required bool IsVideo;
         internal required ListBoxItem Item;
         internal required Border Frame;
+        internal required Panel Pixels;
         internal required Image Picture;
         internal required Border Placeholder;
         internal VideoPlayMarkView? PlayMark;
@@ -53,6 +54,7 @@ public sealed class PostMediaFilmstrip : ListBox
     public PostMediaFilmstrip()
     {
         Name = "PostMediaFilmstrip";
+        Classes.Add("media-tile-grid");
         SelectionMode = SelectionMode.Single;
         Background = Brushes.Transparent;
         Padding = new Thickness(0);
@@ -173,7 +175,7 @@ public sealed class PostMediaFilmstrip : ListBox
                 && CanRevealLocalPicture?.Invoke(tile.Index, identity) == true)
             : null;
         if (binding is null && tile.LocalPreview is null) return;
-        Panel content = (Panel)tile.Frame.Child!;
+        Panel content = tile.Pixels;
         tile.LocalPreview = LocalPreviewPresentation.Bind(tile.LocalPreview, policy, binding,
             content, tile.Picture, content, tile.Item, hint: BooruPreviewHint.Badge);
     }
@@ -371,12 +373,14 @@ public sealed class PostMediaFilmstrip : ListBox
                 playMark = new VideoPlayMarkView { Name = TileNamePrefix + "Play" + (index + 1), Diameter = playDiameter };
                 content.Children.Add(playMark);
             }
+            Border selectionFrame = WorkspaceChips.CreateTileFrame();
+            selectionFrame.Classes.Add("tile-container-selection");
             Border frame = new()
             {
                 Name = TileNamePrefix + (index + 1),
                 Width = tileWidth,
                 Height = tileHeight,
-                Child = content,
+                Child = new Panel { Children = { content, WorkspaceChips.CreateTileHover(), selectionFrame } },
                 ClipToBounds = true
             };
             frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
@@ -401,6 +405,7 @@ public sealed class PostMediaFilmstrip : ListBox
                 IsVideo = video,
                 Item = item,
                 Frame = frame,
+                Pixels = content,
                 Picture = picture,
                 Placeholder = placeholder,
                 PlayMark = playMark
@@ -434,10 +439,7 @@ public sealed class PostMediaFilmstrip : ListBox
     {
         foreach (Tile tile in _tiles)
         {
-            bool current = tile.Index == _current;
-            tile.Frame.BorderThickness = new Thickness(current ? 2 : 1);
-            tile.Frame[!Border.BorderBrushProperty] = new DynamicResourceExtension(current ? "Workspace.FocusRing" : "Workspace.CardEdge");
-            tile.Item.Opacity = current ? 1 : 0.8;
+            tile.Pixels.Classes.Set("filmstrip-tile-dim", tile.Index != _current);
         }
         int at = _current >= 0 && _current < _tiles.Count ? _current : -1;
         SelectedIndex = at;

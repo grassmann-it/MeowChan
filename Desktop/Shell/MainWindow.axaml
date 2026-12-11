@@ -17,7 +17,7 @@
                 </ControlTheme>
             </Setter>
         </Style>
-        <!-- Idle titlebar badges use the semantic SubtleText token instead of 0.55 opacity so Light mode, Mica/Acrylic and High Contrast keep WCAG AA contrast. -->
+        <!-- Idle title bar badges use the muted text role at full opacity. -->
         <Style Selector="StackPanel.titlebar-badge-idle">
             <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.SubtleText}" />
         </Style>
@@ -27,7 +27,7 @@
         <Style Selector="Border#DownloadsListHeader">
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Divider}" />
         </Style>
-        <Style Selector=":is(TopLevel).high-contrast Border#WorkspaceTitleBarFrame, :is(TopLevel).high-contrast Border#WorkspaceNavigation, :is(TopLevel).high-contrast Border#DownloadsListHeader">
+        <Style Selector=":is(TopLevel).high-contrast Border#DownloadsListHeader">
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         </Style>
         <Style Selector="Border#MediaFocusHeaderStrip">
@@ -60,7 +60,7 @@
         <Border x:Name="MediaFocusHeaderStrip" Height="6" VerticalAlignment="Top" IsVisible="False"
                 Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0"
                 WindowDecorationProperties.ElementRole="User" />
-        <Border x:Name="WorkspaceTitleBarFrame" Classes="shell-bar" BorderThickness="0,0,0,1">
+        <Border x:Name="WorkspaceTitleBarFrame" Classes="shell-bar workspace-band">
             <Grid x:Name="WorkspaceTitleBar" ColumnDefinitions="*,Auto" Background="Transparent"
                   WindowDecorationProperties.ElementRole="User" PointerPressed="OnTitleBarPointerPressed">
                 <!-- Narrow-window sweep (16.11.2026): the header never paints over the window controls (ClipToBounds), and the header display
@@ -94,7 +94,7 @@
                                     <StackPanel x:Name="TitleBarDownloadBadge" Classes="titlebar-badge-idle" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                                 IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                                         <controls:TitleBarCount x:Name="TitleBarDownloadCount" FontFamily="{DynamicResource Workspace.Font.UI}"
-                                                                FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
+                                                                FontSize="{DynamicResource Workspace.Type.Caption.Size}" VerticalAlignment="Center" />
                                         <ContentControl x:Name="TitleBarDownloadIcon" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
@@ -103,7 +103,7 @@
                                     <StackPanel x:Name="TitleBarProblemBadge" Classes="titlebar-badge-idle" Orientation="Horizontal" Spacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                                 IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                                         <controls:TitleBarCount x:Name="TitleBarProblemCount" FontFamily="{DynamicResource Workspace.Font.UI}"
-                                                                FontSize="{DynamicResource Workspace.Text.Caption}" VerticalAlignment="Center" />
+                                                                FontSize="{DynamicResource Workspace.Type.Caption.Size}" VerticalAlignment="Center" />
                                         <ContentControl x:Name="TitleBarProblemIcon" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
@@ -132,17 +132,17 @@
                                                 <ColumnDefinition Width="Auto" SharedSizeGroup="HeaderIoLabel2" />
                                                 <ColumnDefinition Width="Auto" MinWidth="56" SharedSizeGroup="HeaderIoRate" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="TransferNetworkTitle" Grid.ColumnSpan="2" Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.HeaderMetricTitle}" FontWeight="SemiBold" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Network" />
+                                            <TextBlock x:Name="TransferNetworkTitle" Grid.ColumnSpan="2" Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="{DynamicResource Workspace.Type.Caption.Weight}" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Network" />
                                             <Grid x:Name="TransferDownCell" Grid.Row="1" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                                <TextBlock x:Name="TransferDownMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Caption}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Down" />
+                                                <TextBlock x:Name="TransferDownMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Down" />
                                                 <controls:HeaderIoMarker x:Name="TransferDownMarker" Direction="NetworkDown" Stroke="{DynamicResource Workspace.Stats.Network}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                             </Grid>
-                                            <TextBlock x:Name="TransferSpeedLabel" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
+                                            <TextBlock x:Name="TransferSpeedLabel" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
                                             <Grid x:Name="TransferUpCell" Grid.Row="2" Grid.Column="0" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                                <TextBlock x:Name="TransferUpMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Caption}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Up" />
+                                                <TextBlock x:Name="TransferUpMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Up" />
                                                 <controls:HeaderIoMarker x:Name="TransferUpMarker" Direction="NetworkUp" Stroke="{DynamicResource Workspace.Stats.Network}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                             </Grid>
-                                            <TextBlock x:Name="TransferUploadLabel" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
+                                            <TextBlock x:Name="TransferUploadLabel" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
                                         </Grid>
                                         <controls:IoGraph x:Name="TransferDiskGraph" Grid.Row="1" Source="DiskIo" Width="128" MinWidth="120" Height="14" HistoryWindowSeconds="60" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
                                                           Stroke="{DynamicResource Workspace.Stats.Disk}" SecondaryStroke="{DynamicResource Workspace.Stats.Disk}" Fill="{DynamicResource Workspace.Stats.DiskSurface}" />
@@ -153,17 +153,17 @@
                                                 <ColumnDefinition Width="Auto" SharedSizeGroup="HeaderIoLabel2" />
                                                 <ColumnDefinition Width="Auto" MinWidth="56" SharedSizeGroup="HeaderIoRate" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="TransferDiskTitle" Grid.ColumnSpan="2" Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.HeaderMetricTitle}" FontWeight="SemiBold" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Disk" />
+                                            <TextBlock x:Name="TransferDiskTitle" Grid.ColumnSpan="2" Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="{DynamicResource Workspace.Type.Caption.Weight}" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Disk" />
                                             <Grid x:Name="TransferReadCell" Grid.Row="1" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                                <TextBlock x:Name="TransferReadMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Caption}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Read" />
+                                                <TextBlock x:Name="TransferReadMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Read" />
                                                 <controls:HeaderIoMarker x:Name="TransferReadMarker" Direction="DiskRead" Stroke="{DynamicResource Workspace.Stats.Disk}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                             </Grid>
-                                            <TextBlock x:Name="TransferDiskReadLabel" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
+                                            <TextBlock x:Name="TransferDiskReadLabel" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
                                             <Grid x:Name="TransferWriteCell" Grid.Row="2" Grid.Column="0" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                                <TextBlock x:Name="TransferWriteMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Caption}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Write" />
+                                                <TextBlock x:Name="TransferWriteMark" Classes="muted" TextAlignment="Left" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Text="Write" />
                                                 <controls:HeaderIoMarker x:Name="TransferWriteMarker" Direction="DiskWrite" Stroke="{DynamicResource Workspace.Stats.Disk}" IsVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                             </Grid>
-                                            <TextBlock x:Name="TransferDiskLabel" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
+                                            <TextBlock x:Name="TransferDiskLabel" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Type.Caption.Size}" FontWeight="Normal" FontFamily="{DynamicResource Workspace.Font.UI}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Foreground="{DynamicResource Workspace.Text}" TextAlignment="Right" FontFeatures="tnum" Text="0 B/s" />
                                         </Grid>
                                     </Grid>
                                 </Panel>
@@ -292,7 +292,7 @@
             </Grid>
         </controls:WorkspaceBanner>
         </StackPanel>
-        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}"
+        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,*" Margin="{StaticResource Workspace.Inset.WorkArea}"
               AutomationProperties.Name="{Binding #DownloadsAccessibleHeading.Text}">
             <TextBlock x:Name="DownloadsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1" />
@@ -347,7 +347,7 @@
                 </Border>
             </StackPanel>
             <Grid x:Name="WorkspaceContentGrid" Grid.Row="1" ColumnDefinitions="*,6,320" RowDefinitions="*,0,0">
-                <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
+                <Border x:Name="DownloadsPanel" Classes="workspace-section-flush workspace-pane" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="8,4"
@@ -430,7 +430,7 @@
 <controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus downloads-table"
                               ItemsSource="{Binding VisibleThreads}"
                               AutoGenerateColumns="False" HeadersVisibility="Column" CanUserReorderColumns="True" CanUserSortColumns="True"
-                              GridLinesVisibility="Horizontal"
+                              GridLinesVisibility="None"
                               IsReadOnly="True"
                               SelectionMode="Extended"
                               DoubleTapped="OnThreadDoubleTapped"
@@ -533,7 +533,7 @@
                     <controls:RowFocusDataGrid x:Name="BoardsDataGrid" Classes="row-focus downloads-table"
                               ItemsSource="{Binding VisibleBoards}"
                               AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="True"
-                              GridLinesVisibility="Horizontal"
+                              GridLinesVisibility="None"
                               CanUserSortColumns="True"
                               HeadersVisibility="Column"
                               DoubleTapped="OnBoardDoubleTapped"
@@ -591,21 +591,21 @@
                         </Grid>
                         <!-- Centre across the whole column, on the same line as the details pane. -->
                         <Panel Grid.RowSpan="2" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel">
+                            <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel" IconRole="eye">
                                 <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
-                                <Button x:Name="ThreadsEmptyImportButton" HorizontalAlignment="Center" Click="OnEmptyStateImportClick" />
-                                <Button x:Name="ThreadsEmptySearchButton" HorizontalAlignment="Center" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
+                                <Button x:Name="ThreadsEmptyImportButton" Click="OnEmptyStateImportClick" />
+                                <Button x:Name="ThreadsEmptySearchButton" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
                         <Panel Grid.RowSpan="2" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel">
+                            <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel" IconRole="archive">
                                 <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
-                                <Button x:Name="BoardsEmptyImportButton" HorizontalAlignment="Center" Click="OnEmptyStateImportClick" />
-                                <Button x:Name="BoardsEmptySearchButton" HorizontalAlignment="Center" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
+                                <Button x:Name="BoardsEmptyImportButton" Click="OnEmptyStateImportClick" />
+                                <Button x:Name="BoardsEmptySearchButton" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
                         <Panel Grid.RowSpan="2" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" IsVisible="False" IsHitTestVisible="False">
+                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" IconRole="eye" IsVisible="False" IsHitTestVisible="False">
                                 <TextBlock x:Name="DownloadsWatchersEmptyText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
@@ -617,7 +617,7 @@
                 <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False"
                                          Orientation="Horizontal" Background="Transparent" />
                 <Border x:Name="WorkspaceInspector" Classes="toast-right-pane" Grid.Column="2" ClipToBounds="True">
-                    <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
+                    <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush workspace-pane" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,Auto,Auto,*">
                         <Grid.Styles>
                             <Style Selector="Button.inspector-info-button">
@@ -806,7 +806,7 @@
                                 </Grid>
                             </StackPanel>
                         </Grid>
-                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Grid.RowSpan="4">
+                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" IconRole="image" Grid.RowSpan="4">
                             <TextBlock x:Name="InspectorEmptyText" Classes="workspace-empty-text" />
                         </controls:WorkspaceEmptyState>
                         <StackPanel x:Name="InspectorMediaSection" Grid.Row="1" Margin="12,0"
@@ -1218,9 +1218,9 @@
         <ContentControl Grid.Row="2" x:Name="SourcesPageHost" IsVisible="False" />
         <ContentControl Grid.Row="2" x:Name="TaggingPageHost" IsVisible="False" ClipToBounds="True" />
         </Grid>
-        <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar footer-band" BorderThickness="0,1,0,0" Padding="12,0" Focusable="True">
-            <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+        <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar workspace-band footer-band" Padding="{StaticResource Workspace.Inset.WorkAreaSide}" Focusable="True">
+            <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
+            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <controls:WorkspaceNavigationTab x:Name="DownloadsNavigationButton" Classes="nav" IsSelected="True" Click="OnDownloadsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
@@ -1233,10 +1233,10 @@
                 <controls:WorkspaceNavigationTab x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
                 <!-- Footer groups: Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status | More, Settings.
                      UpdatePageNavigation shows a separator only between two groups that both have a visible button. -->
-                <Border x:Name="FooterSeparatorWork" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
+                <Border x:Name="FooterSeparatorWork" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <controls:WorkspaceNavigationTab x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
-                <Border x:Name="FooterSeparatorSetUp" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
+                <Border x:Name="FooterSeparatorSetUp" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <!-- Status opens the segment used last (Statistics | Diagnostics); the icon is the former Diagnostics one. -->
                 <controls:WorkspaceNavigationTab x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
@@ -1244,7 +1244,7 @@
                         <TextBlock Tag="nav.status" Classes="localized" Text="Status" />
                     </StackPanel>
                 </controls:WorkspaceNavigationTab>
-                <Border x:Name="FooterSeparatorObserve" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
+                <Border x:Name="FooterSeparatorObserve" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <controls:WorkspaceNavigationTab x:Name="ToolsNavigationButton" IsPageTab="False" Classes="nav localized" Tag="nav.tools" Content="More">
                     <controls:WorkspaceNavigationTab.Flyout>
                         <MenuFlyout>
@@ -1267,7 +1267,7 @@
                     </StackPanel>
                 </controls:WorkspaceNavigationTab>
             </controls:WorkspaceNavigationTabs>
-            <ComboBox x:Name="WorkspaceModeComboBox" Grid.Column="1" Classes="footer-mode tip-above" MinWidth="140" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <ComboBox x:Name="WorkspaceModeComboBox" Grid.Column="1" Classes="footer-mode tip-above" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <ComboBoxItem x:Name="BarebonesModeItem" Tag="Barebones" Content="Barebones" />
                 <ComboBoxItem x:Name="SimpleModeItem" Tag="Simple" Content="Simple" />
                 <ComboBoxItem x:Name="AdvancedModeItem" Tag="Advanced" Content="Advanced" />

@@ -122,10 +122,10 @@ public sealed class DesignEffectsFx11Tests : IDisposable
             Assert.Equal("none", (string?)setter.Attribute("Value"));
         }
 
-        // Thumbnail grids use the inset viewport focus adorner (without workspace-focus-ring glow).
+        // Image tiles draw focus on their own inset ring.
         XElement inspectorItem = Assert.Single(root.Elements(A + "Style"),
-            s => (string?)s.Attribute("Selector") == "ListBox.inspector-media-grid > ListBoxItem");
-        Assert.Equal("{StaticResource Workspace.InsetViewportFocusAdorner}",
+            s => (string?)s.Attribute("Selector") == "ListBox.inspector-media-grid:not(.inspector-media-rows) > ListBoxItem");
+        Assert.Equal("{x:Null}",
             (string?)inspectorItem.Elements(A + "Setter").Single(s => (string?)s.Attribute("Property") == "FocusAdorner").Attribute("Value"));
 
         // Never animate BoxShadows.

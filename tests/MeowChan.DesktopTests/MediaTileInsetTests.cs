@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -131,7 +132,7 @@ public sealed class MediaTileInsetTests
     // UIX-15 parity on MediaPage: empty library and filtered empty states show the display title
     // and theme-following Mila/Simba mascot while preserving MediaEmpty text.
     [Fact]
-    public void TheMediaEmptyStateShowsTheThemedMascotAndDisplayTitleAcrossEmptyModesAndThemes() => BooruComponentDispatcher.Run(() =>
+    public void TheMediaEmptyStateShowsATokenizedIconAndStretchesItsActionsAcrossThemes() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -162,16 +163,22 @@ public sealed class MediaTileInsetTests
             Assert.Equal(Texts.T("emptyState.archive.noMediaTitle"), emptyState.Title);
             Assert.Equal(Texts.T("emptyState.archive.noMediaTitle"), emptyState.TitleText!.Text);
             Assert.Equal(Texts.T("media.empty"), sentence.Text);
-            Assert.NotNull(emptyState.Mascot);
-            Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Light), emptyState.Mascot!.Source);
+            Border IconField() => Assert.Single(emptyState.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
+            Border icon = IconField();
+            Assert.Equal(48d, icon.Width);
+            Assert.Equal(48d, icon.Height);
+            Assert.Equal(420d, emptyState.Bounds.Width);
+            Assert.Equal(15d, emptyState.TitleText!.FontSize);
+            Assert.Same(window.FindResource(ThemeVariant.Light, "Workspace.Raised"), icon.Background);
 
-            // Theme switch updates the mascot between Simba (Light) and Mila (Dark).
+            // Theme switch repaints the same icon field.
             window.RequestedThemeVariant = ThemeVariant.Dark;
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
-            Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Dark), emptyState.Mascot.Source);
+            Assert.Same(icon, IconField());
+            Assert.Same(window.FindResource(ThemeVariant.Dark, "Workspace.Raised"), icon.Background);
 
-            // Language switch updates the display title without losing the mascot.
+            // Language switch updates the title on the same state.
             Texts.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
@@ -193,10 +200,13 @@ public sealed class MediaTileInsetTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             Assert.True(emptyState.IsVisible);
-            Assert.Equal(Texts.T("media.filters"), emptyState.Title);
+            Assert.Equal(Texts.T("emptyState.filtered.title"), emptyState.Title);
             Assert.Equal(Texts.T("media.filter.noMatch"), sentence.Text);
-            Assert.NotNull(emptyState.Mascot);
-            Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Dark), emptyState.Mascot!.Source);
+            Assert.Same(window.FindResource(ThemeVariant.Dark, "Workspace.Raised"), IconField().Background);
+            Button reset = Assert.Single(emptyState.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaEmptyReset");
+            Assert.Equal(32d, reset.Bounds.Height);
+            Assert.Equal(emptyState.Bounds.Width, reset.Bounds.Width);
+            Assert.Equal(HorizontalAlignment.Center, reset.HorizontalContentAlignment);
         }
         finally
         {

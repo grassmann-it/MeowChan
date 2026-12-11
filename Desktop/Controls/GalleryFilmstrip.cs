@@ -84,7 +84,9 @@ internal sealed class GalleryFilmstrip : Border
         IsTabStop = true;
         Height = GalleryFilmstripPlan.BandHeight(_tile);
         this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-        FocusAdorner = null;
+        FocusAdorner = null; // focus shows on the current tile only (2.9)
+        this[!BorderThicknessProperty] = new DynamicResourceExtension("Workspace.Media.TileEdgeThickness");
+        BorderBrush = Brushes.Transparent;
         Padding = new Thickness(WorkspaceMetrics.Space4, 0);
         _thumbnails = CreateWindow();
         WorkspaceIcons.MakeSquare(_back, WorkspaceIcons.ChevronLeft, string.Empty);
@@ -139,15 +141,10 @@ internal sealed class GalleryFilmstrip : Border
             if (!hovered) SetHovered(-1);
             UpdateChevrons();
         });
-        GotFocus += (_, e) => { _keyboardFocus = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional; UpdateChevrons(); };
-        LostFocus += (_, _) => { _keyboardFocus = false; UpdateChevrons(); };
-        PropertyChanged += (_, change) =>
-        {
-            if (change.Property == IsKeyboardFocusWithinProperty) UpdateFocusVisual();
-        };
+        GotFocus += (_, e) => { _keyboardFocus = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional; UpdateTileFocus(); UpdateChevrons(); };
+        LostFocus += (_, _) => { _keyboardFocus = false; UpdateTileFocus(); UpdateChevrons(); };
         AttachedToVisualTree += (_, _) => { _retired = false; Texts.Changed += OnTextsChanged; Refresh(); };
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnTextsChanged;
-        UpdateFocusVisual();
         RefreshTexts();
     }
 
@@ -378,6 +375,7 @@ internal sealed class GalleryFilmstrip : Border
         bool changed = index != _current;
         _current = index;
         foreach (FilmstripTile tile in _live.Values) tile.SetCurrent(tile.Index == _current);
+        UpdateTileFocus();
         if (index >= 0 && !_dragging)
         {
             ScrollTo(_fromStrip ? GalleryFilmstripPlan.RevealOffset(_offset, index, Slots, _tile, _viewport, _gap)
@@ -689,6 +687,7 @@ internal sealed class GalleryFilmstrip : Border
         int end = _strip.Children.IndexOf(_loadMore);
         _strip.Children.Insert(end >= 0 ? end : _strip.Children.Count, tile);
         BindTile(tile, index);
+        tile.SetKeyboardFocus(_keyboardFocus && IsFocused && tile.IsCurrent);
     }
 
     private void Recycle(int index)
@@ -723,7 +722,6 @@ internal sealed class GalleryFilmstrip : Border
         tile.SetPreviewTreatment(treatment, resetReveal: true);
         BindLocalPreview(tile, index, entry, treatment);
         Bitmap? bitmap = treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index);
-        tile.SetStripFocus(IsKeyboardFocusWithin);
         tile.Bind(index, name, label, badges, options, new Size(_tile, _tile), index + 1, _count,
             bitmap, index == _current);
     }
@@ -831,9 +829,10 @@ internal sealed class GalleryFilmstrip : Border
         ToolTip.SetTip(_loadMore, label);
     }
 
-    private void UpdateFocusVisual()
+    private void UpdateTileFocus()
     {
-        foreach (FilmstripTile tile in _live.Values) tile.SetStripFocus(IsKeyboardFocusWithin);
+        foreach (FilmstripTile tile in _live.Values)
+            tile.SetKeyboardFocus(_keyboardFocus && (tile.IsFocused || IsFocused && tile.IsCurrent));
     }
 
     internal static FilmstripTileKind KindOf(string fileName)
@@ -919,25 +918,13 @@ internal sealed class GalleryFilmstrip : Border
             ClipToBounds = true,
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
-        private readonly Border _frame = new()
-        {
-            IsHitTestVisible = false, BorderBrush = Brushes.Transparent,
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
-        };
-        private readonly Border _frameInner = new()
-        {
-            IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
-            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro")
-        };
+        private readonly Border _frame = WorkspaceChips.CreateTileFrame();
+        private readonly Border _hoverFrame = WorkspaceChips.CreateTileHover();
+        private readonly Panel _pixels = new();
         private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly BooruPreviewPresentation _booruPreview;
         private readonly Grid _content = new();
-        private readonly Grid _pixels = new();
-        private readonly Border _hoverTint = new()
-        {
-            IsVisible = false, IsHitTestVisible = false
-        };
         private LocalPreviewPresentation? _localPreview;
         private GalleryEntry? _localPreviewEntry;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -945,7 +932,7 @@ internal sealed class GalleryFilmstrip : Border
         // MB1b: the play mark (dense, 32 percent of the tile), the length and the GIF chip come from the shared badge view; it is drawn
         // over the whole tile, takes no hit and no focus and is not in the accessibility tree (the tile's name carries the words).
         private readonly MediaBadgeView _badges = new() { Name = "GalleryFilmstripBadges", Options = MediaBadgeOptions.Filmstrip };
-        private bool _current, _hover, _focused, _stripFocus;
+        private bool _current, _hover, _focused;
 
         internal int Index { get; set; }
         internal bool HasPicture => _image.Source != null;
@@ -957,7 +944,6 @@ internal sealed class GalleryFilmstrip : Border
             Focusable = true;
             FocusAdorner = null;
             this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
-            _frame.Child = _frameInner;
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
             _pixels.Children.Add(_loadingSkeleton);
@@ -966,16 +952,11 @@ internal sealed class GalleryFilmstrip : Border
             _pixels.Children.Add(_booruPreview);
             _pixels.Children.Add(_badges);
             _content.Children.Add(_pixels);
-            _content.Children.Add(_hoverTint);
+            _content.Children.Add(_hoverFrame);
             _content.Children.Add(_frame);
             _inner.Child = _content;
             Child = _inner;
             AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
-            AttachedToVisualTree += (_, _) => RefreshTileTheme();
-            ActualThemeVariantChanged += (_, _) => RefreshTileTheme();
-            Theming.ThemeRuntime.FollowApplied(this, RefreshTileTheme);
-            GotFocus += (_, e) => SetFocused(e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional);
-            LostFocus += (_, _) => SetFocused(false);
             ApplyBorders();
         }
 
@@ -1018,7 +999,7 @@ internal sealed class GalleryFilmstrip : Border
             _badges.Clear();
             ToolTip.SetTip(this, null);
             AutomationProperties.SetName(this, string.Empty);
-            _current = _hover = _focused = _stripFocus = false;
+            _current = _hover = _focused = false;
             ApplyBorders();
         }
 
@@ -1053,49 +1034,14 @@ internal sealed class GalleryFilmstrip : Border
 
         internal void SetCurrent(bool current) { if (_current == current) return; _current = current; ApplyBorders(); }
         internal void SetHover(bool hover) { if (_hover == hover) return; _hover = hover; ApplyBorders(); }
-        private void SetFocused(bool focused) { if (_focused == focused) return; _focused = focused; ApplyBorders(); }
-
-        internal void SetStripFocus(bool focused)
-        {
-            if (_stripFocus == focused) return;
-            _stripFocus = focused;
-            ApplyBorders();
-        }
-
-        private void RefreshTileTheme()
-        {
-            ApplyOpacity();
-            if (this.TryFindResource("Workspace.Media.TileHoverTint", ActualThemeVariant, out var value) && value is IBrush tint)
-            {
-                _hoverTint.Background = tint;
-                _hoverTint.Opacity = 1;
-            }
-            else
-            {
-                _hoverTint[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Text");
-                _hoverTint.Opacity = DockStageMetrics.TileHoverTintOpacity;
-            }
-        }
-
-        private void ApplyOpacity()
-        {
-            _pixels.Opacity = _current ? 1
-                : this.TryFindResource("Workspace.Media.FilmstripDimOpacity", ActualThemeVariant, out var value) && value is double opacity
-                    ? opacity : DockStageMetrics.FilmstripDimOpacity;
-        }
+        internal void SetKeyboardFocus(bool focused) { if (_focused == focused) return; _focused = focused; ApplyBorders(); }
 
         private void ApplyBorders()
         {
-            ApplyOpacity();
-            _hoverTint.IsVisible = _hover && !_current;
-            _frame.BorderThickness = new Thickness(_current || _focused ? WorkspaceMetrics.Space2 : _hover ? 1 : 0);
-            string? border = _focused ? "Workspace.FocusRing"
-                : _current ? _stripFocus ? "Workspace.SelectionBorder" : "Workspace.Muted"
-                : _hover ? "Workspace.Line.Strong" : null;
-            if (border != null) _frame[!Border.BorderBrushProperty] = new DynamicResourceExtension(border);
-            else _frame.BorderBrush = Brushes.Transparent;
-            if (_current || _focused) _frameInner[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
-            else _frameInner.BorderBrush = Brushes.Transparent;
+            _pixels.Classes.Set("filmstrip-tile-dim", !_current);
+            _frame.Classes.Set("tile-frame-visible", _current || _focused);
+            _frame.Classes.Set("tile-keyboard-focus", _focused);
+            _hoverFrame.Classes.Set("tile-hover-visible", _hover);
         }
     }
 }

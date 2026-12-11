@@ -342,7 +342,7 @@ public partial class MainWindow
         bool threadsEmpty = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
         bool boardsEmpty = VisibleBoards.Count == 0;
         ThreadsEmptyPanel.Title = current && threadsEmpty && !watchers && !boards
-            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
+            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.noWatchedThreads") : null;
         BoardsEmptyPanel.Title = current && boardsEmpty && !watchers && boards
             ? Texts.T(active ? "emptyState.downloads.searchTitle" : UrlList.Count == 0 ? "emptyState.downloads.title" : "downloads.boards") : null;
         ThreadsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;

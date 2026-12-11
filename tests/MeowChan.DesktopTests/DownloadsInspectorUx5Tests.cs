@@ -47,7 +47,9 @@ public sealed class DownloadsInspectorUx5Tests
         WorkspaceEmptyState empty = fixture.Find<WorkspaceEmptyState>("InspectorEmptyState");
         Assert.True(empty.IsEffectivelyVisible);
         Assert.DoesNotContain(WorkspaceEmptyState.NarrowClass, empty.Classes);
-        Assert.Equal(64, Assert.IsType<Image>(empty.Mascot).Width);
+        Border icon = Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
+        Assert.Equal(48d, icon.Width);
+        Assert.Equal(48d, icon.Height);
         Assert.Equal(Texts.T("emptyState.details.title"), empty.Title);
         Assert.Equal(Texts.T("detail.empty"), empty.Sentence!.Text);
 

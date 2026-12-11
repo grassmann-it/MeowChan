@@ -6,6 +6,9 @@ internal static class EmptyStateCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("emptyState.downloads.title", "No downloads yet", "Noch keine Downloads"),
+        ("emptyState.downloads.noWatchedThreads", "No threads watched yet", "Noch keine Threads in Beobachtung"),
+        ("emptyState.media.noQueryMatches", "No media match “{0}”", "Keine Medien passen zu „{0}“"),
+        ("emptyState.media.noPicture", "No picture selected", "Kein Bild ausgewählt"),
         ("emptyState.downloads.description", "Add a thread or board URL to start watching.", "Füge eine Thread- oder Board-URL hinzu, um sie zu beobachten."),
         ("emptyState.downloads.searchTitle", "No matching downloads", "Keine passenden Downloads"),
         ("emptyState.downloads.searchDescription", "Try another search or clear the current query.", "Versuche eine andere Suche oder leere die aktuelle Abfrage."),

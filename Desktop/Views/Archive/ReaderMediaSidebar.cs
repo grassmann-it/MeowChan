@@ -405,6 +405,13 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal string? EmptyActionKey { get; set; }
     /// <summary>Whether the host can currently perform the empty state's action.</summary>
     internal bool EmptyActionEnabled { get; set; } = true;
+
+    internal void UseQuietEmptyState()
+    {
+        _emptyState.IconRole = "image";
+        _emptyState.Classes.Add("workspace-empty-quiet");
+    }
+
     /// <summary>Raised by the themed empty state's single action.</summary>
     internal event EventHandler? EmptyActionRequested;
     /// <summary>The key of the cross's name and tip.</summary>

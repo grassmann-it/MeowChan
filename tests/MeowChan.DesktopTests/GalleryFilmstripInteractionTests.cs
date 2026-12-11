@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -54,6 +55,30 @@ public sealed class GalleryFilmstripInteractionTests
             Assert.Equal(1, strip.CurrentIndex);
             Assert.Same(strip, Assert.Single(viewer.GetGalleryVisualDescendants().OfType<GalleryFilmstrip>()));
             Assert.Empty(viewer.GetGalleryVisualDescendants().OfType<BottomDockHost>());
+        });
+
+    [Fact]
+    public void FilmstripDimsItsNeighborsAndFocusStaysOnTheCurrentTile() =>
+        WithGalleryShell(1280, 800, (main, _, viewer) =>
+        {
+            GalleryFilmstrip strip = viewer.Filmstrip;
+            Panel[] neighbors = strip.GetVisualDescendants().OfType<Panel>()
+                .Where(panel => panel.Classes.Contains("filmstrip-tile-dim")).ToArray();
+            Assert.NotEmpty(neighbors);
+            Assert.All(neighbors, panel => Assert.Equal(0.55d, panel.Opacity));
+
+            Border Frame() => Assert.Single(strip.GetVisualDescendants().OfType<Border>(), border =>
+                border.Classes.Contains("tile-selection-ring") && border.Opacity == 1d);
+            viewer.FocusGallerySurface();
+            Settle(main);
+            Assert.Equal(new Thickness(2), Frame().BorderThickness);
+            Assert.Equal(new Thickness(1), Assert.IsType<Border>(Frame().Child).BorderThickness);
+            Assert.True(strip.FocusCurrentTile(NavigationMethod.Tab));
+            Settle(main);
+            Assert.Contains("tile-keyboard-focus", Frame().Classes);
+            Assert.Same(main.FindResource(main.ActualThemeVariant, "Workspace.FocusRing"), Frame().BorderBrush);
+            Assert.Equal(Brushes.Transparent, strip.BorderBrush);
+            return Task.CompletedTask;
         });
 
     [Theory]

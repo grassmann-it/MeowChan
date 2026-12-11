@@ -127,7 +127,7 @@ public sealed class HeaderIoAlignmentTests
     // Screenshot 18.11.2026: the stacked Network/Disk titles were clipped at the top of the title bar. Title, gaps and two rate lines
     // must leave room inside the 40 dip title bar; returning to one line restores the regular rate line height.
     [Fact]
-    public void StackedMetricBlocksSetTheirRateLinesTightSoTheTitleFitsTheTitleBar()
+    public void StackedMetricBlocksKeepCaptionLineHeightAndHideHeadingsThatDoNotFit()
     {
         Grid grid = new();
         TextBlock title = new() { FontSize = 10, LineHeight = 12 }, firstValue = new() { LineHeight = 14 }, secondValue = new() { LineHeight = 14 };
@@ -138,9 +138,10 @@ public sealed class HeaderIoAlignmentTests
         MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, stacked);
 
         foreach (TextBlock line in new[] { firstValue, secondValue, firstText, secondText })
-            Assert.Equal(12, line.LineHeight);
-        Assert.True(title.LineHeight >= title.FontSize, "The title line box must not clip its own glyphs.");
-        double block = title.LineHeight + 2 * grid.RowSpacing + 2 * stacked.RateLineHeight;
+            Assert.Equal(14, line.LineHeight);
+        Assert.False(stacked.ShowTitle);
+        Assert.Equal(2, grid.RowDefinitions.Count);
+        double block = grid.RowSpacing + 2 * stacked.RateLineHeight;
         Assert.True(block + 2 * 2 <= MeowChan.Desktop.WorkspaceMetrics.TitleBarHeight,
             $"A {block} dip block with button padding must fit the title bar.");
 
@@ -151,7 +152,7 @@ public sealed class HeaderIoAlignmentTests
 
     [Theory]
     [InlineData(90, 860, 12.6, false)]
-    [InlineData(90, 1440, 10.8, true)]
+    [InlineData(90, 1440, 12.6, false)]
     [InlineData(150, 860, 18, false)]
     [InlineData(150, 1440, 18, false)]
     public void ScaledLinesFitTheFixedTitleBand(int percent, double width, double expectedHeight, bool showTitle)
@@ -169,6 +170,19 @@ public sealed class HeaderIoAlignmentTests
         return MainWindow.HeaderRateTypography.Resolve(type, IoStatsDisplay.ResolveHeaderLayout(null, width));
     }
 
+    [Theory]
+    [InlineData(900, false)]
+    [InlineData(901, true)]
+    [InlineData(1380, true)]
+    public void TheCompactTitleBandDropsOnlyDiskRates(double width, bool showsDisk)
+    {
+        Config config = new() { StatsHeaderGraph = IoStatsDisplay.HeaderGraphNetworkAndDisk, ShowTitleBarNetwork = true, ShowTitleBarDisk = true };
+        var layout = MainWindow.ResolveTitleBarLayout(config, width);
+        Assert.True(layout.NetValue);
+        Assert.Equal(showsDisk, layout.DiskValue);
+        Assert.Equal(width >= IoStatsDisplay.HeaderGraphsMinimumWidth, layout.DiskGraph);
+    }
+
     [Fact]
     public void FirstLayoutUsesTheRowGraphSizeAndNoIconAttachmentRemains()
     {
@@ -177,6 +191,11 @@ public sealed class HeaderIoAlignmentTests
         XElement Named(string name) => document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == name);
         Assert.Equal("128", (string?)Named("TransferSpeedGraph").Attribute("Width"));
         Assert.Equal("14", (string?)Named("TransferSpeedGraph").Attribute("Height"));
+        foreach (string name in new[] { "TransferSpeedLabel", "TransferUploadLabel", "TransferDiskReadLabel", "TransferDiskLabel" })
+        {
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)Named(name).Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Text}", (string?)Named(name).Attribute("Foreground"));
+        }
         Assert.Equal("128", (string?)Named("TransferDiskGraph").Attribute("Width"));
         Assert.Equal("14", (string?)Named("TransferDiskGraph").Attribute("Height"));
         string chrome = File.ReadAllText(Root("Desktop/Shell/MainWindow.Chrome.cs"));
