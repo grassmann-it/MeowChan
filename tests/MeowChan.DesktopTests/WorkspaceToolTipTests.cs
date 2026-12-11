@@ -26,6 +26,9 @@ public sealed class WorkspaceToolTipTests
             ContextGestures.Settle(window);
 
             ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderMediaActions")!;
+            // The profile can fit more of the saved-media actions with icon-only labels.
+            Assert.True(bar.SetLabelLayout(ToolbarLayout.Default with { Labels = ToolbarLabels.Icons }));
+            ContextGestures.Settle(window);
             Button gallery = page.FindControl<Button>("ArchiveMediaSelectionGallery")!;
             Panel host = bar.DirectHost!;
             Assert.Contains(gallery, host.Children);
