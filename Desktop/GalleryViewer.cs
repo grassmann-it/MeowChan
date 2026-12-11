@@ -2268,6 +2268,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         MoveRequested?.Invoke(delta);
     }
 
+    private bool TryRouteGalleryNavigation(KeyEventArgs e)
+    {
+        if (CommandBindings.Matches(e, "gallery.first")) RouteBoundary(e, "gallery.first", last: false);
+        else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
+        else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
+        else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
+        else return false;
+        e.Handled = true;
+        return true;
+    }
+
     private void RouteBoundary(KeyEventArgs e, string commandId, bool last)
     {
         bool assigned = ShortcutService.CurrentSection is { IsEditable: true } bindings && bindings.HasOverride(commandId);
@@ -2341,6 +2352,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 e.Handled = TryExitPictureOnlySlideshow();
             else if (e.Key == Key.Tab)
                 e.Handled = true;
+            else if (IsGalleryShortcutInput(e))
+                TryRouteGalleryNavigation(e);
             return;
         }
         // The panel handle owns its arrow keys: the gallery must not page while the splitter resizes the panel.
@@ -2465,11 +2478,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (CommandBindings.Matches(e, "video.pause")) { _ = _video.PauseAsync(); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.stop")) { _ = _video.StopPlaybackAsync(); e.Handled = true; return; }
         }
-        if (CommandBindings.Matches(e, "gallery.first")) RouteBoundary(e, "gallery.first", last: false);
-        else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
-        else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
-        else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
-        else if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
+        if (TryRouteGalleryNavigation(e)) return;
+        if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
         else if (CommandBindings.Matches(e, "gallery.zoom-out")) Zoom(1 / 1.1);
         else if (CommandBindings.Matches(e, "gallery.rotate")) RotateView();
         else if (CanFlipView && CommandBindings.Matches(e, FlipCommandId)) FlipView();

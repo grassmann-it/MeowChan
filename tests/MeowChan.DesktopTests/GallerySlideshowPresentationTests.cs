@@ -62,6 +62,40 @@ public sealed class GallerySlideshowPresentationTests
         });
 
     [Theory]
+    [InlineData(Key.Left, -1, null)]
+    [InlineData(Key.Right, 1, null)]
+    [InlineData(Key.Home, 0, false)]
+    [InlineData(Key.End, 0, true)]
+    public void PictureOnlyAcceptsNavigationWithoutShowingControls(Key key, int delta, bool? last) =>
+        WithGallery((viewer, _, entries) =>
+        {
+            viewer.ConfigurePlayback(new(GalleryPlaybackMode.Slideshow, PictureOnly: true));
+            Show(1, viewer, entries);
+            BooruComponentDispatcher.Wait(viewer.ExecutePlaybackActionAsync("gallery.slideshow-toggle"));
+            Assert.True(viewer.IsPictureOnlySlideshow);
+            var moves = new List<int>();
+            var boundaries = new List<bool>();
+            viewer.MoveRequested += moves.Add;
+            viewer.BoundaryMoveRequested += boundaries.Add;
+
+            var press = new KeyEventArgs { Key = key, Source = viewer };
+            viewer.RouteKeyForTests(press);
+            Assert.True(press.Handled);
+            if (last.HasValue)
+            {
+                Assert.Equal(last.Value, Assert.Single(boundaries));
+                Assert.Empty(moves);
+            }
+            else
+            {
+                Assert.Equal(delta, Assert.Single(moves));
+                Assert.Empty(boundaries);
+            }
+            Assert.True(viewer.IsPictureOnlySlideshow);
+            Assert.False(Find(viewer, "GalleryClose").IsEffectivelyVisible);
+        });
+
+    [Theory]
     [InlineData(0, 0, 1)]
     [InlineData(1, 2, -1)]
     public void PlaybackUsesTheSelectedDirectionFromTheCurrentMedium(int order, int index, int expectedStep) =>
