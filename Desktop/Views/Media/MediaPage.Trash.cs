@@ -23,6 +23,7 @@ public sealed partial class MediaPage
     private Func<Task>? _showTrash;
     private Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task>? _moveTrash;
     private Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? _deleteMedia;
+    private event Action? TrashSelectionChanged;
 
     internal void AttachMediaTrash(Func<Task> open, Func<IReadOnlyList<MediaLibraryEntry>, Func<bool>, CancellationToken, Task> move,
         Func<MediaLibraryEntry, Func<bool>, CancellationToken, Task>? delete)
@@ -90,7 +91,8 @@ public sealed partial class MediaPage
             Available, run, MediaMenuReasons.Unavailable, "trash-2"));
         if (entries.Length == 1 && _deleteMedia is { } delete)
             items.Add(MediaMenuBuilder.ContextItem(session, DeleteMediaMenuId, Texts.T("mediaTrash.deleteAction"),
-                () => RunOwnedMediaMenuActionAsync(session, token => delete(entries[0], () => session.IsCurrent, token)),
+                () => RunOwnedMediaMenuActionAsync(session, token => delete(entries[0], () => session.IsCurrent, token),
+                    cancelOnSelectionChange: true),
                 Available, run, MediaMenuReasons.Unavailable, "trash-2"));
     }
 }

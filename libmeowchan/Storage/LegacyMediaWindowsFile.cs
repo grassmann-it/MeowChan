@@ -114,7 +114,7 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         return false;
     }
 
-    internal static ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected,
+    internal static LegacyMediaWindowsFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -150,8 +150,8 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             throw new IOException("The original and trash directories are on different volumes.");
         if (InspectRelative(destination, target.Name).Kind != LegacyTrashEntryKind.Missing)
             return new(LegacyTrashNativeOutcome.NotMoved);
-        token.ThrowIfCancellationRequested();
         RequireConfirmedFile();
+        token.ThrowIfCancellationRequested();
         if (!Rename(_file, destination, target.Name)) return new(LegacyTrashNativeOutcome.NotMoved);
         _finished = true;
 
@@ -172,10 +172,12 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             : new(LegacyTrashNativeOutcome.ReturnConflict);
     }
 
-    public void Purge()
+    public void Purge() => Purge(CancellationToken.None);
+
+    private void Purge(CancellationToken token)
     {
         RequireConfirmedFile();
-        DeleteVerifiedHandle(_file);
+        DeleteVerifiedHandle(_file, token);
         _finished = true;
         // POSIX disposition removes this opened link when its handle closes, even if a metadata handle remains open.
         _file.Dispose();
@@ -195,14 +197,13 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         if (DirectoryToken(ReadIdentity(stage)) != parked.StageIdentity || !HasOnlyEntries(stage, allowPayload: true))
             throw new LegacyTrashRecoveryRequiredException();
         using SafeFileHandle original = OpenDirectory(snapshot.Original.AbsoluteDirectory, 0, snapshot.Original.DirectoryIdentity);
-        using ILegacyTrashFile payload = OpenVerified(parked.Payload, snapshot.Evidence, token)
+        using LegacyMediaWindowsFile payload = OpenVerified(parked.Payload, snapshot.Evidence, token)
             ?? throw new LegacyTrashRecoveryRequiredException();
         commitIntent();
         if (!HasOnlyEntries(stage, allowPayload: true)) throw new LegacyTrashRecoveryRequiredException();
         if (InspectRelative(original, snapshot.Original.Name).Kind != LegacyTrashEntryKind.Missing)
             throw new LegacyTrashNameConflictException();
-        token.ThrowIfCancellationRequested();
-        payload.Purge();
+        payload.Purge(token);
         if (!HasOnlyEntries(stage)) throw new LegacyTrashRecoveryRequiredException();
     }
 
@@ -222,10 +223,11 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     }
 
     // The caller holds a verified handle opened with DELETE access and denying writes and renames.
-    internal static void DeleteVerifiedHandle(SafeFileHandle file)
+    internal static void DeleteVerifiedHandle(SafeFileHandle file, CancellationToken token = default)
     {
         if (ReadVersion(file).LinkCount != 1)
             throw new InvalidDataException("The selected file is shared by multiple filesystem links.");
+        token.ThrowIfCancellationRequested();
         DeleteByHandle(file);
     }
 

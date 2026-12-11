@@ -179,6 +179,64 @@ public sealed class MediaTrashWorkflowTests
     });
 
     [Fact]
+    public void SelectionChangeCancelsAConfirmedPurgeWaitingAtTheMutationBoundary() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        host.EnableLegacyTrashPurgeForTests();
+        await using var window = await ShowWindowAsync(host);
+        if (!host.CanPurgeLegacyTrash) return;
+
+        Click(window.FindControl<Button>("MediaNavigationButton")!);
+        var page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        using ManualResetEventSlim releaseWorker = new();
+        TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<LegacyTrashEntry> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.AttachMediaTrash(() => Task.CompletedTask, (_, _, _) => Task.CompletedTask, async (entry, _, token) =>
+        {
+            try
+            {
+                var parked = await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(entry, token), token, forPurge: true);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.PurgeLegacyTrashAsync(parked, token, () =>
+                {
+                    waiting.TrySetResult();
+                    return releaseWorker.Wait(TimeSpan.FromSeconds(10));
+                }));
+                stopped.TrySetResult(parked);
+            }
+            catch (Exception error)
+            {
+                waiting.TrySetException(error);
+                stopped.TrySetException(error);
+            }
+        });
+        page.Grid.SelectedIndex = 0;
+        ContextGestures.Settle(window);
+        var tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
+        ContextGestures.MenuKey(tile);
+        await BooruTestSupport.WaitAsync(() => page.MediaMenu is { IsOpen: true }, "single selection menu");
+        var delete = Assert.Single(page.MediaMenu!.Items.OfType<MenuItem>(), item => Equals(item.Tag, MediaPage.DeleteMediaMenuId));
+        delete.Command!.Execute(null);
+        page.MediaMenu.Close();
+        try
+        {
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            page.Grid.SelectedIndex = 1;
+        }
+        finally { releaseWorker.Set(); }
+
+        LegacyTrashEntry parked = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(LegacyTrashPhase.Parked, await host.ReadVisibleLegacyTrashPhaseAsync(parked));
+        Assert.True(File.Exists(files.Single(file => file != parked.OriginalPath)));
+        await host.RestoreLegacyTrashAsync(parked);
+        Assert.All(files, file => Assert.True(File.Exists(file)));
+    });
+
+    [Fact]
     public void CapacityStopsTheBatchAndUndoOnlyRestoresTheCommittedPark() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

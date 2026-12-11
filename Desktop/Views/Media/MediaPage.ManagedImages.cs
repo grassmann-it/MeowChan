@@ -186,13 +186,19 @@ public sealed partial class MediaPage
         items.Add(item);
     }
 
-    private async Task RunOwnedMediaMenuActionAsync(MediaMenuSession session, Func<CancellationToken, Task> action)
+    private async Task RunOwnedMediaMenuActionAsync(MediaMenuSession session, Func<CancellationToken, Task> action,
+        bool cancelOnSelectionChange = false)
     {
         if (!session.IsCurrent) return;
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         session.Invalidated += cancellation.Cancel;
+        if (cancelOnSelectionChange) TrashSelectionChanged += cancellation.Cancel;
         try { await action(cancellation.Token); }
-        finally { session.Invalidated -= cancellation.Cancel; }
+        finally
+        {
+            session.Invalidated -= cancellation.Cancel;
+            if (cancelOnSelectionChange) TrashSelectionChanged -= cancellation.Cancel;
+        }
     }
 
     internal static bool CanCopyManagedImage(MediaLibraryEntry entry) => entry is

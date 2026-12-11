@@ -187,12 +187,12 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
             throw new InvalidDataException("The held legacy original changed before the move.");
         EnsureDirectoryName(_original);
         EnsureDirectoryName(target);
-        token.ThrowIfCancellationRequested();
         if (ReadAt(_directory, _original.Name) != ReadHandle(_file.SafeFileHandle))
             return new(LegacyTrashNativeOutcome.NotMoved);
 
         // A per-call test callback can deterministically exercise the remaining source-name race.
         beforeRename?.Invoke();
+        token.ThrowIfCancellationRequested();
         bool moved = Rename(_directory, _original.Name, destination, target.Name);
         PosixStatus? captured = null;
         try
