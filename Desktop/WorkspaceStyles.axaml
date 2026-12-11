@@ -5131,6 +5131,13 @@
 
     <!-- System High-Contrast mode (r36-lightmode-core): restore crisp borders on frame-diet sections,
          strengthen focus rings to opaque 2-DIP outlines and prevent opacity dimming of disabled controls. -->
+    <Style Selector=":is(TopLevel).high-contrast Border.shell-bar.workspace-band">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Border.shell-bar.workspace-band.footer-band">
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
     <Style Selector=":is(TopLevel).high-contrast Border.workspace-section, :is(TopLevel).high-contrast Border.workspace-section-flush:not(.workspace-pane), :is(TopLevel).high-contrast Border.workspace-card, :is(TopLevel).high-contrast Border.workspace-overlay">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
