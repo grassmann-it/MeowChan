@@ -156,6 +156,7 @@ public sealed class PostMediaView : Panel
 
     internal bool FillPane { get; set; }
     internal bool FitInlineWidth { get; set; }
+    internal double InlineRowWidth { get; set; } = double.PositiveInfinity;
     internal ThumbnailDecodeGate? PreviewGate => _previewGate;
     internal PostMediaFilmstrip Filmstrip => _filmstrip;
     internal bool IsFilmstripVisible => _filmstrip.IsVisible;
@@ -166,6 +167,15 @@ public sealed class PostMediaView : Panel
     internal GalleryEntry? Current => _entries.Count == 0 ? null : _entries[Math.Clamp(_selectedIndex, 0, _entries.Count - 1)];
     internal ReaderInlineVideoSlot? ActiveVideoSlot => Large?.Video;
     internal bool IsGifActive => Large?.IsGifActive == true;
+    internal double InlineChromeHeight => (Large?.TransportHeight ?? 0)
+        + (_filmstrip.IsVisible ? InspectorPostMediaLayout.Gap + _filmstrip.BandHeight : 0);
+
+    internal double InlineColumnWidth(double limit, double height)
+    {
+        double aspect = InspectorPostMediaLayout.InlineAspect(Large?.Aspect, Current?.Kind == SavedMediaKind.Video);
+        double stripWidth = _filmstrip.IsVisible ? 2 * InspectorPostMediaLayout.FilmstripTilePitch(_filmstrip.TileHeight) : 0;
+        return Math.Min(limit, Math.Max(stripWidth, Math.Max(0, height - InlineChromeHeight) * aspect));
+    }
 
     internal void SetMaximumPreviewPixels(int maximumPixels)
     {
@@ -559,20 +569,24 @@ public sealed class PostMediaView : Panel
         if (!_showLargeField || Large is not { } large || _entries.Count == 0) return Array.Empty<InspectorMediaCell>();
         (double maxHeight, int strip) = _limits?.Invoke() ?? (480, Config.InspectorMediaStripDefault);
         if (FillPane) return InspectorPostMediaLayout.ArrangeInPane(_entries.Count, available, strip, _filmstrip.TileHeight);
+        if (FitInlineWidth && double.IsFinite(available.Height))
+            maxHeight = Math.Min(maxHeight, Math.Max(0, available.Height - InlineChromeHeight));
         double?[] aspects = new double?[_entries.Count];
         aspects[0] = large.Aspect;
         for (int i = 1; i < _entries.Count; i++)
             aspects[i] = InspectorPostMediaLayout.Aspect(_entries[i].Attachment?.Width, _entries[i].Attachment?.Height);
         bool IsVideo(int index) => index == 0 ? large.Entry.Kind == SavedMediaKind.Video : _entries[index].Kind == SavedMediaKind.Video;
-        return FitInlineWidth
-            ? InspectorPostMediaLayout.ArrangeInline(aspects, available.Width, maxHeight, strip, IsVideo, _filmstrip.TileHeight)
-            : InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip, IsVideo, _filmstrip.TileHeight);
+        if (!FitInlineWidth)
+            return InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip, IsVideo, _filmstrip.TileHeight);
+        double width = InspectorPostMediaLayout.InlineAspect(large.Aspect, IsVideo(0)) > 1
+            ? Math.Min(available.Width, InspectorPostMediaLayout.PostLandscapeWidth(InlineRowWidth)) : available.Width;
+        return InspectorPostMediaLayout.ArrangeInline(aspects, width, maxHeight, strip, IsVideo, _filmstrip.TileHeight);
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Config.DownloadsInspectorDockWidthDefault;
-        double availableHeight = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
+        double availableHeight = FillPane && !double.IsFinite(availableSize.Height) ? 480 : availableSize.Height;
         _measuredSize = new Size(width, availableHeight);
         if (_entries.Count == 0 || (!_showLargeField && !_filmstrip.IsVisible))
         {
@@ -618,9 +632,9 @@ public sealed class PostMediaView : Panel
         }
         if (FillPane && finalSize != _measuredSize) MeasureContent(finalSize);
         double y = 0;
-        if (Large is { } large && _cells.Count > 0)
+        if (Large is { } large && (_cells.Count > 0 || FitInlineWidth))
         {
-            Rect field = _cells[0].Bounds;
+            Rect field = _cells.Count > 0 ? _cells[0].Bounds : default;
             double arrangedHeight = large.DesiredSize.Height;
             large.Arrange(new Rect(field.X, 0, field.Width, arrangedHeight));
             y = arrangedHeight;
@@ -666,6 +680,7 @@ public sealed class PostMediaView : Panel
         private readonly Button? _play;
         private Rect? _videoViewport;
         private PixelSize? _posterTarget;
+        private double? _posterAspect;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadPosterAsync disposes the request after the decode has left its gate.")]
         private CancellationTokenSource? _posterPending;
         private CancellationTokenSource? _placeholderPending;
@@ -682,8 +697,9 @@ public sealed class PostMediaView : Panel
 
         internal GalleryEntry Entry { get; }
         internal double? Aspect => _previewInfo is { } info ? InspectorPostMediaLayout.Aspect(info.Width, info.Height)
-            : InspectorPostMediaLayout.Aspect(Entry.Attachment?.Width, Entry.Attachment?.Height);
+            : InspectorPostMediaLayout.Aspect(Entry.Attachment?.Width, Entry.Attachment?.Height) ?? _posterAspect;
         internal ReaderInlineVideoSlot? Video { get; private set; }
+        internal double TransportHeight => _transport?.MinHeight ?? 0;
         internal bool CanOfferVideo => _play != null && _owner.VideoController is { Options.Enabled: true }
             && CanPlayVideo() && IsLocalPreviewExposed;
         internal bool IsGifActive => _gifActive;
@@ -721,7 +737,7 @@ public sealed class PostMediaView : Panel
             if (entry.Kind == SavedMediaKind.Video)
             {
                 _field[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
-                _posterBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
+                _posterBrush = new ImageBrush { Stretch = owner.FitInlineWidth ? Stretch.Uniform : Stretch.UniformToFill };
                 pixels = new Border { Background = _posterBrush, IsHitTestVisible = false };
                 frame.Children.Add(pixels);
                 _videoFacts = new TextBlock
@@ -952,6 +968,7 @@ public sealed class PostMediaView : Panel
                 initialViewport: _videoViewport)
             {
                 ShortcutContext = _owner.ShortcutContext,
+                ContainVideoFrame = _owner.FitInlineWidth,
                 PointerPlayFocus = () => this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer)
             };
             transport.Children.Add(Video.Below);
@@ -1007,6 +1024,12 @@ public sealed class PostMediaView : Panel
                     return;
                 }
                 _posterBrush.Source = bitmap;
+                if (_owner.FitInlineWidth && bitmap != null && Aspect == null)
+                {
+                    // Keep the first known aspect through later poster resizes.
+                    _posterAspect = InspectorPostMediaLayout.Aspect(bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+                    _owner.Relayout();
+                }
                 if (previous != null) ReleaseShown(previous, InspectorVideoPosters.Release);
                 _videoFacts!.Opacity = bitmap == null ? 1 : 0;
                 if (poster.Duration is { } duration && bitmap == null)
