@@ -735,7 +735,7 @@ public sealed partial class MediaStore
                     MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
                         ? savedAsset.Entry with { } : null;
                     bool manifestChanged;
-                    List<string>? retiredPreviewFiles = null;
+                    List<MediaManifestEntry>? retiredPreviewFiles = null;
                     if (boundAssetId == null)
                     {
                         DetachWriterManifest(directory);
@@ -753,7 +753,7 @@ public sealed partial class MediaStore
                     }
                     if (!item.PreviewOnly && item.Variant == "original")
                     {
-                        List<string> retired = RetireSupersededPreviews(manifestRead.Manifest, item);
+                        List<MediaManifestEntry> retired = RetireSupersededPreviews(manifestRead.Manifest, item);
                         if (retired.Count > 0)
                         {
                             DetachWriterManifest(directory);
@@ -1545,7 +1545,7 @@ public sealed partial class MediaStore
         manifest.AssetsByRequestedName = null;
     }
 
-    private static List<string> RetireSupersededPreviews(MediaManifest manifest, DownloadItem originalItem)
+    private static List<MediaManifestEntry> RetireSupersededPreviews(MediaManifest manifest, DownloadItem originalItem)
     {
         string[] revisionKeys = originalItem.AttachmentReferences.Count == 0
             ? Array.Empty<string>()
@@ -1556,44 +1556,57 @@ public sealed partial class MediaStore
                 || (revisionKeys.Length > 0 && ArchivePreviewMedia.OverlapsRevisionKeys(entry.PreviewForRevisionKeys, revisionKeys)));
 
         List<string> removedKeys = new();
-        List<string> candidateFiles = new();
+        Dictionary<string, MediaManifestEntry?> candidateFiles = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        void Remember(MediaManifestEntry entry)
+        {
+            // Conflicting records for the same name cannot establish which bytes belong to us.
+            if (!candidateFiles.TryAdd(entry.FileName, entry) && candidateFiles[entry.FileName] is { } previous
+                && (previous.Length != entry.Length || !string.Equals(previous.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)))
+                candidateFiles[entry.FileName] = null;
+        }
+
         foreach (KeyValuePair<string, MediaManifestEntry> pair in manifest.Entries)
         {
             if (!Matches(pair.Value)) continue;
             removedKeys.Add(pair.Key);
-            candidateFiles.Add(pair.Value.FileName);
+            Remember(pair.Value);
         }
         List<string> removedAssetIds = new();
         foreach (KeyValuePair<string, MediaManifestAsset> pair in manifest.Assets)
         {
             if (!Matches(pair.Value.Entry)) continue;
             removedAssetIds.Add(pair.Key);
-            candidateFiles.Add(pair.Value.Entry.FileName);
+            Remember(pair.Value.Entry);
         }
-        if (removedKeys.Count == 0 && removedAssetIds.Count == 0) return candidateFiles;
+        if (removedKeys.Count == 0 && removedAssetIds.Count == 0) return [];
         foreach (string key in removedKeys) manifest.Entries.Remove(key);
         foreach (string id in removedAssetIds) manifest.Assets.Remove(id);
         manifest.AssetsByRequestedName = null;
         manifest.BoundOriginalsByFileNameCache = null;
 
-        HashSet<string> stillReferenced = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (MediaManifestAsset remaining in manifest.Assets.Values) stillReferenced.Add(remaining.Entry.FileName);
-        List<string> deletable = new();
-        foreach (string fileName in candidateFiles)
-        {
-            if (!stillReferenced.Contains(fileName) && !deletable.Contains(fileName)) deletable.Add(fileName);
-        }
-        return deletable;
+        foreach (MediaManifestAsset remaining in manifest.Assets.Values) candidateFiles.Remove(remaining.Entry.FileName);
+        return candidateFiles.Values.OfType<MediaManifestEntry>().ToList();
     }
 
-    private static void DeleteRetiredPreviewFiles(string directory, string publishedPath, List<string> fileNames)
+    private static void DeleteRetiredPreviewFiles(string directory, string publishedPath, List<MediaManifestEntry> previews)
     {
-        foreach (string fileName in fileNames)
+        foreach (MediaManifestEntry entry in previews)
         {
-            if (!TryGetEntryPath(directory, fileName, out string fullPath) || PathsEqual(fullPath, publishedPath)) continue;
-            try { if (File.Exists(fullPath)) File.Delete(fullPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            if (!TryGetEntryPath(directory, entry.FileName, out string? fullPath) || fullPath == null || PathsEqual(fullPath, publishedPath)) continue;
+            try
+            {
+                RegularProfileFileIdentity identity;
+                using (FileStream file = RegularProfileFile.OpenRead(fullPath))
+                {
+                    if (RegularProfileFile.TryGetIdentity(file) is not { } stamp || stamp.Size != entry.Length) continue;
+                    FileDigest digest = HashFile(file, CancellationToken.None, null, AdditionalDigests.None, entry.Length);
+                    if (digest.Length != entry.Length || !string.Equals(digest.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)
+                        || RegularProfileFile.TryGetIdentity(file) != stamp) continue;
+                    identity = stamp;
+                }
+                DeleteTemporaryGeneration(fullPath, identity);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or PlatformNotSupportedException) { }
         }
     }
 
