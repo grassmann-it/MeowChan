@@ -578,6 +578,7 @@ public partial class MainWindow
             {
                 await LoadInspectorPictureAsync(InspectorSplitMedia, entry, key, box, scale, ticket, _inspectorSplitFit,
                     Current, token, usePostPreload: true);
+                if (Current() && !token.IsCancellationRequested) InspectorSplitVideo.RetryPlaybackHandoff();
             }
             finally
             {

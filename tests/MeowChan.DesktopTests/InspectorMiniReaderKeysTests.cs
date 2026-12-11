@@ -1799,6 +1799,65 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SwitchingDownloadsTabsResumesTheCarriedVideoPastTheOldSelection(bool fromPosts) =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => media.Items.OfType<GalleryEntry>().Count(entry => entry.Kind == SavedMediaKind.Video) == 2,
+                "the videos from both posts");
+            GalleryEntry old = media.Items.OfType<GalleryEntry>().Single(entry => entry is { Kind: SavedMediaKind.Video, Post.PostId: "104" });
+            GalleryEntry carried = media.Items.OfType<GalleryEntry>().Single(entry => entry is { Kind: SavedMediaKind.Video, Post.PostId: "105" });
+            media.SelectedItem = old;
+            await UntilAsync(downloads, () => window.InspectorMediaStageVideo?.IsOffered == true, "the old Media video on stage");
+            downloads.SelectInspectorTab("InspectorPostTab");
+            await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitCurrent?.EntryKey == old.EntryKey,
+                "the old video selected on Posts as well");
+
+            ReaderInlineVideoSlot source;
+            if (fromPosts)
+            {
+                Assert.True(recent.TryRevealPost("105", carried.EntryKey));
+                source = window.InspectorSplitVideo;
+                await UntilAsync(downloads, () => window.InspectorSplitCurrent?.EntryKey == carried.EntryKey && source.IsOffered
+                    && !window.InspectorSplitMedia.IsShowingStalePicture, "the carried video offered on Posts");
+                await source.PlayAsync();
+            }
+            else
+            {
+                downloads.SelectInspectorTab("InspectorMediaTab");
+                media.SelectedItem = carried;
+                source = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
+            }
+
+            await UntilAsync(downloads, () => source.Player is { CanSeekNow: true, HasAudio: true }
+                && source.CapturePlaybackHandoff() != null, "the playing video with audio before the switch");
+            GalleryVideoPlayer player = source.Player!;
+            if (player.Muted) await player.ToggleMuteAsync();
+            Assert.False(player.Muted);
+            Assert.True(player.SeekRelative(TimeSpan.FromSeconds(5)));
+            await UntilAsync(downloads, () => source.CapturePlaybackHandoff() is { Position: >= 4500, Muted: false },
+                "the running video after seeking");
+
+            downloads.SelectInspectorTab(fromPosts ? "InspectorMediaTab" : "InspectorPostTab");
+            ReaderInlineVideoSlot target = fromPosts ? window.InspectorMediaStageVideo! : window.InspectorSplitVideo;
+            await UntilAsync(downloads, () => target.CapturePlaybackHandoff() is { Position: >= 4000, Muted: false },
+                "playback at the carried position with sound in the other tab");
+            Assert.Equal(carried.EntryKey, fromPosts ? media.PreviewSelection?.EntryKey : window.InspectorSplitCurrent?.EntryKey);
+        }, videoOnNewestPost: true, mixedPost: true, newestVideoHasAudio: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.InspectorSplitMode = InspectorSplitMode.On;
+            config.Animations = MotionPolicy.On;
+            config.VideoStartMuted = false;
+            config.ReaderSidebarVideoStartMuted = false;
+        });
+
+    [Theory]
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task MediaStageVideoUsesTheSharedTransportInANarrowDock(ThreadPreviewPlacement placement) => RunAsync(async (window, downloads, _) =>
@@ -3969,7 +4028,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
         bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,
-        bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0, bool bindTags = false)
+        bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0, bool bindTags = false,
+        bool newestVideoHasAudio = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -3995,7 +4055,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             try
             {
                 // Every attachment matches its asset by id and URL (a legacy capture).
-                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia, gifOnNewestPost, additionalImages);
+                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia,
+                    gifOnNewestPost, additionalImages, newestVideoHasAudio);
                 CapturedAttachment[] finalAttachments = attachments[5..];
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
@@ -4063,7 +4124,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     private static async Task<CapturedAttachment[]> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost, bool extraMedia,
-        bool gifOnNewestPost, int additionalImages = 0)
+        bool gifOnNewestPost, int additionalImages = 0, bool newestVideoHasAudio = false)
     {
         Dictionary<string, object> entries = new();
         List<CapturedAttachment> attachments = new();
@@ -4081,7 +4142,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             if (video)
             {
                 name = Path.ChangeExtension(name, ".webm");
-                bytes = await File.ReadAllBytesAsync(MediaFixturePath("gallery-playback-vp8.webm"));
+                bytes = await File.ReadAllBytesAsync(MediaFixturePath(newestVideoHasAudio && i == 5
+                    ? "release102/playback-vp8-audio.webm" : "gallery-playback-vp8.webm"));
             }
             else if (gif)
             {
