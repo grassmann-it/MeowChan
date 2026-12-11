@@ -16,12 +16,12 @@ internal static class IconCatalog
 
     private static readonly FrozenSet<string> FeatherRoles = new string[]
     {
-        "activity", "archive", "arrow-down", "arrow-left", "arrow-right", "arrow-up", "book-open", "calendar", "check",
+        "activity", "archive", "arrow-down", "arrow-left", "arrow-right", "arrow-up", "book-open", "bookmark", "calendar", "check",
         "check-square", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-down", "chevrons-up", "circle",
         "clipboard", "columns", "copy", "corner-up-left", "corner-up-right", "crosshair", "download", "download-cloud",
         "droplet", "edit-2", "external-link", "eye", "eye-off", "file-text", "film", "filter",
         "flip-horizontal", "folder", "folder-check", "globe", "grid", "hard-drive", "heart", "heart-filled",
-        "help", "help-circle", "image", "info", "layers", "link", "list", "maximize",
+        "help", "help-circle", "image", "info", "keyboard", "layers", "link", "list", "maximize",
         "maximize-2", "message-square", "minimize", "minus", "monitor", "moon", "more-horizontal", "mouse-pointer",
         "package", "panel-bottom", "panel-left", "panel-right", "pause", "pause-circle", "play", "plus", "plus-circle",
         "power", "refresh-cw", "repeat", "rotate-ccw", "rotate-cw", "save", "search", "settings",

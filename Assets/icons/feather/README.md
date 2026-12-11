@@ -35,7 +35,7 @@ written as SVG in the same stroke style and rendered with the same renderer and 
 `star-half` (the media rating: edit, set, remove and manage ratings, so a rating no longer shares the favourite's star) is `star.svg`'s outline with
 its left half filled (the left points of the same polygon with `fill="currentColor"`), written as SVG in the same stroke style and rendered with the
 same renderer and size (`rsvg-convert -w 48 -h 48`).
-`help` (the plain question mark of the keyboard-shortcut help command, no ring) is the question-mark stroke of `help-circle.svg` without the circle, enlarged about 1.4 times
+`help` (the plain question mark for the shortcut hints, no ring) is the question-mark stroke of `help-circle.svg` without the circle, enlarged about 1.4 times
 about the centre so it fills the 24 grid like the other marks, written as SVG in the same stroke style and rendered with the same renderer and size (`rsvg-convert -w 48 -h 48`).
 
 `panel-left`, `panel-right`, `workspace-expand` and `workspace-shrink` are MeowChan's own drawings, not Feather originals (MIT-licensed
@@ -59,3 +59,5 @@ the two binder pins at `x = 8` and `x = 16` and the header rule at `y = 10`. Ren
 `droplet`, `shield`, `upload`, `package` and `trash-2` are unchanged originals from the same
 pinned release. They mark color customization, rules, export, archive import and archive cleanup,
 respectively. Their masks use `rsvg-convert -w 48 -h 48` (rsvg-convert 2.62.4 / Cairo 1.18.6).
+
+`keyboard` and `bookmark` are MeowChan drawings in the Feather stroke style. Their masks use `rsvg-convert -w 48 -h 48`.

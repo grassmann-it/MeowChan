@@ -208,7 +208,7 @@
                             <!-- Group 2: the application. The update check inserts itself in front of About. -->
                             <MenuItem x:Name="PauseMenuItem" Header="Pause downloads" Click="OnPauseClick" />
                             <MenuItem x:Name="SettingsMenuItem" Tag="nav.settings" Classes="localized" Header="Settings" />
-                            <MenuItem x:Name="ShortcutHelpMenuItem" Header="Keyboard shortcuts" ToggleType="CheckBox" />
+                            <MenuItem x:Name="ShortcutHelpMenuItem" Header="Keyboard shortcuts" ToggleType="CheckBox" Classes="menu-choice-icon" />
                             <MenuItem x:Name="UserGuideMenuItem" Click="OnUserGuideClick" />
                             <MenuItem x:Name="AboutMenuItem" Tag="nav.about" Classes="localized" Header="About" />
                             <Separator />
