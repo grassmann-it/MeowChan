@@ -129,8 +129,9 @@ public sealed class MediaMultiSelectionCommandTests
     {
         fixture.Grid.Selection.Select(0);
         fixture.Grid.Selection.Select(2);
-        fixture.Press(fixture.Container(0), key, WithPlatformPrimary(modifiers));
-        Assert.True(fixture.LastHandled);
+        KeyModifiers resolvedModifiers = WithPlatformPrimary(modifiers);
+        fixture.Press(fixture.Container(0), key, resolvedModifiers);
+        Assert.True(fixture.LastHandled, $"The Media grid did not handle {resolvedModifiers} + {key} with two selected tiles.");
         Assert.Equal(MediaMenuReasons.Unavailable, fixture.SelectionNote);
         Assert.Equal(2, fixture.Grid.Selection.Count);
     });
