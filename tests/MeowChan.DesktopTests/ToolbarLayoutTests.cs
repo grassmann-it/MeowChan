@@ -303,9 +303,24 @@ public sealed class ToolbarLayoutTests : IDisposable
             ContextGestures.Settle(dialog);
             Grid[] offered = dialog.GetVisualDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Name?.StartsWith("ToolbarCustomizeRow_", StringComparison.Ordinal) == true).ToArray();
-            Assert.Equal(["ToolbarCustomizeRow_" + find, "ToolbarCustomizeRow_" + info], offered.Select(row => row.Name));
-            Assert.False(offered[0].Children.OfType<CheckBox>().First().IsChecked);
-            Assert.True(offered[1].Children.OfType<CheckBox>().First().IsChecked);
+            Assert.Collection(offered,
+                row => CheckPlacement(row, "Find in thread", onBar: false, pinned: false),
+                row => CheckPlacement(row, "Thread info", onBar: true, pinned: true));
+
+            static void CheckPlacement(Grid row, string label, bool onBar, bool pinned)
+            {
+                Assert.Collection(row.Children.OfType<CheckBox>(),
+                    placement =>
+                    {
+                        Assert.Equal(label, Assert.IsType<TextBlock>(placement.Content).Text);
+                        Assert.Equal(onBar, placement.IsChecked);
+                    },
+                    pin =>
+                    {
+                        Assert.Equal(onBar, pin.IsEnabled);
+                        Assert.Equal(pinned, pin.IsChecked);
+                    });
+            }
         }
         finally { dialog.Close(); }
     });
