@@ -781,6 +781,12 @@ public static class SettingsTransfer
             MediaBooruMode = source.MediaBooruMode,
             MediaTagListSort = source.MediaTagListSort,
             MediaLayout = source.MediaLayout,
+            MediaSections = source.MediaSections,
+            ArchiveSections = source.ArchiveSections,
+            ReaderSections = source.ReaderSections,
+            DownloadPostSections = source.DownloadPostSections,
+            DownloadMediaSections = source.DownloadMediaSections,
+            GallerySections = source.GallerySections,
             ToolbarLayouts = source.ToolbarLayouts, // R15: the toolbar layouts travel with the profile settings
             ArchiveMediaTileSize = source.ArchiveMediaTileSize,
             TaggingPageView = source.TaggingPageView,

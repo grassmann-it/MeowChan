@@ -7,6 +7,11 @@ namespace MeowChan.DesktopTests;
 // Pure coordinator/projection tests: no Window creation, database, filesystem or native UI.
 public sealed class FilenameSearchDialogTests
 {
+    [Fact]
+    public void UntitledLocationDoesNotDoublePrefixTheNumber() =>
+        Assert.Equal(FilenameSearchCatalog.T("filename.search.location", "4chan", "g", "101", "102"),
+            FilenameSearchDialog.HitLocation(Hit()));
+
     private static TaskCompletionSource<T> Gate<T>() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static Task Wait(Task task) => task.WaitAsync(TimeSpan.FromSeconds(5));
     private static ArchiveFilenameHit Hit(string name = "synthetic.png", int position = 0) =>

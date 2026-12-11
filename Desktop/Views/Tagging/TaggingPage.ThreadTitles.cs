@@ -63,7 +63,7 @@ public sealed partial class TaggingPage
                             && AllowsThreadTitle?.Invoke(row.Item.Thread) == true)
                         {
                             _taggingPanelTitle = title;
-                            panel.DescribeMediaHeader(TaggingQueueView.SourceText(row.Item, title));
+                            PresentTaggingSource(panel, TaggingQueueView.SourceText(row.Item, title));
                         }
                     }
                     catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -78,6 +78,12 @@ public sealed partial class TaggingPage
                 }, "tagging.sidebar.threadTitle");
             }
         }
-        panel.DescribeMediaHeader(TaggingQueueView.SourceText(row.Item, _taggingPanelTitle));
+        PresentTaggingSource(panel, TaggingQueueView.SourceText(row.Item, _taggingPanelTitle));
+    }
+
+    internal static void PresentTaggingSource(ReaderMediaSidebar panel, string source)
+    {
+        panel.DescribeMediaHeader(source);
+        panel.SetSourceLocation(source);
     }
 }

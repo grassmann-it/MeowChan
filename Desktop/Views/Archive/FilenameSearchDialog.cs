@@ -380,7 +380,7 @@ internal sealed class FilenameSearchDialog : Window
 
     internal static string HitLocation(ArchiveFilenameHit hit, string? title = null) =>
         FilenameSearchCatalog.T("filename.search.location", hit.Thread.Source, hit.Thread.Board,
-            ThreadTitlePresentation.Display(hit.Thread, title), hit.Post);
+            string.IsNullOrWhiteSpace(title) ? hit.Thread.Thread : title, hit.Post);
 
     internal void RefreshPreviewRules()
     {

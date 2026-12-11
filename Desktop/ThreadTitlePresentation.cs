@@ -43,9 +43,11 @@ internal static class ThreadTitlePresentation
 
     internal static string OpeningText(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, ReaderSpoilerMode spoilers)
     {
-        if (thread.Summary.Id.Thread is not { } id) return string.Empty;
+        if (ArchivePostOrder.OpeningPostId(thread) is not { } id) return string.Empty;
         int index = thread.FindPostIndex(id);
-        return InspectorPostProjection.IsShown(verdicts, index) && thread.Posts[index].Fields.HasFlag(PostFieldPresence.Html)
+        return InspectorPostProjection.IsShown(verdicts, index)
+            && (id == thread.Summary.Id.Thread || thread.Posts[index].Ordinal == 0)
+            && thread.Posts[index].Fields.HasFlag(PostFieldPresence.Html)
             ? ThreadTitleText.FromHtml(thread.Posts[index].Html, spoilers == ReaderSpoilerMode.Always) : string.Empty;
     }
 }

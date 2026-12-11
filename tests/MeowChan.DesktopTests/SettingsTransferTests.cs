@@ -89,13 +89,28 @@ public sealed class SettingsTransferTests
     [Fact]
     public void LargeReaderThreadListChoiceSurvivesTransferIndependentlyOfArchive()
     {
-        Config source = new() { ReaderLargeThreadListShown = true, ArchiveThreadListHidden = false };
+        Config source = new()
+        {
+            ReaderLargeThreadListShown = true, ArchiveThreadListHidden = false,
+            ArchiveThreadListEdge = ThreadListEdge.Top, ArchiveThreadStripHeight = 144,
+            MediaSections = new() { TagsExpanded = false }, ReaderSections = new() { PictureWidth = 350 },
+            ArchiveSections = new() { PostExpanded = false }, GallerySections = new() { FileExpanded = false },
+            DownloadPostSections = new() { FileExpanded = false }, DownloadMediaSections = new() { PictureWidth = 430 }
+        };
         Config copy = new();
         copy.CopyFrom(source.Clone());
         var result = SettingsTransfer.TryImport(SettingsTransfer.Export(copy, "1.2.0").ToJsonString());
         Config imported = Assert.IsType<Config>(result.Settings);
         Assert.True(imported.ReaderLargeThreadListShown);
         Assert.False(imported.ArchiveThreadListHidden);
+        Assert.Equal(ThreadListEdge.Top, imported.ArchiveThreadListEdge);
+        Assert.Equal(144, imported.ArchiveThreadStripHeight);
+        Assert.Equal(source.MediaSections, imported.MediaSections);
+        Assert.Equal(source.ReaderSections, imported.ReaderSections);
+        Assert.Equal(source.ArchiveSections, imported.ArchiveSections);
+        Assert.Equal(source.GallerySections, imported.GallerySections);
+        Assert.Equal(source.DownloadPostSections, imported.DownloadPostSections);
+        Assert.Equal(source.DownloadMediaSections, imported.DownloadMediaSections);
     }
 
     [Fact]

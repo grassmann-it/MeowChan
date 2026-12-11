@@ -14,11 +14,16 @@ public sealed partial class ArchiveReader
             using var command = ArchiveSql.Command(connection, transaction, """
                 SELECT t.revision,t.title,p.html
                 FROM archive_threads t
-                LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread AND p.post=t.thread
+                LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread AND p.post=CASE WHEN $byNumber THEN t.thread ELSE
+                    (SELECT op.post FROM archive_posts op
+                     WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread
+                     ORDER BY op.ordinal,op.post LIMIT 1) END
+                    AND (p.post=t.thread OR p.ordinal=0)
                     AND (p.fields & $htmlField) != 0
                 WHERE t.source=$source AND t.board=$board AND t.thread=$thread
                 """);
             ArchiveSql.AddId(command, id);
+            command.Parameters.AddWithValue("$byNumber", ArchivePostOrder.ThreadNumberIdentifiesOpeningPost(id.Source));
             command.Parameters.AddWithValue("$htmlField", (int)PostFieldPresence.Html);
             using var row = command.ExecuteReader();
             if (!row.Read()) return null;

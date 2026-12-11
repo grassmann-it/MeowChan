@@ -61,12 +61,13 @@ public sealed partial class ArchiveReader
         // Decimal sources can share ordinals across posts. Their text IDs do not sort in numeric order.
         using SqliteCommand postCommand = ArchiveSql.Command(connection, transaction, """
             SELECT p.post, substr(p.html,1,8192),
-                CASE WHEN $title AND p.post=t.thread AND (p.fields & $htmlField) != 0 THEN p.html END
+                CASE WHEN $title AND (p.post=t.thread OR (NOT $byNumber AND p.ordinal=0))
+                    AND (p.fields & $htmlField) != 0 THEN p.html END, p.ordinal
             FROM archive_threads t
             LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread
                 AND p.post=COALESCE(
                     (SELECT op.post FROM archive_posts op
-                        WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
+                        WHERE $byNumber AND op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
                     (SELECT first.post FROM archive_posts first
                         WHERE first.source=t.source AND first.board=t.board AND first.thread=t.thread
                         ORDER BY first.ordinal,first.post LIMIT 1))
@@ -75,6 +76,7 @@ public sealed partial class ArchiveReader
         postCommand.Parameters.Add("$source", SqliteType.Text);
         postCommand.Parameters.Add("$board", SqliteType.Text);
         postCommand.Parameters.Add("$thread", SqliteType.Text);
+        postCommand.Parameters.Add("$byNumber", SqliteType.Integer);
         postCommand.Parameters.Add("$title", SqliteType.Integer);
         postCommand.Parameters.AddWithValue("$htmlField", (int)PostFieldPresence.Html);
         postCommand.Prepare();
@@ -96,6 +98,8 @@ public sealed partial class ArchiveReader
         {
             cancellationToken.ThrowIfCancellationRequested();
             SetId(postCommand, id);
+            bool byNumber = ArchivePostOrder.ThreadNumberIdentifiesOpeningPost(id.Source);
+            postCommand.Parameters["$byNumber"].Value = byNumber;
             postCommand.Parameters["$title"].Value = titleThreads?.Contains(id) == true;
             using SqliteDataReader post = postCommand.ExecuteReader();
             if (!post.Read()) continue;
@@ -104,6 +108,8 @@ public sealed partial class ArchiveReader
             if (text.Length > MaximumPreviewTextLength)
                 text = text[..MaximumPreviewTextLength].TrimEnd();
             string title = post.IsDBNull(2) ? string.Empty : ThreadTitleText.FromHtml(post.GetString(2), showTitleSpoilers);
+            // An incomplete capture may start with a reply. Never turn its text into a thread title.
+            bool opening = postId != null && (postId == id.Thread || !byNumber && post.GetInt64(3) == 0);
             post.Close();
 
             List<CapturedAttachment> attachments = new();
@@ -128,7 +134,7 @@ public sealed partial class ArchiveReader
             previews[id] = new ArchiveThreadPreview(id, postId, text, attachments.Count > 0 ? attachments[0] : null)
                 { Attachments = attachments.ToArray(),
                     VisibleOpeningTitle = title,
-                    OpeningText = postId != null && string.Equals(postId, id.Thread, StringComparison.Ordinal) ? text : string.Empty };
+                    OpeningText = opening ? text : string.Empty };
         }
         return new ReadOnlyDictionary<ResourceId, ArchiveThreadPreview>(previews);
     }

@@ -17,6 +17,28 @@ public sealed class ThreadTitlePresentationTests
 {
     private static readonly ResourceId Thread = new("4chan", "s", "22506707");
 
+    [Fact]
+    public void TransferProgressDoesNotChangeTheOpeningTitleRead()
+    {
+        ThreadSnapshot snapshot = new(Thread, "", "", "", ThreadActivity.Pending, ThreadSourceState.Active,
+            null, 2, 0, new Dictionary<string, FailureInfo>(), null, new(0, 0))
+            { DisplayTitleSource = new("", "opening", "opening") };
+        var first = DownloadThreadTitleBlock.TitleIdentity(snapshot);
+        Assert.Equal(first, DownloadThreadTitleBlock.TitleIdentity(snapshot with { CompletedMedia = 1 }));
+        Assert.NotEqual(first, DownloadThreadTitleBlock.TitleIdentity(snapshot with { LastCheckAtUtc = DateTimeOffset.UtcNow }));
+        Assert.NotEqual(first, DownloadThreadTitleBlock.TitleIdentity(snapshot with { DisplayTitleSource = new("", "other", "other") }));
+    }
+
+    [Fact]
+    public void TaggingRefreshesSourceFactsWhenTheTitleArrives() => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+    {
+        ReaderMediaSidebar panel = new();
+        panel.SetSourceFacts("old", "author", null, 100, null, null);
+        TaggingPage.PresentTaggingSource(panel, "new title");
+        Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), text =>
+            text.Name == "ReaderMediaSidebarFactLocation" && text.Text == "new title");
+    });
+
     public static IEnumerable<object?[]> Cases()
     {
         yield return ["Subject", "Different text", false, false, "Subject"];
@@ -55,6 +77,9 @@ public sealed class ThreadTitlePresentationTests
             string? loaded = await lookup.ReadAsync(entry, options, BooruComponentDispatcher.Cancellation);
             Assert.Equal(expected, ThreadTitlePresentation.Display(Thread, subject,
                 ThreadTitlePresentation.OpeningText(view, options, default)));
+
+            Assert.Equal(expected == "No. 22506707" ? null : LocalReadingPosition.CleanTitle(expected),
+                ArchivePage.ReadingHistoryTitle(Thread, expected));
 
             var sidebar = new ReaderMediaSidebar();
             sidebar.AttachMediaPostDock((stage, _, _, _) => new MediaPostDock(stage, new MediaPostRepliesView(includeOpening: true)));

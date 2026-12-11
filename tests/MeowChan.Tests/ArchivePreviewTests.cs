@@ -35,6 +35,25 @@ public sealed class ArchivePreviewTests
         Assert.False(Directory.Exists(Path.GetDirectoryName(absentMediaPath)));
     }
 
+    [Theory]
+    [InlineData("custom", "op text")]
+    [InlineData("4chan", "")]
+    public async Task ProviderOpeningTitleUsesOrdinalOnlyForOpaqueIdentifiers(string source, string expected)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        ResourceId thread = new(source, "b", "42");
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(thread, "https://example.test/b/thread/42", "",
+            ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory.Path,
+            [new CapturedPost("43", 0, PostFieldPresence.Html, Html: "op text")]));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        var title = await reader.ReadThreadTitleAsync(thread, false, default);
+        Assert.Equal(expected, title!.Value.OpeningText);
+        var preview = Assert.Single(await reader.ReadThreadPreviewsAsync([thread], new HashSet<ResourceId> { thread }, false, default)).Value;
+        Assert.Equal(expected, preview.VisibleOpeningTitle);
+    }
+
     [Fact]
     public async Task PartialArchiveWithoutOpeningPostKeepsPreviewTextButNoOpeningText()
     {

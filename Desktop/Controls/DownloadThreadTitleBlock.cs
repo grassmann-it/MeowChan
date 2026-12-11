@@ -12,6 +12,10 @@ public sealed class DownloadThreadTitleBlock : TextBlock
     private readonly ThreadTitleSlot _title;
     private ThreadRow? _row;
     private MainWindow? _window;
+    private (ResourceId Id, ThreadTitleSource? Source, DateTimeOffset? Checked)? _titleIdentity;
+
+    internal static (ResourceId Id, ThreadTitleSource? Source, DateTimeOffset? Checked) TitleIdentity(ThreadSnapshot snapshot) =>
+        (snapshot.Id, snapshot.DisplayTitleSource, snapshot.LastCheckAtUtc);
 
     public DownloadThreadTitleBlock() => _title = new(this, Present);
 
@@ -47,15 +51,21 @@ public sealed class DownloadThreadTitleBlock : TextBlock
 
     private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.PropertyName)) RefreshTitle();
+        if (string.IsNullOrEmpty(e.PropertyName)) RefreshTitle(keepPending: true);
     }
 
-    private void RefreshTitle()
+    private void RefreshTitle() => RefreshTitle(keepPending: false);
+
+    private void RefreshTitle(bool keepPending)
     {
         MainWindow? window = _window;
         ThreadSnapshot? snapshot = _row?.Snapshot;
-        _title.Bind(window != null && snapshot != null && window.NeedsDownloadThreadTitle(snapshot)
-            ? token => window.ReadDownloadThreadTitleAsync(snapshot.Id, token) : null);
+        bool read = window != null && snapshot != null && window.NeedsDownloadThreadTitle(snapshot);
+        // Download counts can change many times between two captures of the same opener.
+        var identity = read ? TitleIdentity(snapshot!) : default((ResourceId, ThreadTitleSource?, DateTimeOffset?)?);
+        if (keepPending && identity != null && identity == _titleIdentity) return;
+        _titleIdentity = identity;
+        _title.Bind(read ? token => window!.ReadDownloadThreadTitleAsync(snapshot!.Id, token) : null);
     }
 
     private void Present(string? loadedTitle)

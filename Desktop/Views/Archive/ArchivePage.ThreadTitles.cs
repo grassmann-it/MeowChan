@@ -34,7 +34,7 @@ public partial class ArchivePage
         string? text = null;
         if (string.IsNullOrWhiteSpace(thread.Summary.Title) && ArchiveTitleOptions() is { } options
             && (!options.Filters.AppliesTo(thread.Summary.Id)
-                || thread.Summary.Id.Thread is { } post && _postFilter.VerdictOf(thread, post) is { Visibility: ReaderPostVisibility.Shown }))
+                || ArchivePostOrder.OpeningPostId(thread) is { } post && _postFilter.VerdictOf(thread, post) is { Visibility: ReaderPostVisibility.Shown }))
         {
             if (_readerOpeningTitle is not { } last || last.View != thread || last.Spoilers != options.Spoilers)
                 _readerOpeningTitle = (thread, options.Spoilers,

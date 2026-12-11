@@ -1180,6 +1180,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshFacts();
     }
 
+    internal void SetSourceLocation(string location)
+    {
+        if (_location == location) return;
+        _location = location;
+        RefreshFacts();
+    }
+
     internal void SetSourceFacts(string location, string? author, string? posted, long? savedBytes, long? sourceBytes,
         MediaProviderSizeHint? sourceHint, string? provenance = null, bool historical = false, string? hash = null, bool previewOnly = false)
     {
