@@ -244,12 +244,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         string signature = string.Join('|', model.Rows.Select(row => row.Kind + ":" + row.Id + ":" + row.Indent));
         if (signature != _signature) Rebuild(model, signature);
         else for (int i = 0; i < _views.Count; i++) Update(i, model.Rows[i]);
-        IEnumerable<Grid> rows = _views.Select(view => view.Button?.Content).OfType<Grid>();
-        if (_dockMenu && rows.Any(row => row.Children.OfType<MenuStateChip>().Any(chip => chip.ShowChoiceIcon && chip.ShowIcon)))
-        {
-            foreach (Grid row in rows) row.ColumnDefinitions[0].Width = new GridLength(2 * MenuLayout.ChipColumn);
-        }
-        else MenuLayout.SetFlyoutLead(rows);
+        MenuLayout.SetFlyoutLead(_views.Select(view => view.Button?.Content).OfType<Grid>());
     }
 
     private void Rebuild(LayoutMenuModel model, string signature)
