@@ -9,6 +9,7 @@ using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -250,7 +251,7 @@ public sealed class SidebarPreviewVerificationTests
     {
         if (host == "Reader")
         {
-            Click(window, Visible<Button>(window, "ArchiveNavigationButton"));
+            Navigate(window, MainWindow.WorkspacePage.Archive);
             Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);
             ArchivePage page = window.ArchivePage;
             await page.OpenReaderOnThreadAsync(thread, () => page.OpenReaderRequested!.Invoke(null));
@@ -260,7 +261,7 @@ public sealed class SidebarPreviewVerificationTests
         }
         else if (host == "Media")
         {
-            Click(window, Visible<Button>(window, "MediaNavigationButton"));
+            Navigate(window, MainWindow.WorkspacePage.Media);
             Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
             MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
             await page.BuildTask;
@@ -270,8 +271,19 @@ public sealed class SidebarPreviewVerificationTests
         else
         {
             Assert.True(window.ShowTaggingPage());
+            Assert.Equal(MainWindow.WorkspacePage.Tagging, window.SelectedPage);
             await WaitAsync(window, () => window.TaggingPage is { IsBusy: false, Queue.Count: 1 }, "the Tagging queue");
         }
+    }
+
+    private static void Navigate(MainWindow window, MainWindow.WorkspacePage page)
+    {
+        ContextGestures.Settle(window);
+        Button button = Visible<Button>(window, page + "NavigationButton");
+        Assert.True(button.IsEffectivelyEnabled);
+        CommandBindings.InvokeAction(button);
+        ContextGestures.Settle(window);
+        Assert.Equal(page, window.SelectedPage);
     }
 
     private static Task WaitAsync(Window window, Func<bool> condition, string expected) => BooruTestSupport.WaitAsync(() =>
