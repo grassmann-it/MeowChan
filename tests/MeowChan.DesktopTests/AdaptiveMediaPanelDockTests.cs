@@ -2277,8 +2277,21 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 Visual panelParent = panel.GetVisualParent()!;
 
+                BooruComponentDispatcher.Wait(page.TagCountTask);
+                MediaTagCount[] source = Enumerable.Range(1, 500)
+                    .Select(i => new MediaTagCount(MediaTagGroup.Source, $"tag{i:D3}", $"tag{i:D3}", 1)).ToArray();
+                page.TagSidebar.Top = () => source.Length;
+                page.TagSidebar.SetCounts(new MediaTagCountResult([], source, 1, 1, true, true), counting: false);
+                Settle(window, 1600, 1000);
+                ScrollViewer TagScroll() => Assert.Single(page.TagSidebar.List.GetVisualDescendants().OfType<ScrollViewer>());
+                Vector offset = new(0, 1931);
+                TagScroll().Offset = offset;
+                Settle(window, 1600, 1000);
+                Assert.Equal(offset, TagScroll().Offset);
+
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Top, save: false);
                 Settle(window, 1600, 1000);
+                Assert.Equal(offset, TagScroll().Offset);
                 Control header = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaPageHeader");
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect dock = In(panel), tools = In(header), tags = In(page.TagSidebar);
@@ -2313,8 +2326,11 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(page.Grid.IsKeyboardFocusWithin);
 
                 page.ApplyLayout(page.PageLayout with { TagListSide = MediaTagListSide.Left }, save: false);
+                TagScroll().Offset = offset;
+                Settle(window, 1600, 1000);
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
                 Settle(window, 1600, 1000);
+                Assert.Equal(offset, TagScroll().Offset);
                 Assert.Same(panelParent, panel.GetVisualParent());
                 Assert.InRange(In(page.TagSidebar).Top, 0, 1);
                 Assert.True(In(panel).Left > In(header).Left);
