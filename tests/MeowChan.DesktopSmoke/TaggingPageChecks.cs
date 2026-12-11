@@ -1196,6 +1196,12 @@ internal static class TaggingPageChecks
         taggingReturn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Tagging && !window.TaggingReturnAvailableForTests
             && tagging.ShownList.SelectedItem is TaggingQueueRow row && row.Key == chosen.Key && QueueRowHasFocus(window, tagging));
+        await tagging.ExecuteRowCommandAsync(TaggingCommands.ShowInThread).WaitAsync(deadline);
+        Require(taggingReturn.IsEffectivelyVisible && AutomationProperties.GetName(taggingReturn) == Texts.T("nav.tagging"),
+            "The reader must name Tagging as its origin before Escape.");
+        Press((Control)window.FocusManager!.GetFocusedElement()!, Key.Escape);
+        await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Tagging && !window.TaggingReturnAvailableForTests
+            && tagging.ShownList.SelectedItem is TaggingQueueRow row && row.Key == chosen.Key && FocusedQueueKey(window, tagging) == chosen.Key);
         Console.WriteLine("SMOKE tagging-page gallery: missing bytes and missing manifest warn, an old visit cannot open, and a current visit opens the chosen medium.");
     }
 
@@ -1342,6 +1348,24 @@ internal static class TaggingPageChecks
                         && viewer.CaptureState().PostId == video.PostId && window.GalleryTagging == null);
                     GalleryViewerChecksAccess.Click((GalleryViewer)gallery.Content!, "GalleryClose");
                     await window.GalleryCleanupTask.WaitAsync(TimeSpan.FromSeconds(15));
+
+                    await ShowEntryAsync(4, video);
+                    await tagging.PanelVideo!.PlayAsync();
+                    await Program.WaitUntilAsync(() => tagging.PanelVideo?.Player is { CanSeekNow: true, IsPlayingNow: true });
+                    GalleryVideoPlayer playing = tagging.PanelVideo!.Player!;
+                    Require(playing.SeekRelative(TimeSpan.FromSeconds(6)), "The A3 video fixture could not seek.");
+                    await Program.WaitUntilAsync(() => playing.PositionMs >= 5500 && !playing.IsSeekInteracting);
+                    long position = playing.PositionMs;
+                    await tagging.ExecuteRowCommandAsync(TaggingCommands.ShowInThread);
+                    ContentControl reader = window.FindControl<ContentControl>("ReaderHost")!;
+                    Require(reader.IsVisible && window.TaggingReturnAvailableForTests, "The video must open at its post in the reader.");
+                    await input.KeyAsync(MediaNativeInput.Escape);
+                    await Program.WaitUntilAsync(() => !reader.IsVisible && window.SelectedPage == MainWindow.WorkspacePage.Tagging
+                        && tagging.PanelVideo?.Player is { CanSeekNow: true, IsPlayingNow: true });
+                    GalleryVideoPlayer resumed = tagging.PanelVideo!.Player!;
+                    await Program.WaitUntilAsync(() => !resumed.IsSeekInteracting && resumed.PositionMs >= position - 500
+                        && resumed.PositionMs < position + 3000, () => "The Tagging sidebar restarted the video.")
+                        .WaitAsync(TimeSpan.FromSeconds(2));
 
                     await ReplaceQueueAsync([]);
                     await Program.WaitUntilAsync(() => !poster.IsEffectivelyVisible && poster.Source == null

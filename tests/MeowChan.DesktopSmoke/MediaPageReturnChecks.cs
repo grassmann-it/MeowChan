@@ -7,6 +7,8 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -100,9 +102,8 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => mediaReturn.IsEffectivelyVisible);
             await ReaderQuickSettingsChecks.CheckSettingsRoundTripAsync(shell, target.PostId!);
             Require(!galleryReturn.IsVisible && shell.MediaReturnAvailableForTests, "Only the Medien return belongs to this jump.");
-            Require(mediaReturn.Content?.ToString()?.Contains(Texts.T("command.media.return")) == true
-                || Avalonia.Automation.AutomationProperties.GetName(mediaReturn) == Texts.T("command.media.return")
-                || ToolTip.GetTip(mediaReturn)?.ToString()?.Contains(Texts.T("command.media.return")) == true, "The return button does not say where it goes.");
+            Require(Avalonia.Automation.AutomationProperties.GetName(mediaReturn) == Texts.T("nav.media"),
+                "The return button must use the localized Media page name.");
             // Text input keeps Alt+Left (word/caret movement), the archive stays.
             TextBox search = archive.FindControl<TextBox>("ArchiveSearchText")!;
             search.Focus();
@@ -160,6 +161,114 @@ internal static partial class MediaPageChecks
                 page.BackgroundPresentEntries = 2000;
                 await page.PresentTask.WaitAsync(Deadline);
             }
+
+            // A3: start from both the keyboard shortcut and the pointer menu at both widths.
+            MediaPageLayout originalLayout = page.PageLayout;
+            page.ApplyLayout(originalLayout with { TileSize = MediaTileSize.Large }, save: false);
+            using MediaNativeInput? native = OperatingSystem.IsLinux()
+                && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(shell) : null;
+            WorkspaceNavigationTab archiveNavigation = shell.FindControl<WorkspaceNavigationTab>("ArchiveNavigationButton")!;
+            ArchiveSearchSpec originalSearch = new(text: "a3 absent phrase", sort: ArchiveThreadSort.Title);
+
+            async Task EscapeAsync(Control target)
+            {
+                if (native != null) await native.KeyAsync(MediaNativeInput.Escape);
+                else Key(target, Avalonia.Input.Key.Escape);
+            }
+
+            foreach ((int width, int height) in new[] { (1920, 1080), (900, 920) })
+            {
+                shell.Height = height;
+                await SetHeaderWindowWidthAsync(shell, page, width);
+                foreach (bool keyboard in new[] { true, false })
+                {
+                    Require(await archive.ApplySearchSpecAsync(originalSearch), "A3 could not apply the archive's original search.");
+                    panel.RestoreAnchor(panel.Columns * 2, -15);
+                    await UntilAsync(() => panel.CaptureAnchor() is { Index: > 0 });
+                    int selected = panel.CaptureAnchor()!.Value.Index + 1;
+                    MediaLibraryEntry opened = page.Tiles[selected].Entry;
+                    if (keyboard)
+                    {
+                        page.Grid.SelectedIndex = selected;
+                        Tile(selected).Focus(NavigationMethod.Tab);
+                    }
+                    else if (native != null)
+                        await native.ClickAsync(Tile(selected), new Point(Tile(selected).Bounds.Width / 2, 55));
+                    else
+                        await ClickTileAsync(page, shell, selected);
+                    await UntilAsync(() => FocusOn(selected));
+                    var savedAnchor = panel.CaptureAnchor()!.Value;
+                    if (keyboard && native != null)
+                        await native.KeyAsync('t');
+                    else if (keyboard)
+                        Key(Tile(selected), Avalonia.Input.Key.T);
+                    else
+                    {
+                        if (native != null) await native.RightClickAsync(Tile(selected), new Point(Tile(selected).Bounds.Width / 2, 55));
+                        else await RightContractClickAsync(Tile(selected), shell);
+                        MenuItem show = page.MediaMenu!.Items.OfType<MenuItem>()
+                            .Single(item => CommandBindings.ActionId(item) == "gallery.show-in-thread");
+                        Require(show.IsEnabled, "A3 cannot open the selected thread from the Media context menu.");
+                        if (native != null) await native.ClickAsync(show);
+                        else show.Command!.Execute(show.CommandParameter);
+                    }
+
+                    await InArchiveAsync(opened.Thread.Thread!, opened.PostId!);
+                    Require(!originalSearch.Equals(archive.AppliedSearchSpec) && archive.AppliedSearchSpec!.Boards.Count == 1,
+                        "A3 must exercise an archive search that was replaced by the jump.");
+                    HeaderBar header = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
+                    Require(ReferenceEquals(header.Children.First(), mediaReturn) && mediaReturn.IsEffectivelyVisible && !archiveNavigation.IsSelected,
+                        "A3 must put the Media pill at the left of the header and keep the footer on the origin.");
+
+                    archive.OpenReaderQuickSettings();
+                    await UntilAsync(() => archive.IsQuickSettingsOpen);
+                    await EscapeAsync(archive.ReaderQuickSettings!.Surface);
+                    await UntilAsync(() => !archive.IsQuickSettingsOpen);
+                    Require(readerHost.IsVisible && archiveHost.IsVisible && shell.MediaReturnAvailableForTests,
+                        "The first Escape must only dismiss the reader flyout.");
+                    await UntilAsync(() => shell.FocusManager?.GetFocusedElement() is Control control
+                        && control.GetSelfAndVisualAncestors().Contains(readerHost));
+                    gridScroll.Offset = default;
+                    await EscapeAsync((Control)shell.FocusManager!.GetFocusedElement()!);
+                    await BackOnMediaAsync();
+                    await UntilAsync(() => originalSearch.Equals(archive.AppliedSearchSpec) && !archive.IsSearchLoading);
+                    await UntilAsync(() => FocusOn(selected));
+                    var restoredAnchor = panel.CaptureAnchor()!.Value;
+                    Require(!readerHost.IsVisible && Selected() == opened.Name && page.SelectedTiles.Count == 1
+                        && restoredAnchor.Index == savedAnchor.Index && Math.Abs(restoredAnchor.Offset - savedAnchor.Offset) < 1.5,
+                        "A3 must restore the exact selection, grid anchor and tile focus at width " + width + ".");
+                    Require(search.Text == originalSearch.Text && threadCards.ItemCount == 0,
+                        "The original archive search must be restored in the editor and results.");
+                }
+
+                // Choosing Archive in the footer commits the visit. A reader opened there closes back to Archive.
+                MediaLibraryEntry stay = page.Tiles[page.Grid.SelectedIndex].Entry;
+                Key(Tile(page.Grid.SelectedIndex), Avalonia.Input.Key.T);
+                await InArchiveAsync(stay.Thread.Thread!, stay.PostId!);
+                await UntilAsync(() => archiveNavigation.TranslatePoint(new Point(archiveNavigation.Bounds.Width / 2,
+                        archiveNavigation.Bounds.Height / 2), shell) is { } at && shell.InputHitTest(at) is Visual hit
+                    && hit.GetSelfAndVisualAncestors().Contains(archiveNavigation));
+                if (native != null) await native.ClickButtonAsync(archiveNavigation);
+                else await LeftContractClickAsync(archiveNavigation, shell);
+                await UntilAsync(() => archiveHost.IsVisible && !readerHost.IsVisible && archiveNavigation.IsSelected);
+                Require(!shell.MediaReturnAvailableForTests && !originalSearch.Equals(archive.AppliedSearchSpec),
+                    "The Archive click must commit the revealed archive view.");
+                ClickRaise(archive.FindControl<Button>("ArchiveReadPosts")!);
+                await UntilAsync(() => readerHost.IsVisible);
+                archive.EnsureLargeReaderFocus();
+                await UntilAsync(() => shell.FocusManager?.GetFocusedElement() is Control focused
+                    && focused.GetSelfAndVisualAncestors().Contains(readerHost));
+                await EscapeAsync((Control)shell.FocusManager!.GetFocusedElement()!);
+                await UntilAsync(() => !readerHost.IsVisible);
+                Require(archiveHost.IsVisible && archiveNavigation.IsSelected && !mediaReturn.IsVisible,
+                    "Escape from an Archive-origin reader must stay in Archive.");
+                ClickRaise(mediaNavigation);
+                await UntilAsync(() => mediaHost.IsVisible);
+                await page.BuildTask.WaitAsync(Deadline);
+            }
+            shell.Height = 900;
+            await SetHeaderWindowWidthAsync(shell, page, 1400);
+            page.ApplyLayout(originalLayout, save: false);
 
             // 2. A duplicate: the occurrences list opens the second thread; the button brings back the one tile of those bytes.
             page.ResetFilters();
