@@ -6,11 +6,13 @@ import fcntl
 import os
 from pathlib import Path
 import pwd
+import select
 import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,13 +38,16 @@ CLI.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
 CLI.add_argument('--interval', type=int, default=60)
 CLI.add_argument('--tray-at', type=int, default=60)
 CLI.add_argument('--binary', type=Path, default=APP)
+CLI.add_argument('--idle-page', choices=['downloads', 'media'])
+CLI.add_argument('--synthetic-corpus', action='store_true',
+                 help='Use root/corpus as the read-only media directory shared by the runs')
 args = CLI.parse_args()
 ROOT = args.root.resolve(strict=True)
 if not ROOT.is_relative_to(ANCESTOR) or ROOT == ANCESTOR:
     CLI.error(f'--root must be a directory below {ANCESTOR}')
 APP = args.binary.resolve(strict=True)
-allowed = [REPO / 'bin/Debug/net10.0/MeowChan']
-for pattern in ('dogfood-int-r22-*', 'dogfood-int-r16-*', 'dogfood-int-r13pre-*'):
+allowed = [REPO / f'bin/{configuration}/net10.0/MeowChan' for configuration in ('Debug', 'Release')]
+for pattern in ('dogfood-int-r50b-*', 'dogfood-int-r22-*', 'dogfood-int-r16-*', 'dogfood-int-r13pre-*'):
     allowed.extend(path / 'MeowChan' for path in REPO.parent.parent.glob(pattern))
 if APP not in allowed or not os.access(APP, os.X_OK):
     CLI.error(f'unsupported executable: {APP}')
@@ -52,6 +57,8 @@ if not args.run or not args.run.isascii() or not all(c.isalnum() or c in '-_' fo
     CLI.error('run must contain only ASCII letters, digits, hyphens or underscores')
 if args.duration <= 0 or args.interval < 5 or args.tray_at < 0:
     CLI.error('duration must be positive, interval at least 5, and tray-at non-negative')
+if args.idle_page and (args.mode != 'visible' or args.show_perf):
+    CLI.error('--idle-page requires --mode visible and no --show-perf')
 out = ROOT / args.run
 profile = out / 'profile'
 ownership_path = ANCESTOR / '.meowperf-real-pids.json'
@@ -83,6 +90,57 @@ def load1():
     return float(Path('/proc/loadavg').read_text().split()[0])
 
 
+def run_idle_in_xvfb(command, extra_env):
+    from _helpers import build_isolated_env, configure_xvfb_app_environment
+
+    processes = []
+    with tempfile.TemporaryDirectory(prefix='mcperf-', dir='/tmp') as tmp, (out / 'desktop.log').open('w') as log:
+        workdir = Path(tmp)
+        env = build_isolated_env(workdir, profile=profile, extra=extra_env)
+        configure_xvfb_app_environment(env)
+
+        def launch(argv, **kwargs):
+            process = subprocess.Popen(argv, env=env, stderr=log, **kwargs)
+            processes.append(process)
+            return process
+
+        def read_ready(stream):
+            if not select.select([stream], [], [], 10)[0] or not (value := stream.readline().strip()):
+                raise RuntimeError('Private desktop service failed to start')
+            return value
+
+        try:
+            read_fd, write_fd = os.pipe()
+            with os.fdopen(read_fd) as display:
+                try:
+                    launch(['Xvfb', '-displayfd', str(write_fd), '-screen', '0', '1414x900x24', '-nolisten', 'tcp'],
+                           pass_fds=(write_fd,), stdout=log)
+                finally:
+                    os.close(write_fd)
+                env['DISPLAY'] = ':' + read_ready(display)
+            bus = launch(['dbus-daemon', '--nofork', '--print-address=1', '--config-file=' + str(workdir / 'bus.conf')],
+                         stdout=subprocess.PIPE, text=True)
+            env['DBUS_SESSION_BUS_ADDRESS'] = read_ready(bus.stdout)
+            launch(['openbox'], stdout=log)
+            sample = launch(command, stdout=log)
+            returncode = sample.wait(timeout=args.duration + 730)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            returncode, timed_out = 124, True
+        finally:
+            for process in reversed(processes):
+                if process.poll() is not None:
+                    continue
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=3)
+        return {'returncode': returncode, 'timed_out': timed_out,
+                'cleanup_proven': all(process.poll() is not None for process in processes)}
+
+
 if not args.inner:
     lock = (ANCESTOR / '.meowperf-real.lock').open('a')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -96,6 +154,10 @@ if not args.inner:
     seed = ROOT / 'seed'
     if seed.is_symlink() or any(path.is_symlink() for path in seed.rglob('*')):
         CLI.error('seed must be a local test fixture without symbolic links')
+    corpus = ROOT / 'corpus'
+    if args.synthetic_corpus and (not corpus.is_dir() or corpus.is_symlink()
+                                  or any(path.is_symlink() for path in corpus.rglob('*'))):
+        CLI.error('corpus must be a local test fixture without symbolic links')
     out.mkdir()
     (out / 'preflight.json').write_text(json.dumps({
         'binary': str(APP), 'previous_owned': previous, 'previous_live': [],
@@ -145,22 +207,28 @@ if not args.inner:
     settings.update(json.loads(args.settings))
     if args.show_perf:
         settings['StatusPageSegment'] = 'performance'
-    settings['DownloadPath'] = str(out / 'downloads')
+    if args.idle_page:
+        settings['CloseToTray'] = False
+    settings['DownloadPath'] = str(corpus if args.synthetic_corpus else out / 'downloads')
     settings_path.write_text(json.dumps(settings, indent=2))
     clean_env = {key: value for key, value in os.environ.items()
                  if not key.startswith(('MEOWCHAN_', 'OCHAN_'))}
     os.environ.clear()
     os.environ.update(clean_env)
-    result = run_in_private_xvfb(
-        ['/usr/bin/python3', str(REPO / 'scripts/with-fake-tray-host.py'), '--',
-         sys.executable, __file__, *sys.argv[1:], '--inner'],
-        timeout_s=args.duration + 600 + 120, profile=profile, log_path=out / 'desktop.log', extra_env={
-            'DOTNET_ROOT': '/usr/share/dotnet',
-            'MEOWCHAN_PERF_MINUTES': '1',
-            'MEOWCHAN_PERF_MINUTES_FILE': str(out / 'app-minutes.tsv'),
-            'MEOWCHAN_PERF_MINUTES_INTERVAL_S': str(args.interval),
-        })
-    result.pop('output')
+    inner = [sys.executable, __file__, *sys.argv[1:], '--inner']
+    environment = {
+        'DOTNET_ROOT': '/usr/share/dotnet',
+        'MEOWCHAN_PERF_MINUTES': '1',
+        'MEOWCHAN_PERF_MINUTES_FILE': str(out / 'app-minutes.tsv'),
+        'MEOWCHAN_PERF_MINUTES_INTERVAL_S': str(args.interval),
+    }
+    if args.idle_page:
+        result = run_idle_in_xvfb(inner, environment)
+    else:
+        result = run_in_private_xvfb(
+            ['/usr/bin/python3', str(REPO / 'scripts/with-fake-tray-host.py'), '--', *inner],
+            timeout_s=args.duration + 600 + 120, profile=profile, log_path=out / 'desktop.log', extra_env=environment)
+        result.pop('output')
     (out / 'harness.json').write_text(json.dumps(result, indent=2))
     known = json.loads(ownership_path.read_text()) if ownership_path.exists() else {}
     after = live_owned(known)
@@ -349,6 +417,7 @@ with (out / 'app.log').open('w') as log:
         gallery_stage = 0
         query_complete = False
         perf_open = False
+        idle_started = None
         last_hash_count = None
         hash_path = None
         log_tail = ''
@@ -358,8 +427,15 @@ with (out / 'app.log').open('w') as log:
             writer.writerow(['uptime_s', 'phase', 'role', 'pid', 'start_ticks', 'cpu_s', 'rss_kib',
                              'hwm_kib', 'anon_kib', 'file_kib', 'threads', 'pss_kib',
                              'private_dirty_kib', 'read_bytes', 'rchar', 'swap_kib', 'swap_pss_kib', 'shmem_kib'])
-            while time.monotonic() - started <= args.duration + 0.9:
+            while True:
                 age = time.monotonic() - started
+                if args.idle_page:
+                    if idle_started is None and age > 120:
+                        raise RuntimeError('No idle-page start within 120 seconds')
+                    if idle_started is not None and age > idle_started + args.duration + 1:
+                        break
+                elif age > args.duration + 0.9:
+                    break
                 if app.poll() is not None:
                     raise RuntimeError(f'app exited rc={app.returncode}, age={age:.2f}s')
                 new_log = log_tail + app_log.read()
@@ -410,9 +486,14 @@ with (out / 'app.log').open('w') as log:
                             record_owned(known_app | known_workers)
                             event('child', f'{role} {pid} start_ticks={data[0]}')
                         phase = 'tray' if hidden else 'gallery' if gallery_stage == 2 else 'visible' if main_window else 'startup'
+                        if idle_started is not None:
+                            phase = args.idle_page
                         writer.writerow([f'{age:.3f}', phase, role, pid, *data])
                     seconds = 5 if age < 119 or gallery_stage == 2 else 30
-                    next_sample = (int(age) // seconds + 1) * seconds
+                    if idle_started is not None:
+                        next_sample = idle_started + ((age - idle_started) // seconds + 1) * seconds
+                    else:
+                        next_sample = (int(age) // seconds + 1) * seconds
                 if app_pid is not None and main_window is None:
                     main_window = window(app_pid)
                     if main_window:
@@ -428,6 +509,14 @@ with (out / 'app.log').open('w') as log:
                             recovered = True
                             event('profile_ready', str(manifest))
                             break
+                if args.idle_page and recovered and idle_started is None:
+                    cli('xdotool', 'windowactivate', '--sync', main_window)
+                    key = 'ctrl+shift+e' if args.idle_page == 'media' else 'ctrl+shift+d'
+                    cli('xdotool', 'key', key)
+                    cli('xdotool', 'mousemove', '2', '2')
+                    idle_started = time.monotonic() - started
+                    next_sample = idle_started
+                    event('idle_page', args.idle_page)
                 if args.show_perf and age >= 25 and not perf_open and recovered:
                     target = window(app_pid)
                     cli('xdotool', 'windowactivate', '--sync', target)
@@ -550,6 +639,8 @@ with (out / 'app.log').open('w') as log:
                 or (args.mode == 'query' and not query_complete)
                 or (args.show_perf and not perf_open)):
             raise RuntimeError('required measurement phase missing')
+        if args.idle_page:
+            shot(f'{args.idle_page}-idle-end')
         if hidden:
             before_restore = time.monotonic()
             tray('activate')
@@ -558,9 +649,16 @@ with (out / 'app.log').open('w') as log:
             restore = time.monotonic() - before_restore
             event('tray_restored', f'{restore:.3f}s visible={bool(window(app_pid))}')
             shot('tray-restored')
-        menu = tray_menu()
-        event('shutdown_menu', menu)
-        tray('click-menu-item:Quit')
+        if args.idle_page:
+            current_window = window(app_pid)
+            if not current_window:
+                raise RuntimeError('No application window after the idle phase')
+            cli('xdotool', 'windowactivate', '--sync', current_window)
+            cli('xdotool', 'key', 'alt+F4')
+        else:
+            menu = tray_menu()
+            event('shutdown_menu', menu)
+            tray('click-menu-item:Quit')
         rc = app.wait(timeout=25)
         left = live_owned(known_app | known_workers)
         event('exit', f'{rc}; live_owned_pids={sorted(left)}')

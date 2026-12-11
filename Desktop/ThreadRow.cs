@@ -129,7 +129,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowCompactStatus)));
         }
     }
-    public bool ShowCompactStatus => !(_statusColumnVisible && CompactStatus == Status);
+    public bool ShowCompactStatus => !_statusColumnVisible;
     /// <summary>The inspector offers a manual retry or location confirmation for this row.</summary>
     public bool NeedsIntervention { get; private set; }
     /// <summary>Files in this thread still need their storage drive confirmed.</summary>

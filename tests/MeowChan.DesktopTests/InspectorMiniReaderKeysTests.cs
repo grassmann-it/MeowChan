@@ -30,6 +30,7 @@ using MeowChan.Gallery;
 using MeowChan.Tags;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 using Semi.Avalonia.DataGrid;
 using Xunit.Abstractions;
@@ -327,7 +328,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.InRange(actions.Bounds.Width, 469, 471);
         Assert.Equal(new[] { true, true, false }, actions.ShownLabels);
         Button[] buttons = actions.Children.OfType<Button>().ToArray();
-        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
+        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Im Ordner anzeigen" },
             buttons.Select(button => AutomationProperties.GetName(button)));
         Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
         Control body = Part<Control>(opening, "RecentPostText");
@@ -404,7 +405,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Escape);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
-    });
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
     public void LeftAndRightSwitchTheImagesAndTheArrowsMoveTheOpeningWithTheSelection() => RunAsync(async (window, downloads, recent) =>
@@ -477,9 +478,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Control largePicture = Assert.Single(media.GetVisualDescendants().OfType<Control>(), control => control.Name == "PostMediaPicture");
         Press(window, Key.Tab);
         Assert.True(largePicture.IsFocused);
-        Press(window, Key.Tab);
-        Assert.True(media.Filmstrip.IsKeyboardFocusWithin);
-        // Tab follows the post actions before leaving for the tabs.
+        MediaStageBar bar = Assert.Single(media.GetVisualDescendants().OfType<MediaStageBar>());
+        Assert.False(media.IsFilmstripVisible);
+        foreach (Button button in bar.VisibleControls().OfType<Button>().Where(button => button.IsEnabled))
+        {
+            Press(window, Key.Tab);
+            Assert.True(button.IsFocused);
+        }
         foreach (string name in new[] { "RecentPostRead", "RecentPostGallery", "RecentPostQueue", "RecentPostMore" })
         {
             Press(window, Key.Tab);
@@ -496,7 +501,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Escape);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
-    });
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
     public void InlineQuotePreviewsMissingPostsAndSavedImagesAndJumpsOnClick() => RunAsync(async (window, downloads, recent) =>
@@ -1380,7 +1385,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(grip.IsEffectivelyVisible);
             Assert.Equal(bottom ? Orientation.Vertical : Orientation.Horizontal, grip.Orientation);
             Assert.Equal(bottom ? 0 : 2, Grid.GetRow(media));
-            Assert.Equal(bottom ? 2 : 0, Grid.GetColumn(media));
+            Assert.Equal(0, Grid.GetColumn(media));
             Assert.True(double.IsNaN(media.Height));
             Assert.Equal(VerticalAlignment.Stretch, media.VerticalAlignment);
             MediaTilePanel panel = Assert.Single(media.GetVisualDescendants().OfType<MediaTilePanel>());
@@ -1487,7 +1492,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
             PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
             string profile = window.SessionHost.ProfileDirectory;
-            await UntilAsync(downloads, () => media.ItemCount == 7 && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
+            await UntilAsync(downloads, () => media.ItemCount == 27 && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
                 "the scrollable grid on the right");
 
             ScrollViewer viewer = media.GetVisualDescendants().OfType<ScrollViewer>().Single();
@@ -1574,7 +1579,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.False(stageHost.IsEffectivelyVisible);
             Assert.Equal(-1, media.SelectedIndex);
             Assert.True(viewer.Offset.Y > 0, "Closing the stage reset the grid scroll position to the top.");
-        }, extraMedia: true, configure: config =>
+        }, extraMedia: true, additionalImages: 20, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
@@ -2137,7 +2142,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             var actions = Actions(menu);
             Assert.Contains(("favorites.toggle", true), actions);
             Assert.Contains(("media.open-external", true), actions);
-            Assert.Equal(tileActions, actions);
+            Assert.Equal(tileActions.Append(("detail.stageClose", true)), actions);
         }
 
         media.ScrollIntoView(otherIndex);
@@ -2376,7 +2381,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             new PointerEventArgs(InputElement.PointerReleasedEvent, picture, pointer, picture, default, 0,
                 PointerPointProperties.None, KeyModifiers.None)));
         await UntilAsync(downloads, AtExpected, "the gallery at the double-clicked attachment");
-    });
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Theory]
     [InlineData(false)]
@@ -2883,8 +2888,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }, "the Media stage");
         ReaderMediaSidebar stage = window.InspectorMediaStage!;
         AssertNoEditor();
-        Assert.Equal(bottom ? 2 : 0, Grid.GetColumn(media));
-        Assert.Equal(bottom ? 0 : 2, Grid.GetColumn(stageHost));
+        Assert.Equal(0, Grid.GetColumn(media));
+        Assert.Equal(placement == ThreadPreviewPlacement.Auto ? 0 : 2, Grid.GetColumn(stageHost));
         await DockedMediaFlyoutTests.CheckFactsAsync(stage);
         Assert.False(postsPanel.InfoToggle.IsChecked);
         MediaStageBar bar = StageBarOf(stageHost);
@@ -2953,7 +2958,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.DownloadsInspectorDockWidth = 880;
         config.DownloadsDetailsDockSize = DetailsDockSize.Large;
         config.InspectorSplitMode = InspectorSplitMode.On;
-    });
+    }, bindTags: true);
 
     [Fact]
     public Task WideRightDockPlacesStageOnRightMirrorsOrderAndDividerAndPreservesVideoAcrossRedock() =>
@@ -3602,13 +3607,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             async Task AssertPostRevealedAndFocusedAsync()
             {
-                // r93: in a narrow dock with room the Posts stage stands over the list and shows the post's medium; without room
-                // the post shows it in the row as before.
+                // The shared stage is stacked at the right and beside the list at the bottom.
+                // The 380 DIP bottom fixture deliberately disables the reading split.
+                bool split = !bottom || dockWidth == 320;
                 await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
-                    && recent.SplitMode == window.InspectorSplitStacked
+                    && recent.SplitMode == split
+                    && window.InspectorSplitStacked == !bottom
                     && recent.ItemCount == 6
                     && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
-                    && (window.InspectorSplitStacked
+                    && (split
                         ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
                         : recent.IsPostExpanded("102") && Media(row).Current?.EntryKey == expected.EntryKey)
                     && IsVisibleInPostViewport(recent, row),
@@ -3743,7 +3750,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 foreach ((int width, int height, int dockWidth, bool expectBottom, bool expectSplit) in new[]
                 {
                     (1920, 1080, 860, false, true),
-                    (1380, 850, 380, false, false),
+                    (1380, 850, 380, false, true),
                     (900, 920, 380, true, true)
                 })
                 {
@@ -3939,7 +3946,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
         bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,
-        bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0)
+        bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0, bool bindTags = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -3984,6 +3991,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: extraMedia ? "Two images" : "One image",
                         Attachments: openingHasMedia ? null : finalAttachments)
                 ];
+                if (bindTags) await BindAttachmentsAsync(media, thread, posts, posted);
                 using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
                 {
                     await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile.Path, lease);
@@ -4077,6 +4085,40 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     private static string MediaFixturePath(string fixture, [System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!, "../Fixtures", fixture));
+
+    private static async Task BindAttachmentsAsync(string directory, ResourceId thread, CapturedPost[] posts, DateTimeOffset savedAt)
+    {
+        string manifest = Path.Combine(directory, ".meowchan-manifest.json");
+        using JsonDocument legacy = JsonDocument.Parse(await File.ReadAllTextAsync(manifest));
+        var entries = legacy.RootElement.GetProperty("Entries");
+        Dictionary<string, object> assets = new();
+        Dictionary<string, MediaAttachmentBinding> bindings = new();
+        for (int index = 0; index < posts.Length; index++)
+        {
+            CapturedPost post = posts[index];
+            if (post.Attachments is not { } attachments) continue;
+            List<CapturedAttachment> bound = new(attachments.Count);
+            foreach (CapturedAttachment attachment in attachments)
+            {
+                string name = attachment.OriginalFileName!;
+                JsonElement entry = entries.GetProperty(name);
+                string sha = entry.GetProperty("Sha256").GetString()!;
+                string md5 = entry.GetProperty("Md5").GetString()!;
+                long length = entry.GetProperty("Length").GetInt64();
+                MediaProviderMetadata provider = new(attachment.MediaId, "original", attachment.Url!, name, length, md5, sha);
+                string revision = MediaRevisionKeys.CreateAttachmentKey(thread, post.PostId, attachment.Position, provider);
+                string asset = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                    new[] { name, attachment.MediaId, name, sha }))).ToLowerInvariant();
+                assets[asset] = new { RequestedFileName = name, Entry = entry };
+                bindings[revision] = new(new(thread, post.PostId, attachment.Position, revision),
+                    MediaRevisionKeys.CreateAcquisitionKey(thread, provider), asset, provider, new(length, md5, sha),
+                    new(MediaAcceptanceKind.Strict, false, false, savedAt));
+                bound.Add(attachment with { AttachmentRevisionKey = revision, ExpectedSize = length, ExpectedMd5 = md5, ExpectedSha256 = sha });
+            }
+            posts[index] = post with { Attachments = bound };
+        }
+        await File.WriteAllTextAsync(manifest, JsonSerializer.Serialize(new { Version = 3, Entries = entries, Assets = assets, AttachmentBindings = bindings }));
+    }
 
     private sealed class OfflineTransport : HttpMessageHandler
     {

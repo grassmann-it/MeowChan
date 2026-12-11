@@ -580,7 +580,7 @@
     "media.post.thread": "Fil",
     "media.post.read": "Lire dans le fil",
     "command.reader.close.toMedia": "Médias",
-    "media.post.unavailable": "Le message est indisponible.",
+    "media.post.unavailable": "Aucun texte enregistré n’est disponible pour ce message.",
     "media.post.replyCount": "{0} réponses",
     "media.post.replyCount.one": "{0} réponse",
     "command.media.sidebar.autohide": "Masquer automatiquement les barres",

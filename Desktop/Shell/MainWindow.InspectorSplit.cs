@@ -331,7 +331,8 @@ public partial class MainWindow
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
         bool changedPost = post?.Id != _inspectorSplitPostId;
-        if (changedPost && _inspectorMediaJump is { } jump && post?.Id != jump.PostId) _inspectorMediaJump = null;
+        // A newly presented list can select its opening row before a pending media jump
+        // reveals the target. Keep the jump through that intermediate selection.
         bool cleared = entries.Count == 0 && !changedPost;
         _inspectorSplitPostId = post?.Id;
         _inspectorSplitEntries = entries;

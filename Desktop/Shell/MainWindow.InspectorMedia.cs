@@ -227,7 +227,11 @@ public partial class MainWindow
         _restoringInspectorTab = true;
         try { InspectorPreviewTabs.SelectedItem = target; }
         finally { _restoringInspectorTab = false; }
-        if (!_inspectingMediaPost) ClearInspectorMediaPostOrigin();
+        if (!_inspectingMediaPost)
+        {
+            ClearInspectorMediaPostOrigin();
+            _inspectorMediaJump = null;
+        }
     }
 
     private TabItem[] VisibleInspectorTabs() => InspectorPreviewTabs.Items.OfType<TabItem>()
@@ -245,6 +249,7 @@ public partial class MainWindow
     private bool _keyDispatch;
     private bool _inspectorFocusPosts;
     private IInputElement? _inspectorFocusPostsOrigin;
+    private NavigationMethod _inspectorFocusPostsMethod;
 
     private void OnInspectorKeyDown(object? sender, KeyEventArgs e)
     {
@@ -268,6 +273,7 @@ public partial class MainWindow
         if (ActiveInspectorTab != InspectorDetailTab.Posts) return;
         _inspectorFocusPosts = true;
         _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
+        _inspectorFocusPostsMethod = _keyDispatch ? NavigationMethod.Tab : WorkspaceFocusInput.Current;
         TryFocusInspectorPosts();
     }
 
@@ -289,7 +295,8 @@ public partial class MainWindow
                     _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
                 return;
             }
-            if (InspectorRecentPosts.IsEffectivelyVisible && InspectorRecentList.FocusPosts()) _inspectorFocusPosts = false;
+            if (InspectorRecentPosts.IsEffectivelyVisible && InspectorRecentList.FocusPosts(_inspectorFocusPostsMethod))
+                _inspectorFocusPosts = false;
             else if (DetailsToggleButton.IsKeyboardFocusWithin && FocusInspectorPreviewTabs())
                 _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
         }, DispatcherPriority.Loaded);
@@ -333,7 +340,11 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized || _restoringInspectorTab || InspectorPreviewTabs.SelectedIndex < 0
             || !ReferenceEquals(e.Source, InspectorPreviewTabs)) return;
-        if (!_inspectingMediaPost) ClearInspectorMediaPostOrigin();
+        if (!_inspectingMediaPost)
+        {
+            ClearInspectorMediaPostOrigin();
+            _inspectorMediaJump = null;
+        }
         bool watcher = IsDownloadsWatcherTab;
         InspectorDetailTab tab = ActiveInspectorTab;
         if (watcher)
@@ -359,7 +370,8 @@ public partial class MainWindow
             if (InspectorMediaStageVideo is { } stageVideo) stageVideo.ResumeWhenOffered(postsVideo);
             else _pendingInspectorStageResume = postsVideo;
         }
-        else if (carried != null && tab == InspectorDetailTab.Posts && InspectorMediaStageVideo?.PlayingPosition() is { } mediaVideo)
+        else if (!_inspectingMediaPost && carried != null && tab == InspectorDetailTab.Posts
+            && InspectorMediaStageVideo?.PlayingPosition() is { } mediaVideo)
             InspectorSplitVideo.ResumeWhenOffered(mediaVideo);
         RefreshInspectorPreviewTab();
         if (tab == InspectorDetailTab.Media && !watcher) ApplyInspectorCarriedMedia();

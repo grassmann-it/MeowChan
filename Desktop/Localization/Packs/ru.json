@@ -586,7 +586,7 @@
     "media.post.thread": "Тред",
     "media.post.read": "Читать в треде",
     "command.reader.close.toMedia": "Медиа",
-    "media.post.unavailable": "Пост недоступен.",
+    "media.post.unavailable": "Для этого поста нет сохранённого текста.",
     "media.post.replyCount": "{0} ответов",
     "media.post.replyCount.one": "{0} ответ",
     "media.post.replyCount.few": "{0} ответа",

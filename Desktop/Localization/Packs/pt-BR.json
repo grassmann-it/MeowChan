@@ -580,7 +580,7 @@
     "media.post.thread": "Tópico",
     "media.post.read": "Ler no tópico",
     "command.reader.close.toMedia": "Mídia",
-    "media.post.unavailable": "A publicação está indisponível.",
+    "media.post.unavailable": "Não há texto salvo para esta publicação.",
     "media.post.replyCount": "{0} respostas",
     "media.post.replyCount.one": "{0} resposta",
     "command.media.sidebar.autohide": "Ocultar as barras automaticamente",

@@ -42,7 +42,8 @@ internal sealed class PanelDockDrag
                 return new(panel, () => locked() && CurrentHost(), Reject: ShowLocked);
 
             Control? focused = root.FocusManager?.GetFocusedElement() as Control;
-            NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
+            NavigationMethod focusMethod = focused?.Classes.Contains(":focus-visible") == true
+                ? NavigationMethod.Tab : WorkspaceFocusInput.ForTransfer(focused);
             // Pressing a drag handle should leave focus on the last dock action.
             // Selectable header text still needs its pointer press.
             if (WorkspaceDrag.Part<SelectableTextBlock>(hit, header) == null)
@@ -56,7 +57,7 @@ internal sealed class PanelDockDrag
                 }
                 if (show && focused is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } focus
                     && !ReferenceEquals(root.FocusManager?.GetFocusedElement(), focus))
-                    focus.Focus(WorkspaceFocusInput.ForTransfer(focus));
+                    focus.Focus(focusMethod);
                 Show(show);
                 DraggingChanged?.Invoke(show);
                 if (!show && panel is Visual dock && focused != null && dock.IsVisualAncestorOf(focused))

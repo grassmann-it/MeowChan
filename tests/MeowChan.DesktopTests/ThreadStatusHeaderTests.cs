@@ -110,6 +110,30 @@ public sealed class ThreadStatusHeaderTests
                 Assert.True(button.IsFocused);
             }
 
+            if (Environment.GetEnvironmentVariable("MEOW_R88_CAPTURE") is { Length: > 0 })
+            {
+                foreach (int width in light || language == "de" ? new[] { 1380 } : new[] { 1920, 1380, 900 })
+                {
+                    BooruReviewTestPlatform.Resize(window, width);
+                    for (int state = 1; state <= 15; state++)
+                    {
+                        using ThreadRow? row = state <= 11 ? new(ThreadStatusPresenterTests.Entry(state)) : null;
+                        var source = state switch
+                        {
+                            13 => MeowChan.Interfaces.ThreadSourceState.Archived,
+                            14 => MeowChan.Interfaces.ThreadSourceState.NotFound,
+                            _ => MeowChan.Interfaces.ThreadSourceState.Active
+                        };
+                        var shown = ThreadStatusPresenter.Present(row, state == 5, source, ThreadStatusPresenterTests.Now,
+                            loading: state == 15);
+                        reader.Present(state, shown, announce: false);
+                        fixture.Layout();
+                        Assert.True(reader.IsEffectivelyVisible && reader.Label == shown.Label);
+                        Capture(window, $"reader-status-{state:D2}-{width}", language, light);
+                    }
+                }
+            }
+
             void Publish(DesktopThreadEntry entry)
             {
                 fixture.ShowThreads([entry], entry.WatchId);

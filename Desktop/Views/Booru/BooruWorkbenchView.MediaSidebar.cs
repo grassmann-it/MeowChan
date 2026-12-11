@@ -150,7 +150,7 @@ internal sealed partial class BooruWorkbenchView
     {
         _mediaLayout = layout;
         _mediaHitsHost = hits;
-        _sidebarDock = new AdaptivePanelDock(_mediaSidebar, () => _mediaLayout,
+        _sidebarDock = new AdaptivePanelDock(_mediaSidebar, _mediaSidebar.HeaderRow, () => _mediaLayout,
             () => !_closed && IsSearchItem(_tabs.SelectedItem) && _mediaSidebar.IsEffectivelyVisible,
             MediaSidebarPlacementRoom, () => (_mediaSidebarPlacement, MediaPanelSide.Right),
             (placement, _) => ApplyMediaSidebarPlacement(placement),

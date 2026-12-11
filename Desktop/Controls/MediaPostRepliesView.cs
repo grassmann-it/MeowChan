@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
@@ -67,7 +68,7 @@ internal sealed class MediaPostRepliesView : Grid
             foreach (var (key, reply) in content.Targets)
                 if (reply.Thread.Summary.Id == id.Thread && reply.Post.PostId == id.PostId && _posts.TryRevealPost(key))
                 {
-                    _posts.FocusPosts();
+                    _posts.FocusPosts(WorkspaceFocusInput.Current);
                     return;
                 }
             OpenActions.Start(() => OpenQuoteAsync(id, content), "media.post.quote");
@@ -119,7 +120,7 @@ internal sealed class MediaPostRepliesView : Grid
             : content.Targets.Values.FirstOrDefault(capture => capture.Thread.Summary.Id == id)?.Thread;
     }
 
-    internal void FocusPost() => _posts.FocusPosts();
+    internal void FocusPost(NavigationMethod method = NavigationMethod.Tab) => _posts.FocusPosts(method);
 
     private static Border SkeletonBlock(double width, double height) => new()
     {
@@ -133,9 +134,14 @@ internal sealed class MediaPostRepliesView : Grid
         MediaPostReadingOptions? options = target != null ? Options?.Invoke() : null;
         if (_target == target && _options == options) return;
         Clear();
-        if (target == null || Reader == null || options == null) return;
+        if (target == null) return;
         _target = target;
         _options = options;
+        if (Reader == null || options == null)
+        {
+            Notice(Reader == null ? "media.post.unavailable" : "detail.postsLoading");
+            return;
+        }
         _visit = new CancellationTokenSource();
         _skeleton.IsVisible = true;
         CancellationTokenSource request = _request = new();

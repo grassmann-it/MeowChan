@@ -47,7 +47,7 @@ public sealed class ShiftLetterSchemeTests
         Assert.Equal("F", found["media.focus-mode"]);
         // Tom: Shift+I = Fakten, Shift+A = Autohide, Galerie-Infozeile = Shift+Z.
         Assert.Equal("I", found["media.sidebar.info"]);
-        Assert.Equal("A", found["media.sidebar.autohide"]);
+        Assert.Equal("A", found["gallery.post-overlay-toggle"]);
         Assert.Equal("Z", found["gallery.layout.info"]);
         // No stale entry: every listed exception really has the form on this platform, and a panel switch has it or none at all.
         foreach (string id in GalleryShortcutScheme.ShiftLetterActionIds.Concat(GalleryShortcutScheme.ShiftLetterOtherPanelIds))

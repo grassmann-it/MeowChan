@@ -15,6 +15,7 @@ namespace MeowChan.Desktop.Controls.Docking;
 internal sealed class AdaptivePanelDock
 {
     private readonly PanelDockDrag _drag;
+    private readonly Control _header;
     private readonly Control _handle = WorkspaceIcons.Create("columns");
     private readonly Control _lockIndicator;
     private readonly Func<MediaPanelPlacementRoom> _room;
@@ -26,11 +27,12 @@ internal sealed class AdaptivePanelDock
     private Cursor? _cursor;
     private bool? _wasLocked;
 
-    internal AdaptivePanelDock(Control panel, Func<Panel?> overlayHost, Func<bool> ready,
+    internal AdaptivePanelDock(Control panel, Control header, Func<Panel?> overlayHost, Func<bool> ready,
         Func<MediaPanelPlacementRoom> room, Func<(MediaSidebarPlacement, MediaPanelSide)> read,
         Action<MediaSidebarPlacement, MediaPanelSide> place, Func<bool> locked, Action<bool> setLocked,
         Func<string> title, bool includeLeft, string namePrefix)
     {
+        _header = header;
         _room = room;
         _read = read;
         _place = place;
@@ -47,7 +49,7 @@ internal sealed class AdaptivePanelDock
             Child = new Panel { Children = { _handle, _lockIndicator } }
         };
         AutomationProperties.SetAutomationId(Grip, Grip.Name);
-        _drag = new PanelDockDrag(Grip, panel, overlayHost, () => ready() && !locked(), room,
+        _drag = new PanelDockDrag(header, panel, overlayHost, () => ready() && !locked(), room,
             id => Apply(MediaLayoutMenu.RowIdForCommand(id)!), includeLeft, namePrefix,
             () => ready() && locked(), title);
         Grip.AttachedToVisualTree += (_, _) =>
@@ -71,7 +73,7 @@ internal sealed class AdaptivePanelDock
         _wasLocked = locked;
         _lockIndicator.IsVisible = locked;
         _handle.IsVisible = !locked;
-        Grip.Cursor = !locked && Grip.IsAttachedToVisualTree() ? _cursor ??= new Cursor(StandardCursorType.Hand) : null;
+        _header.Cursor = !locked && _header.IsAttachedToVisualTree() ? _cursor ??= new Cursor(StandardCursorType.Hand) : null;
         string hint = Texts.T(locked ? "media.layout.lockedDrag" : "media.layout.panelDrag.hint");
         ToolTip.SetTip(Grip, hint);
         AutomationProperties.SetName(Grip, hint);

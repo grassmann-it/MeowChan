@@ -229,14 +229,14 @@ internal sealed class ThreadStatus : Grid
     internal static ContextMenu BuildMenu(ThreadStatusMenuNote note, IEnumerable<Control> items, bool busy = false)
     {
         var line1 = new TextBlock { Text = note.Line1, TextWrapping = TextWrapping.Wrap, Classes = { "thread-status-note-title" } };
-        var first = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6, Children = { line1 } };
+        var first = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap, Children = { line1 } };
         Grid.SetColumn(line1, 1);
         SetTone(first, note.Emphasis.Tone);
         if (note.Emphasis.Tone is ThreadStatusTone.Warning or ThreadStatusTone.Error)
         {
             Control symbol = Symbol(note.Emphasis.Icon);
             symbol.VerticalAlignment = VerticalAlignment.Top;
-            symbol.Margin = new Thickness(0, 3, 0, 0);
+            symbol.Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0);
             first.Children.Add(symbol);
         }
         var detail = new TextBlock { Text = note.Line2, IsVisible = note.Line2.Length > 0, TextWrapping = TextWrapping.Wrap, Classes = { "thread-status-note-detail" } };

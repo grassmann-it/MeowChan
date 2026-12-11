@@ -17,14 +17,14 @@ public sealed class ShortcutBindingsSection
     { using var document = JsonDocument.Parse("{\"SchemaVersion\":1,\"Overrides\":{}}"); return document.RootElement.Clone(); }
     public ShortcutBindingsSection(JsonElement raw) => Raw = raw.Clone();
     public bool IsEditable => Raw.ValueKind == JsonValueKind.Object && Raw.TryGetProperty("SchemaVersion", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) && n == 1;
-    public ShortcutBindingsSection Clone() => new(UnifyMediaOpen().Raw);
+    public ShortcutBindingsSection Clone() => new(MigrateCommandAliases().Raw);
     public IEnumerable<JsonProperty> Overrides => Raw.ValueKind == JsonValueKind.Object && Raw.TryGetProperty("Overrides", out var o) && o.ValueKind == JsonValueKind.Object ? o.EnumerateObject() : Enumerable.Empty<JsonProperty>();
     public bool HasOverride(string id) => Overrides.Any(p => p.Name == id);
     public ShortcutBindingsSection Set(string id, IReadOnlyList<ShortcutGesture>? gestures)
     {
         if (!IsEditable) throw new InvalidOperationException("This shortcut schema is read-only.");
         id = CommandCatalog.CanonicalId(id);
-        var root = JsonNode.Parse(UnifyMediaOpen().Raw.GetRawText())!.AsObject();
+        var root = JsonNode.Parse(MigrateCommandAliases().Raw.GetRawText())!.AsObject();
         var entries = root["Overrides"] as JsonObject;
         if (entries == null) { entries = new JsonObject(); root["Overrides"] = entries; }
         if (gestures is null) entries.Remove(id);
@@ -61,28 +61,34 @@ public sealed class ShortcutBindingsSection
     public ShortcutBindingsSection WithoutRetired()
     {
         if (!IsEditable) return this;
-        var result = UnifyMediaOpen();
+        var result = MigrateCommandAliases();
         if (!result.HasRetiredOverrides) return result;
         foreach (string id in EffectiveShortcutBindings.RetiredCommands) result = result.Set(id, null);
         return result;
     }
-    /// <summary>Migrate the former Media-only name. An explicit gallery choice wins
-    /// if both exist; otherwise retain the old Media choice, including Unbound.
+    /// <summary>Migrate former Media names to the commands that still execute them.
+    /// An existing binding for the current id wins, including Unbound.
     /// Unknown schema/data is never rewritten.</summary>
-    internal ShortcutBindingsSection UnifyMediaOpen()
+    internal ShortcutBindingsSection MigrateCommandAliases()
     {
-        if (!IsEditable || !HasOverride("media.open")) return this;
+        if (!IsEditable) return this;
+        string[] aliases = Overrides.Select(entry => entry.Name).Where(id => id != CommandCatalog.CanonicalId(id)).ToArray();
+        if (aliases.Length == 0) return this;
         var root = JsonNode.Parse(Raw.GetRawText())!.AsObject();
         var entries = root["Overrides"]!.AsObject();
-        if (!HasOverride("gallery.open")) entries["gallery.open"] = entries["media.open"]?.DeepClone();
-        entries.Remove("media.open");
+        foreach (string alias in aliases)
+        {
+            string current = CommandCatalog.CanonicalId(alias);
+            if (!entries.ContainsKey(current)) entries[current] = entries[alias]?.DeepClone();
+            entries.Remove(alias);
+        }
         using var document = JsonDocument.Parse(root.ToJsonString());
         return new(document.RootElement);
     }
 
     public ShortcutBindingsSection ResetKnown()
     {
-        var result = UnifyMediaOpen();
+        var result = MigrateCommandAliases();
         foreach (var command in CommandCatalog.All) result = result.Set(command.Id, null);
         return result;
     }

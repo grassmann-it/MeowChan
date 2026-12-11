@@ -144,12 +144,13 @@ public sealed partial class MediaPage
 
     internal Func<Control, string, ContextMenuBuilder>? BuildPanelTagMenu { get; set; }
 
-    internal string? RunSidebarCommand(string id)
+    internal string? ToggleSidebarFacts()
     {
         bool shown = _panelShown;
-        if (!shown && id == "media.sidebar.info" && !_layout.Panel) TogglePanelByShortcut();
+        if (!shown && !_layout.Panel) TogglePanelByShortcut();
         if (_panelMountDeferred) MountDeferredPanel();
-        return EnsurePanel().RunBarCommand(id, shown) ?? (_panelShown ? null : PanelHint());
+        EnsurePanel().ToggleFactsFromShortcut(shown);
+        return _panelShown ? null : PanelHint();
     }
 
     private void ScheduleDeferredPanelMount()

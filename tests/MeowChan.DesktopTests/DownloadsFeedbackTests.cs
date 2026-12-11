@@ -238,7 +238,7 @@ public sealed class DownloadsFeedbackTests
     }
 
     [Fact]
-    public void CompactStatusIsHiddenOnlyWhileItRepeatsTheVisibleStatusColumn()
+    public void CompactStatusAppearsOnlyWhenTheDedicatedStatusColumnIsHidden()
     {
         ThreadSnapshot snapshot = RowSnapshot(Work(WorkIntent.Watching, Media("m", MediaWorkStatus.Succeeded))) with
         { Work = null, Activity = MeowChan.Interfaces.ThreadActivity.Pending };
@@ -250,9 +250,9 @@ public sealed class DownloadsFeedbackTests
         row.StatusColumnVisible = true;
         Assert.False(row.ShowCompactStatus);
         Assert.Contains(nameof(ThreadRow.ShowCompactStatus), changed);
-        row.SetPaused(true); // Pause adds something the column does not say.
+        row.SetPaused(true);
         Assert.NotEqual(row.Status, row.CompactStatus);
-        Assert.True(row.ShowCompactStatus);
+        Assert.False(row.ShowCompactStatus);
         row.SetPaused(false);
         Assert.False(row.ShowCompactStatus);
         row.StatusColumnVisible = false;

@@ -167,7 +167,8 @@ internal static class DownloadsInspectorScaleChecks
                 }
                 await Program.WaitUntilAsync(() => window.InspectorMediaStage?.IsEffectivelyVisible == true
                     && stageGrip.IsEffectivelyVisible
-                    && Grid.GetColumn(media) == (bottom ? 2 : 0) && Grid.GetRow(media) == (bottom ? 0 : 2));
+                    && Grid.GetColumn(media) == 0 && Grid.GetRow(media) == (bottom ? 0 : 2)
+                    && Grid.GetColumn(stageHost) == (bottom ? 2 : 0));
                 Require(media.ItemCount == MediaCount, "The media grid dropped saved media.");
                 Require(!media.GetVisualDescendants().OfType<VirtualizingStackPanel>().Any(),
                     "Stage media switched back to a single-row filmstrip.");

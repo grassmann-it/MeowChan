@@ -28,7 +28,7 @@ public partial class ReaderAndRasterDeltaTests
     });
 
     [Fact]
-    public void ThePublishedTagResolverDoesNotKeepEarlierCountIndexesAlive() => RasterRun(32, async (page, _, library) =>
+    public void ThePublishedTagResolverDoesNotKeepEarlierCountIndexesAlive() => RasterRun(32, async (page, window, library) =>
     {
         MediaLibraryEntry tagged = library.Entries[10];
         library.Tag(tagged);

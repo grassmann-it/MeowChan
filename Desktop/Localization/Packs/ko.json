@@ -572,7 +572,7 @@
     "media.post.thread": "스레드",
     "media.post.read": "스레드에서 읽기",
     "command.reader.close.toMedia": "미디어",
-    "media.post.unavailable": "게시물을 표시할 수 없습니다.",
+    "media.post.unavailable": "이 게시물에 저장된 텍스트가 없습니다.",
     "media.post.replyCount": "답글 {0}개",
     "command.media.sidebar.autohide": "도구 모음 자동 숨기기",
     "media.sidebar.settings": "사이드바 설정",

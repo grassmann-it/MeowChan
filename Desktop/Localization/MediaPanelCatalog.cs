@@ -32,7 +32,7 @@ internal static class MediaPanelCatalog
         ("media.post.thread", "Thread", "Thread"),
         ("media.post.read", "Read in thread", "Im Thread lesen"),
         ("command.reader.close.toMedia", "Media", "Medien"),
-        ("media.post.unavailable", "This post is unavailable.", "Dieser Post ist nicht verfügbar."),
+        ("media.post.unavailable", "No saved text is available for this post.", "Für diesen Post ist kein gespeicherter Text verfügbar."),
         ("media.post.replyCount", "{0} replies", "{0} Antworten"),
         ("media.post.replyCount.one", "{0} reply", "{0} Antwort"),
         ("media.panel.title", "Media sidebar", "Medienleiste"),

@@ -580,7 +580,7 @@
     "media.post.thread": "Hilo",
     "media.post.read": "Leer en el hilo",
     "command.reader.close.toMedia": "Medios",
-    "media.post.unavailable": "La publicación no está disponible.",
+    "media.post.unavailable": "No hay texto guardado para esta publicación.",
     "media.post.replyCount": "{0} respuestas",
     "media.post.replyCount.one": "{0} respuesta",
     "command.media.sidebar.autohide": "Ocultar las barras automáticamente",

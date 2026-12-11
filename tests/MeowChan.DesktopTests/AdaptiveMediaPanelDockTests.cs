@@ -1317,7 +1317,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 }
 
                 ResizeHost(1920, 900);
-                Control dockGrip = Assert.IsAssignableFrom<Control>(sidebar.DockDragGrip);
+                Control dockGrip = sidebar.HeaderRow;
                 Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent());
                 foreach (PanelDragEdge edge in new[] { PanelDragEdge.Bottom, PanelDragEdge.Left, PanelDragEdge.Right })
                 {
@@ -1537,7 +1537,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(0, rowChanges);
                 Assert.False(page.IsPanelAtBottom);
 
-                Control dockGrip = Assert.IsAssignableFrom<Control>(panel.DockDragGrip);
+                Control dockGrip = panel.HeaderRow;
                 Grid dockHost = Assert.IsType<Grid>(panel.GetVisualParent());
                 foreach ((PanelDragEdge edge, MediaSidebarPlacement expected) in new[]
                 {
@@ -1623,6 +1623,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(bottom, panel.IsBottomDock);
                     if (!bottom) Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
                     Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+                    await BooruTestSupport.WaitAsync(() => panel.InfoToggle.IsEffectivelyVisible,
+                        "the facts control over the decoded Tagging preview");
                     Rect frame = panel.Frame.Bounds;
                     Assert.False(panel.FactsFlyout.IsOpen);
                     ContextGestures.Click(panel.InfoToggle);
@@ -1775,8 +1777,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             int previewDetachCount = 0;
             sidebar.PreviewFrameForTests.DetachedFromVisualTree += (_, _) => previewDetachCount++;
 
-            Control dockGrip = Assert.Single(sidebar.GetVisualDescendants().OfType<Border>(),
-                control => control.Name == "BooruMediaSidebarDragGrip");
+            Control dockGrip = sidebar.HeaderRow;
             Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent()!.GetVisualParent());
             foreach ((PanelDragEdge edge, MediaSidebarPlacement expected) in new[]
             {

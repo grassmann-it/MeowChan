@@ -58,7 +58,7 @@ public sealed partial class MediaPage
             {
                 if (_postDock is not { } dock) return;
                 dock.Read.IsEnabled = true;
-                if (dock.Disclosure.IsFocused) dock.Replies.FocusPost();
+                if (dock.Disclosure.IsFocused) dock.Replies.FocusPost(WorkspaceFocusInput.ForTransfer(dock.Disclosure));
             }
         };
         MediaPostDock post = _postDock = new(stage, replies) { ToggleRequested = TogglePanelPost };
@@ -166,8 +166,9 @@ public sealed partial class MediaPage
         bool expanded = _panelPostExpanded;
         SavePanelSetting?.Invoke(config => config.MediaSidebarPostExpanded = expanded);
         UpdatePanelPostRead();
-        dock.Disclosure.Focus(NavigationMethod.Tab);
-        if (dock.IsExpanded && dock.Replies.Opening != null) dock.Replies.FocusPost();
+        NavigationMethod method = WorkspaceFocusInput.Current;
+        dock.Disclosure.Focus(method);
+        if (dock.IsExpanded && dock.Replies.Opening != null) dock.Replies.FocusPost(method);
     }
 
     internal bool TryRoutePanelPostKey(KeyEventArgs e, bool escapeOnly = false)

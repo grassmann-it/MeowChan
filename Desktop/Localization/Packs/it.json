@@ -580,7 +580,7 @@
     "media.post.thread": "Discussione",
     "media.post.read": "Leggi nella discussione",
     "command.reader.close.toMedia": "Media",
-    "media.post.unavailable": "Il post non è disponibile.",
+    "media.post.unavailable": "Non è disponibile alcun testo salvato per questo post.",
     "media.post.replyCount": "{0} risposte",
     "media.post.replyCount.one": "{0} risposta",
     "command.media.sidebar.autohide": "Nascondi automaticamente le barre",

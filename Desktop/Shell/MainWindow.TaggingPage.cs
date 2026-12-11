@@ -142,9 +142,9 @@ public partial class MainWindow
         foreach ((string id, Button button) in new[] { ("tagging.clear-done", page.ClearDoneButton), ("tagging.clear", page.ClearButton) })
             _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page, Active,
                 () => button.Command?.CanExecute(null) == true, () => button.Command?.Execute(null), Priority: 100));
-        foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
-            _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page,
-                Active, () => true, () => page.RunPanelBarCommand(id), Priority: 100));
+        const string sidebarFacts = "media.sidebar.info";
+        _shortcutRouter?.RegisterOwned(new CommandRegistration(sidebarFacts, page,
+            Active, () => true, page.ToggleSidebarFacts, Priority: 100));
         _shortcutRouter?.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, page,
             Active, () => page.CanRowCommand(TaggingCommands.FindSimilar),
             () => OpenActions.Start(() => page.ExecuteRowCommandAsync(TaggingCommands.FindSimilar, explain: true), PhotoSimilarityMenu.CommandId),

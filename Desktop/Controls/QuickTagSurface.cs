@@ -408,7 +408,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly Border _stripHost = new();
     private readonly Border _upper = new();
     private readonly TextBlock _stripEmpty = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _more = new() { Classes = { "subtle" }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _more = new() { Classes = { "ghost" }, BorderThickness = default, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     // r92: the status line of the last change and, beside it, Undo while there is something to undo (tag field and flyout).
     private readonly Grid _statusRow;
     // r92: true while Undo sits in the status row and Stamp under the suggestions (tag field, flyout); false in the gallery panel.
@@ -865,35 +865,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         heading.Classes.Add("dock-rating-title");
         _header.Children.Insert(0, heading);
 
-        Footer.Children.Clear();
-        Footer.ColumnDefinitions = new ColumnDefinitions("*,*");
-        Footer.RowDefinitions = new RowDefinitions("Auto,Auto");
-        Footer.ColumnSpacing = Footer.RowSpacing = WorkspaceMetrics.Space8;
-        Button[] buttons = FooterButtons(additional);
-        for (int index = 0; index < buttons.Length; index++)
-        {
-            Button button = buttons[index];
-            SizeFooterButton(button, compactSpacing: true, fill: true);
-            Grid.SetRow(button, index / 2);
-            Grid.SetColumn(button, index % 2);
-            // Rule 1/2: a button alone in its row fills the row; pairs share two equal columns.
-            Grid.SetColumnSpan(button, index == buttons.Length - 1 && index % 2 == 0 ? 2 : 1);
-            Footer.Children.Add(button);
-        }
-        FooterStacked = false;
-        UpdateFooterVisibility();
+        UseWrappingActions(additional, fillRow: true);
     }
 
-    internal void UseWrappingActions(Button? additional = null)
+    internal void UseWrappingActions(Button? additional = null, bool fillRow = false)
     {
         Footer.Children.Clear();
         Footer.ColumnDefinitions.Clear();
         Footer.RowDefinitions.Clear();
         Button[] buttons = FooterButtons(additional);
-        PanelActionStack actions = new(_name + "FooterActions");
+        PanelActionStack actions = new(_name + "FooterActions") { FillRow = fillRow, FixedColumns = fillRow ? 2 : 0 };
         foreach (Button button in buttons)
         {
-            SizeFooterButton(button);
+            SizeFooterButton(button, compactSpacing: _dockChrome, fill: fillRow);
             button.Classes.Remove("quick-tag-compact-action");
             button.Classes.Remove("quick-tag-stacked-action");
             actions.Children.Add(button);
@@ -1290,7 +1274,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             StripItem item = EnsureItem(index);
             if (measurable)
             {
-                if (QuickTagStripFit.NeedsMeasure(item.Measured, item.MeasuredWidth, width))
+                if (!item.Zone.IsMeasureValid || QuickTagStripFit.NeedsMeasure(item.Measured, item.MeasuredWidth, width))
                 {
                     item.Zone.Measure(new Size(width, double.PositiveInfinity));
                     item.Size = item.Zone.DesiredSize;

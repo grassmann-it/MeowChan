@@ -823,6 +823,18 @@ internal sealed partial class MediaBadgeView : Control
             PlacedBadge placed = badges[index];
             double iconRoom = placed.Badge.Icon != null ? BadgeIconSize(placed.Badge.Id) + MediaBadgeLayout.IconTextGap : 0;
             double labelWidth = Math.Max(0, placed.Bounds.Width - _plan.Unit / 2 - iconRoom);
+            if (placed.Badge.Id == MediaBadgeId.TagCount)
+            {
+                var count = new TextLayout(label, typeface, _plan.FontSize, _glyphBrush);
+                if (count.Width > labelWidth && labelWidth > 0)
+                {
+                    double size = _plan.FontSize * labelWidth / count.Width;
+                    count.Dispose();
+                    count = new TextLayout(label, typeface, size, _glyphBrush);
+                }
+                _texts[index] = count;
+                continue;
+            }
             _texts[index] = _options.IsTile
                 ? new TextLayout(label, typeface, _plan.FontSize, _glyphBrush,
                     maxWidth: labelWidth, maxLines: 1, textTrimming: TextTrimming.CharacterEllipsis)

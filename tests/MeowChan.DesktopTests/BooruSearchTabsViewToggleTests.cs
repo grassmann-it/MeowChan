@@ -314,8 +314,7 @@ public sealed class BooruSearchTabsViewToggleTests
         }
     });
 
-    // booru-design-final 3.1 (commit 4): row 2 keeps the search field, Search and Filter where they are before and after the first result
-    // and the first mark; a view switch does not move the navigation slot; 1920 → 1280 → 800 → back lands on the same layout.
+    // d0cb80604 reclaimed empty trailing slots. Once results exist, marks, view changes and a resize round-trip keep their geometry.
     [Theory]
     [InlineData("en", 1920, false)]
     [InlineData("de", 1280, true)]
@@ -338,25 +337,29 @@ public sealed class BooruSearchTabsViewToggleTests
             Assert.True(page.View.TryShowQueryInNewTab("cat"));
             Settle();
             Rect[] before = Search();
+            Control resultTools = Find<Control>("BooruResultSlots");
+            Assert.False(resultTools.IsEffectivelyVisible);
             Assert.Empty(harness.Search.Searches);
 
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             Settle();
-            Assert.Equal(before, Search());
+            Rect[] withResults = Search();
+            Assert.True(resultTools.IsEffectivelyVisible);
+            Assert.True(before[0].Width >= withResults[0].Width);
             Control navigation = Find<Control>("BooruNavigationSlot");
             Rect slot = Bounds(navigation);
 
             ContextGestures.KeyStroke(Find<Border>("BooruResult:101"), Key.Space, PhysicalKey.Space);
             Settle();
             Assert.True(Find<Button>("BooruSelectionBar").IsEffectivelyVisible);
-            Assert.Equal(before, Search());
+            Assert.Equal(withResults, Search());
 
             foreach (BooruResultView mode in new[] { BooruResultView.Grid, BooruResultView.Gallery, BooruResultView.List })
             {
                 page.View.SetResultView(mode, save: false);
                 Settle();
                 Assert.Equal(slot, Bounds(navigation));
-                Assert.Equal(before, Search());
+                Assert.Equal(withResults, Search());
             }
 
             Rect[] row = Row();

@@ -80,7 +80,7 @@ public sealed class BooruVideoPlaybackTests
             {
                 AdaptiveMediaPanelDockTests.DragDock(window, dockHost, dockGrip, edge, includeLeft: false);
                 Assert.Equal(edge == PanelDragEdge.Bottom, view.IsMediaSidebarAtBottom);
-                Assert.Same(player, playback.Slot.Player);
+                Assert.Same(player, Assert.Single(window.GetVisualDescendants().OfType<GalleryVideoPlayer>()));
                 Assert.Equal(0, playerDetaches);
                 Assert.True(player.IsEffectivelyVisible);
                 Assert.True(File.Exists(entry.Asset.Path));
@@ -163,7 +163,8 @@ public sealed class BooruVideoPlaybackTests
             ContextGestures.Settle(window);
 
             Point transport = CenterInWindow(player.TransportControl);
-            Assert.True(transport.Y > CenterInWindow(preview).Y + preview.Bounds.Height / 2);
+            Point previewCenter = CenterInWindow(preview);
+            Assert.InRange(transport.Y, previewCenter.Y, previewCenter.Y + preview.Bounds.Height / 2);
             window.MouseMove(transport);
             ContextGestures.Settle(window);
             Assert.True(preview.IsPictureExposed);

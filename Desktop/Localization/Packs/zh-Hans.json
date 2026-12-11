@@ -572,7 +572,7 @@
     "media.post.thread": "主题",
     "media.post.read": "在主题中阅读",
     "command.reader.close.toMedia": "媒体",
-    "media.post.unavailable": "帖子不可用。",
+    "media.post.unavailable": "此帖子没有已保存的文本。",
     "media.post.replyCount": "{0} 条回复",
     "command.media.sidebar.autohide": "自动隐藏工具栏",
     "media.sidebar.settings": "侧栏设置",

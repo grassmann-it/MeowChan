@@ -790,7 +790,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             OpenPost(post, item);
             return;
         }
-        bool split = SplitMode && post.Id != _openingPostId;
+        bool split = SplitMode;
         if (!IsPostExpanded(post.Id)) TogglePost(post, item);
         else if (split ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media.TryToggleCurrentVideo() == true) return;
         else if ((split ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media.Current) is { } entry)
@@ -825,14 +825,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
     /// MR-04: the list takes the keyboard focus on one of its rows (the selected one, else the newest post), so its keys work at once.
     /// False when there is nothing to focus.
     /// </summary>
-    internal bool FocusPosts()
+    internal bool FocusPosts(NavigationMethod method = NavigationMethod.Tab)
     {
         if (!IsEffectivelyVisible || ItemCount == 0) return false;
         int index = SelectedIndex >= 0 && SelectedIndex < ItemCount ? SelectedIndex : 0;
         SelectedIndex = index;
         IInputElement? origin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         if (ScrollPresenter() is { } viewport && ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } row
-            && IsInViewport(row, viewport) && row.Focus(NavigationMethod.Tab)) return true;
+            && IsInViewport(row, viewport) && row.Focus(method)) return true;
         // Bring an offscreen row into view before giving it the keyboard focus.
         _revealingPost = true;
         try { ScrollIntoView(index); }
@@ -844,7 +844,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             if (!IsEffectivelyVisible || !(focused is null or TopLevel || ReferenceEquals(focused, origin)
                 || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner))
                 || ContainerFromIndex(SelectedIndex) is not ListBoxItem late) return;
-            late.Focus(NavigationMethod.Tab);
+            late.Focus(method);
         }, DispatcherPriority.Loaded);
         return true;
     }
@@ -937,7 +937,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 case (Key.Right, KeyModifiers.None) when (open || SplitMode) && onRow:
                     e.Handled = true;
                     int delta = e.Key == Key.Right ? 1 : -1;
-                    if (SplitMode && !opening) SplitMediaStep?.Invoke(delta);
+                    if (SplitMode) SplitMediaStep?.Invoke(delta);
                     else RowOf(item)?.Media.Step(delta);
                     return;
                 case (Key.Tab, KeyModifiers.None):
@@ -1061,13 +1061,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
         private bool _inViewport, _thumbnailRequested;
-        private bool ShowsInlineMedia => DataContext is InspectorRecentPost post && _owner.IsPostExpanded(post.Id)
-            && (!_owner.SplitMode || _owner.IsOpeningPost(post.Id));
+        private bool ShowsInlineMedia => !_owner.SplitMode && DataContext is InspectorRecentPost post && _owner.IsPostExpanded(post.Id);
         private bool SharesSplitHeader => _owner.SplitMode && _details is { IsVisible: true } && !ShowsInlineMedia;
 
         internal Row(InspectorRecentPostList owner)
         {
             _owner = owner;
+            if (owner.Classes.Contains("downloads-posts")) _media.UseStageBar();
             Control summaryMeta = _metadata;
             _thumbnailFrame.Width = _thumbnailFrame.Height = ThumbnailSize;
             if (owner.CompactReplies) _thumbnailFrame.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);

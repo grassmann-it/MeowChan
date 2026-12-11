@@ -595,8 +595,10 @@ public sealed class ReaderMediaSidebarLayoutTests
                     Assert.Equal(default, sidebar.Padding);
                     Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
                     Assert.Equal(0, sidebar.HeaderRow.TranslatePoint(default, sidebar)!.Value.Y);
-                    Assert.Equal(sidebar.Bounds.Height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40, sidebar.Card.Bounds.Height, 0);
-                    Assert.Equal(sidebar.Bounds.Height - 8, sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y + sidebar.Card.Bounds.Height);
+                    MediaStageBar bar = Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageBar>());
+                    Assert.False(bar.IsVisible); // The shared bar appears with a selected medium.
+                    Assert.Equal(sidebar.Bounds.Height - DockStageMetrics.HeaderHeight, sidebar.Card.Bounds.Height, 0);
+                    Assert.Equal(sidebar.Bounds.Height, sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y + sidebar.Card.Bounds.Height);
                     double chrome = sidebar.Bounds.Height - sidebar.Frame.Bounds.Height;
                     chromeHeight ??= chrome;
                     Assert.Equal(chromeHeight.Value, chrome);

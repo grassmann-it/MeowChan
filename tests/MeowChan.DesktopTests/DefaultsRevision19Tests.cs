@@ -101,7 +101,7 @@ public sealed class DefaultsRevision19Tests : IDisposable
             ("tagging.stamp", "tagging.show-in-media", "F9", "tagging", null),
             ("plugins.watches", "plugins.folder", "Primary+J", "plugins", null),
             ("gallery.layout.info", "gallery.layout-menu", "Shift+Z", "gallery", null),
-            ("media.sidebar.autohide", "gallery.layout-menu", "Shift+A", "gallery", "reader"),
+            ("gallery.post-overlay-toggle", "gallery.layout-menu", "Shift+A", "gallery", null),
             ("media.sidebar.info", "gallery.layout.info", "Shift+I", "gallery", "media"),
         ];
         foreach (ShortcutPlatform platform in Enum.GetValues<ShortcutPlatform>())

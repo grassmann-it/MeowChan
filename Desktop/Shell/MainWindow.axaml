@@ -297,7 +297,6 @@
             <Grid.Resources>
                 <Thickness x:Key="Downloads.TabUnderline">0,0,0,2</Thickness>
                 <Thickness x:Key="Downloads.PostInset">9,10,12,10</Thickness>
-                <DataGridLength x:Key="Downloads.Table.SourceWidth">76</DataGridLength>
                 <DataGridLength x:Key="Downloads.Table.StatusWidth">132</DataGridLength>
                 <DataGridLength x:Key="Downloads.Table.TransferWidth">144</DataGridLength>
                 <x:Double x:Key="Downloads.Table.StatusMinWidth">120</x:Double>
@@ -499,15 +498,14 @@
                               DoubleTapped="OnThreadDoubleTapped"
                               CanUserResizeColumns="True" SelectionChanged="OnWorkspaceSelectionChanged">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Source / board" Width="{StaticResource Downloads.Table.SourceWidth}" SortMemberPath="SourceBoard">
+                            <DataGridTemplateColumn Header="Source / board" Width="Auto" MinWidth="142" SortMemberPath="SourceBoard">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <!-- A long host name in the source column shortens with an ellipsis (its full name as tooltip) and leaves the board
-                                             label readable; an Auto column measured the host without a limit and cut the board off (narrow-window sweep). -->
-                                        <controls:ShrinkRowPanel Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding HostName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding HostName}" />
-                                            <TextBlock Text="{Binding BoardLabel}" VerticalAlignment="Center" Classes="mono" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BoardName}" />
-                                        </controls:ShrinkRowPanel>
+                                        <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                              VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding HostName}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding BoardLabel}" VerticalAlignment="Center" Classes="mono" />
+                                        </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -515,7 +513,7 @@
 
 
                             <!-- Thread ID Column -->
-                            <DataGridTemplateColumn Header="Thread ID" Width="105" SortMemberPath="ThreadNumber">
+                            <DataGridTemplateColumn Header="Thread ID" Width="96" SortMemberPath="ThreadNumber">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <TextBlock VerticalAlignment="Center" TextAlignment="Right" Classes="tnum" Text="{Binding ThreadId}" TextTrimming="CharacterEllipsis" />
@@ -578,14 +576,14 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Queued" Width="96" SortMemberPath="Queued">
+                            <DataGridTemplateColumn Header="Queued" Width="54" SortMemberPath="Queued">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <TextBlock VerticalAlignment="Center" TextAlignment="Right" Classes="tnum" Text="{Binding Queued}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Active" Width="96" SortMemberPath="Active">
+                            <DataGridTemplateColumn Header="Active" Width="54" SortMemberPath="Active">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <TextBlock VerticalAlignment="Center" TextAlignment="Right" Classes="tnum" Text="{Binding Active}" />
@@ -824,7 +822,7 @@
                                                                  LineHeight="{DynamicResource Workspace.Type.BodyStrong.LineHeight}"
                                                                  VerticalAlignment="Center" />
                                         </Grid>
-                                        <DockPanel x:Name="InspectorMetadata" Grid.Row="1" HorizontalAlignment="Left" Margin="0,-2">
+                                        <DockPanel x:Name="InspectorMetadata" Grid.Row="1" HorizontalAlignment="Left">
                                             <controls:ThreadStatus x:Name="InspectorThreadStatus" Classes="caption" DockPanel.Dock="Right" />
                                             <TextBlock x:Name="InspectorSource" Classes="workspace-meta" Margin="0,0,4,0"
                                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1"

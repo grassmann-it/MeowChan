@@ -62,9 +62,8 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
             var gear = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarSettings");
             var menu = Assert.IsType<MenuFlyout>(gear.Flyout);
             var mac = EffectiveShortcutBindings.Build(bindings, ShortcutPlatform.MacOS);
-            Assert.Equal("⇧A / ⇧⌘F8 (Fn)", CommandCatalog.ShortcutTooltipDisplay(autoHideCommand, macOS: true, keyContext, mac));
+            Assert.Equal("⇧A / ⇧⌘F8 (Fn)", CommandCatalog.ShortcutTooltipDisplay("gallery.post-overlay-toggle", macOS: true, "gallery", mac));
             Assert.Equal("⇧I / ⇧⌘F6 (Fn)", CommandCatalog.ShortcutTooltipDisplay(factsCommand, macOS: true, keyContext, mac));
-            var displayPlatform = OperatingSystem.IsMacOS() ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
 
             MenuItem Open()
             {
@@ -82,7 +81,7 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
                 VerifyVideoCheck(SettingsFieldId.ReaderSidebarVideoAutoplay, "settings.reader.sidebarVideoAutoplay", saved.ReaderSidebarVideoAutoplay);
                 VerifyVideoCheck(SettingsFieldId.ReaderSidebarVideoLoop, "settings.reader.sidebarVideoLoop", saved.ReaderSidebarVideoLoop);
                 VerifyVideoCheck(SettingsFieldId.ReaderSidebarVideoStartMuted, "settings.reader.sidebarVideoMuted", saved.ReaderSidebarVideoStartMuted);
-                return FindRow("ReaderMediaSidebarSettingsAutoHide", Key.A, autoHideLabel, "eye-off", autoHideAlias);
+                return FindAutoHideRow();
 
                 void VerifyVideoCheck(string field, string labelKey, bool isChecked)
                 {
@@ -94,19 +93,18 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
                     Assert.Null(row.InputGesture);
                 }
 
-                MenuItem FindRow(string id, Key key, string label, string mask, ShortcutGesture alias)
+                MenuItem FindAutoHideRow()
                 {
-                    MenuItem row = Assert.Single(rows, item => AutomationProperties.GetAutomationId(item) == id);
+                    MenuItem row = Assert.Single(rows, item => AutomationProperties.GetAutomationId(item) == "ReaderMediaSidebarSettingsAutoHide");
                     Assert.Equal(MenuItemToggleType.CheckBox, row.ToggleType);
-                    Assert.Equal(new KeyGesture(key, KeyModifiers.Shift), row.InputGesture);
-                    Assert.Equal(label, Assert.IsType<string>(row.Header));
+                    Assert.Null(row.InputGesture);
+                    Assert.Equal(autoHideLabel, Assert.IsType<string>(row.Header));
                     Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), text =>
-                        text.Text == label && text.IsEffectivelyVisible && text.Bounds.Width > 0 && text.Bounds.Height > 0);
+                        text.Text == autoHideLabel && text.IsEffectivelyVisible && text.Bounds.Width > 0 && text.Bounds.Height > 0);
                     string tip = Assert.IsType<string>(ToolTip.GetTip(row));
-                    string primary = ShortcutGesture.Parse("Shift+" + key).Display(displayPlatform);
-                    Assert.Equal($"{label} · {primary} / {alias.Display(displayPlatform)}", tip.Split('\n')[0]);
+                    Assert.Equal(autoHideLabel, tip);
                     Assert.Equal(tip, AutomationProperties.GetHelpText(row));
-                    AssertChip(row, mask);
+                    AssertChip(row, "eye-off");
                     return row;
                 }
             }

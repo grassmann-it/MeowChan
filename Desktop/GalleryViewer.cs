@@ -1392,7 +1392,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         WorkView view = _workView;
         WorkViewPage[] pages = { WorkViewPage.Shell, WorkViewPage.Gallery };
         return new Views.Shortcuts.ShortcutHelpContext(ShortcutGroups.Gallery, preferred,
-            id => WorkViewHelp.UnderMore(id == "media.sidebar.autohide" ? "gallery.post-overlay-toggle" : id, view, pages),
+            id => WorkViewHelp.UnderMore(id, view, pages),
             CommandScope.None, new[] { "viewer.help.scheme", EscapeHelpKey },
             ExpandedAreas: new[] { ShortcutGroups.TagPanel }, TaggingWalk: _tagging != null);
     }
@@ -1409,7 +1409,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             : new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.fit", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
         foreach (string id in ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
             && command.ExecutionContexts.Contains("gallery") && command.ShortcutDisplay != null).Select(command => command.Id))
-            .Select(id => id == "media.sidebar.autohide" ? "gallery.post-overlay-toggle" : id).Distinct())
+            .Distinct())
             _helpContent.Children.Add(new TextBlock { Text = id switch
             {
                 "gallery.close" => CommandBindings.Tooltip(id, visibleLabel: CloseLabel),
@@ -2421,12 +2421,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         if (!IsGalleryShortcutInput(e)) return;
         if (CommandBindings.Matches(e, "media.sidebar.info")) { TogglePostFacts(); e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "media.sidebar.autohide"))
-        {
-            e.Handled = true;
-            OpenActions.Start(() => ExecutePlaybackActionAsync("gallery.post-overlay-toggle"), "gallery.post-overlay-toggle");
-            return;
-        }
         if (HandleFilmstripKey(e) || HandleLayoutKey(e)) return;
         if (CommandBindings.Matches(e, "gallery.mode-toggle")) { RequestGalleryMode(!IsTagMode); e.Handled = true; return; }
         foreach (var (_, id) in PlaybackActions())

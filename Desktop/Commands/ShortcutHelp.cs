@@ -18,26 +18,10 @@ internal static class ShortcutHelp
             .Where(item => item.Keys != null)
             .Select(item => ActionLabel(item.Id, context) + " · " + item.Keys));
 
-    internal static string ActionLabel(string id, string? area) =>
-        ContextualActionLabel(id, area) ?? CommandCatalog.Label(id);
+    internal static string ActionLabel(string id, string? area) => CommandCatalog.Label(id);
 
-    internal static string? ContextualActionLabel(string id, string? area)
-    {
-        if (id != "media.sidebar.autohide" || (area != null && area != ShortcutGroups.Gallery)) return null;
-        string gallery = CommandCatalog.Label("gallery.post-overlay-toggle");
-        if (area == ShortcutGroups.Gallery) return gallery;
-        string label = CommandCatalog.Label(id);
-        return $"{label} ({ShortcutGroups.Label(ShortcutGroups.Reader)} / {ShortcutGroups.Label("media")}) · {gallery} ({ShortcutGroups.Label(ShortcutGroups.Gallery)})";
-    }
-
-    internal static string? GalleryPostPanelKeys()
-    {
-        bool macOS = OperatingSystem.IsMacOS();
-        string[] keys = CommandCatalog.TooltipGestures("media.sidebar.autohide", macOS, "gallery")
-            .Concat(CommandCatalog.TooltipGestures("gallery.post-overlay-toggle", macOS, "gallery"))
-            .Distinct(StringComparer.Ordinal).ToArray();
-        return keys.Length == 0 ? null : string.Join(" / ", keys);
-    }
+    internal static string? GalleryPostPanelKeys() =>
+        CommandCatalog.ShortcutTooltipDisplay("gallery.post-overlay-toggle", "gallery");
 
     internal static bool ActsHere(string id, ShortcutGesture gesture, string context, EffectiveShortcutBindings bindings)
     {

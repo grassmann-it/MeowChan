@@ -40,6 +40,7 @@ public sealed class PostMediaView : Panel
     private readonly ContextMenuTarget _filmstripMenuTarget;
     private readonly Dictionary<int, CancellationTokenSource> _stripLoads = new();
     private readonly List<LargeSlot> _largeSlots = new(1);
+    private MediaStageBar? _stageBar;
     private IReadOnlyList<GalleryEntry> _entries = Array.Empty<GalleryEntry>();
     private IReadOnlyList<InspectorMediaCell> _cells = Array.Empty<InspectorMediaCell>();
     private ThumbnailDecodeGate? _previewGate;
@@ -168,13 +169,31 @@ public sealed class PostMediaView : Panel
     internal ReaderInlineVideoSlot? ActiveVideoSlot => Large?.Video;
     internal bool IsGifActive => Large?.IsGifActive == true;
     internal double InlineChromeHeight => (Large?.TransportHeight ?? 0)
-        + (_filmstrip.IsVisible ? InspectorPostMediaLayout.Gap + _filmstrip.BandHeight : 0);
+        + (_stageBar?.Parent == this ? MediaStageBar.Height40 : _filmstrip.IsVisible ? InspectorPostMediaLayout.Gap + _filmstrip.BandHeight : 0);
+
+    internal void UseStageBar()
+    {
+        if (_stageBar != null) return;
+        MediaStageBar bar = _stageBar = new("RecentPostStageBar")
+        {
+            Step = delta => Select(_selectedIndex + delta, autoplay: false, fromPointer: false)
+        };
+        bar.Attach(MediaStageSlot.More, MediaStageBar.MoreButton("RecentPostStageMore", anchor =>
+        {
+            if (Current is not { } entry || _paused || !_inViewport || PreviewAllowed?.Invoke(entry) == false) return null;
+            bool CurrentEntry() => !_paused && _inViewport && ReferenceEquals(Current, entry) && PreviewAllowed?.Invoke(entry) != false;
+            return BuildContextMenu(entry, anchor, CurrentEntry, () => { if (CurrentEntry()) OpenEntryAt(_selectedIndex); });
+        }));
+        bar.Attach(MediaStageSlot.Enlarge, MediaStageBar.Action("RecentPostStageEnlarge", "maximize-2", "gallery.open",
+            () => OpenEntryAt(_selectedIndex)));
+    }
 
     internal double InlineColumnWidth(double limit, double height)
     {
         double aspect = InspectorPostMediaLayout.InlineAspect(Large?.Aspect, Current?.Kind == SavedMediaKind.Video);
-        double stripWidth = _filmstrip.IsVisible ? 2 * InspectorPostMediaLayout.FilmstripTilePitch(_filmstrip.TileHeight) : 0;
-        return Math.Min(limit, Math.Max(stripWidth, Math.Max(0, height - InlineChromeHeight) * aspect));
+        double controlsWidth = _stageBar?.Parent == this ? _stageBar.DesiredStageWidth
+            : _filmstrip.IsVisible ? 2 * InspectorPostMediaLayout.FilmstripTilePitch(_filmstrip.TileHeight) : 0;
+        return Math.Min(limit, Math.Max(controlsWidth, Math.Max(0, height - InlineChromeHeight) * aspect));
     }
 
     internal void SetMaximumPreviewPixels(int maximumPixels)
@@ -194,6 +213,9 @@ public sealed class PostMediaView : Panel
         }
         if (_filmstrip.IsVisible && _filmstrip.FocusTarget is { } stripStop && stripStop.IsEffectivelyVisible)
             yield return stripStop;
+        if (_stageBar?.Parent == this)
+            foreach (Control control in _stageBar.VisibleControls())
+                if (control is Button && control.IsEffectivelyVisible && control.IsEffectivelyEnabled) yield return control;
     }
 
     internal void Configure(ThumbnailDecodeGate? previewGate,
@@ -291,6 +313,7 @@ public sealed class PostMediaView : Panel
         _selectedIndex = next;
         if (_showLargeField) SwapLargeSlot(autoplay, fromPointer);
         if (_filmstrip.IsVisible) _filmstrip.SetCurrent(_selectedIndex);
+        PresentStagePosition();
         InvalidateMeasure();
         SelectedIndexChanged?.Invoke(_selectedIndex);
         CurrentChanged?.Invoke();
@@ -435,7 +458,12 @@ public sealed class PostMediaView : Panel
             Children.Add(slot);
             slot.Refresh(_paused);
         }
-        if (_entries.Count >= 2)
+        if (_stageBar != null && _showLargeField)
+        {
+            Children.Add(_stageBar);
+            PresentStagePosition();
+        }
+        else if (_entries.Count >= 2)
         {
             _filmstrip.IsVisible = true;
             _filmstrip.Show(_entries.Count, _selectedIndex, EntryFileName, samePost: false,
@@ -451,8 +479,20 @@ public sealed class PostMediaView : Panel
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        if (Dispatcher.UIThread.CheckAccess()) LocalizeFilmstrip();
-        else Dispatcher.UIThread.Post(LocalizeFilmstrip);
+        if (Dispatcher.UIThread.CheckAccess()) LocalizeMediaControls();
+        else Dispatcher.UIThread.Post(LocalizeMediaControls);
+    }
+
+    private void LocalizeMediaControls()
+    {
+        LocalizeFilmstrip();
+        PresentStagePosition();
+    }
+
+    private void PresentStagePosition()
+    {
+        if (_stageBar?.Parent == this)
+            _stageBar.SetPosition(CurrentPosition, ImageCount, Current != null ? EntryFileName(_selectedIndex) : null);
     }
 
     private void LocalizeFilmstrip()
@@ -569,6 +609,7 @@ public sealed class PostMediaView : Panel
         if (!_showLargeField || Large is not { } large || _entries.Count == 0) return Array.Empty<InspectorMediaCell>();
         (double maxHeight, int strip) = _limits?.Invoke() ?? (480, Config.InspectorMediaStripDefault);
         if (FillPane) return InspectorPostMediaLayout.ArrangeInPane(_entries.Count, available, strip, _filmstrip.TileHeight);
+        if (_stageBar != null) strip = 0;
         if (FitInlineWidth && double.IsFinite(available.Height))
             maxHeight = Math.Min(maxHeight, Math.Max(0, available.Height - InlineChromeHeight));
         double?[] aspects = new double?[_entries.Count];
@@ -605,6 +646,12 @@ public sealed class PostMediaView : Panel
         double height = largeHeight;
         if (_filmstrip.IsVisible) height += InspectorPostMediaLayout.Gap + _filmstrip.DesiredSize.Height;
         double resultWidth = FitInlineWidth && _entries.Count == 1 ? largeWidth : width;
+        if (_stageBar?.Parent == this)
+        {
+            _stageBar.Measure(new Size(width, MediaStageBar.Height40));
+            resultWidth = Math.Min(width, Math.Max(resultWidth, _stageBar.DesiredStageWidth));
+            height += MediaStageBar.Height40;
+        }
         return new Size(resultWidth, height);
     }
 
@@ -641,6 +688,8 @@ public sealed class PostMediaView : Panel
         }
         if (_filmstrip.IsVisible)
             _filmstrip.Arrange(new Rect(0, y + InspectorPostMediaLayout.Gap, finalSize.Width, _filmstrip.DesiredSize.Height));
+        if (_stageBar?.Parent == this)
+            _stageBar.Arrange(new Rect(0, y, finalSize.Width, MediaStageBar.Height40));
         return finalSize;
     }
 

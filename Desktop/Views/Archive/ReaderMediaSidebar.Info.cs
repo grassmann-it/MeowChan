@@ -196,22 +196,14 @@ internal sealed partial class ReaderMediaSidebar
         MediaSidebarAutoHide = _infoPreferences.MediaSidebarAutoHide
     };
 
-    internal string? RunBarCommand(string id, bool wasShown)
+    internal void ToggleFactsFromShortcut(bool wasShown)
     {
-        if (id == "media.sidebar.autohide")
-        {
-            if (_dockStageHeader) return null;
-            ToggleAutoHide();
-            return wasShown ? null : CommandCatalog.Label(id) + " · " +
-                Texts.T(_infoPreferences.MediaSidebarAutoHide ? "workview.column.on" : "settings.reader.mediaSidebarInfo.off");
-        }
         if (wasShown || !FactsFlyout.IsOpen)
         {
             // On a stage ⓘ (the facts' anchor) appears with the picture: a request before that opens the facts once it is there.
             if (!wasShown && IsVisible && (_fileName.Length == 0 || _dockStage && _bitmap == null)) _showFactsWhenReady = true;
             else ToggleDetails();
         }
-        return null;
     }
 
     internal void ToggleDetails()
@@ -226,7 +218,7 @@ internal sealed partial class ReaderMediaSidebar
         else InfoToggle.IsChecked = false;
     }
 
-    internal void ToggleAutoHide()
+    private void ToggleAutoHide()
     {
         bool hide = !_infoPreferences.MediaSidebarAutoHide;
         ConfigureInfo(_infoPreferences with { MediaSidebarAutoHide = hide });
@@ -250,7 +242,13 @@ internal sealed partial class ReaderMediaSidebar
         _settingsMenu.Opening += (_, _) =>
         {
             autoHide.IsVisible = !_dockStageHeader;
-            RefreshCheck(autoHide, "media.sidebar.autohide", CommandCatalog.Label("media.sidebar.autohide"), _infoPreferences.MediaSidebarAutoHide);
+            string label = Texts.T("command.media.sidebar.autohide");
+            autoHide.Header = label;
+            autoHide.Icon ??= CommandBindings.NamedIcon("eye-off");
+            autoHide.IsChecked = _infoPreferences.MediaSidebarAutoHide;
+            ToolTip.SetTip(autoHide, label);
+            AutomationProperties.SetName(autoHide, label);
+            AutomationProperties.SetHelpText(autoHide, label);
             RefreshPlacementMenuItems();
         };
         _settingsMenu.Opened += (_, _) => SettingsButton.IsChecked = true;
@@ -292,20 +290,6 @@ internal sealed partial class ReaderMediaSidebar
             };
         }
 
-        void RefreshCheck(MenuItem item, string commandId, string label, bool isChecked)
-        {
-            string? keyContext = _decision.KeyContext;
-            var bindings = ShortcutService.Current;
-            item.Header = label;
-            item.Icon ??= CommandBindings.Icon(commandId);
-            item.IsChecked = isChecked;
-            CommandBindings.SetMenuGesture(item, bindings.For(commandId)
-                .FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(commandId, gesture, keyContext, bindings)), bindings.Platform);
-            string tip = CommandBindings.Tooltip(commandId, visibleLabel: label, keyContext: keyContext);
-            ToolTip.SetTip(item, tip);
-            AutomationProperties.SetName(item, label);
-            AutomationProperties.SetHelpText(item, tip);
-        }
     }
 
     internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply,
@@ -441,8 +425,7 @@ internal sealed partial class ReaderMediaSidebar
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key) ||
             !CommandRouter.IsRoutingContextActive(this, e.Source)) return false;
         var bindings = ShortcutService.Current;
-        if (bindings.Matches(e, "media.sidebar.autohide", _decision.KeyContext)) ToggleAutoHide();
-        else if (bindings.Matches(e, "media.sidebar.info", _decision.KeyContext)) ToggleDetails();
+        if (bindings.Matches(e, "media.sidebar.info", _decision.KeyContext)) ToggleDetails();
         else return false;
         e.Handled = true;
         return true;

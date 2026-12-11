@@ -62,18 +62,16 @@ public partial class MainWindow
         if (_shortcutRouter == null || _archivePage is not { } archive || _archiveMediaSidebarInfoCommandsRegistered) return;
         if (archive.FindControl<Control>("ArchiveReaderPane") is not { } readerPane) return;
         _archiveMediaSidebarInfoCommandsRegistered = true;
-        foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
+        const string id = "media.sidebar.info";
+        void Report(string? hint)
         {
-            void Report(string? hint)
-            {
-                if (!string.IsNullOrWhiteSpace(hint))
-                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
-            }
-            _shortcutRouter.RegisterOwned(new CommandRegistration(id, readerPane,
-                () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
-                () => archive.CanToggleMediaSidebar,
-                () => Report(archive.RunSidebarCommand(id)), Priority: 100));
+            if (!string.IsNullOrWhiteSpace(hint))
+                ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
         }
+        _shortcutRouter.RegisterOwned(new CommandRegistration(id, readerPane,
+            () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
+            () => archive.CanToggleMediaSidebar,
+            () => Report(archive.ToggleSidebarFacts()), Priority: 100));
     }
 
     private void RegisterMediaPageSidebarInfoCommands()
@@ -83,17 +81,15 @@ public partial class MainWindow
         _shortcutRouter.RegisterOwned(new CommandRegistration("media.post.toggle", media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null && media.CanTogglePanelPost,
             () => media.CanTogglePanelPost, media.TogglePanelPost, Priority: 100));
-        foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
+        const string id = "media.sidebar.info";
+        void Report(string? hint)
         {
-            void Report(string? hint)
-            {
-                if (!string.IsNullOrWhiteSpace(hint))
-                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
-            }
-            _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
-                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.CanTogglePanel, () => Report(media.RunSidebarCommand(id)), Priority: 100));
+            if (!string.IsNullOrWhiteSpace(hint))
+                ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
         }
+        _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanTogglePanel, () => Report(media.ToggleSidebarFacts()), Priority: 100));
     }
 
     private int ConfiguredMediaTagListWidth() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).TagListWidth;

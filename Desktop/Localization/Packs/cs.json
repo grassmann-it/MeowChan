@@ -586,7 +586,7 @@
     "media.post.thread": "Vlákno",
     "media.post.read": "Číst ve vlákně",
     "command.reader.close.toMedia": "Média",
-    "media.post.unavailable": "Příspěvek není k dispozici.",
+    "media.post.unavailable": "K tomuto příspěvku není k dispozici uložený text.",
     "media.post.replyCount": "{0} odpovědí",
     "media.post.replyCount.one": "{0} odpověď",
     "media.post.replyCount.few": "{0} odpovědi",

@@ -81,8 +81,23 @@ public sealed class DesignEffectsFx11Tests : IDisposable
             setter => (string?)setter.Attribute("Property") == "BoxShadow");
         Assert.Equal("{DynamicResource Workspace.Shadow.Overlay}", (string?)modalShadow.Attribute("Value"));
 
+        // Workplace design §2.10, §2.11 and §2.15 specify the popup token on these surfaces.
+        string[] popupSelectors =
+        [
+            "Border.panel-drag-symbol",
+            "FlyoutPresenter.dock-layout-menu /template/ Border",
+            "MenuFlyoutPresenter.dock-layout-menu /template/ Border",
+            "Border.dock-media-flyout-frame",
+            "ContextMenu.thread-status-menu /template/ Border"
+        ];
+        XElement[] popupStyles = popupSelectors.Select(selector => Assert.Single(boxShadowStyles,
+            style => (string?)style.Attribute("Selector") == selector)).ToArray();
+        foreach (XElement style in popupStyles)
+            Assert.Equal("{DynamicResource Workspace.Shadow.Popup}", (string?)Assert.Single(style.Elements(A + "Setter"),
+                setter => (string?)setter.Attribute("Property") == "BoxShadow").Attribute("Value"));
+
         string prefix = ":is(TopLevel)." + DesignEffectsPolicy.ActiveClass + " ";
-        XElement[] effectStyles = boxShadowStyles.Where(style => style != modalStyle).ToArray();
+        XElement[] effectStyles = boxShadowStyles.Except(popupStyles).Where(style => style != modalStyle).ToArray();
         Assert.NotEmpty(effectStyles);
         foreach (XElement style in effectStyles)
         {

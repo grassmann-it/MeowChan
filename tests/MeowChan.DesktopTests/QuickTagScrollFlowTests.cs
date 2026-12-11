@@ -112,6 +112,7 @@ public sealed class QuickTagScrollFlowTests
                             assigned.Remove.Width = 28; assigned.Remove.Height = 28;
                         }
                         foreach (Button button in surface.SuggestionButtons) { button.Width = 96; button.Height = 28; }
+                        surface.RefitStrip();
                         foreach (Layoutable child in root.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
                         root.InvalidateMeasure();
                         root.Measure(new Size(width, height));

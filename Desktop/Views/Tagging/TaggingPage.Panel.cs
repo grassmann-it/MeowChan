@@ -184,14 +184,13 @@ public sealed partial class TaggingPage
         SavePanelEnabled?.Invoke(_panelEnabled);
     }
 
-    internal void RunPanelBarCommand(string id)
+    internal void ToggleSidebarFacts()
     {
         if (_queueWork.Ended || _tagBusy) return;
         bool wasShown = IsPanelShown;
-        if (!wasShown && id == "media.sidebar.info" && !_panelEnabled) TogglePanel();
-        string? hint = EnsureTaggingPanel().RunBarCommand(id, wasShown);
-        if (PanelCollapseHint() is { } collapseHint) hint = collapseHint;
-        if (hint != null) ShowStatus(hint);
+        if (!wasShown && !_panelEnabled) TogglePanel();
+        EnsureTaggingPanel().ToggleFactsFromShortcut(wasShown);
+        if (PanelCollapseHint() is { } hint) ShowStatus(hint);
     }
 
     private void InitializePanel()
@@ -435,7 +434,7 @@ public sealed partial class TaggingPage
         panel.SingleClickActs = true;
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
-        _taggingDock = new AdaptivePanelDock(panel, () => _panelBody, () => IsPanelShown,
+        _taggingDock = new AdaptivePanelDock(panel, panel.HeaderRow, () => _panelBody, () => IsPanelShown,
             TaggingPanelPlacementRoom,
             () => (_panelPlacement is MediaSidebarPlacement.Left or MediaSidebarPlacement.FixedRight
                 ? MediaSidebarPlacement.Right : _panelPlacement, TaggingPanelSide(GetPanelLayout())),

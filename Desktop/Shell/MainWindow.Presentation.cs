@@ -484,7 +484,7 @@ public partial class MainWindow
 
     private bool _statusColumnVisible;
 
-    // With the Status column shown, the compact status in the transfer column only appears when it adds something.
+    // The transfer column supplies the status only when the dedicated column is hidden.
     private void InitializeStatusColumnRedundancy()
     {
         DataGridColumn? status = ThreadsDataGrid.Columns.FirstOrDefault(column => column.SortMemberPath == nameof(ThreadRow.Status));

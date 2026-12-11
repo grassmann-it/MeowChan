@@ -45,7 +45,7 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         internal MediaLibraryEntry Entry { get; } = QuickTagSurfaceTests.Entry("a", 'a');
         internal Dictionary<string, TagId> Tags { get; } = new(StringComparer.Ordinal);
 
-        internal Rig(string host, double width)
+        internal Rig(string host, double width, bool editTags = true, bool editPerformers = false, bool docked = false)
         {
             _lease = ProfileLease.Acquire(_temp.Path);
             Store = new PrivateTagStore(_temp.Path, _lease);
@@ -58,7 +58,11 @@ public sealed class QuickTagFieldActionsTests : IDisposable
             Control content;
             if (host == "flyout")
             {
-                Popover = QuickTagPopover.Create(new Button(), Session, "a.png", new QuickTagPopoverOptions { Quick = options, Suggestions = suggestions, Name = "Flyout" });
+                Popover = QuickTagPopover.Create(new Button(), Session, "a.png", new QuickTagPopoverOptions
+                {
+                    Quick = options, Suggestions = suggestions, Name = "Flyout",
+                    AdvancedAvailable = editTags, PerformersAvailable = editPerformers, DockArea = docked ? new Border() : null
+                });
                 Surface = Popover.Surface;
                 Popover.Frame.Width = width;
                 content = Popover.Frame;
@@ -134,6 +138,7 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         Assert.Equal(2, Grid.GetColumn(surface.MoreButton));
         Assert.True(surface.MoreButton.IsEffectivelyVisible);
         Assert.Equal("More…", surface.MoreButton.Content);
+        Assert.Equal(default, surface.MoreButton.BorderThickness);
         Assert.Equal(Texts.T("tags.quick.moreName"), AutomationProperties.GetName(surface.MoreButton));
         // Nothing to undo, an empty stamp: neither takes room, neither is a grey box.
         Assert.False(surface.UndoButton.IsVisible);
@@ -144,6 +149,28 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         Assert.Equal(WorkspaceMetrics.InputHeight, surface.StatusRow.MinHeight);
         if (host == "field") Assert.False(surface.Footer.IsEffectivelyVisible);
         Assert.InRange(rig.SuggestionRows(), 1, QuickTagSurface.FlowSuggestionRows);
+    });
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void EditActionsFillTheFlyoutFooter(bool editTags, bool editPerformers, bool docked) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Rig rig = new("flyout", 320, editTags, editPerformers, docked);
+        Grid footer = rig.Surface.Footer;
+        Button[] actions = footer.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+        Assert.Equal(editTags && editPerformers ? 2 : 1, actions.Length);
+        Rect[] bounds = actions.Select(button => new Rect(button.TranslatePoint(default, footer)!.Value, button.Bounds.Size)).ToArray();
+        Assert.Equal(0, bounds[0].Left, 0.5);
+        Assert.Equal(footer.Bounds.Width, bounds[^1].Right, 0.5);
+        if (bounds.Length == 2)
+        {
+            Assert.Equal(bounds[0].Top, bounds[1].Top, 0.5);
+            Assert.Equal(bounds[0].Width, bounds[1].Width, 0.5);
+            Assert.Equal(WorkspaceMetrics.Space8, bounds[1].Left - bounds[0].Right, 0.5);
+        }
     });
 
     [Theory]

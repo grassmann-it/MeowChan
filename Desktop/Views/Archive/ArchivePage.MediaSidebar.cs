@@ -242,7 +242,7 @@ public partial class ArchivePage
         };
         sidebar.OpenTagsAsync = OpenSidebarTagsAsync;
         sidebar.SidebarVideoSettings = QuickSettingsHost;
-        AdaptivePanelDock dock = new(sidebar, () => _mediaSidebarHost,
+        AdaptivePanelDock dock = new(sidebar, sidebar.HeaderRow, () => _mediaSidebarHost,
             () => !_ended && !_movingMediaSidebar && !_obscuredByGallery && !IsReaderDialogOpen && sidebar.IsEffectivelyVisible,
             MediaSidebarPlacementRoom,
             () => (ReaderMedia.SidebarPlacement, ReaderMedia.SidebarRight ? MediaPanelSide.Right : MediaPanelSide.Left),
@@ -918,14 +918,15 @@ public partial class ArchivePage
         return string.IsNullOrWhiteSpace(shortcut) ? Texts.T("reader.sidebar.discoverNoKey") : Texts.T("reader.sidebar.discover", shortcut);
     }
 
-    internal string? RunSidebarCommand(string id)
+    internal string? ToggleSidebarFacts()
     {
         bool shown = _mediaSidebarShown;
-        if (!shown && id == "media.sidebar.info" && !ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader))
+        if (!shown && !ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader))
             ToggleMediaSidebar();
         ReaderMediaSidebar sidebar = EnsureMediaSidebar();
         if (!shown) sidebar.ConfigureInfo(ReaderMedia);
-        return sidebar.RunBarCommand(id, shown) ?? (_mediaSidebarShown ? null : MediaSidebarHint());
+        sidebar.ToggleFactsFromShortcut(shown);
+        return _mediaSidebarShown ? null : MediaSidebarHint();
     }
 
     internal bool CanToggleMediaSidebar => !_ended && !IsFilenameSearchOpen && !IsReaderDialogOpen;

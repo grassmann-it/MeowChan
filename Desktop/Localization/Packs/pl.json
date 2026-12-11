@@ -585,7 +585,7 @@
     "media.post.thread": "Wątek",
     "media.post.read": "Czytaj w wątku",
     "command.reader.close.toMedia": "Media",
-    "media.post.unavailable": "Post jest niedostępny.",
+    "media.post.unavailable": "Brak zapisanego tekstu tego postu.",
     "media.post.replyCount": "{0} odpowiedzi",
     "media.post.replyCount.one": "{0} odpowiedź",
     "media.post.replyCount.few": "{0} odpowiedzi",

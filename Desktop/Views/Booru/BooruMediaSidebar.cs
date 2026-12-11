@@ -64,7 +64,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly Grid _header = new()
     {
         Name = "BooruMediaHeader", ColumnDefinitions = new("Auto,*,Auto,Auto,Auto,Auto,Auto"), RowDefinitions = new("*,*"),
-        Height = DockStageMetrics.HeaderHeight,
+        Height = DockStageMetrics.HeaderHeight, Background = Brushes.Transparent,
         Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space4, 0)
     };
     private readonly Image _image = new() { Name = "BooruMediaPreview", Stretch = Stretch.Uniform };
@@ -184,6 +184,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     /// <summary>r93: the shared stage bar under the preview: ‹ position › · ★ (source tags) · … (post menu) · ⤢ (gallery). No ♡ for a provider hit.</summary>
     internal MediaStageBar StageBar { get; } = new("BooruMediaStageBar");
     internal Button StageGallery { get; } = new() { Name = "BooruMediaStageGallery" };
+    internal Control HeaderRow => _header;
 
     internal void InsertDockGrip(Control grip)
     {

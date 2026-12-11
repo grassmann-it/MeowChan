@@ -135,11 +135,13 @@ public sealed class MediaFirstSidebarTests
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Shift), "media.sidebar.info", "media"));
         // Kürzelschema §Reservierte Tasten: sidebar facts and the separate gallery information line.
         Assert.True(EffectiveShortcutBindings.ContextsOverlap("media.sidebar.info", "gallery.layout.info"));
-        // Tom 25.11 19:55: “Shift+I = Fakten, Shift+A = Autohide; Galerie-Infozeile auf Shift+Z.”
+        // The shared stage leaves its controls visible. Shift+A remains a gallery placement command.
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Shift }, "gallery.layout.info", "gallery"));
         Assert.False(bindings.Matches(KeyI(KeyModifiers.Shift), "gallery.layout.info", "gallery"));
-        foreach (string context in new[] { "reader", "media" })
-            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Shift }, "media.sidebar.autohide", context));
+        KeyEventArgs shiftA = new() { Key = Key.A, KeyModifiers = KeyModifiers.Shift };
+        foreach (string context in new[] { "reader", "media", "tagging", "booru", "downloads" })
+            Assert.False(bindings.Matches(shiftA, "gallery.post-overlay-toggle", context));
+        Assert.True(bindings.Matches(shiftA, "gallery.post-overlay-toggle", "gallery"));
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Meta), "media.details", "media"));
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Meta | KeyModifiers.Shift), "import.open", "shell"));
         Assert.True(CommandRouter.IsNativeInput(new TextBox(), Key.I));

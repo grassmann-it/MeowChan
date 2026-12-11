@@ -33,11 +33,11 @@ public sealed partial class MenuIconLayoutTests
         BooruComponentDispatcher.Wait(ExerciseLayoutIconsAsync()));
 
     [Theory]
-    [InlineData("en", "Overlay / dock post panel", "Auto-hide sidebar controls")]
-    [InlineData("de", "Post-Panel überlagern / andocken", "Leisten automatisch ausblenden")]
-    public void PostPanelPlacementAgreesAcrossHelpMenuAndTheBoundKey(string language, string placement, string hide) => OnUi(() =>
+    [InlineData("en", "Overlay / dock post panel")]
+    [InlineData("de", "Post-Panel überlagern / andocken")]
+    public void PostPanelPlacementAgreesAcrossHelpMenuAndTheBoundKey(string language, string placement) => OnUi(() =>
     {
-        const string shared = "media.sidebar.autohide";
+        const string shared = "gallery.post-overlay-toggle";
         ShortcutBindingsSection original = ShortcutService.CurrentSection;
         try
         {
@@ -80,7 +80,7 @@ public sealed partial class MenuIconLayoutTests
                     var reader = ShortcutTableModel.Build(ShortcutService.CurrentSection, ShortcutService.Current, ShortcutGroups.Reader);
                     ShortcutTableRow row = Assert.Single(gallery.Rows, command => command.CommandId == shared);
                     Assert.Equal(placement, row.Label);
-                    Assert.Equal(hide, Assert.Single(reader.Rows, command => command.CommandId == shared).Label);
+                    Assert.DoesNotContain(reader.Rows, command => command.CommandId == shared);
                     Assert.Equal(placement, item.Label.Text);
                     Assert.Equal(Assert.Single(row.GestureTexts), item.Gesture.Text);
                     KeyEventArgs press = new() { Key = key, KeyModifiers = modifiers, Source = viewer };

@@ -206,7 +206,7 @@ public sealed class EffectiveShortcutBindings
         ["booru.search.watch"] = 30, ["booru.search.download-all"] = 30,
         ["plugins.watches"] = 29,
         ["tagging.stamp"] = 28, ["settings.more"] = 28,
-        ["media.sidebar.autohide"] = 27, ["gallery.layout.info"] = 27,
+        ["gallery.post-overlay-toggle"] = 27, ["gallery.layout.info"] = 27,
         ["media.sidebar.info"] = 26,
         ["booru.search.submit"] = 25, ["booru.search.alternate"] = 25,
         // Revision 24 (Lightroom rating keys): 1 to 5 rate and 0 removes the rating (Shift+1 to Shift+5 and Shift+0 stay as the second key); Fit gains Primary+0
@@ -694,7 +694,7 @@ public sealed class EffectiveShortcutBindings
             foreach (string id in values.Keys.ToArray())
                 values[id] = values[id].Where(g => !IsSingleCharacterKey(g)).ToList().AsReadOnly();
         var issues = new List<ShortcutIssue>();
-        section = (section ?? new()).UnifyMediaOpen();
+        section = (section ?? new()).MigrateCommandAliases();
         if (!section.IsEditable) issues.Add(ShortcutIssue.FromReason("", new("unsupportedSchema", "Unsupported shortcut schema; defaults active / Unbekanntes Kürzelschema; Standards aktiv"), blocksSave: false));
         else
         {

@@ -62,7 +62,7 @@ internal sealed class MediaStageBar : Panel
     {
         Button button = new()
         {
-            Name = name, Classes = { "ghost", "icon-only", "dock-stage-button", WorkspaceIcons.SquareClass },
+            Name = name, Classes = { "ghost", "icon-only", "dock-stage-button", "dock-stage-navigation", WorkspaceIcons.SquareClass },
             Content = CommandBindings.NamedIcon(icon)
         };
         DockStageMetrics.SizeAction(button);
@@ -137,11 +137,11 @@ internal sealed class MediaStageBar : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredWidth();
+        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
         return new Size(Math.Max(0, width), Height40);
     }
 
-    private double DesiredWidth() => 2 * Inset + 2 * Control + PositionWidth() + GroupGap
+    internal double DesiredStageWidth => 2 * Inset + 2 * Control + PositionWidth() + GroupGap
         + _slots.Values.Count(control => control.IsVisible) * Control;
 
     private double PositionWidth() => Math.Max(DockStageMetrics.PositionWidth, Math.Ceiling(Position.DesiredSize.Width));
