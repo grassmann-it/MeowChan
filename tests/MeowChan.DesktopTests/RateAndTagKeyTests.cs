@@ -937,13 +937,30 @@ public sealed class RateAndTagSurfaceTests : IDisposable
     });
 
     [Fact]
-    public void TheTaggingListRoutesRBeforeItsOwnCommandsAndTheStarsComeFromTheShell()
-    {
-        string commands = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
-        int r = commands.IndexOf("ShortcutService.Current.Matches(e, \"media.rating.edit\")", StringComparison.Ordinal);
-        int loop = commands.IndexOf("foreach (string id in TaggingCommands.All)", StringComparison.Ordinal);
-        Assert.True(r >= 0 && loop > r, "R must be taken before the list's commands and its type-ahead.");
-        Assert.Contains("DecisionForEntries = DecisionForMediaEntries", Source("Desktop/Shell/MainWindow.TaggingPage.cs"));
-        Assert.Contains("TagSelectionAsync(anchor, includeRating: true)", Source("Desktop/Views/Tagging/TaggingPage.Tagging.cs"));
-    }
+    public void TheTaggingListRoutesRBeforeItsOwnCommandsAndTheStarsComeFromTheShell() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, media, host) =>
+        {
+            MediaLibraryTileRow source = Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem);
+            TagQueueItem target = Assert.IsType<TagQueueItem>(TagQueueItem.From(source.Entry, DateTimeOffset.UnixEpoch));
+            TagQueueItem other = target with { AssetId = "other-fixture-asset", MediaId = "other-fixture-media" };
+            await host.EnqueueTagQueueAsync([other, target]);
+            Assert.True(window.ShowTaggingPage());
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 2, "tagging queue visible");
+            ContextGestures.Settle(window);
+            page.ShownList.SelectedItem = page.Rows.Single(row => row.Key == other.Key);
+            TaggingQueueRow focused = Assert.Single(page.Rows, row => row.Key == target.Key);
+            page.ShownList.ScrollIntoView(focused);
+            ContextGestures.Settle(window);
+            Control row = Assert.IsAssignableFrom<Control>(page.ShownList.ContainerFromItem(focused));
+            Assert.True(row.Focus(NavigationMethod.Tab));
+
+            QuickTagPopover editor = await RateAndTagWindowFixture.OpenEditorAsync(window);
+            Assert.Same(focused, page.ShownList.SelectedItem);
+            GalleryDecisionRow decisions = Assert.IsType<GalleryDecisionRow>(editor.DecisionRow);
+            Assert.Equal(5, decisions.StarButtons.Count);
+            Assert.All(decisions.StarButtons, star => Assert.True(star.IsEffectivelyVisible && star.IsEffectivelyEnabled));
+            editor.Close();
+        }, duplicateBytes: false);
+
 }
