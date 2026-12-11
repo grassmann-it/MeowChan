@@ -24,7 +24,6 @@ public sealed partial class MediaPage
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
     private double _toolbarWidth;
     private double _fittedToolbarWidth;
-    private bool _toolbarStacked;
     private bool _headerFitPosted;
     private TopLevel? _toolbarScaleOwner;
     private Grid? _toolbar;
@@ -46,9 +45,6 @@ public sealed partial class MediaPage
 
     /// <summary>The one header row above the raster: search, filter, order, Layout, page menu and panel switches (smokes).</summary>
     internal Grid ToolbarRow => _toolbar!;
-
-    /// <summary>Whether the row is too narrow for one line, so the search has the first line alone (tests and smokes).</summary>
-    internal bool ToolbarStacked => _toolbarStacked;
 
     /// <summary>Attaches the optional action to the ordinary registered work-view overflow surface.</summary>
     internal void AttachBooruOverflow(Func<bool> canOpen, Action open)
@@ -84,7 +80,11 @@ public sealed partial class MediaPage
         _nameFilter.MinWidth = 0;
         _nameFilter.MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         _nameFilter.VerticalAlignment = VerticalAlignment.Center;
-        Grid tools = new MediaToolbarGrid(this) { Name = "MediaToolbar" };
+        Grid tools = new MediaToolbarGrid(this)
+        {
+            Name = "MediaToolbar",
+            [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput)
+        };
         _toolbar = tools;
 
         var query = new StackPanel
@@ -154,7 +154,7 @@ public sealed partial class MediaPage
     }
 
     // The row places its four groups itself: search with filter, order, the page-action header and the panel switches.
-    // A row too narrow for all of them keeps the search on the first line and puts the others on a second one.
+    // Optional actions overflow horizontally so the selection row always starts at the same height.
     private sealed class MediaToolbarGrid(MediaPage page) : Grid
     {
         protected override Type StyleKeyOverride => typeof(Grid);
@@ -169,46 +169,29 @@ public sealed partial class MediaPage
             order.Measure(natural);
             toggles.Measure(natural);
             double side = order.DesiredSize.Width + toggles.DesiredSize.Width;
-            if (page._toolbarStacked)
-            {
-                search.Measure(availableSize);
-                header.Measure(new Size(Math.Max(0, availableSize.Width - side), availableSize.Height));
-                return new Size(Math.Max(search.DesiredSize.Width, side + header.DesiredSize.Width),
-                    search.DesiredSize.Height + SecondLineHeight(order, header, toggles));
-            }
             search.Measure(new Size(Math.Max(0, availableSize.Width - side), availableSize.Height));
             header.Measure(new Size(Math.Max(0, availableSize.Width - side - search.DesiredSize.Width), availableSize.Height));
             return new Size(search.DesiredSize.Width + side + header.DesiredSize.Width,
-                Math.Max(search.DesiredSize.Height, SecondLineHeight(order, header, toggles)));
+                Math.Max(Math.Max(search.DesiredSize.Height, order.DesiredSize.Height),
+                    Math.Max(header.DesiredSize.Height, toggles.DesiredSize.Height)));
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
             if (page._toolbarOrder is not { } order) return base.ArrangeOverride(finalSize);
             Control search = page._mediaTitleQuery, header = page._mediaTitleBar, toggles = page._sidebarToggles;
-            double top = 0, left = 0, height = finalSize.Height;
-            if (page._toolbarStacked)
-            {
-                top = Math.Min(finalSize.Height, search.DesiredSize.Height);
-                height = Math.Max(0, finalSize.Height - top);
-                search.Arrange(new Rect(0, 0, finalSize.Width, top));
-            }
-            else
-            {
-                left = Math.Min(finalSize.Width, search.DesiredSize.Width);
-                search.Arrange(new Rect(0, 0, left, height));
-            }
+            double height = finalSize.Height;
+            double left = Math.Min(finalSize.Width, search.DesiredSize.Width);
+            search.Arrange(new Rect(0, 0, left, height));
             double orderWidth = Math.Min(order.DesiredSize.Width, Math.Max(0, finalSize.Width - left));
-            order.Arrange(new Rect(left, top, orderWidth, height));
+            order.Arrange(new Rect(left, 0, orderWidth, height));
             left += orderWidth;
             double togglesWidth = Math.Min(toggles.DesiredSize.Width, Math.Max(0, finalSize.Width - left));
-            toggles.Arrange(new Rect(finalSize.Width - togglesWidth, top, togglesWidth, height));
-            header.Arrange(new Rect(left, top, Math.Max(0, finalSize.Width - togglesWidth - left), height));
+            toggles.Arrange(new Rect(finalSize.Width - togglesWidth, 0, togglesWidth, height));
+            header.Arrange(new Rect(left, 0, Math.Max(0, finalSize.Width - togglesWidth - left), height));
             return finalSize;
         }
 
-        private static double SecondLineHeight(Control order, Control header, Control toggles) =>
-            Math.Max(order.DesiredSize.Height, Math.Max(header.DesiredSize.Height, toggles.DesiredSize.Height));
     }
 
     private static void StyleToolbarButton(Button button)
@@ -247,14 +230,13 @@ public sealed partial class MediaPage
         group.IsVisible ? Math.Max(0, NaturalWidth(group) - group.Margin.Left - group.Margin.Right) : 0;
 
     // The room of the page-action header (count, placed actions, Layout, page menu) while the search keeps its least width.
-    // On a second line the search no longer shares the line.
-    private double HeaderRoom(bool stacked)
+    private double HeaderRoom()
     {
         double room = _toolbarWidth;
         if (_sidebarToggles.IsVisible) room -= GroupWidth(_sidebarToggles) + ToolbarGap;
         if (!_mediaTitleQuery.IsVisible || _toolbarOrder is not { } order || _toolbarQuery is not { } query) return room;
         room -= GroupWidth(order) + _mediaTitleBar.Spacing;
-        return stacked ? room : room - MediaToolbarLayout.SearchMinWidth - NaturalWidth(query) - ToolbarGap;
+        return room - MediaToolbarLayout.SearchMinWidth - NaturalWidth(query) - ToolbarGap;
     }
 
     private double HeaderActionsRoom(double headerWidth, bool menu) =>
@@ -269,24 +251,21 @@ public sealed partial class MediaPage
         SetLayoutLabelVisible(true);
         ApplySortPrefix(MediaToolbarLayout.ShowsSortLabel(_toolbarLevel), _toolbarLevel);
         view.IsVisible = _viewDivider.IsVisible = _layoutButton.IsVisible;
-        bool stacked = false;
         if (_toolbarWidth > 0 && body)
         {
-            // Each step gives the search's line more room; Layout ends as a submenu of the page menu. A row that is still too
-            // narrow keeps these reductions and moves order, page menu and panel switches under the search.
+            // Each step gives the search more room. Layout and optional page actions can move into the menu.
             // An action the view or the person placed on the row keeps its place (as a symbol) before the row gives one up.
             double placed = 0;
             foreach (Button tool in PageHeaderTools())
                 if (tool.IsVisible) placed += ToolbarActionWidths(tool).Compact + ToolbarGap;
             bool Fits() => placed + (view.IsVisible ? NaturalWidth(view) : 0)
-                <= HeaderActionsRoom(HeaderRoom(stacked: false), HasHeaderOverflow);
+                <= HeaderActionsRoom(HeaderRoom(), HasHeaderOverflow);
             if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
             if (!Fits()) view.IsVisible = _viewDivider.IsVisible = _layoutButton.IsVisible = false;
-            stacked = !Fits();
         }
-        ApplyToolbarAlignment(stacked);
+        ApplyToolbarAlignment();
     }
 
     private void ApplySortPrefix(bool show, MediaToolbarLayout.Level level)
@@ -313,9 +292,8 @@ public sealed partial class MediaPage
     private void FitTitleActions()
     {
         if (!double.IsFinite(_toolbarWidth) || _toolbarWidth <= 0) return;
-        bool stacked = _toolbarStacked;
         // The header's width while the search keeps its least width: placed actions that do not fit there go to the page menu.
-        double width = Math.Max(0, HeaderRoom(stacked));
+        double width = Math.Max(0, HeaderRoom());
         Button[] tools = PageHeaderTools();
         int offered = 0;
         for (int i = 0; i < tools.Length; i++)
@@ -386,17 +364,15 @@ public sealed partial class MediaPage
             inlineWidth += (labelled ? widths.Labelled : widths.Compact) + (inlineWidth > 0 ? ToolbarGap : 0);
         }
         if (!_mediaTitleQuery.IsVisible || _toolbarQuery is not { } query) return;
-        if (stacked)
-        {
-            // Alone on the first line the search takes the line (up to its own maximum).
-            _mediaTitleQuery.Width = double.NaN;
-            return;
-        }
         // What the header does not need goes to the search, up to its preferred width; the count takes the rest.
         double used = inlineWidth > 0 ? inlineWidth + viewRoom : view;
         double spare = Math.Max(0, Room(needsMenu || _titleInline != offered) - used);
         double least = MediaToolbarLayout.SearchMinWidth + NaturalWidth(query);
-        _mediaTitleQuery.Width = Math.Min(least + spare, MediaToolbarLayout.SearchMaxWidth + NaturalWidth(query));
+        double fixedWidth = (_toolbarOrder?.DesiredSize.Width ?? 0)
+            + (_sidebarToggles.IsVisible ? _sidebarToggles.DesiredSize.Width : 0)
+            + MenuButtonWidth(_more) + _mediaTitleBar.Margin.Left;
+        _mediaTitleQuery.Width = Math.Min(Math.Max(0, _toolbarWidth - fixedWidth),
+            Math.Min(least + spare, MediaToolbarLayout.SearchMaxWidth + NaturalWidth(query)));
     }
 
     private Control? HeaderFocusedAction()

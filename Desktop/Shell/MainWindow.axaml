@@ -675,21 +675,23 @@
                         </Grid>
                         <!-- Centre across the whole column, on the same line as the details pane. -->
                         <Panel Grid.RowSpan="2" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel" IconRole="eye">
+                            <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="eye" DeferMascot="True">
                                 <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                <Button x:Name="ThreadsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
                                 <Button x:Name="ThreadsEmptyImportButton" Classes="stretch-action" HorizontalAlignment="Stretch" Click="OnEmptyStateImportClick" />
                                 <Button x:Name="ThreadsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
                         <Panel Grid.RowSpan="2" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel" IconRole="archive">
+                            <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="archive" DeferMascot="True">
                                 <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                <Button x:Name="BoardsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
                                 <Button x:Name="BoardsEmptyImportButton" Classes="stretch-action" HorizontalAlignment="Stretch" Click="OnEmptyStateImportClick" />
                                 <Button x:Name="BoardsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
                         <Panel Grid.RowSpan="2" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" IconRole="eye" IsVisible="False" IsHitTestVisible="False">
+                            <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" Classes="workspace-empty-icon-state" IconRole="eye" IsVisible="False" IsHitTestVisible="False">
                                 <TextBlock x:Name="DownloadsWatchersEmptyText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
                             </controls:WorkspaceEmptyState>
                         </Panel>
@@ -885,7 +887,7 @@
                                 </Grid>
                             </StackPanel>
                         </Grid>
-                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" IconRole="image" Grid.RowSpan="4">
+                        <controls:WorkspaceEmptyState x:Name="InspectorEmptyState" Classes="workspace-empty-icon-state" IconRole="image" Grid.RowSpan="4">
                             <TextBlock x:Name="InspectorEmptyText" Classes="workspace-empty-text" />
                         </controls:WorkspaceEmptyState>
                         <StackPanel x:Name="InspectorMediaSection" Grid.Row="1" Margin="12,0"
@@ -1294,7 +1296,7 @@
                                                             ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" />
                                 <ItemsControl x:Name="DownloadsWatcherFindingSkeleton" IsVisible="False" IsHitTestVisible="False"
                                               AutomationProperties.AccessibilityView="Raw" />
-                                <controls:WorkspaceEmptyState x:Name="DownloadsWatcherFindingsEmpty" IsHitTestVisible="False" IsVisible="False" />
+                                <controls:WorkspaceEmptyState x:Name="DownloadsWatcherFindingsEmpty" IconRole="search" IsHitTestVisible="False" IsVisible="False" />
                                 <Button x:Name="DownloadsWatcherNewArrivals" Classes="subtle" HorizontalAlignment="Right"
                                         VerticalAlignment="Top" Margin="0,4,24,0" IsVisible="False" />
                             </Grid>
@@ -1317,7 +1319,9 @@
         </Grid>
         <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar workspace-band footer-band" Padding="{StaticResource Workspace.Inset.WorkAreaSide}" Focusable="True">
             <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
-            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal"
+                                              Spacing="{StaticResource Workspace.Space.4}" UseLayoutRounding="False" ClipToBounds="True"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center">
                 <controls:WorkspaceNavigationTab x:Name="DownloadsNavigationButton" Classes="nav" IsSelected="True" Click="OnDownloadsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
@@ -1328,12 +1332,8 @@
                 <controls:WorkspaceNavigationTab x:Name="MediaNavigationButton" Classes="nav localized" Tag="nav.media" Content="Media" Click="OnMediaNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="TaggingNavigationButton" Classes="nav localized" Tag="nav.tagging" Content="Tagging" Click="OnTaggingNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
-                <!-- Footer groups: Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status | More, Settings.
-                     UpdatePageNavigation shows a separator only between two groups that both have a visible button. -->
-                <Border x:Name="FooterSeparatorWork" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <controls:WorkspaceNavigationTab x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
                 <controls:WorkspaceNavigationTab x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
-                <Border x:Name="FooterSeparatorSetUp" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <!-- Status opens the segment used last (Statistics | Diagnostics); the icon is the former Diagnostics one. -->
                 <controls:WorkspaceNavigationTab x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
@@ -1341,7 +1341,6 @@
                         <TextBlock Tag="nav.status" Classes="localized" Text="Status" />
                     </StackPanel>
                 </controls:WorkspaceNavigationTab>
-                <Border x:Name="FooterSeparatorObserve" Classes="nav-separator" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <controls:WorkspaceNavigationTab x:Name="ToolsNavigationButton" IsPageTab="False" Classes="nav localized" Tag="nav.tools" Content="More">
                     <controls:WorkspaceNavigationTab.Flyout>
                         <MenuFlyout>

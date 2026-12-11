@@ -372,12 +372,19 @@
                         </Border>
                     </Grid>
                 </Border>
-                <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" IsVisible="False">
-                    <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
-                    <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
-                    <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
-                    <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
-                </controls:WorkspaceEmptyState>
+                <Panel>
+                    <controls:WorkspaceEmptyState x:Name="ArchiveStartupState" Classes="workspace-empty-icon-state"
+                                                  IconRole="clock" DeferMascot="True" IsVisible="False">
+                        <TextBlock x:Name="ArchiveStartupText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="ArchiveStartupStatus" Classes="primary" Click="OnArchiveStartupStatusClick" />
+                    </controls:WorkspaceEmptyState>
+                    <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" IconRole="archive" IsVisible="False">
+                        <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
+                        <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
+                        <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
+                        <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
+                    </controls:WorkspaceEmptyState>
+                </Panel>
                 </archive:ArchiveFilterListLayout>
             </Grid>
             <GridSplitter x:Name="ArchiveSplitter" Grid.Column="1" Width="6" ResizeDirection="Columns" PointerReleased="OnArchiveSplitReleased" KeyUp="OnArchiveSplitKeyUp" />
@@ -763,8 +770,11 @@
                                                             <desktop:ReaderBodyTextBlock x:Name="ReaderReferenceBody" Classes="reader-body" TextWrapping="Wrap" Expanded="True"
                                                                                          FontSize="{Binding #ArchivePosts.FontSize}" LinkInvoked="OnInlineLinkInvoked"
                                                                                          QuoteInvoked="OnInlineQuoteInvoked" QuoteHover="OnInlineQuoteHover" />
-                                                            <TextBlock x:Name="ReaderReferenceEmpty" Classes="workspace-meta localized"
-                                                                       Tag="reader.reference.noText" TextWrapping="Wrap" IsVisible="False" />
+                                                            <controls:WorkspaceEmptyState IconRole="file-text" IconOnly="True"
+                                                                                         IsVisible="{Binding #ReaderReferenceEmpty.IsVisible}">
+                                                                <TextBlock x:Name="ReaderReferenceEmpty" Classes="workspace-empty-text localized"
+                                                                           Tag="reader.reference.noText" IsVisible="False" />
+                                                            </controls:WorkspaceEmptyState>
                                                         </StackPanel>
                                                     </ScrollViewer>
                                                 </Grid>
@@ -1210,7 +1220,7 @@
                 </Border>
                 <!-- Use the full reader column as the centring area, like the neighbouring sidebar. -->
                 <Panel x:Name="ArchiveReaderEmptyStates" Grid.RowSpan="2">
-                    <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState">
+                    <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState" IconRole="file-text">
                         <TextBlock x:Name="ArchiveSelectHint" Classes="workspace-empty-text localized" />
                         <Button x:Name="ArchiveSelectHintAction" HorizontalAlignment="Center" Click="OnArchiveSelectHintActionClick" />
                     </controls:WorkspaceEmptyState>
@@ -1221,7 +1231,7 @@
                                 <Binding Path="IsSelected" ElementName="ArchiveMediaTab" />
                             </MultiBinding>
                         </Panel.IsVisible>
-                        <controls:WorkspaceEmptyState x:Name="ArchiveNoMediaState" IsVisible="False">
+                        <controls:WorkspaceEmptyState x:Name="ArchiveNoMediaState" IconRole="image" IsVisible="False">
                             <TextBlock x:Name="ArchiveNoMedia" Classes="workspace-empty-text localized" />
                             <Button x:Name="ArchiveNoMediaAction" HorizontalAlignment="Center" Click="OnArchiveNoMediaActionClick" />
                         </controls:WorkspaceEmptyState>
@@ -1252,7 +1262,7 @@
              important); its row takes space only while an error is shown. Status and
              loading messages are an overlay inside ArchiveSplit instead. -->
         <StackPanel x:Name="ArchiveStatusStrip" Grid.Row="1" Margin="{StaticResource Workspace.Inset.Top8}" IsVisible="False">
-            <controls:WorkspaceBanner x:Name="ArchiveErrorBanner" Type="Error" IsVisible="False">
+            <controls:WorkspaceBanner x:Name="ArchiveErrorBanner" Type="Error" ShowSeverityIcon="True" IsVisible="False">
                 <ScrollViewer MaxHeight="104" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="ArchiveErrorText" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
             </controls:WorkspaceBanner>
         </StackPanel>

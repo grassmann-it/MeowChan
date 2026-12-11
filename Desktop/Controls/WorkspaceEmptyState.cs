@@ -3,61 +3,63 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
-using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
-using MeowChan.Desktop.Commands;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>
-/// DS-P3/UIX-15: the one empty-state pattern of a list or grid surface. A state is centred in its area, keeps one muted sentence and at
-/// most one next step. UIX-15 adds an optional display title and the theme's Mila/Simba mascot; the compact form puts the mascot beside
-/// the copy for the first-run dialog. Alignment, width, margin, spacing, typography and mascot size come from Workspace tokens through
-/// WorkspaceStyles.axaml. A page keeps its own names, texts and actions and decides when the state is visible.
-/// </summary>
-/// <remarks>
-/// Rule 2.6 (polish plan 04.12.2026): the state stands in the area that otherwise shows the content, never as a line at the top left of
-/// a large area or in a footer. "Filtered empty" and "really empty" are two sentences; the filtered one offers "Reset filters" as its
-/// action. A dependent area (details, preview) without a selection uses the same control. Existing callers that do not set
-/// <see cref="Title"/> keep the former sentence-only shape.
-/// </remarks>
+/// <summary>A shared presentation for a surface whose content is empty, pending or unavailable.</summary>
 internal sealed class WorkspaceEmptyState : StackPanel
 {
-    /// <summary>The style class of the sentence: muted body text, centred and wrapped.</summary>
     internal const string TextClass = "workspace-empty-text";
-
-    /// <summary>The style class of the optional UIX-15 display title.</summary>
     internal const string TitleClass = "workspace-empty-title";
-
-    /// <summary>The style class of the theme-following Mila/Simba image.</summary>
     internal const string MascotClass = "workspace-empty-mascot";
-
-    /// <summary>The style class of the compact first-run form.</summary>
     internal const string CompactClass = "workspace-empty-compact";
-
-    /// <summary>The centred form with smaller artwork and insets for narrow panels.</summary>
     internal const string NarrowClass = "workspace-empty-narrow";
-
-    /// <summary>The style class of the copy column in the compact form.</summary>
     internal const string CompactContentClass = "workspace-empty-compact-content";
-
-    /// <summary>The name of the sentence <see cref="Create"/> makes, unless the caller names it.</summary>
     internal const string SentenceName = "WorkspaceEmptyStateText";
-
-    /// <summary>The name of the optional title.</summary>
     internal const string TitleName = "WorkspaceEmptyStateTitle";
-
-    /// <summary>The name of the theme-following mascot.</summary>
     internal const string MascotName = "WorkspaceEmptyStateMascot";
-
-    /// <summary>The name of the compact copy column.</summary>
     internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
+    private const double MascotMinimumWidth = 240;
+    private const double MascotMinimumHeight = 200;
 
-    private Image? _mascot;
-    private Border? _iconField;
-    private Control? HeaderGraphic => (Control?)_iconField ?? _mascot;
+    private readonly Image _mascot = new()
+    {
+        Name = MascotName, Classes = { MascotClass }, IsHitTestVisible = false, IsVisible = false
+    };
+    private readonly Border _iconField = new() { Classes = { "workspace-empty-icon" }, IsHitTestVisible = false };
+    private IconGlyph? _icon;
+    private TextBlock? _titleText;
+    private StackPanel? _compactContent;
+    private string? _title;
+    private bool _automationOwned;
+    private Control? _action;
+    private ScrollViewer? _scrollHost;
+    private bool _roomForMascot;
+    private bool _mascotQueued;
 
+    public WorkspaceEmptyState()
+    {
+        AutomationProperties.SetAccessibilityView(_mascot, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(_iconField, AccessibilityView.Raw);
+        Children.Add(_mascot);
+        Children.Add(_iconField);
+        // Keep a single follower per state. It only resolves artwork while the state can display it.
+        AttachedToVisualTree += (_, _) =>
+        {
+            _scrollHost = this.FindAncestorOfType<ScrollViewer>();
+            if (_scrollHost != null) _scrollHost.PropertyChanged += OnScrollHostChanged;
+            ThemeLogo.Follow(_mascot, _ => RefreshGraphic());
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_scrollHost != null) _scrollHost.PropertyChanged -= OnScrollHostChanged;
+            _scrollHost = null;
+        };
+    }
+
+    /// <summary>The contextual glyph used when the mascot is off or the available area is small.</summary>
     public string? IconRole
     {
         get;
@@ -65,245 +67,187 @@ internal sealed class WorkspaceEmptyState : StackPanel
         {
             if (field == value) return;
             field = value;
-            Classes.Set("workspace-empty-icon-state", value != null);
-            if (_titleText is null) return;
-            RemoveHeaderGraphic();
-            EnsureHeaderGraphic();
-            PlaceHeader();
+            UpdateIcon();
         }
     }
-    private bool _mascotFollowing;
-    private TextBlock? _titleText;
-    private StackPanel? _compactContent;
-    private string? _title;
-    private bool _compact;
-    private bool _automationOwned;
-    private Control? _action;
 
-    private Panel ContentOwner => _compactContent ?? this;
+    /// <summary>Keep the warning glyph visible even when the mascot fits.</summary>
+    public bool IsError
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateIcon();
+            Classes.Set("workspace-empty-warning", value);
+            _iconField.IsVisible = !HasInlineIcon && (value || !_mascot.IsVisible);
+        }
+    }
 
-    // A bordered host can include its horizontal chrome in the panel width.
+    public bool IconOnly { get; set; }
+    internal bool HasInlineIcon { get; init; }
+
+    // Startup can paint the sentence and icon without resolving a bitmap on its first layout pass.
+    public bool DeferMascot { get; set; }
     internal double HostHorizontalInset { get; set; }
     internal double NarrowWidth { get; set; } = 280;
 
+    private Panel ContentOwner => _compactContent ?? this;
+    private int CopyStart => IsCompact ? 0 : 2;
+    internal TextBlock? Sentence => ContentOwner.Children.OfType<TextBlock>().FirstOrDefault(text => text.Classes.Contains(TextClass));
+    internal Control? Action => _action ??= ContentOwner.Children.OfType<Button>().FirstOrDefault();
+    internal Image Mascot => _mascot;
+    internal TextBlock? TitleText => _titleText;
+
     protected override Size MeasureCore(Size availableSize)
     {
-        // Use the panel's width before the empty state's own margin and reading-width limit are applied.
+        // Use the surface's measure constraint, before margin and the reading-width limit.
         Classes.Set(NarrowClass, availableSize.Width + HostHorizontalInset < NarrowWidth);
+        double width = availableSize.Width, height = availableSize.Height;
+        if (_scrollHost is { } scroll)
+        {
+            if (double.IsPositiveInfinity(width)) width = scroll.Viewport.Width;
+            if (double.IsPositiveInfinity(height)) height = scroll.Viewport.Height;
+        }
+        _roomForMascot = !IconOnly && width >= MascotMinimumWidth && height >= MascotMinimumHeight;
+        Classes.Set("workspace-empty-small", !_roomForMascot);
+        RefreshGraphic();
         return base.MeasureCore(availableSize);
     }
 
-    /// <summary>The sentence of the state (the first text with <see cref="TextClass"/>), or null before one is added.</summary>
-    internal TextBlock? Sentence => ContentOwner.Children.OfType<TextBlock>().FirstOrDefault(text => text.Classes.Contains(TextClass));
+    private void OnScrollHostChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == ScrollViewer.ViewportProperty) InvalidateMeasure();
+    }
 
-    /// <summary>The one next step below the sentence, or null.</summary>
-    internal Control? Action => _action ??= ContentOwner.Children.OfType<Button>().FirstOrDefault();
-
-    /// <summary>The optional display title.</summary>
     internal string? Title
     {
         get => _title;
         set
         {
             string? normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-            if (string.Equals(_title, normalized, StringComparison.Ordinal)) return;
+            if (_title == normalized) return;
             _title = normalized;
             if (normalized == null)
             {
-                RemoveHeader();
-                UpdateAutomation();
-                return;
-            }
-
-            bool newHeader = _titleText == null;
-            EnsureTitleText().Text = normalized;
-            if (newHeader)
-            {
-                EnsureHeaderGraphic();
-                PlaceHeader();
-            }
-            UpdateAutomation();
-        }
-    }
-
-    /// <summary>The compact form keeps the mascot beside the title, sentence and action.</summary>
-    internal bool IsCompact
-    {
-        get => _compact;
-        set
-        {
-            if (_compact == value) return;
-            _compact = value;
-            if (value)
-            {
-                StackPanel compact = new() { Name = CompactContentName, Classes = { CompactContentClass } };
-                _compactContent = compact;
-                Control[] content = Children.Where(child => !ReferenceEquals(child, HeaderGraphic)).ToArray();
-                foreach (Control child in content) Children.Remove(child);
-                // The title is already one of the children (PlaceHeader put it there): each child moves exactly once.
-                foreach (Control child in content) compact.Children.Add(child);
-                Children.Add(compact);
-                Classes.Add(CompactClass);
+                if (_titleText != null) ContentOwner.Children.Remove(_titleText);
+                _titleText = null;
             }
             else
             {
-                Classes.Remove(CompactClass);
-                if (_compactContent != null)
+                if (_titleText == null)
                 {
-                    Control[] content = _compactContent.Children.ToArray();
-                    _compactContent.Children.Clear();
-                    foreach (Control child in content) Children.Add(child);
-                    Children.Remove(_compactContent);
-                    _compactContent = null;
+                    _titleText = new TextBlock { Name = TitleName, Classes = { TitleClass } };
+                    ContentOwner.Children.Insert(CopyStart, _titleText);
                 }
+                _titleText.Text = normalized;
             }
-            PlaceHeader();
+            RefreshAutomation();
         }
     }
 
-    /// <summary>The theme-following mascot, created only for a titled state.</summary>
-    internal Image? Mascot => _mascot;
-
-    /// <summary>The stable title text block, created only for a titled state.</summary>
-    internal TextBlock? TitleText => _titleText;
-
-    /// <summary>
-    /// A new empty state with <paramref name="sentence"/> and at most one <paramref name="action"/> (a button the caller names and wires).
-    /// <paramref name="name"/> names the state, <paramref name="sentenceName"/> the sentence (default <see cref="SentenceName"/>).
-    /// </summary>
-    internal static WorkspaceEmptyState Create(string? name, string sentence, Control? action = null, string? sentenceName = null)
+    /// <summary>Aligns the copy beside the graphic in an inline band.</summary>
+    internal bool IsCompact
     {
-        WorkspaceEmptyState state = new() { Name = name };
+        get => _compactContent != null;
+        set
+        {
+            if (IsCompact == value) return;
+            Classes.Set(CompactClass, value);
+            if (value)
+            {
+                Control[] copy = Children.Skip(CopyStart).ToArray();
+                _compactContent = new StackPanel { Name = CompactContentName, Classes = { CompactContentClass } };
+                foreach (Control child in copy)
+                {
+                    Children.Remove(child);
+                    _compactContent.Children.Add(child);
+                }
+                Children.Add(_compactContent);
+            }
+            else if (_compactContent is { } compact)
+            {
+                Control[] copy = compact.Children.ToArray();
+                compact.Children.Clear();
+                Children.Remove(compact);
+                _compactContent = null;
+                Children.AddRange(copy);
+            }
+        }
+    }
+
+    internal static WorkspaceEmptyState Create(string? name, string sentence, Control? action = null,
+        string? sentenceName = null, string? iconRole = null)
+    {
+        WorkspaceEmptyState state = new() { Name = name, IconRole = iconRole };
         state.Children.Add(new TextBlock { Name = sentenceName ?? SentenceName, Classes = { TextClass } });
         state.Show(sentence, action);
         return state;
     }
 
-    /// <summary>
-    /// Shows <paramref name="sentence"/> and replaces the action with <paramref name="action"/> (null removes it): the switch between
-    /// "really empty" and "filtered empty" (with "Reset filters"). The sentence and optional title keep their controls, so a screen
-    /// reader's place survives. A non-null <paramref name="title"/> opts into the UIX-15 mascot/title form.
-    /// </summary>
+    internal static WorkspaceEmptyState CreateInline(string? name, string sentenceName, string iconRole)
+    {
+        WorkspaceEmptyState state = Create(name, string.Empty, sentenceName: sentenceName, iconRole: iconRole);
+        state.IconOnly = true;
+        state.IsCompact = true;
+        state.Classes.Add("workspace-empty-inline");
+        return state;
+    }
+
     internal void Show(string sentence, Control? action = null, string? title = null)
     {
         ArgumentNullException.ThrowIfNull(sentence);
         if (title != null) Title = title;
-        TextBlock text = Sentence ?? AddSentence();
+        TextBlock? text = Sentence;
+        if (text == null)
+        {
+            text = new TextBlock { Name = SentenceName, Classes = { TextClass } };
+            ContentOwner.Children.Insert(CopyStart + (_titleText != null ? 1 : 0), text);
+        }
         text.Text = sentence;
-        UpdateAutomation();
+        RefreshAutomation();
         Control? current = Action;
         if (ReferenceEquals(current, action)) return;
-        if (current != null && current.Parent is Panel owner) owner.Children.Remove(current);
+        if (current?.Parent is Panel owner) owner.Children.Remove(current);
         _action = action;
         if (action == null) return;
         if (action.Parent is Panel previous) previous.Children.Remove(action);
         ContentOwner.Children.Add(action);
     }
 
-    private TextBlock AddSentence()
+    private void UpdateIcon()
     {
-        TextBlock text = new() { Name = SentenceName, Classes = { TextClass } };
-        int index = _titleText == null ? 0 : ReferenceEquals(ContentOwner, _compactContent) ? 1 : 2;
-        ContentOwner.Children.Insert(index, text);
-        return text;
-    }
-
-    private TextBlock EnsureTitleText()
-    {
-        if (_titleText != null) return _titleText;
-        _titleText = new TextBlock { Name = TitleName, Classes = { TitleClass } };
-        return _titleText;
-    }
-
-    private void EnsureHeaderGraphic()
-    {
-        if (IconRole is null)
+        if (_icon == null)
         {
-            EnsureMascot();
-            return;
+            _icon = new IconGlyph { Classes = { "workspace-empty-glyph" } };
+            _iconField.Child = _icon;
         }
-        Control icon = CommandBindings.IconFromKey(IconRole, deferMask: true);
-        icon[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon");
-        icon.HorizontalAlignment = HorizontalAlignment.Center;
-        icon.VerticalAlignment = VerticalAlignment.Center;
-        _iconField = new Border
-        {
-            Classes = { "workspace-empty-icon" }, IsHitTestVisible = false,
-            Child = icon
-        };
-        AutomationProperties.SetAccessibilityView(_iconField, AccessibilityView.Raw);
+        _icon.Classes.Set("workspace-empty-error", IsError);
+        _icon.Role = IsError ? WorkspaceIcons.SeverityWarning
+            : IconRole is { } role && WorkspaceIcons.HasGlyph(role) ? role : WorkspaceIcons.SeverityInfo;
     }
 
-    private Image EnsureMascot()
+    private void RefreshGraphic()
     {
-        if (_mascot != null) return _mascot;
-        Image mascot = new() { Name = MascotName, Classes = { MascotClass }, IsHitTestVisible = false };
-        AutomationProperties.SetAccessibilityView(mascot, AccessibilityView.Raw);
-        mascot.AttachedToVisualTree += (_, _) => FollowMascot();
-        _mascot = mascot;
-        _mascotFollowing = false;
-        return mascot;
-    }
-
-    private void FollowMascot()
-    {
-        if (_mascotFollowing || _mascot == null) return;
-        _mascotFollowing = true;
-        Image mascot = _mascot;
-        ThemeLogo.Follow(mascot, variant =>
+        bool canShow = _roomForMascot && IsEffectivelyVisible && _mascot.IsAttachedToVisualTree() && !MascotStore.IsHidden;
+        if (canShow && DeferMascot && !_mascotQueued)
         {
-            bool shown = !MascotStore.IsHidden;
-            mascot.IsVisible = shown;
-            mascot.Source = shown ? ThemeLogo.BitmapFor(variant) : null;
-        });
-    }
-
-    private void PlaceHeader()
-    {
-        if (_compact)
-        {
-            if (HeaderGraphic is { } graphic)
+            _mascotQueued = true;
+            Dispatcher.UIThread.Post(() =>
             {
-                Children.Remove(graphic);
-                Children.Insert(0, graphic);
-            }
-            if (_titleText != null && _compactContent != null)
-            {
-                _compactContent.Children.Remove(_titleText);
-                _compactContent.Children.Insert(0, _titleText);
-            }
-            return;
+                DeferMascot = false;
+                RefreshGraphic();
+            }, DispatcherPriority.Background);
         }
-
-        if (HeaderGraphic is { } header)
-        {
-            Children.Remove(header);
-            Children.Insert(0, header);
-        }
-        if (_titleText != null)
-        {
-            Children.Remove(_titleText);
-            Children.Insert(HeaderGraphic != null ? 1 : 0, _titleText);
-        }
+        bool show = canShow && !DeferMascot;
+        _mascot.Source = show ? ThemeLogo.BitmapFor(_mascot.ActualThemeVariant) : null;
+        _mascot.IsVisible = show;
+        _iconField.IsVisible = !HasInlineIcon && (!show || IsError);
+        if (_iconField.IsVisible && _icon == null) UpdateIcon();
     }
 
-    private void RemoveHeader()
-    {
-        if (_titleText?.Parent is Panel titleOwner) titleOwner.Children.Remove(_titleText);
-        _titleText = null;
-        RemoveHeaderGraphic();
-    }
-
-    private void RemoveHeaderGraphic()
-    {
-        if (HeaderGraphic is { Parent: Panel owner } graphic) owner.Children.Remove(graphic);
-        _mascot = null;
-        _iconField = null;
-    }
-
-    internal void RefreshAutomation() => UpdateAutomation();
-
-    private void UpdateAutomation()
+    internal void RefreshAutomation()
     {
         if (_title != null)
         {

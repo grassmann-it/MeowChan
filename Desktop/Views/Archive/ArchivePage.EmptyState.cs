@@ -25,6 +25,7 @@ public partial class ArchivePage
     private void UpdateArchiveEmptyState()
     {
         bool constrained = HasArchiveConstraints(_query);
+        ArchiveEmptyState.IconRole = constrained ? "search" : "archive";
         ArchiveEmptyState.IsVisible = _listLoaded && _listTotal == 0;
         UpdateArchiveSelectHint();
         LocalizeArchiveMediaEmptyState();
@@ -78,6 +79,7 @@ public partial class ArchivePage
     private void LocalizeArchiveMediaEmptyState()
     {
         bool themed = ArchiveNoMediaState.IsVisible && !_mediaLoading && !_archiveFavoritesOnly;
+        ArchiveNoMediaState.IconRole = _mediaLoading ? "clock" : "image";
         ArchiveNoMediaState.Title = themed ? Texts.T("emptyState.archive.noMediaTitle") : null;
         ArchiveNoMediaAction.Content = Texts.T("emptyState.archive.showPosts");
         AutomationProperties.SetName(ArchiveNoMediaAction, Texts.T("emptyState.archive.showPosts"));

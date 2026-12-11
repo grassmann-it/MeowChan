@@ -64,6 +64,7 @@ public sealed partial class MediaPage
     {
         Name = "MediaPageHeader",
         [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading),
+        [!StackPanel.SpacingProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutSpaceControlGap),
         Classes = { "workspace-page-header" }
     };
     private Grid? _bodyRow, _contentGrid;
@@ -418,6 +419,7 @@ public sealed partial class MediaPage
         bool focusLost = (!chips && _chipRow!.IsVisible && FocusWithin(_chipRow)) || (!status && _statusContext.IsVisible && FocusWithin(_statusContext));
         _chipRow!.IsVisible = chips;
         _statusContext.IsVisible = status;
+        _secondToolbar.IsVisible = !_focusMode || _grid.Selection.Count > 0;
         UpdateMediaHeaderContext();
         LayoutBody(plan);
         if (before == null || before.Tiles != plan.Tiles) ApplyTileAppearance(plan.Tiles);

@@ -354,19 +354,10 @@ public sealed class PageHeaderContractTests
                     $"Media header controls overlap at {width} DIP: {before}, {after}.");
             }
             Assert.InRange(slots[^1].Right, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
-            if (page.ToolbarStacked)
-                Assert.All(slots.Skip(2), slot => Assert.True(slot.Top >= first.Bottom - 0.5));
-            else
-            {
-                Assert.All(slots, slot => Assert.True(slot.Top < first.Bottom - 1 && first.Top < slot.Bottom - 1,
-                    $"A header control left the search line at {width} DIP: {slot}."));
-                Assert.InRange(toolbar.Bounds.Height, 1, 44);
-            }
-            if (width >= 1280)
-            {
-                Assert.False(page.ToolbarStacked);
-                Assert.True(page.LayoutButton.IsEffectivelyVisible);
-            }
+            Assert.All(slots, slot => Assert.True(slot.Top < first.Bottom - 1 && first.Top < slot.Bottom - 1,
+                $"A header control left the search line at {width} DIP: {slot}."));
+            Assert.InRange(toolbar.Bounds.Height, 1, 44);
+            if (width >= 1280) Assert.True(page.LayoutButton.IsEffectivelyVisible);
 
             // Library upkeep is an entry of the page menu beside the recycle bin, not a button on an otherwise empty row.
             Button open = Assert.Single(titleBar.GetVisualDescendants().OfType<Button>(), item => item.Name == "MediaManagedImages");

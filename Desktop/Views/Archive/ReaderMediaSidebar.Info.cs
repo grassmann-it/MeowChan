@@ -873,7 +873,7 @@ internal sealed partial class ReaderMediaSidebar
         bool focused = _details.IsKeyboardFocusWithin || _headBar.IsKeyboardFocusWithin || _closeFace.IsKeyboardFocusWithin;
         _idle = _idle.Observe(now, _infoPreferences.ControlsIdleHideMs, _headBar.IsPointerOver || _details.IsPointerOver || _closeFace.IsPointerOver,
             _pressedPointers.Count != 0, popup || focused, out bool hide);
-        if (!hide || (!DockFoot && _decisionError.IsVisible) || _status.IsVisible)
+        if (!hide || (!DockFoot && _decisionError.IsVisible) || HasStatus)
         {
             if (_fadeStarted.HasValue) RevealBars();
             return;

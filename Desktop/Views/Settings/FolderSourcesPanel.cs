@@ -42,7 +42,7 @@ internal sealed class FolderSourcesPanel : UserControl
     private readonly FolderSourcePanelServices _services;
     private readonly TextBlock _status = new() { Name = "FolderSourcesStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _blocked = new() { Name = "FolderSourcesBlocked", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
-    private readonly TextBlock _empty = new() { Name = "FolderSourcesEmpty", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.CreateInline("FolderSourcesEmptyState", "FolderSourcesEmpty", "archive");
     private readonly StackPanel _rows = new() { Name = "FolderSourcesRows", Spacing = 8 };
     private readonly Button _add = new() { Name = "FolderSourcesAdd" };
     private readonly Button _pause = new() { Name = "FolderSourcesPause" };
@@ -158,7 +158,7 @@ internal sealed class FolderSourcesPanel : UserControl
         _pause.IsVisible = _views.Count > 0;
         _status.Text = StatusLine(_activity, paused);
         _status.IsVisible = _status.Text.Length > 0;
-        _empty.Text = Texts.T("folderSource.section.empty");
+        _empty.Sentence!.Text = Texts.T("folderSource.section.empty");
         _empty.IsVisible = _views.Count == 0 && _blockedError == FolderSourceError.None;
         if (_errorKey != null) _error.Text = Texts.T(_errorKey);
         _rows.Children.Clear();

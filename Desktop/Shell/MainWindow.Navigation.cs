@@ -20,7 +20,6 @@ using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.WorkViews;
-using MeowChan.Desktop.Theming;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using Serilog;
@@ -174,6 +173,8 @@ public partial class MainWindow
         if (_isClosing || _archivePage != null) return;
         using var phase = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("archive.host.ensure");
         _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.OpenStartupStatus = OpenStartupStatus;
+        ForwardStartupCapabilitiesTo(_archivePage);
         _archivePage.ArchiveIndex = _archiveIndex;
         _archivePage.ReaderWindowThreadTitleChanged += UpdateWorkspaceWindowTitle;
         _archivePage.ReaderPane.PropertyChanged += OnReaderFullscreenHostVisibilityChanged;
@@ -519,6 +520,7 @@ public partial class MainWindow
         if (_isClosing || _rulesPage != null) return;
         _rulesPage = new RulesPage(() => _session.TryGetConfirmedMediaRules()
             ?? throw new InvalidOperationException("Rules have not been loaded."), _session.SaveRulesAsync, deferInitialLoad: true);
+        _rulesPage.OpenStartupStatus = OpenStartupStatus;
         _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
         _rulesPage.AttachTemplateServices(() => _restoreCompleted ? _session.LoadRuleTemplatesAsync()
             : _session.LoadRuleTemplatesReadOnlyAsync(), _session.SaveRuleTemplatesAsync);
@@ -538,6 +540,7 @@ public partial class MainWindow
             if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage?.EditScope(Rules.MediaRuleScope.ForSource(source));
         }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
         {
+            OpenStartupStatus = OpenStartupStatus,
             OpenBooruWatchers = source => OpenActions.Start(() => ShowBooruSourceWatchersAsync(source), "booru.source.watchers"),
             CanOpenBooruWatchers = () => HasLiveBooruWorkbench,
             GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
@@ -601,16 +604,18 @@ public partial class MainWindow
         }
     }
 
+    private void OpenStartupStatus()
+    {
+        if (ShowStatus(StatusSegment.Diagnostics)) RecordStartupInputAccepted(WorkspacePage.Status);
+    }
+
     private void MountStartupPlaceholder(WorkspacePage page, ContentControl host)
     {
         if (_isClosing) return;
         StartupCapabilities capabilities = CurrentStartupCapabilities;
         if (!_startupPlaceholders.TryGetValue(page, out StartupPagePlaceholder? placeholder))
         {
-            placeholder = new StartupPagePlaceholder(page, capabilities, () =>
-            {
-                if (ShowStatus(StatusSegment.Diagnostics)) RecordStartupInputAccepted(WorkspacePage.Status);
-            });
+            placeholder = new StartupPagePlaceholder(page, capabilities, OpenStartupStatus);
             _startupPlaceholders[page] = placeholder;
         }
         else
@@ -924,10 +929,6 @@ public partial class MainWindow
     /// <summary>How often the footer navigation was planned since the window opened (tests: one plan per footer change).</summary>
     internal int PageNavigationPlans { get; private set; }
 
-    // The footer's separators: one trailing slot behind every page button (so the order of the children follows the footer layout only), shown
-    // where the next shown button belongs to another group and behind the last one. The three XAML separators are the slots behind Booru,
-    // Plugins and Status, the places they have in the default layout.
-    private Dictionary<string, Border>? _footerSeparatorAfter;
     private string? _footerArrangement;
 
     /// <summary>The footer layout of this profile (Settings › Appearance › Footer).</summary>
@@ -978,41 +979,15 @@ public partial class MainWindow
         if (MainPageOrder.SetNumbering(layout.NumberingFor(view, id => id != "navigation.booru" || booruAvailable))) ShortcutService.Publish(ShortcutService.CurrentSection);
     }
 
-    private Dictionary<string, Border> FooterSeparators()
-    {
-        if (_footerSeparatorAfter != null) return _footerSeparatorAfter;
-        var map = new Dictionary<string, Border>(StringComparer.Ordinal)
-        {
-            ["navigation.booru"] = FooterSeparatorWork, ["navigation.sources"] = FooterSeparatorSetUp, ["navigation.status"] = FooterSeparatorObserve
-        };
-        foreach (string id in MainPageOrder.CommandIds)
-        {
-            if (map.ContainsKey(id)) continue;
-            map[id] = new Border
-            {
-                Name = "FooterSeparatorAfter" + MainPageOrder.ControlStem(id),
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false, IsVisible = false
-            };
-            map[id].Classes.Add("nav-separator");
-            AutomationProperties.SetAccessibilityView(map[id], AccessibilityView.Raw);
-        }
-        return _footerSeparatorAfter = map;
-    }
-
     // The order of the children is the footer order; it changes only when the layout does (never on a resize or a page change), so the
     // keyboard focus stays where it is. Every page button is a child, a hidden one is simply not visible.
     private void ArrangeFooterButtons(FooterLayout layout)
     {
         string key = string.Join('|', layout.Order);
         if (key == _footerArrangement) return;
-        StackPanel panel = WorkspaceNavigationButtons;
-        Dictionary<string, Border> separators = FooterSeparators();
-        List<Control> desired = new();
-        foreach (string id in layout.Order)
-        {
-            desired.Add(WorkspaceControl<Button>(MainPageOrder.ControlStem(id) + "NavigationButton"));
-            desired.Add(separators[id]);
-        }
+        WorkspaceNavigationTabs panel = WorkspaceNavigationButtons;
+        List<Control> desired = layout.Order
+            .Select(id => (Control)WorkspaceControl<WorkspaceNavigationTab>(MainPageOrder.ControlStem(id) + "NavigationButton")).ToList();
         desired.Add(ToolsNavigationButton);
         desired.Add(SettingsNavigationButton);
         Control? focused = FocusManager?.GetFocusedElement() as Control;
@@ -1059,14 +1034,12 @@ public partial class MainWindow
                 TryCompleteBooruUnavailableFallback();
             }
             WorkView view = ConfiguredWorkView;
-            Button downloads = DownloadsNavigationButton;
-            Button settings = SettingsNavigationButton;
+            WorkspaceNavigationTab settings = SettingsNavigationButton;
             WorkspaceNavigationTab tools = ToolsNavigationButton;
-            StackPanel panel = WorkspaceNavigationButtons;
+            WorkspaceNavigationTabs panel = WorkspaceNavigationButtons;
             Border footer = WorkspaceNavigation;
             ComboBox modes = WorkspaceModeComboBox;
             ArrangeFooterButtons(layout);
-            Dictionary<string, Border> separatorAfter = FooterSeparators();
             // Footer order, the profile's layout (Downloads is always shown). A page the layout hides, a work view reduces or an unavailable
             // Booru has no button of its own; the first two are in More, the last is nowhere.
             var destinations = layout.Order
@@ -1086,40 +1059,30 @@ public partial class MainWindow
             bool[] direct = destinations.Select(destination => destination.Available && layout.ShowsDirectly(destination.Id, view)).ToArray();
 
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
-            bool compact = width < FooterMetric("Workspace.Footer.Breakpoint");
+            bool compact = width < FooterMetric("Workspace.Footer.CompactModeBreakpoint");
             footer.Classes.Set("footer-compact", compact);
             footer.Classes.Set("footer-narrow", width < FooterMetric("Workspace.Footer.NarrowModeBreakpoint"));
-            double buttonWidth = FooterMetric(compact ? "Workspace.Footer.CompactButtonWidth" : "Workspace.Footer.ButtonWidth");
-            // Keep each localized page label inside its fixed-width slot. IconLabel trims long labels,
-            // and CommandBindings retains the full label in the tooltip and accessible name.
-            foreach (var destination in destinations) destination.Button.Width = buttonWidth;
-            settings.Width = tools.Width = buttonWidth;
-
-            int[] groups = destinations.Select(destination => MainPageOrder.Group(destination.Id)).ToArray();
-            string[] destinationIds = destinations.Select(destination => destination.Id).ToArray();
-            bool[] SeparatorFlags(bool[] visible) => MainPageOrder.FooterSeparatorFlags(destinationIds, visible);
-            double separatorWidth = DesignTokenRuntime.Current(ActualThemeVariant).Layout.SpaceGroupGap;
-            Grid layoutGrid = (Grid)panel.Parent!;
             double bandInner = width - footer.Padding.Left - footer.Padding.Right;
             modes.Measure(Size.Infinity);
-            double available = Math.Max(0, bandInner - modes.DesiredSize.Width - layoutGrid.ColumnSpacing);
-            bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
-            FooterFitButton[] fitPages = destinations.Select((destination, index) => new FooterFitButton(destination.Id,
-                buttonWidth, buttonWidth, direct[index], destination.Available)).ToArray();
-            FooterFitButton settingsFit = new("navigation.settings", buttonWidth, buttonWidth);
-            FooterFitButton toolsFit = new("navigation.tools-menu", buttonWidth, buttonWidth);
-            Func<bool[], int> separatorCount = flags => SeparatorFlags(flags).Count(flag => flag);
-            FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
-                settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
+            double rightReservation = modes.DesiredSize.Width + WorkspaceBandGrid.ColumnSpacing;
+            double available = Math.Max(0, bandInner - rightReservation);
+            FooterFitButton[] fitPages = destinations.Select((destination, index) =>
+                destination.Button.MeasureFit(destination.Id, direct[index], destination.Available)).ToArray();
+            FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing,
+                FooterMetric("Workspace.Footer.TabInset"), FooterMetric("Workspace.Footer.TabMinInset"), fitPages,
+                "navigation.downloads", settings.MeasureFit("navigation.settings"), tools.MeasureFit("navigation.tools-menu"),
+                _config.FooterIconsOnly);
+            panel.CenterRow(fit, available, rightReservation);
             for (int index = 0; index < destinations.Length; index++)
-                if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
-            foreach (var destination in destinations.Where(destination => !destination.IsDownloads))
-                CommandBindings.Apply(destination.Button, destination.Id, iconOnly: fit.PagesIconOnly, iconWithLabel: !fit.PagesIconOnly);
-            CommandBindings.Apply(downloads, "navigation.downloads", iconOnly: fit.DownloadsIconOnly, iconWithLabel: !fit.DownloadsIconOnly);
-            CommandBindings.Apply(settings, "navigation.settings", iconOnly: fit.SettingsIconOnly, iconWithLabel: !fit.SettingsIconOnly);
-            CommandBindings.Apply(tools, "navigation.tools-menu", iconOnly: fit.ToolsIconOnly, iconWithLabel: !fit.ToolsIconOnly);
+            {
+                var destination = destinations[index];
+                if (fit.MovedToMore.Contains(destination.Id)) direct[index] = false;
+                destination.Button.ApplyFit(fit.Inset, destination.IsDownloads ? fit.DownloadsIconOnly : fit.PagesIconOnly);
+            }
+            settings.ApplyFit(fit.Inset, fit.SettingsIconOnly);
+            tools.ApplyFit(fit.Inset, fit.ToolsIconOnly);
 
-            bool hasOverflow = NeedsMore();
+            bool hasOverflow = destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
             tools.IsVisible = hasOverflow;
             string? currentOverflowId = null;
             for (int index = 0; index < destinations.Length; index++)
@@ -1143,8 +1106,6 @@ public partial class MainWindow
                 DescribeCurrentPage();
                 CommandBindings.ObservePresentation(tools, DescribeCurrentPage);
             }
-            bool[] separatorFlags = SeparatorFlags(direct);
-            for (int index = 0; index < destinations.Length; index++) separatorAfter[destinations[index].Id].IsVisible = separatorFlags[index];
             if (tools.Flyout is MenuFlyout flyout)
             {
                 foreach (MenuItem item in flyout.Items.OfType<MenuItem>())
@@ -1156,8 +1117,9 @@ public partial class MainWindow
                     item.ToggleType = current ? MenuItemToggleType.Radio : MenuItemToggleType.None;
                     item.IsChecked = current;
                 }
-                // The flyout lists only the pages that left the footer, in the groups of the base order; its separators follow the same rule.
-                bool GroupInFlyout(int group) => destinations.Where((destination, index) => groups[index] == group && destination.Available && !direct[index]).Any();
+                // The flyout lists only the pages that left the footer, grouped in the base order.
+                bool GroupInFlyout(int group) => destinations.Where((destination, index) => destination.Available && !direct[index])
+                    .Any(destination => MainPageOrder.Group(destination.Id) == group);
                 int groupCount = MainPageOrder.Groups.Count;
                 foreach (Separator separator in flyout.Items.OfType<Separator>())
                     if (separator.Tag is string tag && tag.StartsWith("nav.group-separator.", StringComparison.Ordinal)

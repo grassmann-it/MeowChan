@@ -5,6 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using System.Collections.Immutable;
+using AvaloniaPath = Avalonia.Controls.Shapes.Path;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -40,7 +43,7 @@ public sealed class WorkspaceEmptyStateThemedTests
                 Assert.Same(action, state.Action);
                 Assert.Single(state.GetVisualDescendants().OfType<Image>(), image => ReferenceEquals(image, state.Mascot));
                 Assert.Single(state.GetVisualDescendants().OfType<Button>(), button => ReferenceEquals(button, action));
-                Assert.Equal(new Control[] { state.Mascot, state.TitleText, state.Sentence, action }, state.Children.ToArray());
+                Assert.Equal(new Control[] { state.Mascot, state.TitleText, state.Sentence, action }, state.Children.Where(child => child.IsVisible));
 
                 action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(1, clicks);
@@ -78,7 +81,7 @@ public sealed class WorkspaceEmptyStateThemedTests
 
                 Assert.True(state.IsCompact);
                 Assert.Equal(Orientation.Horizontal, state.Orientation);
-                Assert.Equal(2, state.Children.Count);
+                Assert.Equal(2, state.Children.Count(child => child.IsVisible));
                 Assert.Same(state.Mascot, state.Children[0]);
                 Assert.True(state.Bounds.Height <= 104, $"the first-run band is {state.Bounds.Height} dip high");
                 Assert.True(state.Sentence!.Bounds.Bottom <= action.Bounds.Top + 0.5);
@@ -90,7 +93,7 @@ public sealed class WorkspaceEmptyStateThemedTests
                 state.IsCompact = false;
                 window.UpdateLayout();
                 Assert.Equal(Orientation.Vertical, state.Orientation);
-                Assert.Equal(new Control[] { state.Mascot, state.TitleText, state.Sentence, action }, state.Children.ToArray());
+                Assert.Equal(new Control[] { state.Mascot, state.TitleText, state.Sentence, action }, state.Children.Where(child => child.IsVisible));
             }
             finally { window.Close(); }
         });
@@ -123,44 +126,51 @@ public sealed class WorkspaceEmptyStateThemedTests
             finally { window.Close(); }
         });
 
+    [Theory]
+    [InlineData("eye", 239, 340)]
+    [InlineData("search", 400, 199)]
+    [InlineData("image", 180, 160)]
+    [InlineData("clock", 400, 120)]
+    public void AShortOrNarrowSurfaceShowsItsDrawnGlyph(string role, double width, double height) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "Choose a thread.", iconRole: role);
+            Grid area = new() { Width = width, Height = height, Children = { state } };
+            Window window = new() { Width = 900, Height = 600, Content = area };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+
+                Assert.False(state.Mascot.IsEffectivelyVisible);
+                Assert.Null(state.Mascot.Source);
+                Assert.True(state.Sentence!.IsEffectivelyVisible);
+                AssertGlyph(state, role);
+            }
+            finally { window.Close(); }
+        });
+
     [Fact]
-    public void HiddenMascotsReleaseTheirSourceAndKeepTheCopyAndActionDuringModeChanges() =>
+    public void AShortScrollViewportShowsTheGlyphUntilThePaneHasRoomForTheMascot() =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             string originalMode = MascotStore.Mode;
-            Button action = new() { Content = "Open reader" };
-            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "Choose a thread.", action);
-            state.Title = "Open a thread";
-            Window window = new() { Width = 180, Height = 300, Content = state };
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "No results.", iconRole: "search");
+            ScrollViewer scroll = new() { Content = state, Height = 160 };
+            Window window = new() { Width = 900, Height = 600, Content = scroll };
             try
             {
-                MascotStore.SetMode(Config.MascotModeHidden);
+                MascotStore.SetMode(Config.MascotModeBuiltin);
                 window.Show();
                 window.UpdateLayout();
-                Image mascot = Assert.IsType<Image>(state.Mascot);
-                Assert.Contains(WorkspaceEmptyState.NarrowClass, state.Classes);
-                Assert.Equal(32, mascot.Width);
-                Assert.False(mascot.IsEffectivelyVisible);
-                Assert.Null(mascot.Source);
-                Assert.True(state.TitleText!.IsEffectivelyVisible);
-                Assert.True(state.Sentence!.IsEffectivelyVisible);
-                Assert.True(action.IsEffectivelyVisible);
-                double hiddenHeight = state.Bounds.Height;
-
-                MascotStore.SetMode(Config.MascotModeBuiltin);
+                Assert.False(state.Mascot.IsEffectivelyVisible);
+                AssertGlyph(state, "search");
+                scroll.Height = 300;
                 window.UpdateLayout();
-                Assert.True(mascot.IsEffectivelyVisible);
-                Assert.Same(ThemeLogo.BitmapFor(mascot.ActualThemeVariant), mascot.Source);
-                Assert.True(state.Bounds.Height > hiddenHeight);
-
-                MascotStore.SetMode(Config.MascotModeHidden);
-                window.UpdateLayout();
-                Assert.False(mascot.IsEffectivelyVisible);
-                Assert.Null(mascot.Source);
-                Assert.Equal(hiddenHeight, state.Bounds.Height);
-                Assert.Same(action, state.Action);
-                Assert.Equal("Choose a thread.", AutomationProperties.GetHelpText(state));
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Same(ThemeLogo.BitmapFor(state.Mascot.ActualThemeVariant), state.Mascot.Source);
             }
             finally
             {
@@ -168,4 +178,143 @@ public sealed class WorkspaceEmptyStateThemedTests
                 MascotStore.SetMode(originalMode);
             }
         });
+
+    [Fact]
+    public void AnOwnMascotAndTheWarningSurviveThemeAndModeChanges() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            string originalMode = MascotStore.Mode;
+            string root = Path.Combine(profile.Path, MascotStore.DirectoryName);
+            Directory.CreateDirectory(root);
+            File.WriteAllBytes(Path.Combine(root, "cat.png"), MascotStoreTests.Png(48, 48, SkiaSharp.SKColors.Red));
+            File.WriteAllBytes(Path.Combine(root, MascotStore.ManifestFileName), MascotStore.SerializeManifest(
+                new MascotManifest("test", "Test", "1.0.0", "Tester", "CC0-1.0", string.Empty,
+                    ImmutableDictionary<MascotSlot, string>.Empty.Add(MascotSlot.Light, "cat.png"))));
+            Button action = new() { Name = "Retry", Content = "Retry" };
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Unavailable", "The image could not be opened.", action, iconRole: "image");
+            state.Title = "Unavailable";
+            state.IsError = true;
+            Window window = new() { Width = 900, Height = 600, Content = state, RequestedThemeVariant = ThemeVariant.Light };
+            try
+            {
+                MascotStore.Bind(profile.Path, Config.MascotModeCustom);
+                window.Show();
+                window.UpdateLayout();
+
+                var custom = MascotStore.TryBitmap(MascotSlot.Light);
+                Assert.NotNull(custom);
+                Assert.Same(custom, state.Mascot.Source);
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.NotSame(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), state.Mascot.Source);
+                AssertGlyph(state, WorkspaceIcons.SeverityWarning);
+
+                window.RequestedThemeVariant = ThemeVariant.Dark;
+                window.UpdateLayout();
+                Assert.Same(custom, state.Mascot.Source);
+
+                MascotStore.SetMode(Config.MascotModeHidden);
+                window.UpdateLayout();
+                Assert.False(state.Mascot.IsEffectivelyVisible);
+                Assert.Null(state.Mascot.Source);
+                AssertGlyph(state, WorkspaceIcons.SeverityWarning);
+                Assert.Same(action, state.Action);
+                Assert.True(action.IsEffectivelyVisible);
+                Assert.Equal("The image could not be opened.", AutomationProperties.GetHelpText(state));
+
+                MascotStore.SetMode(Config.MascotModeBuiltin);
+                window.UpdateLayout();
+                Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Dark), state.Mascot.Source);
+            }
+            finally
+            {
+                window.Close();
+                MascotStore.Unbind();
+                MascotStore.SetMode(originalMode);
+            }
+        });
+
+    [Theory]
+    [InlineData("eye")]
+    [InlineData("archive")]
+    [InlineData("search")]
+    [InlineData("image")]
+    public void AFullSurfacePrefersTheMascotButSwitchesToItsOwnGlyphWhenDisabled(string role) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalMode = MascotStore.Mode;
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "Nothing to show.", iconRole: role);
+            Window window = new() { Width = 900, Height = 600, Content = state };
+            try
+            {
+                MascotStore.SetMode(Config.MascotModeBuiltin);
+                window.Show();
+                window.UpdateLayout();
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Same(ThemeLogo.BitmapFor(state.Mascot.ActualThemeVariant), state.Mascot.Source);
+
+                MascotStore.SetMode(Config.MascotModeHidden);
+                window.UpdateLayout();
+                Assert.False(state.Mascot.IsEffectivelyVisible);
+                Assert.Null(state.Mascot.Source);
+                AssertGlyph(state, role);
+            }
+            finally
+            {
+                window.Close();
+                MascotStore.SetMode(originalMode);
+            }
+        });
+
+    public static IEnumerable<object[]> StartupPages() => Enum.GetValues<MainWindow.WorkspacePage>().Select(page => new object[] { page.ToString() });
+
+    [Theory]
+    [MemberData(nameof(StartupPages))]
+    public void PageStartupShowsTheSharedPhaseAndOnePrimaryStatusAction(string pageName) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalMode = MascotStore.Mode;
+            MainWindow.WorkspacePage page = Enum.Parse<MainWindow.WorkspacePage>(pageName);
+            int opened = 0;
+            using StartupPagePlaceholder placeholder = new(page, StartupCapabilities.Initial, () => opened++);
+            Window window = new() { Width = 900, Height = 600, Content = placeholder };
+            try
+            {
+                MascotStore.SetMode(Config.MascotModeBuiltin);
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                WorkspaceEmptyState state = Assert.Single(placeholder.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Null(state.Title);
+                Assert.Equal("StartupPlaceholderPhase", state.Sentence!.Name);
+                Assert.False(string.IsNullOrWhiteSpace(state.Sentence.Text));
+                Button status = Assert.IsType<Button>(state.Action);
+                Assert.Contains("primary", status.Classes);
+                Assert.Equal(HorizontalAlignment.Center, status.HorizontalContentAlignment);
+                Assert.InRange(Math.Abs(status.Bounds.Width - state.Bounds.Width), 0, 1);
+                Assert.True(status.IsEffectivelyVisible);
+                status.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, opened);
+            }
+            finally
+            {
+                window.Close();
+                MascotStore.SetMode(originalMode);
+            }
+        });
+
+    private static void AssertGlyph(WorkspaceEmptyState state, string role)
+    {
+        IconGlyph icon = Assert.Single(state.GetVisualDescendants().OfType<IconGlyph>(), glyph =>
+            glyph.Classes.Contains("workspace-empty-glyph") && glyph.IsEffectivelyVisible);
+        Assert.Equal(role, icon.Role);
+        AvaloniaPath path = Assert.IsType<AvaloniaPath>(icon.Child);
+        Assert.NotNull(path.Stroke);
+        Assert.True(path.Data?.Bounds.Width > 0);
+        Assert.True(path.Bounds.Width > 0);
+    }
 }

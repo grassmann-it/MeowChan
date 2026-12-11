@@ -607,7 +607,8 @@ public partial class ArchivePage
     // A list with its "Go to post" footer: Enter and a double click on a row do the same as the button.
     private sealed class ThreadInfoListPane : StackPanel
     {
-        private readonly TextBlock _empty = new() { Text = Texts.T("readerThreadInfo.empty"), Classes = { "workspace-meta" }, IsVisible = false };
+        private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("ThreadInfoEmpty",
+            Texts.T("readerThreadInfo.empty"), iconRole: "file-text");
         private readonly Button _jump = new() { Content = Texts.T("readerThreadInfo.jump"), IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Right };
 
         internal ThreadInfoListPane(string listId, string name, string jumpId)
@@ -626,6 +627,7 @@ public partial class ArchivePage
             _jump.Click += (_, _) => RaiseJump();
             ListRowActions.OnActivate(Results, RaiseJump);
             Results.SelectionChanged += (_, _) => _jump.IsEnabled = Results.SelectedItem != null;
+            _empty.IsVisible = false;
             Children.Add(_empty);
             Children.Add(Results);
             Children.Add(_jump);

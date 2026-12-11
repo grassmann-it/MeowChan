@@ -83,7 +83,7 @@ public sealed partial class MediaPage
         AutomationProperties.SetLiveSetting(_selectionReason, AutomationLiveSetting.Polite);
         // The action row exists only while something is selected: the counter and the actions share one line (the how-to is the tag action's tooltip).
         // It is as high as the summary line it replaces (Workspace.Size.Control, 32), so the grid does not move when the selection starts or ends.
-        _selectionRow[!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.Control");
+        _selectionRow[!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         foreach (Button button in SelectionTools().Append(_selMore))

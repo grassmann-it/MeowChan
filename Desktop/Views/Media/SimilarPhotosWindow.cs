@@ -745,7 +745,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     {
         _stageStatusKey = key;
         if (_stagePreview.IsFocused) _stage.Focus();
-        _stage.ShowPlaceholder(Texts.T(key));
+        if (key == "archive.previewUnavailable") _stage.ShowUnavailable(Texts.T(key));
+        else _stage.ShowPlaceholder(Texts.T(key));
         _stagePreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
     }
 

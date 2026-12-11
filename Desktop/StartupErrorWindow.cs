@@ -62,10 +62,15 @@ public sealed class StartupErrorWindow : Window
         _detail.Classes.Add("workspace-error");
         // The failure is the window's whole subject, so it is the scrolling body rather than
         // a capped local strip; heading and exit stay fixed around it. It is an error surface, not a plain section.
+        WorkspaceEmptyState error = new()
+        {
+            Name = "StartupErrorState", IsError = true, DeferMascot = true,
+            Children = { _detail }
+        };
         _errorPanel = new Border
         {
             [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
-            Child = _detail
+            Child = error
         };
         _errorPanel.Classes.Add("workspace-error");
         _copyButton = new Button { Name = "StartupErrorCopy" };

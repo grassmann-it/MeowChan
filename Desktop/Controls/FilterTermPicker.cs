@@ -55,6 +55,7 @@ internal class FilterTermPicker : Button
     private readonly RadioButton _asInclude;
     private readonly RadioButton _asExclude;
     private readonly TextBlock _empty;
+    private readonly WorkspaceEmptyState _emptyState;
     private readonly TextBlock _hint;
     private readonly TextBlock _error;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
@@ -75,7 +76,9 @@ internal class FilterTermPicker : Button
         _list = new ListBox { Name = partPrefix + "List", MaxHeight = 220, SelectionMode = SelectionMode.Single };
         _asInclude = new RadioButton { Name = partPrefix + "Include", IsChecked = true };
         _asExclude = new RadioButton { Name = partPrefix + "Exclude" };
-        _empty = new TextBlock { Name = partPrefix + "Empty", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
+        _emptyState = WorkspaceEmptyState.CreateInline(partPrefix + "EmptyState", partPrefix + "Empty", "search");
+        _emptyState.IsVisible = false;
+        _empty = _emptyState.Sentence!;
         _hint = new TextBlock { Name = partPrefix + "Hint", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
         _error = new TextBlock { Name = partPrefix + "Error", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
         VerticalAlignment = VerticalAlignment.Center;
@@ -93,7 +96,7 @@ internal class FilterTermPicker : Button
             new TrimTipTextBlock { Text = item?.Label ?? string.Empty, MaxWidth = 320 }));
         _list.ContainerPrepared += OnContainerPrepared;
         StackPanel modes = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _asInclude, _asExclude } };
-        StackPanel body = new() { Spacing = 8, MinWidth = 280, MaxWidth = 360, Children = { _search, _list, _empty, modes, _hint, _status, _error } };
+        StackPanel body = new() { Spacing = 8, MinWidth = 280, MaxWidth = 360, Children = { _search, _list, _emptyState, modes, _hint, _status, _error } };
         _flyout.Content = body;
         PopupToggle.BindFlyout(this, _flyout);
         Focusable = true; // the keyboard path opens the picker (Enter/Space on the focused button)
@@ -389,7 +392,8 @@ internal class FilterTermPicker : Button
                 : choices.Count > 0 && !HasAmbiguousPeople(query) ? NextChoice(items, -1, 1) : -1;
             _status.Text = _tagsOnly ? null : Status();
             _status.IsVisible = _status.Text != null;
-            _empty.IsVisible = choices.Count == 0;
+            _emptyState.IsVisible = choices.Count == 0;
+            _emptyState.IsError = _tagsOnly && snapshot == null;
             bool typed = TagSuggestionIndex.QueryKey(query) != null;
             _empty.Text = _tagsOnly
                 ? snapshot == null ? Texts.T("tags.filter.unavailable")

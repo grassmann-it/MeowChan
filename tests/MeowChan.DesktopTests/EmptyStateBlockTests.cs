@@ -45,7 +45,7 @@ public sealed class EmptyStateBlockTests
                 Assert.Same(sentence, state.Sentence);
                 Assert.Equal("No collection matches the filters.", sentence.Text);
                 Assert.Same(reset, state.Action);
-                Assert.Equal(2, state.Children.Count);
+                Assert.Equal(new Control[] { state.Mascot, sentence, reset }, state.Children.Where(child => child.IsVisible));
                 Assert.True(reset.TranslatePoint(default, state)!.Value.Y >= sentence.Bounds.Bottom, "the action stands below the sentence");
                 Assert.True(reset.IsEffectivelyVisible && reset.IsEnabled && reset.Focusable);
                 Assert.Equal("Reset filters", reset.Content);
@@ -54,9 +54,9 @@ public sealed class EmptyStateBlockTests
 
                 Button other = new() { Content = "Open settings" };
                 state.Show("Still empty.", other);
-                Assert.Equal(new Control[] { sentence, other }, state.Children.ToArray());
+                Assert.Equal(new Control[] { state.Mascot, sentence, other }, state.Children.Where(child => child.IsVisible));
                 state.Show("Nothing here.");
-                Assert.Equal(new Control[] { sentence }, state.Children.ToArray());
+                Assert.Equal(new Control[] { state.Mascot, sentence }, state.Children.Where(child => child.IsVisible));
                 Assert.Null(state.Action);
             }
             finally { window.Close(); }
@@ -82,7 +82,7 @@ public sealed class EmptyStateBlockTests
         state.Show("Empty.", action);
         Assert.Empty(old.Children);
         Assert.Equal("Empty.", state.Sentence!.Text);
-        Assert.Same(state.Sentence, state.Children[0]);
+        Assert.Same(state.Sentence, Assert.Single(state.Children.OfType<TextBlock>()));
         Assert.Same(action, state.Action);
         WorkspaceEmptyState named = WorkspaceEmptyState.Create(null, "x", sentenceName: "OwnSentence");
         Assert.Equal("OwnSentence", named.Sentence!.Name);

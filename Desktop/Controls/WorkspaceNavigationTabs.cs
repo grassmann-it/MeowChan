@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -13,6 +16,12 @@ internal sealed class WorkspaceNavigationTabs : StackPanel
 {
     protected override Type StyleKeyOverride => typeof(StackPanel);
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    internal void CenterRow(FooterFitResult fit, double available, double rightReservation)
+    {
+        // Offset the centered row toward the band center as far as the selector's column allows.
+        Margin = new Thickness(Math.Clamp(available - fit.Width, 0, rightReservation), 0, 0, 0);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -50,6 +59,24 @@ internal sealed class WorkspaceNavigationTab : Button
 
     protected override Type StyleKeyOverride => typeof(Button);
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    internal FooterFitButton MeasureFit(string id, bool direct = true, bool available = true)
+    {
+        CommandBindings.Apply(this, id, iconWithLabel: true);
+        var face = (IconLabel)Content!;
+        face.Label.TextTrimming = TextTrimming.None;
+        // Attach the command face to the presenter before measuring the inherited typography.
+        ApplyTemplate();
+        if (Presenter is { } presenter && !ReferenceEquals(presenter.Child, face))
+            presenter.UpdateChild();
+        return new FooterFitButton(id, face.WidthForLabel(true), face.WidthForLabel(false), direct, available);
+    }
+
+    internal void ApplyFit(double inset, bool iconOnly)
+    {
+        Padding = new Thickness(inset, 0);
+        ((IconLabel)Content!).ShowLabel = !iconOnly;
+    }
 
     // The More button represents the current tab while its actual destination sits in the menu.
     public bool IsPageTab { get; set; } = true;

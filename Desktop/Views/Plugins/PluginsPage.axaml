@@ -86,11 +86,11 @@
         <Expander.Header><ursa:Badge x:Name="PluginInventoryBadge" OverflowCount="2147483647"><TextBlock x:Name="PluginInventoryHeader" Margin="{StaticResource Workspace.Inset.Right12}"></TextBlock></ursa:Badge></Expander.Header>
         <ScrollViewer MaxHeight="100"><TextBlock x:Name="PluginInventoryDiagnostics" TextWrapping="Wrap" /></ScrollViewer>
       </Expander>
-      <controls:WorkspaceBanner x:Name="PluginErrorBanner" wv:WorkViewElement.Id="plugins.header.error" Type="Error" IsVisible="False" Margin="{StaticResource Workspace.Inset.Top8}">
+      <controls:WorkspaceBanner x:Name="PluginErrorBanner" wv:WorkViewElement.Id="plugins.header.error" Type="Error" ShowSeverityIcon="True" IsVisible="False" Margin="{StaticResource Workspace.Inset.Top8}">
         <ScrollViewer MaxHeight="96"><TextBlock x:Name="PluginPageError" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
       </controls:WorkspaceBanner>
     </StackPanel>
-    <controls:WorkspaceEmptyState x:Name="PluginServicesError" Grid.Row="2" IsVisible="False">
+    <controls:WorkspaceEmptyState x:Name="PluginServicesError" IsError="True" Grid.Row="2" IsVisible="False">
       <TextBlock Classes="workspace-empty-text workspace-error" AutomationProperties.LiveSetting="Assertive" />
       <Button x:Name="PluginRetryServices" Click="OnRetryServicesClick" />
     </controls:WorkspaceEmptyState>
@@ -101,7 +101,7 @@
       </Grid.ColumnDefinitions>
       <Grid x:Name="PluginListPane">
         <plugins:PluginSelectionList x:Name="PluginCards" />
-        <controls:WorkspaceEmptyState x:Name="PluginsEmptyState" IsVisible="False">
+        <controls:WorkspaceEmptyState x:Name="PluginsEmptyState" IconRole="list" IsVisible="False">
           <TextBlock x:Name="PluginsEmpty" Classes="workspace-empty-text" />
           <Button x:Name="PluginsEmptyAdd" HorizontalAlignment="Center" Click="OnAddClick" />
           <Button x:Name="PluginsEmptyReset" HorizontalAlignment="Center" Click="OnListReset" />

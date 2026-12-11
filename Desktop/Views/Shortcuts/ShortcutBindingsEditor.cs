@@ -69,14 +69,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private IReadOnlyList<string> _noteLines = Array.Empty<string>();
     private readonly Grid _header = new() { ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12 };
     private readonly ListBox _actions = new() { Name = ListName };
-    private readonly TextBlock _empty = new()
-    {
-        Name = "ShortcutsEmpty", TextWrapping = TextWrapping.Wrap, IsVisible = false,
-        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
-    };
+    private readonly WorkspaceEmptyState _empty =
+        WorkspaceEmptyState.Create("ShortcutsEmptyState", string.Empty, sentenceName: "ShortcutsEmpty", iconRole: "search");
     private readonly StackPanel _detail = new() { Spacing = 8 };
     private readonly Border _detailFrame = new() { IsVisible = false };
-    private readonly TextBlock _noSelection = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _noSelection =
+        WorkspaceEmptyState.CreateInline("ShortcutsNoSelectionState", "ShortcutsNoSelection", "list");
     private readonly TextBlock _errors = new() { Name = ErrorsName, TextWrapping = TextWrapping.Wrap };
     private readonly ShortcutKeyGestureInput _capture = new()
     {
@@ -119,7 +117,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _errors.Classes.Add("workspace-error");
         _pendingLabel.Classes.Add("workspace-help");
         _empty.Classes.Add("workspace-help");
-        _noSelection.Classes.Add("workspace-help");
+        _empty.IsVisible = false;
+        _empty.Sentence![!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
         _status.Classes.Add("workspace-meta");
         _recording.Classes.Add("workspace-status-active");
         _detailFrame.Classes.Add("workspace-section");
@@ -505,8 +504,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(editScroll, 4);
         _root.Children.Add(editScroll);
-        Localized(_noSelection, () => Texts.T("shortcuts.window.noSelection"));
-        Localized(_empty, () => Texts.T("shortcuts.window.empty"));
+        Localized(_noSelection.Sentence!, () => Texts.T("shortcuts.window.noSelection"));
+        Localized(_empty.Sentence!, () => Texts.T("shortcuts.window.empty"));
 
         // Close confirmation (unsaved changes), inline above the footer.
         var promptText = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };

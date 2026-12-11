@@ -57,7 +57,7 @@ internal static class FooterNavigationChecks
                         RequireLanguage(window, language);
                         RequireSelection(window, tools);
                         RequireResumeAction(window);
-                        RequireGroupSeparators(window, tools);
+                        RequireContinuousFooterAndMoreGroups(window, tools);
                         RequireWorkspaceMenuGroups(window);
                         RequireFooterOrderAndDigits(window);
                         RequireWorkViewFooterPolicy(window, mode, wide, scenario);
@@ -176,7 +176,7 @@ internal static class FooterNavigationChecks
         if (!tools.IsVisible || window.Bounds.Width < 640) return;
         string expected = language == "de" ? "Mehr" : "More";
         Require(tools.GetVisualDescendants().OfType<TextBlock>()
-                .Any(label => label.IsEffectivelyVisible && label.Text == expected),
+                .Any(label => label.IsEffectivelyVisible && label.Opacity > 0 && label.Bounds.Width > 0 && label.Text == expected),
             "More must retain its visible localized label at the supported workspace minimum width.");
     }
 
@@ -428,30 +428,14 @@ internal static class FooterNavigationChecks
             && origin.Y + control.Bounds.Height <= window.Bounds.Height + 1;
     }
 
-    /// <summary>Footer groups (Downloads, Archive, Media, Tagging, Booru | Rules, Sources, Plugins | Status | More, Settings):
-    /// a separator shows exactly while the group in front of it has a visible button, never two in a row, never one at an edge,
-    /// and the More flyout sets its own groups apart the same way.</summary>
-    private static void RequireGroupSeparators(MainWindow window, Button tools)
+    private static void RequireContinuousFooterAndMoreGroups(MainWindow window, Button tools)
     {
         StackPanel footer = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
-        // Every page button is followed by its separator slot (ArrangeFooterButtons): a slot is shown behind a shown button when the next shown
-        // button belongs to another group, and behind the last shown one; a hidden or reduced page has no separator.
-        var ids = window.FooterLayout.Order;
-        bool[] shown = ids.Select(id => Button(window, MeowChan.Desktop.Commands.MainPageOrder.ControlStem(id)).IsVisible).ToArray();
-        for (int index = 0; index < ids.Count; index++)
-        {
-            string stem = MeowChan.Desktop.Commands.MainPageOrder.ControlStem(ids[index]);
-            int at = footer.Children.IndexOf(footer.Children.Single(control => control.Name == stem + "NavigationButton"));
-            Control separator = footer.Children[at + 1];
-            Require(separator is Border, "No separator slot follows the footer button " + stem + ".");
-            int next = Enumerable.Range(index + 1, ids.Count - index - 1).Cast<int?>().FirstOrDefault(candidate => shown[candidate!.Value]) ?? -1;
-            bool expected = shown[index] && (next < 0 || MeowChan.Desktop.Commands.MainPageOrder.Group(ids[index]) != MeowChan.Desktop.Commands.MainPageOrder.Group(ids[next]));
-            Require(separator.IsVisible == expected, $"Footer separator behind {stem} is {(separator.IsVisible ? "shown" : "hidden")} but should be {(expected ? "shown" : "hidden")}.");
-        }
+        Require(footer.Children.All(control => control is Button), "The footer contains a separator slot.");
         Control[] visible = footer.Children.Where(control => control.IsVisible).ToArray();
-        Require(visible[0] is Button && visible[^1] is Button, "A footer separator sits at the edge of the footer.");
         for (int index = 1; index < visible.Length; index++)
-            Require(!(visible[index] is Border && visible[index - 1] is Border), "Two footer separators are adjacent.");
+            Require(Math.Abs(visible[index].Bounds.X - visible[index - 1].Bounds.Right - footer.Spacing) <= 1,
+                "The footer gap changes before " + visible[index].Name + ".");
         if (tools.Flyout is MenuFlyout flyout)
         {
             // Each flyout separator needs a visible destination before and after it.

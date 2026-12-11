@@ -19,6 +19,52 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPageSelectionLayoutTests
 {
     [Fact]
+    public void TheSelectionAndSummaryShareTheTagSearchCentreAcrossWidths() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using MediaTileEnterTests.Fixture fixture = new();
+        MediaPage page = fixture.Page;
+        page.IsAvailable = true;
+        page.ApplyLayout(page.PageLayout with { Panel = false, TagList = true, StatusLine = true }, save: false);
+        page.SetBooruMode(true, save: false);
+        ((Decorator)fixture.RootControl).Child = null;
+        Window window = new() { Content = page, Width = 1380, Height = 750 };
+        try
+        {
+            window.Show();
+            Control Find(string name) => Assert.Single(page.GetVisualDescendants().OfType<Control>(), child => child.Name == name);
+            double Y(Control row) => row.TranslatePoint(new Point(0, row.Bounds.Height / 2), page)!.Value.Y;
+            Control findTag = page.TagSidebar.Search;
+            Control second = Find("MediaSecondToolbar");
+            Control summary = Find("MediaStatusRow");
+            Control gallery = Find("MediaSelectionGallery");
+            double? expectedCentre = null;
+            foreach ((int width, int tagsWidth) in new[] { (1380, 256), (900, 180), (1380, 256) })
+            {
+                page.ApplyLayout(page.PageLayout with { TagListWidth = tagsWidth }, save: false);
+                BooruReviewTestPlatform.Resize(window, width);
+                fixture.Grid.SelectedIndex = -1;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.True(findTag.IsEffectivelyVisible && summary.IsEffectivelyVisible);
+                Assert.InRange(Math.Abs(Y(summary) - Y(findTag)), 0, 1);
+                Assert.InRange(Math.Abs(Y(summary) - Y(second)), 0, 1);
+                expectedCentre ??= Y(findTag);
+                Assert.InRange(Math.Abs(expectedCentre.Value - Y(findTag)), 0, 1);
+
+                fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.LocalIndex;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(gallery.IsEffectivelyVisible);
+                Assert.InRange(Math.Abs(Y(gallery) - Y(findTag)), 0, 1);
+                Assert.InRange(Math.Abs(expectedCentre.Value - Y(gallery)), 0, 1);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void TrashAndTheWorkingActionStayTogetherAcrossWidthsAndSelectionCounts() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

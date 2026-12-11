@@ -147,7 +147,7 @@
                                 </DataGrid.Columns>
                             </controls:RowFocusDataGrid>
                         </Border>
-                        <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" Grid.Row="1" IsHitTestVisible="False" IsVisible="False">
+                        <controls:WorkspaceEmptyState x:Name="DiagnosticsEmptyState" IconRole="severity-success" Grid.Row="1" IsHitTestVisible="False" IsVisible="False">
                             <TextBlock x:Name="DiagnosticsEmpty" Classes="workspace-empty-text" />
                         </controls:WorkspaceEmptyState>
                     </Grid>
@@ -203,7 +203,9 @@
                     </Expander>
                     <Expander x:Name="SessionFeedbackSection" wv:WorkViewElement.Id="diagnostics.session-messages" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                            <TextBlock x:Name="SessionFeedbackEmpty" Tag="feedback.empty" Classes="muted localized" TextWrapping="Wrap" />
+                            <controls:WorkspaceEmptyState IconRole="list" IsVisible="{Binding #SessionFeedbackEmpty.IsVisible}">
+                                <TextBlock x:Name="SessionFeedbackEmpty" Tag="feedback.empty" Classes="workspace-empty-text localized" />
+                            </controls:WorkspaceEmptyState>
                             <controls:RowFocusDataGrid x:Name="SessionFeedbackGrid" AutomationProperties.AutomationId="SessionFeedbackGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="80" MaxHeight="160"
                                       SelectionMode="Single" GridLinesVisibility="None" SelectionChanged="OnFeedbackSelectionChanged">
                                 <DataGrid.Columns>

@@ -15,11 +15,15 @@
               <Grid x:Name="SourcesListPane" Grid.Row="1" RowDefinitions="Auto,*">
                 <controls:WorkspaceEmptyState x:Name="SourcesEmptyState" IsVisible="False">
                     <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" />
+                    <Button x:Name="SourcesStartupStatus" Classes="primary stretch-action" HorizontalAlignment="Stretch"
+                            IsVisible="False" Click="OnSourcesStartupStatusClick" />
                     <Button x:Name="SourcesEmptyAdd" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
-                <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-empty-text" TextWrapping="Wrap" IsVisible="False"
-                           TextAlignment="Center" HorizontalAlignment="Center" Margin="{StaticResource Workspace.Inset.EmptyState}"
-                           AutomationProperties.LiveSetting="Polite" />
+                <controls:WorkspaceEmptyState x:Name="SourcesListNoMatchesState" IconRole="search"
+                                              IsVisible="{Binding #SourcesListNoMatches.IsVisible}">
+                    <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-empty-text" IsVisible="False"
+                               AutomationProperties.LiveSetting="Polite" />
+                </controls:WorkspaceEmptyState>
                 <plugins:PluginSelectionList x:Name="SourceCards" Grid.Row="1" />
               </Grid>
               <Border x:Name="SourceOverviewPanel" Grid.Column="1" Grid.Row="1" Classes="workspace-section"
@@ -96,7 +100,7 @@
                         <TextBlock x:Name="SourceMediaIntegrityScope" Classes="workspace-help" TextWrapping="Wrap" />
                         <TextBlock x:Name="SourceMediaIntegrityStatus" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="SourceMediaIntegrityRetryHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
-                        <controls:WorkspaceBanner x:Name="SourceMediaIntegrityErrorBanner" Type="Error" IsVisible="False">
+                        <controls:WorkspaceBanner x:Name="SourceMediaIntegrityErrorBanner" Type="Error" ShowSeverityIcon="True" IsVisible="False">
                             <ScrollViewer MaxHeight="80" HorizontalScrollBarVisibility="Disabled">
                                 <TextBlock x:Name="SourceMediaIntegrityError" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                             </ScrollViewer>
@@ -158,7 +162,7 @@
                         </StackPanel>
                     </Border>
                     <TextBlock Tag="sources.reachabilityNote" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
-                    <controls:WorkspaceBanner Type="Error" x:Name="SourcesActionErrorBanner" wv:WorkViewElement.Id="sources.detail.error" IsVisible="False">
+                    <controls:WorkspaceBanner Type="Error" ShowSeverityIcon="True" x:Name="SourcesActionErrorBanner" wv:WorkViewElement.Id="sources.detail.error" IsVisible="False">
                         <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="SourcesActionError" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
                     </controls:WorkspaceBanner>
                 </StackPanel>

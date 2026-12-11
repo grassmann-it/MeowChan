@@ -117,7 +117,7 @@
                     </Expander>
                     <!-- A-FR: the welcome band is the empty state of the path draft and carries no
                          action: the auto-focused input is the one focusable entry to fill it. -->
-                    <controls:WorkspaceEmptyState x:Name="SetupEmptyState" IsVisible="False">
+                    <controls:WorkspaceEmptyState x:Name="SetupEmptyState" IconRole="archive" IsVisible="False">
                         <TextBlock x:Name="SetupEmptyDescription" Classes="workspace-empty-text" />
                     </controls:WorkspaceEmptyState>
                 </StackPanel>

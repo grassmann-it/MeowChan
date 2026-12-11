@@ -367,6 +367,8 @@ public partial class MainWindow
                 : _downloadsWatcherNoNewFindings ? "downloads.watcher.visit.empty"
                 : findings.Hits == 0 ? "downloads.watcher.noFindings" : "downloads.watcher.details.filterEmpty");
             if (findings is { Hits: 0 } && target.Next is { } next) message += " · " + next;
+            DownloadsWatcherFindingsEmpty.IsError = findings is null && !loading;
+            DownloadsWatcherFindingsEmpty.IconRole = loading ? "clock" : "search";
             DownloadsWatcherFindingsEmpty.Show(message);
         }
         QueueDownloadsWatcherArrivalFocus(target);

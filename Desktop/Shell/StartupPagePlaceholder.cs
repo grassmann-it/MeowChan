@@ -6,9 +6,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -20,10 +20,8 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityObserver, IDisposable
 {
-    private readonly Action _openStatus;
-    private readonly TextBlock _title;
-    private readonly TextBlock _phase;
-    private readonly TextBlock _body;
+    private readonly WorkspaceEmptyState _state;
+    private TextBlock Phase => _state.Sentence!;
     private readonly Button _statusButton;
     private readonly TextBox? _booruDraftInput;
     private readonly Button? _booruSearchButton;
@@ -38,58 +36,29 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
         ArgumentNullException.ThrowIfNull(openStatus);
         Page = page;
         _capabilities = capabilities;
-        _openStatus = openStatus;
 
         Name = "StartupPagePlaceholder_" + page;
         AutomationProperties.SetAutomationId(this, Name);
 
-        _title = new TextBlock
-        {
-            Name = "StartupPlaceholderTitle",
-            Classes = { "page-title" }
-        };
-        _phase = new TextBlock
-        {
-            Name = "StartupPlaceholderPhase",
-            Classes = { "hint" },
-            TextWrapping = TextWrapping.Wrap
-        };
-        _body = new TextBlock
-        {
-            Name = "StartupPlaceholderBody",
-            Classes = { WorkspaceEmptyState.TextClass },
-            TextWrapping = TextWrapping.Wrap
-        };
         _statusButton = new Button
         {
             Name = "StartupPlaceholderStatusButton",
-            HorizontalAlignment = HorizontalAlignment.Center
+            Classes = { "primary" }
         };
-        AutomationProperties.SetAutomationId(_statusButton, "StartupPlaceholderStatusButton");
-        _statusButton.Click += (_, _) => _openStatus();
-
-        StackPanel header = new()
-        {
-            Classes = { "workspace-page-header" },
-            Spacing = 4,
-            Children = { _title, _phase }
-        };
-
-        StackPanel bodyStack = new()
-        {
-            Spacing = 12,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MaxWidth = 480,
-            Children = { _body }
-        };
+        AutomationProperties.SetAutomationId(_statusButton, _statusButton.Name);
+        _statusButton.Click += (_, _) => openStatus();
+        _state = WorkspaceEmptyState.Create("StartupPlaceholderState", string.Empty, _statusButton,
+            sentenceName: "StartupPlaceholderPhase", iconRole: "clock");
+        _state.Classes.Add("workspace-empty-icon-state");
+        _state.DeferMascot = true;
+        AutomationProperties.SetLiveSetting(Phase, AutomationLiveSetting.Polite);
 
         if (page == MainWindow.WorkspacePage.Booru)
         {
             _booruDraftInput = new TextBox
             {
                 Name = "StartupPlaceholderSearchDraft",
-                MinWidth = 240
+                MinWidth = 0
             };
             AutomationProperties.SetAutomationId(_booruDraftInput, "StartupPlaceholderSearchDraft");
             _booruSearchButton = new Button
@@ -100,41 +69,25 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
             AutomationProperties.SetAutomationId(_booruSearchButton, "StartupPlaceholderSearchButton");
             ToolTip.SetShowOnDisabled(_booruSearchButton, true);
 
-            StackPanel draftRow = new()
+            Grid draftRow = new()
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                HorizontalAlignment = HorizontalAlignment.Center,
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8,
                 Children = { _booruDraftInput, _booruSearchButton }
             };
-            bodyStack.Children.Add(draftRow);
-        }
-
-        Grid layout = new()
-        {
-            RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 12
-        };
-        Grid.SetRow(header, 0);
-        layout.Children.Add(header);
-        if (page != MainWindow.WorkspacePage.Settings)
-        {
-            bodyStack.Children.Add(_statusButton);
-            Grid.SetRow(bodyStack, 1);
-            layout.Children.Add(bodyStack);
+            Grid.SetColumn(_booruSearchButton, 1);
+            _state.Children.Insert(_state.Children.IndexOf(_statusButton), draftRow);
         }
 
         Border root = new()
         {
             Name = "StartupPlaceholderRoot",
-            Child = layout
+            Child = _state
         };
         root.Bind(Decorator.PaddingProperty, new DynamicResourceExtension("Workspace.Inset.Page"));
         NameScope names = new();
         NameScope.SetNameScope(this, names);
-        names.Register(_title.Name!, _title);
-        names.Register(_phase.Name!, _phase);
-        names.Register(_body.Name!, _body);
+        names.Register(Phase.Name!, Phase);
         names.Register(_statusButton.Name!, _statusButton);
         if (_booruDraftInput is { } draft) names.Register(draft.Name!, draft);
         if (_booruSearchButton is { } search) names.Register(search.Name!, search);
@@ -166,7 +119,7 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
 
         void ObserveLayout(object? sender, EventArgs args)
         {
-            if (!_phase.IsEffectivelyVisible || !_phase.IsArrangeValid || _phase.Bounds is not { Width: > 0, Height: > 0 }) return;
+            if (!Phase.IsEffectivelyVisible || !Phase.IsArrangeValid || Phase.Bounds is not { Width: > 0, Height: > 0 }) return;
             LayoutUpdated -= ObserveLayout;
             // This pending batch carries the already arranged loading line.
             queued.TrySetResult(compositor.RequestCompositionBatchCommitAsync().Rendered);
@@ -184,15 +137,10 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
     {
         string title = Texts.T(TitleKey(Page));
         string phaseText = Page == MainWindow.WorkspacePage.Settings ? Texts.T("startup.shell.settings.loading")
-            : Texts.T("startup.shell.preparing", Texts.T(PhaseKey(_capabilities)));
-        _title.Text = title;
-        _phase.Text = phaseText;
-        if (Page != MainWindow.WorkspacePage.Settings)
-        {
-            _body.Text = Texts.T(BodyKey(Page));
-            _statusButton.Content = Texts.T("startup.shell.openStatus");
-            AutomationProperties.SetName(_statusButton, Texts.T("startup.shell.openStatus"));
-        }
+            : PhaseText(_capabilities);
+        Phase.Text = phaseText;
+        _state.IsError = _capabilities.RecoveryFailed && Page != MainWindow.WorkspacePage.Settings;
+        ApplyStatusButtonText(_statusButton);
         if (_booruDraftInput != null)
         {
             string watermark = Texts.T("startup.shell.booruDraft.watermark");
@@ -225,14 +173,16 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
         _ => "nav.downloads"
     };
 
-    internal static string BodyKey(MainWindow.WorkspacePage page) => page switch
+    internal static void ApplyStatusButtonText(Button button)
     {
-        MainWindow.WorkspacePage.Media => "startup.shell.placeholder.media",
-        MainWindow.WorkspacePage.Tagging => "startup.shell.placeholder.tagging",
-        MainWindow.WorkspacePage.Booru => "startup.shell.placeholder.booru",
-        MainWindow.WorkspacePage.Rules => "startup.shell.placeholder.rules",
-        _ => "startup.shell.placeholder.sources"
-    };
+        string label = Texts.T("startup.shell.openStatus");
+        button.Content = label;
+        CommandBindings.EnsureIconBeforeText(button, "activity");
+        AutomationProperties.SetName(button, label);
+    }
+
+    internal static string PhaseText(StartupCapabilities capabilities) =>
+        Texts.T("startup.shell.preparing", Texts.T(PhaseKey(capabilities)));
 
     internal static string PhaseKey(StartupCapabilities capabilities)
     {

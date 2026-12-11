@@ -77,9 +77,20 @@ public sealed partial class MediaPage : UserControl
         Name = "MediaEmptyActions", Spacing = WorkspaceMetrics.Space8, Classes = { "workspace-empty-actions" }
     };
     // The shared empty state (centered, one sentence, one primary action); its sentence and actions are added in the constructor.
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", IconRole = "search", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", Classes = { "workspace-empty-icon-state" }, IconRole = "search", IsVisible = false };
     // Everything under the title: it is hidden while the library is empty, so the empty page shows the sentence and its action only.
+    private readonly Button _retryIndex = new() { Name = "MediaRetryIndex", Classes = { "primary" } };
+    private readonly WorkspaceEmptyState _indexState = new()
+    {
+        Name = "MediaIndexState", Classes = { "workspace-empty-icon-state" }, IconRole = "clock", IsVisible = false
+    };
     private readonly StackPanel _headerBody = new() { Spacing = 8 };
+    private readonly StackPanel _secondToolbar = new()
+    {
+        Name = "MediaSecondToolbar",
+        [!MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput)
+    };
+    private readonly StackPanel _summaryGroup = new() { Name = "MediaHeaderStatus" };
     private MediaLibrarySnapshot? _snapshot;
     private IReadOnlyList<MediaLibraryEntry> _shown = Array.Empty<MediaLibraryEntry>();
     private IReadOnlyList<MediaLibraryTile> _tiles = Array.Empty<MediaLibraryTile>();
@@ -219,11 +230,13 @@ public sealed partial class MediaPage : UserControl
         Name = "MediaPage";
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
         InitializePanelToggle(); // S-4: keep the media sidebar switch beside the layout action in the right toolbar cluster
-        // Search, order, view tools and the page menu share the one header row. Status details sit below it.
+        // The summary and the selection tools share the second toolbar row.
         _pageHeader.Children.Add(BuildToolbar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         AutomationProperties.SetLiveSetting(_selectionNote, AutomationLiveSetting.Polite);
         _pageHeader.Children.Add(_selectionNote);
+        _headerBody.Children.Add(_secondToolbar);
+        _secondToolbar.Children.Add(_summaryGroup);
         _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
         // what is applied stays in the header above it.
@@ -232,7 +245,8 @@ public sealed partial class MediaPage : UserControl
         _albumScope.HorizontalAlignment = HorizontalAlignment.Left;
         _albumScope.Click += (_, _) => ChangeAlbumScope(null);
         _headerBody.Children.Add(_albumScope);
-        _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
+        _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint());
+        _summaryGroup.Children.Add(BuildStatusRow(_status));
         if (!deferSetup) _headerBody.Children.Add(BuildManagedMatchesLink());
         _headerBody.Children.Add(filterSurface);
         _exportAll.Click += async (_, _) => await ExportAllAsync();
@@ -297,7 +311,9 @@ public sealed partial class MediaPage : UserControl
         body.Children.Add(_mediaAccessibleHeading);
         AutomationProperties.SetAccessibilityView(_mediaAccessibleHeading, AccessibilityView.Content);
         AutomationProperties.SetHeadingLevel(_mediaAccessibleHeading, 1);
-        body.Children.Add(_grid); body.Children.Add(_emptyState);
+        _retryIndex.Click += (_, _) => BuildTask = BuildAsync(force: true);
+        CommandBindings.EnsureIconBeforeText(_retryIndex, "refresh-cw");
+        body.Children.Add(_grid); body.Children.Add(_emptyState); body.Children.Add(_indexState);
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
         Border surface = new() { Name = "MediaGridSurface", Child = body, [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.WorkArea"), Classes = { "workspace-section-flush", "workspace-pane" } };
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
@@ -354,7 +370,7 @@ public sealed partial class MediaPage : UserControl
         StackPanel selectionBar = BuildSelectionBar();
         _selectionBar = selectionBar;
         TrackHeaderGroupVisibility(selectionBar);
-        _headerBody.Children.Add(selectionBar);
+        _secondToolbar.Children.Insert(0, selectionBar);
         if (_deferSetup && !_deferSetupPending) LocalizeSelectionActions();
     }
 
@@ -1308,6 +1324,16 @@ public sealed partial class MediaPage : UserControl
         _emptyState.RefreshAutomation();
         _empty.IsVisible = showEmpty;
         _emptyState.IsVisible = showEmpty;
+        bool firstIndexFailed = _shown.Count == 0 && _failed;
+        bool firstIndexPending = _snapshot == null && (_building != null || _loadingCache || !_available);
+        _indexState.IsVisible = !showEmpty && (firstIndexFailed || firstIndexPending);
+        if (_indexState.IsVisible)
+        {
+            _indexState.IsError = firstIndexFailed;
+            _retryIndex.Content = Texts.T("media.refresh");
+            _indexState.Show(Texts.T(firstIndexFailed ? "media.failed" : _loadingCache ? "media.cache.loading"
+                : _building != null ? "archive.index.updating" : "media.notReady"), firstIndexFailed ? _retryIndex : null);
+        }
         // An empty library points to Downloads and Archive; a filter that matches nothing offers to reset it (C3).
         _emptyActions.IsVisible = showEmpty;
         _goDownloads.IsVisible = !_filterActive && !boundaryEmpty && GoToDownloadsRequested != null;

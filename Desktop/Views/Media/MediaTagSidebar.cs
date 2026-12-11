@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -45,15 +46,16 @@ internal sealed class MediaTagSidebar : UserControl
     private readonly TwoWayToggle _sort = new() { Name = "MediaTagSidebarSort", VerticalAlignment = VerticalAlignment.Center };
     private readonly SearchBox _search = new() { Name = "MediaTagSidebarSearch", Debounce = TimeSpan.FromMilliseconds(150), MaxLength = MediaFilterTerm.MaximumSourceTagLength };
     private readonly TextBlock _status = new() { Name = "MediaTagSidebarStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaTagSidebarEmpty", string.Empty, iconRole: "tag");
     private readonly ListBox _list = new() { Name = "MediaTagSidebarList", SelectionMode = SelectionMode.Single };
-    /// <summary>The title and the order box: one row while they fit, two when the list is narrow (decided in MeasureOverride).</summary>
+    /// <summary>The title and search occupy the first two toolbar lines. The narrow sort selector is below both.</summary>
     private readonly Grid _head = new()
     {
-        RowDefinitions = new RowDefinitions("Auto,Auto"),
+        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"),
         ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-        ColumnSpacing = WorkspaceMetrics.Space8,
-        RowSpacing = WorkspaceMetrics.Space4
+        ColumnSpacing = WorkspaceMetrics.Space8
     };
+    private readonly Border _narrowSortGap = ToolbarGap();
     private readonly Border _body;
     private readonly HashSet<MediaTagGroup> _showAll = new();
     private readonly HashSet<MediaTagGroup> _collapsed = new();
@@ -61,7 +63,7 @@ internal sealed class MediaTagSidebar : UserControl
     private IReadOnlyList<MediaFilterTerm> _terms = Array.Empty<MediaFilterTerm>();
     private IReadOnlyList<MediaTagListItem> _items = Array.Empty<MediaTagListItem>();
     private ContextMenuTarget? _menuTarget;
-    private bool _localizing;
+    private bool _localizing, _counting;
 
     /// <summary>Called for a gesture on a tag row: the row's term (included polarity) and the change the gesture makes.</summary>
     internal Action<MediaFilterTerm, MediaTagListChange>? Changed { get; set; }
@@ -100,21 +102,46 @@ internal sealed class MediaTagSidebar : UserControl
         Name = "MediaTagSidebar";
         _search.ShowSearchIcon = true;
         _search.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _search[!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
+        _head.Children.Add(new Border
+        {
+            IsHitTestVisible = false,
+            [!HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput)
+        });
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _head.Children.Add(_title);
-        _head.Children.Add(_sort); Grid.SetColumn(_sort, 1);
+        Grid.SetColumn(_sort, 1);
         _list.ItemTemplate = new FuncDataTemplate<MediaTagListItem>((_, _) => new MediaTagListRowView(), supportsRecycling: true);
         _list.ContainerPrepared += (_, e) =>
         {
             if (e.Index >= 0 && e.Index < _items.Count) Describe(e.Container, _items[e.Index]);
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space8 };
+        // The search occupies the second row in both widths. The narrow sort selector moves below it.
+        Grid.SetRow(_search, 2);
+        Grid.SetColumnSpan(_search, 2);
+        Border searchGap = ToolbarGap();
+        Grid.SetRow(searchGap, 1);
+        Grid.SetRow(_narrowSortGap, 3);
+        _head.Children.Add(searchGap);
+        _head.Children.Add(_narrowSortGap);
+        _head.Children.Add(_sort);
+        _head.Children.Add(_search);
+        Grid layout = new()
+        {
+            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
+            [!Grid.RowSpacingProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutSpaceControlGap)
+        };
         layout.Children.Add(_head);
-        layout.Children.Add(_search); Grid.SetRow(_search, 1);
-        layout.Children.Add(_status); Grid.SetRow(_status, 2);
-        layout.Children.Add(_list); Grid.SetRow(_list, 3);
-        _body = new Border { Child = layout, Padding = new Thickness(WorkspaceMetrics.Space12), Classes = { "workspace-section-flush" } };
+        layout.Children.Add(_status); Grid.SetRow(_status, 1);
+        Panel listArea = new() { Children = { _list, _empty } };
+        Grid.SetRow(listArea, 2);
+        layout.Children.Add(listArea);
+        _body = new Border
+        {
+            Child = layout, Classes = { "workspace-section-flush" },
+            [!Border.PaddingProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage)
+        };
         Content = _body;
         _sort.SelectionChanged += (_, _) =>
         {
@@ -140,22 +167,28 @@ internal sealed class MediaTagSidebar : UserControl
     }
 
     /// <summary>
-    /// The head shares one row with the order box while there is room and gives the box a full line under the title below
-    /// <see cref="SharedHeadWidth"/>. The decision is taken before the children are measured, so one layout pass already shows
-    /// the narrow arrangement; a new width always measures this control again, so dragging the list edge re-evaluates it.
+    /// The title and sort share the first row when the width reaches <see cref="SharedHeadWidth"/>.
+    /// In a narrower sidebar the sort moves below the search, which stays on the second line.
     /// </summary>
     protected override Size MeasureOverride(Size availableSize)
     {
         bool shared = availableSize.Width - _body.Padding.Left - _body.Padding.Right >= SharedHeadWidth;
-        Grid.SetRow(_sort, shared ? 0 : 1);
+        Grid.SetRow(_sort, shared ? 0 : 4);
         Grid.SetColumn(_sort, shared ? 1 : 0);
         Grid.SetColumnSpan(_sort, shared ? 1 : 2);
         _sort.HorizontalAlignment = shared ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        _narrowSortGap.IsVisible = !shared;
         // On its own line the box is the only content of the right column: zero it so the title keeps the whole width instead of
         // sharing it with a column nothing stands in.
         _head.ColumnDefinitions[1].Width = shared ? GridLength.Auto : new GridLength(0);
         return base.MeasureOverride(availableSize);
     }
+
+    private static Border ToolbarGap() => new()
+    {
+        IsHitTestVisible = false,
+        [!HeightProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutSpaceControlGap)
+    };
 
     internal void Localize()
     {
@@ -186,10 +219,8 @@ internal sealed class MediaTagSidebar : UserControl
 
     internal void SetCounting(bool counting)
     {
-        string? text = counting ? Texts.T("media.tags.counting") : null;
-        if (_status.Text == text) return;
-        _status.Text = text;
-        _status.IsVisible = text != null;
+        _counting = counting;
+        UpdateEmptyState();
     }
 
     /// <summary>The terms of the filter now (which rows are held, and their polarity).</summary>
@@ -203,12 +234,13 @@ internal sealed class MediaTagSidebar : UserControl
     {
         MediaTagListOptions options = new(Sort, _search.Text, Math.Max(1, Top()), _showAll, _collapsed);
         IReadOnlyList<MediaTagListItem> items = MediaTagList.Arrange(_counts, _terms, options, OwnName);
-        if (items.SequenceEqual(_items)) return;
+        if (items.SequenceEqual(_items)) { UpdateEmptyState(); return; }
         string? selected = (_list.SelectedItem as MediaTagListItem)?.Identity;
         bool focused = _list.IsKeyboardFocusWithin;
         Control? focusedElement = focused ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control : null;
         _items = items;
         _list.ItemsSource = items;
+        UpdateEmptyState();
         if (selected == null) return;
         int index = IndexOf(selected);
         if (index < 0) return;
@@ -225,6 +257,17 @@ internal sealed class MediaTagSidebar : UserControl
             _list.ScrollIntoView(index);
             (_list.ContainerFromIndex(index) ?? (Control)_list).Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
+    }
+
+    private void UpdateEmptyState()
+    {
+        bool empty = _items.Count == 0;
+        string? text = _counting ? Texts.T("media.tags.counting") : null;
+        _status.Text = text;
+        _status.IsVisible = !empty && text != null;
+        _empty.IsVisible = empty;
+        _empty.IconRole = _counting ? "clock" : "tag";
+        if (empty) _empty.Sentence!.Text = text ?? Texts.T("media.tags.none");
     }
 
     private int IndexOf(string identity)

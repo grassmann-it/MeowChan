@@ -45,17 +45,15 @@ internal sealed class TagToggleSurface : IDisposable
         Model = new TagToggleList(many);
         List = new TagToggleListBox { Name = name + "List", MinHeight = 96 };
         Summary = new TextBlock { Name = name + "Summary", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
-        Empty = new TextBlock
-        {
-            Name = name + "Empty", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), IsVisible = false,
-            Classes = { "workspace-empty-text" },
-            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
-        };
+        _emptyState = WorkspaceEmptyState.Create(name + "EmptyState", string.Empty, sentenceName: name + "Empty", iconRole: "tag");
+        _emptyState.IsVisible = false;
+        Empty = _emptyState.Sentence!;
+        Empty[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
         Notice = new TextBlock { Name = name + "Notice", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         Undo = new Button { Name = name + "Undo", IsVisible = false };
         AutomationProperties.SetLiveSetting(Summary, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(Notice, AutomationLiveSetting.Polite);
-        ListArea = new Grid { Children = { List, Empty } };
+        ListArea = new Grid { Children = { List, _emptyState } };
         Sort = TagSortChoice.Create(name + "Sort");
         SummaryRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         SummaryRow.Children.Add(Summary);
@@ -70,6 +68,7 @@ internal sealed class TagToggleSurface : IDisposable
     internal TagToggleListBox List { get; }
     internal TextBlock Summary { get; }
     internal TextBlock Empty { get; }
+    private readonly WorkspaceEmptyState _emptyState;
     /// <summary>What the last change did, or that it was undone.</summary>
     internal TextBlock Notice { get; }
     internal Button Undo { get; }
@@ -169,7 +168,7 @@ internal sealed class TagToggleSurface : IDisposable
         Empty.Text = Model.Snapshot == null || Model.Rows.Count > 0 ? string.Empty
             : Model.TagCount == 0 ? Texts.T("tags.dialog.empty")
             : Texts.T(_canCommitEntry ? "tags.dialog.noMatch" : "tags.dialog.noMatchOnly", filter);
-        Empty.IsVisible = Empty.Text.Length > 0;
+        _emptyState.IsVisible = Empty.Text.Length > 0;
     }
 
     /// <summary>After an undo the button is gone: the cursor goes back to the undone tag, or to the tag field.</summary>

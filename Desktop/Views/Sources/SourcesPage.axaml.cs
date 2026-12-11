@@ -152,6 +152,9 @@ public partial class SourcesPage : UserControl
         RenderDetails();
     }
 
+    internal Action? OpenStartupStatus { get; set; }
+    private void OnSourcesStartupStatusClick(object? sender, RoutedEventArgs e) => OpenStartupStatus?.Invoke();
+
     private void PresentSourceRows()
     {
         bool empty = _rows.Count == 0;
@@ -163,7 +166,14 @@ public partial class SourcesPage : UserControl
                 : Texts.T(SourcePluginManagement.HasPluginInventory && SourcePluginManagement.CatalogEntries.Count == 0
                     ? "plugins.noPlugins" : "sources.empty");
         SourceList.IsVisible = !empty;
-        this.FindControl<Desktop.Controls.WorkspaceEmptyState>("SourcesEmptyState")!.IsVisible = empty;
+        var emptyState = this.FindControl<Desktop.Controls.WorkspaceEmptyState>("SourcesEmptyState")!;
+        emptyState.IsError = _chanSourcesUnreadable;
+        emptyState.IconRole = _earlySourcesStateActive && !_pluginsReady ? "clock" : "list";
+        emptyState.IsVisible = empty;
+        Button status = this.FindControl<Button>("SourcesStartupStatus")!;
+        status.IsVisible = empty && _earlySourcesStateActive && !_pluginsReady && OpenStartupStatus != null;
+        this.FindControl<Button>("SourcesEmptyAdd")!.IsVisible = !status.IsVisible;
+        if (status.IsVisible) StartupPagePlaceholder.ApplyStatusButtonText(status);
         _sourceListRows = _rows.OrderBy(row => row.Name, StringComparer.Create(Texts.Culture, ignoreCase: true))
             .ThenBy(row => row.Id, StringComparer.Ordinal).Select(CreateListRow).ToArray();
         SourcePluginManagement.PresentSourceRows(_sourceListRows);

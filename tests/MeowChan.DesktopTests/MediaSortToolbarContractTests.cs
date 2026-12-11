@@ -236,8 +236,7 @@ public sealed class MediaSortToolbarContractTests
                 // Order follows search and filter; the page menu and the panel switches end the row.
                 var more = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaMore");
                 Assert.True(more.IsEffectivelyVisible);
-                if (!page.ToolbarStacked)
-                    Assert.True(directionRight <= pin.TranslatePoint(default, toolbar)!.Value.X + 0.5);
+                Assert.True(directionRight <= pin.TranslatePoint(default, toolbar)!.Value.X + 0.5);
                 Assert.True(pin.TranslatePoint(new Point(pin.Bounds.Width, 0), toolbar)!.Value.X
                     <= more.TranslatePoint(default, toolbar)!.Value.X + 0.5);
                 Control switches = Assert.IsAssignableFrom<Control>(page.BooruModeButton.Parent);

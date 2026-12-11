@@ -10,6 +10,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -42,14 +43,9 @@ internal sealed partial class GalleryViewer
     private readonly Image _spreadCurrent = new() { Name = "GallerySpreadCurrent", Stretch = Stretch.Uniform };
     private readonly Image _spreadNeighbor = new() { Name = "GallerySpreadNeighbor", Stretch = Stretch.Uniform };
     private readonly LayoutTransformControl _spreadNeighborSlot = new();
-    private readonly TextBlock _spreadMissing = new()
-    {
-        Name = "GallerySpreadMissing", TextWrapping = TextWrapping.Wrap,
-        TextAlignment = TextAlignment.Center,
-        // Workspace.Overlay is white in Light theme, so keep readable theme foreground instead of white Media.PlaceholderText.
-        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"),
-        HorizontalAlignment = HorizontalAlignment.Center
-    };
+    private readonly WorkspaceEmptyState _spreadMissing =
+        WorkspaceEmptyState.Create("GallerySpreadMissingState", string.Empty,
+            sentenceName: "GallerySpreadMissing", iconRole: "image");
     private readonly Border _spreadMissingPlate = new()
     {
         Name = "GallerySpreadMissingPlate",
@@ -115,14 +111,9 @@ internal sealed partial class GalleryViewer
 
     private void InitializeSpreadStage()
     {
-        Control missingIcon = CommandBindings.TintedIcon("image", 24, "Workspace.EmptyStateIcon");
-        missingIcon.HorizontalAlignment = HorizontalAlignment.Center;
-        _spreadMissingPlate.Child = new StackPanel
-        {
-            Spacing = WorkspaceMetrics.Space8,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { missingIcon, _spreadMissing }
-        };
+        _spreadMissing.IsError = true;
+        _spreadMissing.Margin = default;
+        _spreadMissingPlate.Child = _spreadMissing;
         _spreadStage.Children.Add(_spreadCurrent);
         _spreadNeighborSlot.Child = _spreadNeighbor;
         _spreadStage.Children.Add(_spreadNeighborSlot);
@@ -138,7 +129,7 @@ internal sealed partial class GalleryViewer
         _spreadRtl.IsChecked = _spreadMode == SpreadMode.RightToLeft;
         _spreadCover.IsVisible = CanChooseSpread && _spreadMode != SpreadMode.Single;
         _spreadCover.IsChecked = _singleSpreadCover;
-        _spreadMissing.Text = Texts.T("gallery.spread.unavailable");
+        _spreadMissing.Sentence!.Text = Texts.T("gallery.spread.unavailable");
         PresentReadingDirection(_previous, "gallery.previous", "gallery.next");
         PresentReadingDirection(_next, "gallery.next", "gallery.previous");
     }
