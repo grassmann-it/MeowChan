@@ -533,47 +533,41 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
             Assert.False(scroll.AllowAutoHide);
             Assert.True(scroll.Viewport.Width < scroll.Bounds.Width);
             double width = grid.Bounds.Width;
-            double right = RightOfGrid();
+            double right = RightOfGrid(grid);
+            double viewportWidth = scroll.Viewport.Width;
             ScrollBar vertical = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
                 bar => bar.Name == "PART_VerticalScrollBar");
-            double lower = window.ClientSize.Height;
-            Assert.True(OverflowsAt(lower));
-            double upper = lower;
-            // Header and footer may reflow as the host grows. Use the actual extent and viewport after each resize.
-            for (int attempt = 0; attempt < 8; attempt++)
-            {
-                upper = Math.Ceiling(lower + Math.Max(32, scroll.Extent.Height - scroll.Viewport.Height));
-                if (!OverflowsAt(upper)) break;
-                lower = upper;
-            }
-            Assert.True(upper > lower,
-                $"Booru still scrolls at {upper:0.##} DIP (extent {scroll.Extent}, viewport {scroll.Viewport}).");
-            while (upper - lower > 1)
-            {
-                double midpoint = Math.Floor((upper + lower) / 2);
-                if (OverflowsAt(midpoint)) lower = midpoint;
-                else upper = midpoint;
-            }
-            Assert.True(OverflowsAt(lower - 4));
-            Assert.False(OverflowsAt(upper + 4));
-            Assert.True(OverflowsAt(lower - 4));
-            Assert.False(OverflowsAt(upper + 4));
+            CheckOverflow(grid, expected: true);
 
-            double RightOfGrid() => grid.TranslatePoint(new Point(grid.Bounds.Width, 0), scroll)!.Value.X;
-
-            bool OverflowsAt(double height)
+            // The grid adds balanced rows as the viewport grows, so overflow is not monotone in window height.
+            // Cross the threshold by changing the result count at the same viewport and check both transitions twice.
+            for (int transition = 0; transition < 4; transition++)
             {
-                window.PlatformImpl!.Resize(window.ClientSize.WithHeight(height), WindowResizeReason.User);
-                Layout(window, $"booru gutter: height {height:0.##} DIP");
-                Assert.Equal(height, window.ClientSize.Height, precision: 1);
-                Assert.Equal(width, grid.Bounds.Width, precision: 1);
-                Assert.Equal(right, RightOfGrid(), precision: 1);
+                bool overflow = transition % 2 == 1;
+                int count = overflow ? 20 : 1;
+                harness.Serve(pages: 1, perPage: count);
+                await BooruTestSupport.SearchAsync(page.Model.Search, $"fixture_{transition}");
+                Layout(window, $"booru gutter: {count} search results");
+                BooruTilePanel current = Assert.IsType<BooruTilePanel>(page.View.TilePanel);
+                Assert.Equal(count, current.Children.Count);
+                CheckOverflow(current, overflow);
+            }
+
+            double RightOfGrid(BooruTilePanel current) =>
+                current.TranslatePoint(new Point(current.Bounds.Width, 0), scroll)!.Value.X;
+
+            void CheckOverflow(BooruTilePanel current, bool expected)
+            {
+                Assert.Equal(viewportWidth, scroll.Viewport.Width, precision: 1);
+                Assert.Equal(width, current.Bounds.Width, precision: 1);
+                Assert.Equal(right, RightOfGrid(current), precision: 1);
                 Assert.True(vertical.IsEffectivelyVisible && vertical.Bounds.Width > 0);
-                Assert.True(RightOfGrid() < scroll.Bounds.Width);
-                Assert.True(grid.IsMeasureValid && grid.IsArrangeValid);
+                Assert.True(RightOfGrid(current) < scroll.Bounds.Width);
+                Assert.True(current.IsMeasureValid && current.IsArrangeValid);
                 bool overflows = scroll.Extent.Height > scroll.Viewport.Height;
+                Assert.True(overflows == expected,
+                    $"Expected overflow={expected} for {current.Children.Count} tiles (extent {scroll.Extent}, viewport {scroll.Viewport}).");
                 Assert.Equal(overflows, vertical.Maximum > vertical.Minimum);
-                return overflows;
             }
             Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
         }
