@@ -2580,6 +2580,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task MediaStageLifecycleResizeThresholdDragAndRowZeroScrollRemainSafe() =>
         RunAsync(async (window, downloads, _) =>
         {
+            const int mediaCount = 19;
             downloads.CallWindow("OpenWorkspaceDetails");
             downloads.SelectInspectorTab("InspectorMediaTab");
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
@@ -2589,7 +2590,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Grid slot = downloads.Find<Grid>("InspectorPreviewSlot");
             ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
             string profile = window.SessionHost.ProfileDirectory;
-            await UntilAsync(downloads, () => media.ItemCount == 7 && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
+            await UntilAsync(downloads, () => media.ItemCount == mediaCount && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
                 "scrollable grid before stage creation");
 
             // Dismissing or closing before the stage has ever been instantiated must be a safe no-op.
@@ -2683,7 +2684,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
                 && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
                 "double-click opening gallery in narrow bottom dock");
-        }, extraMedia: true, configure: config =>
+        }, extraMedia: true, additionalImages: 12, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
