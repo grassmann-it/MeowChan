@@ -251,7 +251,9 @@ public sealed class ReaderPostSurfaceTests
         XElement excerpt = Assert.Single(card.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding ReplyExcerpt}");
         Assert.Equal("2", (string?)excerpt.Attribute("MaxLines"));
         Assert.Equal("CharacterEllipsis", (string?)excerpt.Attribute("TextTrimming"));
-        Assert.Equal("{StaticResource Workspace.Space.2}", (string?)Assert.Single(card.Descendants(A + "Rectangle")).Attribute("Width"));
+        XElement rail = Assert.Single(card.Descendants(A + "Rectangle"), element => (string?)element.Attribute("Classes") == "reader-reply-bar");
+        Assert.Equal("{StaticResource Workspace.Space.2}", (string?)rail.Attribute("Width"));
+        Assert.Equal("False", (string?)rail.Attribute("IsHitTestVisible"));
         foreach (XElement button in quoteButtons.Where(button => button != card))
         {
             Assert.Equal("{Binding Label}", (string?)button.Attribute("Content"));
@@ -271,7 +273,6 @@ public sealed class ReaderPostSurfaceTests
         Assert.Contains(toggle.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding BacklinkCountLabel}");
         XElement inline = Assert.Single(root.Descendants(A + "ContentControl"), panel => (string?)panel.Attribute("IsVisible") == "{Binding RepliesExpanded}");
         Assert.Equal("{StaticResource ReaderReplyCards}", (string?)inline.Attribute("ContentTemplate"));
-        Assert.Contains(cards.Descendants(A + "Rectangle"), rail => (string?)rail.Attribute("Width") == "4"); // The left rail.
         Assert.Contains(cards.Descendants(A + "Button"), more => (string?)more.Attribute("Click") == "OnMoreRepliesClick");
     }
 
