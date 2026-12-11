@@ -2915,8 +2915,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }, "the Media stage");
         ReaderMediaSidebar stage = window.InspectorMediaStage!;
         AssertNoEditor();
+        // An automatic bottom dock has the same side-by-side stage as an explicitly bottom-docked panel.
+        Assert.Equal(0, Grid.GetRow(media));
+        Assert.Equal(0, Grid.GetRow(stageHost));
         Assert.Equal(0, Grid.GetColumn(media));
-        Assert.Equal(placement == ThreadPreviewPlacement.Auto ? 0 : 2, Grid.GetColumn(stageHost));
+        Assert.Equal(2, Grid.GetColumn(stageHost));
+        Assert.True(media.Bounds.Right <= stageHost.Bounds.Left);
         await DockedMediaFlyoutTests.CheckFactsAsync(stage);
         Assert.False(postsPanel.InfoToggle.IsChecked);
         MediaStageBar bar = StageBarOf(stageHost);
