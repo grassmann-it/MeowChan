@@ -206,7 +206,7 @@ public sealed class GallerySidePanelTests : IDisposable
     [Fact]
     public void TheWidthLimitsAreSettingsWithDefaultMinimumAndMaximum()
     {
-        Assert.Equal((320, 280, 480), (Config.GalleryPanelWidthDefault, Config.GalleryPanelWidthMinimum, Config.GalleryPanelWidthMaximum));
+        Assert.Equal((360, 280, 480), (Config.GalleryPanelWidthDefault, Config.GalleryPanelWidthMinimum, Config.GalleryPanelWidthMaximum));
         Assert.Equal(280, GallerySidePanel.ClampWidth(100));
         Assert.Equal(480, GallerySidePanel.ClampWidth(1000));
         Assert.Equal(333, GallerySidePanel.ClampWidth(333.4));

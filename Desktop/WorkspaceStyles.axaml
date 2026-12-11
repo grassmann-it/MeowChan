@@ -2115,6 +2115,54 @@
     <Style Selector="ListBox.inspector-recent-posts TextBlock.inspector-recent-meta">
         <Setter Property="TextWrapping" Value="NoWrap" /><Setter Property="FontFeatures" Value="tnum" />
     </Style>
+    <Style Selector="ListBox.media-post-replies > ListBoxItem">
+        <Setter Property="Margin" Value="0,0,0,8" />
+        <Setter Property="Padding" Value="12,2,0,2" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="ListBox.media-post-replies > ListBoxItem:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="ListBox.media-post-replies > ListBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.SelectionForeground}" />
+    </Style>
+    <Style Selector="ListBox.media-post-replies > ListBoxItem.media-post-opening">
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBlock.media-post-small">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
+    </Style>
+    <Style Selector="TextBlock.media-post-number-open, TextBlock.media-post-file-title">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
+        <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
+    </Style>
+    <Style Selector="Button.media-post-disclosure, ToggleButton.media-post-stage-button">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TextBlock.media-post-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.media-post-disclosure:pointerover TextBlock.media-post-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Button.media-post-footer-action">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+    </Style>
+    <Style Selector="ToggleButton.media-post-stage-button:checked, ToggleButton.media-post-stage-button:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <Style Selector="ScrollViewer.inspector-post-text">
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>

@@ -31,7 +31,7 @@ internal static partial class MediaPageChecks
             Texts.SetLanguage("en");
             string profile = TemporaryWorkspacePaths.CreateDirectory("media-page-panel-");
             new Config().SaveConfig(profile);
-            await SeedAsync(profile);
+            await SeedAsync(profile, incomingReply: true);
             await PanelFollowsSelectionAsync(owner, profile);
         }
         finally { Texts.SetLanguage(language); }
@@ -75,11 +75,11 @@ internal static partial class MediaPageChecks
                 .Single(control => AutomationProperties.GetAutomationId(control) == id);
             Control headerRow = FindPanel<Control>("ReaderMediaSidebarHeaderRow");
             TextBlock title = FindPanel<TextBlock>("ReaderMediaSidebarHeading");
-            TextBlock position = FindPanel<TextBlock>("ReaderMediaSidebarPosition");
-            TextBlock file = FindPanel<TextBlock>("ReaderMediaSidebarMeta");
+            TextBlock position = FindPanel<TextBlock>("MediaStagePosition");
+            TextBlock location = FindPanel<TextBlock>("ReaderMediaSidebarMeta");
             Rect InHeader(Control control) => new(control.TranslatePoint(default, headerRow)!.Value, control.Bounds.Size);
 
-            // W112-72, Fable variant A §2.1: “Position vorn in der Dateizeile, keine Pill” (e.g. “20 / 36”).
+            // The position counter belongs to the stage's navigation group.
             async Task CheckPositionAsync(int number, int count, string how)
             {
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -87,7 +87,13 @@ internal static partial class MediaPageChecks
                 Require(position.IsEffectivelyVisible && position.Bounds.Width > 0 && position.Text == expected,
                     $"{how}: expected visible position '{expected}', got '{position.Text}' (visible: {position.IsEffectivelyVisible}, width: {position.Bounds.Width}).");
                 Require(!panel.PositionPill.IsEffectivelyVisible, how + ": the old position pill is visible.");
-                Require(!file.IsEffectivelyVisible && !panel.FactsFlyout.IsOpen && !panel.Details.IsEffectivelyVisible,
+                Grid bar = page.PostDock!.StageBar;
+                Button previous = bar.Children.OfType<Button>().Single(button => button.Name == "MediaStagePrevious");
+                Button next = bar.Children.OfType<Button>().Single(button => button.Name == "MediaStageNext");
+                Require(position.GetVisualAncestors().Contains(bar) && previous.Bounds.Right <= position.Bounds.Left + 1
+                    && position.Bounds.Right <= next.Bounds.Left + 1,
+                    $"{how}: the stage counter must sit between its navigation arrows.");
+                Require(!panel.FactsFlyout.IsOpen && !panel.Details.IsEffectivelyVisible,
                     $"{how}: file details or tag editing occupy the closed dock.");
             }
 
@@ -129,24 +135,22 @@ internal static partial class MediaPageChecks
             double panelTop = TopOf(panel), hostTop = TopOf(panelHost);
             Require(Math.Abs(panelTop - hostTop) <= 1 && Math.Abs(panel.Bounds.Bottom - panelHost.Bounds.Height) <= 1,
                 "The media sidebar divider must reach both host edges.");
-            // W112-72 §2.1: 4 DIP of padding inside the 8 DIP inset, with 32 DIP for actions and 16 DIP for a second line.
-            Rect titleBounds = InHeader(title), counterBounds = InHeader(position);
-            bool twoRows = counterBounds.Top >= titleBounds.Bottom - 1;
+            // The detail head keeps the filename and origin on separate lines, with the favorite in the stage bar.
+            Rect titleBounds = InHeader(title), locationBounds = InHeader(location);
             double headerInset = TopOf(headerRow) - panelTop;
-            Require(Math.Abs(headerInset - 12) <= 1
-                    && Math.Abs(headerRow.Bounds.Height - (twoRows ? 48 : 32)) <= 1,
-                $"The title/actions line must be inset inside the full-height sidebar (inset: {headerInset}, height: {headerRow.Bounds.Height}, two rows: {twoRows}).");
+            Require(Math.Abs(headerRow.Bounds.Height - 48) <= 1 && headerInset >= 0
+                && titleBounds.Bottom <= locationBounds.Top + 1 && title.Text == rows[0].Name
+                && location.Text == "/" + rows[0].Entry.Thread.Board + "/ · " + rows[0].Entry.ThreadTitle
+                && ToolTip.GetTip(title)?.ToString() == rows[0].Name,
+                $"Expected a 48 DIP detail head with the filename and origin on separate lines ({titleBounds}, {locationBounds}).");
             Rect closeBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarClose"));
-            Rect favoriteBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarFavorite"));
             Require(Math.Abs(titleBounds.Left) <= 1 && Math.Abs(closeBounds.Right - headerRow.Bounds.Width) <= 1
-                && (twoRows ? Math.Abs(counterBounds.Left) <= 1 : counterBounds.Left >= titleBounds.Right - 1)
-                && (twoRows || counterBounds.Right <= favoriteBounds.Left + 1),
-                $"The post number, position and actions are misaligned (title: {titleBounds}, position: {counterBounds}, favorite: {favoriteBounds}, close: {closeBounds}).");
-            Require(Math.Abs(TopOf(panel.Card) - panelTop - 24 - headerRow.Bounds.Height) <= 1,
+                && FindPanel<Button>("ReaderMediaSidebarFavorite").GetVisualAncestors().Contains(page.PostDock!.StageBar),
+                "The close action stays on the right, and favorite is in the stage bar.");
+            Require(TopOf(panel.Card) >= TopOf(headerRow) + headerRow.Bounds.Height - 1,
                 "The card must begin below the Media header.");
-            Control last = panel.Details.IsVisible ? panel.Details : panel.Card;
-            Require(TopOf(last) + last.Bounds.Height <= hostTop + panelHost.Bounds.Height - 7,
-                "The media card and details must consume the host height below the title line.");
+            Require(TopOf(page.PostDock!) + page.PostDock!.Bounds.Height <= hostTop + panelHost.Bounds.Height + 1,
+                "The stage and post must fit within the sidebar.");
             // A fit change refreshes the current medium without announcing it again.
             TextBlock live = panel.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "ReaderMediaSidebarLive");
             await PanelUntilAsync(() => live.Text?.Contains(rows[0].Name, StringComparison.Ordinal) == true,
@@ -171,6 +175,8 @@ internal static partial class MediaPageChecks
             // 3. The grid's own selection moves on (as an arrow key in the list does), and the panel follows (the file without a post: no post line).
             page.Grid.SelectedIndex = 2;
             await ShowsAsync(2, "grid selection", picture: false);
+            Require(!page.PostDock!.Disclosure.IsEffectivelyVisible, "A saved file without a post has no disclosure row.");
+            await CheckMediaPostDockAsync(page, window, rows);
 
             // Filename filtering keeps the selected file and renumbers it in the visible results.
             page.NameFilter.Text = rows[2].Name;
@@ -203,13 +209,80 @@ internal static partial class MediaPageChecks
             Program.CaptureWindow(window, "smoke-media-panel.png");
             await VerifyPanelKeysAsync(window, page, panel, rows[0]);
             Texts.SetLanguage("de");
-            string germanTitle = Texts.T("reader.postNumber", rows[0].Entry.PostId!);
-            await PanelUntilAsync(() => page.PanelRow?.Entry == rows[0].Entry && title.IsEffectivelyVisible && title.Text == germanTitle,
-                () => "The header did not follow the language change: '" + title.Text + "'.");
+            await PanelUntilAsync(() => page.PanelRow?.Entry == rows[0].Entry && title.IsEffectivelyVisible && title.Text == rows[0].Name
+                    && Equals(ToolTip.GetTip(page.PostDock!.Toggle), CommandBindings.Tooltip("media.post.toggle", keyContext: "media")),
+                () => "The media post command did not follow the language change.");
             await CheckPositionAsync(1, 3, "German header");
             Console.WriteLine("SMOKE media panel [en]: on by default right of the grid with its handle; sidebar/divider fill the host independently of the grid, title/actions at the top inside the sidebar; empty without a selection; follows a click (which only selects) and the grid's selection; header names the selected medium (post number, file name), picture named after it and changed with the tile; no overlay arrows or counter; Open in gallery starts at the panel's medium.");
         }
         finally { page.EndLifetime(); window.Close(); }
+    }
+
+    private static async Task CheckMediaPostDockAsync(MediaPage page, Window window, MediaLibraryTileRow[] rows)
+    {
+        MediaPostDock dock = page.PostDock!;
+        int saved = 0;
+        Config config = new();
+        page.SavePanelSetting = update => { update(config); ++saved; };
+        page.Grid.SelectedIndex = 1;
+        await PanelUntilAsync(() => page.PanelRow?.Entry == rows[1].Entry && dock.Disclosure.IsEffectivelyVisible
+            && AutomationProperties.GetName(dock.Disclosure)?.Contains("1 reply", StringComparison.Ordinal) == true,
+            () => "The collapsed summary did not show the post and its count.");
+        Require(!dock.IsExpanded && dock.Disclosure.Bounds.Height == 40 && dock.Replies.Opening == null
+            && dock.Replies.LoadTask == null, "The closed post should only use its summary row.");
+
+        void Press(Control source, Key key) =>
+            source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+
+        Press(page.NameFilter, Key.P);
+        Require(!dock.IsExpanded && saved == 0, "A P typed in the media filter must stay there.");
+        Press(page.Grid, Key.P);
+        Require(dock.IsExpanded && config.MediaSidebarPostExpanded, "P should open the post and save the layout preference.");
+        await PanelUntilAsync(() => dock.Replies.Opening?.Post.PostId == "100", () => "Post 100 did not load.");
+        InspectorRecentPostList replies = dock.Replies.Children.OfType<InspectorRecentPostList>().Single();
+        Require(replies.Items.OfType<InspectorRecentPost>().Select(post => post.ReplyNumber).SequenceEqual(new[] { "#100", "#101" }),
+            "The post should show only incoming replies, in addition to its own text.");
+        Require(replies.TryRevealPost("0"), "The incoming reply should expand in place.");
+        Press(replies, Key.Escape);
+        Require(dock.IsExpanded && replies.OpenPostId == "opening", "The first Escape should close the reply.");
+        Press(dock.Disclosure, Key.Escape);
+        Require(!dock.IsExpanded && saved == 2 && !config.MediaSidebarPostExpanded, "The second Escape should close the post.");
+        Press(dock.Disclosure, Key.Escape);
+        Require(page.Grid.IsKeyboardFocusWithin, "The third Escape should focus the grid.");
+
+        dock.Disclosure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(dock.IsExpanded && saved == 3, "Clicking the disclosure should open it.");
+        for (int i = 0; i < 20; i++)
+        {
+            page.Grid.SelectedIndex = i % 2;
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(dock.Replies.Opening == null || dock.Replies.Opening.Post.PostId == page.PanelRow?.Entry.PostId,
+                "The post view showed data belonging to a different stage image.");
+        }
+        page.Grid.SelectedIndex = 0;
+        await PanelUntilAsync(() => dock.Replies.Opening?.Post.PostId == "200", () => "The panel kept a stale post after the navigation burst.");
+        Require(replies.Items.OfType<InspectorRecentPost>().Select(post => post.ReplyNumber).SequenceEqual(new[] { "#200" }),
+            "The last image should have its own reply list.");
+        page.Grid.SelectedIndex = 1;
+        await PanelUntilAsync(() => dock.Replies.Opening?.Post.PostId == "100", () => "The fixture reply did not come back.");
+        foreach (int width in new[] { 320, 360, 420 })
+        {
+            page.ApplyLayout(page.PageLayout with { PanelWidth = width }, save: false);
+            window.UpdateLayout();
+            Require(Math.Abs(dock.Bounds.Width - width) <= 32 && dock.Disclosure.Bounds.Height == 40
+                && dock.Replies.Bounds.Width > 0 && dock.Replies.Bounds.Height > 0,
+                $"The post and stage must fit at {width} DIP.");
+        }
+        page.ApplyLayoutChoice(new(page.PageLayout, MediaSidebarPlacement.Bottom, 280), save: false);
+        await PanelUntilAsync(() => page.IsPanelAtBottom && dock.Replies.Bounds.Width >= 316
+            && dock.StageBar.TranslatePoint(new Point(dock.StageBar.Bounds.Width, 0), dock)!.Value.X
+                < dock.Replies.TranslatePoint(default, dock)!.Value.X, () => "The post is not beside the bottom stage.");
+        page.ApplyLayoutChoice(new(page.PageLayout with { PanelWidth = 480 }, MediaSidebarPlacement.Right, 280), save: false);
+        dock.Disclosure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!dock.IsExpanded && dock.Replies.Opening == null, "Closing by click must release the current post.");
+        page.Grid.SelectedIndex = 2;
+        await PanelUntilAsync(() => page.PanelRow?.Entry == rows[2].Entry, () => "The loose item was not restored.");
+        page.SavePanelSetting = null;
     }
 
     private static async Task VerifyPanelKeysAsync(Window window, MediaPage page, ReaderMediaSidebar panel, MediaLibraryTileRow row)

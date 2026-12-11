@@ -198,6 +198,7 @@ internal sealed partial class GalleryViewer
 
     private void PresentTagPanel(QuickTagSurface surface)
     {
+        _galleryPostReplies?.Clear();
         _announcedBlockedTagKey = false;
         surface.IsVisible = true;
         surface.PresentLayer(TagLayer, _tagging != null);

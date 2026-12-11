@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -28,6 +29,8 @@ internal sealed class MediaCompactHeader : Grid
     private bool _hasPostTitle;
     private double _measuredWidth = double.NaN;
     private bool _keepLayout;
+    private bool _mediaStage;
+    private string? _mediaLocation;
 
     private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
     internal SavedMediaIntegrityBadge Integrity { get; } = new("MediaSidebarSavedMediaIntegrity")
@@ -103,6 +106,37 @@ internal sealed class MediaCompactHeader : Grid
 
     internal void RemoveInfoAction(ToggleButton info) => _actions.Children.Remove(info);
 
+    internal void UseMediaStageHeader(params Button[] stageActions)
+    {
+        _mediaStage = true;
+        Height = 48;
+        RowDefinitions[0].Height = new GridLength(28);
+        RowDefinitions[0].MinHeight = 28;
+        RowDefinitions[1].Height = new GridLength(20);
+        _title.Classes.Add("media-post-file-title");
+        Meta.TextTrimming = TextTrimming.CharacterEllipsis;
+        Position.IsVisible = false;
+        ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+        ColumnDefinitions[1].Width = new GridLength(0);
+        _title.MinWidth = 0;
+        PlaceMetadata(false);
+        foreach (Button action in stageActions) _actions.Children.Remove(action);
+        foreach (Button action in _actions.Children.OfType<Button>())
+        {
+            action.Height = action.Width = 28;
+            action.Focusable = action.IsTabStop = true;
+        }
+    }
+
+    internal void DescribeMediaLocation(string? location)
+    {
+        if (!_mediaStage || _mediaLocation == location) return;
+        _mediaLocation = location;
+        Meta.Text = location;
+        Meta.IsVisible = !string.IsNullOrEmpty(location);
+        ToolTip.SetTip(Meta, location);
+    }
+
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)
     {
         _actions.Children.Remove(favorite);
@@ -153,6 +187,10 @@ internal sealed class MediaCompactHeader : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (_mediaStage)
+        {
+            return base.MeasureOverride(availableSize);
+        }
         double width = availableSize.Width;
         if (!double.IsFinite(width)) return base.MeasureOverride(availableSize);
         bool hadWidth = double.IsFinite(_measuredWidth);

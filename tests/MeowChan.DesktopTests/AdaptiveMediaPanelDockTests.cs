@@ -637,6 +637,35 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             probe.DetachedFromVisualTree += (_, _) => detachCount++;
             panel.FrameArea.Children.Add(probe);
 
+            // A post takes space from the same picture host, with the player already attached.
+            MediaPostDock post = Assert.IsType<MediaPostDock>(page.PostDock);
+            foreach (int panelWidth in new[] { 320, 360, 420 })
+            {
+                page.ApplyLayout(page.PageLayout with { PanelWidth = panelWidth }, save: false);
+                MeasureAt(1440, 900);
+                post.Describe("101", "/wg/", "Video post", "2h", 1);
+                post.SetExpanded(true);
+                MeasureAt(1440, 900);
+                Assert.True(post.Disclosure.IsEffectivelyVisible && post.Replies.Bounds.Height > 0);
+                Assert.Equal(0, detachCount);
+                Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                post.SetExpanded(false);
+                MeasureAt(1440, 900);
+                Assert.Equal(40, post.Disclosure.Bounds.Height);
+                Assert.Equal(0, livePlayer.PauseCalls);
+                Assert.Equal(0, livePlayer.DisposeCalls);
+            }
+            page.ApplyLayout(page.PageLayout with { PanelWidth = sharedPanelWidth }, save: false);
+            MeasureAt(950, 900);
+            post.Describe("101", "/wg/", "Video post", "2h", 1);
+            post.SetExpanded(true);
+            MeasureAt(950, 900);
+            Assert.True(page.IsPanelAtBottom);
+            Assert.True(post.Replies.TranslatePoint(default, post)!.Value.X > 300);
+            Assert.Equal(0, detachCount);
+            Assert.Equal(1, page.PanelVideoController.PlayingCount);
+            post.SetExpanded(false);
+
             // Matrix at 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom (same panel & live player!).
             foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (950, true) })
             {

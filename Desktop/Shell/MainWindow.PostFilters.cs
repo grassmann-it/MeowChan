@@ -55,6 +55,7 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized || _isClosing) return;
         InvalidateInspectorPreviews();
+        RefreshMediaPostRules();
     }
 
     private void OnPostFiltersChanged(object? sender, EventArgs e)
@@ -71,7 +72,14 @@ public partial class MainWindow
         if (_workspaceInitialized && !_isClosing && !InspectorPostFiltersReady) ClearInspectorPreviews();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         _archivePage?.RefreshArchiveDialogPreviewRules();
+        RefreshMediaPostRules();
         RefreshSettingsPostFilters();
+    }
+
+    private void RefreshMediaPostRules()
+    {
+        _mediaPage?.InvalidatePanelPostRules();
+        _gallery?.InvalidateGalleryPostReplies();
     }
 
     private void RefreshSettingsPostFilters()

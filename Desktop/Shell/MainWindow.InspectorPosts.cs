@@ -305,30 +305,8 @@ public partial class MainWindow
         }
         return new(recent, set.Complete);
 
-        List<GalleryEntry> ResolveMedia(CapturedPost post)
-        {
-            List<GalleryEntry> images = new();
-            if (post.Attachments is not { Count: > 0 } attachments) return images;
-            foreach (CapturedAttachment attachment in attachments.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
-            {
-                token.ThrowIfCancellationRequested();
-                // A legacy match depends on comparing all roots. An explicit revision has its own receipt.
-                if (unreadableDirectory && attachment.AttachmentRevisionKey == null) continue;
-                ResolvedMediaAttachment? match = displaySavedVersions
-                    ? resolver.ResolveForDisplay(thread.Summary.Id, post.PostId, attachment, cancellationToken: token)
-                    : resolver.Resolve(thread.Summary.Id, post.PostId, attachment)
-                        ?? resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
-                if (match == null) continue;
-                GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
-                GalleryEntry entry = new(key, match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)
-                {
-                    ThreadUrl = thread.Summary.Url,
-                    AttachmentResolution = match
-                };
-                images.Add(entry);
-            }
-            return images;
-        }
+        List<GalleryEntry> ResolveMedia(CapturedPost post) =>
+            InspectorPostProjection.ResolveMedia(thread, post, resolver, unreadableDirectory, displaySavedVersions, token);
     }
 
     private void ApplyInspectorPosts(InspectorPostRead? result, ReaderSpoilerMode spoilers)

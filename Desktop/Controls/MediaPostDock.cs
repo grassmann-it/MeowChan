@@ -1,0 +1,238 @@
+using System;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
+
+namespace MeowChan.Desktop.Controls;
+
+/// <summary>Allocates the post area without moving the stage or its video surface in the visual tree.</summary>
+internal sealed class MediaPostDock : Panel
+{
+    internal const double HeaderHeight = 40;
+    private const double BottomPostMinimum = 340;
+    private const double BottomStageMinimum = 296;
+    private readonly Grid _stage;
+    private readonly Grid _post = new() { RowDefinitions = new("Auto,*,Auto"), ClipToBounds = true };
+    private readonly Grid _foot = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8,
+        Margin = new Thickness(12, 8, 12, 12) };
+    private readonly Button _summary = new()
+    {
+        Name = "MediaPostDisclosure", Height = HeaderHeight, Classes = { "ghost", "media-post-disclosure" },
+        Padding = new Thickness(12, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Stretch
+    };
+    private readonly TextBlock _number = SingleLine("media-post-small", "workspace-status-active");
+    private readonly TextBlock _board = SingleLine("workspace-meta", "media-post-small");
+    private readonly TextBlock _title = SingleLine("workspace-body-text");
+    private readonly TextBlock _age = SingleLine("workspace-meta", "media-post-small");
+    private readonly TextBlock _count = SingleLine("workspace-meta");
+    private readonly Border _chip;
+    private readonly Control _message = CommandBindings.NamedIcon("message-square");
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronUp);
+    private (string? Id, string Board, string Title, string Age, int Occurrences)? _description;
+    private int? _replyCount;
+    private bool _expanded, _bottom;
+
+    internal MediaPostDock(Control stage, MediaPostRepliesView replies)
+    {
+        Replies = replies;
+        Grid.SetRow(StageBar, 1);
+        _stage = new Grid { RowDefinitions = new("*,Auto"), Children = { stage, StageBar }, ClipToBounds = true };
+        _post[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
+        _title.Classes.Add("media-post-title");
+        _number.FontWeight = FontWeight.SemiBold;
+        var chipContents = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center, Children = { CommandBindings.NamedIcon("message-square", 12), _count } };
+        _count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
+        _chip = new Border { Height = 20, Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Center,
+            Child = chipContents, [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ChipFill"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill") };
+        Grid header = new() { ColumnDefinitions = new("Auto,Auto,Auto,*,Auto,Auto,Auto") };
+        _message.Margin = new Thickness(0, 0, 8, 0);
+        _number.Margin = _board.Margin = new Thickness(0, 0, 8, 0);
+        _chip.Margin = _age.Margin = new Thickness(8, 0, 4, 0);
+        Add(header, _message, 0);
+        Add(header, _number, 1);
+        Add(header, _board, 2);
+        Add(header, _title, 3);
+        Add(header, _age, 4);
+        Add(header, _chip, 5);
+        _chevron.Width = 28;
+        Add(header, _chevron, 6);
+        _summary.Content = header;
+        _summary.Click += (_, _) => ToggleRequested?.Invoke();
+        Toggle.Click += (_, _) => ToggleRequested?.Invoke();
+        Toggle.Content = CommandBindings.NamedIcon("message-square");
+        var thread = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
+            Children = { CommandBindings.NamedIcon("eye"), ThreadLabel } };
+        Read.Content = thread;
+        Add(_foot, Read, 0);
+        Add(_foot, Occurrences, 1);
+        Grid.SetRow(replies, 1);
+        replies.Margin = new Thickness(12, 0);
+        Grid.SetRow(_foot, 2);
+        _post.Children.AddRange([_summary, replies, _foot]);
+        Read.Classes.Add("media-post-footer-action");
+        Occurrences.Classes.Add("media-post-footer-action");
+        Children.Add(_stage);
+        Children.Add(_post);
+        Describe(null, string.Empty, string.Empty, string.Empty, 0);
+    }
+
+    internal Grid StageBar { get; } = new()
+    {
+        Name = "MediaPostStageBar", Height = HeaderHeight, Margin = new Thickness(4, 0),
+        ColumnDefinitions = new("Auto,Auto,Auto,12,Auto,Auto,Auto,Auto,*,Auto")
+    };
+    internal ToggleButton Toggle { get; } = new()
+    {
+        Name = "MediaPostToggle", Classes = { "ghost", "media-post-stage-button", "icon-only" },
+        Width = 32, Height = 32, MinWidth = 0, Padding = default, VerticalAlignment = VerticalAlignment.Center
+    };
+    internal Button Read { get; } = FooterButton("MediaPostRead");
+    internal Button Occurrences { get; } = FooterButton("MediaPostOccurrences");
+    private TextBlock ThreadLabel { get; } = SingleLine("workspace-body-text");
+    internal MediaPostRepliesView Replies { get; }
+    internal Action? ToggleRequested { get; init; }
+    internal bool IsPostFocused => _post.IsKeyboardFocusWithin;
+    internal bool OwnsPostSource(object? source) => source is Visual visual && _post.IsVisualAncestorOf(visual);
+    internal bool HasPost => _description?.Id != null;
+    internal bool IsExpanded => HasPost && _expanded;
+    internal Button Disclosure => _summary;
+
+    internal void SetBottom(bool bottom)
+    {
+        if (_bottom == bottom) return;
+        _bottom = bottom;
+        InvalidateMeasure();
+    }
+
+    internal void SetExpanded(bool expanded)
+    {
+        if (_expanded == expanded) return;
+        _expanded = expanded;
+        UpdateDisclosure();
+        InvalidateMeasure();
+    }
+
+    internal void Describe(string? postId, string board, string title, string age, int occurrences)
+    {
+        var description = (postId, board, title, age, occurrences);
+        if (_description == description) return;
+        bool hadPost = HasPost;
+        _description = description;
+        _number.Text = postId == null ? string.Empty : "#" + postId;
+        _board.Text = board;
+        _title.Text = title;
+        _age.Text = age;
+        Occurrences.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
+            Children = { CommandBindings.NamedIcon("copy"), SingleLine("workspace-body-text", text: occurrences.ToString("N0")) } };
+        ToolTip.SetTip(_title, title);
+        Localize();
+        if (hadPost != HasPost) InvalidateMeasure();
+    }
+
+    internal void SetCount(int? count)
+    {
+        _replyCount = count;
+        UpdateDisclosure();
+    }
+
+    internal void Localize()
+    {
+        string hint = CommandBindings.Tooltip("media.post.toggle", keyContext: "media");
+        ThreadLabel.Text = Texts.T("media.post.read");
+        AutomationProperties.SetName(Read, ThreadLabel.Text);
+        AutomationProperties.SetName(Occurrences, Texts.T("media.occurrences"));
+        ToolTip.SetTip(Occurrences, Texts.T("media.occurrences"));
+        ToolTip.SetTip(Toggle, hint);
+        AutomationProperties.SetName(Toggle, CommandCatalog.Label("media.post.toggle"));
+        UpdateDisclosure();
+    }
+
+    private void UpdateDisclosure()
+    {
+        _post.IsVisible = Toggle.IsVisible = HasPost;
+        bool expanded = IsExpanded;
+        Replies.IsVisible = _foot.IsVisible = expanded;
+        _number.Classes.Set("media-post-small", !expanded);
+        _number.Classes.Set("media-post-number-open", expanded);
+        _age.IsVisible = expanded && !string.IsNullOrEmpty(_age.Text);
+        _message.IsVisible = !expanded;
+        _chip.IsVisible = !expanded && _replyCount.HasValue;
+        _count.Text = _replyCount?.ToString("N0");
+        _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
+        Toggle.IsChecked = expanded;
+        string label = string.Join(" · ", _number.Text, _board.Text, _title.Text,
+            _replyCount is { } count ? Texts.Count("media.post.replyCount", count) : null).TrimEnd(' ', '·');
+        AutomationProperties.SetName(_summary, label);
+        ToolTip.SetTip(_summary, label);
+    }
+
+    /// <summary>Uses the incoming constraint for both panes, independently of their contents.</summary>
+    internal static Rect PostBounds(Size size, bool bottom, bool expanded, double? windowWidth = null)
+    {
+        if (!expanded) return new(0, Math.Max(0, size.Height - HeaderHeight), size.Width, Math.Min(size.Height, HeaderHeight));
+        if (SplitBottom(size, bottom))
+        {
+            double width = Math.Min(size.Width - WorkspaceMetrics.Space8 - BottomStageMinimum,
+                Math.Max(BottomPostMinimum, (windowWidth ?? size.Width) * 0.36));
+            return new(size.Width - width, 0, width, size.Height);
+        }
+        double height = Math.Floor(size.Height * 0.56);
+        return new(0, size.Height - height, size.Width, height);
+    }
+
+    private static bool SplitBottom(Size size, bool bottom) => bottom
+        && size.Width >= BottomPostMinimum + BottomStageMinimum + WorkspaceMetrics.Space8;
+
+    private Rect StageBounds(Size size, Rect post) =>
+        !HasPost ? new(size) : SplitBottom(size, _bottom) && IsExpanded
+            ? new(0, 0, Math.Max(0, post.Left - WorkspaceMetrics.Space8), size.Height)
+            : new(0, 0, size.Width, post.Top);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 420,
+            double.IsFinite(availableSize.Height) ? availableSize.Height : 320);
+        Rect post = PostBounds(size, _bottom, IsExpanded, TopLevel.GetTopLevel(this)?.ClientSize.Width);
+        _stage.Measure(StageBounds(size, post).Size);
+        if (HasPost) _post.Measure(post.Size);
+        return size;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        Rect post = PostBounds(finalSize, _bottom, IsExpanded, TopLevel.GetTopLevel(this)?.ClientSize.Width);
+        _stage.Arrange(StageBounds(finalSize, post));
+        if (HasPost) _post.Arrange(post);
+        return finalSize;
+    }
+
+    internal static void Add(Grid grid, Control control, int column)
+    {
+        Grid.SetColumn(control, column);
+        grid.Children.Add(control);
+    }
+
+    private static TextBlock SingleLine(string style, string? additional = null, string? text = null)
+    {
+        TextBlock block = new() { Text = text, Classes = { style }, MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        if (additional != null) block.Classes.Add(additional);
+        return block;
+    }
+
+    private static Button FooterButton(string name) => new()
+    {
+        Name = name, Height = 32, Classes = { "ghost" }, MinWidth = 0,
+        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center
+    };
+}

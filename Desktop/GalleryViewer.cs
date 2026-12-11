@@ -321,6 +321,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (IsFavoriteConfirmOpen) { CloseFavoriteConfirm(); return true; }
         if (_helpOpen) { SetHelp(false); return true; }
         if (TryDismissTagScope()) return true;
+        if (_galleryPostReplies?.FoldReply() == true) return true;
         if (_contextOpen) { SetContextOpen(false); return true; }
         return false;
     }
@@ -1316,6 +1317,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (open && SlideshowBlockedByPanel) PauseSlideshow(pauseVideo: false);
         OnFooterWorkChanged();
         EnsureContextCurrent();
+        RefreshGalleryPostReplies();
         LayoutContext();
         UpdateContextButton();
         ApplyChrome(); // the info line's rating yields to the panel's rows while the panel is open (QW5)
@@ -1956,6 +1958,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void UpdateContext(bool refreshMediaDetails = false)
     {
+        _galleryPostReplies?.Clear();
         ++_contextGeneration; // Invalidate callbacks retained by controls from an older entry/revision/language.
         // The localized metadata publication updates the context, even if the read finishes inline.
         if (refreshMediaDetails && RefreshMediaDetails()) return;
@@ -1996,7 +1999,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             GalleryPostParts parts = BuildPostParts(entry, ContextCommand);
             _context.Rating = PostDecisionSection();
             _context.Tags = BuildPostTagsSection();
-            _context.Info = _postFactsVisible ? parts.Info : null;
+            _context.Info = _postFactsVisible ? parts.Info : BuildGalleryPostReplies(entry);
             if (_tagNames != null)
             {
                 Button edit = ContextCommand(parts.Actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
@@ -2026,6 +2029,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void ClearPostSections()
     {
+        _galleryPostReplies?.Clear();
+        _galleryPostReplies = null;
         _contextPostMedia?.Release();
         _contextPostMedia = null;
         _context.Rating = null;
@@ -2109,6 +2114,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 }
                 if (quotes.Children.Count > 0) info.Children.Add(quotes);
             }
+            _galleryPostReplies = null;
+            if (_postFactsVisible && BuildGalleryPostReplies(entry) is { } replies) info.Children.Add(replies);
             IReadOnlyList<(GalleryEntry Entry, int GalleryIndex)> siblings = SiblingPostMedia(entry);
             if (siblings.Count >= 2)
             {
@@ -2199,11 +2206,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     internal static string FormatPostAssociation(GalleryEntry entry)
     {
-        string postId = entry.Post!.PostId;
-        return entry.Attachment is { } attachment
-            ? Texts.T("gallery.post.association", postId, attachment.Position + 1)
-            : Texts.T("gallery.post.associationPost", postId);
+        return FormatPostAssociation(entry.Post!.PostId, entry.Attachment?.Position);
     }
+
+    internal static string FormatPostAssociation(string postId, int? position) => position is int index
+        ? Texts.T("gallery.post.association", postId, index + 1)
+        : Texts.T("gallery.post.associationPost", postId);
 
     internal static string FormatLocation(GalleryEntry entry)
     {
@@ -2384,6 +2392,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (TagScopeActive && tagKey.Action is TagKeyAction.FocusField or TagKeyAction.Blocked
             && (tagKey.CommandId != null || ReferenceEquals(e.Source, routingOwner))
             && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;
+        if (e.Source is Visual postSource && _galleryPostReplies?.IsVisualAncestorOf(postSource) == true
+            && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Space or Key.Left or Key.Right
+                or Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End) return;
         if (RouteDecisionRowKey(e)) return; // the stars of the panel rove with the arrows and Esc returns to the picture
         // The tagging mode's card keys are the bare digits 1 to 5 while the cards are shown: they come before the rating's 1 to 5 (Lightroom keys).
         if (_tagging != null && _cardsOn && RouteCardKey(e)) return;

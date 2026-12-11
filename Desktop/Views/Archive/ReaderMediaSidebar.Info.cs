@@ -133,6 +133,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         FactsFlyout.Hide();
         _isBottomDock = atBottom;
+        _mediaPostDock?.SetBottom(atBottom);
         _bottomDockWidth = bottomWidth;
         _horizontalContentFit = null;
         _metadataSlot.ClearValue(HeightProperty);
@@ -290,6 +291,18 @@ internal sealed partial class ReaderMediaSidebar
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetHelpText(item, tip);
         }
+    }
+
+    internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
+    {
+        MenuItem item = new() { Icon = CommandBindings.NamedIcon("copy"), IsVisible = false };
+        _settingsMenu.Items.Add(item);
+        _settingsMenu.Opening += (_, _) =>
+        {
+            item.Header = Texts.T("media.occurrences");
+            item.IsVisible = visible();
+        };
+        item.Click += (_, _) => Dispatcher.UIThread.Post(open, DispatcherPriority.Background);
     }
 
     private bool AllowsGearPlacementMenu => _decision.KeyContext != "media";
@@ -751,6 +764,13 @@ internal sealed partial class ReaderMediaSidebar
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
         if (focused != null) RestoreDockFocus(focused, focusMethod);
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
+        if (_mediaPostDock != null)
+        {
+            _headBar.Padding = new Thickness(12, 0, 4, 0);
+            _closeFace.Margin = new Thickness(0, 0, 4, 0);
+            _card.Margin = default;
+            return;
+        }
         _headBar.Padding = new Thickness(inset, WorkspaceMetrics.Space4);
         _closeFace.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
     }

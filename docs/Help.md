@@ -1907,6 +1907,8 @@ More defaults that are easy to miss (F1 lists every key of the current area):
 | 1–5 / 0 | Gallery: set a rating from one to five stars / clear the rating |
 | Shift+H, Shift+Z, Shift+N, Shift+L, Shift+O, Shift+P, Shift+K, Shift+T | Gallery: toggle tools, info line, hints, filmstrip, controls overlay, post context, cards (Tagging mode), and View / Tag |
 | Shift+A | Gallery: dock the post panel or show it over the picture |
+| P | Media: open or close the selected image’s post and replies |
+| Esc | Media post: fold the opened reply, then close the post, then focus the grid |
 | Shift+I | Show or hide facts in the gallery or media sidebar |
 | Ctrl/⌘+Shift+M | Show or hide the media sidebar in the Reader, Archive, Media, Tagging or Booru |
 | Esc (in Media, Tagging or Booru sidebar) | Return focus to the grid, list or gallery stage and keep the sidebar open |
@@ -4175,6 +4177,13 @@ unavailable. Press **Esc** to cancel. Drag the sidebar edge to change its width 
 splitter sizes and position choices fixed while reading, flyouts, turning sidebars on or off and
 automatic switching on narrow windows keep working; unlock it first to use **Reset layout**, which
 also returns the position to **Automatic** and the bottom height to 280 dip.
+
+Click the post line below the image or press **P** to read the saved post and its
+incoming replies. Click a reply to expand it or click its thumbnail to select
+its image in the grid. If the grid excludes that image, it opens on the stage.
+Choose **Read in thread** or press **Enter** on the post to open the full Reader
+at that post. Press **Esc** in the Reader to return to the same Media view.
+The Gallery’s **Shift+P** post panel also shows incoming replies.
 
 **Deutsch:** Im Menü **Layout** auf der Medienseite (sowie in der Befehlspalette und als frei
 belegbare Kurzbefehle) wählst du unter **Position der Medienleiste** zwischen **Medienleiste links**,
