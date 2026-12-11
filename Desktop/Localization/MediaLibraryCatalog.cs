@@ -326,7 +326,7 @@ internal static class MediaLibraryCatalog
         ("media.tags.edit", "Edit tags…", "Tags bearbeiten…"),
         ("media.state.favorite", "Favorite: {0}", "Favorit: {0}"),
         ("media.state.rating", "Your rating: {0}", "Deine Bewertung: {0}"),
-        ("media.state.mediaTags", "Media tags: {0}", "Medientags: {0}"),
+        ("media.state.mediaTags", "Media tags: {0}", "Medien-Tags: {0}"),
         ("media.state.threadTags", "Thread tags: {0}", "Thread-Tags: {0}"),
         ("media.state.yes", "yes", "ja"),
         ("media.state.no", "no", "nein"),
