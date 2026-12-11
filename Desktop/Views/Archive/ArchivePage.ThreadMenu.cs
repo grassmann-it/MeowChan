@@ -97,23 +97,18 @@ public partial class ArchivePage
             availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label, keyContext: "reader");
     }
 
-    private IReadOnlyList<Control> BuildReaderDownloadMenuItems(DesktopThreadEntry watch)
+    private ContextMenu? BuildReaderDownloadMenu()
     {
-        ResourceId id = watch.Snapshot.Id;
+        if (_ended || !_available || IsFilenameSearchOpen || IsReaderDialogOpen || _thread is not { } thread
+            || _readerStatusOwner is not { } owner) return null;
+        DesktopSessionProjection projection = owner.SessionHost.Projection;
+        if (ReaderStatusRow(projection) is not { } row) return null;
+        var target = new DiagnosticTarget(DiagnosticTargetKind.Thread, row.WatchId);
         int tab = ArchiveContentTabs.SelectedIndex;
-        ContextMenuBuilder builder = new();
-        // A newly added watch of the same thread has its own identity.
-        bool IsCurrent() => ThreadMenuReady && tab == ArchiveContentTabs.SelectedIndex
-            && ReadReaderDownloadWatch(out _)?.WatchId == watch.WatchId;
-
-        AddReaderThreadCommand(builder, IsCurrent, "watch.check", () => OpenActions.Start(() => CheckThreadNowAsync(retry: false), "watch.check"),
-            CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noCheck"));
-        AddReaderThreadCommand(builder, IsCurrent, "watch.retry-media", () => OpenActions.Start(() => CheckThreadNowAsync(retry: true), "watch.retry-media"),
-            CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noRetry"),
-            () => Texts.T("reader.download.retryMedia"));
-        AddReaderThreadCommand(builder, IsCurrent, "thread.details", () => SelectionDetailsRequested?.Invoke(id),
-            label: () => CommandCatalog.Label("watch.show-in-downloads"));
-        return builder.ComposeItems();
+        bool Current() => ThreadMenuReady && ReferenceEquals(_thread, thread) && tab == ArchiveContentTabs.SelectedIndex
+            && ReferenceEquals(_readerStatusOwner, owner);
+        Action? details = SelectionDetailsRequested is { } show ? () => show(thread.Summary.Id) : null;
+        return owner.BuildThreadStatusMenu(row, projection, target, Current, details, "reader", archiveBusy: _busy);
     }
 
     internal ContextMenu BuildReaderThreadMenu() => BuildReaderThreadMenu(ReaderThreadOpen);

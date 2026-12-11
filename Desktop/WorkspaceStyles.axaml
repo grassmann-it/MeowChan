@@ -3344,7 +3344,7 @@
     </Style>
     <!-- R15 (popup-open): an open trigger keeps its whole outline (the old rule set BorderThickness 0,0,0,1 and tore the top and side edges off
          every outlined button while its popup was open). The open state is a surface instead: the hover fill and the control outline. -->
-    <Style Selector=":is(Button).popup-open:not(.bar-flat):not(.primary):not(.danger) /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector=":is(Button).popup-open:not(.bar-flat):not(.primary):not(.danger):not(.thread-status) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
@@ -4660,11 +4660,13 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
+    <Style Selector="controls|HeaderBar.reader-thread-header">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Card}" />
+    </Style>
     <Style Selector="controls|HeaderBar.reader-origin-header">
-        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Card}" />
         <Setter Property="Margin" Value="{DynamicResource Workspace.Inset.ReaderOriginHeader}" />
     </Style>
-    <Style Selector="controls|HeaderBar.reader-origin-header TextBlock#ArchiveReaderTitle">
+    <Style Selector="controls|HeaderBar.reader-thread-header TextBlock#ArchiveReaderTitle">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
         <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
@@ -4683,20 +4685,150 @@
     <Style Selector="Button.reader-origin-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
-    <Style Selector="controls|HeaderBar.reader-origin-header Button.reader-origin-watch">
-        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+    <Style Selector="Button.thread-status, Border.thread-status-passive">
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="controls|HeaderBar.reader-origin-header Button.reader-origin-watch controls|IconGlyph">
-        <Setter Property="IsVisible" Value="False" />
+    <Style Selector="Button.thread-status">
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid Background="Transparent">
+                    <Border x:Name="ThreadStatusOutline" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False" />
+                    <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                      Padding="{TemplateBinding Padding}" VerticalContentAlignment="Center"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                </Grid>
+            </ControlTemplate>
+        </Setter>
     </Style>
-    <Style Selector="Border.reader-origin-watch-dot">
+    <Style Selector="controls|ThreadStatus.caption Button.thread-status, controls|ThreadStatus.caption Border.thread-status-passive">
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="controls|ThreadStatus.caption Button.thread-status /template/ Border#ThreadStatusOutline">
+        <Setter Property="Height" Value="{DynamicResource Workspace.Type.Body.LineHeight}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="controls|ThreadStatus Grid.thread-status-face">
+        <Setter Property="ColumnSpacing" Value="6" />
+    </Style>
+    <Style Selector="controls|ThreadStatus.caption Grid.thread-status-face">
+        <Setter Property="ColumnSpacing" Value="4" />
+    </Style>
+    <Style Selector="TextBlock.thread-status-label, TextBlock.thread-status-separator">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
+    </Style>
+    <Style Selector="controls|ThreadStatus.caption TextBlock.thread-status-label, controls|ThreadStatus.caption TextBlock.thread-status-separator">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-active TextBlock.thread-status-label,
+                     Button.thread-status.tone-quiet:pointerover TextBlock.thread-status-label,
+                     Button.thread-status.tone-quiet:focus-visible TextBlock.thread-status-label,
+                     Button.thread-status.tone-quiet.popup-open TextBlock.thread-status-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-quiet:pointerover, Button.thread-status.tone-quiet:focus-visible,
+                     Button.thread-status.tone-quiet.popup-open, Button.thread-status.tone-active:pointerover,
+                     Button.thread-status.tone-active:focus-visible, Button.thread-status.tone-active.popup-open">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-warning">
+        <Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-error">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-warning:pointerover, Button.thread-status.tone-warning.popup-open">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-error:pointerover, Button.thread-status.tone-error.popup-open">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
+    </Style>
+    <Style Selector="controls|IconGlyph.thread-status-icon, controls|IconGlyph.thread-status-chevron">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="controls|IconGlyph.thread-status-icon.accent">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="controls|IconGlyph.thread-status-icon.success">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Success}" />
+    </Style>
+    <Style Selector="controls|IconGlyph.thread-status-chevron">
+        <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.thread-status:pointerover controls|IconGlyph.thread-status-chevron,
+                     Button.thread-status:focus-visible controls|IconGlyph.thread-status-chevron,
+                     Button.thread-status.popup-open controls|IconGlyph.thread-status-chevron,
+                     Button.thread-status.tone-warning controls|IconGlyph.thread-status-chevron,
+                     Button.thread-status.tone-error controls|IconGlyph.thread-status-chevron">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-warning TextBlock.thread-status-label, Grid.tone-warning TextBlock.thread-status-note-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" /><Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-error TextBlock.thread-status-label, Grid.tone-error TextBlock.thread-status-note-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" /><Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-warning controls|IconGlyph, Grid.tone-warning controls|IconGlyph.thread-status-icon">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
+    </Style>
+    <Style Selector="Button.thread-status.tone-error controls|IconGlyph, Grid.tone-error controls|IconGlyph.thread-status-icon">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
+    </Style>
+    <Style Selector="Border.thread-status-dot">
         <Setter Property="Width" Value="{DynamicResource Workspace.Space.8}" />
         <Setter Property="Height" Value="{DynamicResource Workspace.Space.8}" />
+        <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Success}" />
     </Style>
-    <Style Selector="Border.reader-origin-watch-dot.paused, Border.reader-origin-watch-dot.neutral">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Muted}" />
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-reduced) controls|IconGlyph.thread-status-icon.checking">
+        <Style.Animations>
+            <Animation Duration="0:0:1.2" IterationCount="Infinite">
+                <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+            </Animation>
+        </Style.Animations>
+    </Style>
+    <Style Selector="ContextMenu.thread-status-menu">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
+        <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="ContextMenu.thread-status-menu /template/ Border">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+    </Style>
+    <Style Selector="ContextMenu.thread-status-menu MenuItem:not(.thread-status-note)">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+    </Style>
+    <Style Selector="MenuItem.thread-status-note">
+        <Setter Property="Padding" Value="8,8,8,4" />
+    </Style>
+    <Style Selector="MenuItem.thread-status-note:disabled /template/ ContentPresenter#PART_HeaderPresenter">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="TextBlock.thread-status-note-title">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Body.LineHeight}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="TextBlock.thread-status-note-detail">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="Border.booru-tile-bar"><Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /></Style>
     <Style Selector="Border.booru-tile WrapPanel.booru-tile-actions > Button, Border.booru-tile WrapPanel.booru-tile-actions > CheckBox">
