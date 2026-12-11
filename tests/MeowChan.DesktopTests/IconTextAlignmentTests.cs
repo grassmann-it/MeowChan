@@ -171,12 +171,13 @@ public sealed class IconTextAlignmentTests
     [Theory]
     [InlineData(1, false), InlineData(1.25, false), InlineData(1.5, false)]
     [InlineData(1, true), InlineData(1.25, true), InlineData(1.5, true)]
-    public void QuickTagFooterActionsFollowTheSlotThenCenterRule(double scaling, bool light) => BooruComponentDispatcher.Run(() =>
+    public void QuickTagFooterActionsFollowTheSlotThenCenterRule(double scaling, bool light) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         PrivateTagStore store = new(temp.Path, lease);
+        TagId changedTag = store.Define("fixture").Tag;
         using QuickTagSession session = new(QuickTagTarget.For(QuickTagSurfaceTests.Single(store, QuickTagSurfaceTests.Entry("a", 'a'))));
         using QuickTagSurface stacked = new(session) { Width = 240, FocusOnAttach = false };
         using QuickTagSurface sidebar = new(session) { Width = 280, FocusOnAttach = false };
@@ -199,6 +200,12 @@ public sealed class IconTextAlignmentTests
         try
         {
             Show(window, scaling);
+            Assert.False(wrapping.UndoButton.IsEffectivelyVisible);
+            await session.ToggleAsync(changedTag);
+            ContextGestures.Settle(window);
+            Assert.Contains(changedTag, session.Carried());
+            Assert.True(wrapping.UndoButton.IsEffectivelyVisible);
+            Assert.Contains(wrapping.UndoButton, wrapping.StatusRow.Children);
             Assert.True(stacked.FooterStacked);
             Assert.Equal(2, Assert.IsType<PanelActionStack>(Assert.Single(sidebar.Footer.Children)).FixedColumns);
             Rect undoCell = Bounds(sidebar.UndoButton, sidebar.Footer);
@@ -220,10 +227,17 @@ public sealed class IconTextAlignmentTests
             Texts.SetLanguage("en");
             ContextGestures.Settle(window);
             // r92: Undo left the footer (status row, shown only with a step); the footer's own button keeps the slot-then-center rule.
-            Button undo = wrapping.AdvancedButton;
-            IconLabel content = Content(undo);
+            Button advanced = wrapping.AdvancedButton;
+            IconLabel content = Content(advanced);
             Assert.False(content.SlotThenCenter);
-            AssertGroupCentered(undo, content, content.Label, window);
+            AssertGroupCentered(advanced, content, content.Label, window);
+
+            await wrapping.UndoAsync();
+            ContextGestures.Settle(window);
+            Assert.DoesNotContain(changedTag, session.Carried());
+            Assert.False(wrapping.UndoButton.IsEffectivelyVisible);
+            Assert.True(sidebar.UndoButton.IsEffectivelyVisible);
+            Assert.False(sidebar.UndoButton.IsEnabled);
         }
         finally
         {
