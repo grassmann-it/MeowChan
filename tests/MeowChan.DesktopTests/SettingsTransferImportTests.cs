@@ -24,6 +24,31 @@ public sealed class SettingsTransferImportTests : IDisposable
         Texts.SetLanguage("en");
     }
 
+    [Fact]
+    public void DiscardRestoresTheMascotModeAndLicenseBeforeAnUnrelatedSave() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using TempDirectory downloads = new();
+        Config live = new() { DownloadPath = downloads.Path, MascotMode = Config.MascotModeBuiltin, MascotLicense = "Confirmed license" };
+        Config? saved = null;
+        using SettingsEditor editor = new(live, candidate =>
+        {
+            saved = candidate;
+            return Task.CompletedTask;
+        }) { IsAvailable = true };
+        editor.SelectedMascotMode = editor.MascotModeChoices.Single(choice => choice.Value == Config.MascotModeHidden);
+        editor.MascotLicense = "Unsaved license";
+        editor.CancelChanges();
+        Assert.Equal(Config.MascotModeBuiltin, editor.SelectedMascotMode?.Value);
+        Assert.Equal("Confirmed license", editor.MascotLicense);
+
+        editor.ShowShortcutHelp = !editor.ShowShortcutHelp;
+        editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => saved != null && !editor.IsBusy, "settings saved");
+        Config persisted = Assert.IsType<Config>(saved);
+        Assert.Equal(Config.MascotModeBuiltin, persisted.MascotMode);
+        Assert.Equal("Confirmed license", persisted.MascotLicense);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

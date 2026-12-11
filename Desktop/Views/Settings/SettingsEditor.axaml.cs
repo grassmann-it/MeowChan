@@ -1410,6 +1410,7 @@ namespace MeowChan
             LoadBooruListDraft(_config);
             LoadTaggingDraft(_config);
             LoadViewerDraft(_config);
+            LoadMascotDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
             LoadDesignEffectsDraft(_config);
@@ -2177,6 +2178,7 @@ namespace MeowChan
             LoadBooruListDraft(_config);
             LoadTaggingDraft(_config);
             LoadViewerDraft(_config);
+            LoadMascotDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
             LoadDesignEffectsDraft(_config);
