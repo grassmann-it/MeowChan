@@ -113,7 +113,7 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
             ArchivedThreadView thread = new(original.Summary, [post, original.Posts[1]], [first.Directory, second.Directory], decimalPostOrder: true);
             await RateAndTagWindowFixture.SeedAsync(profile.Path, thread);
             GalleryEntry[] entries = GallerySelection.Build(thread, [first.Snapshot, second.Snapshot]).Entries
-                .OrderBy(entry => entry.AttachmentPosition).ToArray();
+                .OrderBy(entry => entry.EntryKey.AttachmentPosition).ToArray();
             Assert.Equal(new[] { first.Asset.AssetId, second.Asset.AssetId }, entries.Select(entry => entry.Asset.AssetId));
             await CheckReaderAsync();
             await CheckGalleryAsync();
