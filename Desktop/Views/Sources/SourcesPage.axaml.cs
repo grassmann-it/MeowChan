@@ -298,7 +298,7 @@ public partial class SourcesPage : UserControl
             ? string.Join(", ", row.Descriptor.SupportedHosts) : Texts.T("sources.unspecified"));
         this.FindControl<TextBlock>("SourceVersion")!.Text = Texts.T("sources.version", row.Descriptor.AdapterVersion ?? Texts.T("sources.unspecified"));
         this.FindControl<Expander>("AdapterDetails")!.Header = Texts.T("sources.details");
-        WrapPanel capabilities = this.FindControl<WrapPanel>("CapabilityCards")!;
+        UniformGrid capabilities = this.FindControl<UniformGrid>("CapabilityCards")!;
         capabilities.Children.Clear();
         foreach ((ProviderCapabilities capability, string label) in new[]
         {
@@ -314,27 +314,31 @@ public partial class SourcesPage : UserControl
             AddCapability(label, state);
         }
         if (row.SupportsPostSearch) AddCapability("sources.postSearch", "sources.supported");
+        capabilities.Columns = capabilities.Children.Count;
 
         void AddCapability(string label, string state)
         {
             StackPanel labels = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
-            TextBlock capabilityLabel = new() { Text = Texts.T(label) }; capabilityLabel.Classes.Add("workspace-field-label"); labels.Children.Add(capabilityLabel);
-            TextBlock value = new TextBlock { Text = Texts.T(state) }; value.Classes.Add("workspace-meta"); labels.Children.Add(value);
+            TextBlock capabilityLabel = new() { Text = Texts.T(label), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
+            TextBlock value = new() { Text = Texts.T(state), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+            labels.Children.Add(capabilityLabel);
+            labels.Children.Add(value);
             Border card = new Border
             {
                 Child = labels,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
                 BorderThickness = new Thickness(0),
                 [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
-                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
-                Width = 205
+                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
             };
             capabilities.Children.Add(card);
         }
         SourceCaptureAvailability.IsVisible = !row.IsBooruOnly;
         SourceCaptureAvailability.Text = Texts.T(row.Descriptor.CaptureAvailable
             ? "sources.captureAvailable" : "sources.captureUnavailable");
-        this.FindControl<TextBlock>("SourceWatchSummary")!.Text = row.Summary;
+        TextBlock watchSummary = this.FindControl<TextBlock>("SourceWatchSummary")!;
+        watchSummary.Text = row.Summary;
+        watchSummary.IsVisible = row.Stats == null;
         SourceStats.IsVisible = row.Stats != null;
         if (row.Stats is { } stats) SourceStats.Update(SourceStatFooter.Items(stats));
         ListBox watchList = this.FindControl<ListBox>("SourceWatchesList")!;

@@ -152,8 +152,9 @@ public partial class PluginsPage
     {
         if (Selected is not { } entry) return;
         PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry, WorkersFor(entry), CurrentDraft, _catalog?.Profile.Revision, sdkMismatch: _services?.HasSdkMismatch);
-        summary.Text = Texts.T("sources.pluginSummary", entry.Name, PluginContentPresentation.DescribeStatus(presentation));
-        RenderLifecycleSteps(steps, entry, presentation);
+        summary.Text = presentation.IsActiveCandidate ? Texts.T("plugins.candidate.current") : string.Empty;
+        summary.IsVisible = presentation.IsActiveCandidate;
+        RenderLifecycleSteps(steps, entry, presentation, deviationsOnly: true);
         next.Text = LifecycleNextText(entry, presentation);
         next.IsVisible = !string.IsNullOrEmpty(next.Text);
         string[] siblings = presentation.Sources.Where(source => source.SourceId != sourceId).Select(source => source.Name).ToArray();

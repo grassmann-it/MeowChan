@@ -178,7 +178,9 @@ internal static class SourcesChecks
                     MergedSourcesSmoke.OpenSourceRow(page, firstId);
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     Require(window.SelectedPage == MainWindow.WorkspacePage.Sources, "Sources navigation did not retain its page.");
-                    Require(page.FindControl<TextBlock>("SourceWatchSummary")!.Text!.Contains("1"), "Sources lost active watch counts.");
+                    Require(!page.FindControl<TextBlock>("SourceWatchSummary")!.IsVisible
+                        && page.FindControl<StatFooterRow>("SourceStats")!.Segments.Any(item => item.Id == "threads" && item.ValueText == "1"),
+                        "Sources must show active watch counts once in the statistics row.");
                     Require(page.FindControl<TextBlock>("SourceCaptureAvailability")!.Text == Texts.T("sources.captureAvailable"),
                         "Capture support and initialized session availability were not shown.");
                     RequireIconLabel(page.FindControl<Button>("SourceWebsiteButton")!, Texts.T("sources.website"));

@@ -153,10 +153,20 @@ internal static class StatFooterChecks
                 "The watched source detail does not show the four statistics.");
             Require(footer.Segments.Select(segment => segment.ValueText).SequenceEqual(["1", "1", "3", "12"]),
                 "The source detail shows incorrect statistics.");
+            Require(!page.FindControl<TextBlock>("SourceWatchSummary")!.IsVisible, "The old sentence repeats the statistics.");
+            var expander = page.FindControl<Expander>("CapabilitiesExpander")!;
+            expander.IsExpanded = true;
+            var cards = page.FindControl<Avalonia.Controls.Primitives.UniformGrid>("CapabilityCards")!;
+            await Program.WaitUntilAsync(() => cards.Children.Last().Bounds.Right > 0);
+            Require(cards.Children.Count == 5 && Math.Abs(cards.Children.Last().Bounds.Right - cards.Bounds.Width) <= 1,
+                "The five capability cards do not reach the right edge.");
+            Require(cards.Children.All(card => Math.Abs(card.Bounds.Width - cards.Children[0].Bounds.Width) <= 1),
+                "The capability cards have unequal widths.");
             await Program.WaitUntilAsync(() => footer.Bounds.Width > 0);
             Program.CaptureWindow(window, "smoke-stat-footer-sources-page.png");
             page.SelectSource("idle-source");
-            Require(!footer.IsVisible && page.FindControl<TextBlock>("SourceWatchSummary")!.Text == Texts.T("sources.noObservation"),
+            Require(!footer.IsVisible && page.FindControl<TextBlock>("SourceWatchSummary")! is { IsVisible: true } summary
+                && summary.Text == Texts.T("sources.noObservation"),
                 "A source without watches lost its detail summary.");
         }
         finally { host.Content = previous; }
