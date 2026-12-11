@@ -31,7 +31,7 @@ public partial class MainWindow
         {
             if (ActionToolBar.IsActionSizeProperty(e.Property)) WorkspaceListActions.InvalidateActionMetrics();
         };
-        InitializeDownloadsWarmstartColumns();
+        InitializeDownloadsWarmstartBoardStatus();
         _copyListUrlsStatusTimeout.Tick += (_, _) => ClearCopyListUrlsStatus();
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyListUrlsButton.Command = new DelegateCommand(
@@ -82,29 +82,8 @@ public partial class MainWindow
         RefreshWorkspaceModeDescriptions();
     }
 
-    private void InitializeDownloadsWarmstartColumns()
+    private void InitializeDownloadsWarmstartBoardStatus()
     {
-        foreach (DataGridTemplateColumn column in ThreadsDataGrid.Columns.OfType<DataGridTemplateColumn>())
-        {
-            string? property = column.SortMemberPath switch
-            {
-                nameof(ThreadRow.Active) => nameof(ThreadRow.ActiveDisplay),
-                nameof(ThreadRow.Queued) => nameof(ThreadRow.QueuedDisplay),
-                _ => null
-            };
-            if (property == null) continue;
-            column.CellTemplate = new FuncDataTemplate<ThreadRow>((row, _) =>
-            {
-                TextBlock text = new()
-                {
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right
-                };
-                text.Bind(TextBlock.TextProperty, new Binding(property) { Source = row });
-                return text;
-            });
-        }
-
         DataGridTemplateColumn? boardStatus = BoardsDataGrid.Columns.OfType<DataGridTemplateColumn>()
             .FirstOrDefault(column => column.SortMemberPath == nameof(BoardRow.Status));
         if (boardStatus == null) return;

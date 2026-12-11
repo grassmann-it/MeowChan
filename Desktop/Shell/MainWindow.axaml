@@ -301,6 +301,9 @@
                 <x:Double x:Key="Downloads.Table.StatusMinWidth">120</x:Double>
                 <x:Double x:Key="Downloads.Table.StatusMaxWidth">260</x:Double>
                 <x:Double x:Key="Downloads.Table.TransferMinWidth">120</x:Double>
+                <DataTemplate x:Key="Downloads.Table.NumericHeading" x:DataType="x:String">
+                    <TextBlock Text="{Binding}" HorizontalAlignment="Right" TextAlignment="Right" />
+                </DataTemplate>
             </Grid.Resources>
             <Grid.Styles>
                 <Style Selector="Border.joined-list">
@@ -560,16 +563,19 @@
                             </DataGridTemplateColumn>
 
                             <!-- Progress Column -->
-                            <DataGridTemplateColumn Header="Media / transfer" Width="{StaticResource Downloads.Table.TransferWidth}" MinWidth="{StaticResource Downloads.Table.TransferMinWidth}" SortMemberPath="Completion">
+                            <DataGridTemplateColumn Header="Media / transfer" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}"
+                                                    Width="{StaticResource Downloads.Table.TransferWidth}" MinWidth="{StaticResource Downloads.Table.TransferMinWidth}" SortMemberPath="Completion">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.2}" ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
+                                            <!-- Balance the progress bar so the counters sit on the row's centre line. -->
+                                            <Border Height="{StaticResource Workspace.Space.4}" />
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <TextBlock Text="{Binding CompactStatus}" IsVisible="{Binding ShowCompactStatus}" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" Classes="muted compact-work-status" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding CompactStatus}" />
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center" ToolTip.Tip="{Binding Progress}" AutomationProperties.Name="{Binding SavedProgress}">
-                                                    <TextBlock Text="{Binding CompletedMedia}" Classes="tnum" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                                    <TextBlock Text="/" Classes="muted tnum" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                                    <TextBlock Text="{Binding SelectedMedia}" Classes="tnum" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                                    <TextBlock Text="{Binding CompletedMedia}" Classes="tnum" />
+                                                    <TextBlock Text="/" Classes="muted tnum" />
+                                                    <TextBlock Text="{Binding SelectedMedia}" Classes="tnum" />
                                                 </StackPanel>
                                             </Grid>
                                             <ProgressBar Classes="downloads-transfer" Classes.error="{Binding StatusDotError}" AutomationProperties.Name="{Binding Progress}" Value="{Binding Completion}" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
@@ -577,17 +583,17 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Queued" Width="54" SortMemberPath="Queued">
+                            <DataGridTemplateColumn Header="Queued" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" Width="54" SortMemberPath="Queued">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <TextBlock VerticalAlignment="Center" TextAlignment="Right" Classes="tnum" Text="{Binding Queued}" />
+                                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Right" Classes="tnum" Text="{Binding QueuedDisplay}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Active" Width="54" SortMemberPath="Active">
+                            <DataGridTemplateColumn Header="Active" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" Width="54" SortMemberPath="Active">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <TextBlock VerticalAlignment="Center" TextAlignment="Right" Classes="tnum" Text="{Binding Active}" />
+                                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Right" Classes="tnum" Text="{Binding ActiveDisplay}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
