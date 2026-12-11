@@ -64,6 +64,8 @@ public partial class MainWindow
             config.BooruMediaSidebarPlacement = placement;
             config.BooruMediaSidebarDockHeight = height;
         }), "booru.saveMediaSidebarDock");
+        view.SaveMediaSidebarLayoutLock = locked => OpenActions.Start(
+            () => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebarLayoutLocked = locked), "booru.saveMediaSidebarLayoutLock");
         view.SavePreviewPrivacy = enabled => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPreviewPrivacy = enabled), "booru.savePreviewPrivacy");
         view.MediaSidebarSettings = CreateQuickSettingsHost();
         // booru-design-final 3: confirmations of the page (a load queued, a tab notice of kind info) are toasts, not lines under the results.
@@ -88,6 +90,7 @@ public partial class MainWindow
         view.RestoreResultView(BooruResultViews.Parse(_session.Config.BooruPageView), MediaTileSizes.Parse(_session.Config.BooruTileSize),
             BooruTilePreferences.ParseFit(_session.Config.BooruTileFit), BooruTilePreferences.ParseInfo(_session.Config.BooruTileInfo));
         view.RestoreMediaSidebarDock(_session.Config.BooruMediaSidebarPlacement, _session.Config.BooruMediaSidebarDockHeight);
+        view.SetMediaSidebarLayoutLock(_session.Config.BooruMediaSidebarLayoutLocked, save: false);
         view.RestoreMediaSidebar(_session.Config.BooruMediaSidebar);
     }
 

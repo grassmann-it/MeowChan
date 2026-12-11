@@ -237,6 +237,52 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             SettingsTransfer.TryImport("""{"SchemaVersion":1,"TaggingPanelPlacement":"Floating"}""").Error);
         Assert.Equal(SettingsImportError.OutOfRange,
             SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruMediaSidebarPlacement":"Floating"}""").Error);
+        Assert.Equal(SettingsImportError.OutOfRange,
+            SettingsTransfer.TryImport("""{"SchemaVersion":1,"BooruMediaSidebarPlacement":"Left"}""").Error);
+    }
+
+    [Theory]
+    [InlineData(MediaSidebarPlacement.Left)]
+    [InlineData(MediaSidebarPlacement.FixedRight)]
+    public void DockLockAndFixedTaggingEdgeSurviveReloadAndSettingsTransfer(MediaSidebarPlacement edge)
+    {
+        Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        Assert.False(defaults.ReaderMediaSidebarLayoutLocked);
+        Assert.False(defaults.TaggingPanelLayoutLocked);
+        Assert.False(defaults.BooruMediaSidebarLayoutLocked);
+        Config legacy = JsonSerializer.Deserialize("""{"TaggingPanelPlacement":"Right"}""", ConfigJsonContext.Default.Config)!;
+        Assert.Equal(MediaSidebarPlacement.Right, legacy.TaggingPanelPlacement);
+
+        using TempDirectory profile = new();
+        Config config = new()
+        {
+            MediaLayout = (MediaPageLayout.Standard with { PanelSide = MediaPanelSide.Right }).Format(),
+            ReaderMediaSidebarSide = Config.ReaderMediaSidebarSideLeft,
+            ReaderMediaSidebarPlacement = MediaSidebarPlacement.Right,
+            ReaderMediaSidebarLayoutLocked = true,
+            TaggingPanelPlacement = edge,
+            TaggingPanelLayoutLocked = true,
+            BooruMediaSidebarPlacement = MediaSidebarPlacement.Bottom,
+            BooruMediaSidebarLayoutLocked = true
+        };
+        config.SaveConfig(profile.Path);
+        Config loaded = Config.LoadConfig(profile.Path);
+        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(loaded, "1.2.0").ToJsonString());
+        Assert.Equal(SettingsImportError.None, transfer.Error);
+        Config copied = new();
+        copied.CopyFrom(config.Clone());
+
+        foreach (Config restored in new[] { loaded, Assert.IsType<Config>(transfer.Settings), copied })
+        {
+            Assert.True(restored.ReaderMediaSidebarLayoutLocked);
+            Assert.Equal(MediaSidebarPlacement.Right, restored.ReaderMediaSidebarPlacement);
+            Assert.Equal(Config.ReaderMediaSidebarSideLeft, restored.ReaderMediaSidebarSide);
+            Assert.True(restored.TaggingPanelLayoutLocked);
+            Assert.Equal(edge, restored.TaggingPanelPlacement);
+            Assert.True(restored.BooruMediaSidebarLayoutLocked);
+            Assert.Equal(MediaSidebarPlacement.Bottom, restored.BooruMediaSidebarPlacement);
+            Assert.Equal(MediaPanelSide.Right, MediaPageLayout.Parse(restored.MediaLayout, restored.MediaBooruMode).PanelSide);
+        }
     }
 
     [Fact]
@@ -1270,6 +1316,42 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     cycles.AssertNoCycles(operation);
                 }
 
+                ResizeHost(1920, 900);
+                Control dockGrip = Assert.IsAssignableFrom<Control>(sidebar.DockDragGrip);
+                Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent());
+                foreach (PanelDragEdge edge in new[] { PanelDragEdge.Bottom, PanelDragEdge.Left, PanelDragEdge.Right })
+                {
+                    DragDock(window, dockHost, dockGrip, edge);
+                    Assert.Equal(edge == PanelDragEdge.Bottom, page.IsMediaSidebarAtBottom);
+                    Assert.Equal(edge == PanelDragEdge.Right ? 2 : 0, Grid.GetColumn(sidebar));
+                    Assert.Equal(edge == PanelDragEdge.Bottom ? MediaSidebarPlacement.Bottom : MediaSidebarPlacement.Right,
+                        saved.ReaderMediaSidebarPlacement);
+                    Assert.Equal(edge != PanelDragEdge.Left, page.ReaderMedia.SidebarRight);
+                    Assert.Same(slot, page.SidebarInlineVideo);
+                    Assert.Equal(1, page.InlineVideo.PlayingCount);
+                    Assert.True(sidebar.IsKeyboardFocusWithin);
+                    Assert.Equal(0, posts.SelectedIndex);
+                    Assert.Equal(0, detachCount);
+                    cycles.AssertNoCycles($"Drag reader to {edge}, detached={largeReader}");
+                }
+                DragDock(window, dockHost, dockGrip, PanelDragEdge.Left, cancel: true);
+                Assert.Equal(2, Grid.GetColumn(sidebar));
+                ToggleDockLock(sidebar.SettingsButton);
+                Assert.True(saved.ReaderMediaSidebarLayoutLocked);
+                Assert.False(page.MediaSidebarResizeGrip!.IsVisible);
+                DragDock(window, dockHost, dockGrip, PanelDragEdge.Left, locked: true);
+                Assert.Equal(2, Grid.GetColumn(sidebar));
+                ToggleDockLock(sidebar.SettingsButton);
+                Assert.False(saved.ReaderMediaSidebarLayoutLocked);
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
+                page.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
+                ResizeHost(640, 900);
+                DragDock(window, dockHost, dockGrip, PanelDragEdge.Bottom, sideFits: false);
+                Assert.Equal(MediaSidebarPlacement.Bottom, saved.ReaderMediaSidebarPlacement);
+                Assert.Same(slot, page.SidebarInlineVideo);
+                Assert.Equal(0, livePlayer.DisposeCalls);
+                page.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
+
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; live player, selection and focus survive!
                 foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (950, true) })
                 {
@@ -1400,6 +1482,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 MediaPanelSide sharedSide = MediaPanelSide.Right;
                 List<int> savedWidths = [];
                 List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
+                List<bool> savedLocks = [];
                 List<bool> savedEnabled = [];
                 page = new TaggingPage(host)
                 {
@@ -1408,6 +1491,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = sharedWidth, PanelSide = sharedSide },
                     SavePanelWidth = width => { sharedWidth = width; savedWidths.Add(width); },
                     SavePanelDock = (placement, height) => savedDock.Add((placement, height)),
+                    SavePanelLayoutLock = locked => savedLocks.Add(locked),
                     SavePanelEnabled = enabled => savedEnabled.Add(enabled)
                 };
                 page.RestorePanelEnabled(true);
@@ -1452,6 +1536,45 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Settle(window, 1920, 900);
                 Assert.Equal(0, rowChanges);
                 Assert.False(page.IsPanelAtBottom);
+
+                Control dockGrip = Assert.IsAssignableFrom<Control>(panel.DockDragGrip);
+                Grid dockHost = Assert.IsType<Grid>(panel.GetVisualParent());
+                foreach ((PanelDragEdge edge, MediaSidebarPlacement expected) in new[]
+                {
+                    (PanelDragEdge.Bottom, MediaSidebarPlacement.Bottom),
+                    (PanelDragEdge.Left, MediaSidebarPlacement.Left),
+                    (PanelDragEdge.Right, MediaSidebarPlacement.FixedRight)
+                })
+                {
+                    DragDock(window, dockHost, dockGrip, edge);
+                    Assert.Equal(expected, savedDock[^1].Placement);
+                    Assert.Equal(edge == PanelDragEdge.Bottom, page.IsPanelAtBottom);
+                    Assert.Equal(edge == PanelDragEdge.Right ? 2 : 0, Grid.GetColumn(panel));
+                    Assert.Equal(MediaPanelSide.Right, sharedSide);
+                    Assert.Same(slot, page.PanelVideo);
+                    Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                    Assert.True(panel.IsKeyboardFocusWithin);
+                    Assert.Equal(0, page.ShownList.SelectedIndex);
+                    Assert.Equal(0, detachCount);
+                    cycles.AssertNoCycles($"Drag Tagging to {edge}");
+                }
+                DragDock(window, dockHost, dockGrip, PanelDragEdge.Left, cancel: true);
+                Assert.Equal(MediaSidebarPlacement.FixedRight, page.PanelPlacement);
+                ToggleDockLock(panel.SettingsButton);
+                Assert.Equal(new[] { true }, savedLocks);
+                Assert.False(page.PanelResizeGrip.IsVisible);
+                DragDock(window, dockHost, dockGrip, PanelDragEdge.Left, locked: true);
+                Assert.Equal(MediaSidebarPlacement.FixedRight, page.PanelPlacement);
+                ToggleDockLock(panel.SettingsButton);
+                Assert.Equal(new[] { true, false }, savedLocks);
+                Assert.True(panel.Open.Focus(NavigationMethod.Tab));
+                page.ApplyPanelPlacement(MediaSidebarPlacement.Auto, save: false);
+                Settle(window, 640, 900);
+                DragDock(window, dockHost, dockGrip, PanelDragEdge.Bottom, sideFits: false);
+                Assert.Equal(MediaSidebarPlacement.Bottom, savedDock[^1].Placement);
+                Assert.Same(slot, page.PanelVideo);
+                Assert.Equal(0, livePlayer.DisposeCalls);
+                page.ApplyPanelPlacement(MediaSidebarPlacement.Auto, save: false);
 
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; same panel, live video, focus & selection survive.
                 foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (950, true) })
@@ -1545,8 +1668,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
                 // Sidebar gear menu switches placement (Bottom / Auto) and persists TaggingPanelPlacement.
                 MenuFlyout settingsMenu = Assert.IsType<MenuFlyout>(panel.SettingsButton.Flyout);
+                settingsMenu.ShowAt(panel.SettingsButton);
                 MenuItem bottomRadio = Assert.Single(settingsMenu.Items.OfType<MenuItem>(), item => item.Name == "ReaderMediaSidebarPlacementBottom");
                 MenuItem autoRadio = Assert.Single(settingsMenu.Items.OfType<MenuItem>(), item => item.Name == "ReaderMediaSidebarPlacementAuto");
+                settingsMenu.Hide();
                 bottomRadio.Command!.Execute(null);
                 Settle(window, 1920, 900);
                 Assert.Equal(MediaSidebarPlacement.Bottom, page.PanelPlacement);
@@ -1589,6 +1714,26 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.False(page.IsPanelShown);
                     cycles.AssertNoCycles($"Tagging panel open and close at {width} DIP");
                 }
+
+                page.TogglePanel();
+                page.SetPanelLayoutLock(true, save: false);
+                Settle(window, 1920, 900);
+                ListBox queue = page.ShownList;
+                TagQueueKey source = page.Rows[0].Key, target = page.Rows[1].Key;
+                Point RowPoint(int index)
+                {
+                    var row = Assert.IsType<ListBoxItem>(queue.ContainerFromIndex(index));
+                    var local = new Point(row.Bounds.Width * 0.4, row.Bounds.Height / 2);
+                    return Assert.IsType<Point>(row.TranslatePoint(local, window));
+                }
+                Point from = RowPoint(0), to = RowPoint(1);
+                window.MouseDown(from, MouseButton.Left);
+                window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+                Assert.DoesNotContain(dockHost.Children.OfType<PanelDragZones>(), zones => zones.IsDragging);
+                window.MouseUp(to, MouseButton.Left);
+                BooruComponentDispatcher.WaitUntil(() => page.Queue.IndexOf(source) > page.Queue.IndexOf(target),
+                    "the dragged Tagging entry was reordered");
+                Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
             }
             finally
             {
@@ -1608,10 +1753,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             int sharedWidth = 372;
             List<int> savedWidths = [];
             List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
+            List<bool> savedLocks = [];
             List<bool> savedOpen = [];
             view.ReadMediaSidebarWidth = () => sharedWidth;
             view.SaveMediaSidebarWidth = width => { sharedWidth = width; savedWidths.Add(width); };
             view.SaveMediaSidebarDock = (placement, height) => savedDock.Add((placement, height));
+            view.SaveMediaSidebarLayoutLock = locked => savedLocks.Add(locked);
             view.SaveMediaSidebar = open => savedOpen.Add(open);
 
             harness.Serve(pages: 1, perPage: 3);
@@ -1627,6 +1774,35 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             // Watch the preview frame directly so any reparenting/detachment across Side <-> Bottom is caught.
             int previewDetachCount = 0;
             sidebar.PreviewFrameForTests.DetachedFromVisualTree += (_, _) => previewDetachCount++;
+
+            Control dockGrip = Assert.Single(sidebar.GetVisualDescendants().OfType<Border>(),
+                control => control.Name == "BooruMediaSidebarDragGrip");
+            Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent()!.GetVisualParent());
+            foreach ((PanelDragEdge edge, MediaSidebarPlacement expected) in new[]
+            {
+                (PanelDragEdge.Bottom, MediaSidebarPlacement.Bottom), (PanelDragEdge.Right, MediaSidebarPlacement.Right)
+            })
+            {
+                DragDock(window, dockHost, dockGrip, edge, includeLeft: false);
+                Assert.Equal(expected, savedDock[^1].Placement);
+                Assert.Equal(edge == PanelDragEdge.Bottom, view.IsMediaSidebarAtBottom);
+                Assert.Equal(0, previewDetachCount);
+                cycles.AssertNoCycles($"Drag Booru to {edge}");
+            }
+            DragDock(window, dockHost, dockGrip, PanelDragEdge.Bottom, includeLeft: false, cancel: true);
+            Assert.Equal(MediaSidebarPlacement.Right, view.MediaSidebarPlacement);
+            view.SetMediaSidebarLayoutLock(true);
+            Assert.Equal(new[] { true }, savedLocks);
+            Assert.False(view.MediaSidebarResizeGrip!.IsVisible);
+            DragDock(window, dockHost, dockGrip, PanelDragEdge.Bottom, includeLeft: false, locked: true);
+            Assert.Equal(MediaSidebarPlacement.Right, view.MediaSidebarPlacement);
+            view.SetMediaSidebarLayoutLock(false);
+            Assert.Equal(new[] { true, false }, savedLocks);
+            view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
+            Settle(window, 640, 900);
+            DragDock(window, dockHost, dockGrip, PanelDragEdge.Bottom, sideFits: false, includeLeft: false);
+            Assert.Equal(MediaSidebarPlacement.Bottom, savedDock[^1].Placement);
+            view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
 
             // Enable Blur preview privacy and verify it stays intact across Side <-> Bottom umdocking.
             BooruPreviewTreatment activeTreatment = BooruPreviewTreatment.Blur;
@@ -1777,6 +1953,59 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 cycles.AssertNoCycles($"Booru panel open and close at {width} DIP");
             }
         });
+
+    internal static void DragDock(Window window, Grid host, Control grip, PanelDragEdge edge,
+        bool sideFits = true, bool includeLeft = true, bool cancel = false, bool locked = false)
+    {
+        ContextGestures.Settle(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        BooruComponentDispatcher.DrainJobs();
+        Point start = Assert.IsType<Point>(grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window));
+        Point target = Assert.IsType<Point>(host.TranslatePoint(PanelDragZones.ZoneBounds(host.Bounds.Size, edge).Center, window));
+        Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(start));
+        Assert.Contains(grip, hit.GetSelfAndVisualAncestors());
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(start + new Vector(5, 0), RawInputModifiers.LeftMouseButton);
+        Assert.DoesNotContain(host.Children.OfType<PanelDragZones>(), zones => zones.IsDragging);
+        window.MouseMove(target, RawInputModifiers.LeftMouseButton);
+        PanelDragZones feedback = Assert.Single(host.Children.OfType<PanelDragZones>());
+        if (locked)
+        {
+            Assert.False(feedback.IsDragging);
+            Assert.Contains(feedback.Children, child => child.Name == "LockedLayoutNotice" && child.IsVisible);
+            Assert.Null(grip.Cursor);
+        }
+        else
+        {
+            Assert.True(feedback.IsDragging);
+            Assert.Equal(includeLeft && sideFits, feedback.Zone(PanelDragEdge.Left).IsVisible);
+            Assert.Equal(sideFits, feedback.Zone(PanelDragEdge.Right).IsVisible);
+            Assert.True(feedback.Zone(PanelDragEdge.Bottom).IsVisible);
+            Assert.Contains("workspace-drop-target", feedback.Zone(edge).Classes);
+        }
+        if (cancel)
+        {
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.False(feedback.IsDragging);
+        }
+        window.MouseUp(target, MouseButton.Left);
+        ContextGestures.Settle(window);
+        Assert.False(feedback.IsDragging);
+    }
+
+    private static void ToggleDockLock(Button button)
+    {
+        MenuFlyout menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        menu.ShowAt(button);
+        MenuItem row = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Tag is MediaLayoutMenu.LockId);
+        MenuItem[] positions = menu.Items.OfType<MenuItem>()
+            .Where(item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true).ToArray();
+        Assert.Equal(4, positions.Length);
+        Assert.All(positions, item => Assert.Equal(row.IsChecked != true, item.Command!.CanExecute(null)));
+        row.Command!.Execute(null);
+        menu.Hide();
+    }
 
     private static void Settle(Window window, int width, int height)
     {

@@ -34,8 +34,12 @@ internal sealed class PanelDockDrag
 
             long revision = ++_revision;
             Size windowSize = root.ClientSize;
+            Panel? host = overlayHost();
+            Size? hostSize = host?.Bounds.Size;
+            bool CurrentHost() => revision == _revision && root.ClientSize == windowSize
+                && ReferenceEquals(host, overlayHost()) && host?.Bounds.Size == hostSize;
             if (locked())
-                return new(panel, () => locked() && revision == _revision && root.ClientSize == windowSize, Reject: ShowLocked);
+                return new(panel, () => locked() && CurrentHost(), Reject: ShowLocked);
 
             Control? focused = root.FocusManager?.GetFocusedElement() as Control;
             NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
@@ -43,8 +47,13 @@ internal sealed class PanelDockDrag
             // Selectable header text still needs its pointer press.
             if (WorkspaceDrag.Part<SelectableTextBlock>(hit, header) == null)
                 e.Handled = true;
-            return new(panel, () => ready() && revision == _revision && root.ClientSize == windowSize, show =>
+            return new(panel, () => ready() && CurrentHost(), show =>
             {
+                if (host != null)
+                {
+                    if (show) host.SizeChanged += OnHostSizeChanged;
+                    else host.SizeChanged -= OnHostSizeChanged;
+                }
                 if (show && focused is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } focus
                     && !ReferenceEquals(root.FocusManager?.GetFocusedElement(), focus))
                     focus.Focus(WorkspaceFocusInput.ForTransfer(focus));
@@ -52,7 +61,7 @@ internal sealed class PanelDockDrag
                 DraggingChanged?.Invoke(show);
                 if (!show && panel is Visual dock && focused != null && dock.IsVisualAncestorOf(focused))
                 {
-                    // Capture release and an optional drop both run before this callback.
+                    // Restore after the pointer is released and a committed drop has run.
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (TopLevel.GetTopLevel(focused) == root && focused.IsEffectivelyVisible && focused.IsEffectivelyEnabled
@@ -62,6 +71,11 @@ internal sealed class PanelDockDrag
                 }
             }, FindDrop);
         });
+
+        void OnHostSizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            if (e.WidthChanged || e.HeightChanged) Cancel();
+        }
 
         void Show(bool show)
         {
@@ -93,14 +107,15 @@ internal sealed class PanelDockDrag
         PanelDragZones? EnsureOverlay()
         {
             if (overlayHost() is not { } host) return null;
-            if (_zones == null)
+            _zones ??= new PanelDragZones(_includeLeft, _namePrefix);
+            if (host is Grid grid)
             {
-                _zones = new PanelDragZones(_includeLeft, _namePrefix);
-                if (host is Grid grid)
-                {
-                    Grid.SetRowSpan(_zones, Math.Max(1, grid.RowDefinitions.Count));
-                    Grid.SetColumnSpan(_zones, Math.Max(1, grid.ColumnDefinitions.Count));
-                }
+                Grid.SetRowSpan(_zones, Math.Max(1, grid.RowDefinitions.Count));
+                Grid.SetColumnSpan(_zones, Math.Max(1, grid.ColumnDefinitions.Count));
+            }
+            if (!ReferenceEquals(_zones.Parent, host))
+            {
+                if (_zones.Parent is Panel previous) previous.Children.Remove(_zones);
                 host.Children.Add(_zones);
             }
 
@@ -159,5 +174,12 @@ internal sealed class PanelDockDrag
         _noticeTimer?.Dispose();
         _noticeTimer = null;
         if (_zones is { } zones) zones.IsVisible = false;
+    }
+
+    internal void ReleaseOverlay()
+    {
+        Cancel();
+        if (_zones is { Parent: Panel host } zones) host.Children.Remove(zones);
+        _zones = null;
     }
 }

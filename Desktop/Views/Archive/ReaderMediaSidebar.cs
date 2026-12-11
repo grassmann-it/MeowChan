@@ -950,14 +950,16 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void OpenTagEditor(Control anchor) => OpenActions.Start(() => EditTagsAsync(anchor), "media.tags.edit");
 
-    internal Task EditTagsAsync() => UsesTagFlyout ? EditTagsAsync(null) : _horizontalContentApplied ? EditTagsFromShortcutAsync()
+    internal Task EditTagsAsync() => UsesTagFlyout ? EditTagsAsync(null)
+        : _horizontalContentApplied || _bottomTagSlot.Content is QuickTagSurface ? EditTagsFromShortcutAsync()
         : EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
 
     internal Task EditTagsFromShortcutAsync()
     {
-        if (UsesTagFlyout || !_horizontalContentApplied) return EditTagsAsync(!UsesTagFlyout && _mediaPostDock != null ? _rateAndTagButton : null);
         if (_bottomTagSlot.Content is QuickTagSurface editor)
             editor.FocusField();
+        else if (UsesTagFlyout || !_horizontalContentApplied)
+            return EditTagsAsync(!UsesTagFlyout && _mediaPostDock != null ? _rateAndTagButton : null);
         else
         {
             _inlineFocusRequested = true;
@@ -1007,6 +1009,8 @@ internal sealed partial class ReaderMediaSidebar : Border
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
             }
             if (!Current() || !anchor.IsEffectivelyVisible) return;
+            // Tagging's side edit button is hidden when the bottom dock takes over.
+            if (!UsesTagFlyout && DockDragGrip is { IsEffectivelyVisible: true } grip) anchor = grip;
             _tagEditorAnchor = anchor;
             anchor.Classes.Set("dock-stage-active", _mediaPostDock != null);
             anchorPath = anchor.GetSelfAndVisualAncestors().ToArray();
@@ -1030,6 +1034,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             {
                 _cancelTagEditor = null;
                 _tagEditorAnchor = null;
+                if (_adaptiveDock != null && this.IsAttachedToVisualTree()) PositionBars();
                 UpdateInfoLayout();
             }
         }
@@ -1066,7 +1071,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         cancel();
         if (QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, anchor))
             popover.Close(QuickTagPopoverCloseReason.Stale);
-        if (_cancelTagEditor == null) UpdateInfoLayout();
+        if (_cancelTagEditor == null)
+        {
+            if (_adaptiveDock != null && this.IsAttachedToVisualTree()) PositionBars();
+            UpdateInfoLayout();
+        }
         return true;
     }
 

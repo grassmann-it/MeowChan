@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
@@ -120,6 +121,10 @@ internal sealed partial class ReaderMediaSidebar
     private double _bottomDockWidth;
     private bool _horizontalContentApplied;
     private bool? _horizontalContentFit;
+    private AdaptivePanelDock? _adaptiveDock;
+
+    internal Control? DockDragGrip => _adaptiveDock?.Grip;
+    internal bool TryCancelDockDrag() => _adaptiveDock?.TryCancel() == true;
 
     internal bool IsBottomDock => _isBottomDock;
 
@@ -303,22 +308,48 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
-    internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply)
+    internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply,
+        bool readerPlacementNames = false)
     {
         SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
         List<Control> layoutItems = [];
-        _settingsMenu.Opening += (_, _) =>
+        _settingsMenu.Opening += (_, _) => Refresh();
+        _settingsMenu.Opened += (_, _) => _settingsMenu.Popup.Child?.Classes.Set("dock-layout-menu", true);
+        if (readerPlacementNames) Refresh();
+
+        void Refresh()
         {
             foreach (Control old in layoutItems) _settingsMenu.Items.Remove(old);
             layoutItems.Clear();
-            if (ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel())?.ItemsSource
-                is IEnumerable<Control> items)
-                layoutItems.AddRange(items);
+            layoutItems.AddRange(ContextMenuBuilder.BuildItems(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel()));
+            if (readerPlacementNames)
+                foreach (MenuItem item in layoutItems.OfType<MenuItem>()) SetPlacementName(item);
             layoutItems.Add(new Separator());
             for (int index = 0; index < layoutItems.Count; index++)
                 _settingsMenu.Items.Insert(index, layoutItems[index]);
-        };
-        _settingsMenu.Opened += (_, _) => _settingsMenu.Popup.Child?.Classes.Set("dock-layout-menu", true);
+        }
+
+        static void SetPlacementName(MenuItem item)
+        {
+            string? suffix = item.Tag switch
+            {
+                MediaLayoutMenu.PanelSideLeftId => "Left",
+                MediaLayoutMenu.PanelSideRightId => "Right",
+                MediaLayoutMenu.PanelPlacementBottomId => "Bottom",
+                MediaLayoutMenu.PanelPlacementAutoId => "Auto",
+                _ => null
+            };
+            if (suffix == null) return;
+            item.Name = "ReaderMediaSidebarPlacement" + suffix;
+            AutomationProperties.SetAutomationId(item, item.Name);
+        }
+    }
+
+    internal void ConfigureAdaptiveDock(AdaptivePanelDock dock)
+    {
+        _adaptiveDock = dock;
+        _header.InsertDockGrip(dock.Grip);
+        ConfigureMediaDockMenu(dock.Menu, dock.Apply, readerPlacementNames: true);
     }
 
     internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
@@ -680,7 +711,7 @@ internal sealed partial class ReaderMediaSidebar
         _bottomColumns.HasDetails = horizontal;
         _bottomColumns.InvalidateMeasure();
         _metadataSlot.ClearValue(HeightProperty);
-        _metadataSlot.Offset = default;
+        if (_adaptiveDock == null) _metadataSlot.Offset = default;
         _expansionTimer.Stop();
         _hovered = false;
         _hoverPopup.IsOpen = false;
@@ -689,6 +720,11 @@ internal sealed partial class ReaderMediaSidebar
         var expansion = (StackPanel)_expandedRows.Content!;
         if (horizontal)
         {
+            if (ReferenceEquals(_bottomTagSlot.Parent, _metadataBody))
+            {
+                _metadataBody.Children.Remove(_bottomTagSlot);
+                _bottomDetails.Children.Insert(_bottomDetails.Children.IndexOf(_bottomActions), _bottomTagSlot);
+            }
             _metadataBody.Children.Remove(_tagsReadNotice);
             _metadataBody.Children.Remove(_decisionError);
             expansion.Children.Clear();
@@ -712,7 +748,12 @@ internal sealed partial class ReaderMediaSidebar
         }
         else
         {
-            ClearBottomTagEditor();
+            if (_adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
+            {
+                _bottomDetails.Children.Remove(_bottomTagSlot);
+                _metadataBody.Children.Add(_bottomTagSlot);
+            }
+            else ClearBottomTagEditor();
             if (!FactsFlyout.IsOpen) CancelBottomVideoRead();
             _metadataBody.Children.Remove(_bottomDetails);
             _bottomDetails.Children.Remove(_decisionError);
@@ -750,6 +791,10 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_mediaPostDock != null) Grid.SetRow(_bottomColumns, 0);
         bool overlay = UseOverlayBars;
+        // A live tag flyout follows its anchor. Leave its bar attached until the editor closes.
+        Control? tagAnchor = _adaptiveDock != null ? _tagEditorAnchor : null;
+        if (tagAnchor != null && InBar(_headBar, tagAnchor))
+            overlay = ReferenceEquals(_headBar.Parent, _overlayLayer);
         Panel head = overlay ? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
         Panel foot = _horizontalContentApplied ? _bottomColumns : dockFoot ? _layout : _overlayLayer;

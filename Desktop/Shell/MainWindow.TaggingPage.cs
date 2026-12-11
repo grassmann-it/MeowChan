@@ -93,6 +93,8 @@ public partial class MainWindow
                     config.TaggingPanelPlacement = placement;
                     config.TaggingPanelDockHeight = dockHeight;
                 }), "tagging.panel.dock"),
+            SavePanelLayoutLock = locked => OpenActions.Start(
+                () => _session.SaveViewPreferencesAsync(config => config.TaggingPanelLayoutLocked = locked), "tagging.panel.lock"),
             SidebarVideoSettings = CreateQuickSettingsHost(),
             SavePanelSetting = update => OpenActions.Start(async () =>
             {
@@ -105,6 +107,7 @@ public partial class MainWindow
         };
         _taggingPage.RestoreViewMode(TaggingViewModes.Parse(_session.Config.TaggingPageView));
         _taggingPage.RestorePreviewColumn(_session.Config.TaggingPreviewColumn);
+        _taggingPage.SetPanelLayoutLock(_session.Config.TaggingPanelLayoutLocked, save: false);
         _taggingPage.RestorePanelEnabled(_session.Config.TaggingPagePanel);
         _taggingPage.RestorePanelDock(_session.Config.TaggingPanelPlacement, _session.Config.TaggingPanelDockHeight);
         _taggingPage.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));

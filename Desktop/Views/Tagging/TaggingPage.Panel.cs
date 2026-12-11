@@ -50,12 +50,14 @@ public sealed partial class TaggingPage
     private ContextMenuHost? _panelPictureMenu;
     private PointerFocusReclaim? _panelPointerFocus;
     private ReaderMediaSidebar? _taggingPanel;
+    private AdaptivePanelDock? _taggingDock;
     private DispatcherTimer? _panelAnnounceTimer;
     private CancellationTokenSource? _panelFollowDelay;
     private Action? _cancelPanelLoading;
     private TaggingQueueRow? _panelRow, _panelWanted;
     private bool _panelEnabled = true, _panelTooNarrow, _panelCollapsedByHeight, _panelAtBottom, _panelFollowsPosted, _panelCursorPending, _panelResizePending;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
+    private bool _panelLayoutLocked;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private bool _panelWriting, _panelOpening;
     private bool? _panelFileAvailable;
@@ -73,6 +75,7 @@ public sealed partial class TaggingPage
     internal Action<int>? SavePanelWidth { get; set; }
     internal Action<bool>? SavePanelEnabled { get; set; }
     internal Action<MediaSidebarPlacement, int>? SavePanelDock { get; set; }
+    internal Action<bool>? SavePanelLayoutLock { get; set; }
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; init; }
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
@@ -85,6 +88,7 @@ public sealed partial class TaggingPage
     internal bool IsPanelCollapsedByHeight => _panelCollapsedByHeight;
     internal MediaSidebarPlacement PanelPlacement => _panelPlacement;
     internal int PanelDockHeight => _panelDockHeight;
+    internal bool TryCancelPanelDockDrag() => _taggingDock?.TryCancel() == true;
     /// <summary>The sidebar's header as read aloud and shown (tests); empty without a sidebar.</summary>
     internal string PanelHeaderLine => _taggingPanel?.HeaderLine ?? string.Empty;
 
@@ -155,6 +159,23 @@ public sealed partial class TaggingPage
         ApplyPanelLayout();
         if (save && changed) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight);
     }
+
+    internal void SetPanelLayoutLock(bool locked, bool save = true)
+    {
+        if (_queueWork.Ended || _panelLayoutLocked == locked) return;
+        _panelLayoutLocked = locked;
+        _panelDockState.ClearDrag();
+        _taggingDock?.RefreshGrip();
+        ApplyPanelLayout();
+        if (save) SavePanelLayoutLock?.Invoke(locked);
+    }
+
+    private MediaPanelSide TaggingPanelSide(MediaPageLayout layout) => _panelPlacement switch
+    {
+        MediaSidebarPlacement.Left => MediaPanelSide.Left,
+        MediaSidebarPlacement.FixedRight => MediaPanelSide.Right,
+        _ => layout.PanelSide
+    };
 
     internal void TogglePanel()
     {
@@ -227,10 +248,11 @@ public sealed partial class TaggingPage
     private void UpdatePanelToggle(MediaPageLayout layout)
     {
         _panelToggle.IsChecked = _panelEnabled;
-        if (_panelIconSide != layout.PanelSide)
+        MediaPanelSide side = TaggingPanelSide(layout);
+        if (_panelIconSide != side)
         {
-            _panelIconSide = layout.PanelSide;
-            string icon = CommandCatalog.IconForState(PanelCommand, layout.PanelSide == MediaPanelSide.Left ? "left" : "right");
+            _panelIconSide = side;
+            string icon = CommandCatalog.IconForState(PanelCommand, side == MediaPanelSide.Left ? "left" : "right");
             _panelToggle.Content = CommandBindings.NamedIcon(icon);
             _panelToggle.Classes.Set(WorkspaceIcons.SquareClass, true);
         }
@@ -249,6 +271,10 @@ public sealed partial class TaggingPage
     private double TaggingPanelAvailableVertical() =>
         AdaptiveMediaDockRules.AvailableVerticalRoom(Bounds.Height, _sectionsHeader?.Bounds.Height ?? 0, headerVisible: true);
 
+    private MediaPanelPlacementRoom TaggingPanelPlacementRoom() => MediaPanelPlacementRoom.Measure(
+        Bounds.Width, PanelMinimumWidth, HardMinimumSideWidth, TaggingPanelAvailableVertical(),
+        currentlyOnSide: _panelDockState.WasOnSide, currentlyAtBottom: _panelDockState.WasAtBottom);
+
     private void ConfigurePanelHandleMode(bool atBottom) =>
         AdaptiveMediaDockGrip.Configure(
             _panelHandle,
@@ -260,7 +286,8 @@ public sealed partial class TaggingPage
             ApplyPanelLayout,
             height => ApplyPanelDockHeight(height),
             () => IsPanelShown && _panelAtBottom,
-            "media.panel.resize");
+            "media.panel.resize",
+            canResize: () => !_panelLayoutLocked);
 
     internal void ApplyPanelLayout()
     {
@@ -285,14 +312,15 @@ public sealed partial class TaggingPage
         _panelCollapsedByHeight = measured && !dockPlan.IsShown && dockPlan.CollapsedByHeight;
 
         bool wasVisible = _taggingPanel?.IsVisible == true;
-        bool dockEdgeChanged = visible && wasVisible && atBottom != _panelAtBottom;
+        bool right = TaggingPanelSide(layout) == MediaPanelSide.Right;
+        int pane = atBottom ? 0 : (right ? 2 : 0);
+        bool dockEdgeChanged = visible && wasVisible
+            && (atBottom != _panelAtBottom || _taggingPanel is { } currentPanel && Grid.GetColumn(currentPanel) != pane);
         (int Index, double Offset)? gridAnchor = dockEdgeChanged && _viewMode == TaggingViewMode.Grid
             ? _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.CaptureAnchor() : null;
         Vector? listOffset = dockEdgeChanged && _viewMode == TaggingViewMode.List
             ? _list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()?.Offset : null;
         bool reclaimFocus = !visible && (_taggingPanel?.IsKeyboardFocusWithin == true || _panelHandle.IsKeyboardFocusWithin);
-        bool right = layout.PanelSide == MediaPanelSide.Right;
-        int pane = atBottom ? 0 : (right ? 2 : 0);
         int list = atBottom ? 0 : (right ? 0 : 2);
         double room = Math.Max(Config.MediaPanelWidthMinimum, Bounds.Width - MinimumListWidth - MediaPage.HandleWidth);
 
@@ -339,7 +367,8 @@ public sealed partial class TaggingPage
             columns[1].Width = new GridLength(onSide ? MediaPage.HandleWidth : 0);
         }
         ConfigurePanelHandleMode(atBottom);
-        _panelHandle.IsVisible = visible;
+        _panelHandle.IsEnabled = !_panelLayoutLocked;
+        _panelHandle.IsVisible = visible && !_panelLayoutLocked;
         _panelAtBottom = atBottom;
 
         if (visible) EnsureTaggingPanel();
@@ -382,7 +411,7 @@ public sealed partial class TaggingPage
 
     private void CommitPanelWidth()
     {
-        if (!IsPanelShown || _panelAtBottom || _taggingPanel is not { } panel) return;
+        if (_panelLayoutLocked || !IsPanelShown || _panelAtBottom || _taggingPanel is not { } panel) return;
         double actual = _panelBody.ColumnDefinitions[Grid.GetColumn(panel)].ActualWidth;
         if (!double.IsFinite(actual) || actual <= 0) return;
         MediaPageLayout layout = GetPanelLayout();
@@ -407,10 +436,16 @@ public sealed partial class TaggingPage
         panel.SingleClickActs = true;
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
-        panel.ConfigurePlacementChoice(
-            () => _panelPlacement,
-            placement => ApplyPanelPlacement(placement),
-            () => GetPanelLayout().PanelSide == MediaPanelSide.Left);
+        _taggingDock = new AdaptivePanelDock(panel, () => _panelBody, () => IsPanelShown,
+            TaggingPanelPlacementRoom,
+            () => (_panelPlacement is MediaSidebarPlacement.Left or MediaSidebarPlacement.FixedRight
+                ? MediaSidebarPlacement.Right : _panelPlacement, TaggingPanelSide(GetPanelLayout())),
+            (placement, side) => ApplyPanelPlacement(placement != MediaSidebarPlacement.Right ? placement
+                : side == MediaPanelSide.Left ? MediaSidebarPlacement.Left : MediaSidebarPlacement.FixedRight),
+            () => _panelLayoutLocked, locked => SetPanelLayoutLock(locked),
+            () => _panelRow?.Entry.Name ?? panel.Title.Text ?? Texts.T("media.layout.panel"),
+            includeLeft: true, namePrefix: "TaggingPanelDrag");
+        panel.ConfigureAdaptiveDock(_taggingDock);
         panel.SaveSidebarSetting = update =>
         {
             _panelInfo = panel.CopyBarSettingsTo(_panelInfo);

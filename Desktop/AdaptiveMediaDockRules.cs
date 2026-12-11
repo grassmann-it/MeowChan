@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 namespace MeowChan;
 
 [JsonConverter(typeof(MediaSidebarPlacementConverter))]
-public enum MediaSidebarPlacement { Auto, Right, Bottom }
+// Right was the stored fixed-side choice before Tagging could choose its own edge.
+public enum MediaSidebarPlacement { Auto, Right, Bottom, Left, FixedRight }
 
 internal sealed class MediaSidebarPlacementConverter : JsonConverter<MediaSidebarPlacement>
 {
@@ -237,7 +238,7 @@ internal static class AdaptiveMediaDockRules
 
         return placement switch
         {
-            MediaSidebarPlacement.Right => sideFits
+            MediaSidebarPlacement.Right or MediaSidebarPlacement.Left or MediaSidebarPlacement.FixedRight => sideFits
                 ? new(AdaptiveMediaDockSlot.Side, CollapsedByWidth: false, CollapsedByHeight: false, BottomHeight: 0)
                 : new(AdaptiveMediaDockSlot.None, CollapsedByWidth: true, CollapsedByHeight: false, BottomHeight: 0),
 

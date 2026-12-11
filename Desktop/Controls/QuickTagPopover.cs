@@ -224,7 +224,8 @@ internal sealed class QuickTagPopover
         _decisionRow = decisionRow;
         _options = options;
         if (options.Placement is { } placement) _flyout.Placement = placement;
-        if (options.DockHeader is { } header) _flyout.OverlayInputPassThroughElement = header;
+        if ((options.DockHeader ?? sidebar?.DockDragGrip) is { } grip)
+            _flyout.OverlayInputPassThroughElement = grip;
         Surface = surface;
         if (surface != null) surface.VerifyBeforeWriteAsync = _verifySidebarImage;
         _session = session;
@@ -1035,8 +1036,10 @@ internal sealed class QuickTagPopover
             _compositionKey = e;
             return;
         }
-        if (_options.DockHeader != null && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
-            && TopLevel.GetTopLevel(_anchor) is MainWindow downloads && downloads.TryCancelDownloadsDockDrag())
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+            && (SidebarOf(_anchor)?.TryCancelDockDrag() == true
+                || _options.DockHeader != null && TopLevel.GetTopLevel(_anchor) is MainWindow shellOwner
+                && shellOwner.TryCancelWorkspaceDockDrag()))
         {
             e.Handled = true;
             return;

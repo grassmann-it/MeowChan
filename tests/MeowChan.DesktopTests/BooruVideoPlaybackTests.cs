@@ -11,6 +11,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
@@ -66,6 +67,24 @@ public sealed class BooruVideoPlaybackTests
             Assert.Equal(SavedMediaKind.Video, entry.Kind);
             Assert.Equal(webm.Length, entry.Asset.Length);
             Assert.True(File.Exists(entry.Asset.Path));
+            if (stage) view.RestoreMediaSidebar(true);
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            BooruMediaSidebar sidebar = view.MediaSidebarForTests;
+            Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent()!.GetVisualParent());
+            Border dockGrip = Assert.Single(sidebar.GetVisualDescendants().OfType<Border>(),
+                control => control.Name == "BooruMediaSidebarDragGrip");
+            int playerDetaches = 0;
+            player.DetachedFromVisualTree += (_, _) => playerDetaches++;
+            foreach (PanelDragEdge edge in new[] { PanelDragEdge.Bottom, PanelDragEdge.Right })
+            {
+                AdaptiveMediaPanelDockTests.DragDock(window, dockHost, dockGrip, edge, includeLeft: false);
+                Assert.Equal(edge == PanelDragEdge.Bottom, view.IsMediaSidebarAtBottom);
+                Assert.Same(player, playback.Slot.Player);
+                Assert.Equal(0, playerDetaches);
+                Assert.True(player.IsEffectivelyVisible);
+                Assert.True(File.Exists(entry.Asset.Path));
+            }
             Assert.Equal(video.SampleUrl, Assert.Single(stub.Requests.Where(url => url.EndsWith(".webm", StringComparison.Ordinal))));
             Assert.Equal(0, stub.OriginalRequests);
             Assert.Empty(stub.Violations);

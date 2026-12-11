@@ -89,6 +89,12 @@ internal static class LayoutMenuBuilder
         ArgumentNullException.ThrowIfNull(invoke);
         ContextMenuBuilder builder = new();
         if (!string.IsNullOrEmpty(accessibleName)) builder.Named(accessibleName);
+        AppendTo(builder, model, invoke);
+        return builder;
+    }
+
+    internal static void AppendTo(ContextMenuBuilder builder, LayoutMenuModel model, Action<LayoutMenuRow> invoke)
+    {
         if (!string.IsNullOrEmpty(model.Title)) builder.Note(model.Title).Section();
         foreach (LayoutMenuRow row in model.Rows)
         {
@@ -111,7 +117,6 @@ internal static class LayoutMenuBuilder
                     break;
             }
         }
-        return builder;
     }
 }
 
