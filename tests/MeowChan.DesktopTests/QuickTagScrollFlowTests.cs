@@ -43,6 +43,10 @@ public sealed class QuickTagScrollFlowTests
             Application app = TokenApplication.Bind();
             app.Styles.Insert(0, new SemiTheme());
             app.Styles.Insert(1, new UrsaSemiTheme());
+            app.Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton))
+            {
+                Setters = { new Setter(Layoutable.WidthProperty, 96d), new Setter(Layoutable.HeightProperty, 28d) }
+            });
             Texts.Initialize(); Texts.SetLanguage("en");
             using TempDirectory temp = new();
             using ProfileLease lease = ProfileLease.Acquire(temp.Path);
@@ -111,8 +115,6 @@ public sealed class QuickTagScrollFlowTests
                             assigned.Chip.Width = 120; assigned.Chip.Height = 28;
                             assigned.Remove.Width = 28; assigned.Remove.Height = 28;
                         }
-                        foreach (Button button in surface.SuggestionButtons) { button.Width = 96; button.Height = 28; }
-                        surface.RefitStrip();
                         foreach (Layoutable child in root.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
                         root.InvalidateMeasure();
                         root.Measure(new Size(width, height));
