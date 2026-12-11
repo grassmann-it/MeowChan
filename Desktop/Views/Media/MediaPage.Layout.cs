@@ -585,11 +585,16 @@ public sealed partial class MediaPage
         ConfigurePanelHandleMode(panelHorizontal);
         bool handleFocusLost = ApplyHandleLockState(restoreGridFocus: false);
         _panelHandle.IsVisible = panelShown;
-        // Tab follows what is seen: panel, handle, grid on the left; grid, handle, panel on the right or bottom.
+        // Below a top dock the side tags, their grip and the grid share one Tab sequence, left to right.
         bool gridFirst = panelHorizontal ? !panelAtTop : panelRight;
-        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : 2);
+        bool tagsBelowDock = ReferenceEquals(_tagSidebar.Parent, content);
+        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : tagsBelowDock && !right ? 4 : 2);
         KeyboardNavigation.SetTabIndex(_panelHandle, 1);
-        if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, gridFirst ? 2 : 0);
+        if (_tagHandle.Orientation == Orientation.Vertical)
+        {
+            KeyboardNavigation.SetTabIndex(_tagSidebar, tagsBelowDock ? right ? 4 : 2 : 0);
+            KeyboardNavigation.SetTabIndex(_tagHandle, tagsBelowDock ? 3 : 0);
+        }
         // The handle supplies the whole gap between panes. Only the outside edges get an inset.
         bool leftBlock = shown && !right || panelOnSide && !panelRight, rightBlock = shown && right || panelOnSide && panelRight;
         double leftInset = leftBlock ? 0 : density.SpaceControlGap;
@@ -618,6 +623,7 @@ public sealed partial class MediaPage
         else _panelMountDeferred = deferPanel;
         if (_panel is { } panel)
         {
+            KeyboardNavigation.SetTabIndex(panel, gridFirst ? 2 : 0);
             bool wasVisible = panel.IsVisible;
             Avalonia.Controls.Grid.SetRow(panel, panelHorizontal ? tracks.Dock : 0);
             Avalonia.Controls.Grid.SetRowSpan(panel, panelHorizontal ? 1 : 2);

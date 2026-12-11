@@ -2230,6 +2230,29 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(page.TagSidebar.IsEffectivelyVisible);
                 Assert.Equal(0, page.Grid.SelectedIndex);
 
+                void TabFrom(Control grip, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    Assert.True(grip.Focus(NavigationMethod.Tab));
+                    window.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    window.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                }
+
+                TabFrom(page.PanelResizeGrip);
+                Assert.True(page.TagSidebar.IsKeyboardFocusWithin);
+                TabFrom(page.TagListHandle);
+                Assert.True(page.Grid.IsKeyboardFocusWithin);
+
+                page.ApplyLayout(page.PageLayout with { TagListSide = MediaTagListSide.Right }, save: false);
+                Settle(window, 1600, 1000);
+                Assert.True(In(page.TagSidebar).Left > In(header).Left);
+                TabFrom(page.PanelResizeGrip);
+                Assert.True(page.Grid.IsKeyboardFocusWithin);
+                TabFrom(page.TagListHandle);
+                Assert.True(page.TagSidebar.IsKeyboardFocusWithin);
+                TabFrom(page.TagListHandle, RawInputModifiers.Shift);
+                Assert.True(page.Grid.IsKeyboardFocusWithin);
+
+                page.ApplyLayout(page.PageLayout with { TagListSide = MediaTagListSide.Left }, save: false);
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
                 Settle(window, 1600, 1000);
                 Assert.Same(panelParent, panel.GetVisualParent());
