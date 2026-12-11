@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Data;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -27,6 +30,13 @@ internal sealed class CountedPopupOption : INotifyPropertyChanged
             changed = true;
         }
         if (changed) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
+    }
+
+    internal void BindMenuItem(MenuItem item)
+    {
+        item.Bind(MenuItem.HeaderProperty, new Binding(nameof(Label)) { Source = this });
+        item.Bind(CascadingMenu.CurrentValueProperty, new Binding(nameof(Count)) { Source = this });
+        item.Bind(AutomationProperties.NameProperty, new Binding(nameof(Summary)) { Source = this });
     }
 
     public override string ToString() => Label;

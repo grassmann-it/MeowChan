@@ -529,14 +529,14 @@ public sealed class BooruListLayoutTests
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
             Dispatcher.UIThread.RunJobs();
-            CountedPopupOption[] options = SelectFilter(BooruLoadFilter.Saved, ["3", "2", "1"]);
+            MenuItem[] options = SelectFilter(BooruLoadFilter.Saved, ["3", "2", "1"]);
             AssertStatus(["101"], 3, "booru.ui.loadFilter.saved");
             Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
             SelectFilter(BooruLoadFilter.ToLoad);
             AssertStatus(["102", "103"], 3, "booru.ui.loadFilter.toLoad");
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
-            CountedPopupOption[] updated = SelectFilter(BooruLoadFilter.Saved, ["2", "2", "0"]);
+            MenuItem[] updated = SelectFilter(BooruLoadFilter.Saved, ["2", "2", "0"]);
             Assert.All(options.Zip(updated), pair => Assert.Same(pair.First, pair.Second));
             AssertStatus([], 2, "booru.ui.loadFilter.saved");
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "bird"));
@@ -546,7 +546,7 @@ public sealed class BooruListLayoutTests
         }
         finally { window.Close(); }
 
-        CountedPopupOption[] SelectFilter(BooruLoadFilter selection, string[]? counts = null)
+        MenuItem[] SelectFilter(BooruLoadFilter selection, string[]? counts = null)
         {
             Button anchor = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
             MenuFlyout menu = Assert.IsType<MenuFlyout>(anchor.Flyout);
@@ -554,10 +554,10 @@ public sealed class BooruListLayoutTests
             ContextGestures.Settle(window);
             MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
                 item => AutomationProperties.GetAutomationId(item) == "BooruLoadFilter:" + selection);
-            CountedPopupOption[] options = menu.Items.OfType<MenuItem>()
+            MenuItem[] options = menu.Items.OfType<MenuItem>()
                 .Where(item => AutomationProperties.GetAutomationId(item)?.StartsWith("BooruLoadFilter:", StringComparison.Ordinal) == true)
-                .Select(item => Assert.IsType<CountedPopupOption>(item.Header)).ToArray();
-            if (counts is not null) Assert.Equal(counts, options.Select(option => option.Count));
+                .ToArray();
+            if (counts is not null) Assert.Equal(counts, options.Select(option => option.GetValue(CascadingMenu.CurrentValueProperty)));
             ContextGestures.Click(entry);
             Assert.False(menu.IsOpen);
             return options;

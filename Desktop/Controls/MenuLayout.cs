@@ -61,9 +61,9 @@ internal static class MenuLayoutPlan
         ArgumentNullException.ThrowIfNull(options);
         double label = rows.Count == 0 ? 0 : rows.Max(row => row.Label);
         double shortcut = rows.Count == 0 ? 0 : rows.Max(row => row.Shortcut);
-        bool anyShortcut = shortcut > 0;
-        bool anySubmenu = rows.Any(row => row.HasSubmenu);
-        double fixedWidth = options.Leading + options.Trailing + (anyShortcut ? options.Gap + shortcut : 0) + (anySubmenu ? options.Chevron : 0);
+        double trailingCell = rows.Count == 0 ? 0 : rows.Max(row =>
+            (row.Shortcut > 0 ? options.Gap + row.Shortcut : 0) + (row.HasSubmenu ? options.Chevron : 0));
+        double fixedWidth = options.Leading + options.Trailing + trailingCell;
         double natural = fixedWidth + label;
         double maximum = Math.Max(options.Maximum, options.Minimum);
         // The shortcut column and the frame come first: a maximum that is narrower than them would clip the shortcut, so it gives way.
@@ -405,8 +405,8 @@ internal sealed class MenuLayout : AvaloniaObject
         Reserve(menu);
     }
 
-    // The cells shared by the rows of one popup level: the icon/state chip, shortcut and submenu chevron.
-    private static readonly string[] SharedParts = ["PART_IconPresenter", "PART_InputGestureText", "PART_ExpandIcon"];
+    // The two cells shared by the rows at each popup level.
+    private static readonly string[] SharedParts = ["PART_IconPresenter", "PART_Trailing"];
 
     /// <summary>
     /// Gives the menu the width its rows will have once the shared columns are final. Grid applies a shared column's width to the other rows
@@ -422,17 +422,20 @@ internal sealed class MenuLayout : AvaloniaObject
         double[] column = SharedParts.Select((_, index) => own.Max(cells => cells[index])).ToArray();
         // A menu that has been arranged before (a flyout presenter that is shown again, rows added after the first layout) has its shared
         // columns at their final width already, and the rows measure with them: nothing is left to add.
-        bool final = rows.Any(row => Part(row, "PART_InputGestureText") is { Parent: Grid grid } cell
+        bool final = rows.Any(row => Part(row, "PART_Trailing") is { Parent: Grid grid } cell
             && Grid.GetColumn(cell) is var index && index < grid.ColumnDefinitions.Count && grid.ColumnDefinitions[index].ActualWidth > 0);
         double sharedWidth = column.Sum();
         double rowWidth = rows.Select((row, index) => row.DesiredSize.Width + (final ? 0 : sharedWidth - own[index].Sum())).Max();
         // A reopened menu may still have trimmed headers measured at its previous width.
-        foreach (MenuItem row in rows)
-        {
-            if (Part(row, "PART_HeaderPresenter") is not ContentPresenter { Child: TextBlock } header) continue;
-            Thickness inset = row.Margin + row.BorderThickness + row.Padding;
-            rowWidth = Math.Max(rowWidth, inset.Left + sharedWidth + NaturalLabelWidth(header) + inset.Right);
-        }
+        MenuLayoutPlan.Row[] labels = rows
+            .Where(row => Part(row, "PART_HeaderPresenter") is ContentPresenter { Child: TextBlock })
+            .Select(row =>
+            {
+                Thickness inset = row.Margin + row.BorderThickness + row.Padding;
+                return new MenuLayoutPlan.Row(NaturalLabelWidth(Part(row, "PART_HeaderPresenter")!) + inset.Left + inset.Right, 0);
+            }).ToArray();
+        MenuLayoutPlan.Result natural = MenuLayoutPlan.Resolve(labels, new(0, maximum, 0, column[0], column[1], 0));
+        rowWidth = Math.Max(rowWidth, natural.Width);
         double frame = Math.Max(0, menu.DesiredSize.Width - rows.Max(row => row.DesiredSize.Width));
         double wanted = Math.Min(Math.Max(frame + rowWidth, minimum), maximum);
         if (menu.DesiredSize.Width >= maximum - 0.5) wanted = maximum;
@@ -471,39 +474,14 @@ internal sealed class MenuLayout : AvaloniaObject
     internal static bool Describe(MenuBase menu)
     {
         MenuItem[] items = RowsOf(menu);
-        (double minimum, double maximum) = Limits(menu);
-
-        List<MenuLayoutPlan.Row> rows = [];
-        List<MenuItem> measured = [];
-        double leading = 0, trailing = 0, chevron = 0, gap = MinimumShortcutGap;
+        bool arranged = false;
         foreach (MenuItem item in items)
         {
-            Control? header = Part(item, "PART_HeaderPresenter");
-            Control? gesture = Part(item, "PART_InputGestureText");
-            Control? expand = Part(item, "PART_ExpandIcon");
-            // A row that has not been laid out yet (no template, no size) is left for a later pass.
-            if (header == null || header.Bounds.Width <= 0 || header.TranslatePoint(default, item) is not { } headerOrigin) continue;
-            double shortcut = 0;
-            if (gesture is TextBlock { Text: { Length: > 0 } text } block)
-            {
-                shortcut = Math.Min(TextWidth(block, text), block.MaxWidth) + block.Margin.Right;
-                gap = Math.Max(gap, block.Margin.Left);
-            }
-            bool submenu = expand is { IsVisible: true, Bounds.Width: > 0 };
-            if (submenu) chevron = Math.Max(chevron, expand!.DesiredSize.Width);
-            leading = Math.Max(leading, headerOrigin.X);
-            trailing = Math.Max(trailing, item.Padding.Right + item.BorderThickness.Right);
-            rows.Add(new MenuLayoutPlan.Row(NaturalLabelWidth(header), shortcut, submenu));
-            measured.Add(item);
+            if (Part(item, "PART_HeaderPresenter") is not ContentPresenter header || header.Bounds.Width <= 0) continue;
+            arranged = true;
+            Tip(item, NaturalLabelWidth(header) > header.Bounds.Width + 0.5);
         }
-        if (rows.Count == 0) return false;
-
-        // The frame of the menu itself (its border and padding around the rows).
-        double frame = Math.Max(0, menu.Bounds.Width - measured[0].Bounds.Width);
-        MenuLayoutPlan.Result plan = MenuLayoutPlan.Resolve(rows,
-            new MenuLayoutPlan.Options(Math.Max(0, minimum - frame), Math.Max(0, maximum - frame), gap, leading, trailing, chevron));
-        for (int i = 0; i < measured.Count; i++) Tip(measured[i], plan.Trimmed[i]);
-        return true;
+        return arranged;
     }
 
     private static Control? Part(MenuItem item, string name) =>

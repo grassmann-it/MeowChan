@@ -51,8 +51,7 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemLead" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIGT" />
-                                    <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemChevron" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemTrailing" />
                                 </Grid.ColumnDefinitions>
                                 <controls:MenuStateChip Name="PART_IconPresenter" Margin="{DynamicResource Workspace.Inset.MenuIconGap}"
                                                         Content="{TemplateBinding Icon}" ToggleType="{TemplateBinding ToggleType}"
@@ -60,28 +59,32 @@
                                 <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" VerticalAlignment="Center"
                                                   RecognizesAccessKey="True" Content="{TemplateBinding Header}"
                                                   ContentTemplate="{TemplateBinding HeaderTemplate}" />
-                                <TextBlock Name="PART_InputGestureText" Grid.Column="2" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
-                                           MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextWrapping="Wrap" TextAlignment="Right"
-                                           IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                           FontSize="{DynamicResource Workspace.Type.Small.Size}" FontFeatures="tnum"
-                                           Foreground="{DynamicResource MenuItemInputGestureTextForeground}">
-                                    <TextBlock.Text>
-                                        <MultiBinding Converter="{StaticResource Workspace.MenuKeyGestureConverter}">
-                                            <TemplateBinding Property="{x:Static commands:MenuShortcutText.TextProperty}" />
-                                            <TemplateBinding Property="InputGesture" />
-                                        </MultiBinding>
-                                    </TextBlock.Text>
-                                </TextBlock>
-                                <TextBlock Name="PART_CurrentValue" Grid.Column="2" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Margin="{DynamicResource Workspace.Inset.ChevronBefore}"
-                                           MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextTrimming="CharacterEllipsis"
-                                           Text="{TemplateBinding Property={x:Static controls:CascadingMenu.CurrentValueProperty}}"
-                                           IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                           FontSize="{DynamicResource Workspace.Type.Small.Size}" Foreground="{DynamicResource Workspace.Muted}" />
-                                <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="3" Role="chevron-right"
-                                                    SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
-                                                    Margin="{DynamicResource Workspace.Inset.ChevronBefore}" />
+                                <Grid Name="PART_Trailing" Grid.Column="2" ColumnDefinitions="Auto,Auto,Auto"
+                                      HorizontalAlignment="Right">
+                                    <TextBlock Name="PART_CurrentValue" HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
+                                               MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextTrimming="CharacterEllipsis"
+                                               TextAlignment="Right" FontFeatures="tnum"
+                                               Text="{TemplateBinding Property={x:Static controls:CascadingMenu.CurrentValueProperty}}"
+                                               IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               FontSize="{DynamicResource Workspace.Type.Small.Size}" Foreground="{DynamicResource Workspace.Muted}" />
+                                    <TextBlock Name="PART_InputGestureText" Grid.Column="1" HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
+                                               MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextWrapping="Wrap" TextAlignment="Right"
+                                               IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               FontSize="{DynamicResource Workspace.Type.Small.Size}" FontFeatures="tnum"
+                                               Foreground="{DynamicResource MenuItemInputGestureTextForeground}">
+                                        <TextBlock.Text>
+                                            <MultiBinding Converter="{StaticResource Workspace.MenuKeyGestureConverter}">
+                                                <TemplateBinding Property="{x:Static commands:MenuShortcutText.TextProperty}" />
+                                                <TemplateBinding Property="InputGesture" />
+                                            </MultiBinding>
+                                        </TextBlock.Text>
+                                    </TextBlock>
+                                    <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="2" Role="chevron-right"
+                                                        SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
+                                                        Margin="{DynamicResource Workspace.Inset.ChevronBefore}" />
+                                </Grid>
                             </Grid>
                         </Border>
                         <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"

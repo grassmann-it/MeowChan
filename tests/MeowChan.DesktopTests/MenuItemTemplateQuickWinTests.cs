@@ -25,6 +25,51 @@ public sealed class MenuItemTemplateQuickWinTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void CountShortcutAndSubmenuArrowShareTheRightEdge(bool overlayPopups) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups);
+        var count = new CountedPopupOption();
+        count.Update("All results", 20);
+        var counted = new MenuItem();
+        count.BindMenuItem(counted);
+        var shortcut = new MenuItem { Header = "Refresh", InputGesture = new KeyGesture(Key.F5) };
+        var arrow = new MenuItem { Header = "Options", Items = { new MenuItem { Header = "Choice" } } };
+        var both = new MenuItem { Header = "More options", InputGesture = new KeyGesture(Key.K), Items = { new MenuItem { Header = "Choice" } } };
+        var menu = new ContextMenu { Items = { counted, shortcut, arrow, both } };
+        var anchor = new Button { Content = "Filter", ContextMenu = menu };
+        var window = new Window { Width = 480, Height = 400, Content = anchor, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            menu.Open(anchor);
+            Settle(menu);
+            TextBlock number = Part<TextBlock>(counted, "PART_CurrentValue");
+            TextBlock key = Part<TextBlock>(shortcut, "PART_InputGestureText");
+            IconGlyph chevron = Part<IconGlyph>(arrow, "PART_ExpandIcon");
+            IconGlyph combinedChevron = Part<IconGlyph>(both, "PART_ExpandIcon");
+            TextBlock combinedKey = Part<TextBlock>(both, "PART_InputGestureText");
+            Assert.All(new Control[] { number, key, chevron, combinedChevron, combinedKey }, part => Assert.True(part.IsEffectivelyVisible));
+            double edge = Right(key);
+            Assert.Equal(edge, Right(number), 0);
+            Assert.Equal(edge, Right(chevron), 0);
+            Assert.Equal(edge, Right(combinedChevron), 0);
+            Assert.True(Right(combinedKey) <= combinedChevron.TranslatePoint(default, menu)!.Value.X);
+            Assert.Equal("20", number.Text);
+            Assert.Equal(ResourceColor(counted, "Workspace.Muted"), ColorOf(number.Foreground));
+            count.Update("All results", 1212);
+            Settle(menu);
+            Assert.Equal(1212.ToString("N0", MeowChan.Desktop.Localization.Texts.Culture), number.Text);
+            Assert.Equal(Right(key), Right(number), 0);
+            menu.Close();
+        }
+        finally { window.Close(); }
+
+        double Right(Control part) => part.TranslatePoint(default, menu)!.Value.X + part.Bounds.Width;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ContextMenuShortcutsChevronAndDisabledStateMatchDesignTokens(bool dark) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
