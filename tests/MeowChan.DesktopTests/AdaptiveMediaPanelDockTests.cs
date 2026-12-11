@@ -262,6 +262,59 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         }
     }
 
+    [Fact]
+    public void MediaUnifiedPlacementLocalizationKeysExistInBuiltInsAndAllBundledPacks()
+    {
+        string[] keys =
+        [
+            "media.layout.panelSide.left",
+            "media.layout.panelSide.right",
+            "media.layout.panelPlacement.bottom",
+            "media.layout.panelPlacement.auto",
+            "media.layout.panelPlacement.needsPanel",
+            "media.layout.panelPlacement.needsWidth",
+            "media.layout.panelPlacement.needsHeight"
+        ];
+        string[] languages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).ToArray();
+        Assert.Equal(12, languages.Length);
+        foreach (string code in languages)
+        {
+            Texts.SetLanguage(code);
+            foreach (string key in keys)
+            {
+                string value = Texts.T(key, 1000);
+                Assert.False(string.IsNullOrWhiteSpace(value), $"{code}: {key}");
+                Assert.NotEqual(key, value);
+                if (code != "en")
+                    Assert.NotEqual(BuiltInCatalog.English[key], Texts.Own(key));
+            }
+        }
+    }
+
+    [Fact]
+    public void GearPlacementEntriesStayOnReaderAndTaggingAndAreSuppressedOnMedia()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        foreach ((string context, bool expectGearPlacement) in new[] { ("reader", true), ("tagging", true), ("media", false) })
+        {
+            ReaderMediaSidebar sidebar = new() { DecisionKeyContext = context };
+            sidebar.ConfigurePlacementChoice(() => MediaSidebarPlacement.Auto, _ => { });
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(sidebar.SettingsButton.Flyout);
+            MenuItem[] placementItems = menu.Items.OfType<MenuItem>()
+                .Where(item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true)
+                .ToArray();
+            Assert.Equal(expectGearPlacement ? 3 : 0, placementItems.Length);
+        }
+
+        // Setting DecisionKeyContext = "media" after ConfigurePlacementChoice also strips any gear placement rows.
+        ReaderMediaSidebar lateMedia = new();
+        lateMedia.ConfigurePlacementChoice(() => MediaSidebarPlacement.Auto, _ => { });
+        lateMedia.DecisionKeyContext = "media";
+        MenuFlyout lateMenu = Assert.IsType<MenuFlyout>(lateMedia.SettingsButton.Flyout);
+        Assert.DoesNotContain(lateMenu.Items.OfType<MenuItem>(),
+            item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true);
+    }
+
     // ---- 3. Media page matrix (640/950/1280/1920 × 480/900), horizontal layout, resize, Esc/✕, live video ----
 
     [Fact]
@@ -363,18 +416,125 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.True(page.IsPanelAtBottom);
             Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
 
-            // Placement choice in the sidebar gear menu switches Bottom / Right / Auto and persists.
+            // On Media, placement lives solely in the unified Layout menu (gear menu carries no placement items).
             MenuFlyout settingsMenu = Assert.IsType<MenuFlyout>(panel.SettingsButton.Flyout);
-            MenuItem bottomRadio = Assert.Single(settingsMenu.Items.OfType<MenuItem>(), item => item.Name == "ReaderMediaSidebarPlacementBottom");
-            MenuItem autoRadio = Assert.Single(settingsMenu.Items.OfType<MenuItem>(), item => item.Name == "ReaderMediaSidebarPlacementAuto");
-            bottomRadio.Command!.Execute(null);
+            Assert.DoesNotContain(settingsMenu.Items.OfType<MenuItem>(),
+                item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true);
+
+            Border surface = page.GetLogicalDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
+            LayoutMenuPanel layoutRows = page.LayoutMenuRows;
+
+            // At 950x900, Left and Right do not fit the width: they are disabled in the Layout menu and commands, naming the required DIP width.
+            layoutRows.Refresh();
+            foreach (string sideRowId in new[] { MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId })
+            {
+                Button sideButton = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(sideRowId));
+                Assert.False(sideButton.IsEnabled);
+                string reason = Assert.IsType<string>(layoutRows.Model!.Find(sideRowId)!.DisabledReason);
+                Assert.Contains("DIP", reason, StringComparison.Ordinal);
+                Assert.Equal(reason, AutomationProperties.GetHelpText(sideButton));
+            }
+            Assert.False(page.CanRunPanelPlacementCommand(MediaPanelKeys.PlacementLeftCommandId));
+            Assert.False(page.CanRunPanelPlacementCommand(MediaPanelKeys.PlacementRightCommandId));
+            Assert.True(page.CanRunPanelPlacementCommand(MediaPanelKeys.PlacementBottomCommandId));
+            Assert.True(page.CanRunPanelPlacementCommand(MediaPanelKeys.PlacementAutoCommandId));
+
+            // At 1920x900, all four positions fit: reach each one by mouse click on the Layout menu rows and by keyboard commands while live video keeps playing.
             MeasureAt(1920, 900);
+            layoutRows.Refresh();
+            foreach (string rowId in MediaLayoutMenu.PanelPlacementRowIds)
+                Assert.True(layoutRows.ButtonOf(rowId)!.IsEnabled, rowId);
+
+            void ClickLayoutRow(string rowId)
+            {
+                layoutRows.Refresh();
+                Button rowButton = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(rowId));
+                Assert.True(rowButton.IsEnabled, rowId);
+                rowButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                MeasureAt(1920, 900);
+            }
+
+            void AssertLiveVideoIntact()
+            {
+                Assert.Same(panel, page.Panel);
+                Assert.Equal(0, detachCount);
+                Assert.Equal(1, page.PanelVideoController.Created);
+                Assert.Equal(1, page.PanelVideoController.LiveCount);
+                Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                Assert.Equal(0, livePlayer.PauseCalls);
+                Assert.Equal(0, livePlayer.DisposeCalls);
+            }
+
+            ClickLayoutRow(MediaLayoutMenu.PanelSideLeftId);
+            Assert.Equal(MediaPanelSide.Left, page.PageLayout.PanelSide);
+            Assert.Equal(MediaSidebarPlacement.Right, page.PanelPlacement);
+            Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
+            Assert.True(panel.TranslatePoint(default, page)!.Value.X < surface.TranslatePoint(default, page)!.Value.X);
+            AssertLiveVideoIntact();
+
+            ClickLayoutRow(MediaLayoutMenu.PanelSideRightId);
+            Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
+            Assert.Equal(MediaSidebarPlacement.Right, page.PanelPlacement);
+            Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
+            Assert.True(panel.TranslatePoint(default, page)!.Value.X > surface.TranslatePoint(default, page)!.Value.X);
+            AssertLiveVideoIntact();
+
+            ClickLayoutRow(MediaLayoutMenu.PanelPlacementBottomId);
             Assert.Equal(MediaSidebarPlacement.Bottom, page.PanelPlacement);
             Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
-            autoRadio.Command!.Execute(null);
+            AssertLiveVideoIntact();
+
+            ClickLayoutRow(MediaLayoutMenu.PanelPlacementAutoId);
+            Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+            Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
+            Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
+            AssertLiveVideoIntact();
+
+            // Keyboard-only: command execution (shortcut / command palette target) reaches all four positions without interrupting live video.
+            Assert.True(page.TryRunPanelPlacementCommand(MediaPanelKeys.PlacementLeftCommandId));
+            MeasureAt(1920, 900);
+            Assert.Equal(MediaPanelSide.Left, page.PageLayout.PanelSide);
+            Assert.Equal(MediaSidebarPlacement.Right, page.PanelPlacement);
+            Assert.True(page.TryRunPanelPlacementCommand(MediaPanelKeys.PlacementBottomCommandId));
+            MeasureAt(1920, 900);
+            Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
+            Assert.True(page.TryRunPanelPlacementCommand(MediaPanelKeys.PlacementRightCommandId));
+            MeasureAt(1920, 900);
+            Assert.Equal(MediaPanelSide.Right, page.PageLayout.PanelSide);
+            Assert.False(page.IsPanelAtBottom);
+            Assert.True(page.TryRunPanelPlacementCommand(MediaPanelKeys.PlacementAutoCommandId));
             MeasureAt(1920, 900);
             Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+            AssertLiveVideoIntact();
+
+            // At 1920x480, side fits (live video stays alive) while Bottom does not fit the available vertical room and states the height reason.
+            MeasureAt(1920, 480);
+            layoutRows.Refresh();
+            Button bottomButtonShort = Assert.IsAssignableFrom<Button>(layoutRows.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId));
+            Assert.False(bottomButtonShort.IsEnabled);
+            string heightReason = Assert.IsType<string>(layoutRows.Model!.Find(MediaLayoutMenu.PanelPlacementBottomId)!.DisabledReason);
+            Assert.Contains("DIP", heightReason, StringComparison.Ordinal);
+            Assert.False(page.CanRunPanelPlacementCommand(MediaPanelKeys.PlacementBottomCommandId));
+            Assert.Equal(heightReason, page.PanelPlacementDisabledReason(MediaPanelKeys.PlacementBottomCommandId));
+            AssertLiveVideoIntact();
+
+            // Full reset from "Bottom, 420 high" restores Automatic placement and 280 DIP bottom height and persists both while preserving live video.
+            MeasureAt(1920, 900);
+            page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom);
+            page.ApplyPanelDockHeight(420);
+            MeasureAt(1920, 900);
+            Assert.Equal(MediaSidebarPlacement.Bottom, page.PanelPlacement);
+            Assert.Equal(420, page.PanelDockHeight);
+            Assert.True(page.IsPanelAtBottom);
+            savedDock.Clear();
+            ClickLayoutRow(MediaLayoutMenu.ResetId);
+            Assert.Equal(MediaPageLayout.Reset, page.PageLayout);
+            Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
+            Assert.Equal(280, page.PanelDockHeight);
             Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
+            Assert.Contains((MediaSidebarPlacement.Auto, 280), savedDock);
+            AssertLiveVideoIntact();
+
             MeasureAt(950, 900);
             Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
 

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -370,6 +371,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         [
             MediaLayoutMenu.TagListId, MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
             MediaLayoutMenu.PanelId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
+            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
             MediaLayoutMenu.ChipsId, MediaLayoutMenu.StatusId,
             MediaLayoutMenu.CaptionNameId, MediaLayoutMenu.CaptionTagsId, MediaLayoutMenu.CaptionQueueId, MediaLayoutMenu.CaptionSourceId, MediaLayoutMenu.CaptionDetailsId,
             MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId, MediaLayoutMenu.SizeLargeId,
@@ -378,13 +380,18 @@ public sealed class MediaPageLayoutTests : IDisposable
         // The flyout reads the same rows: the interactive ones are the context menu's entries, in order. The menu is titled and each group names itself.
         Assert.Equal(ids, rows.Interactive.Select(row => row.Id).ToArray());
         Assert.Equal(MediaLayoutMenu.MenuName, rows.Title);
-        Assert.Equal(5, rows.Rows.Count(row => row.Kind == LayoutMenuRowKind.Note && row.Label.Length > 0));
+        Assert.Equal(6, rows.Rows.Count(row => row.Kind == LayoutMenuRowKind.Note && row.Label.Length > 0));
         Assert.Empty(model.OversizedSections);
         Assert.Equal(8, model.Sections.Count); // the title, then the seven groups
-        // The dense default: tag list off, left side, page rows on, extra tile rows off, medium tiles, Standard preset.
+        // The dense default: tag list off, left side, media panel on with Automatic placement, page rows on, extra tile rows off, medium tiles, Standard preset.
         Dictionary<string, bool> checkedState = model.Entries.ToDictionary(entry => entry.Id, entry => entry.Checked);
         Assert.False(checkedState[MediaLayoutMenu.TagListId]);
         Assert.True(checkedState[MediaLayoutMenu.SideLeftId] && !checkedState[MediaLayoutMenu.SideRightId]);
+        Assert.True(checkedState[MediaLayoutMenu.PanelId]);
+        Assert.True(checkedState[MediaLayoutMenu.PanelPlacementAutoId]
+            && !checkedState[MediaLayoutMenu.PanelSideLeftId]
+            && !checkedState[MediaLayoutMenu.PanelSideRightId]
+            && !checkedState[MediaLayoutMenu.PanelPlacementBottomId]);
         Assert.True(checkedState[MediaLayoutMenu.ChipsId] && checkedState[MediaLayoutMenu.StatusId]);
         Assert.True(checkedState[MediaLayoutMenu.CaptionNameId] && checkedState[MediaLayoutMenu.CaptionTagsId] && checkedState[MediaLayoutMenu.CaptionQueueId]
             && checkedState[MediaLayoutMenu.CaptionSourceId] && !checkedState[MediaLayoutMenu.CaptionDetailsId]);
@@ -392,7 +399,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.True(checkedState[MediaLayoutMenu.PresetStandardId] && !checkedState[MediaLayoutMenu.PresetBooruId] && !checkedState[MediaLayoutMenu.PresetGridSidebarId]);
         Assert.All(model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note && entry.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
             entry => Assert.True(entry.Available && entry.Label.Length > 0 && entry.Label != entry.Id, entry.Id));
-        // The tag list is off: its side has no meaning yet and says why; the media panel is on, so its side is a choice.
+        // The tag list is off: its side has no meaning yet and says why; the media panel is on, so its placement is a choice.
         Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId }, id =>
             Assert.False(string.IsNullOrEmpty(rows.Find(id)!.DisabledReason) || rows.Find(id)!.Enabled, id));
         Assert.All(rows.Interactive.Where(row => row.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
@@ -400,10 +407,119 @@ public sealed class MediaPageLayoutTests : IDisposable
         // With both bars on, every row is a choice.
         Assert.All(MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = true, Panel = true }).Interactive,
             row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
-        // A side of a bar that is off is disabled with a reason, never silently inert.
+        // A placement of a bar that is off is disabled with a reason, never silently inert.
         LayoutMenuModel bothOff = MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = false, Panel = false });
-        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId },
-            id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
+        Assert.All(new[]
+        {
+            MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
+            MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
+            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId
+        }, id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
+    }
+
+    [Fact]
+    public void UnifiedInspectorPlacementRowsSwitchAllFourPositionsDisableUnfittingOnesAndResetCompletelyWithoutAWindow()
+    {
+        MediaPageLayout custom = MediaPageLayout.Standard with
+        {
+            TagList = true,
+            TagListWidth = 340,
+            Panel = true,
+            PanelSide = MediaPanelSide.Left,
+            PanelWidth = 420
+        };
+        MediaPageLayoutChoice start = new(custom, MediaSidebarPlacement.Auto, 420);
+
+        // 1. All four choices belong to one exclusive group, carry their rebindable command IDs, and transition cleanly.
+        (string RowId, string CommandId, MediaPanelSide ExpectedSide, MediaSidebarPlacement ExpectedPlacement)[] cases =
+        [
+            (MediaLayoutMenu.PanelSideLeftId, MediaPanelKeys.PlacementLeftCommandId, MediaPanelSide.Left, MediaSidebarPlacement.Right),
+            (MediaLayoutMenu.PanelSideRightId, MediaPanelKeys.PlacementRightCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Right),
+            (MediaLayoutMenu.PanelPlacementBottomId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Bottom),
+            (MediaLayoutMenu.PanelPlacementAutoId, MediaPanelKeys.PlacementAutoCommandId, MediaPanelSide.Right, MediaSidebarPlacement.Auto)
+        ];
+
+        MediaPageLayoutChoice current = start;
+        foreach ((string rowId, string commandId, MediaPanelSide expectedSide, MediaSidebarPlacement expectedPlacement) in cases)
+        {
+            Assert.Equal(rowId, MediaLayoutMenu.RowIdForCommand(commandId));
+            Assert.Equal(commandId, MediaLayoutMenu.CommandIdForRow(rowId));
+            current = Assert.IsType<MediaPageLayoutChoice>(MediaLayoutMenu.Apply(rowId, current));
+            Assert.Equal(expectedSide, current.Layout.PanelSide);
+            Assert.Equal(expectedPlacement, current.PanelPlacement);
+            Assert.Equal(420, current.PanelDockHeight); // changing placement preserves the saved bottom height
+
+            LayoutMenuModel menu = MediaLayoutMenu.Rows(current.Layout, panelPlacement: current.PanelPlacement);
+            LayoutMenuRow[] groupRows = menu.Rows.Where(row => row.Group == MediaLayoutMenu.PanelSideGroup).ToArray();
+            Assert.Equal(4, groupRows.Length);
+            LayoutMenuRow checkedRow = Assert.Single(groupRows, row => row.Checked);
+            Assert.Equal(rowId, checkedRow.Id);
+            Assert.Equal(commandId, checkedRow.CommandId);
+        }
+
+        // 2. Reset from "Bottom, 420 high" (and customized layout/side/widths) resets placement to Automatic and bottom height to 280.
+        MediaPageLayoutChoice bottom420 = new(custom, MediaSidebarPlacement.Bottom, 420);
+        MediaPageLayoutChoice reset = Assert.IsType<MediaPageLayoutChoice>(MediaLayoutMenu.Apply(MediaLayoutMenu.ResetId, bottom420));
+        Assert.Equal(MediaPageLayout.Reset, reset.Layout);
+        Assert.Equal(MediaPanelSide.Right, reset.Layout.PanelSide);
+        Assert.Equal(Config.MediaPanelWidthDefault, reset.Layout.PanelWidth);
+        Assert.Equal(MediaSidebarPlacement.Auto, reset.PanelPlacement);
+        Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault, reset.PanelDockHeight);
+        Assert.Equal(280, reset.PanelDockHeight);
+
+        // 3. Space constraints disable unfitting fixed placements with localized DIP reasons while keeping fitting ones and Automatic usable.
+        MediaPanelPlacementRoom narrowRoom = MediaPanelPlacementRoom.Measure(
+            hostWidth: 950, nominalSideWidth: 1000, hardMinimumSideWidth: 898, availableHeight: 760);
+        Assert.False(narrowRoom.SideFits);
+        Assert.True(narrowRoom.BottomFits);
+        LayoutMenuModel narrowMenu = MediaLayoutMenu.Rows(MediaPageLayout.Standard, panelPlacement: MediaSidebarPlacement.Auto, panelRoom: narrowRoom);
+        foreach (string sideId in new[] { MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId })
+        {
+            LayoutMenuRow row = narrowMenu.Find(sideId)!;
+            Assert.False(row.Enabled);
+            Assert.Equal(Texts.T("media.layout.panelPlacement.needsWidth", 1000), row.DisabledReason);
+            Assert.Equal(row.DisabledReason, MediaLayoutMenu.PlacementDisabledReason(MediaLayoutMenu.CommandIdForRow(sideId)!, MediaPageLayout.Standard, narrowRoom));
+        }
+        Assert.True(narrowMenu.Find(MediaLayoutMenu.PanelPlacementBottomId)!.Enabled);
+        Assert.True(narrowMenu.Find(MediaLayoutMenu.PanelPlacementAutoId)!.Enabled);
+
+        MediaPanelPlacementRoom shortRoom = MediaPanelPlacementRoom.Measure(
+            hostWidth: 1400, nominalSideWidth: 1000, hardMinimumSideWidth: 898, availableHeight: 400);
+        Assert.True(shortRoom.SideFits);
+        Assert.False(shortRoom.BottomFits);
+        LayoutMenuModel shortMenu = MediaLayoutMenu.Rows(MediaPageLayout.Standard, panelPlacement: MediaSidebarPlacement.Bottom, panelRoom: shortRoom);
+        LayoutMenuRow bottomRow = shortMenu.Find(MediaLayoutMenu.PanelPlacementBottomId)!;
+        Assert.True(bottomRow.Checked); // keeps showing the chosen state while explaining why it does not fit
+        Assert.False(bottomRow.Enabled);
+        Assert.Equal(Texts.T("media.layout.panelPlacement.needsHeight", 464), bottomRow.DisabledReason);
+        Assert.Equal(bottomRow.DisabledReason, MediaLayoutMenu.PlacementDisabledReason(MediaPanelKeys.PlacementBottomCommandId, MediaPageLayout.Standard, shortRoom));
+        Assert.True(shortMenu.Find(MediaLayoutMenu.PanelSideLeftId)!.Enabled);
+        Assert.True(shortMenu.Find(MediaLayoutMenu.PanelSideRightId)!.Enabled);
+        Assert.True(shortMenu.Find(MediaLayoutMenu.PanelPlacementAutoId)!.Enabled);
+
+        // 4. All four placement commands exist in CommandCatalog without default shortcuts, are rebindable under Media, and appear in the Command Palette.
+        ShortcutTableModel table = ShortcutTableModel.Build(new ShortcutBindingsSection(), ShortcutPlatform.Linux, "media");
+        CommandPaletteDialog.Entry[] paletteEntries = CommandPaletteDialog.BuildEntries(MediaPanelKeys.PlacementCommandIds);
+        Assert.Equal(4, paletteEntries.Length);
+        foreach (string commandId in MediaPanelKeys.PlacementCommandIds)
+        {
+            CommandDefinition definition = CommandCatalog.Get(commandId);
+            Assert.Null(definition.Shortcut);
+            Assert.Empty(definition.DefaultGestures);
+            Assert.Equal(CommandScope.Media, definition.Scope);
+            Assert.Equal(["media"], definition.ExecutionContexts);
+            ShortcutTableRow shortcutRow = Assert.Single(table.Rows, row => row.CommandId == commandId);
+            Assert.Equal("media", shortcutRow.Group);
+            Assert.True(shortcutRow.IsEditable);
+            Assert.False(shortcutRow.IsBound);
+            Assert.Contains(paletteEntries, entry => entry.Id == commandId && entry.Label == CommandCatalog.Label(commandId));
+        }
+
+        string shortcuts = Read("Desktop/Shell/MainWindow.Shortcuts.cs");
+        Assert.Contains("foreach (string placementCommandId in MeowChan.Desktop.MediaPanelKeys.PlacementCommandIds)", shortcuts);
+        Assert.Contains("() => media.CanRunPanelPlacementCommand(id),", shortcuts);
+        Assert.Contains("() => { media.TryRunPanelPlacementCommand(id); },", shortcuts);
+        Assert.Contains("() => media.PanelPlacementDisabledReason(id), Priority: 100));", shortcuts);
     }
 
     [Fact]
@@ -528,8 +644,8 @@ public sealed class MediaPageLayoutTests : IDisposable
     {
         string layout = Read("Desktop/Views/Media/MediaPage.Layout.cs"), page = Read("Desktop/Views/Media/MediaPage.cs"), view = Read("Desktop/Views/Media/MediaPage.WorkView.cs");
         // C15: one description (MediaLayoutMenu.Rows / Apply), three forms: the flyout's LayoutMenuPanel, the submenu and the context menu.
-        Assert.Contains("new LayoutMenuPanel(\"MediaLayoutMenu\", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);", layout);
-        Assert.Contains("LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow, MediaLayoutMenu.MenuName)", layout);
+        Assert.Contains("new LayoutMenuPanel(\"MediaLayoutMenu\", () => MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom()), ApplyLayoutRow);", layout);
+        Assert.Contains("LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom()), ApplyLayoutRow, MediaLayoutMenu.MenuName)", layout);
         Assert.Contains("ItemsSource = LayoutMenuItems()", layout);
         // The flyout keeps the keyboard behaviour of a menu: Escape closes (handled), the arrows move, the focus returns to the button.
         Assert.Contains("if (_layoutPanel.HandleMenuKey(e)) e.Handled = true;", layout);

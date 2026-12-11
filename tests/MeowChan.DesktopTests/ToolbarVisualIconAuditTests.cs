@@ -301,7 +301,8 @@ public sealed class ToolbarVisualIconAuditTests
             string[] layoutChoices =
             [
                 MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.PanelSideLeftId,
-                MediaLayoutMenu.PanelSideRightId, MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId,
+                MediaLayoutMenu.PanelSideRightId, MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
+                MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId,
                 MediaLayoutMenu.SizeLargeId, MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId
             ];
             bool wasShown = media.PageLayout.TagList;
