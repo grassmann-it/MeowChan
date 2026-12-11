@@ -19,6 +19,7 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruMediaSidebar
 {
+    private const int TagFilterThreshold = 60;
     private const double TagColumnMinimum = 260;
     private const double HorizontalDetailsMinimum = 320;
     private const double InfoColumnWidth = 340;
@@ -83,6 +84,11 @@ internal sealed partial class BooruMediaSidebar
     internal DisclosureButton Info { get; } = SectionButton("BooruMediaInfo");
     internal DisclosureButton TagsHeader { get; } = SectionButton("BooruMediaTagsHeader");
     internal ContentControl Facts { get; } = SectionContent("BooruMediaFacts");
+    internal SearchBox TagFilter { get; } = new()
+    {
+        Name = "BooruMediaTagFilter", Margin = new Thickness(12, 0, 12, 8),
+        Debounce = TimeSpan.FromMilliseconds(150), Height = WorkspaceMetrics.InputHeight
+    };
     internal ContentControl Tags { get; } = SectionContent("BooruMediaTags");
     internal ScrollViewer ContentScroll => _contentScroll;
     internal Action? FactsToggled { get; set; }
@@ -183,7 +189,7 @@ internal sealed partial class BooruMediaSidebar
         _bottomInfoHeading.Height = WorkspaceMetrics.InputHeight;
         _bottomInfoHeading.Padding = new Thickness(12, 8, 12, 0);
         _infoSection.Children.AddRange([Info, _bottomInfoHeading, Facts, _archive]);
-        _tagsSection.Children.AddRange([TagsHeader, Tags]);
+        _tagsSection.Children.AddRange([TagsHeader, TagFilter, Tags]);
         _sections.Children.AddRange([_tagsSection, _infoSection, _infoDivider]);
         _contentScroll.Content = _body;
         _actionLine.Children.AddRange([Navigation, Actions]);
@@ -192,7 +198,7 @@ internal sealed partial class BooruMediaSidebar
         SetRow(_contentScroll, 1);
         Children.Add(_contentScroll);
         foreach (Control control in new Control[]
-            { Info, Facts, TagsHeader, Tags, _tagsHeading, _tagsHint, Actions, _actionLine, _contentScroll, _bottomDetailsScroll,
+            { Info, Facts, TagsHeader, TagFilter, Tags, _tagsHeading, _tagsHint, Actions, _actionLine, _contentScroll, _bottomDetailsScroll,
                 _archiveCount, _archiveThumbnail, _bottomInfoHeading })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetAccessibilityView(_archiveThumbnail, AccessibilityView.Raw);
@@ -225,6 +231,7 @@ internal sealed partial class BooruMediaSidebar
         _tagsHeading.Text = SourceTagsAvailable
             ? Texts.T("booru.tags.sourceCount", post.Tags.Length) : Texts.T("booru.tags.sourceLabel");
         _tagsHint.Text = Texts.T("booru.panel.tagGestures");
+        TagFilter.PlaceholderText = Texts.T("media.tags.search");
         UpdateTagsVisibility();
         DescribeTagsHeader();
     }
@@ -269,7 +276,7 @@ internal sealed partial class BooruMediaSidebar
 
     internal void SetTagsOpen(bool open)
     {
-        if (!open && Tags.IsKeyboardFocusWithin) TagsHeader.Focus();
+        if (!open && (Tags.IsKeyboardFocusWithin || TagFilter.IsKeyboardFocusWithin)) TagsHeader.Focus();
         TagsHeader.IsChecked = open;
         UpdateTagsVisibility();
         DescribeTagsHeader();
@@ -279,6 +286,8 @@ internal sealed partial class BooruMediaSidebar
     {
         _tagsSection.IsVisible = _row is not null && _presentation.Treatment != BooruPreviewTreatment.Hide;
         Tags.IsVisible = TagsOpen && _tagsSection.IsVisible;
+        TagFilter.IsVisible = Tags.IsVisible && _row?.Post.Tags.Length >= TagFilterThreshold;
+        if (!TagFilter.IsVisible && (TagFilter.HasText || TagFilter.IsQueryPending)) TagFilter.SetTextSilently(null);
     }
 
     private void DescribeTagsHeader()

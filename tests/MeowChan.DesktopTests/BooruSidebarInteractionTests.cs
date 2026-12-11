@@ -64,6 +64,44 @@ public sealed class BooruSidebarInteractionTests
         Assert.Equal(1, harness.Search.Requests);
     });
 
+    [Fact]
+    public void FilterSearchesCollapsedTagsLocallyFromSixtyAndResetsBetweenPosts() => InWindow((harness, model, view, window) =>
+    {
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, Post("101", 60), Post("102", 61), Post("103", 59))));
+        Search(model, view);
+        view.ApplyMediaSidebarWidthForTests(240);
+        Settle(window);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        SearchBox filter = sidebar.TagFilter;
+        Assert.True(filter.IsEffectivelyVisible && filter.Focus());
+        filter.Text = "TAG_60";
+        filter.FlushQuery();
+        Button last = SourceTag(sidebar, "tag_60");
+        Assert.True(filter.IsFocused);
+        Assert.Single(sidebar.Tags.GetVisualDescendants().OfType<Button>());
+        filter.Text = "60";
+        filter.FlushQuery();
+        Assert.Same(last, SourceTag(sidebar, "tag_60"));
+        filter.Text = "missing";
+        filter.FlushQuery();
+        Assert.Equal(Texts.T("emptyState.filtered.title"), Assert.IsType<TextBlock>(sidebar.Tags.Content).Text);
+        ContextGestures.KeyStroke(filter, Key.Escape, PhysicalKey.Escape);
+        Assert.False(filter.HasText);
+        Assert.True(SourceTag(sidebar, "tag_1").IsEffectivelyVisible);
+        filter.Text = "tag_60";
+        filter.FlushQuery();
+        ContextGestures.Click(sidebar.Navigation.Next);
+        Assert.Equal("102", view.CursorPostId);
+        Assert.True(filter.IsEffectivelyVisible && !filter.HasText);
+        Assert.True(SourceTag(sidebar, "tag_1").IsEffectivelyVisible);
+        ContextGestures.Click(sidebar.Navigation.Next);
+        Assert.Equal("103", view.CursorPostId);
+        Assert.False(filter.IsEffectivelyVisible);
+        Assert.Equal("cat", model.Search.View.Input);
+        Assert.Equal(1, harness.Search.Requests);
+    });
+
     private static BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with
     {
         Tags = Enumerable.Range(1, count).Select(i => new BooruTag($"tag_{i}", BooruTagCategory.General)).ToArray()
