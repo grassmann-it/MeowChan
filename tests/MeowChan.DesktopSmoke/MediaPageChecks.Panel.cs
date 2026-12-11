@@ -87,10 +87,8 @@ internal static partial class MediaPageChecks
                 Require(position.IsEffectivelyVisible && position.Bounds.Width > 0 && position.Text == expected,
                     $"{how}: expected visible position '{expected}', got '{position.Text}' (visible: {position.IsEffectivelyVisible}, width: {position.Bounds.Width}).");
                 Require(!panel.PositionPill.IsEffectivelyVisible, how + ": the old position pill is visible.");
-                Rect counter = InHeader(position), filename = InHeader(file);
-                Require(file.IsEffectivelyVisible && filename.Width > 0 && Math.Abs(counter.Top - filename.Top) <= 1
-                    && counter.Right <= filename.Left + 1,
-                    $"{how}: the position must precede the filename on the same line (position: {counter}, filename: {filename}).");
+                Require(!file.IsEffectivelyVisible && !panel.FactsFlyout.IsOpen && !panel.Details.IsEffectivelyVisible,
+                    $"{how}: file details or tag editing occupy the closed dock.");
             }
 
             // The panel shows exactly this row: its header names the medium, the picture is named after it.
@@ -132,18 +130,18 @@ internal static partial class MediaPageChecks
             Require(Math.Abs(panelTop - hostTop) <= 1 && Math.Abs(panel.Bounds.Bottom - panelHost.Bounds.Height) <= 1,
                 "The media sidebar divider must reach both host edges.");
             // W112-72 §2.1: 4 DIP of padding inside the 8 DIP inset, with 32 DIP for actions and 16 DIP for a second line.
-            Rect titleBounds = InHeader(title), fileBounds = InHeader(file);
-            bool twoRows = fileBounds.Top >= titleBounds.Bottom - 1;
+            Rect titleBounds = InHeader(title), counterBounds = InHeader(position);
+            bool twoRows = counterBounds.Top >= titleBounds.Bottom - 1;
             double headerInset = TopOf(headerRow) - panelTop;
             Require(Math.Abs(headerInset - 12) <= 1
                     && Math.Abs(headerRow.Bounds.Height - (twoRows ? 48 : 32)) <= 1,
                 $"The title/actions line must be inset inside the full-height sidebar (inset: {headerInset}, height: {headerRow.Bounds.Height}, two rows: {twoRows}).");
-            Rect counterBounds = InHeader(position), closeBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarClose"));
+            Rect closeBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarClose"));
             Rect favoriteBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarFavorite"));
             Require(Math.Abs(titleBounds.Left) <= 1 && Math.Abs(closeBounds.Right - headerRow.Bounds.Width) <= 1
-                && (twoRows ? Math.Abs(counterBounds.Left) <= 1
-                    : titleBounds.Right <= counterBounds.Left + 1 && fileBounds.Right <= favoriteBounds.Left + 1),
-                $"The post number, file line and actions are misaligned (title: {titleBounds}, position: {counterBounds}, file: {fileBounds}, favorite: {favoriteBounds}, close: {closeBounds}).");
+                && (twoRows ? Math.Abs(counterBounds.Left) <= 1 : counterBounds.Left >= titleBounds.Right - 1)
+                && (twoRows || counterBounds.Right <= favoriteBounds.Left + 1),
+                $"The post number, position and actions are misaligned (title: {titleBounds}, position: {counterBounds}, favorite: {favoriteBounds}, close: {closeBounds}).");
             Require(Math.Abs(TopOf(panel.Card) - panelTop - 24 - headerRow.Bounds.Height) <= 1,
                 "The card must begin below the Media header.");
             Control last = panel.Details.IsVisible ? panel.Details : panel.Card;

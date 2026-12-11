@@ -225,7 +225,7 @@ public partial class MainWindow
         QuickTagPopoverDecision? decision = DecisionFor(new[] { entry }, request.InitialFocus);
         MediaColorLabelEditor? colorLabel = request.ColorLabelCurrent is { } labelCurrent
             ? CreateArchivePopoverLabelEditor(entry, labelCurrent, request.SidebarToken) : null;
-        string keyContext = colorLabel == null ? "reader" : "media";
+        string keyContext = request.SidebarToken.CanBeCanceled || colorLabel == null ? "reader" : "media";
         if (target == null)
         {
             // Not taggable (a Danbooru medium, a file shared by several posts): the stars stay, the reason is said as text.

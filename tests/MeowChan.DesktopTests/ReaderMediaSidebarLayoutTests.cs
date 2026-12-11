@@ -29,7 +29,7 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderMediaSidebarLayoutTests
 {
     [Fact]
-    public void DockedFactsTakeTheirFullHeightAfterTheMetadataRead() => BooruComponentDispatcher.Run(async () =>
+    public void FactsUpdateInTheOpenPopupWithoutResizingTheFrame() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ReaderMediaSidebar sidebar = new() { DecisionKeyContext = "reader" };
@@ -41,8 +41,10 @@ public sealed class ReaderMediaSidebarLayoutTests
             window.Show();
             sidebar.Describe("No. 42", "medium.png", "", true, mediumKey: "medium");
             ContextGestures.Settle(window);
-            ScrollViewer slot = sidebar.Details.GetVisualDescendants().OfType<ScrollViewer>()
-                .Single(scroll => scroll.Name == "ReaderMediaSidebarMetadataSlot");
+            Assert.False(sidebar.FactsFlyout.IsOpen);
+            ContextGestures.Click(sidebar.InfoToggle);
+            ScrollViewer slot = sidebar.FactsFlyout.Body;
+            Assert.True(sidebar.FactsFlyout.IsOpen);
             double originalFrame = sidebar.Frame.Bounds.Height;
             TaskCompletionSource<string> author = new(TaskCreationOptions.RunContinuationsAsynchronously);
             sidebar.LoadMetadata(token => author.Task.WaitAsync(token), _ => true, () => true,
@@ -53,7 +55,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             author.SetResult("Demo artist");
             await sidebar.MetadataTask;
             ContextGestures.Settle(window);
-            Assert.True(sidebar.Frame.Bounds.Height < originalFrame);
+            Assert.Equal(originalFrame, sidebar.Frame.Bounds.Height);
             Assert.InRange(slot.Extent.Height - slot.Viewport.Height, -1, 1);
             Assert.Contains(slot.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "Demo artist");
         }
@@ -71,7 +73,7 @@ public sealed class ReaderMediaSidebarLayoutTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            ReaderMediaSidebar sidebar = new(keyboardActions: true, colorLabelActions: true, keepBottomEditor: true);
+            ReaderMediaSidebar sidebar = new(keyboardActions: true, colorLabelActions: true, keepInlineEditor: true);
             Window window = new() { Content = sidebar, Width = 952, Height = 500 };
             string hash = new string('a', 60) + "bcde";
             int detachments = 0;
@@ -98,22 +100,27 @@ public sealed class ReaderMediaSidebarLayoutTests
                 var header = Assert.IsType<MediaCompactHeader>(sidebar.HeaderRow);
                 Assert.False(header.Meta.IsVisible);
                 Assert.Null(ToolTip.GetTip(header.Meta));
-                var hashValue = Assert.Single(sidebar.GetVisualDescendants().OfType<SelectableTextBlock>(), item => item.Name == "ReaderMediaSidebarHash");
+                Rect frame = sidebar.Frame.Bounds;
+                ContextGestures.Click(sidebar.InfoToggle);
+                Assert.True(sidebar.FactsFlyout.IsOpen);
+                Assert.Equal(frame, sidebar.Frame.Bounds);
+                var hashValue = Assert.Single(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<SelectableTextBlock>(), item => item.Name == "ReaderMediaSidebarHash");
                 Assert.Equal("aaaaaaaaaaaa…bcde", hashValue.Text);
                 Assert.True(hashValue.IsEffectivelyVisible);
-                Button copy = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), item => item.Name == "ReaderMediaSidebarCopyHash");
+                Button copy = Assert.Single(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<Button>(), item => item.Name == "ReaderMediaSidebarCopyHash");
                 Assert.True(copy.IsEffectivelyVisible);
                 var clipboard = window.Clipboard!;
                 copy.Command!.Execute(null);
                 Assert.Equal(hash, BooruComponentDispatcher.Wait(clipboard.TryGetTextAsync()));
-                Button post = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), item => item.Name == "ReaderMediaSidebarPostLink");
+                Button post = Assert.Single(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<Button>(), item => item.Name == "ReaderMediaSidebarPostLink");
                 post.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(1, postActivations);
 
                 sidebar.SetDockPlacement(atBottom: false);
                 ContextGestures.Settle(window);
                 Assert.False(sidebar.UsesHorizontalContentLayout);
-                Assert.True(header.Meta.IsEffectivelyVisible);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+                Assert.False(header.Meta.IsEffectivelyVisible);
                 Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Button>(),
                     item => item.Name == "ReaderMediaSidebarCopyHash" && item.IsEffectivelyVisible);
                 Assert.Equal(0, detachments);
@@ -132,7 +139,7 @@ public sealed class ReaderMediaSidebarLayoutTests
         ShortcutBindingsSection saved = ShortcutService.CurrentSection;
         ShortcutService.Publish(new());
         int folderOpens = 0, linkCopies = 0, dockClicks = 0;
-        ReaderMediaSidebar sidebar = new(keyboardActions: true, keepBottomEditor: true);
+        ReaderMediaSidebar sidebar = new(keyboardActions: true, keepInlineEditor: true);
         Button folder = CommandBindings.CreateButton("location.open-folder", () => folderOpens++);
         Button copyLink = CommandBindings.CreateButton("post.copy-link", () => linkCopies++);
         Window window = new() { Content = new DockPanel { Children = { folder, copyLink, sidebar } }, Width = 1200, Height = 500 };
@@ -156,10 +163,12 @@ public sealed class ReaderMediaSidebarLayoutTests
                 Assert.Null(CommandBindings.ActionId(button));
                 Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
             }
-            Button hash = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(),
+            ContextGestures.Click(sidebar.InfoToggle);
+            Button hash = Assert.Single(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "ReaderMediaSidebarCopyHash" && button.IsEffectivelyVisible);
             Assert.Null(CommandBindings.ActionId(hash));
             Assert.Equal(Texts.T("media.fact.copyHash"), ToolTip.GetTip(hash));
+            sidebar.FactsFlyout.Hide();
 
             KeyModifiers primary = ShortcutService.Current.Platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
             Assert.False(Route(Key.C, primary));
@@ -205,7 +214,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
             (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects, revision, token)),
             (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects, assigned, revision, token)));
-        ReaderMediaSidebar sidebar = new(keyboardActions: true, keepBottomEditor: true);
+        ReaderMediaSidebar sidebar = new(keyboardActions: true, keepInlineEditor: true);
         Window window = new() { Content = sidebar, Width = 952, Height = 500 };
         try
         {
@@ -240,7 +249,7 @@ public sealed class ReaderMediaSidebarLayoutTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            ReaderMediaSidebar panel = new(keyboardActions: true, colorLabelActions: true);
+            ReaderMediaSidebar panel = new(keyboardActions: true, colorLabelActions: true, keepInlineEditor: true);
             panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarPinned = pinned, MediaSidebarAutoHide = autoHide });
             panel.Describe("No. 7", "portrait.png", "", true);
             panel.SetTags(hasTags ? ["portrait"] : [], null);
@@ -312,7 +321,7 @@ public sealed class ReaderMediaSidebarLayoutTests
                     ContextGestures.Settle(window);
                     Assert.Equal(single, header.UsesSingleRow);
                     Assert.Equal(bounds, actions.Select(action => action.Bounds));
-                    Assert.All(new[] { panel.Title, header.Meta, header.Position }, text =>
+                    Assert.All(new[] { panel.Title, header.Position }, text =>
                     {
                         Assert.True(text.IsEffectivelyVisible && text.Bounds.Height > 32);
                         Assert.True(text.Bounds.Height + 1 >= text.TextLayout.Height);
@@ -806,7 +815,7 @@ public sealed class ReaderMediaSidebarLayoutTests
     [InlineData(8, 512, 360, 720)]
     [InlineData(512, 8, 360, 720)]
     [InlineData(64, 64, 480, 900)]
-    public void CompactMetadataKeepsSizeAndDimensionsAndTheCardFillsTheRemainingHeight(int pixelWidth, int pixelHeight, int width, int height) => BooruComponentDispatcher.Run(() =>
+    public void FileDetailsOpenWithoutChangingTheCardHeight(int pixelWidth, int pixelHeight, int width, int height) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ReaderMediaSidebar view = new();
@@ -841,15 +850,20 @@ public sealed class ReaderMediaSidebarLayoutTests
             Layout();
             SidePanelDesignTests.AssertCompactHeader(view);
             TextBlock metadata = ((MediaCompactHeader)view.HeaderRow).Meta;
-            Assert.Contains(new string('x', 500) + ".png", ToolTip.GetTip(metadata)?.ToString());
-            Assert.EndsWith("100 MiB", metadata.Text);
-            Assert.Contains(view.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text == "50000×100" && t.IsEffectivelyVisible);
+            Assert.False(metadata.IsEffectivelyVisible);
             Assert.Equal(view.PositionPill.Bare, SidePanelDesignTests.ById<TextBlock>(view, "ReaderMediaSidebarPosition").Text);
             Assert.Equal(positionText, ToolTip.GetTip(view.PositionPill));
             Assert.True(view.Open.IsEffectivelyVisible);
-            // 19:55: “Unten liegt eine feste Infoleiste: Sterne · Tags ... darunter die Fakten.”
-            Assert.True(view.DecisionRow.IsEffectivelyVisible);
-            Assert.Single(view.GetVisualDescendants().OfType<MediaSidebarFacts>(), facts => facts.IsEffectivelyVisible);
+            Assert.False(view.DecisionRow.IsEffectivelyVisible);
+            Rect beforeFacts = view.Card.Bounds;
+            ContextGestures.Click(view.InfoToggle);
+            Assert.True(view.FactsFlyout.IsOpen);
+            var facts = view.FactsFlyout.Body.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+            Assert.Contains(facts, fact => fact.Text == "50000×100" && fact.IsEffectivelyVisible);
+            Assert.Contains(facts, fact => fact.Text == "100 MiB");
+            Assert.Contains(facts, fact => AutomationProperties.GetName(fact)?.Contains(new string('x', 500) + ".png", StringComparison.Ordinal) == true);
+            Assert.Equal(beforeFacts, view.Card.Bounds);
+            ContextGestures.Click(view.InfoToggle);
             Rect header = view.HeaderRow.Bounds;
             Rect card = view.Card.Bounds;
             Assert.Equal(view.Card.Bounds.Height - 2, view.Frame.Bounds.Height);

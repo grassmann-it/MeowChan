@@ -302,13 +302,10 @@ public sealed class SidebarContextGestureTests
         }
         Image picture = Picture(sidebar);
         ContextGestures.Click(picture);
-        OpenInlineTagList(sidebar);
-        await BooruTestSupport.WaitAsync(() => sidebar.GetVisualDescendants().OfType<Button>().Any(control => IsTag(control) && control.IsEffectivelyVisible),
-            "the visible sky chip");
-        Button chip = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), control => IsTag(control) && control.IsEffectivelyVisible);
+        QuickTagSurface editor = await OpenDockTagPopupAsync(sidebar, expectedTags: 1);
+        Button chip = Assert.Single(editor.AssignedButtons).Chip;
         Assert.True(chip.IsTabStop);
         Assert.True(chip.Focus(NavigationMethod.Tab));
-        Assert.False(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarEditTags").Focusable);
 
         OpenChipMenu(() => ContextGestures.RightClick(chip));
         ContextClick.MacOSForTests = true;
@@ -316,9 +313,7 @@ public sealed class SidebarContextGestureTests
         finally { ContextClick.MacOSForTests = null; }
         OpenChipMenu(() => ContextGestures.MenuKey(chip));
         OpenChipMenu(() => ContextGestures.ShiftF10(chip));
-
-        static bool IsTag(Button control) => AutomationProperties.GetAutomationId(control) == "ReaderMediaSidebarTag"
-            && AutomationProperties.GetName(control) == "sky";
+        QuickTagPopover.Current!.Close();
 
         void OpenChipMenu(Action gesture)
         {
@@ -341,7 +336,7 @@ public sealed class SidebarContextGestureTests
         Image picture = Picture(sidebar);
         ContextGestures.Click(picture);
         Button close = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarClose");
-        Button edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarEditTags");
+        Button edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
 
         ContextGestures.MiddleClick(close);
         ContextGestures.MiddleClick(edit);
@@ -458,20 +453,15 @@ public sealed class SidebarContextGestureTests
         foreach (string name in tags)
             await window.SessionHost.DefineAndSetMediaSubjectTagAsync(name, media[0].Subject);
         (ReaderMediaSidebar sidebar, _, Func<ContextMenu?> menu) = await OpenPreviewAsync(window, reader);
-        OpenInlineTagList(sidebar);
-        ContextGestures.Settle(window);
-        Assert.True(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarMoreTags").IsEffectivelyVisible);
-        Assert.False(SidePanelDesignTests.ById<ScrollViewer>(sidebar, "ReaderMediaSidebarExpanded").IsEffectivelyVisible);
-        Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
-        Button expand = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarExpand");
-        Assert.True(frame.Focus(NavigationMethod.Tab));
-        for (int i = 0; i < tags.Length && !expand.IsFocused; i++) Tab();
-        Assert.True(expand.IsFocused);
-        ContextGestures.KeyStroke(expand, Key.Space, PhysicalKey.Space);
-        Button last = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), control =>
-            AutomationProperties.GetAutomationId(control) == "ReaderMediaSidebarExpandedTag"
-            && AutomationProperties.GetName(control) == tags[^1]);
-        for (int i = 0; i < tags.Length && !last.IsFocused; i++) Tab();
+        Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
+        QuickTagPopover popup = await RateAndTagWindowFixture.OpenEditorAsync(window);
+        await BooruTestSupport.WaitAsync(() => popup.Surface?.AssignedButtons.Count == tags.Length, "the assigned tags in the popup");
+        QuickTagSurface editor = popup.Surface!;
+        Button first = editor.AssignedButtons[0].Chip;
+        Button last = editor.AssignedButtons[^1].Chip;
+        Assert.True(first.Focus(NavigationMethod.Tab));
+        TopLevel popupRoot = TopLevel.GetTopLevel(first)!;
+        for (int i = 0; i < tags.Length * 2 && !last.IsFocused; i++) Tab();
         Assert.True(last.IsFocused);
         ContextGestures.ShiftF10(last);
         ContextMenu tagMenu = Assert.IsType<ContextMenu>(last.ContextMenu);
@@ -479,12 +469,13 @@ public sealed class SidebarContextGestureTests
         Assert.False(menu()?.IsOpen == true);
         Assert.Contains(MenuProbe.Entries(tagMenu), entry => entry.Id == "tags.copy-name");
         tagMenu.Close();
+        popup.Close();
 
         void Tab()
         {
-            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
-            window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
-            ContextGestures.Settle(window);
+            popupRoot.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            popupRoot.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            ContextGestures.Settle(popupRoot);
         }
     });
 
@@ -1275,10 +1266,12 @@ public sealed class SidebarContextGestureTests
 
     private static Image Picture(ReaderMediaSidebar sidebar) => SidePanelDesignTests.ById<Image>(sidebar, "ReaderMediaSidebarPicture");
 
-    private static void OpenInlineTagList(ReaderMediaSidebar sidebar)
+    private static async Task<QuickTagSurface> OpenDockTagPopupAsync(ReaderMediaSidebar sidebar, int expectedTags)
     {
-        var toggle = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarTagsToggle");
-        if (toggle is { IsEffectivelyVisible: true, IsChecked: not true }) ContextGestures.Click(toggle);
+        ContextGestures.Click(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag"));
+        await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current?.Surface?.AssignedButtons.Count == expectedTags,
+            "the assigned tags in the popup");
+        return QuickTagPopover.Current!.Surface!;
     }
 
     private static async Task<(ReaderMediaSidebar Sidebar, Action Next, Func<ContextMenu?> Menu)> OpenPreviewAsync(MainWindow window, bool reader)

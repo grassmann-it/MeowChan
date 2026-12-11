@@ -397,7 +397,7 @@ public sealed partial class TaggingPage
     private ReaderMediaSidebar EnsureTaggingPanel()
     {
         if (_taggingPanel is { } existing) return existing;
-        ReaderMediaSidebar panel = _taggingPanel = new(keyboardActions: true, bottomColorLabel: true, keepBottomEditor: true)
+        ReaderMediaSidebar panel = _taggingPanel = new(keyboardActions: true, bottomColorLabel: true, keepInlineEditor: true)
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
@@ -656,7 +656,6 @@ public sealed partial class TaggingPage
         _panelFileAvailable = null;
         _panelResizePending = _panelCursorPending = false;
         _taggingPanel?.InvalidateTagEditor();
-        _taggingPanel?.ResetInfoOverride();
         ResetPanelLocalPreview();
         OfferPanelVideo(null);
         _taggingPanel?.ShowEmpty();

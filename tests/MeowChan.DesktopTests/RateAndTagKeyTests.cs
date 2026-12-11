@@ -580,11 +580,10 @@ public sealed class RateAndTagMediaPageKeyTests
         ReaderMediaSidebar panel = fixture.PanelView!;
         BooruComponentDispatcher.Wait(panel.MetadataTask, "the displayed panel revision");
         panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Off" });
-        // Tom 21:35: “ⓘ/Shift+I schaltet NUR die Fakten … Sterne und Tags bleiben immer sichtbar.”
         List<Action<Config>> settingsWrites = [];
         panel.SaveSidebarSetting = settingsWrites.Add;
         Assert.Equal(0, panel.Bounds.Height);
-        Assert.True(panel.Details.IsVisible);
+        Assert.False(panel.Details.IsVisible);
         Assert.False(panel.InfoToggle.IsChecked);
         KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(command));
         fixture.Press(origin, gesture.Key, gesture.KeyModifiers);
@@ -592,14 +591,14 @@ public sealed class RateAndTagMediaPageKeyTests
         Assert.True(fixture.LastHandled);
         Opened open = Assert.Single(opened);
         Assert.Same(fixture.Entries[2], open.Entry);
-        Assert.Equal("ReaderMediaSidebarEditTags", open.Anchor.Name);
+        Assert.Same(panel.Frame, open.Anchor);
         Assert.True(open.Anchor.IsEffectivelyVisible);
-        Assert.True(panel.Details.IsVisible);
+        Assert.False(panel.Details.IsVisible);
         Assert.Equal(QuickTagInitialFocus.TagInput, open.Request.InitialFocus);
         Assert.Equal(FirstTwoTiles, fixture.Grid.Selection.SelectedIndexes.ToArray());
         closed.SetResult();
         Dispatcher.UIThread.RunJobs();
-        Assert.True(panel.Details.IsVisible);
+        Assert.False(panel.Details.IsVisible);
         Assert.False(panel.InfoToggle.IsChecked);
         Assert.Empty(settingsWrites);
     });

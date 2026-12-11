@@ -265,8 +265,9 @@ public sealed class BooruGalleryInlineTests
                 Assert.False(sidebar.HasDecodedPictureForTests);
                 Assert.Equal(Texts.T("booru.ui.post.title", "101"), sidebar.GetLogicalDescendants().OfType<TextBlock>()
                     .Single(block => block.Name == "BooruMediaTitle").Text);
-                Assert.Contains(Texts.T("booru.mediaRole.Sample"), sidebar.GetLogicalDescendants().OfType<SelectableTextBlock>()
-                    .Single(block => block.Name == "BooruMediaShown").Text);
+                BooruMediaSidebarTests.ExpandInfo(sidebar, Assert.IsType<Window>(TopLevel.GetTopLevel(view)));
+                Assert.Contains(Texts.T("booru.mediaRole.Sample"),
+                    BooruMediaSidebarTests.Fact<SelectableTextBlock>(sidebar, "BooruMediaShown").Text);
                 Assert.False(sidebar.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "BooruMediaOpenGallery").IsVisible);
             }
         }
@@ -430,7 +431,10 @@ public sealed class BooruGalleryInlineTests
             host.PlatformImpl!.Activated?.Invoke();
             view.RestoreMediaSidebar(true);
             ContextGestures.Settle(host);
-            ScrollViewer sidebarContent = SidePanelDesignTests.ById<ScrollViewer>(view, "BooruMediaContentScroll");
+            BooruMediaSidebar sidebar = view.MediaSidebarForTests;
+            ContextGestures.Click(sidebar.SourceTagsButton);
+            ScrollViewer sidebarContent = Assert.IsType<ScrollViewer>(sidebar.Tags.Parent);
+            ContextGestures.Settle(TopLevel.GetTopLevel(sidebarContent)!);
             Button[] chips = sidebarContent.GetVisualDescendants().OfType<Button>()
                 .Where(chip => chip.Name?.StartsWith("BooruPanelTag:", StringComparison.Ordinal) == true).ToArray();
             Assert.Equal(tags.Length, chips.Length);
@@ -441,7 +445,7 @@ public sealed class BooruGalleryInlineTests
             for (int step = 0; step < chips.Length - 1 && sidebarContent.Offset.Y <= before; step++)
             {
                 ContextGestures.KeyStroke(chips[step], Key.Tab, PhysicalKey.Tab);
-                Assert.Same(chips[step + 1], host.FocusManager!.GetFocusedElement());
+                Assert.Same(chips[step + 1], TopLevel.GetTopLevel(sidebarContent)!.FocusManager!.GetFocusedElement());
                 Assert.Equal("101", view.Gallery.CurrentPostId);
             }
             Assert.True(sidebarContent.Offset.Y > before, "Tab navigation must scroll the tags into view.");

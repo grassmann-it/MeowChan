@@ -112,7 +112,7 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
             }
 
             ToggleButton facts = sidebar.InfoToggle;
-            Assert.True(facts.IsChecked);
+            Assert.False(facts.IsChecked);
             Assert.Contains(factsLabel, Assert.IsType<string>(ToolTip.GetTip(facts)));
             var initial = Open();
             Assert.Equal(autoHide, initial.IsChecked);
@@ -120,14 +120,16 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
             AssertClosed();
 
             Click(facts);
-            Assert.Equal(1, writes);
+            Assert.True(facts.IsChecked);
+            Assert.True(sidebar.FactsFlyout.IsOpen);
+            Assert.Equal(0, writes);
+            Click(facts);
             Assert.False(facts.IsChecked);
-            Assert.False(saved.SidebarFactsVisible);
-            Assert.False(sidebar.CopyBarSettingsTo(ReaderMediaPreferences.Default).MediaSidebarFacts);
+            Assert.True(saved.SidebarFactsVisible);
 
             Click(Open());
             AssertClosed();
-            Assert.Equal(2, writes);
+            Assert.Equal(1, writes);
             Assert.Equal(!autoHide, saved.MediaSidebarAutoHide);
             Assert.Equal(!autoHide, sidebar.CopyBarSettingsTo(ReaderMediaPreferences.Default).MediaSidebarAutoHide);
 

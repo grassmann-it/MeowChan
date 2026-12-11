@@ -1423,8 +1423,6 @@ public partial class MainWindow : Window
             WorkspaceToasts.Configure(_config);
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
-            if (candidate.ImportedBooruViewPreferences.SourceTagsExpanded is not null)
-                _booruPage?.View.RestoreSourceTagsExpanded(_config.BooruSourceTagsExpanded);
             _booruPage?.View.RefreshTabTitles();
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore, mediaTileGapBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)

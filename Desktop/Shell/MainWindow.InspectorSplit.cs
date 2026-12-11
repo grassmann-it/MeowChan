@@ -97,8 +97,7 @@ public partial class MainWindow
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
-            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit,
-            SaveFactsSetting = SaveInspectorMediaFacts
+            DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitPane.Children.Add(InspectorSplitMedia);
@@ -468,19 +467,8 @@ public partial class MainWindow
         && ReferenceEquals(InspectorSplitCurrent, entry) && ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
         && AllowsInspectorSplitMedia(entry);
 
-    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar) => sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config) with
-    {
-        MediaSidebarInfo = "Auto",
-        MediaSidebarFacts = _config.InspectorSplitFacts
-    });
-
-    private void SaveInspectorMediaFacts(bool visible)
-    {
-        _config.InspectorSplitFacts = visible;
-        ConfigureInspectorMediaFacts(InspectorSplitMedia);
-        if (InspectorMediaStage is { } stage) ConfigureInspectorMediaFacts(stage);
-        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorSplitFacts = visible), "inspector.split-facts");
-    }
+    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar) =>
+        sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config));
 
     private void RefreshInspectorSplitRateAndTag()
     {

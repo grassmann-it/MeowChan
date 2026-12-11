@@ -201,15 +201,13 @@ public sealed class SidebarPreviewVerificationTests
                             "the Media tile to report the same pixel-limit reason as the sidebar");
 
                     ToggleButton favorite = Visible<ToggleButton>(window, "ReaderMediaSidebarFavorite");
-                    ToggleButton rating = Visible<ToggleButton>(window, "ReaderMediaSidebarDecisionRating3");
-                    const string editId = "ReaderMediaSidebarEditTags";
+                    Button edit = Visible<Button>(window, "ReaderMediaSidebarRateAndTag");
                     if (wrongSha)
                     {
                         Assert.False(favorite.IsEffectivelyEnabled);
-                        Assert.False(rating.IsEffectivelyEnabled);
-                        Assert.False(Find<Button>(window, editId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+                        Assert.False(edit.IsEffectivelyEnabled);
                         Click(window, favorite);
-                        Click(window, rating);
+                        Click(window, edit);
                         Assert.Null(QuickTagPopover.Current);
                         Assert.Empty(session.GetFavorites());
                         Assert.Empty(session.GetMediaRatings());
@@ -217,17 +215,20 @@ public sealed class SidebarPreviewVerificationTests
                         return;
                     }
 
-                    await WaitAsync(window, () => favorite.IsEffectivelyEnabled && rating.IsEffectivelyEnabled
-                        && Find<Button>(window, editId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, $"the {host} actions to enable");
+                    await WaitAsync(window, () => favorite.IsEffectivelyEnabled && edit.IsEffectivelyEnabled, $"the {host} actions to enable");
                     Click(window, favorite);
                     await WaitAsync(window, () => session.GetFavorites().Any(), "the favorite write");
                     Assert.Equal(key, Assert.Single(session.GetFavorites()).Key);
-                    await WaitAsync(window, () => rating.IsEffectivelyEnabled && favorite.IsChecked == true, "the saved favorite to appear");
-                    Click(window, rating);
+                    await WaitAsync(window, () => edit.IsEffectivelyEnabled && favorite.IsChecked == true, "the saved favorite to appear");
+                    Click(window, edit);
+                    await WaitAsync(window, () => QuickTagPopover.Current?.DecisionRow?.View.Available == true, "the flyout rating to enable");
+                    ToggleButton rating = QuickTagPopover.Current!.DecisionRow!.StarButtons[2];
+                    ContextGestures.Click(rating);
                     await WaitAsync(window, () => session.GetMediaRating(key) == 3 && rating.IsChecked == true, "the third star to persist");
                     Assert.Equal(key, Assert.Single(session.GetMediaRatings()).Key);
-                    await WaitAsync(window, () => Find<Button>(window, editId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "the tag editor to enable");
-                    Click(window, Visible<Button>(window, editId));
+                    QuickTagPopover.Current!.Close();
+                    await WaitAsync(window, () => edit.IsEffectivelyEnabled && QuickTagPopover.Current == null, "the tag editor to enable");
+                    Click(window, edit);
                     string inputId = (host == "Reader" ? "Archive" : host) + "TagPopoverInput";
                     await WaitAsync(window, () => Find<IdentitySuggestionBox>(window, inputId) is { IsKeyboardFocusWithin: true }, "the sidebar tag field");
                     IdentitySuggestionBox input = Visible<IdentitySuggestionBox>(window, inputId);

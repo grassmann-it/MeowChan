@@ -64,7 +64,7 @@ internal static class ReaderMediaSidebarChecks
             Require(gallery.IsEffectivelyVisible && closeButton.IsEffectivelyVisible, "The header lost its gallery button or its cross.");
             Rect InHeader(Control control) => new(control.TranslatePoint(default, header)!.Value, control.Bounds.Size);
             Rect title = InHeader(Find<TextBlock>("ReaderMediaSidebarHeading")), positionBounds = InHeader(position), close = InHeader(closeButton);
-            Rect file = InHeader(Find<TextBlock>("ReaderMediaSidebarMeta"));
+            Require(!Find<TextBlock>("ReaderMediaSidebarMeta").IsEffectivelyVisible, "File details must start closed.");
             bool belowTitle = positionBounds.Top >= title.Bottom - 1;
             // Fable overlay spec §2: a 32 DIP control row and a 16 DIP metadata
             // line when wrapped. The bar padding is outside this control.
@@ -73,16 +73,14 @@ internal static class ReaderMediaSidebarChecks
             Require(!requireSingleRow || !belowTitle, "The wide reader header did not fit in one row.");
             Require(position.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(position.Text) && positionBounds.Width > 0
                 && Math.Abs(title.Left) <= 1 && Math.Abs(close.Right - header.Bounds.Width) <= 1
-                && Math.Abs(positionBounds.Top - file.Top) <= 1 && positionBounds.Right <= file.Left + 1
                 && (belowTitle ? Math.Abs(positionBounds.Left) <= 1 : title.Right <= positionBounds.Left + 1),
-                "The reader header title, position, filename and close button are misaligned.");
+                "The reader header title, position and close button are misaligned.");
             if (belowTitle) return;
 
-            // W112-72, Fable variant A §2.1: “Datei · Größe · Rest frei · Knöpfe”.
-            Button[] actions = [Find<Button>("ReaderMediaSidebarFavorite"), Find<Button>("ReaderMediaSidebarInfoToggle"),
+            Button[] actions = [Find<Button>("ReaderMediaSidebarFavorite"), Find<Button>("ReaderMediaSidebarRateAndTag"), Find<Button>("ReaderMediaSidebarInfoToggle"),
                 gallery, Find<Button>("ReaderMediaSidebarSettings"), closeButton];
             double firstActionLeft = actions.Where(action => action.IsEffectivelyVisible).Min(action => InHeader(action).Left);
-            Require(file.Right <= firstActionLeft + 1, "The reader header filename overlaps the first visible action button.");
+            Require(positionBounds.Right <= firstActionLeft + 1, "The reader header position overlaps the first visible action button.");
         }
 
         await Flush();
@@ -103,9 +101,14 @@ internal static class ReaderMediaSidebarChecks
             await Program.WaitUntilAsync(() => sidebar.Close.Opacity == 1);
             Program.CaptureWindow(window, "smoke-reader-media-sidebar-header.png");
         }
-        if (!sidebar.Details.IsVisible) Click(sidebar.InfoToggle);
+        Require(!sidebar.FactsFlyout.IsOpen && !sidebar.Details.IsEffectivelyVisible, "The reader starts with both edit surfaces closed.");
+        Rect mediaFrame = sidebar.Frame.Bounds;
+        Click(sidebar.InfoToggle);
+        await Program.WaitUntilAsync(() => sidebar.FactsFlyout.IsOpen);
+        Require(sidebar.Frame.Bounds == mediaFrame, "File details reduce the height available to the image.");
+        Click(sidebar.InfoToggle);
         await Flush();
-        Button edit = Find<Button>("ReaderMediaSidebarEditTags");
+        Button edit = Find<Button>("ReaderMediaSidebarRateAndTag");
         Click(edit);
         await Program.WaitUntilAsync(() => QuickTagPopover.Current?.Anchor == edit);
         QuickTagPopover.Current!.Close();

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -516,9 +517,12 @@ public sealed class BooruLightModeUiThemingTests
         Settle(window);
 
         Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "BooruMediaOverlayShadow");
-        Border infoHeader = Assert.Single(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "BooruMediaInfoHeader");
-        Assert.Equal(new Thickness(0, 1, 0, 0), infoHeader.BorderThickness);
-        Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Divider")), ColorOf(infoHeader.BorderBrush));
+        BooruMediaSidebar sidebar = Sidebar(view);
+        ExpandInfo(sidebar, window);
+        FlyoutPresenter presenter = Assert.Single(sidebar.FactsFlyout.Body.GetVisualAncestors().OfType<FlyoutPresenter>());
+        Assert.Equal(new Thickness(1), presenter.BorderThickness);
+        Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.ControlBorder")), ColorOf(presenter.BorderBrush));
+        sidebar.FactsFlyout.Hide();
 
         BooruGalleryHitsDock dock = Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(), d => d.Name == "BooruGalleryHitsDock");
         BooruComponentDispatcher.WaitUntil(() => { Settle(window); return dock.RealizedCount > 0; }, "realized gallery hits");

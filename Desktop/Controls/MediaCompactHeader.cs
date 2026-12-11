@@ -103,10 +103,9 @@ internal sealed class MediaCompactHeader : Grid
 
     internal void RemoveInfoAction(ToggleButton info) => _actions.Children.Remove(info);
 
-    internal void TakeDecisionActions(ArchiveFavoriteButton favorite, ToggleButton info, Button open)
+    internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)
     {
         _actions.Children.Remove(favorite);
-        _actions.Children.Remove(info);
         _actions.Children.Remove(open);
     }
 
@@ -114,7 +113,6 @@ internal sealed class MediaCompactHeader : Grid
     {
         favorite.Focusable = favorite.IsTabStop = info.IsTabStop;
         _actions.Children.Insert(0, favorite);
-        _actions.Children.Insert(1, info);
         if (open != null) _actions.Children.Insert(2, open);
         Localize();
     }
@@ -160,6 +158,8 @@ internal sealed class MediaCompactHeader : Grid
         bool hadWidth = double.IsFinite(_measuredWidth);
         _keepLayout &= width == _measuredWidth;
         _measuredWidth = width;
+        // A 240 DIP side dock has less room after its card and header insets.
+        _actions.Spacing = width < 224 ? WorkspaceMetrics.Space2 : WorkspaceMetrics.Space4;
         int actionCount = 0;
         double actionsWidth = 0;
         foreach (Control action in _actions.Children)

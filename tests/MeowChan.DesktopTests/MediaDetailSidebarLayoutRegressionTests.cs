@@ -74,15 +74,11 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
             await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == imageIndex, "the initial image to reach the sidebar");
             await page.PanelTask;
             ContextGestures.Settle(window);
-            var tags = SidePanelDesignTests.ById<WrapPanel>(panel, "ReaderMediaSidebarAllTags");
-            var compactFacts = SidePanelDesignTests.ById<MediaSidebarFacts>(panel, "ReaderMediaSidebarFacts");
-            var expandedFacts = SidePanelDesignTests.ById<MediaFactGrid>(panel, "ReaderMediaSidebarExtraFacts");
-            Assert.Equal(names.Length, tags.Children.Count);
+            Assert.False(panel.Details.IsEffectivelyVisible);
+            Assert.False(panel.FactsFlyout.IsOpen);
             Point start = page.PanelHandle.TranslatePoint(new Rect(page.PanelHandle.Bounds.Size).Center, window)!.Value;
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             window.MouseDown(start, MouseButton.Left);
-            HashSet<int> compactColumnCounts = [];
-            HashSet<bool> fileAndSizeModes = [];
             double narrowest = double.PositiveInfinity, widest = 0;
             double shortest = double.PositiveInfinity, tallest = 0;
             double[] deltas = [-16, -142, -215, -80, 45, 154, 227, 181, 111, 42, -50, 0];
@@ -107,12 +103,13 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
                 await panel.MetadataTask;
                 ContextGestures.Settle(window);
                 Assert.Contains(rows[index].Name, panel.HeaderLine);
-                Assert.Equal(showImage ? names.Length : 0, tags.Children.Count);
                 Assert.Equal(!showImage, page.PanelVideo!.IsOffered);
-                AssertValidCells(compactFacts);
-                AssertValidCells(expandedFacts);
-                compactColumnCounts.Add(compactFacts.ColumnDefinitions.Count);
-                fileAndSizeModes.Add(compactFacts.ShowsFileAndSize);
+                Assert.False(panel.Details.IsEffectivelyVisible);
+                Assert.Equal(0, panel.Details.DesiredSize.Height);
+                var facts = Assert.Single(((StackPanel)panel.FactsFlyout.Body.Content!).Children.OfType<StackPanel>())
+                    .Children.OfType<MediaFactGrid>().Single();
+                Assert.Contains(facts.Children.OfType<SelectableTextBlock>(), field => field.Text == rows[index].Name);
+                AssertValidCells(facts);
                 narrowest = Math.Min(narrowest, panel.Bounds.Width);
                 widest = Math.Max(widest, panel.Bounds.Width);
                 shortest = Math.Min(shortest, panel.Bounds.Height);
@@ -123,9 +120,6 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
             ContextGestures.Settle(window);
             Assert.True(widest - narrowest >= 250, $"Splitter sweep only covered {narrowest}–{widest} DIP.");
             Assert.True(tallest - shortest >= 250, $"Height sweep only covered {shortest}–{tallest} DIP.");
-            Assert.Contains(2, compactColumnCounts);
-            Assert.Contains(3, compactColumnCounts);
-            Assert.Equal(2, fileAndSizeModes.Count);
             Assert.Empty(log.Cycles);
         }
         finally

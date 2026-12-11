@@ -344,7 +344,6 @@ public partial class MainWindow
         ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true);
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
-        view.SaveFactsSetting = SaveInspectorMediaFacts;
         ConfigureInspectorMediaFacts(view);
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
