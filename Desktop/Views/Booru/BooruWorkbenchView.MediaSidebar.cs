@@ -218,6 +218,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaToggle.Click += (_, _) => ToggleMediaSidebar();
         _sidebarViewMenu = new ContextMenuHost(_viewBar, ComposeViewOptions, resolveOrigin: () => _viewToggle);
         _mediaSidebar.Close.Click += (_, _) => SetMediaSidebarOpen(open: false, returnFocus: true);
+        _mediaSidebar.StageBar.Step = StepMediaSidebarStage;
         KeyDown += OnMediaSidebarKeyDown;
         _mediaSidebar.KeyDown += (_, e) =>
         {
@@ -393,6 +394,20 @@ internal sealed partial class BooruWorkbenchView
         else FocusSearchInput();
     }
 
+    /// <summary>‹ ›: the previous or next hit; the cursor (and with it the list or grid) follows, the focus stays on the bar.</summary>
+    private void StepMediaSidebarStage(int delta)
+    {
+        if (_closed || _resultView == BooruResultView.Gallery) return;
+        BooruSearchView view = _model.Search.View with { Rows = _model.Search.View.VisibleRows };
+        if (view.Rows.IsEmpty) return;
+        int cursor = view.Rows.IndexWhere(row => row.Post.PostId == _cursorPostId);
+        int target = Math.Clamp(cursor < 0 ? 0 : cursor + Math.Sign(delta), 0, view.Rows.Length - 1);
+        if (target == cursor) return;
+        string postId = view.Rows[target].Post.PostId;
+        SetCursor(postId, requestSidebarSample: true);
+        ResultCards.FirstOrDefault(child => child.Name == "BooruResult:" + postId)?.BringIntoView();
+    }
+
     private void FocusSidebarHit(string postId)
     {
         SetCursor(postId);
@@ -496,6 +511,10 @@ internal sealed partial class BooruWorkbenchView
         string? shownId = gallery ? _gallery.CurrentPostId ?? _cursorPostId : _cursorPostId;
         int cursor = view.Rows.IndexWhere(row => row.Post.PostId == shownId);
         int index = Math.Max(cursor, 0);
+        // r93: the shared bar's position; in the gallery the stage steps itself, so the bar shows no arrows there.
+        if (gallery) _mediaSidebar.StageBar.SetPosition(0, 0, null);
+        else _mediaSidebar.StageBar.SetPosition(index + 1, view.Rows.Length,
+            Texts.T("reader.sidebar.position", index + 1, view.Rows.Length));
         BooruResultRowView row = view.Rows[index];
         if (!gallery) RequestSidebarPreview(view.ResultRevision, row);
         // Show the tags on the first render after leaving List. In Gallery, coalesce subsequent post changes.
