@@ -1552,8 +1552,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         using BudgetedMediaReadStream? budgeted = stream is FileStream
             ? BudgetedMediaReadStream.ForVerification(stream, cancellationToken, nativeCallbacks: true) : null;
         using GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(stream, lane: MediaReadLane.Image) : null;
-        using SKManagedStream managed = new((Stream?)budgeted ?? metered ?? stream, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(managed);
+        using SKCodec? codec = ImageOrientation.CreateCodec((Stream?)budgeted ?? metered ?? stream, cancellationToken);
         budgeted?.CheckRead();
         if (codec == null) throw new InvalidDataException(Texts.T("archive.invalidImage"));
         PixelSize shown = ImageOrientation.DisplaySize(codec); // as displayed: a rotated photo has its width and height exchanged

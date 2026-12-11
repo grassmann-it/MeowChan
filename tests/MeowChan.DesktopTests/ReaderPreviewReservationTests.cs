@@ -2,6 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
+using MeowChan.Storage;
+using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -199,6 +202,34 @@ public sealed class ReaderPreviewReservationTests
         using CancellationTokenSource canceled = new();
         canceled.Cancel();
         Assert.Throws<OperationCanceledException>(() => ReaderPreviewHeaderProbe.TryReadAspect(png, bytes.Length, canceled.Token));
+    }
+
+    [Fact]
+    public async Task WebpAspectProbeCancelsDuringTheBudgetedCopyAndCanBeReadAgain()
+    {
+        using TempDirectory directory = new();
+        string path = Path.Combine(directory.Path, "wide.webp");
+        byte[] bytes = new byte[1024 * 1024];
+        Encode(320, 200, SKEncodedImageFormat.Webp).CopyTo(bytes, 0);
+        File.WriteAllBytes(path, bytes);
+        // The first 64 KiB refill fits the burst. The second waits on a clock that never advances,
+        // allowing cancellation after Skia would previously have recognized WebP and begun its copy.
+        var limiter = new BandwidthLimiter(8 * 1024 * 1024, new FakeTimeProvider());
+        using IntegrityReadMeter.Scope reads = IntegrityReadMeter.Measure(limiter);
+        using CancellationTokenSource cancellation = new();
+        Task<double?> probe = Task.Run(() => ReaderPreviewHeaderProbe.TryReadAspect(path, bytes.Length, cancellation.Token));
+        try
+        {
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+            while (reads.Bytes < 128 * 1024 && !probe.IsCompleted)
+                await Task.Delay(1, deadline.Token);
+            Assert.False(probe.IsCompleted);
+            Assert.InRange(reads.Bytes, 128 * 1024, ReaderPreviewReservation.HeaderReadCeilingBytes);
+        }
+        finally { cancellation.Cancel(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.WaitAsync(TimeSpan.FromSeconds(5)));
+        limiter.UpdateMaxBytesPerSecond(0);
+        Assert.Equal(1.6, ReaderPreviewHeaderProbe.TryReadAspect(path, bytes.Length)!.Value, 6);
     }
 
     [Fact]

@@ -338,8 +338,7 @@ public partial class MainWindow
                 return null;
 
             using ReaderPreviewHeaderProbe.HeaderWindowStream header = new(stream, ReaderPreviewReservation.HeaderReadCeilingBytes);
-            using SKManagedStream managed = new(header, disposeManagedStream: false);
-            using SKCodec? codec = SKCodec.Create(managed);
+            using SKCodec? codec = ImageOrientation.CreateCodec(header, token);
             if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
                 return null;
 

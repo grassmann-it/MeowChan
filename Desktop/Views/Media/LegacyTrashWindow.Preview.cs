@@ -699,8 +699,7 @@ internal sealed partial class LegacyTrashWindow
         token.ThrowIfCancellationRequested();
         using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(stream, token, nativeCallbacks: true);
         using GalleryDiskReadStream? metered = budgeted == null ? GalleryDiskReadStream.TryWrapFile(stream, lane: MediaReadLane.Image) : null;
-        using SKManagedStream managed = new((Stream?)budgeted ?? (Stream?)metered ?? stream, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(managed);
+        using SKCodec? codec = ImageOrientation.CreateCodec((Stream?)budgeted ?? (Stream?)metered ?? stream, token);
         budgeted?.CheckRead();
         if (codec == null) return null;
 
