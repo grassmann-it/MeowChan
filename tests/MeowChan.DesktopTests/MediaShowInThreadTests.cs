@@ -130,7 +130,7 @@ public sealed class MediaShowInThreadTests
             at = next;
         }
         // Every step after an await asks whether this jump still owns the archive (a later jump, a return, leaving the page).
-        Assert.Contains("request == _mediaJumpRequest", Member(file, "bool Current()"));
+        Assert.Contains("bool Current() => request == _mediaJumpRequest", jump);
         Assert.Equal(3, Regex.Matches(jump, @"Current\(\)").Count - 1);
         Assert.Contains("ShowThreadPostInLargeReaderAsync(entry.Thread, entry.PostId, request)", Body(file, "private async Task ShowMediaLibraryEntryInThreadAsync"));
         Assert.Contains("ShowThreadPostInLargeReaderAsync(item.Thread, item.PostId, request)",
@@ -157,7 +157,7 @@ public sealed class MediaShowInThreadTests
 
         // The shell's gates: the way back is offered while the large reader is open, and taking it closes the reader without its origin.
         const string file = "Desktop/Shell/MainWindow.MediaReturn.cs";
-        Assert.DoesNotContain("_largeReaderOpen", Member(file, "private bool CanReturnToMedia"));
+        Assert.DoesNotContain("_largeReaderOpen", Member(file, "private bool CanReturnToMedia =>"));
         Assert.DoesNotContain("_largeReaderOpen", Member(file, "private void UpdateMediaReturn"));
         string ret = Body(file, "private void ReturnToMedia");
         Assert.True(ret.IndexOf("CloseLargeReader(restoreOrigin: false)", StringComparison.Ordinal)
