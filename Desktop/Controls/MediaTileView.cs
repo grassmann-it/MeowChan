@@ -86,7 +86,7 @@ internal sealed class MediaTileView : Grid
 
     internal TextBlock Title { get; } = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     internal MediaBadgeView Badges { get; }
-    internal Rect PictureBounds => _preview.PictureBounds;
+    internal Rect PictureBounds => _slotImage?.PictureBounds ?? _preview.PictureBounds;
     internal Control PictureSlot => _preview;
     internal TileLoadingSkeleton LoadingSkeleton
     {

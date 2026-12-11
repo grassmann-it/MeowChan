@@ -225,12 +225,11 @@ public sealed class MediaLibraryBadgeTests : IDisposable
         var portrait = Lay(2d / 3, true, MediaBadgeOptions.MediaPage);
         var landscape = Lay(16d / 9, true, MediaBadgeOptions.MediaPage);
         var square = Lay(1, true, MediaBadgeOptions.MediaPage);
-        foreach (var tile in new[] { portrait, landscape, square })
+        foreach (var (tile, pictureWidth) in new[] { (portrait, 80d), (landscape, 174d), (square, 120d) })
         {
             Assert.Equal(new Rect(0, 0, 174, 120), tile.Badges);   // the view lies on the whole slot
             Assert.Equal(new Rect(158, 0, 16, 16), tile.Check);    // the selection check is in the slot's corner, beside the badges' corner
-            // The play mark is the picture's: centred on the slot (the letterbox centres the picture).
-            Assert.Equal((87d, 60d), (tile.Play.Center.X, tile.Play.Center.Y));
+            Assert.Equal((pictureWidth / 2, 60d), (tile.Play.Center.X, tile.Play.Center.Y));
         }
         PlacedBadge[] Chips(MediaBadgePlan plan) => plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
         Assert.Equal(Chips(portrait.Plan), Chips(landscape.Plan));

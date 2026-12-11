@@ -16,6 +16,38 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class MediaTileInsetTests
 {
+    [Theory]
+    [InlineData(960, 2, 3)]
+    [InlineData(1380, 4, 3)]
+    [InlineData(1920, 16, 9)]
+    public void MediaAndTaggingFilenamesStartAtTheDrawnPictureEdge(int width, int imageWidth, int imageHeight) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using WriteableBitmap bitmap = new(new PixelSize(imageWidth, imageHeight), new Vector(96, 96));
+        MediaLibraryTileView media = new(MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All), stretchToCell: true);
+        TaggingQueueTileView tagging = new(new TaggingThumbnails(), MediaTileMetrics.Standard, _ => default, 16);
+        Window window = new() { Width = width, Height = 750, Content = new StackPanel { Children = { media, tagging } } };
+        try
+        {
+            window.Show();
+            MediaTileView content = media.GetVisualDescendants().OfType<MediaTileView>().Single();
+            content.Title.Text = tagging.NameText.Text = "file.png";
+            content.Thumbnail = bitmap;
+            SlotImage taggingPicture = tagging.Preview.GetVisualDescendants().OfType<SlotImage>().Single();
+            taggingPicture.Bitmap = bitmap;
+            window.UpdateLayout();
+
+            double X(Control control, double left = 0) => control.TranslatePoint(new Point(left, 0), window)!.Value.X;
+            SlotImage mediaPicture = content.GetVisualDescendants().OfType<SlotImage>().Single();
+            Assert.Equal(X(content.Title), X(mediaPicture, content.PictureBounds.Left), 6);
+            Assert.Equal(X(content.Title), X(media.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaTileThread")), 6);
+            Assert.Equal(X(tagging.NameText), X(taggingPicture, taggingPicture.PictureBounds.Left), 6);
+            Assert.True(content.PictureBounds.Width > 0);
+            Assert.True(taggingPicture.PictureBounds.Width > 0);
+        }
+        finally { window.Close(); }
+    });
+
     // UIX-13 contract on the real MediaPage grid: containers are flush (Padding = 0, Margin = 0),
     // _grid.Padding (Space4) + _tile.Margin (TileGap / 2 = 4) yields a uniform Space8 outer inset
     // from MediaGridSurface on top, left and right, and identical horizontal and vertical TileGap

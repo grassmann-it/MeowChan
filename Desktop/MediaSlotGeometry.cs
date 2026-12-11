@@ -52,13 +52,13 @@ internal static class MediaSlotGeometry
     /// The picture inside a uniform grid cell: as large as the cell allows at its aspect, centred. Without an aspect it is the whole
     /// cell (placeholder text, "preview unavailable"). The tile's type badge, star and check mark sit on this rectangle.
     /// </summary>
-    internal static Rect Letterbox(Size cell, double? aspect)
+    internal static Rect Letterbox(Size cell, double? aspect, bool alignLeft = false)
     {
         if (aspect is not > 0 || !double.IsFinite(aspect.Value) || cell.Width <= 0 || cell.Height <= 0 || !double.IsFinite(cell.Width) || !double.IsFinite(cell.Height))
             return new Rect(default, cell);
         double width = cell.Width, height = width / aspect.Value;
         if (height > cell.Height) { height = cell.Height; width = height * aspect.Value; }
-        return new Rect((cell.Width - width) / 2, (cell.Height - height) / 2, width, height);
+        return new Rect(alignLeft ? 0 : (cell.Width - width) / 2, (cell.Height - height) / 2, width, height);
     }
 
     /// <summary>A picture lower or narrower than this keeps its marks apart: the band they are arranged on is at least this large.</summary>

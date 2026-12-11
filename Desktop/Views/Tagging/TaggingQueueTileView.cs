@@ -11,8 +11,8 @@ namespace MeowChan.Desktop;
 
 /// <summary>
 /// One tile of the tagging page's grid (TG1): the preview (the media page's thumbnail path), the shared media badges on the corners of the
-/// tile's slot (<see cref="TaggingTileBadges"/>, MB1b; the same place on every tile of a row, the play mark on the picture), a selection check and, under the picture, the entry's number (semibold with a mark where the
-/// walk continues) and its file name. Built once per container and filled from the <see cref="TaggingQueueRow"/> it is given. The tile's
+/// tile's slot (<see cref="TaggingTileBadges"/>, MB1b; the same place on every tile of a row, the play mark on the picture), a selection check and, under the picture, the file name and the entry's number (semibold with a mark where the
+/// walk continues). Built once per container and filled from the <see cref="TaggingQueueRow"/> it is given. The tile's
 /// name for assistive technology and its tooltip are <see cref="TaggingQueueRow.TileName"/> (the badges' sentence is part of it; the badge
 /// view itself is not in the accessibility tree and takes no focus); the selection is the list item's (the check only repeats it, never colour alone).
 /// </summary>
@@ -26,7 +26,7 @@ internal sealed class TaggingQueueTileView : Border
     // r92: the name shows its full text as a tip only while it is shortened; the tile itself has no tip (the long row sentence is its accessible name).
     private readonly TextBlock _name = new TrimTipTextBlock { MaxLines = 1 };
     // The number is a caption (MB1b): "#3", semibold and marked where "continue" starts.
-    private readonly TextBlock _number = new() { MaxLines = 1, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } };
+    private readonly TextBlock _number = new() { MaxLines = 1, Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0), Classes = { "tnum" } };
     private readonly TaggingQueueNextMarker _next = new();
     private readonly TextBlock _group = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "muted" } };
     /// <summary>The space the selection check keeps from the slot's right edge when no badge sits in that corner (dip).</summary>
@@ -54,9 +54,9 @@ internal sealed class TaggingQueueTileView : Border
         // The badge view lies over the whole slot (the picture is letterboxed inside it): its corners are the slot's, so every tile carries them at one height.
         _badges.View.PlanChanged += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
         _preview.PictureChanged += PlaceBadges;
-        DockPanel.SetDock(_next, Dock.Left);
-        DockPanel.SetDock(_number, Dock.Left);
-        DockPanel caption = new() { Children = { _next, _number, _name } };
+        DockPanel.SetDock(_number, Dock.Right);
+        DockPanel.SetDock(_next, Dock.Right);
+        DockPanel caption = new() { Children = { _number, _next, _name } };
         Grid.SetRow(caption, 1);
         Grid.SetRow(_group, 2);
         AutomationProperties.SetAutomationId(_group, "TaggingTileGroup");
