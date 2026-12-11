@@ -105,8 +105,6 @@ internal sealed partial class ReaderMediaSidebar
             bar.Attach(MediaStageSlot.More, moreButton);
         }
         bar.Attach(MediaStageSlot.Enlarge, Open);
-        // The same quiet empty state as the Media page and Downloads (no large cat on a stage).
-        UseQuietEmptyState();
         ClearStrip();
         _edge.IsVisible = false;
         PositionBars();

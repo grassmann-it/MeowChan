@@ -202,7 +202,8 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (wasShown || !FactsFlyout.IsOpen)
         {
-            if (!wasShown && IsVisible && _fileName.Length == 0) _showFactsWhenReady = true;
+            // On a stage ⓘ (the facts' anchor) appears with the picture: a request before that opens the facts once it is there.
+            if (!wasShown && IsVisible && (_fileName.Length == 0 || _dockStage && _bitmap == null)) _showFactsWhenReady = true;
             else ToggleDetails();
         }
         return null;
@@ -892,7 +893,7 @@ internal sealed partial class ReaderMediaSidebar
         // As in Downloads and on the Media page the bar stands only under something shown (a medium, or a post to step on from).
         if (_stageBar != null) _stageBar.IsVisible = hasMedia || _postLine.Length > 0;
         InfoToggle.IsVisible = hasMedia && (!_dockStage || _bitmap != null || _factPlayer != null);
-        if (hasMedia && _showFactsWhenReady)
+        if (hasMedia && _showFactsWhenReady && (!_dockStage || _bitmap != null))
         {
             _showFactsWhenReady = false;
             int revision = _mediumRevision;

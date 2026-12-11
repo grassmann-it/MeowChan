@@ -492,16 +492,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         return () => _returnPlayback = (key, position);
     }
 
-    /// <summary>
-    /// r93: hands the running video over to another slot that shows the same video (Downloads Posts ↔ Media): the target resumes it at the
-    /// same place as soon as it offers that video on a visible stage. False when nothing of this video plays here.
-    /// </summary>
-    internal bool HandOverTo(ReaderInlineVideoSlot target)
-    {
-        if (ReferenceEquals(target, this) || _key is not { } key || _playerKey != key || _player is not { IsPlaying: true } playing) return false;
-        target._returnPlayback = (key, playing.Player.PositionMs);
-        return true;
-    }
+    /// <summary>r93: the running video of this slot and its place (Downloads Posts ↔ Media hand it over), or null.</summary>
+    internal (string Key, long Position)? PlayingPosition() =>
+        _key is { } key && _playerKey == key && _player is { IsPlaying: true } playing ? (key, playing.Player.PositionMs) : null;
+
+    /// <summary>r93: this slot resumes that video at that place as soon as it offers it on a visible stage.</summary>
+    internal void ResumeWhenOffered((string Key, long Position) playing) => _returnPlayback = playing;
 
     internal Action? HostHidden { get; set; }
     internal Action? PresentationChanged { get; set; }

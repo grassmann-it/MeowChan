@@ -159,7 +159,11 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<ActionToolBar>(), _ => true);
             Assert.Same(sidebar.Open, stageBar.Gallery);
             Assert.NotNull(stageBar.More);
-            sidebar.ToggleDetails(); // r93: ⓘ sits at the picture corner and shows with a picture; the command opens the same facts.
+            // r93: ⓘ sits at the picture corner of the stage and shows with the picture.
+            RenderTargetBitmap picture = new(new PixelSize(64, 48));
+            sidebar.ShowPicture(picture, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "medium");
+            ContextGestures.Settle(window);
+            ContextGestures.Click(sidebar.InfoToggle);
             Button hash = Assert.Single(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "ReaderMediaSidebarCopyHash" && button.IsEffectivelyVisible);
             Assert.Null(CommandBindings.ActionId(hash));
@@ -545,9 +549,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
             WorkspaceEmptyState empty = Assert.Single(sidebar.GetVisualDescendants().OfType<WorkspaceEmptyState>());
             Assert.True(empty.IsVisible);
-            // r93: the reader's stage uses the same quiet empty state as the Media page (image icon, no mascot).
-            Assert.Null(empty.Mascot);
-            Assert.Equal("image", empty.IconRole);
+            Assert.NotNull(empty.Mascot);
             Assert.Equal(Texts.T("emptyState.readerSidebar.title"), empty.Title);
             Assert.Equal(Texts.T("reader.sidebar.empty"), empty.Sentence!.Text);
             Grid host = (Grid)sidebar.Parent!;
