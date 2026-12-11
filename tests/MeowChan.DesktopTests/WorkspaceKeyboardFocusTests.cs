@@ -27,7 +27,7 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
         Button action = new() { Content = "Action", Width = 100 };
         ToolBar.SetOverflowMode(leading, OverflowMode.Never);
         ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
-        ActionToolBar toolbar = new() { Items = { leading, action } };
+        ActionToolBar toolbar = new() { FitToMeasuredSlot = true, Items = { leading, action } };
         Window window = new() { Width = 148, Height = 240, Content = new StackPanel { Children = { toolbar } } };
         try
         {
@@ -41,10 +41,13 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
             Assert.True(action.IsFocused);
             Assert.DoesNotContain(":focus-visible", action.Classes);
             string expanded = ResizeWithFocusTrace(window, 420);
+            Assert.Contains(action, toolbar.DirectHost!.Children);
+            Assert.False(more.IsChecked);
             Assert.True(action.IsFocused, expanded);
             Assert.DoesNotContain(":focus-visible", action.Classes);
 
             string collapsed = ResizeWithFocusTrace(window, 148);
+            Assert.True(toolbar.IsInOverflow(action), collapsed);
             Assert.True(more.IsFocused, collapsed);
             Assert.DoesNotContain(":focus-visible", more.Classes);
             Assert.True(leading.Focus());
@@ -59,6 +62,8 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
 
             Press(window, Key.Enter, PhysicalKey.Enter);
             string expandedByKeyboard = ResizeWithFocusTrace(window, 420);
+            Assert.Contains(action, toolbar.DirectHost!.Children);
+            Assert.False(more.IsChecked);
             Assert.True(action.IsFocused, expandedByKeyboard);
             Assert.Contains(":focus-visible", action.Classes);
         }
