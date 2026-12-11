@@ -1723,7 +1723,11 @@
     <Style Selector="Button.nav:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
-    <Style Selector="Button.nav.selected, Button.nav.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.nav.selected">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.nav.selected /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
@@ -4598,7 +4602,10 @@
         <Setter Property="Height" Value="{DynamicResource Workspace.Layout.RowHeight.Normal}" />
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockMenuRow}" />
     </Style>
-    <Style Selector=":is(Button).dock-layout-row:disabled /template/ ContentPresenter#PART_ContentPresenter, MenuFlyoutPresenter.dock-layout-menu MenuItem:disabled">
+    <Style Selector=":is(Button).dock-layout-row:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource ButtonDefaultDisabledForeground}" />
+    </Style>
+    <Style Selector="MenuFlyoutPresenter.dock-layout-menu MenuItem:disabled">
         <Setter Property="Foreground" Value="{DynamicResource ButtonDefaultDisabledForeground}" />
     </Style>
     <Style Selector=":is(Button).dock-layout-row controls|MenuStateChip /template/ Border#PART_CheckBar &gt; Path, MenuFlyoutPresenter.dock-layout-menu controls|MenuStateChip /template/ Border#PART_CheckBar &gt; Path">

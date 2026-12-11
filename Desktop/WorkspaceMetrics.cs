@@ -39,6 +39,8 @@ public static class WorkspaceMetrics
     internal const double GalleryEdgeHandleInset = Space4;
     internal const double MediaFirstInset = 8;
     public const int PostThumbnailEdge = 64;
+    /// <summary>The same edge for AXAML size properties (they take a double).</summary>
+    public const double PostThumbnailEdgeSize = PostThumbnailEdge;
     public const double PostReplyMaxWidth = 416;
     internal const double MediaPanelSectionGap = 12;
     internal const double MediaFactLabelWidth = 120;

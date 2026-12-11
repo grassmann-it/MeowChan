@@ -348,7 +348,10 @@
                 <Style Selector="Ellipse.downloads-status-dot.error">
                     <Setter Property="Fill" Value="{DynamicResource Workspace.Error}" />
                 </Style>
-                <Style Selector="TextBlock.downloads-status-text.error, ProgressBar.downloads-transfer.error">
+                <Style Selector="TextBlock.downloads-status-text.error">
+                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
+                </Style>
+                <Style Selector="ProgressBar.downloads-transfer.error">
                     <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
                 </Style>
             </Grid.Styles>
@@ -1165,8 +1168,8 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                                                    <Border Width="{x:Static desktop:WorkspaceMetrics.PostThumbnailEdge}"
-                                                            Height="{x:Static desktop:WorkspaceMetrics.PostThumbnailEdge}" Classes="downloads-post-placeholder" />
+                                                    <Border Width="{x:Static desktop:WorkspaceMetrics.PostThumbnailEdgeSize}"
+                                                            Height="{x:Static desktop:WorkspaceMetrics.PostThumbnailEdgeSize}" Classes="downloads-post-placeholder" />
                                                     <Grid Grid.Column="1" ColumnDefinitions="2*,*,*"
                                                           RowDefinitions="Auto,Auto,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
                                                         <Border Classes="downloads-post-placeholder" />
