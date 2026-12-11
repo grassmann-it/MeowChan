@@ -421,11 +421,11 @@ internal sealed class LegacyTrashService
         LegacyTrashEntry entry = entries.FirstOrDefault(row => row.Id == id && row.CanReleaseOriginal && row.RecoveryRevision == revision)
             ?? throw new LegacyTrashRecoveryRequiredException();
         LegacyTrashObjectId original = entry.Snapshot.Evidence.Identity;
-        LegacyTrashObjectId displaced = entry.Displaced!.Identity!.Value;
+        LegacyTrashObjectId? displaced = entry.Displaced?.Identity;
         foreach (LegacyTrashEntry other in entries)
         {
             if (other.Id == entry.Id) continue;
-            if (Mentions(other, original) || Mentions(other, displaced)) throw new LegacyTrashRecoveryRequiredException();
+            if (Mentions(other, original) || displaced is { } displacedId && Mentions(other, displacedId)) throw new LegacyTrashRecoveryRequiredException();
         }
         return entry;
     }
@@ -435,17 +435,26 @@ internal sealed class LegacyTrashService
         || entry.PreviousDisplacements is { IsDefault: false } history && history.Any(previous => previous.Observation.Identity == identity);
 
     private static LegacyTrashReleasePreview ReleasePreview(LegacyTrashEntry entry) =>
-        new(entry.Id, entry.RecoveryRevision, entry.Snapshot, entry.Payload.DirectoryIdentity);
+        new(entry.Id, entry.RecoveryRevision, entry.Snapshot, entry.StageIdentity);
 
     private ILegacyTrashFile OpenOriginalForRelease(LegacyTrashEntry entry, CancellationToken token)
     {
         RequireRoot(entry.Snapshot);
-        LegacyTrashLocation stage = entry.Payload;
-        if (!_backend.IsStageEmpty(stage.AbsoluteDirectory, stage.DirectoryIdentity)) throw new LegacyTrashRecoveryRequiredException();
+        // Preparing precedes both the recorded stage identity and the rename intent. Release only the journal
+        // reservation after confirming the original. Never open or change a directory whose creation was interrupted.
+        if (entry.CanReleasePreparingOriginal)
+        {
+            var relocation = new StorageRelocationJournal(_lease);
+            relocation.RequireNoSwitchingDirectory(entry.Snapshot.Original.AbsoluteDirectory);
+            relocation.RequireNoSwitchingDirectory(entry.Snapshot.Root);
+        }
+        bool CanLeaveStage() => entry.CanReleasePreparingOriginal
+            || _backend.IsStageEmpty(entry.Payload.AbsoluteDirectory, entry.Payload.DirectoryIdentity);
+        if (!CanLeaveStage()) throw new LegacyTrashRecoveryRequiredException();
         ILegacyTrashFile original = OpenExact(entry.Snapshot.Original, entry.Snapshot.Evidence, token);
         try
         {
-            if (!_backend.IsStageEmpty(stage.AbsoluteDirectory, stage.DirectoryIdentity)
+            if (!CanLeaveStage()
                 || _backend.Inspect(entry.Snapshot.Original) != new LegacyTrashEntryObservation(LegacyTrashEntryKind.Regular, original.Evidence.Identity))
                 throw new LegacyTrashRecoveryRequiredException();
             return original;

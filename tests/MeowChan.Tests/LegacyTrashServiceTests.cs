@@ -59,6 +59,37 @@ public sealed class LegacyTrashServiceTests
     });
 
     [Fact]
+    public void InterruptedStageCreationCanReleaseOnlyTheStillExactOriginal() => WithFixture((service, backend, admission) =>
+    {
+        backend.InterruptAfterStageCreation = true;
+        Assert.Throws<IOException>(() => Park(service, Prepare(service, backend), admission));
+        LegacyTrashEntry row = Assert.Single(service.Recover(admission, default));
+        Assert.Equal(LegacyTrashPhase.Preparing, row.Phase);
+        Assert.True(row.CanReleaseOriginal);
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+        string stage = Path.Combine(row.Snapshot.Root, row.StageName);
+        string unknown = Path.Combine(stage, "unknown.bin");
+        backend.Set(unknown, OtherOccupant);
+
+        LegacyTrashReleasePreview preview = service.PrepareReleaseOriginal(row.Id, row.RecoveryRevision, default);
+        Assert.Null(preview.StageIdentity);
+        backend.Set(backend.OriginalPath, Replacement);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.ReleaseOriginal(preview, _ => { }, admission, default));
+        Assert.Equal(Replacement, backend.Get(backend.OriginalPath));
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+
+        backend.Set(backend.OriginalPath, Original);
+        service.ReleaseOriginal(preview, current => Assert.Equal(row.Id, current.Id), admission, default);
+        Assert.False(service.ContainsOriginalPath(backend.OriginalPath));
+        Assert.Empty(service.Read());
+        Assert.Equal(Original, backend.Get(backend.OriginalPath));
+        Assert.Equal(OtherOccupant, backend.Get(unknown));
+        Assert.Equal(row.StageName, backend.CaptureDirectoryToken(stage));
+        Assert.Equal(0, backend.MoveCalls);
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
+    [Fact]
     public void AmbiguousDisplacedFilePersistsRecoveryAndCannotBePurged() => WithFixture((service, backend, admission) =>
     {
         backend.RenameBehavior = RenameBehavior.Displace;
@@ -485,6 +516,7 @@ public sealed class LegacyTrashServiceTests
         internal string Root { get; }
         internal string OriginalPath { get; }
         internal RenameBehavior RenameBehavior { get; set; }
+        internal bool InterruptAfterStageCreation { get; set; }
         internal string? UnknownIdentityPath { get; set; }
         internal int MoveCalls { get; private set; }
         internal int PurgeCalls { get; private set; }
@@ -520,6 +552,7 @@ public sealed class LegacyTrashServiceTests
         {
             string path = VerifiedPath(new(directory, directoryToken, stageName));
             _directories.Add(path, stageName);
+            if (InterruptAfterStageCreation) throw new IOException("Simulated interruption after stage creation.");
             return stageName;
         }
 
