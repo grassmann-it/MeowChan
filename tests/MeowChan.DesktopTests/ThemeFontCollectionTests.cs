@@ -69,7 +69,12 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                         // The fixture uses 500 and 580 design units at wght 400 and 600, respectively.
                         Assert.Equal(50d, normalRun.Size.Width, precision: 2);
                         Assert.Equal(58d, strongRun.Size.Width, precision: 2);
-                        Assert.True(strongRun.GlyphRun.InkBounds.Width > normalRun.GlyphRun.InkBounds.Width);
+                        Rect normalInk = normalRun.GlyphRun.InkBounds;
+                        Rect strongInk = strongRun.GlyphRun.InkBounds;
+                        Assert.True(strongInk.Width > normalInk.Width,
+                            $"Variable font preview {cycle}: Skia family {regularNative.FamilyName}/{strongNative.FamilyName}, " +
+                            $"native weights {regularNative.FontWeight}/{strongNative.FontWeight}, " +
+                            $"advances {normalRun.Size.Width}/{strongRun.Size.Width}, ink bounds {normalInk}/{strongInk}.");
                         using var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
                         using DrawingContext drawing = canvas.CreateDrawingContext();
                         text.Draw(drawing, default);
