@@ -1831,7 +1831,7 @@
     "settings.parallelDownloadsPerSourceHint": "Každý zdroj může využít nejvýše tento počet míst v rámci celkového limitu. Při výchozí hodnotě 256 platí pouze celkový limit.",
     "settings.unitMilliseconds": "Milisekundy",
     "settings.parallelLabel": "Souběžná stahování",
-    "settings.parallelHint": "Kolik mediálních souborů se přenáší současně. Shora je omezuje níže uvedený limit prostředků; platí menší hodnota. Povoleno: 1 až 256.",
+    "settings.parallelHint": "Kolik mediálních souborů se přenáší současně. Platí nižší z této hodnoty a hodnoty „Horní limit současně otevřených přenosů médií“ v části „Pokročilé: úložiště a výkon“. Povoleno: 1 až 256.",
     "settings.bandwidthHint": "Nejvyšší rychlost všech stahování dohromady. Výchozí hodnota: 5 MiB/s. Rozsah: 0–100000 MiB/s (0 = bez omezení).",
     "settings.bandwidthUnlimited": "0 = bez omezení",
     "settings.parallelSafetyLimit": "Horní limit současně otevřených přenosů médií",

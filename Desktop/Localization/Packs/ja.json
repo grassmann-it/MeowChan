@@ -2059,7 +2059,7 @@
     "settings.parallelDownloadsPerSourceHint": "各ソースが総上限の範囲内で使用できる最大スロット数です。既定値の256では総上限のみが適用されます。",
     "settings.unitMilliseconds": "ミリ秒",
     "settings.parallelLabel": "並列ダウンロード数",
-    "settings.parallelHint": "同時に転送するメディアファイルの数です。下のリソース上限が最大値となり、小さい方が適用されます。許容範囲: 1～256。",
+    "settings.parallelHint": "同時に転送するメディアファイルの数です。この設定と「詳細設定: ストレージとパフォーマンス」内の「同時に開くメディア転送の上限」のうち、小さい方の値が適用されます。許容範囲: 1～256。",
     "settings.bandwidthHint": "すべてのダウンロードを合わせた最高速度です。既定値: 5 MiB/s。範囲: 0～100000 MiB/s（0 = 無制限）。",
     "settings.bandwidthUnlimited": "0 = 無制限",
     "settings.restoreSession": "起動時にセッションを復元",

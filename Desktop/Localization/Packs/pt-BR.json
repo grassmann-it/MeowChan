@@ -1807,7 +1807,7 @@
     "settings.parallelDownloadsPerSourceHint": "Cada fonte pode usar até este número de vagas dentro do limite total. Com o valor padrão de 256, vale apenas o limite total.",
     "settings.unitMilliseconds": "Milissegundos",
     "settings.parallelLabel": "Downloads paralelos",
-    "settings.parallelHint": "Quantos arquivos de mídia são transferidos ao mesmo tempo. O limite de recursos abaixo o restringe; vale o menor valor. Permitido: 1 a 256.",
+    "settings.parallelHint": "Quantos arquivos de mídia são transferidos ao mesmo tempo. Vale o menor valor entre esta opção e “Limite de transferências de mídia abertas”, em “Avançado: armazenamento e desempenho”. Permitido: 1 a 256.",
     "settings.bandwidthHint": "Velocidade máxima de todos os downloads juntos. Padrão: 5 MiB/s. Faixa: 0–100000 MiB/s (0 = sem limite).",
     "settings.bandwidthUnlimited": "0 = sem limite",
     "settings.parallelSafetyLimit": "Limite de transferências de mídia abertas",

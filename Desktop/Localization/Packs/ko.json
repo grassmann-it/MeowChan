@@ -2059,7 +2059,7 @@
     "settings.parallelDownloadsPerSourceHint": "각 소스가 전체 한도 내에서 사용할 수 있는 최대 슬롯 수입니다. 기본값인 256에서는 전체 한도만 적용됩니다.",
     "settings.unitMilliseconds": "밀리초",
     "settings.parallelLabel": "병렬 다운로드",
-    "settings.parallelHint": "동시에 전송할 미디어 파일 수입니다. 아래의 리소스 한도가 상한이 되며, 둘 중 작은 값이 적용됩니다. 허용 범위: 1~256.",
+    "settings.parallelHint": "동시에 전송할 미디어 파일 수입니다. 이 값과 “고급: 저장소 및 성능”의 “동시에 열 수 있는 미디어 전송 한도” 중 작은 값이 적용됩니다. 허용 범위: 1~256.",
     "settings.bandwidthHint": "모든 다운로드를 합친 최고 속도입니다. 기본값: 5 MiB/s. 범위: 0~100000 MiB/s (0 = 제한 없음).",
     "settings.bandwidthUnlimited": "0 = 제한 없음",
     "settings.restoreSession": "시작 시 세션 복원",

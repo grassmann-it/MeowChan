@@ -526,7 +526,7 @@ internal static class BuiltInCatalog
         ("settings.bandwidth", "Bandwidth limit (MiB/s)", "Bandbreitenlimit (MiB/s)"),
         ("settings.parallelDownloads", "Parallel downloads", "Parallele Downloads"),
         ("settings.parallelLabel", "Parallel downloads", "Parallele Downloads"),
-        ("settings.parallelHint", "How many media files are transferred at the same time. The resource limit below caps it; the smaller value applies. Allowed: 1 to 256.", "Wie viele Mediendateien gleichzeitig übertragen werden. Die Ressourcenobergrenze darunter deckelt den Wert; der kleinere gilt. Erlaubt: 1 bis 256."),
+        ("settings.parallelHint", "How many media files are transferred at the same time. The smaller of this value and “Open media transfers limit” in “Advanced: storage & performance” applies. Allowed: 1 to 256.", "Wie viele Mediendateien gleichzeitig übertragen werden. Es gilt der kleinere Wert aus dieser Einstellung und „Obergrenze gleichzeitig offener Mediendownloads“ unter „Erweitert: Speicher & Leistung“. Erlaubt: 1 bis 256."),
         ("settings.bandwidthHint", "Combined download limit. Default: 5 MiB/s. Range: 0–100000 MiB/s (0 = unlimited).", "Limit für alle Downloads. Standard: 5 MiB/s. Bereich: 0–100000 MiB/s (0 = unbegrenzt)."),
         ("settings.bandwidthUnlimited", "0 = unlimited", "0 = unbegrenzt"),
         ("settings.parallelSafetyLimit", "Open media transfers limit", "Obergrenze gleichzeitig offener Mediendownloads"),

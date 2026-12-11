@@ -1830,7 +1830,7 @@
     "settings.parallelDownloadsPerSourceHint": "Każde źródło może wykorzystać najwyżej tyle miejsc w ramach łącznego limitu. Domyślna wartość 256 pozostawia w mocy tylko łączny limit.",
     "settings.unitMilliseconds": "Milisekundy",
     "settings.parallelLabel": "Równoległe pobierania",
-    "settings.parallelHint": "Ile plików multimedialnych jest przesyłanych jednocześnie. Ogranicza to poniższy limit zasobów; obowiązuje mniejsza wartość. Dozwolone: od 1 do 256.",
+    "settings.parallelHint": "Ile plików multimedialnych jest przesyłanych jednocześnie. Obowiązuje mniejsza z tej wartości i wartości pola „Limit jednocześnie otwartych transferów mediów” w sekcji „Zaawansowane: pamięć i wydajność”. Dozwolone: od 1 do 256.",
     "settings.bandwidthHint": "Maksymalna szybkość wszystkich pobrań razem. Domyślnie: 5 MiB/s. Zakres: 0–100000 MiB/s (0 = bez limitu).",
     "settings.bandwidthUnlimited": "0 = bez limitu",
     "settings.parallelSafetyLimit": "Limit jednocześnie otwartych transferów mediów",

@@ -1807,7 +1807,7 @@
     "settings.parallelDownloadsPerSourceHint": "Ogni fonte può usare al massimo questo numero di posti entro il limite complessivo. Con il valore predefinito di 256 si applica solo il limite complessivo.",
     "settings.unitMilliseconds": "Millisecondi",
     "settings.parallelLabel": "Download paralleli",
-    "settings.parallelHint": "Quanti file multimediali vengono trasferiti contemporaneamente. Il limite di risorse qui sotto lo restringe; vale il valore minore. Consentiti: da 1 a 256.",
+    "settings.parallelHint": "Quanti file multimediali vengono trasferiti contemporaneamente. Si applica il valore minore tra questa impostazione e «Limite trasferimenti multimediali aperti» in «Avanzate: archiviazione e prestazioni». Consentiti: da 1 a 256.",
     "settings.bandwidthHint": "Velocità massima di tutti i download insieme. Valore predefinito: 5 MiB/s. Intervallo: 0–100000 MiB/s (0 = nessun limite).",
     "settings.bandwidthUnlimited": "0 = nessun limite",
     "settings.parallelSafetyLimit": "Limite trasferimenti multimediali aperti",
