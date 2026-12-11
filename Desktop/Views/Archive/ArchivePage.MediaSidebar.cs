@@ -1524,7 +1524,8 @@ public partial class ArchivePage
         _sidebarAnnouncement = text;
         DispatcherTimer timer = _sidebarAnnounceTimer ??= CreateSidebarTimer(() =>
         {
-            if (!_ended && _mediaSidebarShown) _mediaSidebar?.Announce(_sidebarAnnouncement);
+            if (!_ended && _mediaSidebarShown)
+                _mediaSidebar?.Announce(_sidebarAnnouncement, includeTitleInName: ArchiveMediaTab.IsSelected);
         });
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderMediaSidebarRules.AnnounceDelayMs);
