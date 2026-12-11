@@ -166,14 +166,14 @@ public partial class MainWindow
 
         InspectorSplitGrip.ResizeStarted = () =>
         {
-            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[2].ActualWidth;
+            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[0].ActualWidth;
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeMoved = delta =>
         {
-            double width = InspectorPostBody.Bounds.Width - ThreadPreviewRules.SplitGrip;
+            double width = InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip;
             if (width <= 0) return;
-            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth - delta) / width));
+            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth + delta) / width));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -235,17 +235,17 @@ public partial class MainWindow
             && ThreadPreviewRules.Split(mode, width);
 
         ColumnDefinitions columns = InspectorRecentPosts.ColumnDefinitions;
-        columns[0].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
-        columns[2].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
-        columns[0].Width = split ? new GridLength(100 - _config.InspectorSplitPostsPercent, GridUnitType.Star) : new GridLength(0);
-        columns[1].Width = new GridLength(split ? ThreadPreviewRules.SplitGrip : 0);
-        columns[2].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[0].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
+        columns[2].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
+        columns[0].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[1].Width = new GridLength(split ? DetailsDockRules.Grip : 0);
+        columns[2].Width = split ? new GridLength(100 - _config.InspectorSplitPostsPercent, GridUnitType.Star) : new GridLength(0);
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
         if (split)
         {
             double mediaWidth = Math.Max(ThreadPreviewRules.SplitMediaMinimum,
-                (width - ThreadPreviewRules.SplitGrip) * (100 - _config.InspectorSplitPostsPercent) / 100);
+                (width - DetailsDockRules.Grip) * (100 - _config.InspectorSplitPostsPercent) / 100);
             InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
             InspectorSplitMedia.SetDockPictureHeight(InspectorPostBody.Bounds.Height, _config.InspectorMediaHeightPercent);
         }
@@ -275,10 +275,13 @@ public partial class MainWindow
 
     private bool ResizeInspectorSplitWithKey(Key key)
     {
+        double width = Math.Max(1, InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip);
+        // The saved share uses whole percentages. Use the closest step that changes the share.
+        int step = Math.Max(1, (int)Math.Round(100 * WorkspaceMetrics.Space8 / width));
         int percent = key switch
         {
-            Key.Left => _config.InspectorSplitPostsPercent + 2,
-            Key.Right => _config.InspectorSplitPostsPercent - 2,
+            Key.Left => _config.InspectorSplitPostsPercent - step,
+            Key.Right => _config.InspectorSplitPostsPercent + step,
             Key.Home => Config.InspectorSplitPostsPercentMinimum,
             Key.End => Config.InspectorSplitPostsPercentMaximum,
             Key.Enter => Config.InspectorSplitPostsPercentDefault,

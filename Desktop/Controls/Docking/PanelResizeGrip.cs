@@ -63,6 +63,7 @@ internal class PanelResizeGrip : GridSplitter
     internal bool? AdaptiveDockBottomMode { get; set; }
     internal bool AllowShiftDrag { get; set; }
     internal bool ShiftDown { get; private set; }
+    public bool DrawHandleOnly { get; set; }
     internal Action? ResizeStarted { get; set; }
     internal Action<double>? ResizeMoved { get; set; }
     internal Action? ResizeCompleted { get; set; }
@@ -81,20 +82,27 @@ internal class PanelResizeGrip : GridSplitter
     public override void Render(DrawingContext context)
     {
         base.Render(context);
+        if (DrawHandleOnly && !IsEffectivelyEnabled) return;
+
         string token = IsFocused ? "Workspace.FocusRing"
             : IsPointerOver ? "Workspace.DividerStrong"
             : "Workspace.Divider";
+        if (DrawHandleOnly)
+            token = IsPointerOver || _dragOrigin.HasValue ? "Workspace.Accent" : "Workspace.Line.Strong";
         if (!this.TryFindResource(token, ActualThemeVariant, out object? value) || value is not IBrush brush) return;
 
         bool horizontal = Orientation == Orientation.Horizontal;
         double length = horizontal ? Bounds.Width : Bounds.Height;
         double thickness = horizontal ? Bounds.Height : Bounds.Width;
-        double line = IsFocused ? 2 : 1;
-        context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
+        if (!DrawHandleOnly)
+        {
+            double line = IsFocused ? 2 : 1;
+            context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
+        }
 
         double pillLength = Math.Min(WorkspaceMetrics.InputHeight, Math.Max(0, length - WorkspaceMetrics.Space16));
         if (pillLength <= 0) return;
-        double pillThickness = IsFocused ? 3 : 2;
+        double pillThickness = IsFocused && !DrawHandleOnly ? 3 : 2;
         double along = (length - pillLength) / 2;
         double across = (thickness - pillThickness) / 2;
         Rect pill = horizontal ? new Rect(along, across, pillLength, pillThickness) : new Rect(across, along, pillThickness, pillLength);
@@ -150,6 +158,7 @@ internal class PanelResizeGrip : GridSplitter
         if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnDragStarted(e); return; }
         _dragOrigin = Offset();
+        if (DrawHandleOnly) InvalidateVisual();
         if (_dragOrigin.HasValue) ResizeStarted?.Invoke();
     }
 
@@ -168,6 +177,7 @@ internal class PanelResizeGrip : GridSplitter
         if (ResizeMoved == null) { base.OnDragCompleted(e); return; }
         if (!_dragOrigin.HasValue) return;
         _dragOrigin = null;
+        if (DrawHandleOnly) InvalidateVisual();
         ResizeCompleted?.Invoke();
     }
 

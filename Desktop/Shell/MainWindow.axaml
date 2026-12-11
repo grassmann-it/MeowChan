@@ -1069,13 +1069,14 @@
                                       RowSpacing="{StaticResource Workspace.Space.4}" Margin="12,4,12,8" IsVisible="False">
                                     <TextBlock x:Name="InspectorPostNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="0,0,*" IsVisible="False">
-                                        <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Column="2" Classes="inspector-recent-posts"
+                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" IsVisible="False">
+                                        <controls:InspectorRecentPostList x:Name="InspectorRecentList" Classes="inspector-recent-posts"
                                                  KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
+                                                                 DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
-                                        <Grid x:Name="InspectorSplitPane" IsVisible="False" ClipToBounds="True" />
+                                        <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
                                         <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" />
                                     </Grid>
                                 </Grid>

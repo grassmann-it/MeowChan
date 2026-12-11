@@ -24,7 +24,7 @@ internal static class ThreadPreviewRules
 
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch
     {
-        InspectorSplitMode.On => previewWidth >= SplitPostsMinimum + SplitGrip + SplitMediaMinimum,
+        InspectorSplitMode.On => previewWidth >= SplitPostsMinimum + DetailsDockRules.Grip + SplitMediaMinimum,
         InspectorSplitMode.Off => false,
         _ => previewWidth >= SplitAutoWidth
     };
