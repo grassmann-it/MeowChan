@@ -119,7 +119,7 @@ public sealed class InspectorDockWidthTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         XElement splitter = Assert.Single(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(),
             element => (string?)element.Attribute(x + "Name") == "WorkspaceInspectorSplitter");
-        Assert.Equal(XName.Get("PanelResizeGrip", "clr-namespace:MeowChan.Desktop.Controls.Docking"), splitter.Name);
+        Assert.Equal(XName.Get("PanelResizeGrip", "using:MeowChan.Desktop.Controls.Docking"), splitter.Name);
         Assert.Equal("True", (string?)splitter.Attribute("DrawHandleOnly"));
         Assert.Equal("Vertical", (string?)splitter.Attribute("Orientation"));
         Assert.Equal("OnInspectorSplitterDoubleTapped", (string?)splitter.Attribute("DoubleTapped"));
