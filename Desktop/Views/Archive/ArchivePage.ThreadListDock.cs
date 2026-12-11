@@ -44,6 +44,8 @@ public partial class ArchivePage
     private double ThreadListViewportWidth => !_largeReader ? Bounds.Width
         : _largeReaderLayout is { Bounds.Width: > 0 } large ? large.Bounds.Width
         : TopLevel.GetTopLevel(this)?.ClientSize.Width ?? Bounds.Width;
+    private double LargeReaderSideListInset => !_largeReader ? 0
+        : _threadListRight ? ArchiveRoot.Margin.Right : ArchiveRoot.Margin.Left;
 
     private void InitializeThreadListDock()
     {
@@ -93,7 +95,14 @@ public partial class ArchivePage
         if (top && !strip && host!.RowDefinitions.Count > 1)
             offset = host.RowDefinitions[0].Height.Value + host.RowDefinitions[1].Height.Value;
         Thickness below = new(0, offset, 0, 0);
-        if (ArchiveListPane.Margin != below) ArchiveListPane.Margin = below;
+        if (ReferenceEquals(ArchiveListPane.Parent, outer))
+        {
+            Thickness inset = ArchiveRoot.Margin;
+            Thickness listMargin = !_largeReader ? below : strip
+                ? new Thickness(inset.Left, 0, inset.Right, IsThreadListStripAtTop ? 0 : inset.Bottom)
+                : new Thickness(_threadListRight ? 0 : inset.Left, offset, _threadListRight ? inset.Right : 0, inset.Bottom);
+            if (ArchiveListPane.Margin != listMargin) ArchiveListPane.Margin = listMargin;
+        }
         if (ArchiveSplitter.Margin != below) ArchiveSplitter.Margin = below;
         _topThreadListRoom = room;
         if (!top) return;
@@ -159,7 +168,7 @@ public partial class ArchivePage
         double fullWidth = ThreadListHost.Bounds.Width;
         // Beside a media dock on the same side: swap when both saved widths and the posts do not fit.
         bool swap = strip == null && ArchiveSplitter.IsVisible && _mediaSidebarShown && !_mediaSidebarAtBottom && media.SidebarRight == right
-            && fullWidth < ArchiveListPaneWidth + 3 * ArchiveSplitGap + media.SidebarWidth + media.ContentMinimumWidth + gap;
+            && fullWidth < ArchiveListPaneWidth + LargeReaderSideListInset + 3 * ArchiveSplitGap + media.SidebarWidth + media.ContentMinimumWidth + gap;
         _threadListRight = right;
         _threadListStrip = strip;
         if (swap)
@@ -186,17 +195,18 @@ public partial class ArchivePage
             return;
         }
         bool split = beside && !listOff;
-        Thickness inset = _largeReader ? default : ArchiveRoot.Margin;
+        double inset = LargeReaderSideListInset;
+        double outside = _largeReader ? inset : ArchiveRoot.Margin.Left + ArchiveRoot.Margin.Right;
         ColumnDefinition list = host.ColumnDefinitions[ThreadListColumn];
         ColumnDefinition reader = host.ColumnDefinitions[ThreadReaderColumn];
         reader.MinWidth = 0;
         reader.MaxWidth = double.PositiveInfinity;
         reader.Width = GridLength.Star;
         list.MaxWidth = split
-            ? Math.Clamp(ThreadListViewportWidth - inset.Left - inset.Right - 3 * ArchiveSplitGap - ReaderMediaSidebarRules.PostsMinimumWidth,
+            ? inset + Math.Clamp(ThreadListViewportWidth - outside - 3 * ArchiveSplitGap - ReaderMediaSidebarRules.PostsMinimumWidth,
                 Config.ArchiveSplitWidthMinimum, Config.ArchiveSplitWidthMaximum)
             : double.PositiveInfinity;
-        list.Width = new GridLength(split ? Math.Min(ArchiveListPaneWidth, list.MaxWidth) : 0);
+        list.Width = new GridLength(split ? Math.Min(ArchiveListPaneWidth + inset, list.MaxWidth) : 0);
         host.ColumnDefinitions[1].Width = new GridLength(split ? ArchiveSplitGap : 0);
         host.ColumnSpacing = split ? ArchiveSplitGap : 0;
         Grid.SetIsSharedSizeScope(host, split);
@@ -223,7 +233,7 @@ public partial class ArchivePage
             {
                 if (_largeReader && !_ended) UpdateLayoutMode();
             });
-            layout.SizeChanged += (_, e) => { if (e.WidthChanged) fit.Request(); };
+            layout.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fit.Request(); };
             _largeReaderLayout = layout;
         }
         Reparent(frame, _largeReaderLayout, 0);

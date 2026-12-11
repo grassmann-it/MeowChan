@@ -1664,10 +1664,11 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     private async Task SaveArchiveSplitAsync()
     {
         ColumnDefinition list = ThreadListHost.ColumnDefinitions[ThreadListColumn];
-        if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
-        double width = Config.NormalizeArchiveSplitWidth(list.Width.Value);
+        double inset = LargeReaderSideListInset;
+        if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth + inset, list.MaxWidth)) return;
+        double width = Config.NormalizeArchiveSplitWidth(list.Width.Value - inset);
         _archiveSplitWidth = width;
-        list.Width = new GridLength(width);
+        list.Width = new GridLength(width + inset);
         await PersistArchiveViewAsync();
     }
     private async Task PersistArchiveViewAsync()
@@ -1688,8 +1689,9 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             CloseReaderBookmarks(restoreFocus: false);
         }
         bool narrow = !CanShowArchivePreviewBesideList;
-        bool compact = Bounds.Height > 0 && Bounds.Height < 500;
-        ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
+        double height = _largeReader ? _largeReaderLayout?.Bounds.Height ?? Bounds.Height : Bounds.Height;
+        bool compact = height is > 0 and < 500;
+        ArchiveRoot.Margin = new Thickness(compact ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12);
         // Keep the wide split stable before the first selection. Reflowing the list
         // after a click moves rows under the pointer and breaks rapid Ctrl selection.
         // Retain both tracks across size changes; replacing the definitions

@@ -2173,7 +2173,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(list.Margin.Top > 0);
                 Settle(window, 1450, 900);
                 ReaderMediaSidebar dock = Assert.Single(page.GetVisualDescendants().OfType<ReaderMediaSidebar>());
-                Grid posts = page.FindControl<Grid>("ArchiveReaderContent")!;
+                Border posts = page.FindControl<Border>("ArchiveReaderContent")!;
                 Assert.True(dock.Bounds.Width > posts.Bounds.Width);
             }
             finally
@@ -2328,7 +2328,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.True(page.IsThreadListStrip);
                     Rect strip = In(list), posts = In(reader);
                     Assert.InRange(strip.Height, ArchivePage.ThreadStripHeightMinimum, ArchivePage.ThreadStripHeightMaximum);
-                    Assert.True(strip.Width >= host.Bounds.Width - 1, $"strip {strip} in {host.Bounds}");
+                    double inset = largeReader ? WorkspaceMetrics.Space12 : 0;
+                    Assert.Equal(inset, strip.Left, 0.5);
+                    Assert.Equal(inset, host.Bounds.Width - strip.Right, 0.5);
+                    if (largeReader && edge == ThreadListEdge.Bottom) Assert.Equal(inset, host.Bounds.Height - strip.Bottom, 0.5);
                     Assert.True(posts.Width >= host.Bounds.Width - 1, $"posts {posts} in {host.Bounds}");
                     if (edge == ThreadListEdge.Top) Assert.True(strip.Bottom <= posts.Top + 1, $"{strip} above {posts}");
                     else Assert.True(posts.Bottom <= strip.Top + 1, $"{posts} above {strip}");
@@ -2344,6 +2347,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(2, Grid.GetColumn(list));
                 Assert.Equal(1, Grid.GetColumnSpan(list));
                 Assert.True(In(list).Left > In(reader).Left);
+                Assert.Equal(largeReader ? WorkspaceMetrics.Space12 : 0, host.Bounds.Width - In(list).Right, 0.5);
+                page.ArchiveThreadListEdgePreference = ThreadListEdge.Left;
+                Settle(window, 1380, 850);
+                Assert.Equal(largeReader ? WorkspaceMetrics.Space12 : 0, In(list).Left, 0.5);
             }
             finally
             {
