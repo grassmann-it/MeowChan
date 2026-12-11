@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -199,9 +200,25 @@ internal static partial class MediaPageChecks
                 await page.PresentTask.WaitAsync(Deadline);
             }
 
-            // A3: start from both the keyboard shortcut and the pointer menu at both widths.
             MediaPageLayout originalLayout = page.PageLayout;
-            page.ApplyLayout(originalLayout with { TileSize = MediaTileSize.Large }, save: false);
+            page.ApplyLayout(originalLayout with { Panel = true, TileSize = MediaTileSize.Large }, save: false);
+            await SetHeaderWindowWidthAsync(shell, page, 1440);
+            await UntilAsync(() => page.IsPanelShown && !page.IsPanelAtBottom);
+            panel.RestoreAnchor(panel.Columns * 3, 0);
+            await SmokeDispatcher.SettleAsync();
+            ScrollContentPresenter viewport = panel.FindAncestorOfType<ScrollContentPresenter>()!;
+            bool IsInGrid(Control tile) => tile.TranslatePoint(default, viewport) is { } offset
+                && new Rect(offset, tile.Bounds.Size).Intersects(new Rect(viewport.Bounds.Size));
+            int lowerVisibleTile = page.Grid.GetRealizedContainers()
+                .Where(IsInGrid).Select(tile => ((MediaLibraryTileRow)tile.DataContext!).Index).Max();
+            page.Grid.SelectedIndex = lowerVisibleTile;
+            await SmokeDispatcher.SettleAsync();
+            await SetHeaderWindowWidthAsync(shell, page, 760);
+            await UntilAsync(() => page.IsPanelAtBottom
+                && page.Grid.ContainerFromIndex(lowerVisibleTile) is Control tile && IsInGrid(tile));
+            Require(page.Grid.SelectedIndex == lowerVisibleTile, "Redocking the panel must keep the selection in view.");
+
+            // A3: start from both the keyboard shortcut and the pointer menu at both widths.
             using MediaNativeInput? native = OperatingSystem.IsLinux()
                 && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(shell) : null;
             WorkspaceNavigationTab archiveNavigation = shell.FindControl<WorkspaceNavigationTab>("ArchiveNavigationButton")!;
