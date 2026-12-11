@@ -207,6 +207,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        ShortcutService.Changed += RefreshPreviewHints;
         _scaleOwner = TopLevel.GetTopLevel(this);
         if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScalingChanged;
     }
@@ -214,6 +215,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         if (_scaleOwner != null) _scaleOwner.ScalingChanged -= OnScalingChanged;
+        ShortcutService.Changed -= RefreshPreviewHints;
         _scaleOwner = null;
         base.OnDetachedFromVisualTree(e);
     }
@@ -384,6 +386,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         foreach (Tile tile in _realized) tile.Refresh();
     }
 
+    private void RefreshPreviewHints()
+    {
+        if (_allowsLargePreview != null && !UseKeyedItems && !_dialogItems) RefreshTileNames();
+    }
+
     internal void RefreshTileNames()
     {
         foreach (Control container in GetRealizedContainers())
@@ -420,7 +427,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         string fileName = entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path);
         string label = Texts.T(entry.Kind == SavedMediaKind.Video ? "detail.videoTile" : "detail.imageTile", index + 1, _entries.Count, fileName);
         AutomationProperties.SetName(container, label);
-        string? previewHint = _allowsLargePreview != null && entry.Kind == SavedMediaKind.Image
+        string? previewHint = ShortcutService.Current.SingleKeyShortcuts && _allowsLargePreview != null && entry.Kind == SavedMediaKind.Image
             ? Texts.T("detail.imagePreviewKeys") : null;
         AutomationProperties.SetHelpText(container, previewHint);
         ToolTip.SetTip(container, previewHint == null ? fileName : fileName + Environment.NewLine + previewHint);
@@ -471,7 +478,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             if (Current() && route(e, shortcutEntry, shortcutOrigin, Current)) return;
         }
 
-        if ((e.Key == Key.P || UseKeyedItems && e.Key == Key.Space) && e.KeyModifiers == KeyModifiers.None &&
+        if ((e.Key == Key.P && ShortcutService.Current.SingleKeyShortcuts || UseKeyedItems && e.Key == Key.Space) && e.KeyModifiers == KeyModifiers.None &&
             e.Source is ListBoxItem { IsFocused: true } focused &&
             (SelectedIndex >= 0 ? ReferenceEquals(focused, ContainerFromIndex(SelectedIndex)) : IndexFromContainer(focused) >= 0) &&
             _realized.FirstOrDefault(tile => focused.IsVisualAncestorOf(tile)) is { } previewTile &&

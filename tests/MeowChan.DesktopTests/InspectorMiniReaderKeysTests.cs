@@ -2584,9 +2584,28 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             MediaPictureHoverTests.AssertPictureSurvivesHover(window, tilePicture);
             media.DismissLargePreview();
             Assert.True(tile.Focus());
-            Press(window, Key.P);
             Canvas? PreviewOverlay() => OverlayLayer.GetOverlayLayer(tile)?.Children.OfType<Canvas>()
                 .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+            var previous = ShortcutService.CurrentSection;
+            var route = media.RouteMediaShortcut;
+            try
+            {
+                ShortcutService.Publish(previous.WithSingleKeyShortcuts(false));
+                Assert.True(string.IsNullOrEmpty(AutomationProperties.GetHelpText(tile)));
+                Assert.DoesNotContain(Texts.T("detail.imagePreviewKeys"), ToolTip.GetTip(tile)?.ToString() ?? "");
+                bool routed = false;
+                media.RouteMediaShortcut = (e, _, _, _) => { routed = e.Key == Key.P; return false; };
+                Press(window, Key.P);
+                Assert.True(routed);
+                Assert.Null(PreviewOverlay());
+            }
+            finally
+            {
+                media.RouteMediaShortcut = route;
+                ShortcutService.Publish(previous);
+            }
+            Assert.Equal(Texts.T("detail.imagePreviewKeys"), AutomationProperties.GetHelpText(tile));
+            Press(window, Key.P);
             Assert.NotNull(PreviewOverlay());
 
             // 1st Esc dismisses the P keyboard preview while keeping the stage open.
