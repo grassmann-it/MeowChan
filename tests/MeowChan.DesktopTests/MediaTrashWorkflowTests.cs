@@ -28,6 +28,32 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaTrashWorkflowTests
 {
+    [Fact]
+    public void ParkingAnArchiveImageKeepsItsSiblingInTheMediaLibrary() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp, fileCount: 1, sameDirectorySibling: true);
+        await using var host = CreateHost(profile);
+        await using var window = await ShowWindowAsync(host);
+        Click(window.FindControl<Button>("MediaNavigationButton")!);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Equal(2, page.ShownEntries.Count);
+        string parked = Path.GetFileName(files[0]), sibling = Path.GetFileName(files[1]);
+        MediaLibraryEntry selected = Assert.Single(page.ShownEntries, entry => entry.Name == parked);
+
+        await window.TrashExistingMediaAsync([selected], () => true, default);
+        Assert.False(File.Exists(files[0]));
+        var index = Assert.IsType<ArchiveIndexSession>(window.ArchiveIndexForTests);
+        MediaLibrarySnapshot fresh = await index.RefreshAsync(force: true);
+        Assert.Contains(fresh.Entries, entry => entry.Name == sibling && entry.Presence == MediaLibraryPresence.Present);
+        await page.RebuildAsync();
+        await page.PresentTask;
+        Assert.Equal(sibling, Assert.Single(page.ShownEntries).Name);
+    });
+
     [Theory]
     [InlineData("selection")]
     [InlineData("keyboard")]
@@ -923,7 +949,8 @@ public sealed class MediaTrashWorkflowTests
         return window;
     }
 
-    private static async Task<(string Profile, string[] Files)> SeedAsync(TempDirectory temp, int capacityGiB = MediaTrashPolicy.DefaultGiB, int fileCount = 2)
+    private static async Task<(string Profile, string[] Files)> SeedAsync(TempDirectory temp,
+        int capacityGiB = MediaTrashPolicy.DefaultGiB, int fileCount = 2, bool sameDirectorySibling = false)
     {
         string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
         string profile = Path.Combine(root, "profile"), downloads = Path.Combine(root, "downloads");
@@ -943,12 +970,20 @@ public sealed class MediaTrashWorkflowTests
             string path = Path.Combine(directory, name);
             byte[] bmp = Convert.FromHexString("424D3A00000000000000360000002800000001000000010000000100180000000000040000000000000000000000000000000000000000000000");
             bmp[54] = (byte)number;
-            await ArchiveCleanupFixtures.AssetsAsync(directory, new ArchiveCleanupFixtures.Asset("17", "original", name, name, bmp));
+            var asset = new ArchiveCleanupFixtures.Asset("17", "original", name, name, bmp);
+            if (sameDirectorySibling)
+            {
+                byte[] sibling = (byte[])bmp.Clone();
+                sibling[54]++;
+                await ArchiveCleanupFixtures.AssetsAsync(directory, asset, new("18", "original", "sibling.bmp", "sibling.bmp", sibling));
+            }
+            else await ArchiveCleanupFixtures.AssetsAsync(directory, asset);
             CapturedPost post = new(id.Thread!, 1, PostFieldPresence.Attachments, Attachments:
                 [new(0, "17", Url: "https://offline.invalid/" + name, OriginalFileName: name, PlannedPath: path, ExpectedSize: bmp.Length)]);
             await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/" + id.Thread, "Saved thread",
                 ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, [post]));
             files.Add(path);
+            if (sameDirectorySibling) files.Add(Path.Combine(directory, "sibling.bmp"));
         }
         return (profile, files.ToArray());
     }

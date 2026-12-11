@@ -567,9 +567,10 @@ public sealed partial class MediaPage : UserControl
                 await PresentTask.WaitAsync(building.Token);
             if (loaded != null && (_snapshot == null || _archiveCachePreview))
             {
-                var (visible, providerEntries) = await Task.Run(() =>
+                var (visible, providerEntries) = await Task.Run(async () =>
                 {
-                    MediaLibrarySnapshot display = _manifests.ForCachedDisplay(loaded);
+                    MediaLibrarySnapshot display = archive == null ? _manifests.ForCachedDisplay(loaded)
+                        : await _manifests.ForArchiveDisplayAsync(loaded, building.Token).ConfigureAwait(false);
                     return (display, CountProviderEntries(display));
                 }, building.Token);
                 bool canValidateInBackground = (refresh || archive != null) && visible.Complete;
@@ -612,9 +613,11 @@ public sealed partial class MediaPage : UserControl
                         if (!force) latest = await archive.ReadAsync(building.Token).ConfigureAwait(false);
                         latest ??= await archive.RefreshAsync(force).WaitAsync(building.Token).ConfigureAwait(false);
                     }
+                    MediaLibrarySnapshot? displayArchive = latest == null ? null
+                        : await manifests.ForArchiveDisplayAsync(latest, building.Token).ConfigureAwait(false);
                     MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
                         previous, progress, building.Token, readBooru, readImports, readFolders,
-                        publishFirstTiles: publishFirstTiles, archiveIndex: latest == null ? null : manifests.ForCachedDisplay(latest)).ConfigureAwait(false);
+                        publishFirstTiles: publishFirstTiles, archiveIndex: displayArchive).ConfigureAwait(false);
                     bool differs = !refresh || displayed?.Complete != index.Complete
                         || !MediaLibrarySnapshot.SameContent(displayed, index)
                         || !displayed!.Warnings.SequenceEqual(index.Warnings);

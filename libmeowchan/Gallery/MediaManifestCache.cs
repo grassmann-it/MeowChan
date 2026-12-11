@@ -68,6 +68,29 @@ internal sealed class MediaManifestCache
             cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests, cached.ArchiveThreads);
     }
 
+    internal async Task<MediaLibrarySnapshot> ForArchiveDisplayAsync(MediaLibrarySnapshot snapshot, CancellationToken token)
+    {
+        if (_reservations?.Value.IsEmpty != false) return snapshot;
+        Dictionary<string, MediaAssetSnapshot?> checkedDirectories = new(LegacyTrashReservations.Paths);
+        foreach (string directory in snapshot.Entries.Where(entry => entry.Presence == MediaLibraryPresence.Present)
+            .Select(entry => entry.Directory).OfType<string>().Distinct(LegacyTrashReservations.Paths))
+        {
+            if (MayReuseDirectory(directory)) continue;
+            try { checkedDirectories.Add(directory, await OpenAsync(directory, token).ConfigureAwait(false)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            { checkedDirectories.Add(directory, null); }
+        }
+        if (checkedDirectories.Count == 0) return snapshot;
+
+        // The display name can differ from the stored leaf. Use the same asset identity
+        // as the gallery and the manifest's reservation-filtered view of that asset.
+        MediaLibraryEntry[] visible = snapshot.Entries.Where(entry => entry.Presence != MediaLibraryPresence.Present
+            || entry.Directory == null || !checkedDirectories.TryGetValue(entry.Directory, out var manifest)
+            || !string.IsNullOrEmpty(entry.AssetId) && manifest?.FindById(entry.AssetId) != null).ToArray();
+        return visible.Length == snapshot.Entries.Count ? snapshot : new(visible, snapshot.Threads, snapshot.Warnings,
+            complete: false, snapshot.ProviderManifests, snapshot.ArchiveThreads);
+    }
+
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
         new(_realReader ? null : _open, lifetime, _identity, _profileDirectory, _budget);
 
