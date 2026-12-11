@@ -155,6 +155,33 @@ public sealed class CommandPaletteTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(480, 7)]
+    [InlineData(640, 11)]
+    public void ResultViewportFitsWholeRowsAtEachWindowHeight(double windowHeight, int minimumRows) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Window palette = CommandPaletteDialog.Create(CommandCatalog.All.Select(command => command.Id).Take(100));
+            palette.Height = windowHeight;
+            palette.Show();
+            try
+            {
+                palette.UpdateLayout();
+                ListBox results = palette.GetVisualDescendants().OfType<ListBox>().Single();
+                ScrollViewer scroll = results.GetVisualDescendants().OfType<ScrollViewer>().Single();
+                ListBoxItem first = results.GetVisualDescendants().OfType<ListBoxItem>().First();
+                double rows = scroll.Viewport.Height / first.Bounds.Height;
+                Assert.True(rows >= minimumRows);
+                Assert.InRange(Math.Abs(rows - Math.Round(rows)), 0, 0.02);
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            }
+            finally
+            {
+                palette.Close();
+            }
+        });
+
     [Fact]
     public void SearchFindsLocalizedLabelsAndEffectiveShortcutText()
     {
