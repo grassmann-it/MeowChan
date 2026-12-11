@@ -278,11 +278,11 @@ internal static partial class MediaPageChecks
                 && dock.Replies.Bounds.Width > 0 && dock.Replies.Bounds.Height > 0,
                 $"The post and stage must fit at {width} DIP.");
         }
-        page.ApplyLayoutChoice(new(page.PageLayout, MediaSidebarPlacement.Bottom, 280), save: false);
+        page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout, MediaSidebarPlacement.Bottom, 280), save: false);
         await PanelUntilAsync(() => page.IsPanelAtBottom && dock.Replies.Bounds.Width >= 316
             && dock.StageBar.TranslatePoint(new Point(dock.StageBar.Bounds.Width, 0), dock)!.Value.X
                 < dock.Replies.TranslatePoint(default, dock)!.Value.X, () => "The post is not beside the bottom stage.");
-        page.ApplyLayoutChoice(new(page.PageLayout with { PanelWidth = 480 }, MediaSidebarPlacement.Right, 280), save: false);
+        page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout with { PanelWidth = 480 }, MediaSidebarPlacement.Right, 280), save: false);
         dock.Disclosure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(!dock.IsExpanded && dock.Replies.Opening == null, "Closing by click must release the current post.");
         page.Grid.SelectedIndex = 2;
