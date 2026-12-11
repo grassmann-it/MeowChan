@@ -24,11 +24,8 @@ internal sealed class LegacyTrashService
         _store = new LegacyTrashStore(lease);
     }
 
-    // Keep original-file deletion closed until the remaining ownership and native safety gaps are resolved.
-    private bool _purgeEnabled = false;
-
-    internal bool CanPurge => _purgeEnabled && _backend.CanPurge;
-    internal void EnablePurgeForTests() => _purgeEnabled = true;
+    internal bool CanPurge => _backend.CanPurge;
+    internal Action<LegacyTrashPhase>? BeforePurgeJournalWriteForTests { get; set; }
 
     internal void RequirePurgeEnabled()
     {
@@ -37,6 +34,7 @@ internal sealed class LegacyTrashService
 
     internal static bool SupportsAutomaticRetention => OperatingSystem.IsWindows();
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
+    internal IReadOnlyList<LegacyTrashEntry> ReadPendingMetadataCleanup() => _store.ReadPendingMetadataCleanup();
     internal bool IsParkedPayloadPresent(LegacyTrashEntry entry)
     {
         if (entry.Phase != LegacyTrashPhase.Parked) return false;
@@ -144,7 +142,8 @@ internal sealed class LegacyTrashService
         return true;
     });
 
-    internal void Purge(Guid id, Action<LegacyTrashEntry> authorize, ProfileAdmissionToken admission, CancellationToken token)
+    internal LegacyTrashEntry Purge(Guid id, Action<LegacyTrashEntry> authorize, ProfileAdmissionToken admission,
+        CancellationToken token, Func<string?>? metadataCleanupSlot = null)
         => _lease.RunStoreWrite(admission, () =>
     {
         ArgumentNullException.ThrowIfNull(authorize);
@@ -154,17 +153,22 @@ internal sealed class LegacyTrashService
         LegacyTrashEntry parked = RequireParked(id);
         RequirePurgeLocation(parked);
         LegacyTrashEntry purging = parked with { Phase = LegacyTrashPhase.Purging };
+        string? cleanupSlot = null;
         RequireParkedPayloadIdentity(parked, () => authorize(parked));
         _backend.CheckOrPurgeParked(parked, () =>
         {
             authorize(parked);
+            cleanupSlot = metadataCleanupSlot?.Invoke();
             token.ThrowIfCancellationRequested();
+            BeforePurgeJournalWriteForTests?.Invoke(LegacyTrashPhase.Purging);
             _store.Update(parked, purging);
         }, token);
         if (_backend.Inspect(parked.Payload).Kind != LegacyTrashEntryKind.Missing)
             throw new LegacyTrashRecoveryRequiredException();
-        _store.Update(purging, purging with { Phase = LegacyTrashPhase.Purged });
-        return true;
+        LegacyTrashEntry purged = purging with { Phase = LegacyTrashPhase.Purged, MetadataCleanupSlot = cleanupSlot };
+        BeforePurgeJournalWriteForTests?.Invoke(LegacyTrashPhase.Purged);
+        _store.Update(purging, purged);
+        return purged;
     });
 
     internal void VerifyParkedForPurge(LegacyTrashEntry parked, CancellationToken token)
@@ -188,7 +192,8 @@ internal sealed class LegacyTrashService
 
     internal IReadOnlyList<LegacyTrashEntry> PurgeExpired(IEnumerable<LegacyTrashEntry> visible,
         Func<MediaTrashPolicy> readPolicy, DateTimeOffset now, Action<LegacyTrashEntry, LegacyTrashEntry> authorize,
-        Action<Exception> onFailure, ProfileAdmissionToken admission, CancellationToken token)
+        Action<Exception> onFailure, ProfileAdmissionToken admission, CancellationToken token,
+        Func<string?>? metadataCleanupSlot = null, Action<LegacyTrashEntry>? afterPurge = null)
     {
         if (!CanPurge) return [];
         var policy = readPolicy();
@@ -198,13 +203,14 @@ internal sealed class LegacyTrashService
             token.ThrowIfCancellationRequested();
             try
             {
-                Purge(approved.Id, current =>
+                var committed = Purge(approved.Id, current =>
                 {
                     if (!readPolicy().IsExpired(current, now))
                         throw new InvalidDataException("This entry is no longer past the trash retention limit.");
                     authorize(approved, current);
-                }, admission, token);
-                purged.Add(approved);
+                }, admission, token, metadataCleanupSlot);
+                purged.Add(committed);
+                afterPurge?.Invoke(committed);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
                 or InvalidOperationException or NotSupportedException or Microsoft.Data.Sqlite.SqliteException)
@@ -214,6 +220,15 @@ internal sealed class LegacyTrashService
         }
         return purged;
     }
+
+    internal void FinishMetadataCleanup(LegacyTrashEntry purged, ProfileAdmissionToken admission)
+        => _lease.RunStoreWrite(admission, () =>
+    {
+        if (purged.Phase != LegacyTrashPhase.Purged || purged.MetadataCleanupSlot == null)
+            throw new InvalidDataException("This trash entry has no pending metadata cleanup.");
+        _store.Update(purged, purged with { MetadataCleanupSlot = null });
+        return true;
+    });
 
     internal LegacyTrashReturnPreview PrepareReturn(Guid id, long displayedRecoveryRevision, string newName, CancellationToken token)
         => _lease.RunExclusive(() =>

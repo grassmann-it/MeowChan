@@ -154,6 +154,7 @@ public partial class App : Application
             try
             {
                 DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory, startup: startup, applyProcessAppearance: true);
+                host.ReadKnownTrashProfiles = DesktopSessionHost.ReadLocalProfileRegistry;
                 await ShowPreparedMainWindowAsync(desktop, progress, host, startup, allowStartInTray: true);
                 shown = true;
             }
@@ -371,7 +372,8 @@ public partial class App : Application
                     {
                         adopted = await progress.RunAsync((report, token) => new DesktopSessionHost(profile,
                             readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token,
-                            acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins, startup: startup),
+                            acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins, startup: startup)
+                            { ReadKnownTrashProfiles = DesktopSessionHost.ReadLocalProfileRegistry },
                             static host => host.DisposeAsync());
                     }
                     await ShowPreparedMainWindowAsync(desktop, progress, adopted, startup, allowStartInTray: false);

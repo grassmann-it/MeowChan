@@ -51,7 +51,7 @@ public sealed class ReaderSettingsPersistenceTests
         foreach (object[] number in Numbers()) yield return number;
         yield return new object[] { nameof(Config.DeletionMarkLimit), 4096, 256, 100000 };
         yield return new object[] { nameof(Config.DeletionMarkFileLimitMiB), 2, 1, 32 };
-        yield return new object[] { nameof(Config.MediaTrashDays), 30, 0, 365 };
+        yield return new object[] { nameof(Config.MediaTrashDays), 0, 0, 365 };
         yield return new object[] { nameof(Config.MediaTrashGiB), 20, 1, 1024 };
         yield return new object[] { nameof(Config.MediaTrashWarning), 80, 1, 100 };
     }
@@ -79,6 +79,23 @@ public sealed class ReaderSettingsPersistenceTests
             Config loaded = JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(config))!;
             Assert.Equal(Math.Clamp(value, min, max), property.GetValue(loaded));
         }
+    }
+
+    [Theory]
+    [InlineData("{}", 0)]
+    [InlineData("""{"MediaTrashDays":30}""", 0)]
+    [InlineData("""{"MediaTrashDays":14}""", 14)]
+    [InlineData("""{"MediaTrashDays":0}""", 0)]
+    [InlineData("""{"MediaTrashDays":30,"MediaTrashSettingsVersion":1}""", 30)]
+    public void TrashRetentionPreservesExplicitValuesAndDisablesTheOldImplicitDefault(string json, int expected)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(Path.Combine(directory.Path, "settings.json"), json);
+        Config settings = Config.LoadConfig(directory.Path);
+        Assert.Equal(expected, settings.TrashPolicy.Days);
+        settings.MediaTrashDays = 30;
+        settings.SaveConfig(directory.Path);
+        Assert.Equal(30, Config.LoadConfig(directory.Path).TrashPolicy.Days);
     }
 
     [Fact]

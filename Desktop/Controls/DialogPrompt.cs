@@ -28,6 +28,8 @@ internal static class DialogPrompt
     internal sealed record Parts(Window Window, Button Accept, Button Cancel, Button? Secondary = null, CheckBox? Remember = null)
     {
         internal Choice SecondaryChosen { get; set; }
+        internal TextBlock Message { get; init; } = null!;
+        internal TextBlock? Detail { get; init; }
     }
 
     /// <summary>
@@ -38,7 +40,7 @@ internal static class DialogPrompt
     /// <paramref name="checkBoxLabel"/> adds an unticked "don't ask again" box that is never the default focus.
     /// </summary>
     internal static Parts Build(string title, string message, string acceptLabel, string cancelLabel, bool danger, string? automationId = null,
-        string? detail = null, string? secondaryActionLabel = null, string? checkBoxLabel = null)
+        string? detail = null, string? secondaryActionLabel = null, string? checkBoxLabel = null, DialogButtonOrder? order = null)
     {
         Window window = DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
         Button cancel = new() { Content = cancelLabel };
@@ -47,13 +49,15 @@ internal static class DialogPrompt
         Button? secondary = secondaryActionLabel == null ? null : new Button { Content = secondaryActionLabel };
         CheckBox? remember = checkBoxLabel == null ? null : new CheckBox { Content = checkBoxLabel, Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0) };
         TextBlock text = new() { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        TextBlock? explanation = detail == null ? null : new() { Text = detail,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "workspace-help" } };
         Control content = text;
-        if (detail != null || remember != null)
+        if (explanation != null || remember != null)
         {
             StackPanel stack = new() { Spacing = WorkspaceMetrics.Space8 };
-            if (detail != null) text.Classes.Add("section-title");
+            if (explanation != null) text.Classes.Add("section-title");
             stack.Children.Add(text);
-            if (detail != null) stack.Children.Add(new TextBlock { Text = detail, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "workspace-help" } });
+            if (explanation != null) stack.Children.Add(explanation);
             if (remember != null) stack.Children.Add(remember);
             content = stack;
         }
@@ -69,8 +73,8 @@ internal static class DialogPrompt
         List<Control> others = new();
         if (secondary != null) others.Add(secondary);
         others.Add(cancel);
-        DialogWindow.Frame(window, DialogFrame.Build(header: null, content, DialogFooter.Build(accept, others)), modal: true);
-        Parts parts = new(window, accept, cancel, secondary, remember);
+        DialogWindow.Frame(window, DialogFrame.Build(header: null, content, DialogFooter.Build(accept, others, order: order)), modal: true);
+        Parts parts = new(window, accept, cancel, secondary, remember) { Message = text, Detail = explanation };
         accept.Click += (_, _) => window.Close(true);
         cancel.Click += (_, _) => window.Close(false);
         if (secondary != null) secondary.Click += (_, _) => { parts.SecondaryChosen = Choice.Secondary; window.Close(false); };

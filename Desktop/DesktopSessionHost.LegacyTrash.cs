@@ -9,6 +9,7 @@ using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Desktop;
@@ -16,12 +17,14 @@ namespace MeowChan.Desktop;
 internal sealed record LegacyTrashPreview(DesktopSessionHost Host, MediaLibraryEntry Occurrence,
     LegacyTrashSelection Selection, LegacyTrashSnapshot Snapshot);
 
+internal sealed record TrashPurgeCandidate(LegacyTrashEntry Entry, TrashProtection Protection);
+internal sealed record TrashPurgeReview(IReadOnlyList<TrashPurgeCandidate> Candidates, Exception? Failure = null);
+
 internal sealed partial class DesktopSessionHost
 {
     private LegacyTrashService? _legacyTrash;
     private LegacyTrashService LegacyTrash => LazyInitializer.EnsureInitialized(ref _legacyTrash, () => new(_profileLease));
     internal bool CanPurgeLegacyTrash => LegacyTrash.CanPurge;
-    internal void EnableLegacyTrashPurgeForTests() => LegacyTrash.EnablePurgeForTests();
 
     internal Task<LegacyTrashPreview> PrepareLegacyTrashAsync(MediaLibraryEntry occurrence, CancellationToken token = default)
         => Task.Run(() =>
@@ -33,7 +36,7 @@ internal sealed partial class DesktopSessionHost
         }, token);
 
     internal Task<LegacyTrashEntry> ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default,
-        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null, bool forPurge = false)
+        FavoriteAssetKey? pending = null, Func<bool>? stillAllowed = null, TrashProtection? purgeConsent = null)
     {
         if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared
             || approved.Snapshot.Evidence.Length != approved.Occurrence.Length
@@ -42,7 +45,7 @@ internal sealed partial class DesktopSessionHost
         return RunInteractiveWithAdmissionAsync(nameof(ParkLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
         {
             EnsureReady();
-            if (forPurge) LegacyTrash.RequirePurgeEnabled();
+            if (purgeConsent.HasValue) LegacyTrash.RequirePurgeEnabled();
             LegacyTrashEntry parked = LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
             {
                 if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
@@ -53,7 +56,9 @@ internal sealed partial class DesktopSessionHost
                 if (current.IsShared || current.OwnerRevision != approved.Selection.OwnerRevision
                     || current.Root != approved.Snapshot.Root || current.Path != approved.Snapshot.OriginalPath
                     || !current.References.SequenceEqual(approved.Selection.References)) throw LegacyTrashSelection.Unavailable();
-                if (forPurge) RequireUnprotectedLegacyTrash(approved.Occurrence, current, token);
+                RequireExclusiveTrashFolder(current.Path, token);
+                if (purgeConsent is { } consent)
+                    RequireTrashConsent(ReadTrashMetadata(approved.Occurrence, current.LocalTagObservation, token).Protection, consent);
                 var policy = Config.TrashPolicy;
                 var entries = LegacyTrash.Read();
                 if (!policy.CanAdd(approved.Snapshot.Evidence.Length, MediaTrashPolicy.Size(entries)))
@@ -84,32 +89,43 @@ internal sealed partial class DesktopSessionHost
             return current.Phase != LegacyTrashPhase.Parked || LegacyTrash.IsParkedPayloadPresent(current) ? current.Phase : null;
         }));
 
-    internal Task<IReadOnlyList<LegacyTrashEntry>> VerifyParkedTrashForPurgeAsync(
-        IReadOnlyList<LegacyTrashEntry> approved, CancellationToken token) =>
-        Task.Run(() => _profileLease.RunExclusive<IReadOnlyList<LegacyTrashEntry>>(() =>
+    internal Task<TrashProtection> ReadDirectTrashProtectionAsync(LegacyTrashPreview preview, CancellationToken token) =>
+        Task.Run(() => _profileLease.RunExclusive(() =>
         {
             EnsureReady();
-            if (!CanPurgeLegacyTrash) return [];
+            LegacyTrash.RequirePurgeEnabled();
+            RequireExclusiveTrashFolder(preview.Snapshot.OriginalPath, token);
+            return ReadTrashMetadata(preview.Occurrence, preview.Selection.LocalTagObservation, token).Protection;
+        }), token);
+
+    internal Task<TrashPurgeReview> VerifyParkedTrashForPurgeAsync(
+        IReadOnlyList<LegacyTrashEntry> approved, CancellationToken token) =>
+        Task.Run(() => _profileLease.RunExclusive(() =>
+        {
+            EnsureReady();
+            LegacyTrash.RequirePurgeEnabled();
             var current = LegacyTrash.Read().ToDictionary(row => row.Id);
             var boundary = ReadLocalMediaBoundary();
-            var verified = new List<LegacyTrashEntry>();
+            var verified = new List<TrashPurgeCandidate>();
+            Exception? failure = null;
             foreach (var entry in approved)
             {
                 token.ThrowIfCancellationRequested();
-                if (!current.TryGetValue(entry.Id, out var row) || !MatchesLegacyTrashRow(entry, row)
-                    || !LegacyTrashSelection.IsAllowedByContentBoundary(row, boundary)) continue;
+                if (!current.TryGetValue(entry.Id, out var row) || !LegacyTrashSelection.IsAllowedByContentBoundary(row, boundary))
+                    continue;
                 try
                 {
-                    AuthorizeLegacyTrashPurge(entry, row, token);
+                    var (_, metadata) = ReadPurgeAuthorization(entry, row, token);
                     LegacyTrash.VerifyParkedForPurge(row, token);
-                    verified.Add(row);
+                    verified.Add(new(row, metadata.Protection));
                 }
                 catch (Exception error) when (IsMediaTrashError(error))
                 {
-                    // This row cannot contribute to the approved count or size.
+                    if (failure == null || error is LegacyTrashRefusal && failure is not LegacyTrashRefusal)
+                        failure = error;
                 }
             }
-            return verified;
+            return new TrashPurgeReview(verified, failure);
         }), token);
 
     internal Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)> FilterVisibleLegacyTrashAsync(
@@ -168,7 +184,35 @@ internal sealed partial class DesktopSessionHost
 
     internal Task<IReadOnlyList<LegacyTrashEntry>> RecoverLegacyTrashAsync(CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RecoverLegacyTrashAsync), "existing-media",
-            admission => Task.Run(() => LegacyTrash.Recover(admission, token), token));
+            admission => RunTrashWriteAsync<IReadOnlyList<LegacyTrashEntry>>(admission, token, () =>
+            {
+                var entries = LegacyTrash.Recover(admission, token);
+                var pending = LegacyTrash.ReadPendingMetadataCleanup();
+                foreach (var entry in pending)
+                {
+                    token.ThrowIfCancellationRequested();
+                    TryFinishTrashMetadata(entry, admission);
+                }
+                return (entries, pending.Count != 0);
+            }));
+
+    internal async Task RetryLegacyTrashMetadataAsync(CancellationToken token)
+    {
+        if (!File.Exists(Path.Combine(ProfileDirectory, LegacyTrashStore.FileName))) return;
+        var pending = await Task.Run(LegacyTrash.ReadPendingMetadataCleanup, token).ConfigureAwait(false);
+        if (pending.Count == 0) return;
+        await RunInteractiveWithAdmissionAsync(nameof(RetryLegacyTrashMetadataAsync), "existing-media", admission =>
+            RunTrashWriteAsync(admission, token, () =>
+            {
+                var current = LegacyTrash.ReadPendingMetadataCleanup();
+                foreach (var entry in current)
+                {
+                    token.ThrowIfCancellationRequested();
+                    TryFinishTrashMetadata(entry, admission);
+                }
+                return (true, current.Count != 0);
+            }), captureAfter: false).ConfigureAwait(false);
+    }
 
     internal Task RestoreLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RestoreLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
@@ -178,13 +222,38 @@ internal sealed partial class DesktopSessionHost
                 ForgetMigratedTrashKey(current, admission, token);
             }, admission, token), token));
 
-    internal Task PurgeLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default, Func<bool>? stillAllowed = null)
-        => RunInteractiveWithAdmissionAsync(nameof(PurgeLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
-            LegacyTrash.Purge(approved.Id, current =>
+    internal Task PurgeLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default,
+        Func<bool>? stillAllowed = null, TrashProtection consent = TrashProtection.None)
+        => RunInteractiveWithAdmissionAsync(nameof(PurgeLegacyTrashAsync), "existing-media", admission =>
+            RunTrashWriteAsync(admission, token, () =>
             {
-                if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
-                AuthorizeLegacyTrashPurge(approved, current, token);
-            }, admission, token), token), captureAfter: false);
+                string? slot = null;
+                var purged = LegacyTrash.Purge(approved.Id, current =>
+                {
+                    if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
+                    var (local, metadata) = ReadPurgeAuthorization(approved, current, token);
+                    RequireTrashConsent(metadata.Protection, consent);
+                    slot = local.Locator.RequestedFileName;
+                }, admission, token, () => slot);
+                TryFinishTrashMetadata(purged, admission);
+                return (purged, true);
+            }), captureAfter: false);
+
+    private async Task<T> RunTrashWriteAsync<T>(ProfileAdmissionToken admission, CancellationToken token,
+        Func<(T Result, bool RefreshMetadata)> operation)
+    {
+        await _commands.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                var (result, refresh) = _profileLease.RunStoreWrite(admission, operation);
+                if (refresh) RefreshTrashMetadata();
+                return result;
+            }, token).ConfigureAwait(false);
+        }
+        finally { _commands.Release(); }
+    }
 
     internal Task<LegacyTrashReturnPreview> PrepareLegacyTrashReturnAsync(LegacyTrashEntry approved, string newName,
         CancellationToken token = default) => Task.Run(() =>
@@ -229,11 +298,14 @@ internal sealed partial class DesktopSessionHost
                 AuthorizeLegacyTrashLocation(current, token);
             }, admission, token), token));
 
-    private void AuthorizeLegacyTrashPurge(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
+    private (LocalMediaObservation Local, TrashMetadata Metadata) ReadPurgeAuthorization(
+        LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
     {
         var selection = AuthorizeLegacyTrashEntry(approved, current, token);
+        RequireExclusiveTrashFolder(current.OriginalPath, token);
         if (!LegacyTrashSelection.TryReadOwner(current, out var owner)) throw LegacyTrashSelection.Unavailable();
-        RequireUnprotectedLegacyTrash(owner!.Occurrence, selection, token);
+        var metadata = ReadTrashMetadata(owner!.Occurrence, selection.LocalTagObservation, token);
+        return (selection.LocalTagObservation!, metadata);
     }
 
     private LegacyTrashSelection AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)

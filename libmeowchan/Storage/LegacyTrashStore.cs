@@ -42,6 +42,24 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
         return entries.AsReadOnly();
     });
 
+    internal IReadOnlyList<LegacyTrashEntry> ReadPendingMetadataCleanup() => lease.RunExclusive<IReadOnlyList<LegacyTrashEntry>>(() =>
+    {
+        lease.EnsureDirectoryIdentity();
+        using SqliteConnection? db = Open(DatabasePath, migrate: false, readOnly: false, out bool bound);
+        if (db == null || !bound) return [];
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = """
+            SELECT id,original_path,phase,entry_json FROM legacy_trash
+            WHERE owner_profile=$profile AND phase=$purged AND json_type(entry_json,'$.MetadataCleanupSlot')='text'
+            """;
+        command.Parameters.AddWithValue("$profile", ProfileOwner(lease.ProfileDirectory));
+        command.Parameters.AddWithValue("$purged", (int)LegacyTrashPhase.Purged);
+        using SqliteDataReader rows = command.ExecuteReader();
+        List<LegacyTrashEntry> entries = new();
+        while (rows.Read()) entries.Add(ReadEntry(rows));
+        return entries;
+    });
+
     internal LegacyTrashEntry? FindByOriginalPath(string absolutePath) => lease.RunExclusive(() =>
         FindByOriginalPath(lease.ProfileDirectory, absolutePath));
 
@@ -402,6 +420,8 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
     {
         if (entry.Id == Guid.Empty || entry.Snapshot == null || string.IsNullOrWhiteSpace(entry.OwnerRevision)
             || entry.References.IsDefault || !Enum.IsDefined(entry.Phase)
+            || entry.MetadataCleanupSlot != null && (entry.Phase != LegacyTrashPhase.Purged
+                || !Tags.LocalMediaObservation.ValidText(entry.MetadataCleanupSlot, Tags.LocalMediaObservation.MaximumFileNameLength))
             || !Enum.IsDefined(entry.RecoveryReason) || (entry.Phase is not (LegacyTrashPhase.RecoveryRequired or LegacyTrashPhase.Returning)
                 && (entry.RecoveryReason != LegacyTrashRecoveryReason.None || entry.Displaced != null))
             || (entry.Phase is not (LegacyTrashPhase.Preparing or LegacyTrashPhase.RecoveryRequired)

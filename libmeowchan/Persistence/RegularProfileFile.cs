@@ -34,6 +34,9 @@ internal static partial class RegularProfileFile
         return OperatingSystem.IsWindows() ? OpenWindows(path, FileShare.Read) : OpenUnix(path, lockSharedOnUnix);
     }
 
+    internal static FileStream OpenForeignProfileRead(string path) => OperatingSystem.IsWindows()
+        ? OpenWindows(path, FileShare.ReadWrite | FileShare.Delete) : OpenUnix(path, lockShared: false);
+
     // SQLite keeps a write handle while a profile is open. Header and format probes only read
     // the file and must coexist with it. Keep the final-component and regular-file checks.
     internal static FileStream OpenSqliteRead(string path)

@@ -146,7 +146,6 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         using ProfileLease reopened = ProfileLease.Acquire(files.Profile);
         using ProfileAdmissionToken recoveredAdmission = reopened.Admission.EnterStoreWriter();
         LegacyTrashService fresh = new(reopened);
-        fresh.EnablePurgeForTests();
         LegacyTrashEntry conflict = Assert.Single(fresh.Recover(recoveredAdmission, default));
         Assert.Equal(recoveryId, conflict.Id);
         Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, conflict.RecoveryReason);
@@ -217,7 +216,6 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         LegacyTrashSnapshot approved = files.Prepare(service);
         LegacyTrashEntry parked = Park(service, approved, admission);
 
-        service.EnablePurgeForTests();
         Assert.True(service.CanPurge);
         Assert.False(LegacyTrashService.SupportsAutomaticRetention);
         service.VerifyParkedForPurge(parked, default);
@@ -304,7 +302,6 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
                     break;
             }
             byte[] previousPayload = File.ReadAllBytes(payload);
-            service.EnablePurgeForTests();
             Exception? rejected = Record.Exception(() => service.VerifyParkedForPurge(parked, default));
             Assert.True(rejected is IOException or InvalidDataException, change);
             Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
@@ -337,6 +334,66 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
     }
 
     [LegacyTrashPosixFact]
+    public void ReplacingThePayloadWithIdenticalBytesAtTheIntentBoundaryKeepsBothObjects()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease);
+        var parked = Park(service, files.Prepare(service), admission);
+        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
+        byte[] bytes = File.ReadAllBytes(payload);
+        service.BeforePurgeJournalWriteForTests = phase =>
+        {
+            if (phase != LegacyTrashPhase.Purging) return;
+            File.Move(payload, files.SavedOriginalPath);
+            File.Copy(files.RivalPath, payload);
+        };
+
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+        Assert.Equal(LegacyTrashPhase.Purging, Assert.Single(service.Read()).Phase);
+        Assert.Equal(bytes, File.ReadAllBytes(files.SavedOriginalPath));
+        Assert.Equal(bytes, File.ReadAllBytes(payload));
+        Assert.Equal(bytes, File.ReadAllBytes(files.RivalPath));
+    }
+
+    [LegacyTrashPosixFact]
+    public void FullJournalNeverReportsSuccessBeforeOrAfterUnlink()
+    {
+        foreach (bool afterUnlink in new[] { false, true })
+        {
+            using TempDirectory temp = new();
+            MediaFiles files = new(temp.Path);
+            files.Seed();
+            LegacyTrashEntry parked;
+            using (ProfileLease lease = ProfileLease.Acquire(files.Profile))
+            using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            {
+                LegacyTrashService service = new(lease);
+                parked = Park(service, files.Prepare(service), admission);
+                service.BeforePurgeJournalWriteForTests = phase =>
+                {
+                    if (phase == (afterUnlink ? LegacyTrashPhase.Purged : LegacyTrashPhase.Purging))
+                        throw new Microsoft.Data.Sqlite.SqliteException("Simulated SQLITE_FULL at the journal write.", 13, 13);
+                };
+                var error = Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => service.Purge(parked.Id, _ => { }, admission, default));
+                Assert.Equal(13, error.SqliteErrorCode);
+                Assert.Equal(afterUnlink ? LegacyTrashPhase.Purging : LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
+            }
+
+            using ProfileLease reopened = ProfileLease.Acquire(files.Profile);
+            using ProfileAdmissionToken recovery = reopened.Admission.EnterStoreWriter();
+            var recovered = Assert.Single(new LegacyTrashService(reopened).Recover(recovery, default));
+            Assert.Equal(afterUnlink ? LegacyTrashPhase.RecoveryRequired : LegacyTrashPhase.Parked, recovered.Phase);
+            Assert.Equal(afterUnlink ? LegacyTrashRecoveryReason.PurgeUncertain : LegacyTrashRecoveryReason.None, recovered.RecoveryReason);
+            Assert.Equal(!afterUnlink, File.Exists(Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name)));
+            Assert.Equal(new byte[] { 1, 3, 5, 7 }, File.ReadAllBytes(files.RivalPath));
+        }
+    }
+
+    [LegacyTrashPosixFact]
     public void ReopenedJournalReconcilesUnlinkCheckpointsWithoutReplayingDeletion()
     {
         foreach (bool afterUnlink in new[] { false, true })
@@ -350,7 +407,6 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
             {
                 LegacyTrashService service = new(lease, backend: new PosixBackend(purgeCheckpoint: () =>
                     throw new InterruptedOperationException(), afterUnlink: afterUnlink));
-                service.EnablePurgeForTests();
                 parked = Park(service, files.Prepare(service), admission);
                 Assert.Throws<InterruptedOperationException>(() => service.Purge(parked.Id, _ => { }, admission, default));
                 Assert.Equal(LegacyTrashPhase.Purging, Assert.Single(service.Read()).Phase);

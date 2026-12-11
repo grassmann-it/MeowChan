@@ -399,6 +399,57 @@ internal sealed class FolderSourceCatalog
         return roots.AsReadOnly();
     });
 
+    // Catalogs use DELETE journaling. An immutable connection takes no SQLite locks and
+    // creates no sidecars. Refuse snapshots that could need recovery or are changing.
+    internal static IReadOnlyList<FolderSourceRoot> ReadForeignRoots(string profileDirectory)
+    {
+        string path = Path.Combine(profileDirectory, FileName);
+        RequireNoSidecars();
+        if (!Exists(path)) return [];
+        using var file = RegularProfileFile.OpenForeignProfileRead(path);
+        var before = Stamp();
+        Span<byte> header = stackalloc byte[100];
+        file.ReadExactly(header);
+        if (header[18] != 1 || header[19] != 1)
+            throw new InvalidDataException("A foreign folder-source catalog requires rollback journaling.");
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = new Uri(path).AbsoluteUri + "?immutable=1", Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private, Pooling = false
+        }.ToString());
+        connection.Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        Validate(connection, transaction);
+        var roots = ReadRoots(connection, transaction);
+        transaction.Commit();
+        RequireNoSidecars();
+        Span<byte> currentHeader = stackalloc byte[100];
+        file.Position = 0;
+        file.ReadExactly(currentHeader);
+        if (!header.SequenceEqual(currentHeader) || before != Stamp() || file.Length != before.Length)
+            throw new InvalidDataException("A foreign folder-source catalog changed during inspection.");
+        return roots;
+
+        (long Length, DateTime WriteTime) Stamp()
+        {
+            FileInfo info = new(path);
+            return (info.Length, info.LastWriteTimeUtc);
+        }
+
+        void RequireNoSidecars()
+        {
+            if (Exists(path + "-journal") || Exists(path + "-wal") || Exists(path + "-shm"))
+                throw new InvalidDataException("A foreign folder-source catalog needs a stable snapshot.");
+        }
+
+        static bool Exists(string file)
+        {
+            try { _ = File.GetAttributes(file); return true; }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            { return new FileInfo(file).LinkTarget != null; }
+        }
+    }
+
     /// <summary>One item and its root, or null when either is unknown (one indexed query).</summary>
     internal (FolderSourceItem Item, FolderSourceRoot Root)? Find(Guid item)
     {

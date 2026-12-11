@@ -111,16 +111,25 @@ internal sealed partial class DesktopSessionHost
     }
 
     internal Task<IReadOnlyList<LegacyTrashEntry>> SweepMediaTrashAsync(CancellationToken token) =>
-        RunInteractiveWithAdmissionAsync(nameof(SweepMediaTrashAsync), "existing-media", admission => Task.Run<IReadOnlyList<LegacyTrashEntry>>(() =>
-        {
-            EnsureReady();
-            if (!LegacyTrashService.SupportsAutomaticRetention || !CanPurgeLegacyTrash || Config.TrashPolicy.Days == 0) return [];
-            var visible = LegacyTrashSelection.FilterByContentBoundary(LegacyTrash.Read(), ReadLocalMediaBoundary()).Visible;
-            return LegacyTrash.PurgeExpired(visible, () => Config.TrashPolicy, TimeProvider.System.GetUtcNow(),
-                (approved, current) => AuthorizeLegacyTrashPurge(approved, current, token),
-                error => Log.Warning("Media trash retention skipped a row ({FailureType})", error.GetType().Name),
-                admission, token);
-        }, token), captureAfter: false);
+        RunInteractiveWithAdmissionAsync(nameof(SweepMediaTrashAsync), "existing-media", admission =>
+            RunTrashWriteAsync<IReadOnlyList<LegacyTrashEntry>>(admission, token, () =>
+            {
+                EnsureReady();
+                if (!LegacyTrashService.SupportsAutomaticRetention || !CanPurgeLegacyTrash || Config.TrashPolicy.Days == 0)
+                    return ([], false);
+                var visible = LegacyTrashSelection.FilterByContentBoundary(LegacyTrash.Read(), ReadLocalMediaBoundary()).Visible;
+                string? slot = null;
+                var purged = LegacyTrash.PurgeExpired(visible, () => Config.TrashPolicy, TimeProvider.System.GetUtcNow(),
+                    (approved, current) =>
+                    {
+                        var (local, metadata) = ReadPurgeAuthorization(approved, current, token);
+                        RequireTrashConsent(metadata.Protection, TrashProtection.None);
+                        slot = local.Locator.RequestedFileName;
+                    },
+                    error => Log.Warning("Media trash retention skipped a row ({FailureType})", error.GetType().Name),
+                    admission, token, () => slot, committed => TryFinishTrashMetadata(committed, admission));
+                return (purged, purged.Count != 0);
+            }), captureAfter: false);
 
     private void ForgetMigratedTrashKey(LegacyTrashEntry entry, ProfileAdmissionToken admission, CancellationToken token)
     {

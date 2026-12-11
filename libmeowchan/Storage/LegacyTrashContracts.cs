@@ -68,7 +68,8 @@ internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, s
     LegacyTrashPhase Phase, LegacyTrashRecoveryReason RecoveryReason = LegacyTrashRecoveryReason.None,
     LegacyTrashEntryObservation? Displaced = null, LegacyTrashLocation? DisplacedLocation = null,
     long RecoveryRevision = 0, LegacyTrashReturnPreview? ReturnIntent = null,
-    ImmutableArray<LegacyTrashDisplacement>? PreviousDisplacements = null, LegacyTrashLocation? DisplacedFrom = null)
+    ImmutableArray<LegacyTrashDisplacement>? PreviousDisplacements = null, LegacyTrashLocation? DisplacedFrom = null,
+    string? MetadataCleanupSlot = null)
 {
     internal const string StageNamePrefix = ".meowchan-trash-v1-";
     internal string OriginalPath => Snapshot.OriginalPath;

@@ -218,6 +218,7 @@ public static class SettingsTransfer
                 return new(null, SettingsImportError.InvalidJson);
 
             candidate.MigrateMissingBandwidthLimiter(root);
+            candidate.MigrateMediaTrashDays(root);
 
             // Documented 1.x migration: old profiles stored CloseToTray in MinimizeToTray.
             if (!hasCloseToTray && hasMinimizeToTray)
@@ -906,6 +907,7 @@ public static class SettingsTransfer
         foreach (KeyValuePair<string, JsonNode?> pair in template)
             keys.Add(pair.Key);
         keys.Remove(nameof(Config.SchemaVersion));
+        keys.Remove(nameof(Config.MediaTrashSettingsVersion));
         keys.Remove("ExportedBy");
         keys.Add(nameof(Config.MinimizeToTray));
         keys.Add(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop));

@@ -304,8 +304,10 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         if (ReadEvidence(file, token) != expected) throw new LegacyTrashRecoveryRequiredException();
         VerifyNamesAndIdentity();
         token.ThrowIfCancellationRequested();
-        // The private directory excludes other users. A same-UID process can still race
-        // this name-based syscall, so an ambiguous result must never commit a tombstone.
+        // The owned 0700 stage is the deletion boundary. Linux may not supply a birth ID:
+        // the held file, length and SHA-256 are checked again after recording the intent.
+        // A same-UID writer can still race this name-based syscall. An ambiguous result
+        // must never commit a tombstone.
         if (UnlinkAt(stage, name, 0) != 0)
             throw NativeFailure("The verified legacy trash payload could not be removed.", Marshal.GetLastPInvokeError());
         if (ReadHandle(file.SafeFileHandle) is not { Links: 0 } removed || removed.Identity != expected.Identity)

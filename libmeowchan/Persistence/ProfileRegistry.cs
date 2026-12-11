@@ -188,13 +188,23 @@ internal sealed class ProfileRegistry
         byte[] bytes;
         try
         {
-            FileInfo info = new(path);
-            if (!info.Exists) return new(null, Missing: !Directory.Exists(path), false);
-            if (info.LinkTarget != null || info.Length > MaximumBytes) return new(null, false, false);
-            bytes = File.ReadAllBytes(path);
-            RegularProfileFile.CountLocalDiskRead(bytes.LongLength);
+            byte[]? saved = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
+            if (saved == null)
+            {
+                try
+                {
+                    _ = File.GetAttributes(path);
+                    return new(null, false, false);
+                }
+                catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return new(null, Missing: new FileInfo(path).LinkTarget == null, false);
+                }
+            }
+            bytes = saved;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return new(null, false, false); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        { return new(null, false, false); }
         try { return Parse(bytes); }
         catch (InvalidDataException) { return new(null, false, false); }
     }

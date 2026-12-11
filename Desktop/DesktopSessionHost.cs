@@ -180,7 +180,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     }
 
     public DesktopSessionHost() : this(global::MeowChan.Config.GetConfigDirectory(), admitProfileUpgrade: true,
-        temporaryProfile: ProfileStartup.FolderSession != null, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins) { }
+        temporaryProfile: ProfileStartup.FolderSession != null, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins)
+    { ReadKnownTrashProfiles = ReadLocalProfileRegistry; }
 
     internal string? PreUpgradeSnapshot { get; }
     internal bool OfferProfileReturnAtStartup { get; }

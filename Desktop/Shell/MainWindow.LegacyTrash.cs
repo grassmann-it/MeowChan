@@ -23,7 +23,7 @@ public partial class MainWindow
             using var dialog = new LegacyTrashWindow(new LegacyTrashWindow.Actions(
                 _session.ReadLegacyTrashAsync, _session.RecoverLegacyTrashAsync,
                 (entry, token) => RefreshAfterTrashMutationAsync(_session.RestoreLegacyTrashAsync(entry, token), entry),
-                (entry, token) => RefreshAfterTrashMutationAsync(_session.PurgeLegacyTrashAsync(entry, token), entry),
+                (entry, consent, token) => RefreshAfterTrashMutationAsync(_session.PurgeLegacyTrashAsync(entry, token, consent: consent), entry),
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
                 _session.PrepareLegacyTrashReleaseOriginalAsync,
                 (preview, token) => RefreshAfterReturnAsync(_session.ReleaseLegacyTrashOriginalAsync(preview, token)),

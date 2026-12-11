@@ -350,27 +350,6 @@ public sealed class LegacyTrashServiceTests
     });
 
     [Fact]
-    public void DefaultGateBlocksManualAndExpiredPurgeButAllowsRestore() => WithFixture((service, backend, admission) =>
-    {
-        Assert.False(service.CanPurge);
-        LegacyTrashEntry parked = Park(service, Prepare(service, backend), admission);
-        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
-
-        Assert.Throws<PlatformNotSupportedException>(() => service.Purge(parked.Id,
-            _ => Assert.Fail("Disabled purge reached authorization."), admission, default));
-        Assert.Empty(service.PurgeExpired([parked], () => throw new InvalidOperationException(),
-            parked.DeletedAt.AddDays(60), (_, _) => Assert.Fail("Disabled retention reached authorization."),
-            error => Assert.Fail(error.Message), admission, default));
-        Assert.Equal(0, backend.PurgeCalls);
-        Assert.Equal(parked.Id, Assert.Single(service.Read()).Id);
-        Assert.Equal(Original, backend.Get(payload));
-
-        service.Restore(parked.Id, _ => { }, admission, default);
-        Assert.Equal(Original, backend.Get(backend.OriginalPath));
-        Assert.Empty(service.Read());
-    }, enablePurge: false);
-
-    [Fact]
     public void PurgeNeverUnlinksReplacedStageAndKeepsItsRecoveryEntry() => WithFixture((service, backend, admission) =>
     {
         LegacyTrashEntry parked = Park(service, Prepare(service, backend), admission);
@@ -489,10 +468,10 @@ public sealed class LegacyTrashServiceTests
         return terminal;
     }
 
-    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test, bool enablePurge = true) =>
-        WithFixture((service, backend, admission, _) => test(service, backend, admission), enablePurge);
+    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test) =>
+        WithFixture((service, backend, admission, _) => test(service, backend, admission));
 
-    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken, ProfileLease> test, bool enablePurge = true)
+    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken, ProfileLease> test)
     {
         string directory = TemporaryWorkspacePaths.CreateDirectory("meowchan-legacy-trash-");
         try
@@ -501,7 +480,6 @@ public sealed class LegacyTrashServiceTests
             using ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter();
             var backend = new FakeBackend(Path.Combine(directory, "downloads"));
             var service = new LegacyTrashService(lease, backend: backend);
-            if (enablePurge) service.EnablePurgeForTests();
             test(service, backend, admission, lease);
         }
         finally { Directory.Delete(directory, recursive: true); }
