@@ -58,7 +58,7 @@ public sealed class DialogMd3Tests
     {
         string source = File.ReadAllText(Source("Desktop/Controls/DialogPrompt.cs"));
         Assert.Contains("DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true)", source);
-        Assert.Contains("DialogFooter.Build(accept, others)", source);
+        Assert.Contains("DialogFooter.Build(accept, others, order: order)", source);
         Assert.Contains("DialogEscape.Attach(window, close: () => window.Close(false));", source);
         Assert.Contains("cancel.Focus()", source);
         Assert.DoesNotContain("Key.Escape", source);

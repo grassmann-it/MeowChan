@@ -123,12 +123,20 @@ public sealed class PlatformMannersAndModalShellTests
     public void TheFrameKeepsItsPartNamesWrapsABareErrorTextAndKeepsTheBodyInsetSingle() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        TextBlock bare = new() { Text = "Failed." };
+        TextBlock bare = new();
         Grid frame = DialogFrame.Build(null, DialogFrame.Body(new TextBlock()), DialogFooter.Build(new Button()), bare, subtitle: "Intro");
         Assert.Equal(new[] { DialogFrame.HeaderName, DialogFrame.ErrorStripName, DialogFrame.BodyName, DialogFrame.FooterName },
             frame.Children.Select(child => ((Control)child).Name).ToArray());
         Border errorHost = frame.Children.OfType<Border>().Single(b => b.Name == DialogFrame.ErrorStripName);
-        Assert.Contains("workspace-error", Assert.IsType<Border>(errorHost.Child).Classes);
+        var strip = Assert.IsType<WorkspaceBanner>(errorHost.Child);
+        Assert.True(strip.ShowSeverityIcon);
+        Assert.False(errorHost.IsVisible);
+        bare.Text = "Failed.";
+        Assert.True(strip.IsVisible);
+        Assert.True(errorHost.IsVisible);
+        bare.Text = "  ";
+        Assert.False(strip.IsVisible);
+        Assert.False(errorHost.IsVisible);
         Assert.Contains("workspace-error", bare.Classes);
         ScrollViewer scroll = frame.Children.OfType<ScrollViewer>().Single();
         Border body = Assert.IsType<Border>(scroll.Content);
@@ -157,6 +165,11 @@ public sealed class PlatformMannersAndModalShellTests
             Assert.Null(plain.Secondary);
             Assert.Null(plain.Remember);
             Assert.Contains("danger", plain.Accept.Classes);
+            Assert.Equal(new Control[] { plain.Cancel, plain.Accept },
+                Assert.IsType<WrapPanel>(plain.Accept.Parent).Children.ToArray());
+            var left = DialogPrompt.Build("Title", "Sure?", "Yes", "No", danger: false, order: DialogButtonOrder.PrimaryLeft);
+            Assert.Equal(new Control[] { left.Accept, left.Cancel },
+                Assert.IsType<WrapPanel>(left.Accept.Parent).Children.ToArray());
 
             DialogPrompt.Parts rich = DialogPrompt.Build("Title", "Save changes?", "Save", "Cancel", danger: false, "Prompt",
                 detail: "Unsaved changes are lost.", secondaryActionLabel: "Discard", checkBoxLabel: "Don't ask again");
