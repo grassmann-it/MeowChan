@@ -1266,6 +1266,7 @@ shortcut explicitly queues the original.
 | Selection checkbox | Share the same per-image selection with the result card; closing and reopening on the same result page keeps it |
 | **Download original**, Ctrl+E (Command+E on macOS) | Queue or retry the displayed original |
 | F11 (also Control+Command+F on macOS) | Toggle fullscreen |
+| Escape in Details | Return focus to the result or gallery stage and keep Details open |
 | Escape / Close | Return to the previous results view or close the popout |
 
 The download key follows your customized **Export** shortcut for originals. Availability,
@@ -1908,6 +1909,7 @@ More defaults that are easy to miss (F1 lists every key of the current area):
 | Shift+A | Gallery: dock the post panel or show it over the picture |
 | Shift+I | Show or hide facts in the gallery or media sidebar |
 | Ctrl/⌘+Shift+M | Show or hide the media sidebar in the Reader, Archive, Media, Tagging or Booru |
+| Esc (in Media, Tagging or Booru sidebar) | Return focus to the grid, list or gallery stage and keep the sidebar open |
 
 The video keys belong to the gallery; play/pause, mute, repeat, the step keys, speed and the next frame also act on the video of the reader and of the Media page's sidebar.
 
@@ -2232,9 +2234,21 @@ In the stacked layout, **Space** first opens a closed post. **Enter** or a
 double-click opens the post in the Reader. Click a `>>` quote to jump to its post
 and use **Replies** to see who answered. **Esc** first closes a displayed preview or compact answer.
 In the stacked layout, the next **Esc** closes the open post. **Esc** closes
-Details once no inner step remains. In the **Media** grid, **Enter** jumps to
-the selected file’s post when the split layout is available. Double-click
-opens the gallery.
+Details once no inner step remains. In the **Media** grid, **←/→** move across
+row breaks and **↑/↓** move by row; **Space** selects or deselects a tile for the
+stage, and **Enter** or a double-click opens the gallery at that tile. On the
+**Media** stage, **←/→** browse media, **Space** plays or pauses a video (it does
+not open the gallery on a still image), **Enter** opens the gallery, and **Esc**
+closes the stage.
+
+| Key | Downloads Media grid | Downloads Media stage |
+| --- | --- | --- |
+| ← / → | Previous / next tile across row breaks | Previous / next medium |
+| ↑ / ↓ | Previous / next row | — |
+| Space | Select or deselect tile (open or close stage) | Play or pause video (no gallery on still image) |
+| Enter | Open gallery at focused tile | Open gallery at staged medium |
+| P | Enlarge tile preview | — |
+| Esc | Close tile preview, then stage, then Details | Close stage and return focus to grid |
 
 **Deutsch:** **Downloads → Details** zeigt Status, Fortschritt und Aktionen
 sowie die Reiter **Infos**, **Probleme**, **Posts** und **Medien**. **Probleme**
@@ -2277,8 +2291,21 @@ Videos. Im gestapelten Aufbau öffnet **Leertaste** zuerst einen geschlossenen P
 springt zum zitierten Post. **Antworten** zeigt, wer darauf geantwortet hat. **Esc**
 schließt zuerst eine Vorschau oder eine kompakte Antwort. Im gestapelten Aufbau schließt das nächste
 **Esc** den geöffneten Post. Sind diese Schritte erledigt, schließt **Esc** die
-Details. Im Raster unter **Medien** springt **Enter** zum Post der ausgewählten
-Datei, wenn der geteilte Leseaufbau verfügbar ist. Ein Doppelklick öffnet die Galerie.
+Details. Im Raster unter **Medien** laufen **←/→** über Zeilenenden weiter und
+**↑/↓** wechseln zeilenweise; **Leertaste** wählt eine Kachel für die Bühne an
+oder ab, und **Enter** oder Doppelklick öffnet die Galerie bei dieser Kachel. Auf
+der **Medien**-Bühne blättern **←/→**, **Leertaste** startet oder pausiert ein
+Video (auf einem Standbild öffnet sie keine Galerie), **Enter** öffnet die Galerie
+und **Esc** schließt die Bühne.
+
+| Taste | Downloads-Medienraster | Downloads-Medienbühne |
+| --- | --- | --- |
+| ← / → | Vorige / nächste Kachel über Zeilenenden | Voriges / nächstes Medium |
+| ↑ / ↓ | Vorige / nächste Zeile | — |
+| Leertaste | Kachel für die Bühne an- oder abwählen | Video abspielen / pausieren (keine Galerie bei Standbild) |
+| Enter | Galerie bei fokussierter Kachel öffnen | Galerie beim gezeigten Medium öffnen |
+| P | Kachelvorschau vergrößern | — |
+| Esc | Kachelvorschau, dann Bühne, dann Details schließen | Bühne schließen und Fokus ins Raster geben |
 
 ### Gallery filmstrip / Filmstreifen in der Galerie
 

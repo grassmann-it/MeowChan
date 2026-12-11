@@ -1507,13 +1507,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(inspector.IsVisible);
             Assert.True(media.IsKeyboardFocusWithin);
 
-            // Enter on stage, double-click on tile, and single-click on stage picture open the gallery at that position.
+            // Space on a still-image stage stays passive; Enter on stage, double-click on tile, and single-click on stage picture open the gallery.
             media.ScrollIntoView(2);
             downloads.Layout();
             Tap(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(2)), InputElement.TappedEvent);
             await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && stage.Shown != null, "stage ready for gallery open");
             Assert.True(stage.Focus());
             GalleryEntry expected = Assert.IsType<GalleryEntry>(media.SelectedItem);
+            Press(window, Key.Space);
+            Assert.False(gallery.IsVisible);
+            Assert.True(stageHost.IsEffectivelyVisible);
+            Assert.Equal(2, media.SelectedIndex);
             Press(window, Key.Enter);
             await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
                 "the gallery at the staged attachment");
@@ -1538,6 +1542,88 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        });
+
+    [Fact]
+    public Task KeyboardOnlyThreadSelectionWalksTwentyMediaTilesAcrossRowsOpensGalleryAndRestoresExactFocusedTile() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            Border panel = downloads.Find<Border>("WorkspaceInspector");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+
+            int startIndex = window.VisibleThreads.ToList().FindIndex(row => row.Snapshot.Id.Thread == "44");
+            int targetIndex = window.VisibleThreads.ToList().FindIndex(row => row.Snapshot.Id.Thread == "43");
+            Assert.InRange(startIndex, 0, 1);
+            Assert.InRange(targetIndex, 0, 1);
+            Assert.NotEqual(startIndex, targetIndex);
+            downloads.Threads.SelectedIndex = startIndex;
+            downloads.Threads.CurrentColumn = downloads.Threads.Columns.First(column => column.IsVisible);
+            downloads.Layout();
+            Assert.True(downloads.Threads.Focus(NavigationMethod.Tab));
+            Assert.Equal("44", Assert.Single(window.SelectedThreadsForTests()).Snapshot.Id.Thread);
+
+            Press(window, targetIndex < startIndex ? Key.Up : Key.Down);
+            Assert.Equal("43", Assert.Single(window.SelectedThreadsForTests()).Snapshot.Id.Thread);
+
+            KeyGesture details = CommandBindings.Gesture("thread.details")!;
+            if (panel.IsVisible) Press(window, details.Key, details.KeyModifiers);
+            Assert.False(panel.IsVisible);
+            Assert.True(downloads.Threads.Focus(NavigationMethod.Tab));
+            Press(window, details.Key, details.KeyModifiers);
+            Assert.True(panel.IsVisible);
+
+            await UntilAsync(downloads, () => media.IsEffectivelyVisible && media.ItemCount == 20
+                && media.ContainerFromIndex(0) is ListBoxItem, "twenty saved images in the unselected Media grid");
+
+            for (int tab = 0; tab < 6 && !media.IsKeyboardFocusWithin; tab++)
+                Press(window, Key.Tab);
+            Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(0)), window.FocusManager?.GetFocusedElement());
+
+            Press(window, Key.Space);
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible && window.InspectorMediaStage != null && media.SelectedIndex == 0,
+                "stage opened on the first tile via Space");
+            MediaTilePanel tilePanel = Assert.IsType<MediaTilePanel>(media.ItemsPanelRoot);
+            Assert.InRange(tilePanel.Columns, 2, 6);
+
+            int crossedRowBreaks = 0;
+            for (int step = 1; step < 20; step++)
+            {
+                int columnsBefore = tilePanel.Columns;
+                Press(window, Key.Right);
+                Assert.Equal(step, media.SelectedIndex);
+                Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(step)), window.FocusManager?.GetFocusedElement());
+                if (step % columnsBefore == 0)
+                {
+                    crossedRowBreaks++;
+                    Press(window, Key.Left);
+                    Assert.Equal(step - 1, media.SelectedIndex);
+                    Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(step - 1)), window.FocusManager?.GetFocusedElement());
+                    Press(window, Key.Right);
+                    Assert.Equal(step, media.SelectedIndex);
+                    Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(step)), window.FocusManager?.GetFocusedElement());
+                }
+            }
+            Assert.True(crossedRowBreaks >= 3, $"Expected multiple row-edge crossings across 20 images, got {crossedRowBreaks}.");
+
+            GalleryEntry twentieth = Assert.IsType<GalleryEntry>(media.Items[19]);
+            Press(window, Key.Enter);
+            await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+                && viewer.CurrentEntry?.EntryKey == twentieth.EntryKey, "the gallery opened at the 20th image");
+
+            Press(window, Key.Escape);
+            await UntilAsync(downloads, () => !gallery.IsVisible && stageHost.IsEffectivelyVisible,
+                "closing the gallery back to the Downloads Media grid");
+            Assert.Equal(19, media.SelectedIndex);
+            Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(19)), window.FocusManager?.GetFocusedElement());
+            cycles.AssertNoCycles("twenty-image keyboard walk and gallery return");
+        }, twoThreads: true, additionalImages: 14, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            config.DownloadsInspectorDockWidth = 480;
+            config.InspectorStartupTab = InspectorDetailTab.Media;
         });
 
     [Theory]
@@ -1603,6 +1689,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Click(bar.Seek, 0.75);
         await UntilAsync(downloads, () => player.PositionMs > 6_000 && !player.IsSeekInteracting, "the timeline jump");
         Assert.False(gallery.IsVisible);
+
+        Assert.True(stage.Focus());
+        Press(window, Key.Enter);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
+            "the gallery at the staged video via Enter");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && slot.Player?.TransportControl.IsEffectivelyVisible == true,
+            "the video and transport returning after Enter gallery close");
 
         Click(stage.Frame);
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
@@ -2772,7 +2866,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
         bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,
-        bool gifOnNewestPost = false, bool unreadableFavorites = false)
+        bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -2798,7 +2892,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             try
             {
                 // Every attachment matches its asset by id and URL (a legacy capture).
-                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia, gifOnNewestPost);
+                CapturedAttachment[] attachments = await MediaAsync(media, videoOnNewestPost, mixedPost, extraMedia, gifOnNewestPost, additionalImages);
                 CapturedAttachment[] finalAttachments = attachments[5..];
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
@@ -2865,13 +2959,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     private static async Task<CapturedAttachment[]> MediaAsync(string directory, bool videoOnNewestPost, bool mixedPost, bool extraMedia,
-        bool gifOnNewestPost)
+        bool gifOnNewestPost, int additionalImages = 0)
     {
         Dictionary<string, object> entries = new();
         List<CapturedAttachment> attachments = new();
         List<string> names = ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"];
         if (extraMedia) names.Add("g.png");
-        // The images are grouped by post, with an optional second image in the last group.
+        for (int extra = 1; extra <= additionalImages; extra++) names.Add($"extra-{extra:D2}.png");
+        // The images are grouped by post, with optional extra images in the last group.
         int[] positions = [1, 2, 1, 2, 3, 1, 2];
         for (int i = 0; i < names.Count; i++)
         {
@@ -2899,7 +2994,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), Md5 = Convert.ToBase64String(MD5.HashData(bytes)),
                 OriginalFileName = name
             };
-            attachments.Add(new CapturedAttachment(positions[i], identifier, "original", url, name));
+            int position = i < positions.Length ? positions[i] : i - 4;
+            attachments.Add(new CapturedAttachment(position, identifier, "original", url, name));
         }
         await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
             JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
