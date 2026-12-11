@@ -113,7 +113,9 @@ public sealed class MenuItemTemplateQuickWinTests
             Settle(menu);
             Assert.Same(enabledSub, menu.SelectedItem);
             Assert.True(enabledSub.IsSelected);
-            Assert.Equal(ResourceColor(enabledSub, "Workspace.Text"), ColorOf(enabledChevron.Foreground));
+            Color selectedChevron = ResourceColor(enabledSub, "Workspace.Text");
+            Assert.Equal(selectedChevron, ColorOf(enabledChevron.Foreground));
+            Assert.Equal(selectedChevron, ColorOf(Assert.IsType<Avalonia.Controls.Shapes.Path>(enabledChevron.Child).Stroke));
 
             menu.SelectedItem = null;
             Settle(enabledSub);
