@@ -6,10 +6,10 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
-using SettingsChoice = MeowChan.SettingsEditor.SettingsChoice;
 
 namespace MeowChan.Desktop.Views.Settings;
 

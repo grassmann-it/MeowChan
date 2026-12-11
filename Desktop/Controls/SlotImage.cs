@@ -11,7 +11,11 @@ internal sealed class SlotImage : Image
 {
     private readonly SlotSource _source = new();
 
-    internal SlotImage() => Source = _source;
+    internal SlotImage()
+    {
+        Stretch = Stretch.Fill;
+        Source = _source;
+    }
 
     protected override Type StyleKeyOverride => typeof(Image);
 
@@ -19,12 +23,6 @@ internal sealed class SlotImage : Image
     protected override Size ArrangeOverride(Size finalSize) => finalSize;
 
     internal Rect PictureBounds => MediaSlotGeometry.Letterbox(Bounds.Size, MediaSlotGeometry.AspectOf(Bitmap), alignLeft: true);
-
-    public override void Render(DrawingContext context)
-    {
-        if (Bitmap is { } bitmap && Bounds.Width > 0 && Bounds.Height > 0)
-            _source.Draw(context, new Rect(bitmap.Size), PictureBounds);
-    }
 
     internal Bitmap? Bitmap
     {
@@ -40,11 +38,13 @@ internal sealed class SlotImage : Image
     private sealed class SlotSource : IImage
     {
         internal Bitmap? Bitmap { get; set; }
-        public Size Size => Bitmap?.Size ?? new Size(1, 1);
+        public Size Size => new(1, 1);
 
         public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
         {
-            if (Bitmap is { } bitmap) context.DrawImage(bitmap, sourceRect, destRect);
+            if (Bitmap is not { } bitmap || destRect.Width <= 0 || destRect.Height <= 0) return;
+            Rect picture = MediaSlotGeometry.Letterbox(destRect.Size, MediaSlotGeometry.AspectOf(bitmap), alignLeft: true);
+            context.DrawImage(bitmap, new Rect(bitmap.Size), new Rect(destRect.X + picture.X, destRect.Y + picture.Y, picture.Width, picture.Height));
         }
     }
 }
