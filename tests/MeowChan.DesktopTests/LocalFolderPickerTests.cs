@@ -30,7 +30,8 @@ public sealed class LocalFolderPickerTests
         string input = missingChild ? Path.Combine(folderPath, "missing", "new") : folderPath;
 
         Assert.Equal(LocalFolderPickStatus.Cancelled, (await LocalFolderPicker.PickAsync(provider, "Pick", input)).Status);
-        Assert.Equal(folderPath, provider.RequestedStartPath?.LocalPath);
+        Assert.Equal(Path.TrimEndingDirectorySeparator(folderPath),
+            Path.TrimEndingDirectorySeparator(Assert.IsType<Uri>(provider.RequestedStartPath).LocalPath));
         Assert.Same(folder, provider.SuggestedStartLocation);
         Assert.True(folder.Disposed);
         if (missingChild) Assert.False(Directory.Exists(input));

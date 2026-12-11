@@ -219,8 +219,9 @@ public sealed class MediaLibraryBadgeTests : IDisposable
     }
 
     [Fact]
-    public void TheMediaPageAnchorsItsBadgesToTheSlotAndAPortraitAndALandscapeTileCarryThemAtTheSameHeight()
+    public void TheMediaPageAnchorsItsBadgesToTheSlotAndAPortraitAndALandscapeTileCarryThemAtTheSameHeight() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         Assert.Equal(MediaBadgeAnchor.Slot, MediaBadgeOptions.MediaPage.Anchor);
         var portrait = Lay(2d / 3, true, MediaBadgeOptions.MediaPage);
         var landscape = Lay(16d / 9, true, MediaBadgeOptions.MediaPage);
@@ -236,18 +237,19 @@ public sealed class MediaLibraryBadgeTests : IDisposable
         Assert.Equal(Chips(portrait.Plan), Chips(square.Plan));
         // The mark follows the picture: a landscape picture has a smaller circle than a portrait one of the same slot (the shorter side differs).
         Assert.True(landscape.Play.Width > portrait.Play.Width);
-    }
+    });
 
     [Fact]
-    public void WithThePictureAnchorTheOldPlaceOnTheLetterboxedPictureIsKept()
+    public void WithThePictureAnchorTheOldPlaceOnTheLetterboxedPictureIsKept() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaBadgeOptions picture = MediaBadgeOptions.MediaPage with { Anchor = MediaBadgeAnchor.Picture };
         var portrait = Lay(2d / 3, false, picture);
         var landscape = Lay(16d / 9, false, picture);
         Assert.Equal(80, portrait.Badges.Width, 1);          // 120 x 2/3: the view hugs the picture
         Assert.True(landscape.Badges.Height < 120);
         Assert.NotEqual(portrait.Badges.Top, landscape.Badges.Top);   // the old behaviour: another height per picture shape
-    }
+    });
 
     [Fact]
     public void TheTileArrangesBadgesCheckAndStarOnTheSlotsCorners() => BooruComponentDispatcher.Run(() =>
