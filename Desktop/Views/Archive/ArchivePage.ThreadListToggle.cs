@@ -12,11 +12,7 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// The reader toolbar's "Threads" switch: the archive's thread list on or off while the window is wide enough for list and
-// reader side by side. It reuses the narrow-window path of UpdateLayoutMode (list column and splitter collapse, the reader takes the width); the width
-// the list had stays in ArchiveSplitWidth. A narrow window has its own "Back to the thread list" and keeps it; the large reader hosts the reader
-// elsewhere. The state is Config.ArchiveThreadListHidden (default off, no default shortcut). With the list hidden there is no Left/Right
-// thread stepping (the list owns that scope); the large reader keeps its own.
+// The Threads switch collapses the list and splitter in both reader hosts and retains the saved splitter width.
 public partial class ArchivePage
 {
     private const string ThreadListCommandId = "archive.thread-list.toggle";
@@ -32,11 +28,11 @@ public partial class ArchivePage
         set { if (_threadListHidden == value) return; _threadListHidden = value; UpdateLayoutMode(); }
     }
 
-    /// <summary>Whether the list pane is hidden by the switch right now (a narrow window or the large reader never counts: they have their own paths).</summary>
-    internal bool IsThreadListHiddenBySwitch => _threadListHidden && CanShowArchivePreviewBesideList && !_largeReader;
+    /// <summary>Whether the switch is hiding the list at the current width.</summary>
+    internal bool IsThreadListHiddenBySwitch => _threadListHidden && CanShowArchivePreviewBesideList;
 
-    /// <summary>Whether the switch is offered: wide enough for list and reader side by side, embedded reader.</summary>
-    internal bool CanToggleThreadList => !_ended && !_largeReader && CanShowArchivePreviewBesideList;
+    /// <summary>Whether the reader is wide enough for the thread list and the posts.</summary>
+    internal bool CanToggleThreadList => !_ended && CanShowArchivePreviewBesideList;
 
     private void InitializeThreadListToggle()
     {
@@ -71,6 +67,7 @@ public partial class ArchivePage
     /// <summary>Visibility, state, tooltip and name of the switch; called by the layout and by the language refresh.</summary>
     private void RefreshThreadListToggle()
     {
+        DescribeThreadListHeader();
         if (ArchiveThreadListToggle is not { } button) return;
         bool offered = CanToggleThreadList;
         bool listShown = !IsThreadListHiddenBySwitch;

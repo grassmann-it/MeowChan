@@ -866,12 +866,12 @@ public partial class MainWindow
 
     internal bool TryCancelWorkspaceDockDrag()
     {
-        if (_largeReaderOpen) return _archivePage?.TryCancelMediaSidebarDrag() == true;
+        if (_largeReaderOpen) return _archivePage?.TryCancelReaderDockDrag() == true;
         return _selectedPage switch
         {
             WorkspacePage.Downloads => TryCancelDownloadsDockDrag(),
             WorkspacePage.Media => _mediaPage?.TryCancelPanelDrag() == true,
-            WorkspacePage.Archive => _archivePage?.TryCancelMediaSidebarDrag() == true,
+            WorkspacePage.Archive => _archivePage?.TryCancelReaderDockDrag() == true,
             WorkspacePage.Tagging => _taggingPage?.TryCancelPanelDockDrag() == true,
             WorkspacePage.Booru => _booruPage?.View.TryCancelMediaSidebarDrag() == true,
             _ => false

@@ -57,7 +57,7 @@ public partial class ArchivePage
     private AdaptiveMediaDockState ActiveMediaSidebarDockState => _largeReader ? _largeMediaSidebarDockState : _archiveMediaSidebarDockState;
     private int _paneSplitColumn = 2;
     private IDisposable? _frameTabScope;
-    private bool _tabScopeOnFrame;
+    private Grid? _largeReaderTabScope;
     private readonly ReaderMediaFollowThrottle _sidebarThrottle = new();
     private DispatcherTimer? _sidebarFollowTimer, _sidebarAnnounceTimer;
     private CancellationTokenSource? _sidebarLoading;
@@ -148,6 +148,7 @@ public partial class ArchivePage
         if (_largeReader) ReaderHostingStep("wrap.03");
         frame.Children.Add(pane);
         if (_largeReader) ReaderHostingStep("wrap.04");
+        Grid layout = MountLargeReaderThreadList(frame);
         _mediaSidebarAppliedWidth = double.NaN;
         if (_largeReader) ReaderHostingStep("wrap.05");
         LayoutMediaSidebar(force: true);
@@ -155,20 +156,21 @@ public partial class ArchivePage
         // The move kept the picture for this host; a large reader that does not show the sidebar gives it back.
         if (!_mediaSidebarShown) ReleaseKeptMediaSidebarPicture();
         if (_largeReader) ReaderHostingStep("wrap.07");
-        return frame;
+        return layout;
     }
 
     /// <summary>Takes the pane out of the frame again; the sidebar gives its picture back (the archive view lays it out once the pane is back).</summary>
     private Grid UnwrapLargeReader(Control content)
     {
         Grid pane = ArchiveReaderPane;
-        if (_largeReaderFrame is { } frame && ReferenceEquals(content, frame))
+        if (_largeReaderFrame is { } frame && ReferenceEquals(content, _largeReaderLayout))
         {
+            ReturnThreadListToArchive();
             frame.Children.Remove(pane);
             ReleaseLargeReaderPreviewRoot();
             _frameTabScope?.Dispose();
             _frameTabScope = null;
-            _tabScopeOnFrame = false;
+            _largeReaderTabScope = null;
             // The picture stays for the archive view, which shows the same medium at once if it shows the sidebar; otherwise it is given back then.
             if (_mediaSidebarShown) SetMediaSidebarShown(false, keepPicture: true);
             Dispatcher.UIThread.Post(() =>
@@ -488,8 +490,14 @@ public partial class ArchivePage
 
     // The host spans posts and media. Its width remains the input when either column is hidden or resized.
     // The window supplies a provisional width before the detached host's first layout.
-    private double MediaSidebarReaderWidth(double hostWidth, bool? previousCollapse) =>
-        hostWidth > 0 || !_largeReader || previousCollapse.HasValue ? hostWidth : TopLevel.GetTopLevel(this)?.ClientSize.Width ?? 0;
+    private double MediaSidebarReaderWidth(double hostWidth, bool? previousCollapse)
+    {
+        if (hostWidth > 0 || !_largeReader || previousCollapse.HasValue) return hostWidth;
+        double provisional = ThreadListViewportWidth;
+        if (_largeReaderLayout is { } layout && ArchiveSplitter.IsVisible && ReferenceEquals(ArchiveListPane.Parent, layout))
+            provisional -= layout.ColumnDefinitions[ThreadListColumn].Width.Value + 3 * ArchiveSplitGap;
+        return Math.Max(0, provisional);
+    }
 
     private double MediaSidebarAvailableHeight(double rawHostHeight, bool? previousBottom)
     {
@@ -723,21 +731,20 @@ public partial class ArchivePage
         if (focusLost) FocusSelectedPostOrList();
     }
 
-    // The detached reader keeps one Tab cycle: around the pane alone, or around pane and sidebar while the sidebar is shown.
+    // One tab cycle across the thread list, posts and media sidebar in the large reader.
     private void UpdateLargeReaderTabScope(bool sidebarShown)
     {
-        if (!_largeReader || _largeReaderFrame is not { } frame || sidebarShown == _tabScopeOnFrame) return;
+        if (!_largeReader || _largeReaderLayout is not { } host || _largeReaderFrame is not { } frame) return;
         Grid pane = ArchiveReaderPane;
+        Grid scope = ArchiveListPane.IsVisible ? host : sidebarShown ? frame : pane;
+        if (ReferenceEquals(scope, _largeReaderTabScope)) return;
         _readerTabScope?.Dispose();
         _frameTabScope?.Dispose();
-        _frameTabScope = null;
-        if (sidebarShown)
-        {
-            _readerTabScope = pane.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Continue, BindingPriority.Animation);
-            _frameTabScope = frame.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Cycle, BindingPriority.Animation);
-        }
-        else _readerTabScope = pane.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Cycle, BindingPriority.Animation);
-        _tabScopeOnFrame = sidebarShown;
+        _readerTabScope = pane.SetValue(KeyboardNavigation.TabNavigationProperty,
+            scope == pane ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Continue, BindingPriority.Animation);
+        _frameTabScope = scope == pane ? null : scope.SetValue(KeyboardNavigation.TabNavigationProperty,
+            KeyboardNavigationMode.Cycle, BindingPriority.Animation);
+        _largeReaderTabScope = scope;
     }
 
     private void SetMediaSidebarShown(bool shown, bool keepPicture = false)
@@ -824,7 +831,8 @@ public partial class ArchivePage
     {
         ActiveMediaSidebarDockState.ClearDrag();
         _readerDisplayPreferences.Media = ReaderMedia with { SidebarLayoutLocked = locked };
-        _sidebarDock?.RefreshGrip();
+        _sidebarDock?.RefreshHeader();
+        DescribeThreadListHeader();
         LayoutMediaSidebar();
         if (SaveReaderMediaSwitches is { } save)
             OpenActions.Start(() => SaveMediaSwitchAsync(save(

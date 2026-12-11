@@ -37,7 +37,10 @@ internal static class ReaderMediaSidebarChecks
         ContentControl host = window.FindControl<ContentControl>("ReaderHost")!;
         await Program.WaitUntilAsync(() => host.IsVisible && !page.IsBusy);
         await page.MediaLoadTask;
-        Require(host.Content is Grid { Name: "ReaderLargeFrame" } && pane.Parent == host.Content, "The large reader is not framed for the sidebar.");
+        Require(ReaderUxChecks.HostsLargeReader(host, page), "The large reader layout did not host both the thread list and the media frame.");
+        Grid layout = (Grid)host.Content!;
+        Grid frame = (Grid)pane.Parent!;
+        Control threads = page.FindControl<Control>("ArchiveListPane")!;
         // On by default: the large reader shows the sidebar at once. It is switched off once for the plain-pane checks and back on below.
         await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.MediaSidebar!.IsEffectivelyVisible);
         ReaderMediaSidebar sidebar = page.MediaSidebar!;
@@ -117,8 +120,8 @@ internal static class ReaderMediaSidebarChecks
 
         page.ToggleMediaSidebar();
         await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
-        Require(!page.IsMediaSidebarShown && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Cycle,
-            "Without the sidebar the pane lost its own Tab cycle.");
+        Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : pane) == KeyboardNavigationMode.Cycle,
+            "Without the sidebar the reader lost its Tab cycle.");
 
         // R11/RL1: while the sidebar is off and the reader wide enough, its row in the settings popover names the shortcut (and nothing turned it on).
         await ReaderSettingsProbe.CheckGearRoutesAsync(page, window);
@@ -132,9 +135,8 @@ internal static class ReaderMediaSidebarChecks
         {
             page.ToggleMediaSidebar();
             await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.MediaSidebar!.IsEffectivelyVisible);
-            Grid frame = (Grid)host.Content!;
             Require(page.FocusedMediaPresentedElsewhere, "The inline enlargement did not step back for the sidebar.");
-            Require(KeyboardNavigation.GetTabNavigation(frame) == KeyboardNavigationMode.Cycle
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : frame) == KeyboardNavigationMode.Cycle
                 && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "Tab does not reach the sidebar.");
             Require(Grid.GetColumn(sidebar) == 2 && Grid.GetColumn(pane) == 0, "The default side is not right.");
             await CheckFullHeightAsync(sidebar, frame);
@@ -253,13 +255,14 @@ internal static class ReaderMediaSidebarChecks
                 "Escape in the sidebar closed the reader or switched the sidebar off.");
             Require(!sidebar.IsKeyboardFocusWithin && pane.IsKeyboardFocusWithin, "Escape in the sidebar did not take the focus back to the posts.");
             // RD-01: the sidebar stays shown, so pane and sidebar keep their one shared Tab cycle (the frame cycles, the pane continues into it).
-            Require(KeyboardNavigation.GetTabNavigation(frame) == KeyboardNavigationMode.Cycle
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : frame) == KeyboardNavigationMode.Cycle
                 && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "After Escape in the sidebar Tab no longer reaches the sidebar.");
             // The live close control switches the sidebar off and gives the pane its own Tab cycle back.
             using (MediaNativeInput native = new(window))
                 await native.ClickAsync(Find<Button>("ReaderMediaSidebarClose"));
             await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
-            Require(KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Cycle, "The pane did not get its Tab cycle back when the sidebar was switched off.");
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : pane) == KeyboardNavigationMode.Cycle,
+                "The reader did not get its Tab cycle back when the sidebar was switched off.");
         }
         finally
         {

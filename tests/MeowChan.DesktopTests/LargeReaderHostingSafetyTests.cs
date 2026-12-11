@@ -260,7 +260,14 @@ public sealed class LargeReaderHostingSafetyTests
         Assert.Null(host.Content);
         Assert.False(host.IsVisible);
         Assert.False(page.IsLargeReader);
-        Assert.Same(page.FindControl<Grid>("ArchiveSplit"), pane.Parent);
+        Grid split = page.FindControl<Grid>("ArchiveSplit")!;
+        Assert.Same(split, pane.Parent);
+        Control list = page.FindControl<Grid>("ArchiveListPane")!;
+        Control splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
+        Assert.Same(split, list.Parent);
+        Assert.Same(split, splitter.Parent);
+        AssertOneOwner(root, list);
+        AssertOneOwner(root, splitter);
         Assert.Same(page.FindControl<Grid>("ArchiveRoot"), export.Parent);
         AssertOneOwner(root, pane);
         AssertOneOwner(root, export);

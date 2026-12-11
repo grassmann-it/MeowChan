@@ -437,14 +437,6 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal Control HeaderRow => _header;
     internal void InsertLayoutLock(Control indicator) => _header.InsertLayoutLock(indicator);
 
-    internal void SetHeaderDragAffordance(Cursor? cursor, string? hint)
-    {
-        _header.Background = Brushes.Transparent;
-        _header.Cursor = cursor;
-        ToolTip.SetTip(_header, hint);
-        AutomationProperties.SetHelpText(_header, hint);
-    }
-
     internal MediaPositionPill PositionPill => _positionPill;
     internal TextBlock Title => _heading;
     internal Func<Control, CancellationToken, Task>? OpenTagsAsync { get; set; }
@@ -1010,7 +1002,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             }
             if (!Current() || !anchor.IsEffectivelyVisible) return;
             // Tagging's side edit button is hidden when the bottom dock takes over.
-            if (!UsesTagFlyout && DockDragGrip is { IsEffectivelyVisible: true } grip) anchor = grip;
+            if (!UsesTagFlyout && DockDragHeader is { IsEffectivelyVisible: true } header) anchor = header;
             _tagEditorAnchor = anchor;
             anchor.Classes.Set("dock-stage-active", _mediaPostDock != null);
             anchorPath = anchor.GetSelfAndVisualAncestors().ToArray();

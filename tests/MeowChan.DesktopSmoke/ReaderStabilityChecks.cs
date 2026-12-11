@@ -202,6 +202,8 @@ internal static class ReaderStabilityChecks
         // the enclosing frame correctly owns the cycle instead; explicitly choose
         // pane-only layout here, after the unchanged sidebar/navigation coverage.
         ReaderMediaPreferences previousMedia = ReaderSmokeSetup.Choose(page, sidebar: false);
+        bool threadListWasHidden = page.ArchiveThreadListHiddenPreference;
+        page.ArchiveThreadListHiddenPreference = true;
         Exception? tabFailure = null;
         try
         {
@@ -221,6 +223,7 @@ internal static class ReaderStabilityChecks
             await SmokeCleanup.RunAsync(tabFailure, () =>
             {
                 pane.ClearValue(KeyboardNavigation.TabNavigationProperty);
+                page.ArchiveThreadListHiddenPreference = threadListWasHidden;
                 ReaderSmokeSetup.Restore(page, previousMedia);
                 return Task.CompletedTask;
             }, error => Console.Error.WriteLine("SMOKE cleanup failed restoring reader Tab fixture: " + error));

@@ -320,7 +320,7 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitForEditorAsync();
         fixture.Window.PlatformImpl!.Activated?.Invoke();
         ReaderMediaSidebar sidebar = fixture.Panel;
-        Control grip = Assert.IsAssignableFrom<Control>(sidebar.DockDragGrip);
+        Control grip = Assert.IsAssignableFrom<Control>(sidebar.DockDragHeader);
         Grid host = Assert.IsType<Grid>(sidebar.GetVisualParent());
         fixture.Click(fixture.Find<Button>(sidebar, EditId));
         await fixture.WaitForPopoverAsync();

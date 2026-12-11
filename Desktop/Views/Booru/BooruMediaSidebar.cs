@@ -186,11 +186,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Button StageGallery { get; } = new() { Name = "BooruMediaStageGallery" };
     internal Control HeaderRow => _header;
 
-    internal void InsertDockGrip(Control grip)
+    internal void InsertLayoutLock(Control indicator)
     {
-        SetColumn(grip, 5);
-        SetRowSpan(grip, 2);
-        _header.Children.Insert(_header.Children.IndexOf(Close), grip);
+        SetColumn(indicator, 5);
+        SetRowSpan(indicator, 2);
+        _header.Children.Insert(_header.Children.IndexOf(Close), indicator);
     }
 
     internal ContentControl Tags { get; } = new()

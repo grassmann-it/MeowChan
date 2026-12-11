@@ -166,6 +166,8 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested) return false;
         if (MediaLayoutMenu.Apply(rowId, new MediaPageLayoutChoice(_layout, _panelPlacement, _panelDockHeight, _layoutLocked)) is not { } next)
             return false;
+        if (rowId is MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)
+            next = next with { Layout = ResolveTagListSide(next.Layout) };
         ApplyLayoutChoice(next, save);
         return true;
     }
@@ -262,6 +264,7 @@ public sealed partial class MediaPage
         row.Children.Add(tagList); row.Children.Add(_tagHandle); row.Children.Add(content);
         _bodyRow = row;
         _bodySurface = surface;
+        InitializeTagListDrag();
         // The direction sets the resize cursor, which needs the platform: it is set once the handle is shown.
         _tagHandle.AttachedToVisualTree += (_, _) => ApplyTagHandleCursor();
         _tagHandle.AddHandler(PointerPressedEvent, (_, e) => { if (_layoutLocked) e.Handled = true; }, RoutingStrategies.Tunnel);
@@ -388,7 +391,8 @@ public sealed partial class MediaPage
         _panelHandle.IsEnabled = unlocked;
         _panelHandle.Focusable = unlocked;
         ApplyTagHandleCursor();
-        UpdatePanelDragGrip();
+        UpdatePanelDragHeader();
+        UpdateTagListDragHeader();
         if (restoreGridFocus && handleFocusLost && _layoutInstalled)
             FocusGrid();
         return handleFocusLost;

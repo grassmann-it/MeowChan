@@ -375,6 +375,9 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
     private static double PanelFixedWidth(double tagListWidth, bool toolbarShown, bool stackedToolbar = false) => MinimumContentWidth(toolbarShown, stackedToolbar) + PanelChrome
         + (tagListWidth > 0 ? MediaPageLayoutPlan.BodyChrome + tagListWidth : 2 * MediaToolbarLayout.HorizontalMargin);
 
+    internal static bool FitsSavedWidths(MediaPageLayout layout, double bodyWidth, bool toolbarShown, bool stackedToolbar) =>
+        bodyWidth >= PanelFixedWidth(layout.TagListWidth, toolbarShown, stackedToolbar) + layout.PanelWidth;
+
     internal static MediaPanelColumns Of(MediaPageLayout layout, double bodyWidth, int minimumPageWidth, bool toolbarShown = true)
     {
         ArgumentNullException.ThrowIfNull(layout);

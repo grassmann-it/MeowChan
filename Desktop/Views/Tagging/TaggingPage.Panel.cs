@@ -165,7 +165,7 @@ public sealed partial class TaggingPage
         if (_queueWork.Ended || _panelLayoutLocked == locked) return;
         _panelLayoutLocked = locked;
         _panelDockState.ClearDrag();
-        _taggingDock?.RefreshGrip();
+        _taggingDock?.RefreshHeader();
         ApplyPanelLayout();
         if (save) SavePanelLayoutLock?.Invoke(locked);
     }

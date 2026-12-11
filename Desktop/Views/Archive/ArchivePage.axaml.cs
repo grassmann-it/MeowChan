@@ -213,6 +213,7 @@ public partial class ArchivePage : UserControl
         {
             InitializeReaderToolbarIcons();
             InitializeThreadListToggle();
+            InitializeThreadListDock();
         }
         InitializeToolbarCustomization();
         using (PerformanceDiagnostics.Measure("archive.page.ctor.list"))
@@ -1636,7 +1637,7 @@ public partial class ArchivePage : UserControl
             UpdateSavedMediaTabHeader();
         })).Request();
     }
-    private bool CanShowArchivePreviewBesideList => Bounds.Width >= (_archiveLayout == "Table" ? 1450 : 1000);
+    private bool CanShowArchivePreviewBesideList => ThreadListViewportWidth >= (_archiveLayout == "Table" ? 1450 : 1000);
     private void OnArchiveFavoritesFilterChanged(object? sender, RoutedEventArgs e)
     {
         bool favoritesOnly = ArchiveFavoritesFilter.IsChecked == true;
@@ -1655,7 +1656,7 @@ public partial class ArchivePage : UserControl
     private async void OnArchiveSplitKeyUp(object? sender, KeyEventArgs e) => await SaveArchiveSplitAsync();
     private async Task SaveArchiveSplitAsync()
     {
-        ColumnDefinition list = ArchiveSplit.ColumnDefinitions[0];
+        ColumnDefinition list = ThreadListHost.ColumnDefinitions[ThreadListColumn];
         if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
         double width = Config.NormalizeArchiveSplitWidth(list.Width.Value);
         _archiveSplitWidth = width;
@@ -1682,36 +1683,18 @@ public partial class ArchivePage : UserControl
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
         ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
-        Grid split = ArchiveSplit;
         // Keep the wide split stable before the first selection. Reflowing the list
         // after a click moves rows under the pointer and breaks rapid Ctrl selection.
-        bool beside = !narrow;
         // Retain both tracks across size changes; replacing the definitions
         // during layout can invalidate Avalonia's in-progress measure ranges.
         // The thread list switch (21.11.): side by side with the list hidden, the list column and the splitter collapse like the narrow path's;
         // the saved width stays in _archiveSplitWidth.
         bool listOff = IsThreadListHiddenBySwitch;
-        bool listColumn = beside && !listOff;
-        const double splitGap = 6;
-        ColumnDefinition list = split.ColumnDefinitions[0];
-        // A saved wide list must leave enough room for the reader when the window shrinks.
-        // Keep the saved width so the list can grow again with the window.
-        Thickness inset = ArchiveRoot.Margin;
-        list.MaxWidth = listColumn
-            ? Math.Clamp(Bounds.Width - inset.Left - inset.Right - 3 * splitGap - ReaderMediaSidebarRules.PostsMinimumWidth,
-                Config.ArchiveSplitWidthMinimum, Config.ArchiveSplitWidthMaximum)
-            : double.PositiveInfinity;
-        list.Width = new GridLength(listColumn ? Math.Min(ArchiveListPaneWidth, list.MaxWidth) : 0);
-        split.ColumnDefinitions[1].Width = new GridLength(listColumn ? splitGap : 0);
-        split.ColumnSpacing = listColumn ? splitGap : 0;
-        // The shared footer row aligns both pane edges only side by side. Stacked,
-        // a hidden list footer must not reserve blank height below the reader.
-        Grid.SetIsSharedSizeScope(split, listColumn);
-        Grid.SetColumn(ArchiveListPane, beside ? 0 : 2);
-        ArchiveSplitter.IsVisible = listColumn;
+        if (!_largeReader || ReferenceEquals(ArchiveListPane.Parent, _largeReaderLayout))
+            LayoutThreadList(beside: !narrow, listOff);
+        UpdateLargeReaderTabScope(_mediaSidebarShown);
         ArchiveReaderPane.IsVisible = _largeReader || !narrow || _showReader;
-        ArchiveListPane.IsVisible = (!narrow || !_showReader) && !listOff;
-        ArchiveReaderPageMenu.IsVisible = !ArchiveListPane.IsVisible && !_largeReader;
+        ArchiveReaderPageMenu.IsVisible = !ArchiveListPane.IsVisible;
         CloseInactiveArchivePageMenu();
         foreach (Button action in ArchivePageActions) action.IsVisible = !_largeReader;
         RefreshReaderWindowThreadTitle();

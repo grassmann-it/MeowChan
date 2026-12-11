@@ -128,32 +128,34 @@
                     <RowDefinition Height="Auto" MaxHeight="260" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <ScrollViewer x:Name="ArchiveSearchPanelScroll" MaxHeight="260" HorizontalScrollBarVisibility="Disabled"><Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="0">
+                <ScrollViewer x:Name="ArchiveSearchPanelScroll" MaxHeight="260" HorizontalScrollBarVisibility="Disabled"><Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="0">
                     <!-- AP2: one search field with its scope chip inside (Text / File name / SHA-256), the same as in the reader
                          find bar. Each scope keeps its own draft in its own box; only the chosen one is shown and holds the chip. -->
-                    <Grid x:Name="ArchiveSearchRow" wv:WorkViewElement.Id="archive.search.field" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                        <controls:SearchBox x:Name="ArchiveSearchText" AutomationProperties.AutomationId="ArchiveSearchText" MaxLength="512" KeyDown="OnSearchKeyDown">
-                            <controls:SearchBox.ScopeChip><controls:SearchScopeChip x:Name="ArchiveSearchScope" wv:WorkViewElement.Id="archive.search.scope" /></controls:SearchBox.ScopeChip>
-                        </controls:SearchBox>
-                        <controls:SearchBox x:Name="ArchiveFilenameQuery" MaxLength="512" IsVisible="False" />
-                        <controls:SearchBox x:Name="ArchiveHashQuery" MaxLength="256" IsVisible="False" />
-                        <Button x:Name="SearchArchiveButton" Grid.Column="1" Tag="archive.search" Classes="localized" Click="OnSearchClick" />
+                    <Grid x:Name="ArchiveThreadListHeader" RowDefinitions="Auto,Auto" Background="Transparent">
+                        <Grid x:Name="ArchiveSearchRow" wv:WorkViewElement.Id="archive.search.field" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                            <controls:SearchBox x:Name="ArchiveSearchText" AutomationProperties.AutomationId="ArchiveSearchText" MaxLength="512" KeyDown="OnSearchKeyDown">
+                                <controls:SearchBox.ScopeChip><controls:SearchScopeChip x:Name="ArchiveSearchScope" wv:WorkViewElement.Id="archive.search.scope" /></controls:SearchBox.ScopeChip>
+                            </controls:SearchBox>
+                            <controls:SearchBox x:Name="ArchiveFilenameQuery" MaxLength="512" IsVisible="False" />
+                            <controls:SearchBox x:Name="ArchiveHashQuery" MaxLength="256" IsVisible="False" />
+                            <Button x:Name="SearchArchiveButton" Grid.Column="1" Tag="archive.search" Classes="localized" Click="OnSearchClick" />
+                        </Grid>
+                        <!-- The filter toggle shows the active-filter count and opens the separate filter surface below the search tools. -->
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
+                            <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" HorizontalAlignment="Left" />
+                            <Button x:Name="ArchivePageMenu" Grid.Column="1" AutomationProperties.AutomationId="ArchivePageMenu"
+                                    wv:WorkViewElement.Id="archive.header.menu" Classes="bar-flat icon-square"
+                                    VerticalAlignment="Center" Click="OnArchivePageMenuClick" />
+                        </Grid>
                     </Grid>
-                    <!-- The filter toggle shows the active-filter count and opens the separate filter surface below the search tools. -->
-                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
-                        <controls:FilterToggleButton x:Name="ArchiveFilters" wv:WorkViewElement.Id="archive.filters.expander" HorizontalAlignment="Stretch" />
-                        <Button x:Name="ArchivePageMenu" Grid.Column="1" AutomationProperties.AutomationId="ArchivePageMenu"
-                                wv:WorkViewElement.Id="archive.header.menu" Classes="bar-flat icon-square"
-                                VerticalAlignment="Center" Click="OnArchivePageMenuClick" />
-                    </Grid>
-                    <WrapPanel x:Name="ArchiveAppliedFilters" wv:WorkViewElement.Id="archive.filters.applied" Grid.Row="2" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
-                    <StackPanel x:Name="ArchiveSearchErrorHost" Grid.Row="3" Spacing="{StaticResource Workspace.Space.8}">
+                    <WrapPanel x:Name="ArchiveAppliedFilters" wv:WorkViewElement.Id="archive.filters.applied" Grid.Row="1" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
+                    <StackPanel x:Name="ArchiveSearchErrorHost" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
                         <controls:SearchCarryOffer x:Name="ArchiveSearchCarryOffer" />
                         <TextBlock x:Name="ArchiveSearchScopeHint" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="False" Classes="workspace-help" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="ArchiveSearchError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                         <Button x:Name="ArchiveRetrySearch" Click="OnRetrySearch" IsVisible="False" HorizontalAlignment="Left" />
                     </StackPanel>
-                    <desktop:ActionToolBar x:Name="ArchiveResultActions" Grid.Row="4" AutomationProperties.AutomationId="ArchiveResultActions" Margin="0,8,0,0">
+                    <desktop:ActionToolBar x:Name="ArchiveResultActions" Grid.Row="3" AutomationProperties.AutomationId="ArchiveResultActions" Margin="0,8,0,0">
                         <Button x:Name="ArchiveResultsGallery" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.gallery" Tag="gallery.results" Classes="localized" ursa:ToolBar.OverflowMode="AsNeeded" />
                         <Button x:Name="ArchiveResultsOpenInMedia" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.open-in-media" ursa:ToolBar.OverflowMode="AsNeeded" />
                         <Button x:Name="ArchiveFavoritesOverview" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.favorites" Content="Favorites" ursa:ToolBar.OverflowMode="AsNeeded" />
