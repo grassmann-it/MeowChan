@@ -602,13 +602,18 @@ public sealed class MediaSimilarCommandTests : IDisposable
             unsavedMenu.Close();
             Settle(window);
 
-            // Sidebar renders compact Find similar button for the saved hit and clicking it invokes FindSimilar.
+            // The stage menu offers Find similar for the displayed saved hit.
             savedHit.Focus();
             Settle(window);
-            Button sidebarButton = ById<Button>(view, "BooruPanel" + BooruWorkbenchView.FindSimilarPrefix + "101");
-            Assert.True(sidebarButton.IsEffectivelyVisible);
-            Assert.True(sidebarButton.IsEnabled);
-            sidebarButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Button stageMenuAnchor = Assert.IsType<Button>(BooruMediaSidebarTests.Sidebar(view).StageBar.More);
+            Assert.Equal("BooruPanelPostActions:101", AutomationProperties.GetAutomationId(stageMenuAnchor));
+            Assert.True(stageMenuAnchor.IsEffectivelyVisible && stageMenuAnchor.IsEffectivelyEnabled);
+            ContextGestures.Click(stageMenuAnchor);
+            ContextMenu stageMenu = Assert.IsType<ContextMenu>(stageMenuAnchor.ContextMenu);
+            Assert.True(stageMenu.IsOpen);
+            MenuItem stageAction = BooruResultActionsTests.Item(stageMenu, CommandId);
+            Assert.True(stageAction.IsEffectivelyEnabled);
+            ContextGestures.ClickMenuItem(stageAction, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(stageAction)));
             Settle(window);
             Assert.Equal("101", Assert.Single(requested).PostId);
             requested.Clear();
