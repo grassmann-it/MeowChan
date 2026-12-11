@@ -194,7 +194,7 @@ public partial class ArchivePage
         try
         {
             PostFilterDialogModel model = new(filters, _thread?.Summary.Id);
-            PostFilterDialog dialog = new(model, _lifetime.Token, SessionPostFilterOptions())
+            PostFilterDialog dialog = new(model, _lifetime.Token, SessionPostFilterOptions(), _readerView.Reset)
             {
                 Width = Math.Max(360, Math.Min(720, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(640, owner.ClientSize.Height - 32))

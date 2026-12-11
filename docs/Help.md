@@ -4519,6 +4519,7 @@ post, in the Reader, history, bookmarks and exports.
 **Arrange** for the sidebars, **Posts** for text and media presentation and **Playback**
 for video. **Reset view** restores the display choices. **Post filters…** contains
 **Only posts with media**, **Hide media** and **Show as conversation** for this session.
+Use **Reset view** there to clear all three.
 Use **Tab** to move between controls, the arrow keys to select a segment, **Space** to
 toggle a control and **Esc** to return to the View button.
 
@@ -4551,7 +4552,8 @@ und **Anordnen** stellst du die Leisten ein, unter **Posts** die Darstellung und
 unter **Wiedergabe** das Videoverhalten. **Ansicht zurücksetzen** stellt die
 voreingestellte Darstellung wieder her. Unter **Postfilter…** findest du
 **Nur Posts mit Medien**, **Medien ausblenden** und **Als Gespräch zeigen** für
-diese Sitzung. Mit **Tab** wechselst du zwischen Bedienelementen, mit den Pfeiltasten
+diese Sitzung. **Ansicht zurücksetzen** schaltet dort alle drei aus. Mit **Tab**
+wechselst du zwischen Bedienelementen, mit den Pfeiltasten
 zwischen Segmenten, mit der **Leertaste** schaltest du um. **Esc** schließt die Ansicht
 und setzt den Fokus zurück auf den Knopf.
 

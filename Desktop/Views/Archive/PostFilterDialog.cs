@@ -83,6 +83,7 @@ internal sealed class PostFilterDialog : Window
     private readonly StackPanel _posts = new() { Name = "PostFilterPosts", Spacing = 8 };
     private readonly Button _close = new() { Name = "PostFilterClose" };
     private readonly List<(ToggleSwitch Switch, QuickSettingsSessionItem Option)> _sessionSwitches = [];
+    private readonly Button? _resetSession;
     private bool _syncSession;
     private bool _refreshing;
     private bool _closed;
@@ -97,6 +98,7 @@ internal sealed class PostFilterDialog : Window
                 toggle.IsChecked = option.IsChecked?.Invoke() == true;
                 toggle.IsEnabled = option.IsEnabled();
             }
+            if (_resetSession != null) _resetSession.IsEnabled = _sessionSwitches.Any(entry => entry.Switch.IsChecked == true);
         }
         finally { _syncSession = false; }
     }
@@ -104,7 +106,7 @@ internal sealed class PostFilterDialog : Window
     internal PostFilterDialogModel Model => _model;
 
     internal PostFilterDialog(PostFilterDialogModel model, CancellationToken lifetime = default,
-        IReadOnlyList<QuickSettingsSessionItem>? sessionOptions = null)
+        IReadOnlyList<QuickSettingsSessionItem>? sessionOptions = null, Action? resetSession = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _lifetime = lifetime;
@@ -154,6 +156,19 @@ internal sealed class PostFilterDialog : Window
                 Grid.SetColumn(toggle, 1);
                 session.Children.Add(line);
                 _sessionSwitches.Add((toggle, option));
+            }
+            if (resetSession != null)
+            {
+                _resetSession = new Button
+                {
+                    Name = "PostFilterSessionReset",
+                    Content = Texts.T("quicksettings.reader.resetView"),
+                    Classes = { "link" },
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                ToolTip.SetTip(_resetSession, Texts.T("quicksettings.reader.resetView.tip"));
+                _resetSession.Click += (_, _) => resetSession();
+                session.Children.Add(_resetSession);
             }
             header.Children.Add(DialogSections.Section(Texts.T("quicksettings.reader.section.view"), session));
             RefreshSessionOptions();

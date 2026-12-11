@@ -104,7 +104,11 @@ internal static partial class ReaderPostFilterChecks
                 "Post filters do not show the three session options in their default state.");
             session[0].IsChecked = true;
             Require(page.ReaderView.MediaOnly, "The session switch did not apply to the Reader.");
-            session[0].IsChecked = false;
+            Button resetSession = filterDialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PostFilterSessionReset");
+            Require(resetSession.IsEnabled, "An active session filter could not be reset.");
+            resetSession.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Require(page.ReaderView.IsDefault && session.All(toggle => toggle.IsChecked == false),
+                "Reset view did not clear the session filters.");
             filterDialog.Close();
             await page.PostFilterTask;
 
