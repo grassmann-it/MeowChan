@@ -185,7 +185,9 @@
                                 <controls:IconGlyph x:Name="ContinueReadingHistoryIcon" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                             </ToggleButton>
                         </StackPanel>
-                        <Button x:Name="PauseButton" Classes="subtle header-icon" Click="OnPauseClick">
+                        <Button x:Name="PauseButton" Classes="subtle header-icon"
+                                Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}"
+                                Click="OnPauseClick">
                             <Path x:Name="PauseIcon" Classes="header-icon" controls:IconRole.Glyph="pause" />
                         </Button>
                         <Button x:Name="FullscreenButton" Classes="subtle header-icon" />
