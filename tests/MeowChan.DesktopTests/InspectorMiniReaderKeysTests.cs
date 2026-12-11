@@ -312,7 +312,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
-    public Task GermanOpeningPostAt470DipShowsReaderAndGalleryLabelsInOneGroup() => RunAsync(async (_, downloads, recent) =>
+    public Task GermanOpeningPostAt470DipShowsReaderAndGalleryLabelsInOneGroup() => RunAsync(async (window, downloads, recent) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
         ColumnDefinition dock = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
@@ -328,13 +328,26 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.InRange(actions.Bounds.Width, 469, 471);
         Assert.Equal(new[] { true, true, false }, actions.ShownLabels);
         Button[] buttons = actions.Children.OfType<Button>().ToArray();
-        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Im Ordner anzeigen" },
+        Assert.Equal(new[] { "Im Reader öffnen", "In Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
             buttons.Select(button => AutomationProperties.GetName(button)));
         Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
         Control body = Part<Control>(opening, "RecentPostText");
         Assert.Equal(body.TranslatePoint(default, opening)!.Value.X, buttons[0].TranslatePoint(default, opening)!.Value.X, 1);
         for (int i = 1; i < buttons.Length; i++)
             Assert.Equal(ActionLabelRow.ItemGap, buttons[i].Bounds.Left - buttons[i - 1].Bounds.Right, 1);
+
+        string folder = Assert.IsType<string>(Path.GetDirectoryName(Assert.IsType<GalleryEntry>(Media(opening).Current).Asset.Path));
+        string? openedFolder = null;
+        window.OpenLocationForTests = path => { openedFolder = path; return Task.CompletedTask; };
+        Button more = Part<Button>(opening, "RecentPostMore");
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        downloads.Layout();
+        ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+        Assert.True(menu.IsOpen);
+        var showInFolder = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.show-in-folder");
+        Assert.True(showInFolder.Enabled);
+        showInFolder.Activate();
+        await UntilAsync(downloads, () => openedFolder == folder, "the opening post's media folder");
     }, openingHasMedia: true, configure: config =>
     {
         config.Language = "de";
@@ -1750,8 +1763,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => media.IsEffectivelyVisible && media.ItemCount == 20
                 && media.ContainerFromIndex(0) is ListBoxItem, "twenty saved images in the unselected Media grid");
 
-            for (int tab = 0; tab < 6 && !media.IsKeyboardFocusWithin; tab++)
+            var stops = new HashSet<IInputElement>();
+            while (!media.IsKeyboardFocusWithin)
+            {
+                var stop = Assert.IsAssignableFrom<IInputElement>(window.FocusManager?.GetFocusedElement());
+                Assert.True(stops.Add(stop), $"Tab circled back to {stop} before reaching the Media grid.");
                 Press(window, Key.Tab);
+            }
             Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(0)), window.FocusManager?.GetFocusedElement());
 
             Press(window, Key.Space);
@@ -1781,15 +1799,23 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(crossedRowBreaks >= 3, $"Expected multiple row-edge crossings across 20 images, got {crossedRowBreaks}.");
 
             GalleryEntry twentieth = Assert.IsType<GalleryEntry>(media.Items[19]);
+            var beforeGallery = media.CaptureScrollAnchor();
+            Assert.NotNull(beforeGallery);
             Press(window, Key.Enter);
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
                 && viewer.CurrentEntry?.EntryKey == twentieth.EntryKey, "the gallery opened at the 20th image");
 
             Press(window, Key.Escape);
-            await UntilAsync(downloads, () => !gallery.IsVisible && stageHost.IsEffectivelyVisible,
+            await UntilAsync(downloads, () => !gallery.IsVisible && stageHost.IsEffectivelyVisible
+                && media.ContainerFromIndex(19) is ListBoxItem { IsFocused: true },
                 "closing the gallery back to the Downloads Media grid");
             Assert.Equal(19, media.SelectedIndex);
-            Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(19)), window.FocusManager?.GetFocusedElement());
+            Assert.Equal(twentieth.EntryKey, Assert.IsType<GalleryEntry>(media.SelectedItem).EntryKey);
+            Assert.Equal(twentieth.EntryKey, Assert.IsType<GalleryEntry>(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(19)).DataContext).EntryKey);
+            var afterGallery = media.CaptureScrollAnchor();
+            Assert.NotNull(afterGallery);
+            Assert.Equal(beforeGallery.Value.Index, afterGallery.Value.Index);
+            Assert.InRange(Math.Abs(beforeGallery.Value.Offset - afterGallery.Value.Offset), 0, 1);
             cycles.AssertNoCycles("twenty-image keyboard walk and gallery return");
         }, twoThreads: true, additionalImages: 14, configure: config =>
         {
@@ -2554,6 +2580,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task MediaStageLifecycleResizeThresholdDragAndRowZeroScrollRemainSafe() =>
         RunAsync(async (window, downloads, _) =>
         {
+            const int mediaCount = 19;
             downloads.CallWindow("OpenWorkspaceDetails");
             downloads.SelectInspectorTab("InspectorMediaTab");
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
@@ -2563,7 +2590,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Grid slot = downloads.Find<Grid>("InspectorPreviewSlot");
             ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
             string profile = window.SessionHost.ProfileDirectory;
-            await UntilAsync(downloads, () => media.ItemCount == 7 && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
+            await UntilAsync(downloads, () => media.ItemCount == mediaCount && media.GetVisualDescendants().OfType<ScrollViewer>().Any(),
                 "scrollable grid before stage creation");
 
             // Dismissing or closing before the stage has ever been instantiated must be a safe no-op.
@@ -2657,7 +2684,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
                 && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
                 "double-click opening gallery in narrow bottom dock");
-        }, extraMedia: true, configure: config =>
+        }, extraMedia: true, additionalImages: 12, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
@@ -2888,8 +2915,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }, "the Media stage");
         ReaderMediaSidebar stage = window.InspectorMediaStage!;
         AssertNoEditor();
+        // An automatic bottom dock has the same side-by-side stage as an explicitly bottom-docked panel.
+        Assert.Equal(0, Grid.GetRow(media));
+        Assert.Equal(0, Grid.GetRow(stageHost));
         Assert.Equal(0, Grid.GetColumn(media));
-        Assert.Equal(placement == ThreadPreviewPlacement.Auto ? 0 : 2, Grid.GetColumn(stageHost));
+        Assert.Equal(2, Grid.GetColumn(stageHost));
+        Assert.True(media.Bounds.Right <= stageHost.Bounds.Left);
         await DockedMediaFlyoutTests.CheckFactsAsync(stage);
         Assert.False(postsPanel.InfoToggle.IsChecked);
         MediaStageBar bar = StageBarOf(stageHost);

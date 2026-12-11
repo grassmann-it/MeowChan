@@ -119,7 +119,7 @@ public sealed class DownloadsWatcherPolishTests
         Control inspectorLayout = Find<Control>("InspectorLayout");
         Rect progress = BoundsIn(Find<ProgressBar>("InspectorProgressBar"), inspectorLayout);
         Rect tabRow = BoundsIn(Find<Border>("InspectorPreviewHeader"), inspectorLayout);
-        Assert.Equal(4, tabRow.Top - progress.Bottom, 0);
+        Assert.Equal(progress.Bottom, tabRow.Top, 0);
         Assert.Equal(language == "de" ? "Details schließen" : "Close details",
             AutomationProperties.GetName(Find<Button>("InspectorCloseButton")));
         Panel metrics = Find<Panel>("DownloadsWatcherInfoMetrics");
@@ -506,7 +506,7 @@ public sealed class DownloadsWatcherPolishTests
                     window.UpdateLayout();
                     await BooruTestSupport.WaitAsync(() => AutomationProperties.GetName(findings.ContainerFromIndex(0)!)
                         ?.Contains(Texts.T("downloads.watcher.finding.Local"), StringComparison.Ordinal) == true, language);
-                    Assert.InRange(inspector.Bounds.Width, 319, 321);
+                    Assert.InRange(inspector.Bounds.Width, 559, 561);
                     for (int index = 0; index < expected.Length; index++)
                     {
                         ListBoxItem container = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(index));

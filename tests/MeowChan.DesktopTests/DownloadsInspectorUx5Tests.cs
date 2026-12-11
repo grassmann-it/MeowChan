@@ -52,19 +52,24 @@ public sealed class DownloadsInspectorUx5Tests
         Assert.Equal(48d, icon.Height);
         Assert.Equal(Texts.T("emptyState.details.title"), empty.Title);
         Assert.Equal(Texts.T("detail.empty"), empty.Sentence!.Text);
+        AssertCentered(empty, fixture.Find<Grid>("InspectorLayout"));
 
         fixture.Select(1);
         Assert.False(empty.IsVisible);
 
         fixture.ShowThreads([]);
         WorkspaceEmptyState list = fixture.Find<WorkspaceEmptyState>("ThreadsEmptyPanel");
-        Grid host = fixture.Find<Grid>("WorkspaceContentGrid");
         Assert.True(list.IsEffectivelyVisible);
-        Assert.True(empty.IsEffectivelyVisible);
-        double listY = list.TranslatePoint(new Point(0, list.Bounds.Height / 2), host)!.Value.Y;
-        double inspectorY = empty.TranslatePoint(new Point(0, empty.Bounds.Height / 2), host)!.Value.Y;
-        Assert.InRange(Math.Abs(listY - inspectorY), 0, 1);
+        Assert.False(fixture.Find<Border>("WorkspaceInspector").IsEffectivelyVisible);
+        AssertCentered(list, fixture.Find<Panel>("DownloadsThreadsEmptyLayer"));
         return Task.CompletedTask;
+
+        static void AssertCentered(Control content, Control host)
+        {
+            Point center = content.TranslatePoint(new Rect(content.Bounds.Size).Center, host)!.Value;
+            Assert.InRange(Math.Abs(center.X - host.Bounds.Width / 2), 0, 1);
+            Assert.InRange(Math.Abs(center.Y - host.Bounds.Height / 2), 0, 1);
+        }
     });
 
     [Fact]

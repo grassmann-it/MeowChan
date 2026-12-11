@@ -84,7 +84,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(active.IsEffectivelyVisible);
             Assert.All(bodies.Where(item => item.Item2 != body), item =>
                 Assert.False(fixture.Find<Control>(item.Item2).IsEffectivelyVisible));
-            Assert.Equal(4, Top(tabs) - Bottom(progress), 0);
+            Assert.Equal(Bottom(progress), Top(tabs), 0);
             Assert.InRange(Top(active) - Bottom(tabs), 0, 8);
             Assert.InRange(Bottom(surface) - Bottom(slot), 0, 1);
             Assert.InRange(Bottom(slot) - Bottom(active), 0, 8);
@@ -145,13 +145,13 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(In(actions).Right <= In(progress).Left);
         Assert.True(In(progress).Right > In(close).Left);
 
-        // The thin bar and tabs share an edge and have a 4 DIP gap.
+        // The thin progress bar meets the line-tab band.
         Control bar = fixture.Find<Control>("InspectorProgressBar");
         Control tabsRow = fixture.Find<Control>("InspectorPreviewHeader");
         Assert.True(In(actions).Top >= In(statusButton).Bottom);
         Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("InspectorMoreActions")).Center.Y, 1);
         Assert.InRange(In(bar).Top - In(actions).Bottom, 0, 8);
-        Assert.Equal(4, In(tabsRow).Top - In(bar).Bottom, 0);
+        Assert.Equal(In(bar).Bottom, In(tabsRow).Top, 0);
         Assert.True(In(tabsRow).Top <= 94, In(tabsRow).ToString());
 
         // Equal segments fill the space before the tab row's actions, with or without the Problems tab.
@@ -1129,6 +1129,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Border inspector = fixture.Find<Border>("WorkspaceInspector");
         Grid layout = fixture.Find<Grid>("InspectorLayout");
         Grid rightHost = fixture.Find<Grid>("WorkspaceContentGrid");
+        StackPanel infoContent = fixture.Find<StackPanel>("InspectorInfoContent");
         Panel metrics = fixture.Find<Panel>("InspectorThreadInfo");
         EqualWidthWrapPanel actions = fixture.Find<EqualWidthWrapPanel>("InspectorInfoActions");
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
@@ -1163,9 +1164,10 @@ public sealed class InspectorMiniReaderHeaderTests
                 }, $"the arranged Info content at {width} DIP ({(bottom ? "bottom" : "right")} dock)");
                 Assert.Equal(width, layout.Bounds.Width, 0);
 
-                Assert.Equal(At(tabs).X, At(metrics).X, 0);
+                Assert.Equal(tabs.Margin.Left, At(tabs).X, 0);
+                Assert.Equal(infoContent.Margin.Left, At(metrics).X, 0);
                 Assert.Equal(At(tabs).X, At(infoTab).X, 0);
-                Assert.Equal(At(tabs).X, At(quote).X, 0);
+                Assert.Equal(At(metrics).X, At(quote).X, 0);
                 Assert.Equal(metrics.Bounds.Width, quote.Bounds.Width, 0);
                 Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(postsTab).X, 0);
                 Assert.True(At(mediaTab).X + mediaTab.Bounds.Width <= At(settings).X);

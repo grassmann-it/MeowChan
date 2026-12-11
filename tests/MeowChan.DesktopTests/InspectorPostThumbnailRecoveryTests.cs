@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -96,7 +98,7 @@ public sealed class InspectorPostThumbnailRecoveryTests
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     downloads.Layout();
-                    return recent.ContainerFromIndex(1) is Control replyRow && HasBitmap(replyRow)
+                    return recent.ContainerFromIndex(1) is Control replyRow && HasReplyThumbnail(replyRow)
                         && recent.ContainerFromIndex(0) is Control openingRow && HasBitmap(openingRow);
                 }, "the inspector to display the recovered reply bitmap on the same selection");
             }
@@ -115,6 +117,12 @@ public sealed class InspectorPostThumbnailRecoveryTests
         {
             if (Directory.Exists(offline)) Directory.Move(offline, reply.Directory);
         }
+
+        bool HasReplyThumbnail(Control row) => row.DataContext is InspectorRecentPost { Id: "44" }
+            && row.GetVisualDescendants().OfType<Border>().Any(picture => picture is
+                { Name: "RecentPostThumbnail", IsEffectivelyVisible: true, Background: ImageBrush { Source: Bitmap } }
+                && picture.GetVisualAncestors().OfType<Border>().Any(frame =>
+                    AutomationProperties.GetName(frame)?.EndsWith(reply.Asset.OriginalFileName!, StringComparison.Ordinal) == true));
     });
 
     private static bool HasBitmap(Control control) =>

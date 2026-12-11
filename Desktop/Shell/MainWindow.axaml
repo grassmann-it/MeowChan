@@ -317,6 +317,9 @@
                     <Setter Property="CornerRadius" Value="0" />
                     <Setter Property="MinHeight" Value="{StaticResource Workspace.Layout.Band.TitleBar}" />
                 </Style>
+                <Style Selector="TabControl#InspectorPreviewTabs TabItem">
+                    <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
+                </Style>
                 <Style Selector="TabControl.downloads-line-tabs TabItem:selected, TabControl.downloads-line-tabs TabItem:selected:pointerover">
                     <Setter Property="Background" Value="Transparent" />
                 </Style>
@@ -911,7 +914,7 @@
                                         </ControlTemplate>
                                     </TabControl.Template>
                                     <TabControl.ItemsPanel>
-                                        <ItemsPanelTemplate><controls:ShrinkRowPanel Spacing="0" /></ItemsPanelTemplate>
+                                        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
                                     </TabControl.ItemsPanel>
                                     <TabControl.Styles>
                                         <Style Selector="TabItem">

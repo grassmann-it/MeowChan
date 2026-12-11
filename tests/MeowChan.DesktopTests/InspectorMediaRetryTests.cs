@@ -236,12 +236,14 @@ public sealed class InspectorMediaRetryTests
         ListBox list = fixture.Find<ListBox>("InspectorProblemList");
         Assert.Equal(5, list.ItemCount);
         Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == Texts.T("work.responseEnded"));
-        Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "first.png");
+        Assert.Single(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "404");
+        foreach (string file in new[] { "first.png", "second.png", "third.png" })
+            Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == file);
         Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), block => block.Text ==
             Texts.T("detail.problemAttempts", "4") + " · " + Texts.T("detail.problemTime", TimestampText.Detail(failedAt)));
         Assert.Contains(list.GetVisualDescendants().OfType<Button>(), button =>
             Equals(button.Content, Texts.T("detail.infoRetry")));
-        Assert.Equal(Texts.Count("reader.status.failed", 1), fixture.Find<ThreadStatus>("InspectorThreadStatus").Label);
+        Assert.Equal(Texts.Count("reader.status.failed", 3), fixture.Find<ThreadStatus>("InspectorThreadStatus").Label);
 
         fixture.ShowThreads([healthy], 1);
         Assert.False(problems.IsEffectivelyVisible);
