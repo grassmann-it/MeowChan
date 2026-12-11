@@ -131,7 +131,7 @@ public sealed class WorkspaceEmptyStateThemedTests
     [InlineData("search", 400, 199)]
     [InlineData("image", 180, 160)]
     [InlineData("clock", 400, 120)]
-    public void AShortOrNarrowSurfaceShowsItsDrawnGlyph(string role, double width, double height) =>
+    public void AShortOrNarrowSurfaceShowsTheSharedCompactMascot(string role, double width, double height) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -143,16 +143,17 @@ public sealed class WorkspaceEmptyStateThemedTests
                 window.Show();
                 window.UpdateLayout();
 
-                Assert.False(state.Mascot.IsEffectivelyVisible);
-                Assert.Null(state.Mascot.Source);
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Same(ThemeLogo.BitmapFor(state.Mascot.ActualThemeVariant), state.Mascot.Source);
+                Assert.Contains("workspace-empty-small", state.Classes);
                 Assert.True(state.Sentence!.IsEffectivelyVisible);
-                AssertGlyph(state, role);
+                Assert.True(state.Bounds.Height <= height);
             }
             finally { window.Close(); }
         });
 
     [Fact]
-    public void AShortScrollViewportShowsTheGlyphUntilThePaneHasRoomForTheMascot() =>
+    public void AShortScrollViewportKeepsTheMascotWhenThePaneGrows() =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -165,8 +166,8 @@ public sealed class WorkspaceEmptyStateThemedTests
                 MascotStore.SetMode(Config.MascotModeBuiltin);
                 window.Show();
                 window.UpdateLayout();
-                Assert.False(state.Mascot.IsEffectivelyVisible);
-                AssertGlyph(state, "search");
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Contains("workspace-empty-small", state.Classes);
                 scroll.Height = 300;
                 window.UpdateLayout();
                 Assert.True(state.Mascot.IsEffectivelyVisible);
