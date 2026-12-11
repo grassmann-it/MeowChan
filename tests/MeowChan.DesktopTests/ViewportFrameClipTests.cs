@@ -511,7 +511,9 @@ public sealed class ViewportFrameClipTests
         WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
             adorner => adorner.Classes.Contains("workspace-inset-focus-ring") && adorner.IsEffectivelyVisible);
         Assert.Equal(1d, ring.Opacity);
-        Assert.Equal(new Thickness(window.Classes.Contains(ThemeRuntime.HighContrastClass) ? 2 : 1), ring.BorderThickness);
+        Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+        Assert.Equal(new Thickness(2), focusThickness);
+        Assert.Equal(focusThickness, ring.BorderThickness);
         Rect start = Bounds(second, window);
         Assert.True(area.Contains(start), $"The tile {start} must begin inside {area}.");
         CheckInsetFocusEdges(window, idle, full, start, area, clipped: null);

@@ -407,7 +407,9 @@ public sealed class RadiusAndSelectionBarGeometryTests
         WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>().Where(r => r.IsEffectivelyVisible));
         Visual adorned = Assert.IsAssignableFrom<Visual>(AdornerLayer.GetAdornedElement(ring));
         Assert.Contains(target, adorned.GetSelfAndVisualAncestors());
-        Assert.Equal(new Thickness(1), ring.BorderThickness);
+        Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+        Assert.Equal(new Thickness(2), focusThickness);
+        Assert.Equal(focusThickness, ring.BorderThickness);
         Assert.Equal(expectedRadius, ring.CornerRadius);
         Assert.False(ring.IsHitTestVisible);
     }

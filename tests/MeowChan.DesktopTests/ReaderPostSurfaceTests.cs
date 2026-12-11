@@ -151,7 +151,9 @@ public sealed class ReaderPostSurfaceTests
             Assert.Equal(link, surface.BorderBrush);
             Assert.Equal(new Thickness(3, 2, 2, 2), surface.BorderThickness);
             WorkspaceFocusRing ring = Assert.Single(FocusRings());
-            Assert.Equal(new Thickness(1), ring.BorderThickness);
+            Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+            Assert.Equal(new Thickness(2), focusThickness);
+            Assert.Equal(focusThickness, ring.BorderThickness);
             Assert.Equal(new Thickness(-1), ring.Margin);
 
             IEnumerable<WorkspaceFocusRing> FocusRings() => window.GetVisualDescendants().OfType<WorkspaceFocusRing>()

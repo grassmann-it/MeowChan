@@ -139,7 +139,9 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
             WorkspaceFocusRing ring = Assert.Single(VisibleRings(window));
             Visual target = Assert.IsAssignableFrom<Visual>(AdornerLayer.GetAdornedElement(ring));
             Assert.Contains(star, target.GetSelfAndVisualAncestors());
-            Assert.Equal(new Thickness(1), ring.BorderThickness);
+            Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+            Assert.Equal(new Thickness(2), focusThickness);
+            Assert.Equal(focusThickness, ring.BorderThickness);
             Assert.Equal(star.CornerRadius, ring.CornerRadius);
             Assert.False(ring.IsHitTestVisible);
 
