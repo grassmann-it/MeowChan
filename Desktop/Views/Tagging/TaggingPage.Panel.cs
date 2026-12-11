@@ -434,6 +434,9 @@ public sealed partial class TaggingPage
         MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false);
         stageBar.Step = StepTaggingStage;
         panel.SingleClickActs = true;
+        // r98: the stage beside the editor keeps its own (dragged, remembered) width instead of following each picture's aspect.
+        panel.ConfigureBottomStageWidth(() => _host.Config.TaggingPanelStageWidth,
+            width => SavePanelSetting?.Invoke(config => config.TaggingPanelStageWidth = width));
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
         _taggingDock = new AdaptivePanelDock(panel, panel.HeaderRow, () => _panelBody, () => IsPanelShown,
@@ -789,11 +792,57 @@ public sealed partial class TaggingPage
         if (changed || _panelVideoOfferWithdrawn) OfferPanelVideo(row);
         _panelVideoOfferWithdrawn = false;
         if (changed) AnnouncePanel(Texts.T("media.panel.region", position.Number, position.Count, row.Name));
-        if (treatment == BooruPreviewTreatment.Hide || panel.Load.Awaiting || _panelFileAvailable == false) return;
+        if (treatment == BooruPreviewTreatment.Hide)
+        {
+            // r98: no picture is decoded for a hidden preview, but rating and tags still need the saved file checked. Before, the check
+            // only ran inside the picture load, so such entries stayed "loading" and the tag field never came.
+            if (_panelFileAvailable == null) VerifyHiddenPanelFile(panel, entry, key);
+            return;
+        }
+        if (panel.Load.Awaiting || _panelFileAvailable == false) return;
         (double Width, double Height) target = PanelTarget(panel);
         ReaderMediaLoadTicket ticket = panel.Load.Begin(key, target);
         if (ticket.UpToDate) return;
         OpenActions.Start(() => LoadTaggingPanelAsync(panel, entry, key, ticket, target, treatment), "tagging.panel.load");
+    }
+
+    private string? _panelVerifying;
+
+    private void VerifyHiddenPanelFile(ReaderMediaSidebar panel, MediaLibraryEntry entry, string key)
+    {
+        if (_panelVerifying == key || entry.Directory is not { } directory) return;
+        _panelVerifying = key;
+        OpenActions.Start(VerifyAsync, "tagging.panel.verify");
+
+        async Task VerifyAsync()
+        {
+            CancellationToken token = _lifetime.Token;
+            bool verified = false;
+            try
+            {
+                verified = await Task.Run(async () =>
+                {
+                    MediaAssetSnapshot snapshot = await OpenPanelManifestAsync(directory, token).ConfigureAwait(false);
+                    MediaAssetReference? matching = MediaTileThumbnails.Matching(snapshot, entry);
+                    if (matching == null || !File.Exists(matching.Path)) return false;
+                    await using Stream original = await snapshot.OpenVerifiedReadAsync(matching.AssetId, token).ConfigureAwait(false);
+                    return true;
+                }, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                Serilog.Log.Debug(error, "Could not verify the hidden tagging panel file");
+            }
+            finally
+            {
+                if (_panelVerifying == key) _panelVerifying = null;
+            }
+            if (_queueWork.Ended || !IsPanelShown || _panelMediaKey != key || _panelFileAvailable != null || _panelRow is not { } row) return;
+            _panelFileAvailable = verified;
+            if (!verified) panel.InvalidateTagEditor();
+            DescribePanel(panel, row, entry, key);
+        }
     }
 
     private static string PanelMediaKey(TaggingQueueRow row, MediaLibraryEntry entry) =>

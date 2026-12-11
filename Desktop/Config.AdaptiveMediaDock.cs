@@ -64,6 +64,12 @@ public partial class Config
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
     public int TaggingPanelDockHeight { get; set; } = TaggingPanelDockHeightDefault;
 
+    /// <summary>r98: the stage's width beside the tag editor in the bottom Tagging dock, as dragged (0 = the share the window gives it).</summary>
+    public int TaggingPanelStageWidth { get; set; }
+
+    internal const int TaggingPanelStageWidthMinimum = 160;
+    internal const int TaggingPanelStageWidthMaximum = 2400;
+
     public MediaSidebarPlacement BooruMediaSidebarPlacement
     {
         get => _booruMediaSidebarPlacement;
@@ -78,6 +84,8 @@ public partial class Config
         MediaPanelDockHeight = Math.Clamp(MediaPanelDockHeight, MediaPanelDockHeightMinimum, MediaPanelDockHeightMaximum);
         ReaderMediaSidebarDockHeight = Math.Clamp(ReaderMediaSidebarDockHeight, ReaderMediaSidebarDockHeightMinimum, ReaderMediaSidebarDockHeightMaximum);
         TaggingPanelDockHeight = Math.Clamp(TaggingPanelDockHeight, TaggingPanelDockHeightMinimum, TaggingPanelDockHeightMaximum);
+        TaggingPanelStageWidth = TaggingPanelStageWidth <= 0 ? 0
+            : Math.Clamp(TaggingPanelStageWidth, TaggingPanelStageWidthMinimum, TaggingPanelStageWidthMaximum);
         BooruMediaSidebarDockHeight = Math.Clamp(BooruMediaSidebarDockHeight, BooruMediaSidebarDockHeightMinimum, BooruMediaSidebarDockHeightMaximum);
     }
 

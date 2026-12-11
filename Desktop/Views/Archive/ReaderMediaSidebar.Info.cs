@@ -716,7 +716,13 @@ internal sealed partial class ReaderMediaSidebar
             _bottomDetails.Children.Insert(4, _tagsReadNotice);
             _metadataBody.Children.Add(_bottomDetails);
             // r93: with the shared stage bar ♡ and ⤢ stay in the bar; only the decisions and the tag editor stand beside the picture.
-            if (_stageBar == null)
+            if (_stageBar != null && _keepInlineEditor)
+            {
+                // r98: in the Tagging dock ♡ leaves the stage bar and stands with the rating and the label (not twice).
+                _stageBar.Attach(MediaStageSlot.Favorite, null);
+                _bottomRating.Children.Insert(0, _headerFavorite);
+            }
+            else if (_stageBar == null)
             {
                 _header.TakeDecisionActions(_headerFavorite, Open);
                 _headerFavorite.SetCaption(null);
@@ -726,7 +732,14 @@ internal sealed partial class ReaderMediaSidebar
                 _headerFavorite.Focusable = _headerFavorite.IsTabStop = true;
                 _bottomRating.Children.Add(_headerFavorite);
             }
-            _infoBar.MoveDecisionsTo(_bottomRating, _bottomDecisions);
+            _infoBar.MoveDecisionsTo(_bottomRating, _keepInlineEditor ? _bottomRating : _bottomDecisions);
+            if (_keepInlineEditor && ColorLabelEditor is { } label)
+            {
+                label.MinWidth = DecisionLabelMinimumWidth;
+                label.MaxWidth = DecisionLabelMaximumWidth;
+                label.HorizontalAlignment = HorizontalAlignment.Right;
+                label.VerticalAlignment = VerticalAlignment.Center;
+            }
             PopulateExpandedTags();
         }
         else
@@ -745,13 +758,28 @@ internal sealed partial class ReaderMediaSidebar
             expansion.Children.Add(_allTags);
             _metadataBody.Children.Insert(2, _tagsReadNotice);
             _metadataBody.Children.Add(_decisionError);
-            if (_stageBar == null)
+            if (_stageBar != null && _keepInlineEditor)
+            {
+                _bottomRating.Children.Remove(_headerFavorite);
+                _stageBar.Attach(MediaStageSlot.Favorite, _headerFavorite);
+            }
+            else if (_stageBar == null)
             {
                 _bottomRating.Children.Remove(_headerFavorite);
                 _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
             }
             _infoBar.RestoreDecisions();
+            if (_keepInlineEditor && ColorLabelEditor is { } label)
+            {
+                label.ClearValue(MinWidthProperty);
+                label.ClearValue(MaxWidthProperty);
+                label.ClearValue(HorizontalAlignmentProperty);
+                label.ClearValue(VerticalAlignmentProperty);
+            }
         }
+        PlaceDecisionStrip();
+        ApplyEditorRows();
+        UpdateBottomTagNotice();
         _dockedExpansion.IsVisible = !horizontal;
         _header.InvalidateMeasure();
         ToolTip.SetTip(_heading, horizontal ? null : _heading.Text);
