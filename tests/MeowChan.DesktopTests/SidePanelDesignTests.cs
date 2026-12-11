@@ -147,7 +147,7 @@ public sealed class SidePanelDesignTests
         }
     }
 
-    private static void Sections(MediaPanelSections sections, Control frame, double left, double right, int width)
+    private static void Sections(MediaPanelSections sections, TextBlock heading, Control frame, double left, double right, int width)
     {
         Control[] children = sections.Children.Where(c => c.IsVisible).ToArray();
         Assert.Equal(7, children.Length);
@@ -161,7 +161,7 @@ public sealed class SidePanelDesignTests
             Near(In(children[i - 1], frame).Bottom + 12, line.Top);
             Near(line.Bottom + 12, In(children[i + 1], frame).Top);
         }
-        TextBlock heading = sections.Tags!.GetVisualDescendants().OfType<TextBlock>().First(block => block.IsEffectivelyVisible);
+        Assert.True(heading.IsEffectivelyVisible);
         Near(left, In(heading, frame).Left);
         Assert.Contains("workspace-meta", heading.Classes);
         Assert.Equal(FontWeight.SemiBold, heading.FontWeight);
@@ -288,10 +288,12 @@ public sealed class SidePanelDesignTests
                     Rating(window, row, frame, left, right, false);
                     if (!tags && !queue && width == 480) RatingUsesThePanelSurface(frame, row);
                     MediaPanelSections sections = panel.GetVisualDescendants().OfType<MediaPanelSections>().Single(s => s.IsEffectivelyVisible);
-                    Sections(sections, frame, left, right, width);
-                    if (tags)
+                    QuickTagSurface? editor = tags ? Assert.Single(panel.GetVisualDescendants().OfType<QuickTagSurface>()) : null;
+                    TextBlock heading = editor?.Title ?? Assert.Single(sections.Tags!.GetVisualDescendants().OfType<TextBlock>(),
+                        block => block.Name == "GalleryPostTagsCaption");
+                    Sections(sections, heading, frame, left, right, width);
+                    if (editor != null)
                     {
-                        QuickTagSurface editor = Assert.Single(panel.GetVisualDescendants().OfType<QuickTagSurface>());
                         Rect input = In(editor.Input, frame);
                         Near(left, input.Left);
                         Near(right, input.Right);
