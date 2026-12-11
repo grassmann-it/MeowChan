@@ -12,8 +12,8 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class ReaderMediaMultiRules
 {
-    /// <summary>The gap between two tiles of the grid (layout constant, also the item spacing of the wrap panel).</summary>
-    internal const double GridSpacing = 8;
+    /// <summary>The gap between tiles in a grid row and between rows of attachments.</summary>
+    internal const double GridSpacing = WorkspaceMetrics.Space8;
     /// <summary>The grid has two columns; a third file starts the next row.</summary>
     internal const int GridColumns = 2;
 
@@ -56,7 +56,7 @@ internal static class ReaderMediaMultiRules
             if (i > lineStart && (!grid || x + tile.Width > availableWidth + 0.01))
             {
                 for (int k = lineStart; k < i; k++) places[k] = places[k].WithHeight(lineHeight);
-                y += lineHeight;
+                y += lineHeight + GridSpacing;
                 x = 0; lineHeight = 0; lineStart = i;
             }
             places[i] = new Rect(x, y, tile.Width, tile.Height);

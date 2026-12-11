@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
@@ -57,6 +60,75 @@ public sealed class ReaderPostLayoutTests
         Assert.Equal(360 * 2 + 16, media.DesiredSize.Width, Tolerance);
         Assert.True(body.Bounds.X > 0 && body.Bounds.Y == 0);
     });
+
+    [Fact]
+    public void TheStackedGapOnlyAppearsWhenThereIsContentBelowTheMedia() => BooruComponentDispatcher.Run(() =>
+    {
+        (ReaderPostLayout layout, Border media, Border body) = Build();
+        body.Height = 0;
+        Measure(layout, 600);
+        Assert.Equal(media.Bounds.Height, layout.Bounds.Height, Tolerance);
+
+        body.Height = 20;
+        Measure(layout, 600);
+        Assert.Equal(WorkspaceMetrics.Space8, body.Bounds.Top - media.Bounds.Bottom, Tolerance);
+        Assert.Equal(body.Bounds.Bottom, layout.Bounds.Height, Tolerance);
+    });
+
+    [Theory]
+    [InlineData(false, 960)]
+    [InlineData(true, 760)]
+    [InlineData(true, 1920)]
+    public async Task ImageOnlyCardsUseTheirMeasuredHeightAndTheReaderRestoresASavedPost(bool largeReader, int width)
+    {
+        using ReaderArchiveTestFixture archive = new();
+        CapturedPost[] captured = Enumerable.Range(1, 25).Select(index => new CapturedPost(index.ToString(), index,
+            PostFieldPresence.All, Author: "anon", PostedAt: DateTimeOffset.UnixEpoch, Html: index == 1 ? "Opening post" : "",
+            Attachments: [new(index, $"image-{index}", OriginalFileName: $"{index}.png") { Width = 480, Height = 270 }])).ToArray();
+        ResourceId id = new("offline", "reader", "1");
+        ArchivedThreadView fixture = await archive.CaptureAsync(id, "Image-only cards", captured);
+        archive.Run(page =>
+        {
+            page.IsAvailable = true;
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false });
+            Window window = new() { Content = page, Width = width, Height = 1000 };
+            Control? reader = null;
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                ReaderArchiveTestFixture.Load(page, fixture);
+                if (largeReader) window.Content = reader = page.DetachReader();
+                ContextGestures.Settle(window);
+                ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+                ListBoxItem card = Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(1));
+                Grid metadata = Assert.Single(card.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "ReaderPostMetadata");
+                ArchiveAttachmentView attachment = Assert.Single(card.GetVisualDescendants().OfType<ArchiveAttachmentView>());
+                Control fileLine = Assert.IsAssignableFrom<Panel>(attachment.Content).Children[0];
+                double metadataBottom = metadata.TranslatePoint(default, card)!.Value.Y + metadata.Bounds.Height;
+                Assert.Equal(WorkspaceMetrics.Space8, fileLine.TranslatePoint(default, card)!.Value.Y - metadataBottom, 1);
+                Rect image = Assert.IsType<Rect>(attachment.FrameBoundsIn(card));
+                Assert.InRange(card.Bounds.Height - image.Bottom, WorkspaceMetrics.Space12 - 1, WorkspaceMetrics.Space12 + 3);
+                Assert.All(card.GetVisualDescendants().OfType<ReaderBodyTextBlock>(), body => Assert.False(body.IsEffectivelyVisible));
+                MountedStackPanel heights = Assert.IsType<MountedStackPanel>(posts.ItemsPanelRoot);
+                Assert.Equal(card.DesiredSize.Height, heights.GetRowTop(2)!.Value - heights.GetRowTop(1)!.Value, 0.5);
+
+                if (largeReader)
+                {
+                    BooruComponentDispatcher.Wait(page.ResumeReadingPositionAsync(new LocalReadingPosition(id.Source, id.Board,
+                        id.Thread!, "16", -12, "16")));
+                    var anchor = Assert.IsType<(string PostId, double Top)>(page.CurrentReaderAnchor);
+                    Assert.Equal("16", anchor.PostId);
+                    Assert.Equal(-12, anchor.Top, 1);
+                }
+            }
+            finally
+            {
+                if (reader != null) { window.Content = null; page.AttachReader(reader); }
+                window.Close();
+            }
+        }, hosted: true);
+    }
 
     private static (ReaderPostLayout Layout, Border Media, Border Body) Build()
     {

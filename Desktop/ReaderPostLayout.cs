@@ -84,9 +84,10 @@ public sealed class ReaderPostLayout : Panel
         double width = _width = availableSize.Width;
         media.Measure(new Size(Math.Min(width, ThumbnailMediaWidth), availableSize.Height));
         bool beside = _beside = Beside(width, OrdinaryThumbnailWidth, IsLargeReader);
-        double gap = media.IsVisible ? (beside ? 12 : 8) : 0;
+        double gap = media.IsVisible && beside ? WorkspaceMetrics.Space12 : 0;
         body.Measure(new Size(beside ? Math.Max(0, width - media.DesiredSize.Width - gap) : width,
             availableSize.Height));
+        if (!beside) gap = StackedGap(media, body);
         return beside
             ? new Size(media.DesiredSize.Width + gap + body.DesiredSize.Width,
                 Math.Max(media.DesiredSize.Height, body.DesiredSize.Height))
@@ -99,7 +100,7 @@ public sealed class ReaderPostLayout : Panel
         if (Children.Count != 2) return finalSize;
         Control media = Children[0], body = Children[1];
         bool beside = _beside;
-        double gap = media.IsVisible ? (beside ? 12 : 8) : 0;
+        double gap = beside ? media.IsVisible ? WorkspaceMetrics.Space12 : 0 : StackedGap(media, body);
         double mediaWidth = Math.Min(finalSize.Width, media.DesiredSize.Width);
         media.Arrange(new Rect(0, 0, mediaWidth, media.DesiredSize.Height));
         body.Arrange(beside
@@ -108,4 +109,7 @@ public sealed class ReaderPostLayout : Panel
                 Math.Max(0, finalSize.Height - media.DesiredSize.Height - gap)));
         return finalSize;
     }
+
+    private static double StackedGap(Control media, Control body) =>
+        media.IsVisible && body.DesiredSize.Height > 0 ? WorkspaceMetrics.Space8 : 0;
 }

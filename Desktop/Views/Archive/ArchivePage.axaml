@@ -664,7 +664,7 @@
                                                             </WrapPanel>
                                                             <!-- One header line: Subject · Name · Date · No.; the number copies ">>No.".
                                                                  The reply counter at the right opens the nested reply cards below the text. -->
-                                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
+                                                            <Grid x:Name="ReaderPostMetadata" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
                                                                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Center">
                                                                     <TextBlock Text="{Binding Subject}" Foreground="{DynamicResource Reader.Text}" IsVisible="{Binding HasSubject}" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                                     <TextBlock Text="{Binding Author}" IsVisible="{Binding HasAuthor}" Classes="reader-author" VerticalAlignment="Center" />
@@ -697,17 +697,17 @@
                                                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><desktop:ReaderMediaPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                                                     <ItemsControl.ItemTemplate>
                                                                         <DataTemplate x:DataType="desktop:ArchiveAttachmentRow">
-                                                                            <desktop:ArchiveAttachmentView Margin="0,2,0,8" />
+                                                                            <desktop:ArchiveAttachmentView />
                                                                         </DataTemplate>
                                                                     </ItemsControl.ItemTemplate>
                                                                 </ItemsControl>
                                                                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                                                     <!-- "Hide media": the slot gives way to one short line; the hidden thumbnails never load. -->
                                                                     <TextBlock Text="{Binding MediaHiddenLabel}" IsVisible="{Binding HasMediaHiddenLine}" Classes="reader-meta" />
-                                                                    <StackPanel>
+                                                                    <StackPanel IsVisible="{Binding HasBodyOrQuotes}">
                                                                         <!-- The Semi text theme sets FontSize locally; explicitly honor the reader preference.
                                                                              Greentext and >>No. are runs over the plain text; a click on >>No. opens it like the buttons. -->
-                                                                        <desktop:ReaderBodyTextBlock x:Name="PostBody" Classes="reader-body" Document="{Binding BodyDocument}" SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}" Expanded="{Binding Expanded, Mode=TwoWay}" IsTextOnly="{Binding IsTextOnly}" FontSize="{Binding $parent[ListBox].FontSize}"
+                                                                        <desktop:ReaderBodyTextBlock x:Name="PostBody" Classes="reader-body" IsVisible="{Binding HasBody}" Document="{Binding BodyDocument}" SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}" Expanded="{Binding Expanded, Mode=TwoWay}" IsTextOnly="{Binding IsTextOnly}" FontSize="{Binding $parent[ListBox].FontSize}"
                                                                                                      TextWrapping="Wrap" QuoteInvoked="OnInlineQuoteInvoked" LinkInvoked="OnInlineLinkInvoked" QuoteHover="OnInlineQuoteHover" />
                                                                         <!-- A body over 24 lines shows 18 and a fade; this button unfolds it (and folds it again). -->
                                                                         <Button Classes="reader-quote reader-fold" IsVisible="{Binding #PostBody.IsFoldable}" Content="{Binding #PostBody.FoldLabel}"
