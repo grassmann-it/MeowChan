@@ -1702,18 +1702,6 @@
                         </StackPanel>
                         </Grid>
                     </Border>
-                    <StackPanel Classes="workspace-field settings-wide" Margin="{StaticResource Workspace.Inset.Vertical4}">
-                        <TextBlock x:Name="GalleryFrameDirectoryFieldLabel" Text="{Binding GalleryFrameDirectoryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                        <Grid x:Name="GalleryFrameDirectoryRow" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                            <TextBox x:Name="GalleryFrameDirectoryInput" Text="{Binding GalleryFrameDirectory, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryFrameDirectoryFieldLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryLabel}" AutomationProperties.HelpText="{Binding GalleryFrameDirectoryHelp}" />
-                            <Grid x:Name="GalleryFrameDirectoryActions" Grid.Column="1" Classes="settings-actions" ColumnDefinitions="*,Auto">
-                                <Button x:Name="GalleryFrameDirectoryBrowseButton" Content="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}" Click="OnBrowseGalleryFrameDirectoryClick" IsEnabled="{Binding IsEditable}" />
-                                <Button x:Name="GalleryFrameDirectoryResetButton" Grid.Column="1" VerticalAlignment="Center" Click="OnResetGalleryFrameDirectoryClick" IsEnabled="{Binding CanResetGalleryFrameDirectory}" />
-                            </Grid>
-                        </Grid>
-                        <TextBlock Text="{Binding GalleryFrameDirectoryHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock x:Name="GalleryFrameDirectoryInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                    </StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -1750,6 +1738,18 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                    <StackPanel Classes="workspace-field settings-wide" Margin="{StaticResource Workspace.Inset.Vertical4}">
+                        <TextBlock x:Name="GalleryFrameDirectoryFieldLabel" Text="{Binding GalleryFrameDirectoryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                        <Grid x:Name="GalleryFrameDirectoryRow" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                            <TextBox x:Name="GalleryFrameDirectoryInput" Text="{Binding GalleryFrameDirectory, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryFrameDirectoryFieldLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryLabel}" AutomationProperties.HelpText="{Binding GalleryFrameDirectoryHelp}" />
+                            <Grid x:Name="GalleryFrameDirectoryActions" Grid.Column="1" Classes="settings-actions" ColumnDefinitions="*,Auto">
+                                <Button x:Name="GalleryFrameDirectoryBrowseButton" Content="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}" Click="OnBrowseGalleryFrameDirectoryClick" IsEnabled="{Binding IsEditable}" />
+                                <Button x:Name="GalleryFrameDirectoryResetButton" Grid.Column="1" VerticalAlignment="Center" Click="OnResetGalleryFrameDirectoryClick" IsEnabled="{Binding CanResetGalleryFrameDirectory}" />
+                            </Grid>
+                        </Grid>
+                        <TextBlock Text="{Binding GalleryFrameDirectoryHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                        <TextBlock x:Name="GalleryFrameDirectoryInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                    </StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
