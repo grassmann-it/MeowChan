@@ -8108,7 +8108,7 @@
     "perf.threads.process": "Threads do SO",
     "perf.threads.details": "Pool de threads: {0} · Fila: {1}",
     "perf.phases.none": "Fases de diagnóstico: nenhum evento registrado ainda.",
-    "perf.phases.summary": "Fases de diagnóstico: {0} eventos · Principais: {1}",
+    "perf.phases.summary": "Fases de diagnóstico: {0} eventos",
     "settings.unitBits": "Bits",
     "settings.unitMegapixels": "Megapixels (MP)",
     "phash.menu.findSimilar": "Encontrar semelhantes…",

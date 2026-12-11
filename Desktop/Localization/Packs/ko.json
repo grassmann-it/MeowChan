@@ -7960,7 +7960,7 @@
     "perf.threads.process": "OS 스레드",
     "perf.threads.details": "스레드 풀: {0} · 대기열: {1}",
     "perf.phases.none": "진단 단계: 아직 기록된 이벤트가 없습니다.",
-    "perf.phases.summary": "진단 단계: {0}개 이벤트 · 상위: {1}",
+    "perf.phases.summary": "진단 단계: {0}개 이벤트",
     "settings.unitBits": "비트",
     "settings.unitMegapixels": "메가픽셀(MP)",
     "phash.menu.findSimilar": "비슷한 사진 찾기…",

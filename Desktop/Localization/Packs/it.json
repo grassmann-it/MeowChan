@@ -8108,7 +8108,7 @@
     "perf.threads.process": "Thread del SO",
     "perf.threads.details": "Pool di thread: {0} · Coda: {1}",
     "perf.phases.none": "Fasi diagnostiche: nessun evento registrato finora.",
-    "perf.phases.summary": "Fasi diagnostiche: {0} eventi · Principali: {1}",
+    "perf.phases.summary": "Fasi diagnostiche: {0} eventi",
     "settings.unitBits": "Bit",
     "settings.unitMegapixels": "Megapixel (MP)",
     "phash.menu.findSimilar": "Trova simili…",

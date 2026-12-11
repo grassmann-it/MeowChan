@@ -8177,7 +8177,7 @@
     "perf.threads.process": "Wątki systemu",
     "perf.threads.details": "Pula wątków: {0} · Kolejka: {1}",
     "perf.phases.none": "Fazy diagnostyczne: nie zarejestrowano jeszcze zdarzeń.",
-    "perf.phases.summary": "Fazy diagnostyczne: {0} zdarzeń · Główne: {1}",
+    "perf.phases.summary": "Fazy diagnostyczne: {0} zdarzeń",
     "settings.unitBits": "Bitów",
     "settings.unitMegapixels": "Megapikseli (MP)",
     "phash.menu.findSimilar": "Znajdź podobne…",

@@ -8102,7 +8102,7 @@
     "perf.threads.process": "Hilos del SO",
     "perf.threads.details": "Grupo de hilos: {0} · Cola: {1}",
     "perf.phases.none": "Fases de diagnóstico: aún no se han registrado eventos.",
-    "perf.phases.summary": "Fases de diagnóstico: {0} eventos · Principales: {1}",
+    "perf.phases.summary": "Fases de diagnóstico: {0} eventos",
     "settings.unitBits": "Bits",
     "settings.unitMegapixels": "Megapíxeles (MP)",
     "phash.menu.findSimilar": "Buscar similares…",

@@ -7960,7 +7960,7 @@
     "perf.threads.process": "OS スレッド",
     "perf.threads.details": "スレッドプール: {0} · キュー: {1}",
     "perf.phases.none": "診断フェーズ: まだイベントは記録されていません。",
-    "perf.phases.summary": "診断フェーズ: {0} 件 · 上位: {1}",
+    "perf.phases.summary": "診断フェーズ: {0} 件",
     "settings.unitBits": "ビット",
     "settings.unitMegapixels": "メガピクセル (MP)",
     "phash.menu.findSimilar": "類似写真を検索…",

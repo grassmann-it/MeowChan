@@ -8156,7 +8156,7 @@
     "perf.threads.process": "Потоки ОС",
     "perf.threads.details": "Пул потоков: {0} · Очередь: {1}",
     "perf.phases.none": "Фазы диагностики: событий пока не записано.",
-    "perf.phases.summary": "Фазы диагностики: {0} событий · Топ: {1}",
+    "perf.phases.summary": "Фазы диагностики: {0} событий",
     "settings.unitBits": "Биты",
     "settings.unitMegapixels": "Мегапиксели (МП)",
     "phash.menu.findSimilar": "Найти похожие…",

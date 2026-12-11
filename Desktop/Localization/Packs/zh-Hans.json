@@ -7960,7 +7960,7 @@
     "perf.threads.process": "系统线程",
     "perf.threads.details": "线程池：{0} · 队列：{1}",
     "perf.phases.none": "诊断阶段：尚未记录任何事件。",
-    "perf.phases.summary": "诊断阶段：{0} 个事件 · 主要：{1}",
+    "perf.phases.summary": "诊断阶段：{0} 个事件",
     "settings.unitBits": "位",
     "settings.unitMegapixels": "百万像素 (MP)",
     "phash.menu.findSimilar": "查找相似照片…",

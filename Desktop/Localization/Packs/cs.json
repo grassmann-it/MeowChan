@@ -8177,7 +8177,7 @@
     "perf.threads.process": "Vlákna OS",
     "perf.threads.details": "Fond vláken: {0} · Fronta: {1}",
     "perf.phases.none": "Diagnostické fáze: zatím nebyly zaznamenány žádné události.",
-    "perf.phases.summary": "Diagnostické fáze: {0} událostí · Nejvyšší: {1}",
+    "perf.phases.summary": "Diagnostické fáze: {0} událostí",
     "settings.unitBits": "Bitů",
     "settings.unitMegapixels": "Megapixelů (MP)",
     "phash.menu.findSimilar": "Najít podobné…",
