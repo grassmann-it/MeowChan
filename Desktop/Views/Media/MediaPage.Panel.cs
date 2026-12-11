@@ -232,12 +232,9 @@ public sealed partial class MediaPage
         // The sidebar's border faces the grid (set once; the side comes with the layout).
         panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
         // The full-height panel owns the header and card, with a horizontal inset from both edges.
+        // Media sidebar placement lives solely in MediaLayoutMenu (unified Left / Right / Bottom / Automatic group).
         panel.ConfigureInfo(_panelPreferences);
         panel.SidebarVideoSettings = SidebarVideoSettings;
-        panel.ConfigurePlacementChoice(
-            () => _panelPlacement,
-            placement => ApplyPanelPlacement(placement),
-            () => _layout.PanelSide == MediaPanelSide.Left);
         panel.SaveSidebarSetting = update =>
         {
             _panelPreferences = panel.CopyBarSettingsTo(_panelPreferences);
@@ -519,6 +516,37 @@ public sealed partial class MediaPage
         if (_plan is { } plan) LayoutBody(plan);
     }
 
+    internal MediaPanelPlacementRoom PanelPlacementRoom()
+    {
+        bool toolbarShown = _plan?.Toolbar ?? !_focusMode;
+        double bodyWidth = _bodyRow?.Bounds.Width ?? 0;
+        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, toolbarShown);
+        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, toolbarShown);
+        return MediaPanelPlacementRoom.Measure(
+            bodyWidth,
+            nominalSideWidth,
+            hardMinSideWidth,
+            MediaPanelAvailableVertical(),
+            MediaPanelContentMinimumHeight(),
+            currentlyOnSide: _panelDockState.WasOnSide == true ? true : null,
+            currentlyAtBottom: _panelDockState.WasAtBottom == true ? true : null);
+    }
+
+    internal string? PanelPlacementDisabledReason(string commandOrRowId) =>
+        MediaLayoutMenu.PlacementDisabledReason(commandOrRowId, _layout, PanelPlacementRoom());
+
+    internal bool CanRunPanelPlacementCommand(string commandId) =>
+        !_lifetime.IsCancellationRequested
+        && MediaLayoutMenu.RowIdForCommand(commandId) != null
+        && PanelPlacementDisabledReason(commandId) == null;
+
+    internal bool TryRunPanelPlacementCommand(string commandId, bool save = true)
+    {
+        if (!CanRunPanelPlacementCommand(commandId) || MediaLayoutMenu.RowIdForCommand(commandId) is not { } rowId)
+            return false;
+        return ApplyLayoutChoice(rowId, save);
+    }
+
     internal void ApplyPanelPlacement(MediaSidebarPlacement placement, bool save = true)
     {
         if (_lifetime.IsCancellationRequested) return;
@@ -526,7 +554,10 @@ public sealed partial class MediaPage
         if (normalized == _panelPlacement) return;
         _panelPlacement = normalized;
         _panelDockState.ClearDrag();
-        if (_plan is { } plan) LayoutBody(plan);
+        if (_panelDockState.WasOnSide == false) _panelDockState.WasOnSide = null;
+        if (_panelDockState.WasAtBottom == false) _panelDockState.WasAtBottom = null;
+        if (_panelMountDeferred && _layout.Panel) MountDeferredPanel();
+        else if (_plan is { } plan) LayoutBody(plan);
         if (save) SavePanelDock();
     }
 

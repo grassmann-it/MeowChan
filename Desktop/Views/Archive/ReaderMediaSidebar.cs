@@ -432,7 +432,14 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal MediaPositionPill PositionPill => _positionPill;
     internal TextBlock Title => _heading;
     internal Func<Control, CancellationToken, Task>? OpenTagsAsync { get; set; }
-    internal string DecisionKeyContext { set { _decision.KeyContext = _headerFavorite.KeyContext = value; } }
+    internal string DecisionKeyContext
+    {
+        set
+        {
+            _decision.KeyContext = _headerFavorite.KeyContext = value;
+            SyncPlacementMenuContext();
+        }
+    }
     internal GalleryDecisionRow DecisionRow => _decision;
     /// <summary>Space above the header line, included in the vertical budget of the header and card.</summary>
     internal const double HeaderTopInset = WorkspaceMetrics.MediaFirstInset;

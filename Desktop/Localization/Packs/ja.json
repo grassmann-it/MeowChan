@@ -8657,6 +8657,11 @@
     "media.sidebar.placement": "サイドバーの位置",
     "media.sidebar.dock.resize": "メディアサイドバーの高さを変更",
     "media.sidebar.dock.resizeHint": "ドラッグするか上下キーを使用します。ダブルクリックで高さをリセットします。",
-    "reader.sidebar.collapsedHeight": "リーダーの幅も高さ（{0} px）もメディアサイドバーに足りない間は非表示です。"
+    "reader.sidebar.collapsedHeight": "リーダーの幅も高さ（{0} px）もメディアサイドバーに足りない間は非表示です。",
+    "media.layout.panelPlacement.bottom": "メディアサイドバーを下に表示",
+    "media.layout.panelPlacement.auto": "メディアサイドバー: 自動",
+    "media.layout.panelPlacement.needsPanel": "位置を選ぶには、メディアサイドバーをオンにしてください。",
+    "media.layout.panelPlacement.needsWidth": "ページ幅が少なくとも {0} DIP 必要です。",
+    "media.layout.panelPlacement.needsHeight": "高さが少なくとも {0} DIP 必要です。"
   }
 }

@@ -8878,6 +8878,11 @@
     "media.sidebar.placement": "Położenie panelu bocznego",
     "media.sidebar.dock.resize": "Zmień wysokość panelu bocznego mediów",
     "media.sidebar.dock.resizeHint": "Przeciągnij lub użyj klawiszy Góra/Dół. Dwukrotne kliknięcie przywraca domyślną wysokość.",
-    "reader.sidebar.collapsedHeight": "Ukryty, dopóki ani szerokość czytnika, ani wysokość ({0} px) nie mieszczą panelu bocznego mediów."
+    "reader.sidebar.collapsedHeight": "Ukryty, dopóki ani szerokość czytnika, ani wysokość ({0} px) nie mieszczą panelu bocznego mediów.",
+    "media.layout.panelPlacement.bottom": "Panel boczny mediów na dole",
+    "media.layout.panelPlacement.auto": "Panel boczny mediów: automatycznie",
+    "media.layout.panelPlacement.needsPanel": "Włącz panel boczny mediów, aby wybrać jego położenie.",
+    "media.layout.panelPlacement.needsWidth": "Wymaga szerokości strony co najmniej {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Wymaga wysokości co najmniej {0} DIP."
   }
 }

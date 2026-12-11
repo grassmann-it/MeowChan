@@ -140,6 +140,15 @@ public partial class MainWindow
         _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
+        foreach (string placementCommandId in MeowChan.Desktop.MediaPanelKeys.PlacementCommandIds)
+        {
+            string id = placementCommandId;
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
+                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+                () => media.CanRunPanelPlacementCommand(id),
+                () => { media.TryRunPanelPlacementCommand(id); },
+                () => media.PanelPlacementDisabledReason(id), Priority: 100));
+        }
         _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.CanFindSimilarByShortcut, media.TryFindSimilarByShortcut, Priority: 100));

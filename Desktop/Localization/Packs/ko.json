@@ -8657,6 +8657,11 @@
     "media.sidebar.placement": "사이드바 위치",
     "media.sidebar.dock.resize": "미디어 사이드바 높이 조절",
     "media.sidebar.dock.resizeHint": "끌거나 위아래 화살표 키를 누르세요. 두 번 클릭하면 기본 높이로 초기화됩니다.",
-    "reader.sidebar.collapsedHeight": "리더 너비와 높이({0}px) 모두 미디어 사이드바를 표시하기에 부족한 동안 숨겨집니다."
+    "reader.sidebar.collapsedHeight": "리더 너비와 높이({0}px) 모두 미디어 사이드바를 표시하기에 부족한 동안 숨겨집니다.",
+    "media.layout.panelPlacement.bottom": "미디어 사이드바를 아래에",
+    "media.layout.panelPlacement.auto": "미디어 사이드바: 자동",
+    "media.layout.panelPlacement.needsPanel": "위치를 고르려면 미디어 사이드바를 켜세요.",
+    "media.layout.panelPlacement.needsWidth": "페이지 너비가 최소 {0} DIP여야 합니다.",
+    "media.layout.panelPlacement.needsHeight": "높이가 최소 {0} DIP여야 합니다."
   }
 }

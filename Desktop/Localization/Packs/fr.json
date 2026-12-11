@@ -8799,6 +8799,11 @@
     "media.sidebar.placement": "Position du panneau latéral",
     "media.sidebar.dock.resize": "Modifier la hauteur du panneau média",
     "media.sidebar.dock.resizeHint": "Faites glisser ou utilisez les flèches haut et bas. Un double-clic rétablit la hauteur par défaut.",
-    "reader.sidebar.collapsedHeight": "Masqué tant que ni la largeur du lecteur ni la hauteur ({0} px) ne suffisent pour le panneau média."
+    "reader.sidebar.collapsedHeight": "Masqué tant que ni la largeur du lecteur ni la hauteur ({0} px) ne suffisent pour le panneau média.",
+    "media.layout.panelPlacement.bottom": "Panneau des médias en bas",
+    "media.layout.panelPlacement.auto": "Panneau des médias : automatique",
+    "media.layout.panelPlacement.needsPanel": "Active le panneau des médias pour choisir sa position.",
+    "media.layout.panelPlacement.needsWidth": "Nécessite une largeur de page d’au moins {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Nécessite une hauteur d’au moins {0} DIP."
   }
 }

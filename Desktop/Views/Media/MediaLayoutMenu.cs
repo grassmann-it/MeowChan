@@ -7,13 +7,62 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan;
 
 /// <summary>
+/// Whether the current Media page dimensions fit the media sidebar on the side and at the bottom, together with the DIP thresholds
+/// shown when a fixed placement does not fit right now. Unconstrained by default when the page has not been measured yet.
+/// </summary>
+internal readonly record struct MediaPanelPlacementRoom(
+    bool SideFits,
+    double MinimumSideWidthDip,
+    bool BottomFits,
+    double MinimumBottomHeightDip)
+{
+    internal static MediaPanelPlacementRoom Unconstrained => new(true, 0, true, 0);
+
+    internal static MediaPanelPlacementRoom Measure(
+        double hostWidth,
+        double nominalSideWidth,
+        double hardMinimumSideWidth,
+        double availableHeight,
+        double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight,
+        bool? currentlyOnSide = null,
+        bool? currentlyAtBottom = null)
+    {
+        bool sideFits = AdaptiveMediaDockRules.FitsOnSide(hostWidth, nominalSideWidth, hardMinimumSideWidth, currentlyOnSide);
+        double minWidth = Math.Ceiling(AdaptiveMediaDockRules.SideWidthThreshold(nominalSideWidth, hardMinimumSideWidth, currentlyOnSide));
+        bool bottomFits = AdaptiveMediaDockRules.FitsAtBottom(availableHeight, contentMinimumHeight, currentlyAtBottom);
+        double minHeight = Math.Ceiling(AdaptiveMediaDockRules.BottomHeightThreshold(contentMinimumHeight, currentlyAtBottom));
+        return new(sideFits, minWidth, bottomFits, minHeight);
+    }
+}
+
+/// <summary>
+/// The complete Media page layout choice edited by <see cref="MediaLayoutMenu"/>: the page blocks and side widths (<see cref="MediaPageLayout"/>)
+/// plus the media sidebar's dock placement and saved bottom height.
+/// </summary>
+internal readonly record struct MediaPageLayoutChoice(
+    MediaPageLayout Layout,
+    MediaSidebarPlacement PanelPlacement = MediaSidebarPlacement.Auto,
+    int PanelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault)
+{
+    internal static MediaPageLayoutChoice Reset => new(
+        MediaPageLayout.Reset,
+        MediaSidebarPlacement.Auto,
+        AdaptiveMediaDockRules.BottomHeightDefault);
+
+    internal MediaPageLayoutChoice Normalized() => new(
+        (Layout ?? MediaPageLayout.Standard).Normalized(),
+        Enum.IsDefined(PanelPlacement) ? PanelPlacement : MediaSidebarPlacement.Auto,
+        AdaptiveMediaDockRules.ClampBottomHeight(PanelDockHeight));
+}
+
+/// <summary>
 /// MP5 on GL3's shared layout menu (C15): the media page's half of the "Layout" menu, pure and without a control, like <c>GalleryLayoutMenu</c>.
-/// <see cref="Rows"/> describes the menu for a layout as a <see cref="LayoutMenuModel"/>; <see cref="Apply"/> says which layout a row asks for.
+/// <see cref="Rows"/> describes the menu for a layout as a <see cref="LayoutMenuModel"/>; <see cref="Apply(string, MediaPageLayoutChoice)"/> says which layout and dock placement a row asks for.
 /// The "Layout" button's flyout (<see cref="LayoutMenuPanel"/>), its submenu under More (Barebones, narrow pages) and the right-click on empty
 /// grid space (<see cref="LayoutMenuBuilder.ToContextMenu"/>) are all made from the rows, so they cannot disagree, and a test can read what the
 /// menu offers and what each row would change without a window. Every row computes the whole next layout from the current one; the page applies
-/// it (visibility and sizes only) and saves it.
-/// Sections: the tag list (switch and side; the width is the drag handle on its edge), the media panel (switch and side, likewise), the rows above the grid, the parts of a tile's caption,
+/// it (visibility, placement and sizes only) and saves it.
+/// Sections: the tag list (switch and side; the width is the drag handle on its edge), the media sidebar (switch and unified Left / Right / Bottom / Automatic placement), the rows above the grid, the parts of a tile's caption,
 /// the tile size, the ready-made layouts (the one that matches is checked) and "Reset layout".
 /// </summary>
 internal static class MediaLayoutMenu
@@ -21,6 +70,7 @@ internal static class MediaLayoutMenu
     internal const string IdPrefix = "media.layout.";
     internal const string TagListId = IdPrefix + "tagList", SideLeftId = IdPrefix + "side.left", SideRightId = IdPrefix + "side.right",
         PanelId = IdPrefix + "panel", PanelSideLeftId = IdPrefix + "panelSide.left", PanelSideRightId = IdPrefix + "panelSide.right",
+        PanelPlacementBottomId = IdPrefix + "panelPlacement.bottom", PanelPlacementAutoId = IdPrefix + "panelPlacement.auto",
         ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status",
         CaptionNameId = IdPrefix + "caption.name", CaptionTagsId = IdPrefix + "caption.tags", CaptionQueueId = IdPrefix + "caption.queue",
         CaptionSourceId = IdPrefix + "caption.source", CaptionDetailsId = IdPrefix + "caption.details",
@@ -28,8 +78,56 @@ internal static class MediaLayoutMenu
         SizeLargeId = IdPrefix + "size.large", PresetStandardId = IdPrefix + "preset.standard", PresetBooruId = IdPrefix + "preset.booru",
         PresetGridSidebarId = IdPrefix + "preset.gridSidebar", ResetId = IdPrefix + "reset";
 
-    /// <summary>The exclusive groups of the tag list's side, the media panel's side, the size and the presets.</summary>
+    /// <summary>The exclusive groups of the tag list's side, the media panel's placement, the size and the presets.</summary>
     internal const string SideGroup = "side", PanelSideGroup = "panelSide", SizeGroup = "size", PresetGroup = "preset";
+
+    internal static IReadOnlyList<string> PanelPlacementRowIds { get; } =
+    [
+        PanelSideLeftId,
+        PanelSideRightId,
+        PanelPlacementBottomId,
+        PanelPlacementAutoId
+    ];
+
+    internal static string? CommandIdForRow(string rowId) => rowId switch
+    {
+        PanelId => MediaPanelKeys.ToggleCommandId,
+        PanelSideLeftId => MediaPanelKeys.PlacementLeftCommandId,
+        PanelSideRightId => MediaPanelKeys.PlacementRightCommandId,
+        PanelPlacementBottomId => MediaPanelKeys.PlacementBottomCommandId,
+        PanelPlacementAutoId => MediaPanelKeys.PlacementAutoCommandId,
+        _ => null
+    };
+
+    internal static string? RowIdForCommand(string commandId) => commandId switch
+    {
+        MediaPanelKeys.PlacementLeftCommandId => PanelSideLeftId,
+        MediaPanelKeys.PlacementRightCommandId => PanelSideRightId,
+        MediaPanelKeys.PlacementBottomCommandId => PanelPlacementBottomId,
+        MediaPanelKeys.PlacementAutoCommandId => PanelPlacementAutoId,
+        _ => null
+    };
+
+    /// <summary>
+    /// Why a media sidebar placement choice cannot be chosen right now, or null when it is available.
+    /// Accepts either the menu row ID or the corresponding placement command ID.
+    /// </summary>
+    internal static string? PlacementDisabledReason(string rowOrCommandId, MediaPageLayout current, MediaPanelPlacementRoom? panelRoom = null)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        string rowId = RowIdForCommand(rowOrCommandId) ?? rowOrCommandId;
+        if (rowId is not (PanelSideLeftId or PanelSideRightId or PanelPlacementBottomId or PanelPlacementAutoId))
+            return null;
+        MediaPageLayout now = current.Normalized();
+        if (!now.Panel)
+            return Texts.T("media.layout.panelPlacement.needsPanel");
+        MediaPanelPlacementRoom room = panelRoom ?? MediaPanelPlacementRoom.Unconstrained;
+        if (rowId is PanelSideLeftId or PanelSideRightId && !room.SideFits)
+            return Texts.T("media.layout.panelPlacement.needsWidth", room.MinimumSideWidthDip);
+        if (rowId == PanelPlacementBottomId && !room.BottomFits)
+            return Texts.T("media.layout.panelPlacement.needsHeight", room.MinimumBottomHeightDip);
+        return null;
+    }
 
     private static readonly (string Id, MediaTileCaption Part, string Icon)[] Captions =
     [
@@ -58,13 +156,18 @@ internal static class MediaLayoutMenu
     internal static string MenuName => Texts.T("media.layout.menuName");
 
     /// <summary>
-    /// The menu for the layout as it is now. Its title is the menu's name; the groups (sidebars, rows above the grid, cards, grid, ready-made layouts) carry headings. <paramref name="panelHint"/> is what
-    /// the media panel's row says while the panel is chosen but hidden by the page width (the tooltip of the row).
+    /// The menu for the layout as it is now. Its title is the menu's name; the groups (sidebars, sidebar position, rows above the grid, cards, grid, ready-made layouts) carry headings. <paramref name="panelHint"/> is what
+    /// the media panel's row says while the panel is chosen but hidden by the page dimensions (the tooltip of the row).
     /// </summary>
-    internal static LayoutMenuModel Rows(MediaPageLayout current, string? panelHint = null)
+    internal static LayoutMenuModel Rows(
+        MediaPageLayout current,
+        string? panelHint = null,
+        MediaSidebarPlacement panelPlacement = MediaSidebarPlacement.Auto,
+        MediaPanelPlacementRoom? panelRoom = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         MediaPageLayout now = current.Normalized();
+        MediaSidebarPlacement placement = Enum.IsDefined(panelPlacement) ? panelPlacement : MediaSidebarPlacement.Auto;
         List<LayoutMenuRow> rows = [];
         void Toggle(string id, string label, bool on, string icon) =>
             rows.Add(new(LayoutMenuRowKind.Toggle, id, label) { Checked = on, IconKey = icon });
@@ -75,19 +178,31 @@ internal static class MediaLayoutMenu
         // The placement of a side bar means nothing while its bar is off: the radios say so instead of silently doing nothing.
         void Side(string group, string id, string label, bool on, bool barShown, string reasonKey) =>
             rows.Add(new(LayoutMenuRowKind.Choice, id, label) { Checked = on, Group = group, DisabledReason = barShown ? null : Texts.T(reasonKey) });
+        void PanelChoice(string id, string labelKey, bool selected) =>
+            rows.Add(new(LayoutMenuRowKind.Choice, id, Texts.T(labelKey))
+            {
+                Checked = selected,
+                Group = PanelSideGroup,
+                CommandId = CommandIdForRow(id),
+                DisabledReason = PlacementDisabledReason(id, now, panelRoom)
+            });
 
         Heading("media.layout.group.sidebars");
         Toggle(TagListId, Texts.T("media.tagList"), now.TagList, "tag");
         Side(SideGroup, SideLeftId, Texts.T("media.layout.side.left"), now.TagListSide == MediaTagListSide.Left, now.TagList, "media.layout.side.needsTagList");
         Side(SideGroup, SideRightId, Texts.T("media.layout.side.right"), now.TagListSide == MediaTagListSide.Right, now.TagList, "media.layout.side.needsTagList");
         Separator();
+        Heading("media.sidebar.placement");
         rows.Add(new(LayoutMenuRowKind.Toggle, PanelId, Texts.T("media.layout.panel"))
         {
             Checked = now.Panel, Hint = now.Panel ? panelHint : null, CommandId = MediaPanelKeys.ToggleCommandId,
-            IconKey = now.PanelSide == MediaPanelSide.Left ? "panel-left" : "panel-right"
+            IconKey = placement == MediaSidebarPlacement.Bottom ? "panel-bottom"
+                : now.PanelSide == MediaPanelSide.Left ? "panel-left" : "panel-right"
         });
-        Side(PanelSideGroup, PanelSideLeftId, Texts.T("media.layout.panelSide.left"), now.PanelSide == MediaPanelSide.Left, now.Panel, "media.layout.panelSide.needsPanel");
-        Side(PanelSideGroup, PanelSideRightId, Texts.T("media.layout.panelSide.right"), now.PanelSide == MediaPanelSide.Right, now.Panel, "media.layout.panelSide.needsPanel");
+        PanelChoice(PanelSideLeftId, "media.layout.panelSide.left", placement == MediaSidebarPlacement.Right && now.PanelSide == MediaPanelSide.Left);
+        PanelChoice(PanelSideRightId, "media.layout.panelSide.right", placement == MediaSidebarPlacement.Right && now.PanelSide == MediaPanelSide.Right);
+        PanelChoice(PanelPlacementBottomId, "media.layout.panelPlacement.bottom", placement == MediaSidebarPlacement.Bottom);
+        PanelChoice(PanelPlacementAutoId, "media.layout.panelPlacement.auto", placement == MediaSidebarPlacement.Auto);
         Separator();
         Heading("media.layout.group.meta");
         Toggle(ChipsId, Texts.T(ChipsId), now.FilterChips, "filter");
@@ -107,29 +222,39 @@ internal static class MediaLayoutMenu
         return new LayoutMenuModel(MenuName, rows);
     }
 
+    /// <summary>The layout and panel dock state the row <paramref name="rowId"/> asks for, computed from <paramref name="current"/>; null for an unknown row.</summary>
+    internal static MediaPageLayoutChoice? Apply(string rowId, MediaPageLayoutChoice current)
+    {
+        ArgumentNullException.ThrowIfNull(current.Layout);
+        MediaPageLayoutChoice state = current.Normalized();
+        MediaPageLayout now = state.Layout;
+        switch (rowId)
+        {
+            case TagListId: return state with { Layout = now with { TagList = !now.TagList } };
+            case SideLeftId: return state with { Layout = now with { TagListSide = MediaTagListSide.Left } };
+            case SideRightId: return state with { Layout = now with { TagListSide = MediaTagListSide.Right } };
+            case PanelId: return state with { Layout = now with { Panel = !now.Panel } };
+            case PanelSideLeftId: return state with { Layout = now with { PanelSide = MediaPanelSide.Left }, PanelPlacement = MediaSidebarPlacement.Right };
+            case PanelSideRightId: return state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Right };
+            case PanelPlacementBottomId: return state with { PanelPlacement = MediaSidebarPlacement.Bottom };
+            case PanelPlacementAutoId: return state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Auto };
+            case ChipsId: return state with { Layout = now with { FilterChips = !now.FilterChips } };
+            case StatusId: return state with { Layout = now with { StatusLine = !now.StatusLine } };
+            case ResetId: return MediaPageLayoutChoice.Reset;
+        }
+        foreach ((string id, MediaTileCaption part, _) in Captions)
+            if (id == rowId) return state with { Layout = now with { Caption = now.Caption ^ part } };
+        foreach ((string id, _, MediaTileSize size) in Sizes)
+            if (id == rowId) return state with { Layout = now with { TileSize = size } };
+        foreach ((string id, _, MediaLayoutPreset preset) in Presets)
+            if (id == rowId) return state with { Layout = MediaPageLayout.For(preset, now) };
+        return null;
+    }
+
     /// <summary>The layout the row <paramref name="rowId"/> asks for, computed from <paramref name="current"/>; null for an unknown row.</summary>
     internal static MediaPageLayout? Apply(string rowId, MediaPageLayout current)
     {
         ArgumentNullException.ThrowIfNull(current);
-        MediaPageLayout now = current.Normalized();
-        switch (rowId)
-        {
-            case TagListId: return now with { TagList = !now.TagList };
-            case SideLeftId: return now with { TagListSide = MediaTagListSide.Left };
-            case SideRightId: return now with { TagListSide = MediaTagListSide.Right };
-            case PanelId: return now with { Panel = !now.Panel };
-            case PanelSideLeftId: return now with { PanelSide = MediaPanelSide.Left };
-            case PanelSideRightId: return now with { PanelSide = MediaPanelSide.Right };
-            case ChipsId: return now with { FilterChips = !now.FilterChips };
-            case StatusId: return now with { StatusLine = !now.StatusLine };
-            case ResetId: return MediaPageLayout.Reset;
-        }
-        foreach ((string id, MediaTileCaption part, _) in Captions)
-            if (id == rowId) return now with { Caption = now.Caption ^ part };
-        foreach ((string id, _, MediaTileSize size) in Sizes)
-            if (id == rowId) return now with { TileSize = size };
-        foreach ((string id, _, MediaLayoutPreset preset) in Presets)
-            if (id == rowId) return MediaPageLayout.For(preset, now);
-        return null;
+        return Apply(rowId, new MediaPageLayoutChoice(current))?.Layout;
     }
 }

@@ -120,7 +120,7 @@ public sealed partial class MediaPage
     {
         if (_layoutPanelBuilt) return _layoutPanel;
         _layoutPanelBuilt = true;
-        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
+        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom()), ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.Content = new ScrollViewer
         {
@@ -137,18 +137,56 @@ public sealed partial class MediaPage
         return _layoutPanel;
     }
 
-    // A row was chosen (flyout, submenu or right-click): the layout it asks for is applied and saved.
+    // A row was chosen (flyout, submenu or right-click): the layout and panel placement it asks for are applied and saved.
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
-        if (row.Id is MediaLayoutMenu.PanelSideLeftId or MediaLayoutMenu.PanelSideRightId && _panelPlacement == MediaSidebarPlacement.Bottom)
-            ApplyPanelPlacement(MediaSidebarPlacement.Auto);
-        if (MediaLayoutMenu.Apply(row.Id, _layout) is { } next) ApplyLayout(next);
+        ApplyLayoutChoice(row.Id);
+    }
+
+    internal bool ApplyLayoutChoice(string rowId, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested) return false;
+        if (MediaLayoutMenu.Apply(rowId, new MediaPageLayoutChoice(_layout, _panelPlacement, _panelDockHeight)) is not { } next)
+            return false;
+        ApplyLayoutChoice(next, save);
+        return true;
+    }
+
+    internal void ApplyLayoutChoice(MediaPageLayoutChoice next, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        MediaPageLayoutChoice normalized = next.Normalized();
+        bool layoutChanged = normalized.Layout != _layout || normalized.Layout.TagList != _booruModeOn;
+        bool placementChanged = normalized.PanelPlacement != _panelPlacement;
+        bool heightChanged = normalized.PanelDockHeight != _panelDockHeight;
+        if (placementChanged || heightChanged)
+        {
+            _panelPlacement = normalized.PanelPlacement;
+            _panelDockHeight = normalized.PanelDockHeight;
+            _panelDockState.ClearDrag();
+            if (placementChanged)
+            {
+                if (_panelDockState.WasOnSide == false) _panelDockState.WasOnSide = null;
+                if (_panelDockState.WasAtBottom == false) _panelDockState.WasAtBottom = null;
+            }
+        }
+        if (layoutChanged)
+            ApplyLayout(normalized.Layout, save);
+        else if (placementChanged || heightChanged)
+        {
+            if (_panelMountDeferred && normalized.Layout.Panel) MountDeferredPanel();
+            else if (_plan is { } plan) LayoutBody(plan);
+        }
+        else if (_panelMountDeferred && normalized.Layout.Panel)
+            MountDeferredPanel();
+        if (save && (placementChanged || heightChanged))
+            SavePanelDock();
     }
 
     // The same rows as menu items (new at every call: a control has one parent, the submenu under More and the context menu each take their own).
     internal IReadOnlyList<Control> LayoutMenuItems() =>
-        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow, MediaLayoutMenu.MenuName).ToModel())?.ItemsSource
+        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom()), ApplyLayoutRow, MediaLayoutMenu.MenuName).ToModel())?.ItemsSource
             is IEnumerable<Control> items ? items.ToArray() : [];
 
     // The entries of the layout menu as a submenu of the toolbar's More ("Layout" while the view or the width keeps the button under it).

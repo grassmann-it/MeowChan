@@ -8878,6 +8878,11 @@
     "media.sidebar.placement": "Umístění postranního panelu",
     "media.sidebar.dock.resize": "Změnit výšku postranního panelu médií",
     "media.sidebar.dock.resizeHint": "Táhněte nebo stiskněte šipku nahoru či dolů. Dvojklik obnoví výchozí výšku.",
-    "reader.sidebar.collapsedHeight": "Skryto, dokud postrannímu panelu médií nestačí šířka čtečky ani výška ({0} px)."
+    "reader.sidebar.collapsedHeight": "Skryto, dokud postrannímu panelu médií nestačí šířka čtečky ani výška ({0} px).",
+    "media.layout.panelPlacement.bottom": "Panel médií dole",
+    "media.layout.panelPlacement.auto": "Panel médií: automaticky",
+    "media.layout.panelPlacement.needsPanel": "Zapni panel médií, abys mohl vybrat jeho umístění.",
+    "media.layout.panelPlacement.needsWidth": "Vyžaduje šířku stránky alespoň {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Vyžaduje výšku alespoň {0} DIP."
   }
 }

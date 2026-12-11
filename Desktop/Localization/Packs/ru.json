@@ -8857,6 +8857,11 @@
     "media.sidebar.placement": "Расположение боковой панели",
     "media.sidebar.dock.resize": "Изменить высоту боковой панели медиа",
     "media.sidebar.dock.resizeHint": "Потяните или используйте стрелки вверх и вниз. Двойной щелчок сбрасывает высоту.",
-    "reader.sidebar.collapsedHeight": "Скрыта, пока ни ширина читалки, ни высота ({0} пкс) не вмещают боковую панель медиа."
+    "reader.sidebar.collapsedHeight": "Скрыта, пока ни ширина читалки, ни высота ({0} пкс) не вмещают боковую панель медиа.",
+    "media.layout.panelPlacement.bottom": "Боковая панель медиа снизу",
+    "media.layout.panelPlacement.auto": "Боковая панель медиа: автоматически",
+    "media.layout.panelPlacement.needsPanel": "Включи боковую панель медиа, чтобы выбрать её расположение.",
+    "media.layout.panelPlacement.needsWidth": "Требуется ширина страницы не менее {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Требуется высота не менее {0} DIP."
   }
 }

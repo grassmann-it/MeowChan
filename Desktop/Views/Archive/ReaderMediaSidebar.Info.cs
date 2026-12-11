@@ -303,9 +303,26 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
+    private bool AllowsGearPlacementMenu => _decision.KeyContext != "media";
+
+    private void SyncPlacementMenuContext()
+    {
+        if (AllowsGearPlacementMenu)
+        {
+            if (_readPlacement != null && _writePlacement != null) EnsurePlacementMenuItems();
+            return;
+        }
+        if (_placementSeparator != null) _settingsMenu.Items.Remove(_placementSeparator);
+        if (_placementAutoItem != null) _settingsMenu.Items.Remove(_placementAutoItem);
+        if (_placementSideItem != null) _settingsMenu.Items.Remove(_placementSideItem);
+        if (_placementBottomItem != null) _settingsMenu.Items.Remove(_placementBottomItem);
+        _placementSeparator = null;
+        _placementAutoItem = _placementSideItem = _placementBottomItem = null;
+    }
+
     private void EnsurePlacementMenuItems()
     {
-        if (_placementSeparator != null || _settingsMenu.Items.Count == 0) return;
+        if (!AllowsGearPlacementMenu || _placementSeparator != null || _settingsMenu.Items.Count == 0) return;
         _placementSeparator = new Separator();
         _settingsMenu.Items.Add(_placementSeparator);
         _placementAutoItem = CreatePlacementRadio("ReaderMediaSidebarPlacementAuto", MediaSidebarPlacement.Auto);
@@ -330,9 +347,15 @@ internal sealed partial class ReaderMediaSidebar
 
     private void RefreshPlacementMenuItems()
     {
-        bool enabled = _readPlacement != null && _writePlacement != null;
+        bool enabled = AllowsGearPlacementMenu && _readPlacement != null && _writePlacement != null;
         if (_placementSeparator != null) _placementSeparator.IsVisible = enabled;
-        if (!enabled || _placementAutoItem == null || _placementSideItem == null || _placementBottomItem == null) return;
+        if (!enabled || _placementAutoItem == null || _placementSideItem == null || _placementBottomItem == null)
+        {
+            if (_placementAutoItem != null) _placementAutoItem.IsVisible = false;
+            if (_placementSideItem != null) _placementSideItem.IsVisible = false;
+            if (_placementBottomItem != null) _placementBottomItem.IsVisible = false;
+            return;
+        }
         MediaSidebarPlacement current = _readPlacement!();
         string groupLabel = Texts.T("media.sidebar.placement");
         string sideKey = _placementSideIsLeft?.Invoke() == true ? "settings.reader.mediaSidebarSide.left" : "detail.previewPlacementRight";

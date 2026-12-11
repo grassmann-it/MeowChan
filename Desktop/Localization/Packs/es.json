@@ -8799,6 +8799,11 @@
     "media.sidebar.placement": "Ubicación de la barra lateral",
     "media.sidebar.dock.resize": "Cambiar la altura de la barra lateral de medios",
     "media.sidebar.dock.resizeHint": "Arrastra o usa las flechas arriba y abajo. El doble clic restablece la altura.",
-    "reader.sidebar.collapsedHeight": "Oculta mientras ni el ancho del lector ni la altura ({0} px) alcancen para la barra lateral de medios."
+    "reader.sidebar.collapsedHeight": "Oculta mientras ni el ancho del lector ni la altura ({0} px) alcancen para la barra lateral de medios.",
+    "media.layout.panelPlacement.bottom": "Barra lateral de medios abajo",
+    "media.layout.panelPlacement.auto": "Barra lateral de medios: automática",
+    "media.layout.panelPlacement.needsPanel": "Activa la barra lateral de medios para elegir su ubicación.",
+    "media.layout.panelPlacement.needsWidth": "Requiere al menos {0} DIP de ancho de página.",
+    "media.layout.panelPlacement.needsHeight": "Requiere al menos {0} DIP de altura."
   }
 }
