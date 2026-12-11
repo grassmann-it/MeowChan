@@ -350,7 +350,13 @@ public sealed partial class MediaPage
             medium.Asset.OriginalFileName ?? medium.Asset.RequestedFileName, medium.Kind, MediaLibraryPresence.Present,
             medium.Unassigned, medium.Historical);
         _pendingPanelSelection = null;
-        RequestPanel(new(new(entry, [entry]), -1));
+        RequestPanel(ReplyStageRow(entry));
         if (_panel is { } panel) { panel.Frame.Focusable = true; panel.Frame.Focus(); }
+    }
+
+    private MediaLibraryTileRow ReplyStageRow(MediaLibraryEntry entry)
+    {
+        MediaLibraryUserData userData = _userData;
+        return new(new(entry, [entry]), -1, medium => MediaLibraryEntryState.Of(medium, userData));
     }
 }

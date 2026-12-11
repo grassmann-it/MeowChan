@@ -1798,6 +1798,60 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.InspectorStartupTab = InspectorDetailTab.Media;
         });
 
+    [Fact]
+    public Task MediaStageKeepsActionsForAReplyOutsideTheFilteredRaster() => RunAsync(async (window, downloads, _) =>
+    {
+        window.FindControl<Button>("MediaNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.UserDataTask;
+        page.NameFilter.Text = "a.png";
+        page.NameFilter.FlushQuery();
+        await UntilAsync(downloads, () => page.ShownEntries is [{ Name: "a.png" }], "the raster filtered to the original post's image");
+        if (!page.IsPanelShown) page.TogglePanelByShortcut();
+        page.Grid.SelectedIndex = 0;
+        await UntilAsync(downloads, () => page.CanTogglePanelPost, "the selected image's post dock");
+        MediaPostDock dock = page.PostDock!;
+        page.RestorePanelPost(expanded: true);
+        await UntilAsync(downloads, () => dock.Replies.Opening is not null, "the post and its replies");
+        var opening = dock.Replies.Opening!;
+        var content = await dock.Replies.Reader!.ReadAsync(new(opening.Thread.Summary.Id, opening.Post.PostId),
+            dock.Replies.Options!.Invoke()!, CancellationToken.None);
+        var reply = Assert.IsType<MediaPostReplies>(content);
+        GalleryEntry medium = reply.Media.Values.SelectMany(entries => entries).First();
+        Assert.Equal("104", medium.Post?.PostId);
+        dock.Replies.MediaRequested!(medium);
+
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+        await UntilAsync(downloads, () => page.PanelRow is { Index: -1, Entry.PostId: "104" }
+            && sidebar.CanUseMediaActions && !sidebar.IsShowingStalePicture, "the verified reply image on stage");
+        Assert.True(page.PanelRow!.State is { RatingKnown: true, CanEditMediaTags: true, LabelKnown: true, Favorite: MediaLibraryFlag.No });
+        Assert.True(sidebar.Frame.Focus());
+        QuickTagPopover editor = await RateAndTagWindowFixture.OpenEditorAsync(window);
+        Assert.NotNull(editor.Surface);
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the closed tag editor");
+
+        FavoriteAssetKey key = FavoriteAssetKey.From(medium.Key.Thread, medium.Asset);
+        Assert.True(sidebar.Frame.Focus());
+        Press(window, Key.D3);
+        await UntilAsync(downloads, () => window.SessionHost.GetMediaRating(key) == 3 && page.PanelRow?.State?.UserRating == 3,
+            "the reply's saved rating on the stage");
+        Press(window, Key.F);
+        await UntilAsync(downloads, () => page.PanelRow?.State?.Favorite == MediaLibraryFlag.Yes, "the reply favorited on the stage");
+        Assert.Equal("a.png", Assert.Single(page.ShownEntries).Name);
+
+        Button more = Assert.IsType<Button>(dock.StageBar.More);
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+        MenuItem open = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "gallery.open"));
+        Assert.True(open.Command!.CanExecute(null));
+        ContextGestures.ClickMenuItem(open, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(open)));
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+            && viewer.CurrentEntry?.EntryKey == medium.EntryKey, "the gallery at the filtered-out reply");
+    }, bindTags: true, mediaReplyToPost102: true);
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -4029,7 +4083,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
         bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,
         bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0, bool bindTags = false,
-        bool newestVideoHasAudio = false)
+        bool newestVideoHasAudio = false, bool mediaReplyToPost102 = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -4071,7 +4125,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"
                             + (extraQuoteCases ? " and <a href=\"#p999\" class=\"quotelink\">&gt;&gt;999</a> and "
                                 + "<a href=\"#p100\" class=\"quotelink\">&gt;&gt;100</a>" : "")),
-                    new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: attachments[2..5]),
+                    new("104", 104, PostFieldPresence.All, posted.AddMinutes(4),
+                        Html: mediaReplyToPost102 ? "Three images <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>" : "Three images",
+                        Attachments: attachments[2..5]),
                     new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: extraMedia ? "Two images" : "One image",
                         Attachments: openingHasMedia ? null : finalAttachments)
                 ];

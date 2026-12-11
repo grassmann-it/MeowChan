@@ -635,16 +635,20 @@ public sealed partial class MediaPage
 
     // The rows were replaced (a new presentation: filter, order, new own state) or the selection restored (coming back from the gallery): the panel keeps
     // its medium when its tile is still among the results (found by its key), else follows the selection; its star and header are made anew.
-    private void SyncPanelToRows()
+    private void SyncPanelToRows(bool keepReply = false)
     {
         MediaLibraryTileRow? pending = PendingPanelSelection;
         _pendingPanelSelection = null;
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
         bool canRun = CanRunPanel && !_panelObscured;
-        MediaLibraryTileRow? previous = pending ?? (canRun ? _panelRow ?? _panelWanted : _panelWanted);
-        MediaLibraryTileRow? rebound = previous == null ? null : RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index);
-        MediaLibraryTileRow? pick = rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
+        MediaLibraryTileRow? previous = pending ?? (_panelWanted is { Index: < 0 } ? _panelWanted
+            : canRun ? _panelRow ?? _panelWanted : _panelWanted);
+        MediaLibraryTileRow? rebound = previous is { Index: >= 0 } ? RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index) : null;
+        // A data refresh can update the reply's decisions without replacing it with the selection in the raster.
+        MediaLibraryTileRow? pick = keepReply && previous is { Index: < 0 } && AllowsPanelPostThread(previous.Entry.Thread)
+            ? ReplyStageRow(previous.Entry)
+            : rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
         if (!canRun)
         {
             // Rebind against the new rows even while hidden or obscured. A null target (e.g. filtered out)
