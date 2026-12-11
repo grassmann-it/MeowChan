@@ -95,6 +95,29 @@ internal static partial class MediaPageChecks
             Require(Selected() == chosenName, "The click did not select " + chosenName);
             anchor = panel.CaptureAnchor()!.Value; // a click can nudge a partly visible row into view
             MediaLibraryEntry target = page.Tiles[chosen].Entry;
+            // The post reader opens over Media, preserving both the grid place and the Archive's search.
+            TextBox archiveSearch = archive.FindControl<TextBox>("ArchiveSearchText")!;
+            archiveSearch.Text = "preserved archive query";
+            await UntilAsync(() => page.PostDock is { HasPost: true } && page.PanelRow?.Entry == target);
+            Key(Tile(chosen), Avalonia.Input.Key.P);
+            await UntilAsync(() => page.PostDock?.Replies.Opening?.Post.PostId == target.PostId);
+            Control openingRow = page.PostDock!.Replies.GetVisualDescendants().OfType<ListBoxItem>()
+                .Single(row => row.DataContext is InspectorRecentPost { Id: "opening" });
+            Key(openingRow, Avalonia.Input.Key.Enter);
+            await UntilAsync(() => readerHost.IsVisible && ReaderPost() == target.PostId);
+            Require(!archiveHost.IsVisible && archiveSearch.Text == "preserved archive query",
+                "The post reader changed the Archive search or selected Archive.");
+            Control returnPost = posts.ContainerFromItem(posts.SelectedItem!) as Control
+                ?? throw new InvalidOperationException("The selected post is not realized.");
+            Key(returnPost, Avalonia.Input.Key.Escape);
+            await UntilAsync(() => !readerHost.IsVisible && mediaHost.IsVisible && FocusOn(chosen));
+            Require(archiveSearch.Text == "preserved archive query" && Selected() == chosenName
+                && panel.CaptureAnchor() is { } sameAnchor && sameAnchor.Index == anchor.Index
+                && Math.Abs(sameAnchor.Offset - anchor.Offset) < 1.5,
+                "Escape must return to the same tile and scroll anchor with the Archive search intact.");
+            // The rest of the smoke exercises the existing reveal-and-return command with its usual search.
+            archiveSearch.Text = string.Empty;
+
             Key(Tile(chosen), Avalonia.Input.Key.T);
             await InArchiveAsync(target.Thread.Thread!, target.PostId!);
             await UntilAsync(() => mediaReturn.IsEffectivelyVisible);
@@ -252,6 +275,11 @@ internal static partial class MediaPageChecks
             GalleryViewer viewer = (GalleryViewer)galleryHost.Content!;
             await UntilAsync(() => viewer.CaptureState().PostId == "610");
             viewer.Focus();
+            if (!viewer.CaptureState().ContextOpen) Key(viewer, Avalonia.Input.Key.P, KeyModifiers.Shift);
+            await UntilAsync(() => viewer.GetVisualDescendants().OfType<InspectorRecentPostList>()
+                .Any(list => list.IsEffectivelyVisible && list.Items.OfType<InspectorRecentPost>()
+                    .Select(reply => reply.ReplyNumber).SequenceEqual(new[] { "#6101" })));
+            Require(galleryHost.IsVisible && !archiveHost.IsVisible, "Reading replies must keep the gallery open.");
             Key(viewer, Avalonia.Input.Key.T);
             await InArchiveAsync("610", "610", largeReader: false); // the gallery's own path (its reader is checked by the gallery smokes)
             await UntilAsync(() => galleryReturn.IsEffectivelyVisible);
@@ -325,7 +353,7 @@ internal static partial class MediaPageChecks
             await catalog.CaptureAsync(new CapturedThreadSnapshot(resource, "https://offline.invalid/" + id, "Return " + id,
                 ThreadSourceState.Archived, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero).AddHours(hour), directory,
                 [new CapturedPost(id, 0, PostFieldPresence.All, Html: "op " + id, Attachments: [bound]),
-                 new CapturedPost(id + "1", 1, PostFieldPresence.All, Html: "reply " + id)]));
+                 new CapturedPost(id + "1", 1, PostFieldPresence.All, Html: id == "610" ? ">>610 reply" : "reply " + id)]));
         }
         for (int index = 0; index < ReturnThreads; index++)
         {

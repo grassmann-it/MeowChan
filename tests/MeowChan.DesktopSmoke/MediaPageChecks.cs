@@ -1147,7 +1147,7 @@ internal static partial class MediaPageChecks
         finally { await PresentationChecks.SwitchModeAsync(owner, mode); }
     }
 
-    internal static async Task SeedAsync(string profile)
+    internal static async Task SeedAsync(string profile, bool incomingReply = false)
     {
         string a = Path.Combine(profile, "media", "a"), b = Path.Combine(profile, "media", "b");
         CapturedAttachment boundA = await WriteAsync(a, A, ("one.png", "m1", "100"), ("loose.png", "m9", null));
@@ -1157,7 +1157,8 @@ internal static partial class MediaPageChecks
         await catalog.CaptureAsync(new CapturedThreadSnapshot(A, "https://offline.invalid/100", "Thread A",
             ThreadSourceState.Archived, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), a,
             [new CapturedPost("100", 0, PostFieldPresence.All, Html: "op", Attachments: [boundA]),
-             new CapturedPost("101", 1, PostFieldPresence.All, Html: "reply",
+             new CapturedPost("101", 1, PostFieldPresence.All, Html: incomingReply
+                    ? "<a href='#100'>&gt;&gt;100</a> <a href='#100'>&gt;&gt;100 (OP)</a> reply to image" : "reply",
                 Attachments: [new CapturedAttachment(0, "m2", "original", "https://offline.invalid/gone.png", "gone.png")])]));
         await catalog.CaptureAsync(new CapturedThreadSnapshot(B, "https://offline.invalid/200", "Thread B",
             ThreadSourceState.Archived, new DateTimeOffset(2026, 11, 2, 0, 0, 0, TimeSpan.Zero), b,

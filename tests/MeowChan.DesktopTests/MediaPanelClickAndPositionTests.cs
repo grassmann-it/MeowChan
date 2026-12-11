@@ -55,7 +55,7 @@ public sealed class MediaPanelClickAndPositionTests
             ContextGestures.Settle(window);
             Assert.Equal(3, page.Tiles.Count);
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-            TextBlock position = SidePanelDesignTests.ById<TextBlock>(panel, "ReaderMediaSidebarPosition");
+            TextBlock position = SidePanelDesignTests.ById<TextBlock>(panel, "MediaStagePosition");
 
             for (int index = 0; index < 3; index++)
             {
