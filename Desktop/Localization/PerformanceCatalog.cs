@@ -81,7 +81,7 @@ internal static class PerformanceCatalog
         ("perf.cpu.caption", "CPU usage", "CPU-Auslastung"),
         ("perf.cpu.peak", "Peak: {0}", "Spitze: {0}"),
         ("perf.windowMaterial.hint", "While window material was active, CPU usage stayed higher during rendering. To compare, set Window material to Off in Settings.", "Bei aktivem Fenster-Material war die CPU-Auslastung während des Renderns anhaltend höher. Wähle zum Vergleich in den Einstellungen unter Fenster-Material die Option „Aus“."),
-        ("perf.windowMaterial.help", "With this tab visible, the app compares CPU usage during rendering with quieter periods while window material is active. The app shows a note when CPU usage stays higher during rendering. Your material choice stays active.", "Bei sichtbarem Reiter und aktivem Fenster-Material vergleicht die App die CPU-Auslastung beim Rendern mit ruhigeren Phasen. Bleibt die Auslastung beim Rendern erhöht, erscheint hier ein Hinweis. Das gewählte Material bleibt aktiv."),
+        ("perf.windowMaterial.help", "With this tab visible, the app compares CPU usage during rendering with quieter periods while window material is active. The app shows a note when CPU usage stays higher during rendering. Your material choice stays active.", "Bei sichtbarem Tab und aktivem Fenster-Material vergleicht die App die CPU-Auslastung beim Rendern mit ruhigeren Phasen. Bleibt die Auslastung beim Rendern erhöht, erscheint hier ein Hinweis. Das gewählte Material bleibt aktiv."),
 
         ("perf.memory.title", "Memory (RSS / Managed Heap)", "Speicher (RSS / Managed Heap)"),
         ("perf.memory.rss", "Resident (RSS)", "Arbeitsspeicher (RSS)"),

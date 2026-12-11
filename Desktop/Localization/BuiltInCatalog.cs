@@ -395,7 +395,7 @@ internal static class BuiltInCatalog
         ("detail.infoNextCheck", "Next check", "Nächster Check"),
         ("detail.infoCountsValue", "{0} / {1:N0} / {2}", "{0} / {1:N0} / {2}"),
         ("detail.infoTab", "Info", "Infos"),
-        ("detail.startupTab", "Default tab in the detail panel", "Standard-Reiter im Detailpanel"),
+        ("detail.startupTab", "Default tab in the detail panel", "Standard-Tab im Detailpanel"),
         ("detail.startupTabLast", "Last used", "Wie zuletzt"),
         ("detail.infoThread", "Thread information", "Thread-Informationen"),
         ("detail.infoWatch", "Watch", "Beobachtung"),
