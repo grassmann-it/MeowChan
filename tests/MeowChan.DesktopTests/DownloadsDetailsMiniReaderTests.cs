@@ -67,11 +67,16 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.Layout();
 
         Border table = fixture.Find<Border>("DownloadsPanel");
+        Border intake = fixture.Find<Border>("DownloadsIntakeSection");
+        Grid listColumn = fixture.Find<Grid>("DownloadsListColumn");
         Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
         Border panel = fixture.Find<Border>("WorkspaceInspector");
-        Assert.Same(workspace, table.GetVisualParent());
         Assert.Same(workspace, panel.GetVisualParent());
-        Assert.Equal(workspace.Bounds.Height, table.Bounds.Height, 1);
+        Rect InWorkspace(Control control) => new(control.TranslatePoint(default, workspace)!.Value, control.Bounds.Size);
+        Assert.Equal(workspace.Bounds.Height, listColumn.Bounds.Height, 1);
+        Assert.Equal(InWorkspace(listColumn).Bottom, InWorkspace(table).Bottom, 1);
+        Assert.True(InWorkspace(intake).Bottom <= InWorkspace(table).Top + 1);
+        Assert.True(InWorkspace(table).Right <= InWorkspace(panel).Left);
 
         TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
         Assert.Equal(new[] { "InspectorInfoTab", "InspectorPostTab", "InspectorMediaTab" },
@@ -245,11 +250,13 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Same(workspace, inspector.GetVisualParent());
         Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(inspector));
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
-        Assert.Equal(new Control[] { list, grip, media }, recent.Children.Take(3).ToArray());
-        Assert.Equal(0, Grid.GetColumn(list));
+        Grid postsHost = fixture.Find<Grid>("InspectorPostListHost");
+        Assert.Equal(0, Grid.GetColumn(postsHost));
         Assert.Equal(1, Grid.GetColumn(grip));
         Assert.Equal(2, Grid.GetColumn(media));
-        Assert.True(list.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
+        Rect postsBounds = new(list.TranslatePoint(default, recent)!.Value, list.Bounds.Size);
+        Assert.Equal(postsHost.Bounds.Height, list.Bounds.Height, 1);
+        Assert.True(postsBounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
         Assert.Equal(8, grip.Bounds.Width, 0);
         // r87: Posts and Media share one divider; the Posts share mirrors the stage share of the current edge.
         bool bottom = placement == ThreadPreviewPlacement.Bottom;

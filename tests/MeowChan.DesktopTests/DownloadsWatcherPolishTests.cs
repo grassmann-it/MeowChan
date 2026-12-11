@@ -506,7 +506,7 @@ public sealed class DownloadsWatcherPolishTests
                     window.UpdateLayout();
                     await BooruTestSupport.WaitAsync(() => AutomationProperties.GetName(findings.ContainerFromIndex(0)!)
                         ?.Contains(Texts.T("downloads.watcher.finding.Local"), StringComparison.Ordinal) == true, language);
-                    Assert.InRange(inspector.Bounds.Width, 319, 321);
+                    Assert.InRange(inspector.Bounds.Width, 559, 561);
                     for (int index = 0; index < expected.Length; index++)
                     {
                         ListBoxItem container = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(index));

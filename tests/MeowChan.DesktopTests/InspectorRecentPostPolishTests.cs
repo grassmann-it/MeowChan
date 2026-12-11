@@ -528,7 +528,9 @@ public sealed class InspectorRecentPostPolishTests
             StackPanel replies = row.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "RecentPostReplies");
             Assert.Equal(WorkspaceMetrics.Space8, replies.Spacing);
             Grid summary = Assert.Single(row.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "RecentPostSummary");
-            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge, summary.ColumnDefinitions[0].ActualWidth, 0);
+            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge, summary.ColumnDefinitions[0].Width.Value, 0);
+            Control summaryText = Assert.Single(summary.Children, child => Grid.GetColumn(child) == 1);
+            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge + WorkspaceMetrics.Space12, summaryText.Bounds.Left, 0);
             list.SetReplies("4244", new InspectorReplyList(
                 [new("4246", ">>4246"), new("4247", ">>4247"), new("4248", ">>4248")], 1));
 
@@ -539,7 +541,7 @@ public sealed class InspectorRecentPostPolishTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(replies.IsVisible);
-            Assert.Equal(3, replies.Children.OfType<Button>().Count());
+            Assert.Equal(new[] { "4246", "4247", "4248" }, replies.Children.OfType<Button>().Select(button => button.Tag as string));
 
             Border nested = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostNested");
             Assert.True(nested.IsVisible);
