@@ -214,6 +214,40 @@ public sealed class DownloadsDetailsDockTests
         Assert.Equal(0, Grid.GetRow(panel));
     });
 
+    [Fact]
+    public void LockingFullHeightDetailsRestoresTheDownloadListAndPreviousDockSize() => RunWithGrid(fixture =>
+    {
+        var config = fixture.Window.SessionHost.Config;
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Half;
+        Open(fixture, 1920, 1000);
+        Border panel = fixture.Find<Border>("WorkspaceInspector");
+        double height = panel.Bounds.Height;
+        object? selection = fixture.Threads.SelectedItem;
+        Button full = fixture.Find<Button>("DownloadsDetailsFull");
+        Click(full);
+        fixture.Layout();
+        Assert.False(fixture.Threads.IsEffectivelyVisible);
+
+        Button button = fixture.Find<Button>("DownloadsDockLayoutButton");
+        Flyout flyout = Assert.IsType<Flyout>(button.Flyout);
+        flyout.ShowAt(button);
+        fixture.Layout();
+        var menu = Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(flyout.Content).Content);
+        Click(menu.ButtonOf(MediaLayoutMenu.LockId)!);
+        flyout.Hide();
+        fixture.Layout();
+
+        Assert.True(config.DownloadsLayoutLocked);
+        Assert.False(full.IsEnabled);
+        Assert.True(panel.IsEffectivelyVisible);
+        Assert.True(fixture.Threads.IsEffectivelyVisible);
+        Assert.Same(selection, fixture.Threads.SelectedItem);
+        Assert.Equal(DetailsDockSize.Half, config.DownloadsDetailsDockSize);
+        Assert.Equal(height, panel.Bounds.Height, 1);
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(760, 640, ThreadPreviewPlacement.Auto)]
     [InlineData(950, 1000, ThreadPreviewPlacement.Auto)]

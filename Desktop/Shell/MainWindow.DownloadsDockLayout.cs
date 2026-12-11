@@ -265,6 +265,7 @@ public partial class MainWindow
         DownloadsDetailsCollapse.IsEnabled = DownloadsDetailsFull.IsEnabled = editable;
         if (!editable)
         {
+            _downloadsDetailsFullHeight = false;
             _downloadsDetailsDrag = null;
             _inspectorStageDragging = false;
         }
