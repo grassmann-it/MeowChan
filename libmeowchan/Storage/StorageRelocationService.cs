@@ -36,6 +36,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private readonly object _lifetime = new();
     private RelocationJournal? _status;
     private Task? _followUp;
+    private CancellationTokenSource? _activeFollowUp;
     private bool _accepting = true;
 
     internal StorageRelocationService(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
@@ -152,12 +153,16 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         => RunAsync((journal, admission, cancellation) => Process(RequireJournal(journal), admission, cancellation), token);
 
     internal Task<StorageRelocationStatus> PauseAsync(CancellationToken token = default)
-        => RunAsync((journal, admission, _) =>
+    {
+        token.ThrowIfCancellationRequested();
+        lock (_lifetime) _activeFollowUp?.Cancel();
+        return RunAsync((journal, admission, _) =>
         {
             journal = RequireJournal(journal);
             return journal.State is StorageRelocationState.Completed or StorageRelocationState.Paused
                 ? journal : Save(journal with { State = StorageRelocationState.Paused }, admission);
         }, token);
+    }
 
     internal Task<StorageRelocationStatus> EndAsync(CancellationToken token = default)
         => RunAsync((journal, admission, cancellation) =>
@@ -266,15 +271,33 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         try
         {
             while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false))
-            {
-                if (Volatile.Read(ref _status)?.State != StorageRelocationState.WaitingForTransfers || _operation.CurrentCount == 0) continue;
-                await RunAsync((journal, admission, token) => journal is { State: StorageRelocationState.WaitingForTransfers }
-                    ? Process(journal, admission, token) : RequireJournal(journal), _stop.Token).ConfigureAwait(false);
-            }
+                await FollowUpOnceAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (ObjectDisposedException) when (!_accepting) { }
         catch (InvalidOperationException) when (_stop.IsCancellationRequested || _lease.Admission.Phase != ProfileAdmissionPhase.Ready) { }
+    }
+
+    internal async Task FollowUpOnceAsync()
+    {
+        CancellationTokenSource pause;
+        Task<StorageRelocationStatus> operation;
+        lock (_lifetime)
+        {
+            if (!_accepting || _operation.CurrentCount == 0 ||
+                Volatile.Read(ref _status)?.State != StorageRelocationState.WaitingForTransfers) return;
+            // Publish the pause handle and take the operation slot together.
+            _activeFollowUp = pause = new();
+            operation = RunAsync((journal, admission, token) => journal is { State: StorageRelocationState.WaitingForTransfers }
+                ? Process(journal, admission, token) : RequireJournal(journal), pause.Token);
+        }
+        try { await operation.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (pause.IsCancellationRequested) { } // Paused before admission.
+        finally
+        {
+            lock (_lifetime) _activeFollowUp = null;
+            pause.Dispose();
+        }
     }
 
     private async Task<StorageRelocationStatus> RunAsync(

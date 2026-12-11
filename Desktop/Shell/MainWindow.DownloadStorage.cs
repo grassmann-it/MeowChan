@@ -120,7 +120,8 @@ public partial class MainWindow
                 findings, BlocksNewOperation: !completed || running,
                 CanResume: !running && (recoverable || retryRelease),
                 CanPause: _activeDownloadStorageCommand is { IsCancellationRequested: false } ||
-                    !running && status.State == StorageRelocationState.WaitingForTransfers,
+                    !running && status.State is StorageRelocationState.WaitingForTransfers
+                        or StorageRelocationState.Copying or StorageRelocationState.Switching,
                 CanRelease: !running && !status.ReleaseRequested && status.CanReleaseSources,
                 CanEnd: !running && recoverable);
         }
