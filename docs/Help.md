@@ -5919,7 +5919,7 @@ die Originaldatei und den leeren Ablageordner vor der Freigabe.
 Unter Windows, Linux und macOS kannst du im Papierkorb eine oder mehrere
 Dateien auswählen und **Endgültig löschen** wählen. **Papierkorb leeren…**
 erfasst alle löschbaren Einträge. In **Medien** bietet das Kontextmenü
-für ein einzelnes Bild ebenfalls **Endgültig löschen …**. Eine Rückfrage
+für ein einzelnes Bild ebenfalls **Endgültig löschen…**. Eine Rückfrage
 nennt den Dateinamen oder die Anzahl sowie die Gesamtgröße. Sie weist auf
 Favoriten, Bewertungen, eigene Tags und Alben hin. Beim Leeren bleiben solche
 Dateien erhalten, solange du das Häkchen zum Einschließen nicht setzt.

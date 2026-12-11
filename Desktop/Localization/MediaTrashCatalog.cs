@@ -4,7 +4,7 @@ internal static class MediaTrashCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
-        ("mediaTrash.deleteAction", "Delete permanently…", "Endgültig löschen …"),
+        ("mediaTrash.deleteAction", "Delete permanently…", "Endgültig löschen…"),
         ("mediaTrash.purgeFile", "Permanently delete {0} ({1})?", "{0} ({1}) endgültig löschen?"),
         ("mediaTrash.purgeMany", "Permanently delete {0} files ({1})?", "{0} Dateien ({1}) endgültig löschen?"),
         ("mediaTrash.purgeIrreversibleOne", "The file cannot be restored after deletion.", "Die Datei lässt sich danach nicht wiederherstellen."),
@@ -37,9 +37,9 @@ internal static class MediaTrashCatalog
         ("mediaTrash.technicalDetails", "Technical details", "Technische Details"),
         ("mediaTrash.sha256", "SHA-256", "SHA-256"),
         ("mediaTrash.references", "Recorded references", "Erfasste Referenzen"),
-        ("mediaTrash.loading", "Loading the trash…", "Papierkorb wird geladen …"),
-        ("mediaTrash.loadingPending", "Loading previous entries…", "Vormerkungen werden geladen …"),
-        ("mediaTrash.checkingEntry", "Checking the entry…", "Eintrag wird geprüft …"),
+        ("mediaTrash.loading", "Loading the trash…", "Papierkorb wird geladen…"),
+        ("mediaTrash.loadingPending", "Loading previous entries…", "Vormerkungen werden geladen…"),
+        ("mediaTrash.checkingEntry", "Checking the entry…", "Eintrag wird geprüft…"),
         ("mediaTrash.size", "Size", "Größe"),
         ("mediaTrash.purgeReview", "Review the files to delete permanently ({0}, {1}).", "Prüfe die endgültig zu löschenden Dateien ({0}, {1})."),
         ("mediaTrash.purgeConsent", "I understand that these files cannot be restored.", "Ich habe verstanden, dass diese Dateien nicht wiederhergestellt werden können."),
