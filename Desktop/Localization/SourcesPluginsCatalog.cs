@@ -16,6 +16,8 @@ internal static class SourcesPluginsCatalog
         ("sources.inactiveHint", "Not activated. Manage the plugin below; changes may require a restart.", "Nicht aktiviert. Verwalte das Plugin unten; Änderungen können einen Neustart erfordern."),
         ("sources.appliesTogether", "Applies together with: {0}", "Gilt zusammen mit: {0}"),
         ("sources.countActive", "Sources: {0} · Active: {1}", "Quellen: {0} · Aktiv: {1}"),
+        ("sources.overview.lastError", "Last error", "Letzter Fehler"),
+        ("sources.overview.noActive", "No active sources.", "Keine aktiven Quellen."),
         ("sources.overview.title", "Source overview", "Quellenübersicht"),
         ("sources.overview.attention", "Needs attention: {0}", "Eingriff erforderlich: {0}"),
         ("sources.overview.noAttention", "No sources here need attention. Select a source to see its details.", "Hier benötigt keine Quelle einen Eingriff. Wähle eine Quelle, um ihre Details zu sehen."),

@@ -60,10 +60,7 @@ internal sealed class MenuStateChip : TemplatedControl
     private void UpdateAppearance()
     {
         bool isToggle = ToggleType != MenuItemToggleType.None;
-        bool showBoth = isToggle && ShowChoiceIcon && Content != null;
-        bool showIcon = (!isToggle || showBoth) && Content != null;
-        Width = showBoth ? MenuLayout.ChipColumn * 2 : MenuLayout.ChipColumn;
-        PseudoClasses.Set(":choice-icon", showBoth);
+        bool showIcon = Content != null && (!isToggle || (ShowChoiceIcon && !IsChecked));
         IsVisible = showIcon || isToggle;
         SetValue(ShowIconProperty, showIcon);
         SetValue(ShowCheckProperty, isToggle && IsChecked);

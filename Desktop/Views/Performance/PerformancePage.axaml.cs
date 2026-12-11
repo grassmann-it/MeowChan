@@ -272,7 +272,7 @@ public partial class PerformancePage : UserControl, IDisposable
         WorkersDetail.Text = DownloadsQueueDetail.Text = ThreadsPoolDetail.Text = string.Empty;
         RecheckRoundProgress.Value = 0;
         RecheckBudgetProgress.Value = 0;
-        SetVerificationBadge(Texts.T("perf.recheck.state.idle"), BadgeTone.Neutral);
+        SetVerificationState(Texts.T("perf.recheck.state.idle"), VerificationTone.Neutral);
         PhasesSummaryText.Text = Texts.T("perf.phases.none");
         ApplyActionStates(canExport: false, canClear: false);
         ApplyGraphs(_last?.Series ?? PerformanceSeries.Empty, _last?.CpuSingleCore ?? false, _last?.LogicalCores ?? Environment.ProcessorCount);
@@ -371,8 +371,8 @@ public partial class PerformancePage : UserControl, IDisposable
             latest.ThreadPoolThreads.ToString("N0", Texts.Culture),
             latest.ThreadPoolQueue.ToString("N0", Texts.Culture)));
 
-        string phasesText = latest.Phases.TotalEvents > 0 && !string.Equals(latest.Phases.TopPhases, "none", StringComparison.Ordinal)
-            ? Texts.T("perf.phases.summary", latest.Phases.TotalEvents.ToString("N0", Texts.Culture), latest.Phases.TopPhases)
+        string phasesText = latest.Phases.TotalEvents > 0
+            ? Texts.T("perf.phases.summary", latest.Phases.TotalEvents.ToString("N0", Texts.Culture))
             : Texts.T("perf.phases.none");
         SetText(PhasesSummaryText, phasesText);
     }
@@ -408,15 +408,15 @@ public partial class PerformancePage : UserControl, IDisposable
         VerificationDiagnosticsSnapshot v = latest.Verification;
 
         if (v.Paused)
-            SetVerificationBadge(Texts.T("perf.recheck.state.paused"), BadgeTone.Warning);
+            SetVerificationState(Texts.T("perf.recheck.state.paused"), VerificationTone.Warning);
         else if (v.DeferredInTray)
-            SetVerificationBadge(Texts.T("perf.recheck.state.deferredTray"), BadgeTone.Warning);
+            SetVerificationState(Texts.T("perf.recheck.state.deferredTray"), VerificationTone.Warning);
         else if (v.NextDelay.TotalSeconds >= 1.0)
-            SetVerificationBadge(Texts.T("perf.recheck.state.delayed", PerformanceUnits.Duration((long)Math.Ceiling(v.NextDelay.TotalSeconds))), BadgeTone.Active);
+            SetVerificationState(Texts.T("perf.recheck.state.delayed", PerformanceUnits.Duration((long)Math.Ceiling(v.NextDelay.TotalSeconds))), VerificationTone.Active);
         else if (v.PendingTotal > 0 || latest.RecheckBytesPerMinute > 0.0)
-            SetVerificationBadge(Texts.T("perf.recheck.state.active"), BadgeTone.Success);
+            SetVerificationState(Texts.T("perf.recheck.state.active"), VerificationTone.Success);
         else
-            SetVerificationBadge(Texts.T("perf.recheck.state.idle"), BadgeTone.Neutral);
+            SetVerificationState(Texts.T("perf.recheck.state.idle"), VerificationTone.Neutral);
 
         SetText(RecheckRateValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.RecheckBytesPerMinute) : Dash);
         SetText(RecheckRateDetail, Texts.T(
@@ -476,14 +476,14 @@ public partial class PerformancePage : UserControl, IDisposable
 
     }
 
-    private enum BadgeTone { Neutral, Active, Success, Warning }
+    private enum VerificationTone { Neutral, Active, Success, Warning }
 
-    private void SetVerificationBadge(string text, BadgeTone tone)
+    private void SetVerificationState(string text, VerificationTone tone)
     {
         SetText(VerificationStateText, text);
-        VerificationStateBadge.Classes.Set("status-watching", tone == BadgeTone.Active);
-        VerificationStateBadge.Classes.Set("status-success", tone == BadgeTone.Success);
-        VerificationStateBadge.Classes.Set("status-paused", tone == BadgeTone.Warning);
+        VerificationStateDot.Classes.Set("verification-delayed", tone == VerificationTone.Active);
+        VerificationStateDot.Classes.Set("verification-idle", tone == VerificationTone.Neutral);
+        VerificationStateDot.Classes.Set("verification-paused", tone == VerificationTone.Warning);
     }
 
     private void ApplyGraphs(PerformanceSeries series, bool singleCore, int logicalCores)

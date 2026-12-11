@@ -25,7 +25,7 @@ public static class CommandCatalog
 
     private static readonly CommandDefinition[] Entries =
     {
-        new("help.user-guide", "help.userGuide", "User guide", "Anleitung", "book-open", null, CommandScope.Application, new[] { "shell" }),
+        new("help.user-guide", "help.userGuide", "User guide", "Anleitung", "help-circle", null, CommandScope.Application, new[] { "shell" }),
         new("sections.open-navigation", "command.sections.open-navigation", "Navigate sections", "Abschnitte öffnen", "list", null, CommandScope.Settings, new[] { "settings" }),
         new("sections.go-to", "command.sections.go-to", "Go to selected section", "Ausgewählten Abschnitt öffnen", "arrow-right", null, CommandScope.Settings, new[] { "settings-sections" }),
         new("reader.skip-unavailable-group-member", "command.reader.skip-unavailable-group-member", "Skip unavailable member", "Fehlendes Mitglied überspringen", "arrow-right", null, CommandScope.Reader, new[] { "large-reader-navigation" }),
@@ -87,7 +87,7 @@ public static class CommandCatalog
         new("media.label.green", "command.media.label.green", "Label: green", "Farblabel: Grün", "tag", "8", CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.label.blue", "command.media.label.blue", "Label: blue", "Farblabel: Blau", "tag", "9", CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.label.clear", "command.media.label.clear", "Remove label", "Farblabel entfernen", "tag", null, CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
-        new("post-bookmarks.open-manager", "bookmarks.title", "Post bookmarks", "Post-Lesezeichen", "book-open", "Primary+B", CommandScope.Application, new[] { "app-menu", "reader-toolbar" }),
+        new("post-bookmarks.open-manager", "bookmarks.title", "Post bookmarks", "Post-Lesezeichen", "bookmark", "Primary+B", CommandScope.Application, new[] { "app-menu", "reader-toolbar" }),
         new("post-bookmarks.edit-post", "bookmarks.edit", "Add / edit post bookmark…", "Post-Lesezeichen hinzufügen / bearbeiten…", "edit-2", null, CommandScope.Reader, new[] { "reader-post-menu" }),
         new("post-bookmarks.open-target", "bookmarks.open", "Open exact local post", "Exakten lokalen Post öffnen", "corner-up-right", null, CommandScope.Dialog, new[] { "post-bookmarks" }),
         new("post-bookmarks.save", "bookmarks.save", "Save bookmark", "Lesezeichen speichern", "save", null, CommandScope.Dialog, new[] { "post-bookmarks" }),
@@ -180,7 +180,7 @@ public static class CommandCatalog
         new(MoveMediaToTrash, "media.managed.park", "Move to trash", "In den Papierkorb", "trash-2", "Delete",
             CommandScope.Media | CommandScope.Gallery | CommandScope.Reader, new[] { "media-selection-bar", "media-context-menu", "gallery-toolbar", "gallery-menu", "reader-attachment-menu" },
             new[] { "media", "gallery", "gallery-tagging" }),
-        new(OpenTrash, "media.managed.trash", "Trash", "Papierkorb", "trash-2", null, CommandScope.Media, new[] { "media-page-menu" }),
+        new(OpenTrash, "media.managed.trash", "Trash", "Papierkorb", "trash-2", null, CommandScope.Application | CommandScope.Media, new[] { "shell", "app-menu", "media-page-menu" }),
         new(RestoreFromTrash, "media.managed.restore", "Restore", "Wiederherstellen", "rotate-ccw", null,
             CommandScope.Dialog, new[] { "trash-selection" }, new[] { TrashContext }),
         new(PurgeTrashSelection, "media.managed.purge", "Delete permanently…", "Endgültig löschen…", "x-circle", null,
@@ -349,7 +349,7 @@ public static class CommandCatalog
         new("about.close", "command.about.close", "Close", "Schließen", "x", null, CommandScope.About | CommandScope.Application, new[] { "about-footer" }),
         new("viewer.focus-mode", "command.viewer.focus-mode", "Expand workspace / show list", "Arbeitsbereich vergrößern / Liste zeigen", "workspace-expand", null, CommandScope.Reader | CommandScope.Gallery, new[] { "embedded-reader", "embedded-gallery", "large-reader", "large-gallery" }),
         new("window.fullscreen", "command.window.fullscreen", "Enter / exit fullscreen", "Vollbild einschalten / verlassen", "maximize", "F11", CommandScope.Reader | CommandScope.Gallery | CommandScope.Downloads | CommandScope.Application, new[] { "shell", "downloads-threadwatcher", "reader", "gallery", "app-menu" }),
-        new("viewer.shortcut-help", "command.viewer.shortcut-help", "Keyboard shortcuts", "Tastaturhilfe", "help", "F1", CommandScope.Reader | CommandScope.Gallery, new[] { "reader", "gallery", "workspace" }),
+        new("viewer.shortcut-help", "command.viewer.shortcut-help", "Keyboard shortcuts", "Tastaturhilfe", "keyboard", "F1", CommandScope.Reader | CommandScope.Gallery, new[] { "reader", "gallery", "workspace" }),
         new("viewer.shortcut-hints", "command.viewer.shortcut-hints", "Show / hide shortcut hints", "Kurzhilfe anzeigen / ausblenden", "help", null, CommandScope.Reader | CommandScope.Gallery | CommandScope.Media | CommandScope.Settings, new[] { "reader", "gallery", "settings-reading-media" }),
         new("input.focus-search", "command.input.focus-search", "Focus search", "Suche fokussieren", "search", "Primary+F", CommandScope.Archive | CommandScope.Reader, new[] { "archive", "license-reader", "active-search-context" }),
         new("input.focus-media-search", "command.input.focus-media-search", "Search media", "Medien durchsuchen", "search", "Primary+F", CommandScope.Media, new[] { "media" }),

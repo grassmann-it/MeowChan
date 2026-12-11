@@ -6,8 +6,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -72,7 +75,7 @@ internal static class CommandPaletteDialog
     {
         string title = CommandCatalog.Label("workspace.command-palette");
         Entry[] entries = BuildEntries(commandIds);
-        Window window = DialogWindow.Create(title, DialogSize.M, modal: true, heightToContent: true);
+        Window window = DialogWindow.Create(title, DialogSize.L, modal: true);
         AutomationProperties.SetAutomationId(window, "CommandPalette");
         string searchLabel = Texts.T("command.palette.search");
         SearchBox search = new() { Name = "CommandPaletteSearch", PlaceholderText = searchLabel, Watermark = searchLabel };
@@ -80,14 +83,25 @@ internal static class CommandPaletteDialog
         ListBox results = new()
         {
             Name = "CommandPaletteResults",
-            MaxHeight = WorkspaceMetrics.DialogPreferredSize(DialogSize.M).Height - 3 * WorkspaceMetrics.TitleBarHeight,
+            Padding = default, BorderThickness = default,
+            ItemsPanel = new FuncTemplate<Panel>(() => new StackPanel()),
             ItemTemplate = new FuncDataTemplate<Entry>((entry, _) => entry == null ? null : BuildRow(entry))
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalSnapPointsType(results, SnapPointsType.Mandatory);
+        ResultsViewport viewport = new()
+        {
+            Child = results, VerticalAlignment = VerticalAlignment.Top, UseLayoutRounding = false,
+            [!ResultsViewport.RowHeightProperty] = new DynamicResourceExtension("Workspace.Layout.RowHeight.Comfortable")
         };
         AutomationProperties.SetName(results, Texts.T("command.palette.results"));
         results.ContainerPrepared += (_, e) =>
         {
-            if (e.Container is ListBoxItem { Content: Entry entry })
-                AutomationProperties.SetName(e.Container, AccessibleName(entry));
+            if (e.Container is ListBoxItem { Content: Entry entry } item)
+            {
+                item[!Layoutable.HeightProperty] = viewport[!ResultsViewport.RowHeightProperty];
+                AutomationProperties.SetName(item, AccessibleName(entry));
+            }
         };
         WorkspaceEmptyState empty = WorkspaceEmptyState.Create("CommandPaletteEmpty", Texts.T("command.palette.empty"));
         AutomationProperties.SetLiveSetting(empty.Sentence!, AutomationLiveSetting.Polite);
@@ -100,8 +114,8 @@ internal static class CommandPaletteDialog
         {
             RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8
         };
-        Grid resultArea = new() { MinHeight = WorkspaceMetrics.DialogContentMinimumHeight };
-        resultArea.Children.Add(results);
+        Grid resultArea = new();
+        resultArea.Children.Add(viewport);
         resultArea.Children.Add(empty);
         Grid.SetRow(resultArea, 1);
         body.Children.Add(search);
@@ -113,7 +127,7 @@ internal static class CommandPaletteDialog
             Entry[] matches = Filter(entries, search.Text, Texts.Culture.CompareInfo);
             results.ItemsSource = matches;
             results.SelectedIndex = matches.Length > 0 ? 0 : -1;
-            results.IsVisible = matches.Length > 0;
+            viewport.IsVisible = matches.Length > 0;
             empty.IsVisible = matches.Length == 0;
             run.IsEnabled = results.SelectedItem != null;
         }
@@ -134,7 +148,7 @@ internal static class CommandPaletteDialog
         };
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.KeyModifiers != KeyModifiers.None || !results.IsVisible || SearchIsComposing()) return;
+            if (e.KeyModifiers != KeyModifiers.None || !viewport.IsVisible || SearchIsComposing()) return;
             if (e.Key is Key.Down or Key.Up)
             {
                 results.SelectedIndex = Math.Clamp(results.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, results.ItemCount - 1);
@@ -180,7 +194,7 @@ internal static class CommandPaletteDialog
         TextBlock label = new()
         {
             Text = entry.Label,
-            TextWrapping = TextWrapping.Wrap,
+            TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
@@ -206,6 +220,23 @@ internal static class CommandPaletteDialog
             row.Children.Add(shortcut);
         }
         return row;
+    }
+
+    private sealed class ResultsViewport : Decorator
+    {
+        internal static readonly StyledProperty<double> RowHeightProperty =
+            AvaloniaProperty.Register<ResultsViewport, double>("RowHeight", 40);
+
+        static ResultsViewport() => AffectsMeasure<ResultsViewport>(RowHeightProperty);
+
+        protected override Size MeasureOverride(Size availableSize) => base.MeasureOverride(WholeRows(availableSize));
+        protected override Size ArrangeOverride(Size finalSize) => base.ArrangeOverride(WholeRows(finalSize));
+
+        private Size WholeRows(Size size)
+        {
+            double rowHeight = GetValue(RowHeightProperty);
+            return double.IsFinite(size.Height) ? size.WithHeight(Math.Floor(size.Height / rowHeight) * rowHeight) : size;
+        }
     }
 
     internal static Entry[] Filter(IEnumerable<Entry> entries, string? query, CompareInfo compare)

@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -18,32 +17,28 @@ public sealed class PlatformMannersAndModalShellTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
 
-    /// <summary>
-    /// The existing dialog contracts describe the macOS/GNOME order (primary right-most). They must not depend on the desktop the tests
-    /// run on (KDE and Windows would flip them), so the whole test assembly runs with that order; the PrimaryLeft cases override it in a scope.
-    /// </summary>
-    internal static class AssemblyDefaults
-    {
-        [ModuleInitializer]
-        internal static void PinDialogButtonOrder() => PlatformManners.PinForTests(DialogButtonOrder.PrimaryRight);
-    }
-
     [Theory]
-    [InlineData(false, true, null, false)]            // macOS (primary right)
-    [InlineData(false, true, "KDE", false)]           // macOS ignores the desktop variable
-    [InlineData(true, false, null, true)]             // Windows
-    [InlineData(true, false, "GNOME", true)]
-    [InlineData(false, false, "GNOME", false)]
-    [InlineData(false, false, "ubuntu:GNOME", false)]
-    [InlineData(false, false, "KDE", true)]
-    [InlineData(false, false, "ubuntu:KDE", true)]
-    [InlineData(false, false, "kde", true)]
-    [InlineData(false, false, "X-Cinnamon:KDE:foo", true)]
-    [InlineData(false, false, "KDEPlasma", false)]    // a token, not a substring
-    [InlineData(false, false, null, false)]
-    [InlineData(false, false, "", false)]
-    public void TheManneredOrderFollowsThePlatformTable(bool windows, bool mac, string? desktop, bool primaryLeft) =>
-        Assert.Equal(primaryLeft ? DialogButtonOrder.PrimaryLeft : DialogButtonOrder.PrimaryRight, PlatformManners.ResolveDialogButtonOrder(windows, mac, desktop));
+    [InlineData(false, true, null)]
+    [InlineData(false, true, "KDE")]
+    [InlineData(true, false, null)]
+    [InlineData(true, false, "GNOME")]
+    [InlineData(false, false, "GNOME")]
+    [InlineData(false, false, "ubuntu:GNOME")]
+    [InlineData(false, false, "KDE")]
+    [InlineData(false, false, "ubuntu:KDE")]
+    [InlineData(false, false, "kde")]
+    [InlineData(false, false, "X-Cinnamon:KDE:foo")]
+    [InlineData(false, false, "KDEPlasma")]
+    [InlineData(false, false, null)]
+    [InlineData(false, false, "")]
+    public void TheDefaultFooterPlacesThePrimaryActionLast(bool windows, bool mac, string? desktop)
+    {
+        DialogButtonOrder order = PlatformManners.ResolveDialogButtonOrder(windows, mac, desktop);
+        Button primary = new(), cancel = new();
+        Border footer = DialogFooter.Build(primary, [cancel], order: order);
+        WrapPanel actions = Assert.IsType<WrapPanel>(footer.Child);
+        Assert.Equal(new Control[] { cancel, primary }, actions.Children.ToArray());
+    }
 
     [Fact]
     public void TheOverrideScopeRestoresThePreviousOrder()

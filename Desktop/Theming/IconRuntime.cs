@@ -39,11 +39,12 @@ internal static class IconRuntime
 
     internal static bool NeedsApply(Config config) => Select(config) != s_selection;
 
-    private static Selection? Select(Config config)
+    private static Selection? Select(Config config, string? preference = null)
     {
-        if (config.IconPreference == Feather) return null;
+        preference ??= config.IconPreference;
+        if (preference == Feather) return null;
         UserTheme? theme = config.ActiveUserTheme;
-        if (Guid.TryParseExact(config.IconPreference, "N", out Guid preferred))
+        if (Guid.TryParseExact(preference, "N", out Guid preferred))
             theme = config.UserThemes.Themes.FirstOrDefault(entry => entry.PackageId == preferred && HasPack(entry)) ?? theme;
         if (theme?.PackageId is not { } id || !HasPack(theme)) return null;
         return new Selection(config.ProfileDirectory ?? Config.GetConfigDirectory(), id, theme.Document!.Assets!.Icons!, config.ThemeLimits);
@@ -52,25 +53,38 @@ internal static class IconRuntime
     internal static bool HasPack(UserTheme theme) => theme.PackageId.HasValue
         && theme.Document?.Assets?.Icons?.StartsWith("pack:", StringComparison.Ordinal) == true;
 
-    internal static void Apply(Config config)
+    internal static void Apply(Config config, string? preference = null)
     {
-        Selection? selection = Select(config);
+        Selection? selection = Select(config, preference);
         if (selection == s_selection) return;
-        IconPack? pack = null;
-        if (selection is { } selected)
-        {
-            try
-            {
-                pack = IconPack.Read(selected.Reference, selected.Limits,
-                    (name, ceiling) => ThemePackStore.ReadAsset(selected.Profile, selected.Id, name, ceiling), CancellationToken.None);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ThemeFileException)
-            {
-                Log.Warning("Could not load the active icon pack. The built-in icons are in use.");
-            }
-        }
+        IconPack? pack = LoadPack(selection);
         s_selection = selection;
         Publish(pack, config.ThemeLimits.IconCacheBudgetMiB);
+    }
+
+    internal static IconPack? PreviewPack(Config config, string preference) =>
+        FitsCacheBudget(config.ThemeLimits.IconCacheBudgetMiB) ? LoadPack(Select(config, preference)) : null;
+
+    // The preview owns its bitmaps and never publishes a pack to the rest of the app.
+    internal static Bitmap? PreviewMask(string role, IconPack? pack)
+    {
+        Bitmap bitmap = LoadBitmap(role, default, IconPack.MaskSize, pack);
+        return ReferenceEquals(bitmap, s_empty) ? null : bitmap;
+    }
+
+    private static IconPack? LoadPack(Selection? selection)
+    {
+        if (selection is not { } selected) return null;
+        try
+        {
+            return IconPack.Read(selected.Reference, selected.Limits,
+                (name, ceiling) => ThemePackStore.ReadAsset(selected.Profile, selected.Id, name, ceiling), CancellationToken.None);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ThemeFileException)
+        {
+            Log.Warning("Could not load the active icon pack. The built-in icons are in use.");
+            return null;
+        }
     }
 
     // One conservative reservation for the live snapshot. Each role can own a 48px UI bitmap, two 24px native tones,
@@ -79,9 +93,12 @@ internal static class IconRuntime
         (long)roles * (5 * IconPack.MaskSize * IconPack.MaskSize + 8 * NativeSize * NativeSize)
         + (long)badgeRoles * 4 * IconPack.MaskSize * IconPack.MaskSize + 128 * 1024;
 
+    private static bool FitsCacheBudget(int budgetMiB) =>
+        CacheReservationBytes(IconCatalog.Roles.Count(), BadgeRoles.Count) <= budgetMiB * 1024L * 1024;
+
     internal static void Publish(IconPack? pack, int budgetMiB)
     {
-        if (pack != null && CacheReservationBytes(IconCatalog.Roles.Count(), BadgeRoles.Count) > budgetMiB * 1024L * 1024)
+        if (pack != null && !FitsCacheBudget(budgetMiB))
             pack = null;
         if (ReferenceEquals(s_pack, pack)) return;
 
@@ -162,7 +179,7 @@ internal static class IconRuntime
         lock (CacheLock)
         {
             if (BadgeBitmaps.TryGetValue(role, out var previous) && previous.Tint == color) return previous.Image;
-            Bitmap bitmap = LoadBitmap(role, color, IconPack.MaskSize);
+            Bitmap bitmap = LoadBitmap(role, color, IconPack.MaskSize, s_pack);
             BadgeBitmaps[role] = (color, bitmap);
             if (previous.Image != null && !ReferenceEquals(previous.Image, s_empty)) previous.Image.Dispose();
             return bitmap;
@@ -176,15 +193,15 @@ internal static class IconRuntime
         {
             var cacheKey = (role, tint.ToUInt32(), size);
             if (Bitmaps.TryGetValue(cacheKey, out Bitmap? cached)) return cached;
-            Bitmap bitmap = LoadBitmap(role, tint, size);
+            Bitmap bitmap = LoadBitmap(role, tint, size, s_pack);
             if (!ReferenceEquals(bitmap, s_empty)) Bitmaps.Add(cacheKey, bitmap);
             return bitmap;
         }
     }
 
-    private static Bitmap LoadBitmap(string role, Color tint, int size)
+    private static Bitmap LoadBitmap(string role, Color tint, int size, IconPack? pack)
     {
-        if (s_pack?.Masks.TryGetValue(role, out byte[]? alpha) == true) return MakeBitmap(alpha, tint, size);
+        if (pack?.Masks.TryGetValue(role, out byte[]? alpha) == true) return MakeBitmap(alpha, tint, size);
         if (!IconCatalog.HasFeatherMask(role))
         {
             if (!IconCatalog.Contains(role)) IconCatalog.WarnUnknownRole(role, "bitmap");

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Avalonia.Automation;
@@ -297,7 +298,7 @@ public partial class PluginsPage
         next is PluginNextAction.None or PluginNextAction.Enable ? PluginAttentionReason(presentation) ?? Texts.T("plugins.step.next.fix")
             : LifecycleNextText(next, presentation) ?? Texts.T("plugins.step.next.fix");
 
-    private static void RenderLifecycleSteps(WrapPanel panel, PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    private static void RenderLifecycleSteps(WrapPanel panel, PluginCatalogEntry entry, PluginEntryPresentation presentation, bool deviationsOnly = false)
     {
         if (panel.Children.Count == 0)
         {
@@ -314,11 +315,13 @@ public partial class PluginsPage
         string signature = Texts.Language + "|" + string.Join("|", view.Steps.Select((step, index) => step.State + ":" + names[index]));
         if (panel.Tag as string == signature) return;
         panel.Tag = signature;
-        string[] spoken = new string[3];
+        List<string> spoken = new(3);
         for (int index = 0; index < 3; index++)
         {
             PluginStepState state = view.Steps[index].State;
             Border chip = (Border)panel.Children[index];
+            chip.IsVisible = !deviationsOnly || state != PluginStepState.Done;
+            if (!chip.IsVisible) continue;
             var label = new TextBlock { Text = names[index], Classes = { "chip-label" } };
             var content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4 };
             content.Children.Add(state == PluginStepState.Problem ? WorkspaceIcons.Create(WorkspaceIcons.SeverityWarning)
@@ -333,7 +336,7 @@ public partial class PluginsPage
             });
             chip.Classes.Set("chip-step-done", state == PluginStepState.Done);
             chip.Classes.Set("chip-step-next", state == PluginStepState.Next);
-            spoken[index] = Texts.T("plugins.step.name", index + 1, 3, names[index], Texts.T(state switch
+            string stepName = Texts.T("plugins.step.name", index + 1, 3, names[index], Texts.T(state switch
             {
                 PluginStepState.Done => "plugins.step.state.done",
                 PluginStepState.Next => "plugins.step.state.next",
@@ -341,8 +344,10 @@ public partial class PluginsPage
                 _ => "plugins.step.state.later"
             }));
             // The text leaf carries the spoken step/state; the drawn icon is not a font character.
-            AutomationProperties.SetName(label, spoken[index]);
+            AutomationProperties.SetName(label, stepName);
+            spoken.Add(stepName);
         }
+        panel.IsVisible = spoken.Count > 0;
         AutomationProperties.SetName(panel, Texts.T("plugins.step.group") + ": " + string.Join("; ", spoken));
 
     }

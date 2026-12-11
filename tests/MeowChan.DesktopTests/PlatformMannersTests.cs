@@ -66,12 +66,7 @@ public sealed class PlatformMannersTests
             Assert.Equal(desktop, PlatformManners.For(desktop).Desktop);
         Assert.Equal(Enum.GetValues<PlatformDesktop>().Length, PlatformManners.Table.Count);
 
-        // Dialog buttons: Windows and KDE primary left of Cancel, macOS and GNOME primary right-most.
-        Assert.True(PlatformManners.For(PlatformDesktop.Windows).PrimaryActionLeft);
-        Assert.True(PlatformManners.For(PlatformDesktop.LinuxKde).PrimaryActionLeft);
-        Assert.False(PlatformManners.For(PlatformDesktop.MacOS).PrimaryActionLeft);
-        Assert.False(PlatformManners.For(PlatformDesktop.LinuxGnome).PrimaryActionLeft);
-        Assert.False(PlatformManners.For(PlatformDesktop.LinuxOther).PrimaryActionLeft);
+        Assert.All(PlatformManners.Table.Values, manner => Assert.Equal(DialogButtonOrder.PrimaryRight, manner.DialogButtons));
 
         // Windows and Linux outer windows are square; macOS keeps its native corners (the one documented exception).
         Assert.All(new[] { PlatformDesktop.Windows, PlatformDesktop.LinuxGnome, PlatformDesktop.LinuxKde, PlatformDesktop.LinuxOther },
@@ -130,7 +125,7 @@ public sealed class PlatformMannersTests
     public void DescribeHasNoPathsOrNames()
     {
         string text = PlatformManners.Describe(PlatformManners.For(PlatformDesktop.LinuxKde));
-        Assert.Contains("dialogButtons=PrimaryLeft", text);
+        Assert.Contains("dialogButtons=PrimaryRight", text);
         Assert.DoesNotContain("/home", text);
     }
 

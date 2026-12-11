@@ -1,6 +1,8 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Storage;
 
@@ -11,12 +13,28 @@ public partial class MainWindow
     private LegacyTrashWindow? _legacyTrashDialog;
     private bool _legacyMediaRebuildPending;
 
+    private bool CanOpenTrash(Window owner) =>
+        _legacyTrashDialog == null && !_existingMediaTrashOpen && !_isClosing && _restoreCompleted && owner.IsVisible
+        && !WorkspaceCommandBusy && _session.State == DesktopSessionState.Ready;
+
+    private void OpenTrashFromShell() => OpenActions.Start(() => OpenLegacyTrashAsync(), CommandCatalog.OpenTrash);
+
+    private MenuItem CreateTrashMenuItem()
+    {
+        MenuItem item = CommandBindings.CreateMenuItem(CommandCatalog.OpenTrash,
+            () => Dispatcher.UIThread.Post(OpenTrashFromShell), () => CanOpenTrash(this));
+        item.Name = "WorkspaceTrashMenuItem";
+        WorkspaceMenuItem.SubmenuOpened += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, WorkspaceMenuItem)) CommandBindings.Refresh(item);
+        };
+        return item;
+    }
+
     internal async Task OpenLegacyTrashAsync(Window? owner = null)
     {
         Window dialogOwner = owner ?? this;
-        if (_legacyTrashDialog != null || _existingMediaTrashOpen || _isClosing || !_restoreCompleted || !dialogOwner.IsVisible
-            || WorkspaceCommandBusy || _session.State != DesktopSessionState.Ready)
-            return;
+        if (!CanOpenTrash(dialogOwner)) return;
 
         await OpenActions.RunAsync(async () =>
         {

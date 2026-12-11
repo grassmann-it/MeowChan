@@ -467,13 +467,13 @@ public sealed class ThemeStudioTests : IDisposable
     // ---- the studio frame ---------------------------------------------------------------------------------------------
 
     private static ThemeColorsDialog Dialog(out List<ThemeStudioDimensions> applied, out List<ThemeColorOverrides> colors,
-        ThemeStudioDimensions? saved = null, Func<string?, ThemeColorOverrides?, ThemeStudioEdit?, Task>? commit = null)
+        ThemeStudioDimensions? saved = null, Func<string?, ThemeColorOverrides?, ThemeStudioEdit?, Task>? commit = null, Config? assets = null)
     {
         List<ThemeStudioDimensions> appliedDimensions = [];
         List<ThemeColorOverrides> liveColors = [];
         applied = appliedDimensions;
         colors = liveColors;
-        ThemeStudioHost host = new(saved ?? ThemeStudioDimensions.Default, new ThemeStudioCapabilities(), appliedDimensions.Add);
+        ThemeStudioHost host = new(saved ?? ThemeStudioDimensions.Default, new ThemeStudioCapabilities(), appliedDimensions.Add, AssetConfig: assets);
         ThemeConfiguratorModel model = new(ThemeColorOverrides.Empty, ThemePaletteTests.Base);
         return new ThemeColorsDialog(model, ThemeTokenTheme.Dark, commit ?? ((_, _, _) => Task.CompletedTask), null, liveColors.Add, null, null, host);
     }
@@ -482,13 +482,61 @@ public sealed class ThemeStudioTests : IDisposable
     public void TheStudioHasTheSevenTabsInOrderEachWithItsOwnPage() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ThemeColorsDialog dialog = Dialog(out _, out _);
+        ThemeColorsDialog dialog = Dialog(out _, out _, assets: new Config());
         Assert.Equal(new[] { "colors", "shape", "type", "depth", "motion", "assets", "reader" }, ThemeColorsDialog.StudioTabIds);
         Assert.Equal(7, dialog.StudioTabs!.Items.Count);
         foreach (string id in ThemeColorsDialog.StudioTabIds) Assert.NotNull(dialog.StudioPage(id));
         Assert.Equal(new[] { "Colors", "Shape & density", "Text", "Depth & material", "Motion", "Icons & mascot", "Reader" },
             dialog.StudioTabs.Items.Cast<TabItem>().Select(item => item.Header?.ToString()).ToArray());
     });
+
+    [Fact]
+    public void AssetsTabPreviewsTheChosenMascotAndIconPackWithoutEditingSavedPreferences() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Config profile = new();
+            ThemeColorsDialog dialog = Dialog(out _, out _, assets: profile);
+            dialog.Show();
+            try
+            {
+                dialog.StudioTabs!.SelectedIndex = Array.IndexOf(ThemeColorsDialog.StudioTabIds, "assets");
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                dialog.UpdateLayout();
+
+                ComboBox mascot = AssetControl<ComboBox>(dialog, "ThemeStudioMascotMode");
+                ComboBox icons = AssetControl<ComboBox>(dialog, "ThemeStudioIconPack");
+                Image preview = AssetControl<Image>(dialog, "ThemeStudioMascotPreview");
+                Assert.Equal(SettingsEditor.BuildMascotModeChoices(), mascot.Items.OfType<SettingsEditor.SettingsChoice>());
+                Assert.Equal(SettingsEditor.BuildIconPackChoices(profile), icons.Items.OfType<SettingsEditor.SettingsChoice>());
+                Assert.Same(ThemeLogo.BuiltInBitmapFor(Avalonia.Styling.ThemeVariant.Dark), preview.Source);
+                Assert.True(preview.IsEffectivelyVisible && preview.Bounds.Width > 0 && preview.Bounds.Height > 0);
+
+                mascot.SelectedIndex = 2;
+                Assert.Equal(Config.MascotModeHidden, dialog.StudioDraft!.Draft.Mascot);
+                Assert.False(preview.IsVisible);
+                icons.SelectedIndex = 1;
+                Assert.Equal(IconRuntime.Feather, dialog.StudioDraft.Draft.Icons);
+                StackPanel iconPreview = AssetControl<StackPanel>(dialog, "ThemeStudioIconPreview");
+                Assert.Equal(3, iconPreview.Children.Count);
+                Assert.All(iconPreview.Children, icon =>
+                {
+                    Border sample = Assert.IsType<Border>(icon);
+                    Assert.True(sample.IsEffectivelyVisible);
+                    Assert.NotNull(Assert.IsType<ImageBrush>(sample.OpacityMask).Source);
+                    Assert.True(sample.Bounds.Width > 0);
+                });
+                Assert.Equal(Config.MascotModeBuiltin, profile.MascotMode);
+                Assert.Equal(IconRuntime.UseTheme, profile.IconPreference);
+            }
+            finally
+            {
+                dialog.CloseWithOwner();
+            }
+        });
+
+    private static T AssetControl<T>(ThemeColorsDialog dialog, string name) where T : Control =>
+        Assert.Single(dialog.StudioPage("assets")!.GetLogicalDescendants().OfType<T>(), control => control.Name == name);
 
     [Fact]
     public void WithoutAHostTheDialogIsThePlainColourDialog() => BooruComponentDispatcher.Run(() =>
@@ -510,6 +558,7 @@ public sealed class ThemeStudioTests : IDisposable
         using TempDirectory profile = new();
         FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", BindingFlags.Static | BindingFlags.NonPublic)!;
         object? previousHost = runtimeHost.GetValue(null);
+        string previousMascotMode = MascotStore.Mode;
         runtimeHost.SetValue(null, null);
         try
         {
@@ -555,9 +604,13 @@ public sealed class ThemeStudioTests : IDisposable
                 dialog.ShapeSlider.Slider.Value = 100;
                 dialog.TypeSlider.Slider.Value = 130;
                 dialog.MotionSlider.Slider.Value = 50;
+                AssetControl<ComboBox>(dialog, "ThemeStudioMascotMode").SelectedIndex = 2;
+                AssetControl<ComboBox>(dialog, "ThemeStudioIconPack").SelectedIndex = 1;
                 ThemeColorOverrides colors = dialog.Model.Draft;
                 ThemeStudioDraft draft = Assert.IsType<ThemeStudioDraft>(dialog.StudioDraft);
                 ThemeStudioDimensions dimensions = draft.Draft;
+                Assert.Equal(Config.MascotModeHidden, dimensions.Mascot);
+                Assert.Equal(IconRuntime.Feather, dimensions.Icons);
                 Assert.True(dialog.ApplyButton.IsEnabled);
 
                 await dialog.ApplyNowAsync();
@@ -593,6 +646,8 @@ public sealed class ThemeStudioTests : IDisposable
                 Assert.Equal(2, attempts.Count);
                 Assert.Equal("115", densityInput.Text);
                 Assert.Equal(SystemFontCatalog.SystemChoice, owner.Editor.SelectedMonoFont?.Value);
+                Assert.Equal(Config.MascotModeHidden, owner.Editor.SelectedMascotMode?.Value);
+                Assert.Equal(IconRuntime.Feather, owner.Editor.SelectedIconPack?.Value);
                 foreach (Config saved in new[] { config, Config.LoadConfig(profile.Path) })
                 {
                     Assert.Equal(colors, saved.EffectiveThemeOverrides);
@@ -609,7 +664,11 @@ public sealed class ThemeStudioTests : IDisposable
                 owner.CloseWithoutAsking();
             }
         }
-        finally { runtimeHost.SetValue(null, previousHost); }
+        finally
+        {
+            MascotStore.SetMode(previousMascotMode);
+            runtimeHost.SetValue(null, previousHost);
+        }
     });
 
     [Theory]
@@ -712,9 +771,9 @@ public sealed class ThemeStudioTests : IDisposable
         ThemeColorsDialog dialog = Dialog(out _, out _);
         Assert.False(dialog.ShapeSlider.Enabled);
         Assert.False(dialog.DensitySlider.Enabled);
-        Assert.Empty(dialog.StudioPage("assets")!.GetLogicalDescendants().OfType<ComboBox>());
-        Assert.True(dialog.AssetsHint.IsVisible);
-        Assert.Equal(Texts.T("theme.studio.assets.hint"), dialog.AssetsHint.Text);
+        Assert.Null(dialog.StudioPage("assets"));
+        Assert.Equal(new[] { "Colors", "Shape & density", "Text", "Depth & material", "Motion", "Reader" },
+            dialog.StudioTabs!.Items.Cast<TabItem>().Select(item => item.Header?.ToString()).ToArray());
         Assert.Contains(Texts.T("theme.studio.unavailable"), dialog.ShapeSlider.HintText.Text);
         Assert.True(dialog.TypeSlider.Enabled);
     });

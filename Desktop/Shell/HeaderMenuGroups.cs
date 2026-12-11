@@ -9,7 +9,7 @@ internal enum HeaderMenuGroup
 {
     /// <summary>"Reading": continue reading, the reading history, post bookmarks, reader groups.</summary>
     Read,
-    /// <summary>"Collection": import, Booru, profile.</summary>
+    /// <summary>"Collection": import, Booru, trash, profile.</summary>
     Collection,
     /// <summary>"App": pause, appearance, settings, shortcuts, guide, updates, about.</summary>
     App,
@@ -33,7 +33,7 @@ internal static class HeaderMenuGroups
     private static readonly (HeaderMenuGroup Group, string[] Keys)[] Layout =
     [
         (HeaderMenuGroup.Read, ["resume", "history", "postBookmarks", "readerGroups"]),
-        (HeaderMenuGroup.Collection, ["import", "booru", "profile"]),
+        (HeaderMenuGroup.Collection, ["import", "booru", "trash", "profile"]),
         (HeaderMenuGroup.App, ["pause", "theme", "fullscreen", "view", "settings", "palette", "shortcuts", "guide", "updates", "about"]),
         (HeaderMenuGroup.Exit, ["exit"])
     ];

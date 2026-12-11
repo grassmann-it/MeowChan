@@ -209,12 +209,16 @@ public sealed class LightModeSettingsAreaContrastTests
             Assert.Equal("{DynamicResource Workspace.Stats.Guide}", (string?)graph.Attribute("GuideStroke"));
         }
         Assert.Equal("{DynamicResource Workspace.Stats.Network}", (string?)Named(perf, "MemoryGraph").Attribute("SecondaryStroke"));
-        Assert.Contains("status-pill", ((string?)Named(perf, "VerificationStateBadge").Attribute("Classes") ?? "").Split(' '));
+        XElement dot = Named(perf, "VerificationStateDot");
+        Assert.Contains("thread-status-dot", ((string?)dot.Attribute("Classes") ?? "").Split(' '));
+        foreach (var (tone, token) in new[] { ("paused", "Warning"), ("delayed", "Accent"), ("idle", "Muted") })
+        {
+            XElement style = Assert.Single(dot.Descendants(A + "Style"), row => (string?)row.Attribute("Selector") == "Border.verification-" + tone);
+            Assert.Contains(style.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "Background"
+                && (string?)setter.Attribute("Value") == "{DynamicResource Workspace." + token + "}");
+        }
 
         string perfCode = Read("Desktop/Views/Performance/PerformancePage.axaml.cs");
-        Assert.Contains("\"status-watching\"", perfCode);
-        Assert.Contains("\"status-success\"", perfCode);
-        Assert.Contains("\"status-paused\"", perfCode);
         Assert.Contains("ThemeRuntime.FollowApplied", perfCode);
 
         string statsCode = Read("Desktop/Views/Statistics/StatisticsPage.axaml.cs");

@@ -25,9 +25,9 @@ internal sealed record ThemeStudioDimensions
     internal int MotionPercent { get; init; } = Config.MotionDurationPercentDefault;
     internal int OverlayDepth { get; init; } = Config.OverlayDepthDefault;
     internal string ReaderScheme { get; init; } = ReaderPalette.AppTheme;
-    /// <summary>The mascot slot id (null = the built-in cats), set by TS-30; kept here so Cancel restores it.</summary>
+    /// <summary>The mascot mode (null = the built-in cats).</summary>
     internal string? Mascot { get; init; }
-    /// <summary>The icon package id (null = the built-in set, which stays the default), set by TS-31.</summary>
+    /// <summary>The icon preference (null follows the selected theme).</summary>
     internal string? Icons { get; init; }
 
     internal static ThemeStudioDimensions Default { get; } = new();
@@ -43,7 +43,9 @@ internal sealed record ThemeStudioDimensions
             UiTextPercent = config.UiTextPercent,
             MotionPercent = config.MotionDurationPercent,
             OverlayDepth = config.OverlayDepth,
-            ReaderScheme = config.ReaderColorScheme
+            ReaderScheme = config.ReaderColorScheme,
+            Mascot = config.MascotMode == Config.MascotModeBuiltin ? null : config.MascotMode,
+            Icons = config.IconPreference == IconRuntime.UseTheme ? null : config.IconPreference
         };
     }
 
@@ -57,6 +59,8 @@ internal sealed record ThemeStudioDimensions
         config.MotionDurationPercent = MotionPercent;
         config.OverlayDepth = OverlayDepth;
         config.ReaderColorScheme = ReaderScheme;
+        config.MascotMode = Config.NormalizeMascotMode(Mascot);
+        config.IconPreference = Icons ?? IconRuntime.UseTheme;
     }
 
     /// <summary>The same values clamped into their bounds (a hand-edited or imported value never leaves them).</summary>
@@ -92,7 +96,9 @@ internal sealed record ThemeStudioEdit(ThemeStudioDimensions Baseline, ThemeStud
         UiTextPercent = Draft.UiTextPercent != Baseline.UiTextPercent ? Draft.UiTextPercent : current.UiTextPercent,
         MotionPercent = Draft.MotionPercent != Baseline.MotionPercent ? Draft.MotionPercent : current.MotionPercent,
         OverlayDepth = Draft.OverlayDepth != Baseline.OverlayDepth ? Draft.OverlayDepth : current.OverlayDepth,
-        ReaderScheme = Draft.ReaderScheme != Baseline.ReaderScheme ? Draft.ReaderScheme : current.ReaderScheme
+        ReaderScheme = Draft.ReaderScheme != Baseline.ReaderScheme ? Draft.ReaderScheme : current.ReaderScheme,
+        Mascot = Draft.Mascot != Baseline.Mascot ? Draft.Mascot : current.Mascot,
+        Icons = Draft.Icons != Baseline.Icons ? Draft.Icons : current.Icons
     };
 }
 

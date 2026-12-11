@@ -7,4 +7,4 @@ namespace MeowChan.Desktop.Theming;
 /// live window (and the saved values back on rollback). Without a host the studio is the plain colour dialog.
 /// </summary>
 internal sealed record ThemeStudioHost(ThemeStudioDimensions Saved, ThemeStudioCapabilities Capabilities,
-    Action<ThemeStudioDimensions> ApplyLive);
+    Action<ThemeStudioDimensions> ApplyLive, Config? AssetConfig = null);

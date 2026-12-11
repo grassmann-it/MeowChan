@@ -83,7 +83,7 @@ public partial class AboutWindow : Window
         Assembly assembly = typeof(AboutWindow).Assembly;
         informationalVersion ??= assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         string version = informationalVersion?.Split('+', 2)[0] ?? assembly.GetName().Version?.ToString() ?? Texts.T("about.unknownVersion");
-        _version = InstallChannelDetector.Current.FormatVersion(version);
+        _version = InstallChannelDetector.Current.FormatVersion(version, showUnspecifiedChannel: false);
         _releaseNotesVersion = version;
         VersionText.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(VersionText, "about.version");
@@ -179,7 +179,7 @@ public partial class AboutWindow : Window
         AutomationProperties.SetName(PhotoCreditFlickrLink, Texts.T("about.photoCreditFlickr", PhotoCreditName));
         ApplyMascotCredit();
         ApplyLinkTooltips();
-        LicenseText.Text = Texts.T("about.license");
+        LicenseText.Text = Texts.T("about.license").Replace("THIRD-PARTY-NOTICES.md", "THIRD‑PARTY‑NOTICES.md", StringComparison.Ordinal);
         LicenseSearchBox.PlaceholderText = Texts.T("about.licenseSearch");
         // The placeholder vanishes while typing and the list and text box have no label of their own.
         AutomationProperties.SetName(LicenseSearchBox, Texts.T("about.licenseSearch"));

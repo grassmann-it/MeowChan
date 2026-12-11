@@ -440,7 +440,8 @@ public sealed class PluginPageUxGapsTests
             ToggleButton disclosure = sources.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
             TextBlock summary = sources.FindControl<TextBlock>("SourceOverviewSummary")!;
             Assert.True(disclosure.IsEffectivelyVisible);
-            string expectedAllGood = Texts.T("sources.overview.allGood", 2, 2);
+            // The installed second source lacks a live provider registration in this fixture.
+            string expectedAllGood = Texts.T("sources.overview.allGood", 1, 2);
             Assert.Equal(expectedAllGood, AutomationProperties.GetName(disclosure));
             Assert.EndsWith(expectedAllGood, summary.Text, StringComparison.Ordinal);
 

@@ -28,14 +28,6 @@
         <Style Selector="^:disabled">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         </Style>
-        <Style Selector="^:choice-icon /template/ Viewbox#PART_ChoiceIcon">
-            <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="Margin" Value="0,0,4,0" />
-        </Style>
-        <Style Selector="^:choice-icon /template/ Border#PART_CheckBar">
-            <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="Margin" Value="4,0,0,0" />
-        </Style>
     </ControlTheme>
 
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).

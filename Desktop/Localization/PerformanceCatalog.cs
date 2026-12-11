@@ -134,6 +134,6 @@ internal static class PerformanceCatalog
         ("perf.threads.details", "ThreadPool: {0} · Queue: {1}", "ThreadPool: {0} · Warteschlange: {1}"),
 
         ("perf.phases.none", "Diagnostics phases: no events recorded yet.", "Diagnose-Phasen: noch keine Ereignisse erfasst."),
-        ("perf.phases.summary", "Diagnostics phases: {0} events · Top: {1}", "Diagnose-Phasen: {0} Ereignisse · Top: {1}")
+        ("perf.phases.summary", "Diagnostics phases: {0} events", "Diagnose-Phasen: {0} Ereignisse")
     };
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
@@ -96,6 +97,25 @@ public sealed class ShellMenuAndTitleOffsetTests
         Assert.Contains("\"workspace.view-cycle\", \"workview.viewCycle\", \"Switch work view\", \"Arbeitsansicht wechseln\", \"eye\"",
             File.ReadAllText(Root("Desktop/Commands/CommandCatalog.cs")));
     }
+
+    [Theory]
+    [InlineData("navigation.continue-reading", "book-open")]
+    [InlineData("post-bookmarks.open-manager", "bookmark")]
+    [InlineData("help.user-guide", "help-circle")]
+    [InlineData("viewer.shortcut-help", "keyboard")]
+    public void HeaderMenuActionsUseDistinctVisibleIcons(string command, string icon) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Assert.Equal(icon, MenuIcons.KeyOf(CommandBindings.Icon(command)));
+            Assert.Equal(48, CommandBindings.IconMask(icon).PixelSize.Width);
+            if (command == "viewer.shortcut-help")
+            {
+                XElement item = Assert.Single(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"))
+                    .Descendants(A + "MenuItem"), element => (string?)element.Attribute(X + "Name") == "ShortcutHelpMenuItem");
+                Assert.Contains("menu-choice-icon", (string?)item.Attribute("Classes"));
+            }
+        });
 
     // ---- LY-03: one title offset ----
 

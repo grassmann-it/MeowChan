@@ -29,7 +29,7 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
     }
 
     [Fact]
-    public void ThemeColorRowUsesMonoHexTnumContrastAndStarAutoNameGridWithTooltip() =>
+    public void ThemeColorRowCentersStateHexAndResetBesideTheRoleText() =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -38,21 +38,22 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
             dialog.Show();
             try
             {
+                dialog.UpdateLayout();
                 Assert.NotEmpty(dialog.Rows);
                 foreach (ThemeColorRow row in dialog.Rows)
                 {
                     Assert.Contains("mono", row.HexBox.Classes);
                     Assert.Contains("tnum", row.ContrastText.Classes);
 
-                    Grid nameRow = Assert.IsType<Grid>(row.NameText.Parent);
-                    Assert.Same(nameRow, row.StateText.Parent);
-                    Assert.Equal(2, nameRow.ColumnDefinitions.Count);
-                    Assert.True(nameRow.ColumnDefinitions[0].Width.IsStar);
-                    Assert.True(nameRow.ColumnDefinitions[1].Width.IsAuto);
-                    Assert.Equal(WorkspaceMetrics.Space8, nameRow.ColumnSpacing);
-
-                    Assert.Equal(0, Grid.GetColumn(row.NameText));
-                    Assert.Equal(1, Grid.GetColumn(row.StateText));
+                    StackPanel roleText = Assert.IsType<StackPanel>(row.NameText.Parent);
+                    Grid layout = Assert.IsType<Grid>(roleText.Parent);
+                    Assert.Same(layout, row.StateText.Parent);
+                    Assert.True(layout.ColumnDefinitions[Grid.GetColumn(roleText)].Width.IsStar);
+                    Assert.True(layout.ColumnDefinitions[Grid.GetColumn(row.StateText)].Width.IsAuto);
+                    Assert.Equal(WorkspaceMetrics.Space8, layout.ColumnSpacing);
+                    double stateCenter = CenterY(row.StateText, row);
+                    Assert.InRange(CenterY(row.HexBox, row), stateCenter - 1, stateCenter + 1);
+                    Assert.InRange(CenterY(row.ResetButton, row), stateCenter - 1, stateCenter + 1);
                     Assert.Equal(TextTrimming.CharacterEllipsis, row.NameText.TextTrimming);
                     Assert.Equal(TextWrapping.NoWrap, row.NameText.TextWrapping);
                     Assert.Equal(1, row.NameText.MaxLines);
@@ -66,6 +67,42 @@ public sealed class ThemeStudioQuickWinTests : IDisposable
                 ThemeColorRow first = dialog.Rows[0];
                 Assert.Equal(ThemeColorsText.RoleName(first.Role.Id), first.NameText.Text);
                 Assert.Equal(first.NameText.Text, ToolTip.GetTip(first.NameText));
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
+    private static double CenterY(Control control, Visual within) =>
+        control.TranslatePoint(default, within)!.Value.Y + control.Bounds.Height / 2;
+
+    [Fact]
+    public void ThemePreviewShowsWholeDialogButtonsBeforeTheScrollableSamples() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ThemeConfiguratorModel model = new(ThemeColorOverrides.Empty, ThemePaletteTests.Base);
+            ThemeColorsDialog dialog = new(model, ThemeTokenTheme.Dark, _ => Task.CompletedTask);
+            dialog.Show();
+            try
+            {
+                dialog.UpdateLayout();
+                ScrollViewer scroll = dialog.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Single(viewer => viewer.Name == "ThemeStudioPreviewScroll");
+                StackPanel sample = Assert.IsType<StackPanel>(dialog.Preview.Dialog.Child);
+                WrapPanel actions = Assert.IsType<WrapPanel>(sample.Children[^1]);
+                Assert.Equal(2, actions.Children.Count);
+                foreach (Control button in actions.Children)
+                {
+                    Point top = button.TranslatePoint(default, scroll)!.Value;
+                    Assert.True(button.Bounds.Height > 0);
+                    Assert.InRange(top.Y + button.Bounds.Height, 0, scroll.Viewport.Height + 1);
+                    Assert.InRange(top.X + button.Bounds.Width, 0, scroll.Viewport.Width + 1);
+                }
+                Assert.True(dialog.Preview.Table.TranslatePoint(default, scroll)!.Value.Y >
+                    dialog.Preview.Dialog.TranslatePoint(default, scroll)!.Value.Y);
+                Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
             }
             finally
             {

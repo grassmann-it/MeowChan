@@ -53,7 +53,7 @@ public sealed class PerformancePageTests
         Assert.Contains("96.0\u00A0MiB", page.FindControl<TextBlock>("WorkersRamValue")!.Text);
         Assert.Equal("4", page.FindControl<TextBlock>("DownloadsActiveValue")!.Text);
         Assert.Equal("38", page.FindControl<TextBlock>("ThreadsProcessValue")!.Text);
-        Assert.Contains("queue.worker:12.5ms", page.FindControl<TextBlock>("PhasesSummaryText")!.Text);
+        Assert.Equal(Texts.T("perf.phases.summary", "42"), page.FindControl<TextBlock>("PhasesSummaryText")!.Text);
 
         Assert.True(page.CpuSparkline.HasActivity);
         Assert.True(page.MemorySparkline.HasActivity);
@@ -83,6 +83,25 @@ public sealed class PerformancePageTests
         Assert.False(page.FindControl<TextBlock>("UnattributedDiskReadDiagnostic")!.IsVisible);
         Assert.Equal(Texts.T("perf.recheck.state.deferredTray"), page.FindControl<TextBlock>("VerificationStateText")!.Text);
         Assert.Equal(Texts.T("perf.recheck.budgetUnlimited"), page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
+    });
+
+    [Fact]
+    public void VerificationShowsPausedTextAndAnEightDipDot() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: true, readBudgetMiB: 64));
+        Settle(window);
+
+        Border dot = page.FindControl<Border>("VerificationStateDot")!;
+        TextBlock state = page.FindControl<TextBlock>("VerificationStateText")!;
+        Assert.Contains("thread-status-dot", dot.Classes);
+        Assert.Contains("verification-paused", dot.Classes);
+        Assert.Equal(new Size(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8), dot.Bounds.Size);
+        Assert.Equal(Texts.T("perf.recheck.state.paused"), state.Text);
+        Point offset = dot.TranslatePoint(default, state)!.Value;
+        Assert.True(offset.X + dot.Bounds.Width < 0);
+        Assert.InRange(Math.Abs(offset.Y + (dot.Bounds.Height - state.Bounds.Height) / 2), 0, 1);
     });
 
     [Fact]

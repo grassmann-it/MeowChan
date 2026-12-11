@@ -215,9 +215,16 @@
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                             <ContentControl x:Name="VerificationCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock x:Name="VerificationCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <Border x:Name="VerificationStateBadge" Grid.Column="2" Classes="status-pill" VerticalAlignment="Center">
-                                <TextBlock x:Name="VerificationStateText" Classes="workspace-meta" FontWeight="SemiBold" />
-                            </Border>
+                            <StackPanel Grid.Column="2" Spacing="{StaticResource Workspace.Space.8}" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="VerificationStateDot" Classes="thread-status-dot" AutomationProperties.AccessibilityView="Raw">
+                                    <Border.Styles>
+                                        <Style Selector="Border.verification-idle"><Setter Property="Background" Value="{DynamicResource Workspace.Muted}" /></Style>
+                                        <Style Selector="Border.verification-delayed"><Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /></Style>
+                                        <Style Selector="Border.verification-paused"><Setter Property="Background" Value="{DynamicResource Workspace.Warning}" /></Style>
+                                    </Border.Styles>
+                                </Border>
+                                <TextBlock x:Name="VerificationStateText" Classes="workspace-meta" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
                         </Grid>
 
                         <Grid x:Name="VerificationMetricsGrid" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}">

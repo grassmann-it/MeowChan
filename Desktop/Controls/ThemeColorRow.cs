@@ -60,13 +60,13 @@ internal sealed class ThemeColorRow : Border
         _swatch = new Button { Name = "ThemeColorSwatch_" + role.Id, Padding = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
             Width = ThemeColorsMetrics.Swatch + WorkspaceMetrics.ChevronCompact + WorkspaceMetrics.Space4, Height = ThemeColorsMetrics.Swatch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Top, Content = swatchContent };
+            VerticalAlignment = VerticalAlignment.Center, Content = swatchContent };
         _swatchFill.Margin = new Thickness(WorkspaceMetrics.Space4);
         _swatchFill.BorderThickness = new Thickness(1);
         _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _swatchFill[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
-        _hex = new TextBox { Name = "ThemeColorHex_" + role.Id, Width = ThemeColorsMetrics.HexField, MaxLength = 7, VerticalAlignment = VerticalAlignment.Top };
-        _reset = new Button { Name = "ThemeColorReset_" + role.Id, VerticalAlignment = VerticalAlignment.Top };
+        _hex = new TextBox { Name = "ThemeColorHex_" + role.Id, Width = ThemeColorsMetrics.HexField, MaxLength = 7, VerticalAlignment = VerticalAlignment.Center };
+        _reset = new Button { Name = "ThemeColorReset_" + role.Id, VerticalAlignment = VerticalAlignment.Center };
         _name.Classes.Add("workspace-field-label");
         _hex.Classes.Add("mono");
         _state.Classes.Add("muted");
@@ -76,16 +76,14 @@ internal sealed class ThemeColorRow : Border
         AutomationProperties.SetLiveSetting(_hexError, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_contrast, AutomationLiveSetting.Polite);
 
-        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
-        Grid nameRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
-        nameRow.Children.Add(_name);
-        Grid.SetColumn(_state, 1); nameRow.Children.Add(_state);
-        StackPanel texts = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Top,
-            Children = { nameRow, _contrast, _extra, _hexError } };
+        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        StackPanel texts = new() { Spacing = WorkspaceMetrics.Space2, VerticalAlignment = VerticalAlignment.Center,
+            Children = { _name, _contrast, _extra, _hexError } };
         layout.Children.Add(_swatch);
         Grid.SetColumn(texts, 1); layout.Children.Add(texts);
-        Grid.SetColumn(_hex, 2); layout.Children.Add(_hex);
-        Grid.SetColumn(_reset, 3); layout.Children.Add(_reset);
+        Grid.SetColumn(_state, 2); layout.Children.Add(_state);
+        Grid.SetColumn(_hex, 3); layout.Children.Add(_hex);
+        Grid.SetColumn(_reset, 4); layout.Children.Add(_reset);
         Child = layout;
 
         _picker.ColorChanged += (_, _) => ColorChosen?.Invoke(this, _picker.Color);

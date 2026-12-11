@@ -146,41 +146,46 @@ public sealed partial class MenuIconLayoutTests
     });
 
     [Fact]
-    public void ChoicesCanShowTheirIconBesideTheExclusiveCheckmark() => OnUi(() =>
+    public void IconAndCheckShareTheLeadingColumnInMenuToggles() => OnUi(() =>
     {
         Button anchor = new() { Content = "Menu", HorizontalAlignment = HorizontalAlignment.Center };
         using ContextMenuHost host = new(anchor, () => new ContextMenuBuilder()
             .GroupHeading("view.heading", "View")
             .Radio("view", "list", "List", true, () => { }, icon: "list", showChoiceIcon: true)
-            .Radio("view", "grid", "Grid", false, () => { }, icon: "grid", showChoiceIcon: true));
+            .Radio("view", "grid", "Grid", false, () => { }, icon: "grid", showChoiceIcon: true)
+            .Check("details", "Show details", false, () => { }, icon: "info", showChoiceIcon: true)
+            .Item("command", "Command", () => { }, icon: "list"));
         WithWindow(anchor, _ =>
         {
             Assert.True(anchor.Focus(NavigationMethod.Tab));
             SendMenuKey(anchor, Key.F10, KeyModifiers.Shift);
             ContextMenu menu = Assert.IsType<ContextMenu>(host.OpenMenu);
-            MenuItem list = Item(menu, "list"), grid = Item(menu, "grid");
             Assert.False(Item(menu, "view.heading").IsEnabled);
             Assert.Single(menu.Items.OfType<MenuItem>(), row => row.IsChecked);
-            foreach (var (row, key) in new[] { (list, "list"), (grid, "grid") })
+            MenuItem command = Item(menu, "command");
+            Control commandIcon = Part<Viewbox>(IconSlot(command), "PART_ChoiceIcon");
+            MenuItem details = Item(menu, "details");
+
+            AssertSlot(Item(menu, "list"));
+            AssertSlot(Item(menu, "grid"));
+            AssertSlot(details);
+            details.IsChecked = true;
+            Settle(details);
+            AssertSlot(details);
+
+            void AssertSlot(MenuItem row)
             {
                 MenuStateChip chip = IconSlot(row);
-                Assert.Equal(MenuItemToggleType.Radio, row.ToggleType);
-                Assert.InRange(chip.Bounds.Width, 47.25, 48.75);
+                Assert.InRange(chip.Bounds.Width, MenuLayout.ChipColumn - 0.75, MenuLayout.ChipColumn + 0.75);
                 var iconPart = Part<Viewbox>(chip, "PART_ChoiceIcon");
-                Assert.True(iconPart.IsEffectivelyVisible);
-                var iconMask = Assert.IsType<Border>(row.Icon);
-                Assert.True(iconPart.IsVisualAncestorOf(iconMask));
-                AssertMask(row, iconMask, key);
-                Assert.Equal(row.IsChecked, Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
+                var checkPart = Part<Border>(chip, "PART_CheckBar");
+                Assert.Equal(!row.IsChecked, iconPart.IsEffectivelyVisible);
+                Assert.Equal(row.IsChecked, checkPart.IsEffectivelyVisible);
+                AssertAt(RelativeBounds(commandIcon, command).Left, row.IsChecked ? checkPart : iconPart, row);
+                AssertAt(RelativeBounds(LabelOf(command), command).Left, LabelOf(row), row);
                 var peer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(row));
                 Assert.Equal(row.IsChecked ? ToggleState.On : ToggleState.Off, peer.GetProvider<IToggleProvider>()!.ToggleState);
             }
-            Border check = Part<Border>(list, "PART_CheckBar");
-            Viewbox icon = Part<Viewbox>(list, "PART_ChoiceIcon");
-            Assert.True(check.IsEffectivelyVisible);
-            Assert.True(check.Bounds.Right <= icon.Bounds.Left);
-            Assert.Equal(LabelOf(list).TranslatePoint(default, list)!.Value.X,
-                LabelOf(grid).TranslatePoint(default, grid)!.Value.X, precision: 0);
             host.Close();
         });
     });

@@ -54,6 +54,13 @@ internal static class ThemeLogo
     internal static Bitmap BitmapFor(ThemeVariant? variant, bool tray = false) =>
         CustomBitmap(variant, tray) ?? BuiltInBitmapFor(variant);
 
+    internal static Bitmap? PreviewBitmapFor(ThemeVariant? variant, string? mode) => mode switch
+    {
+        Config.MascotModeHidden => null,
+        Config.MascotModeCustom => StoredBitmap(variant, tray: false) ?? BuiltInBitmapFor(variant),
+        _ => BuiltInBitmapFor(variant)
+    };
+
     internal static WindowIcon IconFor(ThemeVariant? variant, bool tray = false) =>
         CustomIcon(variant, tray) ?? BuiltInIconFor(variant);
 
@@ -79,9 +86,11 @@ internal static class ThemeLogo
     /// The own picture for a variant, or null when the built-in cat applies. A tray slot wins over the window slot, a
     /// filled sepia slot wins in the sepia theme, and a package that fills only one variant serves both.
     /// </summary>
-    private static Bitmap? CustomBitmap(ThemeVariant? variant, bool tray)
+    private static Bitmap? CustomBitmap(ThemeVariant? variant, bool tray) =>
+        MascotStore.IsCustom ? StoredBitmap(variant, tray) : null;
+
+    private static Bitmap? StoredBitmap(ThemeVariant? variant, bool tray)
     {
-        if (!MascotStore.IsCustom) return null;
         if (tray && MascotStore.TryBitmap(SlotFor(variant, tray: true)) is { } trayExact) return trayExact;
         if (IsSepia(variant) && MascotStore.TryBitmap(MascotSlot.Sepia) is { } sepia) return sepia;
         if (MascotStore.TryBitmap(SlotFor(variant)) is { } exact) return exact;

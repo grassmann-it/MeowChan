@@ -119,7 +119,7 @@ internal static class PlatformManners
             PlatformDesktop.Windows,
             PlatformWindowCorners.SquareDwm,
             PlatformMaterialSurface.MicaOrOpaque,
-            DialogButtonOrder.PrimaryLeft,
+            DialogButtonOrder.PrimaryRight,
             SystemAccentSource.WindowsSystemAccent,
             ShortcutDisplayStyle.TextWithPlus,
             KeyModifiers.Control,
@@ -146,7 +146,7 @@ internal static class PlatformManners
             PlatformDesktop.LinuxKde,
             PlatformWindowCorners.SquareCustom,
             PlatformMaterialSurface.KWinBlurOrOpaqueWithGrain,
-            DialogButtonOrder.PrimaryLeft,
+            DialogButtonOrder.PrimaryRight,
             SystemAccentSource.LinuxPortalAccentColor,
             ShortcutDisplayStyle.TextWithPlus,
             KeyModifiers.Control,
@@ -182,8 +182,6 @@ internal static class PlatformManners
 
     /// <summary>
     /// Detects the desktop profile from OS flags and standard freedesktop environment variables without spawning subprocesses.
-    /// On Linux, KDE/Plasma follows Windows dialog order (<see cref="DialogButtonOrder.PrimaryLeft"/>), while GNOME and other
-    /// desktops keep the primary action right-most (<see cref="DialogButtonOrder.PrimaryRight"/>).
     /// </summary>
     internal static PlatformDesktop DetectDesktop(bool isWindows, bool isMacOS, bool isLinux, Func<string, string?> environment)
     {

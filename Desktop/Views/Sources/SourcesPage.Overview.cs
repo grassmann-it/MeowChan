@@ -40,7 +40,6 @@ public partial class SourcesPage
         disclosure.IsVisible = _narrow;
         var scroll = this.FindControl<ScrollViewer>("SourceOverviewScroll")!;
         scroll.IsVisible = !_narrow || disclosure.IsChecked == true;
-        scroll.MaxHeight = _narrow ? 220 : double.PositiveInfinity;
         noMatches.Text = Texts.T("sources.overview.noMatches");
         noMatches.IsVisible = _sourceListRows.Count > 0 && SourceList.Matches.Count == 0;
         if (!panel.IsVisible)
@@ -49,21 +48,21 @@ public partial class SourcesPage
             return;
         }
 
-        // The overview reports the saved activation state of every source, independently of the list filters.
+        // The repair actions follow the saved activation state, independently of the list filters.
         var byId = _rows.ToDictionary(row => row.Id, StringComparer.Ordinal);
         var issues = _sourceListRows.Where(row => row.Warning)
             .Select(row => (Row: row, Action: DescribeAttention(byId[row.Id]))).ToArray();
         SourceOverviewAction[] active = issues.Where(item => item.Row.Enabled ?? item.Row.Active).Select(item => item.Action).ToArray();
         SourceOverviewAction[] inactive = issues.Where(item => !(item.Row.Enabled ?? item.Row.Active)).Select(item => item.Action).ToArray();
-        int enabled = _sourceListRows.Count(row => row.Enabled ?? row.Active);
-        string allGood = Texts.T("sources.overview.allGood", enabled, _sourceListRows.Count);
+        PluginListRow[] activeSources = _sourceListRows.Where(row => row.Active).ToArray();
+        string allGood = Texts.T("sources.overview.allGood", activeSources.Length, _sourceListRows.Count);
         string activeText = Texts.Count("sources.overview.attentionActive", active.Length);
         string inactiveText = Texts.Count("sources.overview.attentionOff", inactive.Length);
 
         this.FindControl<TextBlock>("SourceOverviewTitle")!.Text = Texts.T("sources.overview.title");
         this.FindControl<TextBlock>("SourceOverviewTitle")!.IsVisible = !_narrow;
         var status = this.FindControl<TextBlock>("SourceOverviewStatus")!;
-        status.Text = Texts.T("sources.countActive", _sourceListRows.Count, enabled);
+        status.Text = Texts.T("sources.countActive", _sourceListRows.Count, activeSources.Length);
         status.IsVisible = active.Length + inactive.Length > 0;
         var attention = this.FindControl<TextBlock>("SourceOverviewAttention")!;
         attention.Text = active.Length + inactive.Length == 0 ? allGood : active.Length == 0 ? inactiveText : activeText;
@@ -76,6 +75,30 @@ public partial class SourcesPage
         this.FindControl<IconGlyph>("SourceOverviewChevron")!.Role = disclosure.IsChecked == true
             ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         AutomationProperties.SetName(disclosure, summary);
+
+        var table = this.FindControl<DataGrid>("SourceOverviewTable")!;
+        SourceOverviewRow[] rows = activeSources.Select(item =>
+        {
+            SourceListRow row = byId[item.Id];
+            string statusText = item.Warning ? item.Status : Texts.T("sources.badge.status.active");
+            string? error = row.Source.LastError is { } failure
+                ? DiagnosticFailurePresentation.Line(failure.Failure, failure.Operation) : item.Problem ? item.Details : null;
+            return new SourceOverviewRow(item.Name, statusText, (row.Stats?.Threads ?? 0).ToString("N0", Texts.Culture), error ?? "—");
+        }).ToArray();
+        table.Columns[0].Header = Texts.T("folderSource.add.name");
+        table.Columns[1].Header = Texts.T("column.status");
+        table.Columns[2].Header = Texts.T("sources.stat.threads");
+        table.Columns[3].Header = Texts.T("sources.overview.lastError");
+        AutomationProperties.SetName(table, Texts.T("sources.overview.title"));
+        if (table.ItemsSource is not SourceOverviewRow[] displayed || !displayed.SequenceEqual(rows)) table.ItemsSource = rows;
+        table.IsVisible = rows.Length > 0;
+
+        var empty = this.FindControl<Grid>("SourceOverviewEmpty")!;
+        empty.IsVisible = rows.Length == 0 && (!_earlySourcesStateActive || _available);
+        Grid.SetRow(scroll, empty.IsVisible ? 1 : 2);
+        scroll.MaxHeight = _narrow || empty.IsVisible ? 220 : double.PositiveInfinity;
+        this.FindControl<TextBlock>("SourceOverviewEmptyHint")!.Text = Texts.T("sources.overview.noActive");
+        if (empty.IsVisible) UpdateSourceAddButton(this.FindControl<Button>("SourceOverviewAdd")!);
 
         var inactiveGroup = this.FindControl<Expander>("SourceOverviewInactive")!;
         this.FindControl<TextBlock>("SourceOverviewInactiveLabel")!.Text = inactiveText;

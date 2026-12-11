@@ -51,7 +51,6 @@ internal static class ThemeColorsCatalog
         ("theme.studio.assets.mascot", "Mascot", "Maskottchen"),
         ("theme.studio.assets.icons", "Icon set", "Icon-Set"),
         ("theme.studio.assets.builtin", "Built-in", "Eingebaut"),
-        ("theme.studio.assets.hint", "The built-in cats and icon set stay the default. Own mascots and icon packs come with upcoming updates and can be undone here at any time.", "Die eingebauten Katzen und das eingebaute Icon-Set bleiben der Standard. Eigene Maskottchen und Icon-Pakete kommen mit kommenden Updates und lassen sich hier jederzeit zurücknehmen."),
         ("theme.studio.reader.hint", "A theme only suggests reader colors while “App theme” is chosen. A scheme you pick here is never overwritten by a theme.", "Ein Theme schlägt Reader-Farben nur vor, solange „App-Farbschema“ gewählt ist. Ein hier gewähltes Schema überschreibt ein Theme nie."),
         ("theme.studio.fixContrast", "Fix contrast", "Kontrast korrigieren"),
         ("theme.studio.fixContrast.hint", "Moves colors that are too weak for text just far enough to reach 4.5 : 1.", "Verschiebt zu schwache Textfarben gerade so weit, dass 4,5 : 1 erreicht wird."),

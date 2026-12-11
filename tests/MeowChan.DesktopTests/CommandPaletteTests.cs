@@ -78,6 +78,23 @@ public sealed class CommandPaletteTests : IDisposable
         await BooruTestSupport.WaitAsync(() => ReferenceEquals(origin, window.FocusManager!.GetFocusedElement()),
             "Escape to restore the Downloads tab without an explicit Focus call");
 
+        MenuItem menu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+        MenuItem trash = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "WorkspaceTrashMenuItem");
+        Assert.Equal(CommandCatalog.OpenTrash, CommandBindings.ActionId(trash));
+        Assert.Equal("trash-2", MenuIcons.KeyOf(trash));
+        Assert.True(trash.Command!.CanExecute(null));
+        trash.Command.Execute(null);
+        await CloseTrashAsync();
+
+        palette = await OpenFromShellAsync();
+        TextBox trashSearch = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
+        trashSearch.Text = "Trash";
+        ListBox trashResults = Assert.Single(palette.GetVisualDescendants().OfType<ListBox>(), control => control.Name == "CommandPaletteResults");
+        await BooruTestSupport.WaitAsync(() => trashResults.SelectedItem is CommandPaletteDialog.Entry { Id: CommandCatalog.OpenTrash },
+            "Trash as the first shell result");
+        Press(palette, PhysicalKey.Enter);
+        await CloseTrashAsync();
+
         palette = await OpenFromShellAsync();
         TextBox search = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
         Assert.Same(search, palette.FocusManager!.GetFocusedElement());
@@ -103,6 +120,16 @@ public sealed class CommandPaletteTests : IDisposable
         await BooruTestSupport.WaitAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Settings && !palette.IsVisible,
             "Enter on the palette result to run the shell command");
 
+        async Task CloseTrashAsync()
+        {
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<LegacyTrashWindow>().Any(dialog => dialog.IsVisible),
+                "the existing Trash dialog to open");
+            var opened = window.OwnedWindows.OfType<LegacyTrashWindow>().Single(dialog => dialog.IsVisible);
+            opened.Close();
+            window.PlatformImpl!.Activated?.Invoke();
+            await BooruTestSupport.WaitAsync(() => window.IsEnabled, "the owner to be re-enabled after closing Trash");
+        }
+
         async Task<Window> OpenFromShellAsync()
         {
             Press(window, PhysicalKey.K, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
@@ -127,6 +154,33 @@ public sealed class CommandPaletteTests : IDisposable
             (target.IsVisible ? target : returnTarget).KeyReleaseQwerty(key, modifiers);
         }
     });
+
+    [Theory]
+    [InlineData(480, 7)]
+    [InlineData(640, 11)]
+    public void ResultViewportFitsWholeRowsAtEachWindowHeight(double windowHeight, int minimumRows) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Window palette = CommandPaletteDialog.Create(CommandCatalog.All.Select(command => command.Id).Take(100));
+            palette.Height = windowHeight;
+            palette.Show();
+            try
+            {
+                palette.UpdateLayout();
+                ListBox results = palette.GetVisualDescendants().OfType<ListBox>().Single();
+                ScrollViewer scroll = results.GetVisualDescendants().OfType<ScrollViewer>().Single();
+                ListBoxItem first = results.GetVisualDescendants().OfType<ListBoxItem>().First();
+                double rows = scroll.Viewport.Height / first.Bounds.Height;
+                Assert.True(rows >= minimumRows);
+                Assert.InRange(Math.Abs(rows - Math.Round(rows)), 0, 0.02);
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            }
+            finally
+            {
+                palette.Close();
+            }
+        });
 
     [Fact]
     public void SearchFindsLocalizedLabelsAndEffectiveShortcutText()

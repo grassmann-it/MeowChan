@@ -1,4 +1,8 @@
 using System.Net;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
@@ -36,6 +40,89 @@ public sealed class SourcesTests
         Assert.DoesNotContain("online", rows[1].Summary, StringComparison.OrdinalIgnoreCase);
         Assert.False(DiagnosticsSnapshot.ContainsTarget(view with { Threads = [] }, watch.Target));
     }
+
+    [Fact]
+    public void OverviewUsesTheLatestObservedFailureForEachSource()
+    {
+        DateTimeOffset now = DateTimeOffset.UnixEpoch.AddDays(1);
+        DesktopThreadEntry older = FailedThread(1, "4chan", "Older failure", now.AddMinutes(-5));
+        DesktopThreadEntry newer = FailedThread(2, "4chan", "Newer failure", now);
+        DesktopThreadEntry undated = FailedThread(3, "4chan", "Undated failure", null);
+        DesktopThreadEntry other = FailedThread(4, "8kun", "Another source", now.AddMinutes(1));
+        DesktopSessionView view = new([newer, older, undated, other], [], [], DesktopSessionState.Ready, null);
+
+        SourceRow row = Assert.Single(SourcesSnapshot.From([Provider("4chan")], view));
+        SourceFailure last = Assert.IsType<SourceFailure>(row.LastError);
+        Assert.Equal("Newer failure", last.Failure.Message);
+        Assert.Equal(now, last.ObservedAt);
+        Assert.Equal(DiagnosticOperation.Thread, last.Operation);
+    }
+
+    [Fact]
+    public void UnselectedOverviewFillsItsWidthAndShowsMascotWhenTheLastSourceIsDisabled() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.Initialize(); Texts.SetLanguage("en");
+            string mascotMode = MascotStore.Mode;
+            MascotStore.SetMode(Config.MascotModeBuiltin);
+            SourcesPage page = new();
+            Window window = new() { Content = page, Width = 1414, Height = 820 };
+            window.Show();
+            try
+            {
+                ProviderDescriptor active = Provider("4chan");
+                ProviderDescriptor inactive = Provider("8kun");
+                var watch = FailedThread(42, active.SourceId, "Latest failure", DateTimeOffset.UnixEpoch);
+                DesktopSessionView session = new([watch], [], [], DesktopSessionState.Ready, null);
+                page.GetSourceMediaIntegrityPolicies = () => [Inactive(inactive)];
+                page.Refresh([active, inactive], session, true);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                DataGrid table = page.FindControl<DataGrid>("SourceOverviewTable")!;
+                Assert.True(table.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("sources.overview.allGood", 1, 2), page.FindControl<TextBlock>("SourceOverviewAttention")!.Text);
+                Assert.Equal(new[] { "Name", "Status", "Threads", "Last error" }, table.Columns.Select(column => column.Header as string));
+                SourceOverviewRow row = Assert.Single(table.ItemsSource!.OfType<SourceOverviewRow>());
+                Assert.Equal(active.DisplayName, row.Name);
+                Assert.Equal(Texts.T("sources.badge.status.active"), row.Status);
+                Assert.Equal("1", row.Threads);
+                Assert.Contains("Latest failure", row.LastError);
+                Assert.InRange(table.Columns.Sum(column => column.ActualWidth), table.Bounds.Width - 2, table.Bounds.Width + 2);
+
+                page.GetSourceMediaIntegrityPolicies = () => [Inactive(active), Inactive(inactive)];
+                page.Refresh([active, inactive], session, true);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Grid empty = page.FindControl<Grid>("SourceOverviewEmpty")!;
+                WorkspaceEmptyState state = Assert.Single(empty.Children.OfType<WorkspaceEmptyState>());
+                Button add = page.FindControl<Button>("SourceOverviewAdd")!;
+                Assert.False(table.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("sources.overview.allGood", 0, 2), page.FindControl<TextBlock>("SourceOverviewAttention")!.Text);
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("sources.overview.noActive"), state.Sentence!.Text);
+                Assert.Equal(Texts.T("plugins.add"), Avalonia.Automation.AutomationProperties.GetName(add));
+                Assert.Equal(state.Bounds.Width, add.Bounds.Width, precision: 0);
+                Assert.Equal(empty.Bounds.Height / 2, state.Bounds.Center.Y, precision: 0);
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+                MascotStore.SetMode(mascotMode);
+            }
+
+            static SourceMediaIntegrityPolicyView Inactive(ProviderDescriptor provider) =>
+                new(new("profile", "owner", provider.SourceId, false, 1), false, false, SourceMaturity.Unspecified);
+        });
+
+    private static DesktopThreadEntry FailedThread(long id, string source, string reason, DateTimeOffset? checkedAt) =>
+        new(id, new ThreadSnapshot(new ResourceId(source, "g", id.ToString()), $"https://example.test/g/thread/{id}",
+            "Thread", "/media", ThreadActivity.Error, ThreadSourceState.Active, null, 0, 0,
+            new Dictionary<string, FailureInfo>(), new FailureInfo(FailureKind.Http, reason), new DownloadCounts(0, 0))
+            { LastCheckAtUtc = checkedAt }, source, "g");
 
     [Fact]
     public void EmptyAndStoppedViewsStayHonestAndTranslationsKeepWatchTargetsStable()
