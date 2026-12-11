@@ -69,7 +69,7 @@ public sealed class MediaInspectionPolishTests : IDisposable
 
                 const string longName = "very-long-archived-original-filename-for-recycle-bin-tooltip-check.png";
                 LegacyTrashEntry parked = TrashEntry(longName, LegacyTrashPhase.Parked);
-                using (var populatedDialog = new LegacyTrashWindow(ReadOnly(() => [parked])) { Classes = { MotionPolicy.OffClass } })
+                using (var populatedDialog = new LegacyTrashWindow(ReadOnly(() => [parked])) { Width = 560, Classes = { MotionPolicy.OffClass } })
                 {
                     Task shown = populatedDialog.ShowDialog(owner);
                     ListBox entries = Find<ListBox>(populatedDialog, "LegacyTrashEntries");
@@ -86,8 +86,10 @@ public sealed class MediaInspectionPolishTests : IDisposable
                         return entries.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == longName);
                     }, "realized recycle bin filename");
                     TextBlock nameBlock = Assert.Single(entries.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == longName);
-                    Assert.Equal(TextTrimming.CharacterEllipsis, nameBlock.TextTrimming);
-                    Assert.Equal(longName, ToolTip.GetTip(nameBlock));
+                    Assert.Equal(TextWrapping.Wrap, nameBlock.TextWrapping);
+                    Assert.Equal(TextTrimming.None, nameBlock.TextTrimming);
+                    Assert.All(nameBlock.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+                    Assert.Equal(longName.Length, nameBlock.TextLayout.TextLines.Sum(line => line.Length));
 
                     Click(close);
                     await shown;
