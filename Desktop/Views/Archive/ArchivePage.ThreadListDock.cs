@@ -133,7 +133,11 @@ public partial class ArchivePage
         bool unlocked = !ReaderMedia.SidebarLayoutLocked;
         string? reason = unlocked ? null : Texts.T("media.layout.lockedReason");
         const string group = "archive.threadList.side";
-        menu.Section().GroupHeading(group, Texts.T("archive.threadList.compact"))
+        menu.Section();
+        if (CanToggleThreadList)
+            menu.Command(ThreadListCommandId, () => ClosePageMenuAnd(ToggleThreadList),
+                label: Texts.T(ThreadListHiddenNow ? "archive.threadList.show" : "archive.threadList.hide"));
+        menu.GroupHeading(group, Texts.T("archive.threadList.compact"))
             .Radio(group, group + ".left", Texts.T("archive.threadList.left"), _threadListStrip == null && !_threadListRight,
                 () => MoveThreadList(ThreadListEdge.Left), unlocked, reason, icon: "panel-left", showChoiceIcon: true)
             .Radio(group, group + ".right", Texts.T("archive.threadList.right"), _threadListStrip == null && _threadListRight,
@@ -196,7 +200,8 @@ public partial class ArchivePage
         host.ColumnDefinitions[1].Width = new GridLength(split ? ArchiveSplitGap : 0);
         host.ColumnSpacing = split ? ArchiveSplitGap : 0;
         Grid.SetIsSharedSizeScope(host, split);
-        Grid.SetColumn(ArchiveListPane, beside ? ThreadListColumn : ThreadReaderColumn);
+        bool hasList = !_largeReader || ReferenceEquals(ArchiveListPane.Parent, host);
+        if (hasList) Grid.SetColumn(ArchiveListPane, beside ? ThreadListColumn : ThreadReaderColumn);
         if (_largeReaderFrame is { } frame && _largeReader)
             Grid.SetColumn(frame, ThreadReaderColumn);
         else
@@ -222,18 +227,47 @@ public partial class ArchivePage
             _largeReaderLayout = layout;
         }
         Reparent(frame, _largeReaderLayout, 0);
-        _threadListDockDrag?.ReleaseOverlay();
-        Reparent(ArchiveListPane, _largeReaderLayout);
-        Reparent(ArchiveSplitter, _largeReaderLayout);
         UpdateLayoutMode();
         return _largeReaderLayout;
+    }
+
+    private bool UpdateLargeReaderThreadList()
+    {
+        bool wanted = LargeReaderListWanted;
+        bool mounted = ReferenceEquals(ArchiveListPane.Parent, _largeReaderLayout);
+        if (!wanted)
+        {
+            ArchiveAttachmentView.SetLoadingSuspended(ArchiveListPane, true);
+            ArchiveListPane.IsVisible = ArchiveSplitter.IsVisible = false;
+            _archiveListCancellation?.Cancel();
+            if (mounted) ReturnThreadListToArchive();
+            else if (_threadStripHost is { } stripHost) LeaveThreadStrip(stripHost);
+            if (_archiveMediaCounts?.IsRunning == true) CancelArchiveMediaCounts();
+            return false;
+        }
+        if (mounted) return false;
+        _threadListDockDrag?.ReleaseOverlay();
+        _largeListPreviewRoot = _archiveLocalPreview?.AttachTo(ArchiveListPane);
+        Reparent(ArchiveListPane, _largeReaderLayout!);
+        Reparent(ArchiveSplitter, _largeReaderLayout!);
+        ArchiveAttachmentView.SetLoadingSuspended(ArchiveListPane, _obscuredByGallery);
+        return true;
     }
 
     private void ReturnThreadListToArchive()
     {
         if (_largeReaderLayout is not { } layout) return;
+        CancelLargeReaderListReveal();
+        if (ReferenceEquals(_threadStripHost, layout)) LeaveThreadStrip(layout);
         _threadListDockDrag?.ReleaseOverlay();
-        if (ReferenceEquals(ArchiveListPane.Parent, layout)) Reparent(ArchiveListPane, ArchiveSplit, 0);
+        if (ReferenceEquals(ArchiveListPane.Parent, layout))
+        {
+            _archiveListCancellation?.Cancel();
+            CloseFilterSurface(restoreFocus: false);
+            Reparent(ArchiveListPane, ArchiveSplit, 0);
+        }
         if (ReferenceEquals(ArchiveSplitter.Parent, layout)) Reparent(ArchiveSplitter, ArchiveSplit, 1);
+        _largeListPreviewRoot?.Dispose();
+        _largeListPreviewRoot = null;
     }
 }

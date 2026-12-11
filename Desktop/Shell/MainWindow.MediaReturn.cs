@@ -22,6 +22,7 @@ public partial class MainWindow
     /// <summary>Where the jump's way back goes: the Media page's view (tile, selection, scroll) or the Tagging page's row.</summary>
     private abstract record PageReturn
     {
+        internal ResourceId? Thread { get; set; }
         internal Func<Task<bool>>? RestoreArchiveSearch { get; set; }
         internal Action? ResumePlayback { get; init; }
     }
@@ -96,20 +97,18 @@ public partial class MainWindow
     }
 
     // "Show in thread" from the Media and the Tagging page (16.11.2026), like the gallery's: the large reader on the post. First the archive is
-    // made to agree with it (the thread selected in the list, ArchivePage.ThreadReveal.cs) and the thread loaded there, then the large reader
-    // opens over that archive. Escape and the origin button return to Media or Tagging. The footer offers an explicit visit to the archive.
+    // prepared with the thread, then the large reader opens. Revealing the thread in the list waits until the list is shown
+    // or the footer opens the archive. Escape and the origin button return to Media or Tagging.
     // A later jump, a return or leaving the archive meanwhile owns the page (_mediaJumpRequest): this one stops before its next step.
     private async Task ShowThreadPostInLargeReaderAsync(ResourceId thread, string postId, int request)
     {
         bool Current() => request == _mediaJumpRequest && !_isClosing && _selectedPage == WorkspacePage.Archive;
         ArchivePage archive = ArchivePage;
-        ArchivePage.ThreadReveal reveal = await archive.RevealThreadInListAsync(thread);
-        if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(thread, restore);
         if (!Current() || _mediaReturn is not { } target) return;
-        target.RestoreArchiveSearch = reveal.RestoreSearch;
+        target.Thread = thread;
         await archive.LoadThreadAsync(thread);
         if (!Current() || _gallery != null) return;
-        if (!_largeReaderOpen) OpenLargeReader(archive.ThreadListFocusTarget);
+        if (!_largeReaderOpen) OpenLargeReader(archive.ThreadListFocusTarget, null, includeInScope: thread);
         if (!_largeReaderOpen) return; // a dialog of the reader keeps it inline
         _largeReaderMediaReturn = target;
         Grid.SetRowSpan(ReaderHost, 1); // The footer remains reachable during this reader visit.
@@ -120,6 +119,14 @@ public partial class MainWindow
         // F6: a post the archived copy does not hold opens the thread at its start, and the reader says why (one note, cleared by the next jump).
         bool postHeld = archive.CurrentThread is not { } shown || shown.Summary.Id != thread || shown.FindPostIndex(postId) >= 0;
         archive.ShowReadingPositionMessage(postHeld ? string.Empty : Texts.T("archive.showInThread.postMissing"));
+    }
+
+    private void OnLargeReaderListRevealed(ResourceId thread, ArchivePage.ThreadReveal reveal)
+    {
+        if (_isClosing || !LargeReaderHasMediaOrigin || _largeReaderMediaReturn is not { } target
+            || reveal.RestoreSearch is not { } restore) return;
+        target.RestoreArchiveSearch ??= restore;
+        ShowRevealedSearchToast(thread, restore);
     }
 
     // Only a thread the archive's search did not find replaces that search (by its board); the toast says so and puts the previous search back.

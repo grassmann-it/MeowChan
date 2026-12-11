@@ -21,6 +21,7 @@ public partial class MainWindow
     {
         (_, true) when _archivePage is { } reader =>
         [
+            new(reader.ThreadListFocusTarget, reader.ThreadListFocusScope),
             new(reader.ReaderTabFocusTarget, reader.ReaderPane, OrderAnchor: reader.ReaderPaneOrderAnchor),
             new(reader.MediaSidebar)
         ],

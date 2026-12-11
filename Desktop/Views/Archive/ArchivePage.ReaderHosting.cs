@@ -11,6 +11,7 @@ public partial class ArchivePage
     internal Action<string>? ReaderHostingStepCompletedForTests { get; set; }
     private void ReaderHostingStep(string step) => ReaderHostingStepCompletedForTests?.Invoke(step);
     private IDisposable? _largeReaderPreviewRoot;
+    private IDisposable? _largeListPreviewRoot;
 
     private void ReleaseLargeReaderPreviewRoot()
     {

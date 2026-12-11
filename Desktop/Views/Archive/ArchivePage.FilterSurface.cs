@@ -102,7 +102,7 @@ public partial class ArchivePage
     /// <summary>The filters shortcut: opens the surface and moves into it, or closes it and returns to results.</summary>
     internal void ToggleFilterSurfaceByShortcut()
     {
-        if (_ended) return;
+        if (_ended || _largeReader && !IsThreadListVisible) return;
         if (IsFilterSurfaceOpen) { _filterSurface.Close(restoreFocus: true, NavigationMethod.Tab); return; }
         ShowThreadListForListCommand();
         ArchiveFilters.IsChecked = true;

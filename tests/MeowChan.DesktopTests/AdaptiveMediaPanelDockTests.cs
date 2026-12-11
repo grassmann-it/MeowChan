@@ -1295,6 +1295,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 ReaderMediaSidebarWidth = 550
             };
             page.ArchiveSplitPreference = 560;
+            page.ReaderLargeThreadListShownPreference = largeReader;
             page.SaveReaderMediaSwitches = (update, _) => { update(saved); return Task.CompletedTask; };
             page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(saved));
             Control content = largeReader ? page.DetachReader() : page;
@@ -2304,6 +2305,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
             page.IsReadable = true;
+            page.ReaderLargeThreadListShownPreference = largeReader;
             Control content = largeReader ? page.DetachReader() : page;
             Window window = new() { Content = content, Width = 1380, Height = 850 };
             try

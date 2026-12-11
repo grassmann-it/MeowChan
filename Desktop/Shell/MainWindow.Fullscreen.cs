@@ -1141,7 +1141,9 @@ public partial class MainWindow
         // RD-02: with the focus inside the reader (embedded, or its sidebar) the same key finds in the thread; the list and the search fields keep the archive search.
         else if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended) && _archivePage?.TryOpenReaderFindByKey(e) == true)
         { e.Handled = true; }
-        else if (CommandBindings.Matches(e, "input.focus-search") && _selectedPage == WorkspacePage.Archive && !_largeReaderOpen && (_gallery == null || _gallerySuspended))
+        else if (CommandBindings.Matches(e, "input.focus-search") && (_gallery == null || _gallerySuspended)
+            && (_largeReaderOpen ? _archivePage?.IsThreadListVisible == true && !_archivePage.IsReaderFindContext(e.Source)
+                : _selectedPage == WorkspacePage.Archive))
         {
             if (_archivePage?.IsReplyDraftSource(e.Source) == true
                 || (_archivePage?.IsThreadFindSource(e.Source) == true && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source))) return;

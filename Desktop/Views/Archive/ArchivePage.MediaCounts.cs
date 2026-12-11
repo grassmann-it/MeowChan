@@ -35,6 +35,7 @@ public partial class ArchivePage
         if (_obscuredByGallery == obscured) return;
         _obscuredByGallery = obscured;
         ArchiveAttachmentView.SetLoadingSuspended(this, obscured);
+        if (_largeReader) ArchiveAttachmentView.SetLoadingSuspended(ArchiveListPane, obscured || LargeReaderListBlocked);
         if (obscured)
         {
             _mediaSidebar?.InvalidateTagEditor();
@@ -87,11 +88,15 @@ public partial class ArchivePage
 
     private void OnArchiveMediaCountLayoutUpdated(object? sender, EventArgs e) => ObserveArchiveMediaCountVisibility();
 
+    private bool ArchiveMediaCountsVisible => _largeReader
+        ? IsThreadListVisible && ArchiveListPane.IsAttachedToVisualTree()
+        : IsEffectivelyVisible && this.IsAttachedToVisualTree();
+
     // Open request: counts wait for this page to become visible, or a scan runs that hiding must cancel.
     private void UpdateArchiveMediaCountLayoutSubscription()
     {
         bool attached = this.IsAttachedToVisualTree();
-        bool visible = IsEffectivelyVisible && attached;
+        bool visible = ArchiveMediaCountsVisible;
         bool open = !_ended && attached && ((_archiveMediaCountsDirty && !visible) || _archiveMediaCounts?.IsRunning == true);
         if (open) SubscribeArchiveMediaCountLayout(visible);
         else UnsubscribeArchiveMediaCountLayout();
@@ -116,7 +121,7 @@ public partial class ArchivePage
 
     private void ObserveArchiveMediaCountVisibility()
     {
-        bool visible = IsEffectivelyVisible && this.IsAttachedToVisualTree();
+        bool visible = ArchiveMediaCountsVisible;
         if (visible == _archiveMediaCountWasVisible) return;
         _archiveMediaCountWasVisible = visible;
         if (visible) NotifyArchiveMediaCountsChanged();
@@ -153,8 +158,8 @@ public partial class ArchivePage
     // Updates inventory only: no applied-query, work-filter, row, selection or focus replacement.
     internal void NotifyArchiveMediaCountsChanged()
     {
-        if (_ended || !CanRead || _busy || _openReader == null || !_listLoaded) return;
-        if (!IsEffectivelyVisible || !this.IsAttachedToVisualTree())
+        if (_ended || LargeReaderListBlocked || !CanRead || _busy || _openReader == null || !_listLoaded) return;
+        if (!ArchiveMediaCountsVisible)
         {
             // Hidden: remember the change and watch layout until the page is shown again.
             _archiveMediaCountsDirty = true;
@@ -183,7 +188,7 @@ public partial class ArchivePage
         _archiveMediaCountsDirty = true;
         if (_ended || _obscuredByGallery || _openReader == null || _appliedSearch == null || _archiveMediaCountDatabasePath == null
             || rows.Length == 0) return;
-        if (!IsEffectivelyVisible || !this.IsAttachedToVisualTree()) { UpdateArchiveMediaCountLayoutSubscription(); return; }
+        if (!ArchiveMediaCountsVisible) { UpdateArchiveMediaCountLayoutSubscription(); return; }
         ScopeArchiveMediaCountCache();
         _archiveMediaCountCache.Retain(rows);
         work ??= CurrentMediaCountWork(rows);
@@ -234,6 +239,7 @@ public partial class ArchivePage
     }
 
     private bool CanApplyMediaCount(MediaCountRequest request, CancellationToken token) => !_ended && !_obscuredByGallery
+        && !LargeReaderListBlocked
         && !token.IsCancellationRequested && request.Revision == _archiveMediaCountRevision
         && ReferenceEquals(request.Query, _appliedSearch)
         && StringComparer.Ordinal.Equals(request.Database, _archiveMediaCountDatabasePath)

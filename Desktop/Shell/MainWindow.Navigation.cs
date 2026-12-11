@@ -314,8 +314,11 @@ public partial class MainWindow
         _archivePage.ReaderProjectionBudget = () => _config.ReaderProjectionMiB * 1048576L;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
         _archivePage.ArchiveThreadListHiddenPreference = _config.ArchiveThreadListHidden;
+        _archivePage.ReaderLargeThreadListShownPreference = _config.ReaderLargeThreadListShown;
         _archivePage.ArchiveThreadListEdgePreference = _config.ArchiveThreadListEdge;
         _archivePage.SaveThreadListHiddenAsync = hidden => _session.SaveViewPreferencesAsync(current => current.ArchiveThreadListHidden = hidden);
+        _archivePage.SaveLargeReaderThreadListShownAsync = shown => _session.SaveViewPreferencesAsync(current => current.ReaderLargeThreadListShown = shown);
+        _archivePage.LargeReaderListRevealed = OnLargeReaderListRevealed;
         _archivePage.SaveViewPreferencesAsync = (layout, split) =>
         {
             string mode = _config.WorkspaceMode;
@@ -1226,8 +1229,16 @@ public partial class MainWindow
         if (LargeReaderHasMediaOrigin && _gallery == null)
         {
             if (!CanSelectPage(WorkspacePage.Archive) || _archivePage?.IsReaderDialogOpen == true) return;
+            ResourceId? thread = _largeReaderMediaReturn?.Thread;
             CloseLargeReader();
             ForgetMediaReturn();
+            if (!_largeReaderOpen && ArchivePage.IsThreadListVisible && thread is { } target)
+                OpenActions.Start(async () =>
+                {
+                    var reveal = await ArchivePage.RevealThreadInListAsync(target,
+                        stillCurrent: () => !_isClosing && !_largeReaderOpen && _selectedPage == WorkspacePage.Archive);
+                    if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(target, restore);
+                }, "archive.reveal.media-return");
             RecordStartupInputAccepted(WorkspacePage.Archive);
             return;
         }

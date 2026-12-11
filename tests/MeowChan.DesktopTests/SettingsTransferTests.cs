@@ -87,6 +87,18 @@ public sealed class SettingsTransferTests
     ];
 
     [Fact]
+    public void LargeReaderThreadListChoiceSurvivesTransferIndependentlyOfArchive()
+    {
+        Config source = new() { ReaderLargeThreadListShown = true, ArchiveThreadListHidden = false };
+        Config copy = new();
+        copy.CopyFrom(source.Clone());
+        var result = SettingsTransfer.TryImport(SettingsTransfer.Export(copy, "1.2.0").ToJsonString());
+        Config imported = Assert.IsType<Config>(result.Settings);
+        Assert.True(imported.ReaderLargeThreadListShown);
+        Assert.False(imported.ArchiveThreadListHidden);
+    }
+
+    [Fact]
     public void HttpDeadlinesKeepLegacyDefaultsAndSurviveTheSettingsDraftAndExport()
     {
         Config source = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;

@@ -2126,6 +2126,9 @@ namespace MeowChan
         /// keeps its own list-or-reader choice.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveThreadListHidden { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ReaderLargeThreadListShown { get; set; }
         /// <summary>The thread list's place: left (default), right, or as a strip at the top or bottom. Stored in the existing
         /// <c>ArchiveThreadListRight</c> value (false/true for the sides, "Top"/"Bottom" for a strip).</summary>
         [JsonPropertyName("ArchiveThreadListRight")]
@@ -3601,6 +3604,7 @@ namespace MeowChan
                 GalleryFrameDirectory = GalleryFrameDirectory,
                 ArchiveBridgeHintSeen = ArchiveBridgeHintSeen,
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
+                ReaderLargeThreadListShown = ReaderLargeThreadListShown,
                 ArchiveThreadListEdge = ArchiveThreadListEdge,
                 StatusPageSegment = StatusPageSegment,
                 LastWorkspacePage = LastWorkspacePage,
@@ -4103,6 +4107,7 @@ namespace MeowChan
             GalleryFrameDirectory = source.GalleryFrameDirectory;
             ArchiveBridgeHintSeen = source.ArchiveBridgeHintSeen;
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
+            ReaderLargeThreadListShown = source.ReaderLargeThreadListShown;
             ArchiveThreadListEdge = source.ArchiveThreadListEdge;
             StatusPageSegment = source.StatusPageSegment;
             LastWorkspacePage = source.LastWorkspacePage;

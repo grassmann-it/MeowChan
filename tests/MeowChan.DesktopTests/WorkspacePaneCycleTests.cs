@@ -93,6 +93,37 @@ public sealed class WorkspacePaneCycleTests
             Expect(window, RawInputModifiers.Shift, dock, threads);
         }, duplicateBytes: false, width: 1920);
 
+    [Fact]
+    public void TheLargeReaderCyclesToTheThreadListOnlyWhileShown() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, _, _) =>
+        {
+            window.FindControl<Button>("ArchiveNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ArchivePage archive = window.ArchivePage;
+            ListBox threads = Assert.IsAssignableFrom<ListBox>(archive.ThreadListFocusTarget);
+            await BooruTestSupport.WaitAsync(() => threads.ItemCount == 1 && threads.IsEffectivelyEnabled, "the archive thread");
+            threads.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() => archive.ReaderTabFocusTarget?.IsEffectivelyVisible == true, "the reader tab");
+            archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+            Assert.NotNull(archive.OpenReaderRequested);
+            archive.OpenReaderRequested(threads);
+            Layout(window);
+            TabItem posts = Assert.IsType<TabItem>(archive.ReaderTabFocusTarget);
+            Assert.True(posts.Focus());
+            Assert.False(threads.IsEffectivelyVisible);
+            Expect(window, RawInputModifiers.None, posts);
+
+            archive.ToggleThreadList();
+            Layout(window);
+            Expect(window, RawInputModifiers.None, threads, posts);
+            Expect(window, RawInputModifiers.Shift, threads);
+
+            archive.ToggleThreadList();
+            Layout(window);
+            Assert.False(threads.IsEffectivelyVisible);
+            Assert.True(posts.Focus());
+            Expect(window, RawInputModifiers.None, posts);
+        }, duplicateBytes: false, width: 1920);
+
     private static void Expect(MainWindow window, RawInputModifiers modifiers, params Control[] targets)
     {
         foreach (Control target in targets)
