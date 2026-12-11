@@ -255,7 +255,8 @@ public sealed class StoreLimitSettingsTests
                 Assert.Contains(Config.ThumbnailCacheTilesMaximum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
                 string pixelHint = Texts.T("budgets.thumbnailCacheMiBHint",
                     Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum);
-                Assert.Equal(Texts.Own("budgets.thumbnailCacheMiBHint", Config.ThumbnailCacheMiBDefault,
+                string pixelTemplate = Assert.IsType<string>(Texts.Own("budgets.thumbnailCacheMiBHint"));
+                Assert.Equal(string.Format(Texts.Culture, pixelTemplate, Config.ThumbnailCacheMiBDefault,
                     Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum), pixelHint);
                 Assert.Contains($"{Config.ThumbnailCacheMiBDefault} {unit}", pixelHint);
                 Assert.Contains($"{Config.ThumbnailCacheMiBMinimum}{separator}{Config.ThumbnailCacheMiBMaximum} {unit}", pixelHint);
