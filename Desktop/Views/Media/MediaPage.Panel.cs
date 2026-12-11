@@ -520,12 +520,15 @@ public sealed partial class MediaPage
         if (_plan is { } plan) LayoutBody(plan);
     }
 
+    // An explicitly side-docked panel can share the window with the existing two-row toolbar.
+    private bool AllowStackedToolbarForSideDock => _panelPlacement == MediaSidebarPlacement.Right && !_layout.TagList;
+
     internal MediaPanelPlacementRoom PanelPlacementRoom()
     {
         bool toolbarShown = _plan?.Toolbar ?? !_focusMode;
         double bodyWidth = _bodyRow?.Bounds.Width ?? 0;
-        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, toolbarShown);
-        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, toolbarShown);
+        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, toolbarShown, stackedToolbar: !_layout.TagList);
+        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, toolbarShown, stackedToolbar: !_layout.TagList);
         return MediaPanelPlacementRoom.Measure(
             bodyWidth,
             nominalSideWidth,

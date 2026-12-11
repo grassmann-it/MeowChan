@@ -351,6 +351,7 @@ public partial class MainWindow
         InspectorPostLoading.IsVisible = loading;
         // The live notice continues to announce the wait to assistive technology.
         InspectorPostNotice.Classes.Set("visually-hidden", loading);
+        MoveInspectorControl(InspectorPostNotice, key == "detail.openingPostUnavailable" ? InspectorPostListHost : InspectorPostBody);
         InspectorPostNotice.IsVisible = key != null;
         InspectorPostNotice.Text = text;
     }

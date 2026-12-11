@@ -110,6 +110,7 @@ public sealed class DockStageDesignTests
     public void DockBackdropKeepsOnlyTheSettledBitmapAndClearsImmediatelyForPrivacy() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             using RenderTargetBitmap source = new(new PixelSize(32, 24));
             Panel surface = new();
             Window window = new() { Content = surface, Width = 360, Height = 420 };

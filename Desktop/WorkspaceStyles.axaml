@@ -376,11 +376,11 @@
                     <SolidColorBrush x:Key="Workspace.Elevated">#2A2A2F</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Border">#303037</SolidColorBrush>
                     <!-- Interactive outlines use ControlBorder. Decorative lines use Border. -->
-                    <SolidColorBrush x:Key="ScrollBarThumbForeground">#858596</SolidColorBrush>
-                    <SolidColorBrush x:Key="ScrollBarThumbPointeroverForeground">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#ECECEE</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Muted">#A9A9B2</SolidColorBrush>
+                    <StaticResourceExtension x:Key="ScrollBarThumbForeground" ResourceKey="Workspace.ControlBorder" />
+                    <StaticResourceExtension x:Key="ScrollBarThumbPointeroverForeground" ResourceKey="Workspace.Muted" />
                     <SolidColorBrush x:Key="Workspace.Accent">#82B3FF</SolidColorBrush>
                     <!-- Keep selected chips distinct from the neutral fill when the accent is tinted for the Mila palette. -->
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#1E344D</SolidColorBrush>
@@ -1695,7 +1695,7 @@
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Footer.ModeMinWidth}" />
     </Style>
     <Style Selector="Border.footer-band.footer-compact > Grid > ComboBox.footer-mode">
-        <Setter Property="MinWidth" Value="{StaticResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
         <Setter Property="Width" Value="{StaticResource Workspace.Footer.CompactModeWidth}" />
     </Style>
     <Style Selector="Border.footer-band.footer-narrow > Grid > ComboBox.footer-mode">

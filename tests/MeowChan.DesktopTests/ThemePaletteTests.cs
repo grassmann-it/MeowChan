@@ -292,10 +292,12 @@ public sealed class ThemePaletteTests
         ThemeTokenMap map = ThemeTokens.ForTheme(theme);
         var colors = new Dictionary<string, Color>(StringComparer.Ordinal);
         var shadows = new Dictionary<string, BoxShadows>(StringComparer.Ordinal);
-        foreach (var (key, element) in ThemeTokenMapTests.Resources(theme))
+        var resources = ThemeTokenMapTests.Resources(theme);
+        foreach (string key in resources.Keys)
         {
-            if (map.Classify(key) == ThemeTokenClassification.Shadow) shadows[key] = BoxShadows.Parse(element.Value.Trim());
-            else colors[key] = Color.Parse(element.Value.Trim());
+            string value = ThemeTokenMapTests.Value(resources, key);
+            if (map.Classify(key) == ThemeTokenClassification.Shadow) shadows[key] = BoxShadows.Parse(value);
+            else colors[key] = Color.Parse(value);
         }
         return new ThemePaletteBase(theme, colors, shadows);
     }

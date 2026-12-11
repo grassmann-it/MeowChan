@@ -450,10 +450,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Assert.False(sidebar.Info.IsChecked);
             Assert.False(sidebar.FactsFlyout.IsOpen);
             Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:" + postId);
-            Button archive = ById<Button>(sidebar, "BooruPanelInArchive:" + postId);
+            Button archive = ById<Button>(sidebar, "BooruPanelView:" + postId);
             Button more = ById<Button>(sidebar, "BooruPanelPostActions:" + postId);
             Assert.Equal(new[] { archive, load }, sidebar.Actions.Children.OfType<Button>());
             Assert.Equal(archive.Bounds.Size, load.Bounds.Size);
+            Assert.Equal(Texts.T("gallery.mode.view"), archive.Content);
             Assert.True(In(more, sidebar).Bottom < In(load, sidebar).Y);
             Assert.Equal(Texts.T("settings.save"), load.Content);
             ActivateSidebarMenu(sidebar, postId, BooruWorkbenchView.MenuCopyLink);
@@ -531,8 +532,8 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         BooruComponentDispatcher.WaitUntil(() =>
         {
             Settle(window);
-            archive = ById<Button>(sidebar, "BooruPanelInArchive:101");
-            return archive.IsEnabled;
+            archive = sidebar.Actions.Children.OfType<Button>().SingleOrDefault(button => button.Name == "BooruPanelInArchive:101");
+            return archive?.IsEnabled == true;
         }, "the archive link");
         Assert.Equal(initial, Neighbor(), precision: 0);
         Assert.DoesNotContain("primary", archive!.Classes);
@@ -551,7 +552,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             return target!;
         }
 
-        double Neighbor() => In(ById<Button>(sidebar, "BooruPanelInArchive:101"), sidebar.Actions).Right;
+        double Neighbor() => In((Button)sidebar.Actions.Children[0], sidebar.Actions).Right;
     });
 
     private static void AssertDescription(Control control, string expected)
@@ -590,7 +591,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Settle(window);
             Assert.Equal(width, sidebar.Bounds.Width);
             Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
-            Button archive = ById<Button>(sidebar, "BooruPanelInArchive:101");
+            Button archive = ById<Button>(sidebar, "BooruPanelView:101");
             Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
             Button[] shown = actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
             output.WriteLine($"{window.ActualThemeVariant} · {language} · {width} DIP · " +

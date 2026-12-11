@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -98,6 +99,7 @@ public partial class MainWindow
         InspectorSplitMedia.RemovePosterPlayMark();
         InspectorSplitMedia.TitleKey = "detail.mediaPane";
         InspectorSplitMedia.EmptyKey = "detail.mediaPaneEmpty";
+        InspectorSplitMedia.UseQuietEmptyState();
         InspectorSplitMedia.UseGalleryCursor = true;
         InspectorSplitMedia.DecisionKeyContext = "downloads";
         InspectorSplitMedia.SingleClickActs = true;
@@ -135,6 +137,7 @@ public partial class MainWindow
             _inspectorSplitResizeTimer.Stop();
             _inspectorSplitResizeTimer.Start();
         };
+        InspectorSplitPane.SizeChanged += (_, e) => SizeInspectorSplitPicture(e.NewSize.Height);
         ConfigureInspectorSplitMedia();
         InspectorRecentList.CurrentPostChanged += FollowInspectorSplitPost;
         InspectorRecentList.SplitMediaViewport = () => InspectorSplitMedia.Frame.Bounds.Size;
@@ -150,9 +153,9 @@ public partial class MainWindow
             _inspectorSplitDragStartPercent = _inspectorSplitDragPercent = SharedInspectorPostsPercent();
         InspectorSplitGrip.ResizeMoved = delta =>
         {
-            double width = InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip;
-            if (width <= 0) return;
-            SetInspectorSplitPercent(InspectorDividerPercent(_inspectorSplitDragStartPercent, delta, width));
+            double span = InspectorSplitSpan;
+            if (span <= 0) return;
+            SetInspectorSplitPercent(InspectorDividerPercent(_inspectorSplitDragStartPercent, InspectorSplitStacked ? -delta : delta, span));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -219,27 +222,39 @@ public partial class MainWindow
     {
         if (_inspectorSplitFollowTimer == null) return;
         double width = InspectorPostBody.Bounds.Width;
-        InspectorSplitMode mode = InspectorReadingLayout;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
         if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
-        bool split = available && InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
-            && ThreadPreviewRules.Split(mode, width);
+        bool split = available && InspectorPostsExpectsSplit();
+        bool shared = InspectorPostsCanShareStage;
+        bool stacked = split && shared && !_downloadsDetailsAtBottom
+            && InspectorPreviewSlot.Bounds.Width < Config.InspectorStageRightSideBySideMinimumWidth;
+        bool beside = split && !stacked;
 
         ColumnDefinitions columns = InspectorRecentPosts.ColumnDefinitions;
-        columns[0].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
-        columns[2].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
+        RowDefinitions rows = InspectorRecentPosts.RowDefinitions;
+        columns[0].MinWidth = beside ? ThreadPreviewRules.SplitPostsMinimum : 0;
+        columns[2].MinWidth = beside ? (shared ? Config.InspectorStageMinimumPaneWidth : ThreadPreviewRules.SplitMediaMinimum) : 0;
         int postsPercent = SharedInspectorPostsPercent();
-        columns[0].Width = split ? new GridLength(postsPercent, GridUnitType.Star) : GridLength.Star;
-        columns[1].Width = new GridLength(split ? DetailsDockRules.Grip : 0);
-        columns[2].Width = split ? new GridLength(100 - postsPercent, GridUnitType.Star) : new GridLength(0);
+        columns[0].Width = beside ? new GridLength(postsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[1].Width = new GridLength(beside ? DetailsDockRules.Grip : 0);
+        columns[2].Width = beside ? new GridLength(100 - postsPercent, GridUnitType.Star) : new GridLength(0);
+        rows[0].MinHeight = rows[2].MinHeight = stacked ? Config.InspectorStageMinimumPaneHeight : 0;
+        rows[0].Height = stacked ? new GridLength(100 - postsPercent, GridUnitType.Star) : GridLength.Star;
+        rows[1].Height = new GridLength(stacked ? DetailsDockRules.Grip : 0);
+        rows[2].Height = stacked ? new GridLength(postsPercent, GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(InspectorPostListHost, stacked ? 2 : 0);
+        Grid.SetColumn(InspectorSplitPane, beside ? 2 : 0);
+        Grid.SetRow(InspectorSplitGrip, stacked ? 1 : 0);
+        Grid.SetColumn(InspectorSplitGrip, beside ? 1 : 0);
+        InspectorSplitGrip.Orientation = stacked ? Orientation.Horizontal : Orientation.Vertical;
+        InspectorSplitGrip.ResizeDirection = stacked ? GridResizeDirection.Rows : GridResizeDirection.Columns;
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
         if (split)
         {
-            double mediaWidth = Math.Max(ThreadPreviewRules.SplitMediaMinimum,
-                (width - DetailsDockRules.Grip) * (100 - postsPercent) / 100);
+            double mediaWidth = stacked ? width : Math.Max(columns[2].MinWidth, (width - DetailsDockRules.Grip) * (100 - postsPercent) / 100);
             InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
-            InspectorSplitMedia.SetDockPictureHeight(Math.Max(0, InspectorPostBody.Bounds.Height - MediaStageBar.Height40), _config.InspectorMediaHeightPercent);
+            SizeInspectorSplitPicture(InspectorSplitPane.Bounds.Height);
         }
         if (!split)
         {
@@ -256,8 +271,15 @@ public partial class MainWindow
     /// r87: Posts and Media share one remembered divider, so the stage keeps its place and width when the tab changes.
     /// The stage share of the current edge is the master; the posts share mirrors it within its own limits.
     /// </summary>
-    private int SharedInspectorPostsPercent() => Math.Clamp(100 - _config.InspectorStagePercent(_downloadsDetailsAtBottom),
-        Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
+    private int SharedInspectorPostsPercent() => 100 - _config.InspectorStagePercent(_downloadsDetailsAtBottom);
+
+    private bool InspectorSplitStacked => InspectorSplitGrip.Orientation == Orientation.Horizontal;
+
+    private double InspectorSplitSpan => (InspectorSplitStacked ? InspectorRecentPosts.Bounds.Height
+        : InspectorRecentPosts.Bounds.Width) - DetailsDockRules.Grip;
+
+    private void SizeInspectorSplitPicture(double paneHeight) =>
+        InspectorSplitMedia.SetDockPictureHeight(Math.Max(0, paneHeight - MediaStageBar.Height40), _config.InspectorMediaHeightPercent);
 
     private void SetInspectorSplitPercent(int percent)
     {
@@ -286,13 +308,13 @@ public partial class MainWindow
 
     private bool ResizeInspectorSplitWithKey(Key key)
     {
-        double width = Math.Max(1, InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip);
-        // The saved share uses whole percentages. Use the closest step that changes the share.
-        int step = Math.Max(1, (int)Math.Round(100 * WorkspaceMetrics.Space8 / width));
+        int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, InspectorSplitSpan)));
         int percent = key switch
         {
-            Key.Left => SharedInspectorPostsPercent() - step,
-            Key.Right => SharedInspectorPostsPercent() + step,
+            Key.Left when !InspectorSplitStacked => SharedInspectorPostsPercent() - step,
+            Key.Right when !InspectorSplitStacked => SharedInspectorPostsPercent() + step,
+            Key.Up when InspectorSplitStacked => SharedInspectorPostsPercent() + step,
+            Key.Down when InspectorSplitStacked => SharedInspectorPostsPercent() - step,
             Key.Home => Config.InspectorSplitPostsPercentMinimum,
             Key.End => Config.InspectorSplitPostsPercentMaximum,
             Key.Enter => Config.InspectorSplitPostsPercentDefault,
@@ -633,10 +655,13 @@ public partial class MainWindow
         _pendingInspectorMediaReturn = null;
     }
 
-    private bool InspectorPostsExpectsSplit() =>
-        InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
-        && ThreadPreviewRules.Split(InspectorReadingLayout,
-            InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width);
+    private bool InspectorPostsCanShareStage => InspectorReadingLayout != InspectorSplitMode.Off
+        && InspectorStageFits(_downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Width, InspectorPreviewSlot.Bounds.Height);
+
+    private bool InspectorPostsExpectsSplit() => InspectorPostsCanShareStage
+        || (InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
+            && ThreadPreviewRules.Split(InspectorReadingLayout,
+                InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width));
 
     private bool TryInspectMediaPost(GalleryEntry entry) => TryInspectMediaPost(entry, fromStage: false);
 

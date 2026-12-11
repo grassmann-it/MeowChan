@@ -91,7 +91,7 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.True(page.IsPanelShown);
                 panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(host.Bounds.Height, panel.Bounds.Height);
+                Assert.Equal(host.Bounds.Height - WorkspaceMetrics.Space8, panel.Bounds.Height);
                 Assert.Equal(0, panel.Bounds.Y);
                 Assert.Equal(host.Bounds.Height, page.PanelHandle.Bounds.Height);
                 Assert.Equal(2, Grid.GetRowSpan(panel));
@@ -104,7 +104,7 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(default, panel.BorderThickness);
                 Assert.Equal(default, panel.Padding);
                 Assert.Equal(0, panel.Margin.Top);
-                Assert.Equal(0, panel.Margin.Bottom);
+                Assert.Equal(WorkspaceMetrics.Space8, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
                 Assert.Equal(48, header.Bounds.Height);
                 Assert.Equal(24, header.RowDefinitions[0].ActualHeight);
@@ -116,7 +116,7 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.True(panel.Card.Bounds.Height > 0);
                 Assert.False(panel.Details.IsEffectivelyVisible);
                 Control last = Assert.IsType<MediaPostDock>(page.PostDock);
-                Assert.Equal(panel.Bounds.Height - 8, last.TranslatePoint(default, panel)!.Value.Y + last.Bounds.Height, 0.5);
+                Assert.Equal(panel.Bounds.Height, last.TranslatePoint(default, panel)!.Value.Y + last.Bounds.Height, 0.5);
             }
             Layout(height);
             double firstFrame = panel.Frame.Bounds.Height;

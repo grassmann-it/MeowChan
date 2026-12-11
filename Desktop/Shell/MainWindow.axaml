@@ -333,7 +333,7 @@
                 </Style>
                 <Style Selector="Border.downloads-post-placeholder">
                     <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
-                    <Setter Property="Height" Value="{StaticResource Workspace.Layout.Space.PageInset}" />
+                    <Setter Property="Height" Value="{DynamicResource Workspace.Layout.Space.PageInset}" />
                     <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Micro}" />
                 </Style>
                 <Style Selector="Ellipse.downloads-status-dot">
@@ -547,7 +547,7 @@
                             <DataGridTemplateColumn Header="Status" Width="{StaticResource Downloads.Table.StatusWidth}" MinWidth="{StaticResource Downloads.Table.StatusMinWidth}" SortMemberPath="Status">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Layout.Space.IconText}"
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                               ToolTip.Tip="{Binding StatusTip}">
                                             <Ellipse Classes="downloads-status-dot" Classes.success="{Binding StatusDotSuccess}"
                                                      Classes.warning="{Binding StatusDotWarning}" Classes.error="{Binding StatusDotError}"
@@ -635,7 +635,7 @@
                             <DataGridTemplateColumn Header="Status" Width="*" SortMemberPath="Status">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:BoardRow">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Layout.Space.IconText}"
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}"
                                               ToolTip.Tip="{Binding ErrorDetails}">
                                             <Ellipse Classes="downloads-status-dot" Classes.success="{Binding StatusDotSuccess}"
                                                      Classes.warning="{Binding StatusDotWarning}" Classes.error="{Binding StatusDotError}"
@@ -1146,14 +1146,15 @@
                                         </Grid>
                                     </StackPanel>
                                 </ScrollViewer>
-                                <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*"
-                                      RowSpacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*" IsVisible="False">
                                     <TextBlock x:Name="InspectorPostNotice" Margin="12,4" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" IsVisible="False">
-                                        <controls:InspectorRecentPostList x:Name="InspectorRecentList" Classes="inspector-recent-posts downloads-posts"
-                                                 KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0" IsVisible="False">
+                                        <Grid x:Name="InspectorPostListHost" RowDefinitions="Auto,*">
+                                            <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts downloads-posts"
+                                                     KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                                        </Grid>
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
                                                                  DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />

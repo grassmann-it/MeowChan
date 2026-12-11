@@ -244,7 +244,7 @@ public sealed partial class MediaPage
     private string? PanelHint() => _plan is { } plan
         ? AdaptiveMediaDockGrip.CollapseHint(_panelCollapsed, _panelCollapsedByHeight,
             "media.layout.panel.collapsed", "media.layout.panel.collapsedHeight",
-            MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar),
+            MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar, AllowStackedToolbarForSideDock),
             MediaPanelContentMinimumHeight())
         : null;
 
@@ -444,8 +444,9 @@ public sealed partial class MediaPage
         double bodyWidth = row.Bounds.Width;
         double availableVertical = MediaPanelAvailableVertical();
         double contentMinimumHeight = MediaPanelContentMinimumHeight();
-        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, plan.Toolbar);
-        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar);
+        bool stackedToolbar = AllowStackedToolbarForSideDock;
+        double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, plan.Toolbar, stackedToolbar);
+        double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar, stackedToolbar);
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
             panelEnabled: _layout.Panel,
             placement: _panelPlacement,
@@ -464,7 +465,7 @@ public sealed partial class MediaPage
         bool panelAtBottom = dockPlan.IsBottom && panelShown;
         (int Index, double Offset)? gridAnchor = panelShown && _panelShown && panelAtBottom != _panelAtBottom
             ? TilePanel()?.CaptureAnchor() : null;
-        MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar);
+        MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
 
         bool right = plan.TagListSide == MediaTagListSide.Right, shown = MediaPanelColumns.TagListShown(_layout, bodyWidth, panelColumns, plan.Toolbar);
         bool tagFocusLost = !shown && _tagSidebar.IsKeyboardFocusWithin;
@@ -536,7 +537,7 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetColumn(_panelHandle, 1);
             double effectivePanelWidth = panelColumns.PanelWidth + edge;
             inner[panelColumn].MinWidth = panelOnSide ? (_layoutLocked ? effectivePanelWidth : Math.Min(MeowChan.Config.MediaPanelWidthMinimum, panelColumns.PanelWidth) + edge) : 0;
-            inner[panelColumn].MaxWidth = panelOnSide ? (_layoutLocked ? effectivePanelWidth : MediaPanelColumns.MaximumPanelWidth(bodyWidth, shown ? width : 0, plan.Toolbar) + edge) : double.PositiveInfinity;
+            inner[panelColumn].MaxWidth = panelOnSide ? (_layoutLocked ? effectivePanelWidth : MediaPanelColumns.MaximumPanelWidth(bodyWidth, shown ? width : 0, plan.Toolbar, stackedToolbar) + edge) : double.PositiveInfinity;
             inner[panelColumn].Width = new GridLength(panelOnSide ? effectivePanelWidth : 0);
             inner[1].Width = new GridLength(panelOnSide ? HandleWidth : 0);
             inner[surfaceColumn].MinWidth = 0;

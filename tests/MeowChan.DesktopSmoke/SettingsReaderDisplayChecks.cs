@@ -409,7 +409,8 @@ internal static class SettingsReaderDisplayChecks
             Grid viewport = viewer.GetGalleryVisualDescendants().OfType<Grid>().Single(control => control.Name == "GalleryViewport");
             await Program.WaitUntilAsync(() =>
             {
-                double expected = GalleryGeometry.Fit(24, 24, viewport.Bounds.Width, viewport.Bounds.Height, window.RenderScaling,
+                Size pictureArea = GalleryViewer.InsetPictureSize(viewport.Bounds.Size, WorkspaceMetrics.Space16);
+                double expected = GalleryGeometry.Fit(24, 24, pictureArea.Width, pictureArea.Height, window.RenderScaling,
                     ReaderSettingsPreferences.Gallery(config).MaxUpscale(window.RenderScaling));
                 return expected > 0 && Math.Abs(viewer.CaptureState().PhysicalZoom - expected) < 0.01;
             });

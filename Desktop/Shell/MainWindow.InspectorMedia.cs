@@ -350,15 +350,10 @@ public partial class MainWindow
         // r87: Posts and Media show one stage; the picture travels with the tab change (same image, same place, same width).
         GalleryEntryKey? carried = tab == InspectorDetailTab.Media && !watcher ? InspectorSplitCurrent?.EntryKey
             : tab == InspectorDetailTab.Posts && !watcher ? _inspectorStagedEntry?.EntryKey : null;
+        if (tab == InspectorDetailTab.Media && !watcher) _inspectorCarriedMediaKey = carried;
         if (tab == InspectorDetailTab.Posts && carried is { PostId: not null } && !_inspectingMediaPost) _inspectorMediaJump = carried;
         RefreshInspectorPreviewTab();
-        if (tab == InspectorDetailTab.Media && carried is { } key)
-        {
-            int index = Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == key);
-            _inspectorCarriedMediaKey = null;
-            if (index >= 0 && InspectorMediaGrid.ItemCount > index) InspectorMediaGrid.SelectAndReveal(index);
-            else _inspectorCarriedMediaKey = key;
-        }
+        if (tab == InspectorDetailTab.Media && !watcher) ApplyInspectorCarriedMedia();
         else if (tab == InspectorDetailTab.Posts && carried is { PostId: { } post } && _inspectorMediaJump == carried)
             InspectorRecentList.TryRevealPost(post, carried);
         if (tab == InspectorDetailTab.Problems) return;
@@ -382,8 +377,6 @@ public partial class MainWindow
     private void ApplyInspectorContentDensity()
     {
         bool compact = InspectorCompactContent;
-        // r87: no inset on the stage side, so the Media stage stands exactly where the Posts stage stands (the tiles keep their own margin).
-        InspectorMediaBody.Margin = compact ? new Thickness(12, 2, 0, 0) : new Thickness(12, 4, 0, 0);
         UpdateInspectorMediaLayout();
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorProblemsBody.Classes.Set("compact-contents", compact);
@@ -767,12 +760,6 @@ public partial class MainWindow
             if (_downloadsDetailsBar && InspectorMediaGrid.SelectedItem is GalleryEntry selected)
                 _inspectorCollapsedMediaSelection = selected.EntryKey;
             InspectorMediaGrid.SetEntries(_inspectorMediaEntries, tileCount);
-            if (_inspectorCarriedMediaKey is { } carried && ActiveInspectorTab == InspectorDetailTab.Media)
-            {
-                _inspectorCarriedMediaKey = null;
-                int carriedIndex = Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == carried);
-                if (carriedIndex >= 0 && carriedIndex < tileCount) InspectorMediaGrid.SelectAndReveal(carriedIndex);
-            }
             if (!_downloadsDetailsBar && _inspectorCollapsedMediaSelection is { } key)
             {
                 _inspectorCollapsedMediaSelection = null;
@@ -785,6 +772,16 @@ public partial class MainWindow
             }
             SetInspectorMediaNotice(tileCount == 0 ? "detail.previewEmpty" : null);
         }
+        ApplyInspectorCarriedMedia();
+    }
+
+    private void ApplyInspectorCarriedMedia()
+    {
+        if (_inspectorCarriedMediaKey is not { } key || IsDownloadsWatcherTab || ActiveInspectorTab != InspectorDetailTab.Media) return;
+        int index = Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == key);
+        if (index < 0 || index >= InspectorMediaGrid.ItemCount) return;
+        _inspectorCarriedMediaKey = null;
+        InspectorMediaGrid.SelectAndReveal(index);
     }
 
     private void SetInspectorMediaNotice(string? key)
@@ -878,6 +875,7 @@ public partial class MainWindow
     private void ClearInspectorPreviews()
     {
         ClearInspectorMediaPostOrigin();
+        _inspectorCarriedMediaKey = null;
         CancelInspectorBooruDecision();
         ClearInspectorMedia();
         ClearInspectorPosts();

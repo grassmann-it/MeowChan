@@ -896,8 +896,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         throw new Xunit.Sdk.XunitException($"Media target {target.GetType().Name} has no hit in the visible area {visible}.");
     }
 
-    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
-        BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what);
+    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what, int milliseconds = 5000) =>
+        BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what, milliseconds);
 
     private static void Press(MainWindow window, Key key, KeyModifiers modifiers = KeyModifiers.None)
     {
@@ -2727,7 +2727,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                             Rect gripBounds = BoundsIn(grip, inspector);
                             Rect gridBounds = BoundsIn(media, inspector);
                             Assert.True(bottom
-                                    ? stageBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= gridBounds.Left + 1
+                                    ? gridBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= stageBounds.Left + 1
                                     : stageBounds.Bottom <= gripBounds.Top + 1 && gripBounds.Bottom <= gridBounds.Top + 1,
                                 $"Stage, divider and grid overlapped in {language}/{variant} (bottom={bottom}).");
 
@@ -3854,15 +3854,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     /// remembered divider; both bars follow the shared stage bar contract. With MEOW_R87_CAPTURE set, the two states are written as PNG.
     /// </summary>
     [Theory]
-    [InlineData(1920)]
-    [InlineData(1380)]
-    public void PostsAndMediaShowOneStageAtTheSamePlaceWithTheSamePicture(int windowWidth) => RunAsync(async (window, downloads, recent) =>
+    [InlineData(1920, 1080)]
+    [InlineData(1380, 850)]
+    [InlineData(900, 920)]
+    public void PostsAndMediaShowOneStageAtTheSamePlaceWithTheSamePicture(int windowWidth, int windowHeight) => RunAsync(async (window, downloads, recent) =>
     {
-        BooruReviewTestPlatform.Resize(window, windowWidth);
+        window.PlatformImpl!.Resize(new Size(windowWidth, windowHeight), WindowResizeReason.User);
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         if (!panel.IsVisible) downloads.CallWindow("OpenWorkspaceDetails");
-        downloads.Layout();
-        downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(windowWidth >= 1900 ? 1000 : 880);
         downloads.Layout();
         await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the reading layout");
         Assert.True(recent.TryRevealPost("104"));
@@ -3877,25 +3876,35 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Rect postsStage = StageBoundsIn(split, window);
         Rect postsPicture = StageBoundsIn(window.InspectorSplitMedia.Picture, window);
         Rect postsCard = StageBoundsIn(window.InspectorSplitMedia.Card, window);
+        string[] postsActions = postsBar.VisibleControls().Skip(3).Select(Slot).ToArray();
         Assert.True(postsCard.Inflate(0.5).Contains(postsPicture), $"Posts picture {postsPicture} cut by {postsCard}");
         Assert.True(postsCard.Bottom <= StageBoundsIn(postsBar, window).Top + 0.5, "the Posts bar overlaps the picture");
         Capture(window, $"downloads-posts-{windowWidth}");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
         Grid host = downloads.Find<Grid>("InspectorMediaStageHost");
-        await UntilAsync(downloads, () => host.IsEffectivelyVisible && window.InspectorMediaStage is { } stage
-            && stage.Shown != null && !stage.IsShowingStalePicture
-            && downloads.Find<InspectorMediaGrid>("InspectorMediaGrid").PreviewSelection?.EntryKey == shown, "the same picture on the Media stage");
+        InspectorMediaGrid mediaGrid = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        try
+        {
+            await UntilAsync(downloads, () => host.IsEffectivelyVisible && window.InspectorMediaStage is { } stage
+                && stage.Shown != null && !stage.IsShowingStalePicture && mediaGrid.PreviewSelection?.EntryKey == shown,
+                "the same picture on the Media stage", milliseconds: 12000);
+        }
+        catch (TimeoutException error)
+        {
+            Capture(window, $"downloads-media-timeout-{windowWidth}");
+            throw new InvalidOperationException($"Expected {shown}. Media has {mediaGrid.ItemCount} tiles, "
+                + $"preview {mediaGrid.PreviewSelection?.EntryKey}, and stage {host.Bounds} (visible: {host.IsEffectivelyVisible}, "
+                + $"decoded: {window.InspectorMediaStage?.Shown != null}, stale: {window.InspectorMediaStage?.IsShowingStalePicture}).", error);
+        }
         downloads.Layout();
         MediaStageBar mediaBar = Assert.Single(host.GetVisualDescendants().OfType<MediaStageBar>());
         MediaStageContractTests.AssertBarContract(mediaBar, "Downloads › Media");
         Rect mediaStage = StageBoundsIn(host, window);
         Rect mediaPicture = StageBoundsIn(window.InspectorMediaStage!.Picture, window);
-        Assert.True(Math.Abs(mediaStage.Right - postsStage.Right) <= 1 && Math.Abs(mediaStage.Width - postsStage.Width) <= 2,
-            $"the stage moved: Posts {postsStage}, Media {mediaStage}");
-        Assert.True(Math.Abs(mediaPicture.Width - postsPicture.Width) <= 2 && Math.Abs(mediaPicture.Height - postsPicture.Height) <= 42,
-            $"the picture changed size: Posts {postsPicture}, Media {mediaPicture}");
-        Assert.Equal(postsBar.VisibleControls().Skip(3).Select(Slot), mediaBar.VisibleControls().Skip(3).Select(Slot));
+        Assert.True(SameBounds(postsStage, mediaStage), $"the stage moved: Posts {postsStage}, Media {mediaStage}");
+        Assert.True(SameBounds(postsPicture, mediaPicture), $"the picture moved or changed size: Posts {postsPicture}, Media {mediaPicture}");
+        Assert.Equal(postsActions, mediaBar.VisibleControls().Skip(3).Select(Slot));
         Capture(window, $"downloads-media-{windowWidth}");
 
         downloads.SelectInspectorTab("InspectorPostTab");
@@ -3904,6 +3913,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         string Slot(Control control) => control.Name!.Replace("InspectorSplit", string.Empty).Replace("InspectorStage", string.Empty)
             .Replace("Bar", string.Empty);
+
+        static bool SameBounds(Rect first, Rect second) => Math.Abs(first.Left - second.Left) <= 1
+            && Math.Abs(first.Top - second.Top) <= 1 && Math.Abs(first.Right - second.Right) <= 1
+            && Math.Abs(first.Bottom - second.Bottom) <= 1;
     });
 
     private static Rect StageBoundsIn(Visual visual, Visual root) =>

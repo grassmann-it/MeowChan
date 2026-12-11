@@ -77,7 +77,7 @@ public sealed partial class MediaPage : UserControl
         Name = "MediaEmptyActions", Spacing = WorkspaceMetrics.Space8, Classes = { "workspace-empty-actions" }
     };
     // The shared empty state (centered, one sentence, one primary action); its sentence and actions are added in the constructor.
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", IconRole = "search-field", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", IconRole = "search", IsVisible = false };
     // Everything under the title: it is hidden while the library is empty, so the empty page shows the sentence and its action only.
     private readonly StackPanel _headerBody = new() { Spacing = 8 };
     private MediaLibrarySnapshot? _snapshot;

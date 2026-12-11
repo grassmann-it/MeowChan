@@ -909,12 +909,18 @@ internal sealed partial class BooruWorkbenchView
         ResultCommand[] commands = result.Commands(row).ToArray();
         ResultCommand save = commands.First(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry);
         bool hasArchive = commands.Any(command => command.Action == ResultAction.ShowInMedia);
-        string archiveLabel = Texts.T("booru.panel.inArchive", hasArchive ? 1 : 0);
-        Button archive = ActionButton("BooruPanelInArchive:" + result.PostId, archiveLabel, "archive");
-        archive.Classes.Add("subtle");
-        archive.IsEnabled = hasArchive;
-        archive.Click += (_, _) => { if (Current() && archive.IsEnabled) _mediaSidebar.ShowArchive(); };
-        _mediaSidebar.Actions.Children.Add(archive);
+        Button secondary = hasArchive
+            ? ActionButton("BooruPanelInArchive:" + result.PostId, Texts.T("booru.panel.inArchive", 1), "archive")
+            : ActionButton("BooruPanelView:" + result.PostId, Texts.T("gallery.mode.view"), "eye");
+        secondary.Classes.Add("subtle");
+        secondary.IsEnabled = hasArchive || CanOpenResultMedia(result);
+        secondary.Click += (_, _) =>
+        {
+            if (!Current() || !secondary.IsEnabled) return;
+            if (hasArchive) _mediaSidebar.ShowArchive();
+            else if (CanOpenResultMedia(result)) OpenGallery(result.PostId);
+        };
+        _mediaSidebar.Actions.Children.Add(secondary);
 
         Button primary = ResultButton(save, save.Action == ResultAction.Load ? Texts.T("settings.save") : save.Label);
         primary.Classes.Add(save.Action == ResultAction.Cancel ? "subtle" : "primary");

@@ -28,9 +28,14 @@ public sealed class ThemeTokenMapTests
         {
             ThemeTokenClassification kind = map.Classify(key);
             Assert.NotEqual(ThemeTokenClassification.Unknown, kind);
-            Assert.Equal(A + (kind == ThemeTokenClassification.Shadow ? "BoxShadows" : "SolidColorBrush"), resource.Name);
+            if (resource.Name == A + "StaticResourceExtension")
+            {
+                Assert.Equal(ThemeTokenClassification.Mirror, kind);
+                Assert.Equal(map.Mirrors[key], (string?)resource.Attribute("ResourceKey"));
+            }
+            Assert.Equal(A + (kind == ThemeTokenClassification.Shadow ? "BoxShadows" : "SolidColorBrush"), Resolve(resources, key).Name);
             if (kind != ThemeTokenClassification.Shadow)
-                Assert.Matches(@"^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", resource.Value.Trim());
+                Assert.Matches(@"^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", Value(resources, key));
         }
     }
 
@@ -111,7 +116,8 @@ public sealed class ThemeTokenMapTests
             Assert.Equal("Workspace.Overlay", mirrors[key]);
         Assert.Equal(ThemeTokenVariation.ChipFill, ThemeTokens.ForTheme(theme).Variations["ClosableTagBackground"]);
         Assert.Equal("Workspace.ChipBorder", mirrors["ClosableTagBorder"]);
-        Assert.Equal("Workspace.SelectionSurface", mirrors["DataGridRowSelectedBackground"]);
+        Assert.Equal("Workspace.AccentSurface", mirrors["Workspace.SelectionSurface"]);
+        Assert.Equal(mirrors["Workspace.SelectionSurface"], mirrors["DataGridRowSelectedBackground"]);
         Assert.Equal("Workspace.ControlBorder", mirrors["TextBoxDefaultBorderBrush"]);
         Assert.Equal("Workspace.OnAccent", mirrors["ButtonSolidForeground"]);
         // These Semi fills are Accent, not the separately styled Workspace progress colour.
@@ -302,7 +308,15 @@ public sealed class ThemeTokenMapTests
     public void UnknownThemeIsNotSilentlyTreatedAsLight() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => ThemeTokens.ForTheme((ThemeTokenTheme)42));
 
-    private static string Value(Dictionary<string, XElement> resources, string key) => resources[key].Value.Trim();
+    internal static string Value(Dictionary<string, XElement> resources, string key) => Resolve(resources, key).Value.Trim();
+
+    private static XElement Resolve(Dictionary<string, XElement> resources, string key)
+    {
+        XElement element = resources[key];
+        return element.Name == A + "StaticResourceExtension"
+            ? resources[(string)element.Attribute("ResourceKey")!]
+            : element;
+    }
 
     internal static Dictionary<string, XElement> Resources(ThemeTokenTheme theme, [CallerFilePath] string sourcePath = "")
     {

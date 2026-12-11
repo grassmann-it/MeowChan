@@ -129,7 +129,7 @@ internal static class DownloadsInspectorChecks
             () => $"long reply visible={longText.IsEffectivelyVisible}, bounds={longText.Bounds}; {Details()}");
         Require(longText.PlainText.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal)
             && !Part<Grid>(longReply, "RecentPostSummary").GetVisualDescendants().OfType<TextBlock>()
-                .Any(text => text.IsVisible && text.Text == longPost.Excerpt),
+                .Any(text => text.IsVisible && text.Opacity > 0 && text.Text == longPost.Excerpt),
             "The expanded reply does not show the original longer text in place of its excerpt.");
         Button readLong = Part<Button>(longReply, "RecentPostRead");
         Press(longReply, Key.Tab);

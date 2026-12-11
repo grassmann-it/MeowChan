@@ -169,11 +169,12 @@ internal static class DesignLintScanner
     private static readonly Regex XamlText = new(@">(?<s>[^<>{}]{1,10})<", RegexOptions.Compiled);
 
     /// <summary>The page roots and how to find the element that must carry the page inset. P2 may move the locator.</summary>
-    private sealed record PageRoot(string File, string? NamedElement, string[] FirstChildPath);
+    private sealed record PageRoot(string File, string? NamedElement, string[] FirstChildPath,
+        string InsetResource = "Workspace.Inset.Page");
 
     private static readonly PageRoot[] PageRoots =
     {
-        new("Desktop/Shell/MainWindow.axaml", "WorkspaceBody", Array.Empty<string>()), // Downloads
+        new("Desktop/Shell/MainWindow.axaml", "WorkspaceBody", Array.Empty<string>(), "Workspace.Inset.WorkArea"), // Downloads
         // Sources is a SourceContent payload inside PluginsPage; ScanMergedSourcesInset checks the composed owner below.
         new("Desktop/Views/Plugins/PluginsPage.axaml", null, new[] { "Grid" }),
         new("Desktop/Views/Diagnostics/DiagnosticsPage.axaml", null, new[] { "DockPanel" }),
@@ -979,7 +980,7 @@ internal static class DesignLintScanner
             }
             string margin = (string?)element.Attribute("Margin") ?? "";
             string padding = (string?)element.Attribute("Padding") ?? "";
-            if (margin.Contains("Workspace.Inset.Page", StringComparison.Ordinal) || padding.Contains("Workspace.Inset.Page", StringComparison.Ordinal)) continue;
+            if (margin.Contains(root.InsetResource, StringComparison.Ordinal) || padding.Contains(root.InsetResource, StringComparison.Ordinal)) continue;
             string current = margin.Length > 0 ? "Margin=\"" + margin + "\"" : padding.Length > 0 ? "Padding=\"" + padding + "\"" : "no inset";
             found.Add(new DesignViolation(DesignRules.PageInset, file, ((System.Xml.IXmlLineInfo)element).LineNumber, element.Name.LocalName + " " + current));
         }

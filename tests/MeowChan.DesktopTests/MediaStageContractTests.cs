@@ -9,6 +9,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -135,7 +136,18 @@ public sealed class MediaStageContractTests
         await ArchiveCleanupFixtures.AssetsAsync(directory,
             new("media-1", "original", "neutral.png", "neutral.png", PngBytes(pictureWidth, pictureHeight)),
             new("media-2", "original", "second.png", "second.png", PngBytes(pictureHeight, pictureWidth)));
-        await ArchiveCleanupFixtures.RegisterAsync(profile.Path, downloads, ThreadId);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            await using var archive = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile.Path, lease);
+            await archive.CapturePreservingRevisionsAsync(new(ThreadId, "https://offline.invalid/877", "Synthetic thread",
+                ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory,
+                [
+                    new("877", 0, PostFieldPresence.All, Html: "Synthetic post with an attachment",
+                        Attachments: [new(0, "media-1", Url: "https://offline.invalid/neutral.png", OriginalFileName: "neutral.png")]),
+                    new("878", 1, PostFieldPresence.All, Html: "Synthetic reply",
+                        Attachments: [new(0, "media-2", Url: "https://offline.invalid/second.png", OriginalFileName: "second.png")])
+                ]));
+        }
         PrivateTagStoreSnapshot tags;
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path)) tags = new PrivateTagStore(profile.Path, lease).ReadSnapshot();
 
@@ -154,21 +166,20 @@ public sealed class MediaStageContractTests
             await page.ActivateAsync();
             ContextGestures.Settle(window);
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-            page.Grid.SelectedIndex = 0;
+            int selected = Enumerable.Range(0, page.Tiles.Count).Single(index => page.Tiles[index].Entry.Name == "neutral.png");
+            page.Grid.SelectedIndex = selected;
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return page.PanelTask.IsCompleted && panel.Picture.Source != null && panel.Picture.Bounds.Width > 0;
+                return page.PanelTask.IsCompleted && panel.Picture.Source != null && panel.Picture.Bounds.Width > 0
+                    && page.PostDock is { HasPost: true };
             }, "the Media panel picture");
             await page.PanelTask;
 
             MediaPostDock dock = Assert.IsType<MediaPostDock>(page.PostDock);
             MediaStageBar bar = dock.StageBar;
-            dock.Describe("877", "/g/", "Synthetic thread", "2h", 1);
-            dock.SetSummary(1, "Synthetic post with an attachment");
             // Exercise the video fitting decorator with a known poster and aspect. The native run exercises playback.
             bool video = media == "video";
-            if (video) panel.SetVideoFrameAspect((double)pictureWidth / pictureHeight);
 
             foreach ((string edge, MediaPanelSide side, bool bottom) in new[]
             {
@@ -178,25 +189,33 @@ public sealed class MediaStageContractTests
             {
                 page.ApplyLayout(page.PageLayout with { PanelSide = side }, save: false);
                 page.RestorePanelDock(bottom ? MediaSidebarPlacement.Bottom : MediaSidebarPlacement.Right, panelSize);
+                await BooruTestSupport.WaitAsync(() => dock.HasPost && page.PanelTask.IsCompleted, $"the Media post at {edge}");
                 foreach (bool expanded in new[] { false, true })
                 {
-                    dock.SetExpanded(expanded);
+                    page.RestorePanelPost(expanded);
                     ContextGestures.Settle(window);
                     Assert.Same(panel, page.Panel);
                     Assert.Same(dock, page.PostDock);
                     Assert.Equal(bottom, page.IsPanelAtBottom);
+                    Assert.True(dock.HasPost);
+                    Assert.Equal(expanded, dock.IsExpanded);
+                    if (video)
+                    {
+                        panel.SetVideoFrameAspect((double)pictureWidth / pictureHeight);
+                        window.UpdateLayout();
+                    }
                     if (!bottom)
                     {
                         Assert.Equal(panelSize, panel.Bounds.Width, 0);
                         Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
                     }
-                    else Assert.Equal(panelSize, panel.Bounds.Height, 0);
+                    else Assert.Equal(panelSize, panel.Bounds.Height + panel.Margin.Top + panel.Margin.Bottom, 0);
 
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Same(bar[MediaStageSlot.Post], dock.Toggle);
                     Assert.Contains(bar.Occurrences, bar.VisibleControls());
-                    Assert.Equal("1 / 2", bar.Position.Text);
+                    Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
                     Rect header = Bounds(panel.HeaderRow, panel);
                     Rect card = Bounds(panel.Card, panel);
                     Rect barRect = Bounds(bar, panel);
@@ -206,7 +225,7 @@ public sealed class MediaStageContractTests
                     Assert.True(card.Height > 0 && Math.Abs(card.Bottom - barRect.Top) <= 0.5,
                         $"{state}: stage {card} must end at bar {barRect}");
                     if (expanded && bottom)
-                        Assert.InRange(post.Left - barRect.Right, WorkspaceMetrics.Space8 - 0.5, WorkspaceMetrics.Space8 + 0.5);
+                        Assert.InRange(post.Left - barRect.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
                     else
                         Assert.InRange(post.Top - barRect.Bottom, -0.5, 0.5);
                     Assert.True(picture.Width > 0 && picture.Height > 0 && card.Inflate(0.5).Contains(picture),

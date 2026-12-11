@@ -23,7 +23,10 @@ internal sealed class PanelDragZones : Panel
     private readonly Border _label = new() { Classes = { "panel-drag-label" } };
     private readonly Border _notice = new() { Name = "LockedLayoutNotice", Classes = { "panel-drag-notice" } };
     private readonly TextBlock _title = new() { Classes = { "panel-drag-title" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _noticeText = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+    private readonly TextBlock _noticeText = new()
+    {
+        Classes = { "workspace-body-text" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
+    };
     private Point _pointer;
     private bool _bottomFits;
 

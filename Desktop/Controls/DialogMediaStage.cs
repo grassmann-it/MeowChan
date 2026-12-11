@@ -127,6 +127,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         if (entry is not { Kind: SavedMediaKind.Image or SavedMediaKind.Video }
             || _list.PreviewAllowed?.Invoke(entry) == false) entry = null;
         if (ReferenceEquals(_entry, entry)) return;
+        bool openingStage = entry != null && !IsVisible;
         bool returnFocus = IsKeyboardFocusWithin && entry == null;
         ClearPicture();
         _entry = entry;
@@ -142,7 +143,15 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             _picture.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show, () => Current(entry)), _video);
             _video?.OfferSavedPreview(_videoController, entry, () => Current(entry), () => _list.DialogActivate?.Invoke());
             PresentPosition();
-            _list.SelectAndReveal(_list.SelectedIndex);
+            if (openingStage)
+            {
+                // Opening the stage reduces the results viewport. Reveal the selection in the new viewport.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Current(entry)) _list.SelectAndReveal(_list.SelectedIndex);
+                }, DispatcherPriority.Loaded);
+            }
+            else _list.SelectAndReveal(_list.SelectedIndex);
             QueuePicture();
         }
         else if (returnFocus) _list.FocusCursorContainer(NavigationMethod.Tab);
