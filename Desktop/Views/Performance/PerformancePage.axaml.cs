@@ -382,7 +382,14 @@ public partial class PerformancePage : UserControl, IDisposable
         string unavailable = hasRates ? Texts.T("perf.disk.unavailable") : Dash;
         SetText(ProcessDiskReadText, Texts.T("perf.disk.process",
             hasRates && sample.ProcessDiskReadBytesPerMinute is double read ? PerformanceUnits.RatePerMinute(read) : unavailable));
-        SetText(UnattributedDiskReadText, Texts.T("perf.disk.unattributed",
+        SqliteReadRates sqlite = sample.SqliteReadEstimatePerMinute;
+        SqliteReadEstimateText.IsVisible = hasRates;
+        if (hasRates)
+            SetText(SqliteReadEstimateText, Texts.T("perf.disk.sqliteEstimate",
+                PerformanceUnits.RatePerMinute(sqlite.ArchiveIndex), PerformanceUnits.RatePerMinute(sqlite.Journal),
+                PerformanceUnits.RatePerMinute(sqlite.Catalog)));
+        SetText(UnattributedDiskReadText, Texts.T(hasRates && sqlite.Total > 0
+            ? "perf.disk.unattributedEstimate" : "perf.disk.unattributed",
             hasRates && sample.UnattributedDiskReadBytesPerMinute is double remainder ? PerformanceUnits.RatePerMinute(remainder) : unavailable));
 
         ProcessDiskReadSourceText.IsVisible = hasRates && sample.ProcessDiskReadBytesPerMinute.HasValue;

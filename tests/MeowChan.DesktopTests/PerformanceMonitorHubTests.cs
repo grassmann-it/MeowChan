@@ -35,6 +35,7 @@ public sealed class PerformanceMonitorHubTests
         "image_read_mib", "poster_read_mib", "native_input_read_mib", "native_staged_mib",
         "catalog_read_mib", "archive_pager_est_mib", "proc_rchar_mib",
         "proc_disk_read_mib", "disk_read_unattributed_mib", "proc_disk_read_source",
+        "archive_index_pager_est_mib", "journal_pager_est_mib", "disk_read_unattributed_est_mib",
         "proc_cpu_display_pct", "proc_cpu_display_basis", "logical_cores"
     ];
 
@@ -744,7 +745,7 @@ public sealed class PerformanceMonitorHubTests
                 long block = (i + 1) * (256L << 10);
                 probe.Phase = i < 30 ? "initial" : "steady";
                 probe.MediaReads = new MediaReadTotals(block, 2 * block, 3 * block, 4 * block, 5 * block,
-                    6 * block, 7 * block, 8 * block, 9 * block, 10 * block);
+                    6 * block, 7 * block, 8 * block, 9 * block, 10 * block, 11 * block, 12 * block);
                 probe.ProcessLogicalRead = new ProcessDiskReadCounter(ProcessDiskReadSource.LinuxRchar,
                     (50UL << 20) + (ulong)(2 * block));
                 probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 250, diskReadDelta: 2L << 20, diskWriteDelta: 1L << 20,
@@ -755,7 +756,8 @@ public sealed class PerformanceMonitorHubTests
             PerformanceLiveSample latest = hub.Snapshot().Latest;
             Assert.Equal(60L << 20, latest.DiskReadBytesPerMinute);
             Assert.Equal<double?>(75L << 20, latest.ProcessDiskReadBytesPerMinute);
-            Assert.Equal<double?>(15L << 20, latest.UnattributedDiskReadBytesPerMinute);
+            Assert.Equal(new SqliteReadRates(82.5 * (1L << 20), 90L << 20, 75L << 20), latest.SqliteReadEstimatePerMinute);
+            Assert.Equal<double?>(0, latest.UnattributedDiskReadBytesPerMinute);
 
             (string tsv1, int rows1) = hub.BuildExportTsv();
             (string tsv2, int rows2) = hub.BuildExportTsv();
@@ -782,6 +784,7 @@ public sealed class PerformanceMonitorHubTests
                 ("poster_read_mib", "45"), ("native_input_read_mib", "52.5"), ("native_staged_mib", "60"),
                 ("catalog_read_mib", "67.5"), ("archive_pager_est_mib", "75"), ("proc_rchar_mib", "15"),
                 ("proc_disk_read_mib", "75"), ("disk_read_unattributed_mib", "15"), ("proc_disk_read_source", "linux_read_bytes"),
+                ("archive_index_pager_est_mib", "82.5"), ("journal_pager_est_mib", "90"), ("disk_read_unattributed_est_mib", "0"),
                 ("proc_cpu_display_pct", allCorePercent), ("proc_cpu_display_basis", "all_cores"), ("logical_cores", logicalCores));
             AssertTsvValues(final,
                 ("zeit", "14:01:20"), ("uptime_s", "80"), ("kind", "final"), ("elapsed_s", "10.0"),
@@ -792,6 +795,7 @@ public sealed class PerformanceMonitorHubTests
                 ("poster_read_mib", "7.5"), ("native_input_read_mib", "8.75"), ("native_staged_mib", "10"),
                 ("catalog_read_mib", "11.25"), ("archive_pager_est_mib", "12.5"), ("proc_rchar_mib", "2.5"),
                 ("proc_disk_read_mib", "12.5"), ("disk_read_unattributed_mib", "2.5"), ("proc_disk_read_source", "linux_read_bytes"),
+                ("archive_index_pager_est_mib", "13.75"), ("journal_pager_est_mib", "15"), ("disk_read_unattributed_est_mib", "0"),
                 ("proc_cpu_display_pct", allCorePercent), ("proc_cpu_display_basis", "all_cores"), ("logical_cores", logicalCores));
             Assert.Equal((12.5, false), hub.CurrentCpu!.Value);
 

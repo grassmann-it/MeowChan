@@ -8054,6 +8054,8 @@
     "perf.disk.title": "Дисковый ввод-вывод в минуту",
     "perf.disk.read": "Чтение (приложение) / мин",
     "perf.disk.process": "Всего чтение с диска (процесс): {0}",
+    "perf.disk.sqliteEstimate": "Чтение SQLite (оценка, включая страницы из кеша). Индекс архива {0}, журнал {1}, каталог {2}.",
+    "perf.disk.unattributedEstimate": "Без привязки к источнику после учёта оценки SQLite: {0}",
     "perf.disk.unattributed": "Из них без привязки к источнику: {0}",
     "perf.disk.unavailable": "Недоступно",
     "perf.disk.source.storage": "Дисковый счётчик ОС; чтение из кеша может не учитываться.",

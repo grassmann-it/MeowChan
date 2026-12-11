@@ -2,8 +2,14 @@ using System;
 using System.Collections.Generic;
 using MeowChan.Downloader;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop.Performance;
+
+internal readonly record struct SqliteReadRates(double ArchiveIndex, double Journal, double Catalog)
+{
+    internal double Total => ArchiveIndex + Journal + Catalog;
+}
 
 /// <summary>One live sample recorded by <see cref="PerformanceMonitorHub"/> for the Performance tab.</summary>
 internal readonly record struct PerformanceLiveSample(
@@ -41,8 +47,10 @@ internal readonly record struct PerformanceLiveSample(
 {
     internal ProcessDiskReadDelta? RawProcessDiskRead { get; init; }
     internal double? ProcessDiskReadBytesPerMinute { get; init; }
+    internal SqliteReadBytes RawSqliteReadEstimate { get; init; }
+    internal SqliteReadRates SqliteReadEstimatePerMinute { get; init; }
     internal double? UnattributedDiskReadBytesPerMinute => ProcessDiskReadBytesPerMinute is double read
-        ? Math.Max(0.0, read - DiskReadBytesPerMinute) : null;
+        ? Math.Max(0.0, read - DiskReadBytesPerMinute - SqliteReadEstimatePerMinute.Total) : null;
     internal int RecordingGeneration { get; init; }
     internal double UptimeExactSeconds { get; init; }
     internal PerformanceGapReason GapReason { get; init; }
@@ -197,15 +205,19 @@ internal sealed class PerformanceRing
     /// Computes rolling 60-second per-minute byte rates combining existing newest ring samples with an incoming sample
     /// of <paramref name="elapsedSeconds"/> duration. Short initial windows scale by their measured duration.
     /// </summary>
-    internal (double DiskReadPerMin, double DiskWritePerMin, double RecheckPerMin, double? ProcessDiskReadPerMin)
+    internal (double DiskReadPerMin, double DiskWritePerMin, double RecheckPerMin, double? ProcessDiskReadPerMin,
+        SqliteReadRates SqlitePerMin)
         ComputeRollingPerMinuteRates(double elapsedSeconds, long rawDiskRead, long rawDiskWrite, long rawRecheck,
-            ProcessDiskReadDelta? rawProcessDiskRead, int recordingGeneration)
+            ProcessDiskReadDelta? rawProcessDiskRead, SqliteReadBytes rawSqliteRead, int recordingGeneration)
     {
         double windowSeconds = Math.Max(0.0, elapsedSeconds);
         double diskRead = Math.Max(0L, rawDiskRead);
         double diskWrite = Math.Max(0L, rawDiskWrite);
         double recheck = Math.Max(0L, rawRecheck);
         double? processRead = rawProcessDiskRead?.Bytes;
+        double archiveIndex = Math.Max(0L, rawSqliteRead.ArchiveIndex);
+        double journal = Math.Max(0L, rawSqliteRead.Journal);
+        double catalog = Math.Max(0L, rawSqliteRead.Catalog);
 
         int capacity = _items.Length;
         for (int offset = 0; offset < _count && windowSeconds < RollingWindowSeconds; offset++)
@@ -222,6 +234,9 @@ internal sealed class PerformanceRing
             diskRead += Math.Max(0L, prior.RawDiskReadBytes) * fraction;
             diskWrite += Math.Max(0L, prior.RawDiskWriteBytes) * fraction;
             recheck += Math.Max(0L, prior.RawRecheckBytes) * fraction;
+            archiveIndex += Math.Max(0L, prior.RawSqliteReadEstimate.ArchiveIndex) * fraction;
+            journal += Math.Max(0L, prior.RawSqliteReadEstimate.Journal) * fraction;
+            catalog += Math.Max(0L, prior.RawSqliteReadEstimate.Catalog) * fraction;
             // Compare like-sized windows, not a partial OS window against the full app window.
             if (prior.RawProcessDiskRead is { } priorRead && priorRead.Source == rawProcessDiskRead?.Source)
                 processRead += priorRead.Bytes * fraction;
@@ -229,9 +244,10 @@ internal sealed class PerformanceRing
                 processRead = null;
         }
 
-        if (windowSeconds <= 0.0) return (0.0, 0.0, 0.0, null);
+        if (windowSeconds <= 0.0) return (0.0, 0.0, 0.0, null, default);
         double scale = RollingWindowSeconds / windowSeconds;
-        return (diskRead * scale, diskWrite * scale, recheck * scale, processRead * scale);
+        return (diskRead * scale, diskWrite * scale, recheck * scale, processRead * scale,
+            new SqliteReadRates(archiveIndex * scale, journal * scale, catalog * scale));
     }
 
     internal void Add(in PerformanceLiveSample sample, double historySeconds = 0)

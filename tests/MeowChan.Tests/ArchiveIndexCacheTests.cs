@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -342,6 +343,37 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
 
         Assert.Null(await Start(temp.Path, mediaRoot: Path.Combine(temp.Path, "moved")).ReadAsync(CancellationToken.None));
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task PagerReadsAreEstimatedSeparatelyForIndexJournalAndArchiveCatalog()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        await Start(temp.Path).RefreshAsync();
+
+        using IDisposable recording = PerformanceWorkCounters.ActivateShared();
+        MediaReadTotals before = MediaReadAttribution.Capture();
+        ArchiveIndexSession restarted = Start(temp.Path);
+        Assert.NotNull(await restarted.ReadCachePreviewAsync(default));
+        MediaReadTotals preview = MediaReadAttribution.Capture().Since(before);
+        Assert.True(preview.ArchiveIndexPagerEstimate > 0);
+        Assert.NotNull(await restarted.ReadAsync(default));
+        Assert.True(MediaReadAttribution.Capture().Since(before).ArchiveIndexPagerEstimate > preview.ArchiveIndexPagerEstimate);
+
+        before = MediaReadAttribution.Capture();
+        await using (ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path))
+            Assert.Equal(2, (await reader.ListThreadsAsync()).Items.Count);
+        Assert.True(MediaReadAttribution.Capture().Since(before).ArchivePagerEstimate > 0);
+
+        before = MediaReadAttribution.Capture();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore journal = new(temp.Path, lease);
+        journal.CommitIntent(new WorkResource { Url = "https://offline.invalid/100", OutputRoot = temp.Path,
+            Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
+        Assert.Single(journal.LoadResources());
+        Assert.True(MediaReadAttribution.Capture().Since(before).JournalPagerEstimate > 0);
     }
 
     [Fact]

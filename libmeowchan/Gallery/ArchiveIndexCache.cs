@@ -10,6 +10,7 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Diagnostics;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Gallery;
@@ -60,6 +61,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
             if (RegularProfileFile.TryGetIdentity(_path) is not { } identity || identity.Size > limit)
                 throw Invalid();
             using SqliteConnection db = Open(SqliteOpenMode.ReadOnly);
+            using SqlitePagerReads pager = new(db, MediaReadLane.ArchiveIndexPagerEstimate, includeOpenReads: true);
             using SqliteTransaction read = db.BeginTransaction(deferred: true);
             if (Convert.ToInt32(Scalar(db, read, "PRAGMA user_version")) != Version
                 || Convert.ToInt32(Scalar(db, read, "PRAGMA page_size")) != PageBytes) throw Invalid();
@@ -238,6 +240,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             using (SqliteConnection db = Open(SqliteOpenMode.ReadWriteCreate))
             {
+                using SqlitePagerReads reads = new(db, MediaReadLane.ArchiveIndexPagerEstimate, includeOpenReads: true);
                 Scalar(db, null, FormattableString.Invariant($"PRAGMA page_size={PageBytes}"));
                 Scalar(db, null, FormattableString.Invariant($"PRAGMA max_page_count={limit / PageBytes}"));
                 using SqliteTransaction update = db.BeginTransaction();

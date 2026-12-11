@@ -8001,6 +8001,8 @@
     "perf.disk.title": "E/S de disco por minuto",
     "perf.disk.read": "Lectura (aplicación) / min",
     "perf.disk.process": "Lectura total de disco (proceso): {0}",
+    "perf.disk.sqliteEstimate": "Lecturas de SQLite (estimación, incluidas las páginas en caché). Índice del archivo {0}, diario {1}, catálogo {2}.",
+    "perf.disk.unattributedEstimate": "Sin atribuir tras la estimación de SQLite: {0}",
     "perf.disk.unattributed": "De la cual, sin atribuir: {0}",
     "perf.disk.unavailable": "No disponible",
     "perf.disk.source.storage": "Contador de disco del sistema operativo; puede omitir lecturas de la caché.",

@@ -8075,6 +8075,8 @@
     "perf.disk.title": "Operacje dyskowe na minutę",
     "perf.disk.read": "Odczyt (aplikacja) / min",
     "perf.disk.process": "Łączny odczyt z dysku (proces): {0}",
+    "perf.disk.sqliteEstimate": "Odczyty SQLite (szacunek, z uwzględnieniem stron w pamięci podręcznej). Indeks archiwum {0}, dziennik {1}, katalog {2}.",
+    "perf.disk.unattributedEstimate": "Nieprzypisane po uwzględnieniu szacunku SQLite: {0}",
     "perf.disk.unattributed": "W tym nieprzypisany: {0}",
     "perf.disk.unavailable": "Niedostępne",
     "perf.disk.source.storage": "Licznik dysku systemu operacyjnego; może pomijać odczyty z pamięci podręcznej.",

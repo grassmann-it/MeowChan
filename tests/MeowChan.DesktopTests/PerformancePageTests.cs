@@ -85,6 +85,25 @@ public sealed class PerformancePageTests
         Assert.Equal(Texts.T("perf.recheck.budgetUnlimited"), page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
     });
 
+    [Fact]
+    public void SqliteEstimatesAreShownSeparatelyAndReduceTheDisplayedRemainder() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        SqliteReadRates reads = new(256L << 20, 256L << 20, 896L << 20);
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, sqliteReadEstimate: reads));
+        Settle(window);
+
+        TextBlock estimate = page.FindControl<TextBlock>("SqliteReadEstimateText")!;
+        Assert.True(estimate.IsVisible);
+        Assert.Equal(Texts.T("perf.disk.sqliteEstimate", PerformanceUnits.RatePerMinute(reads.ArchiveIndex),
+            PerformanceUnits.RatePerMinute(reads.Journal), PerformanceUnits.RatePerMinute(reads.Catalog)), estimate.Text);
+        Assert.Equal(Texts.T("perf.disk.unattributedEstimate", PerformanceUnits.RatePerMinute(64L << 20)),
+            page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
+        Assert.Contains("64\u00A0MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
+        Assert.Contains("1.5\u00A0GiB/min", page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -812,7 +831,8 @@ public sealed class PerformancePageTests
     }
 
     private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
-        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true, bool idle = false, bool materialLoad = false, bool singleCore = false)
+        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true, bool idle = false,
+        bool materialLoad = false, bool singleCore = false, SqliteReadRates sqliteReadEstimate = default)
     {
         static float[] Series(bool idle, float[] values) => idle ? new float[values.Length] : values;
         VerificationDiagnosticsSnapshot verification = new(
@@ -879,6 +899,7 @@ public sealed class PerformancePageTests
             Verification: verification,
             Phases: phases)
         {
+            SqliteReadEstimatePerMinute = sqliteReadEstimate,
             ProcessDiskReadBytesPerMinute = processDiskReadAvailable ? 1536L << 20 : null,
             RawProcessDiskRead = processDiskReadAvailable ? new ProcessDiskReadDelta(ProcessDiskReadSource.LinuxReadBytes, 50L << 20) : null
         };
