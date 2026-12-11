@@ -177,15 +177,23 @@ public sealed class MediaMenuHandlerGuardTests
     });
 
     [Fact]
-    public void QWithSeveralFilesSelectedInTheMediaTabQueuesTheWholeSelectionLikeTheMediaPage() => Run(fixture =>
+    public void QWithSeveralFilesSelectedInTheMediaTabQueuesTheWholeSelectionLikeTheMediaPage() => SavedMediaReaderTests.Run((page, window) =>
     {
-        ListBox tiles = (ListBox)fixture.Surface("Tiles");
-        fixture.Select(tiles, fixture.Assets);
-        KeyEventArgs key = fixture.Q(tiles);
-        Assert.True(fixture.Route(tiles, key));
-        Assert.True(key.Handled);
-        Assert.Equal(fixture.Assets.Select(row => row.Asset.AssetId).OrderBy(id => id), fixture.Queued.Select(entry => entry.Asset.AssetId).OrderBy(id => id));
-    });
+        ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+        ArchiveAssetRow[] rows = tiles.Items.OfType<ArchiveAssetRow>().ToArray();
+        Assert.True(rows.Length > 1);
+        List<GalleryAssetKey[]> queued = [];
+        page.AddToTagQueue = entries => { queued.Add(entries.Select(entry => entry.Key).ToArray()); return Task.FromResult(string.Empty); };
+        Control first = Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0));
+        ContextGestures.Click(first);
+        tiles.Selection.Select(1);
+        Assert.Equal(rows[..2], page.SelectedMediaRows());
+        Assert.True(tiles.IsKeyboardFocusWithin);
+
+        ContextGestures.KeyStroke(first, Key.Q, PhysicalKey.Q);
+        BooruComponentDispatcher.WaitUntil(() => queued.Count > 0, "the Media tab selection to reach the queue callback");
+        Assert.Equal(rows[..2].Select(row => ArchiveMediaSelection.KeyOf(page.CurrentThread!.Summary, row)), Assert.Single(queued));
+    }, gridPreference: true);
 
     [Fact]
     public void QWithNoMediumToResolveIsLeftToThePost() => Run(fixture =>
