@@ -280,7 +280,7 @@ internal sealed class MediaSidebarFacts : Grid
         if (GetColumnSpan(control) != span) SetColumnSpan(control, span);
     }
 
-    private static double MeasureTextWidth(TextBlock block)
+    internal static double MeasureTextWidth(TextBlock block)
     {
         Typeface face = new(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch);
         using TextLayout layout = new(block.Text ?? "", face, block.FontSize, textWrapping: TextWrapping.NoWrap,
