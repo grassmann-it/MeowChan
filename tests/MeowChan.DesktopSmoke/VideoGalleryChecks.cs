@@ -362,7 +362,9 @@ internal static class VideoGalleryChecks
             {
                 surface.StopCapture();
                 await Task.Run(() => player.Stop());
-                await Program.WaitUntilAsync(() => image.Source == null);
+                // R96 keeps the displayed bitmap when the native video format is torn down.
+                // The surface's disposal below still checks that the bitmap is released.
+                Require(image.Source != null, "The software surface lost its displayed frame during format teardown.");
                 first = surface.PresentedFrames;
                 surface.ResumeCapture();
                 Require(player.Play(media), "Software surface restart was rejected.");
