@@ -443,11 +443,12 @@ public sealed class ViewerAmbientGlowEffectsTests
             Assert.Equal(ViewerBackdropSuppression.HighContrast, viewer.CurrentBlurredBackdropDecision.Suppression);
 
             // Missing poster keeps ambient glow cleanly hidden without errors.
-            env = EffectsEnvironmentSnapshot.Normal;
-            viewer.RefreshBlurredBackdropEnvironment();
             GalleryEntry noPoster = Entry(directory.Path, "ambient-no-poster.webm", [0x1A, 0x45, 0xDF, 0xA3, 0x80]);
             Assert.Equal(SavedMediaKind.Video, noPoster.Kind);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(noPoster, CancellationToken.None));
+            // This detached viewer does not admit a native player. Resume the backdrop on the current video.
+            env = EffectsEnvironmentSnapshot.Normal;
+            viewer.RefreshBlurredBackdropEnvironment();
             BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(2, posterCalls);
