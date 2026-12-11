@@ -296,8 +296,6 @@ public sealed class SidebarContextGestureTests
             sidebar = await MediaSidebarAsync(window, page, "a.png");
             mediaMenu = () => page.MediaMenu;
         }
-        Image picture = Picture(sidebar);
-        ContextGestures.Click(picture);
         QuickTagSurface editor = await OpenDockTagPopupAsync(sidebar, expectedTags: 1);
         Button chip = Assert.Single(editor.AssignedButtons).Chip;
         Assert.True(chip.IsTabStop);
@@ -330,9 +328,8 @@ public sealed class SidebarContextGestureTests
         List<string> opened = [];
         window.OpenFileForTests = path => { opened.Add(path); return Task.CompletedTask; };
         Image picture = Picture(sidebar);
-        ContextGestures.Click(picture);
-        Button close = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarClose");
-        Button edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
+        Button close = sidebar.Close;
+        Button edit = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
 
         ContextGestures.MiddleClick(close);
         ContextGestures.MiddleClick(edit);
@@ -1027,15 +1024,14 @@ public sealed class SidebarContextGestureTests
         {
             detached.Show();
             detached.PlatformImpl!.Activated?.Invoke();
-            await BooruTestSupport.WaitAsync(() =>
-            {
-                detached.UpdateLayout();
-                return page.MediaSidebar is { StripVisible: true } sidebar && sidebar.HasStripPicture(1);
-            }, "the detached reader's thumbnail strip");
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            ContextGestures.Settle(detached);
+            Assert.Same(detached, TopLevel.GetTopLevel(sidebar));
+            await AdvanceReaderStageAsync(detached, page, sidebar, "b.png");
             List<string> paths = [];
             page.CopyFilePathAsync = path => { paths.Add(path); return Task.CompletedTask; };
             ContextClick.MacOSForTests = true;
-            ContextGestures.ControlClick(SidebarSecondThumbnail(page.MediaSidebar!));
+            ContextGestures.ControlClick(Picture(sidebar));
             ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
             Assert.True(menu.IsOpen);
             Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-path").Activate();
@@ -1073,13 +1069,6 @@ public sealed class SidebarContextGestureTests
         MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(entry.Asset.Directory);
         Assert.Equal(media[0].Path, Assert.Single(manifest.GetPage(), asset => asset.AssetId == entry.Asset.AssetId).Path);
     }, readerStrip: true);
-
-    private static ListBoxItem SidebarSecondThumbnail(ReaderMediaSidebar sidebar)
-    {
-        Border thumbnail = Assert.Single(sidebar.GetVisualDescendants().OfType<Border>(), control =>
-            Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == "ReaderMediaSidebarThumbnail2");
-        return Assert.IsType<ListBoxItem>(ItemActivation.ContainerAt(thumbnail, sidebar.Strip));
-    }
 
     internal static async Task AdvanceReaderStageAsync(TopLevel root, ArchivePage page, ReaderMediaSidebar sidebar, string file, bool pointer = true)
     {
@@ -1353,7 +1342,9 @@ public sealed class SidebarContextGestureTests
 
     private static async Task<QuickTagSurface> OpenDockTagPopupAsync(ReaderMediaSidebar sidebar, int expectedTags)
     {
-        ContextGestures.Click(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag"));
+        Button rate = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
+        await BooruTestSupport.WaitAsync(() => rate.IsEffectivelyVisible && rate.IsEffectivelyEnabled, "the stage's rating action");
+        ContextGestures.Click(rate);
         await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current?.Surface?.AssignedButtons.Count == expectedTags,
             "the assigned tags in the popup");
         return QuickTagPopover.Current!.Surface!;

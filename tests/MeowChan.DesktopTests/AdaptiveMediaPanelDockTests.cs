@@ -1741,6 +1741,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     }
                 }
                 // The Tagging page keeps its editor, and the info popup leaves it and the preview in place.
+                // This matrix uses a recording player and queue entries with synthetic paths. Decode a real
+                // poster for the stage so the info control has a picture corner to attach to.
+                using var posterFile = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+                Bitmap poster = new(posterFile.Asset.Path);
+                panel.ShowPicture(poster, bitmap => bitmap.Dispose(), playable: true,
+                    double.PositiveInfinity, double.PositiveInfinity, mediumKey: panel.DescribedMediumKey, source: poster.PixelSize);
                 foreach ((MediaPanelSide side, MediaSidebarPlacement placement, int width, bool bottom) in new[]
                 {
                     (MediaPanelSide.Left, MediaSidebarPlacement.Right, 1920, false),
@@ -1756,7 +1762,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(bottom, panel.IsBottomDock);
                     if (!bottom) Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
                     Assert.True(panel.DecisionRow.IsEffectivelyVisible);
-                    await BooruTestSupport.WaitAsync(() => panel.InfoToggle.IsEffectivelyVisible,
+                    await BooruTestSupport.WaitAsync(() => ReferenceEquals(poster, panel.Picture.Source) && panel.InfoToggle.IsEffectivelyVisible,
                         "the facts control over the decoded Tagging preview");
                     Rect frame = panel.Frame.Bounds;
                     Assert.False(panel.FactsFlyout.IsOpen);

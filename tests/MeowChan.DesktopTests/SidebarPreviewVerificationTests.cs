@@ -96,10 +96,13 @@ public sealed class SidebarPreviewVerificationTests
     [Fact]
     public void FilteringADuplicateTileVerifiesTheVisibleOccurrence() => SidebarContextGestureTests.Run(async (window, media) =>
     {
-        Click(window, Visible<Button>(window, "MediaNavigationButton"));
+        Navigate(window, MainWindow.WorkspacePage.Media);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
         await page.BuildTask;
         await BooruTestSupport.WaitAsync(() => page.Grid.ItemCount == 1, "the grouped tile");
+        MediaLibraryTileRow grouped = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>());
+        Assert.Equal(2, grouped.Tile.Occurrences.Count);
+        Assert.Single(grouped.Tile.Occurrences.Select(entry => entry.Sha256).Distinct());
         page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
         page.Grid.SelectedIndex = 0;
         await BooruTestSupport.WaitAsync(() => page.Panel?.Shown != null, "the first occurrence's picture");
@@ -113,7 +116,7 @@ public sealed class SidebarPreviewVerificationTests
         Assert.True(await page.Panel!.VerifyImageActionAsync());
         await ChangeBytesAsync(other.Path);
         Assert.False(await page.Panel.VerifyImageActionAsync());
-    }, copies: true);
+    }, identicalOccurrences: true);
 
     private static async Task ChangeBytesAsync(string path)
     {

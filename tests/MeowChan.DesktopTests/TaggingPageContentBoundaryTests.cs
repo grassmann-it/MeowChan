@@ -62,7 +62,8 @@ public sealed class TaggingPageContentBoundaryTests
             return stars = shell(entries, focus, token);
         };
         Assert.True(page.SelectKey(queued[1].Key));
-        await BooruTestSupport.WaitAsync(() => page.PanelHeaderLine.Contains("102", StringComparison.Ordinal), "the sidebar of post 102");
+        await BooruTestSupport.WaitAsync(() => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true } panel
+            && panel.Title.Text == queued[1].Name && page.PanelHeaderLine.Contains("102", StringComparison.Ordinal), "the sidebar of post 102");
 
         Task editing = page.RateAndTagByKeyAsync(null);
         await BooruTestSupport.WaitAsync(() => page.TagPopover is not null, "the rate and tag popover");
@@ -90,7 +91,7 @@ public sealed class TaggingPageContentBoundaryTests
     {
         string directory = Path.Combine(profile, "downloads", id);
         Directory.CreateDirectory(directory);
-        const string name = "fixture.png";
+        string name = $"post-{id}.png";
         string path = Path.Combine(directory, name);
         byte[] bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
         bytes = [.. bytes, .. Guid.NewGuid().ToByteArray()];
