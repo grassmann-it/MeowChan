@@ -151,6 +151,8 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                 Assert.Equal("Personal Sans", FontResource(host, ReaderFonts.UiFamilyResource).Name);
                 Assert.Contains(active.Head(ThemeTokenTheme.Dark, FontSlot.Reading)!,
                     FontResource(host, ReaderFonts.ReadingFamilyResource).Key!.Source.OriginalString);
+                Assert.Contains(active.Head(ThemeTokenTheme.Dark, FontSlot.Mono)!,
+                    FontResource(host, ReaderFonts.MonoFamilyResource).Key!.Source.OriginalString);
             }
             finally { active.Close(); }
         });
@@ -221,7 +223,10 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                     string compositeScheme = FontManager.CompositeFontScheme + ":";
                     Assert.StartsWith(compositeScheme + "fonts:theme-trial-", compositeSource);
                     var previewHead = new Typeface(new FontFamily(compositeSource[compositeScheme.Length..].Split(',')[0]));
-                    Assert.True(FontManager.Current.TryGetGlyphTypeface(previewHead, out _));
+                    Assert.True(FontManager.Current.TryGetGlyphTypeface(previewHead, out GlyphTypeface? previewFace));
+                    var renderedText = new TextLayout("Theme0123", new Typeface(card.Text.FontFamily), card.Text.FontSize, Brushes.Black);
+                    TextLine line = Assert.Single(renderedText.TextLines);
+                    Assert.Same(previewFace, Assert.Single(line.TextRuns.OfType<ShapedTextRun>()).GlyphRun.GlyphTypeface);
                     Assert.Equal(requestedVariant, app.RequestedThemeVariant);
                     Assert.False(Directory.Exists(Path.Combine(profile.Path, "distribution")));
                     if (apply) await dialog.ApplyNowAsync();

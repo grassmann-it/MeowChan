@@ -199,10 +199,11 @@ internal static class ReaderFonts
         LocalizedFamilies builtIn = Families(uiLanguage);
         SetIfChanged(resources, UiFamilyResource,
             type.UiFamilyHead is { } ui ? new FontFamily(ui + ", " + UiFamily(uiLanguage)) : builtIn.Ui);
+        // Resolved heads may already contain a scoped pack URI and a list of fallback families.
         SetIfChanged(resources, ReadingFamilyResource,
-            type.ReadingFamilyHead is { } reading ? new FontFamily(ReadingFamily(uiLanguage, reading)) : builtIn.Reading);
+            type.ReadingFamilyHead is { } reading ? new FontFamily(reading + ", " + ReadingFamily(uiLanguage)) : builtIn.Reading);
         SetIfChanged(resources, MonoFamilyResource,
-            type.MonoFamilyHead is { } mono ? new FontFamily(MonoFamily(uiLanguage, mono)) : builtIn.Mono);
+            type.MonoFamilyHead is { } mono ? new FontFamily(mono + ", " + MonoFamily(uiLanguage)) : builtIn.Mono);
     }
 
     /// <summary>
