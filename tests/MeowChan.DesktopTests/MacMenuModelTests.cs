@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
@@ -25,6 +26,32 @@ public sealed class MacMenuModelTests
         Assert.Equal(new[] { "app", "file", "edit", "view", "go", "window", "help" }, MacMenuModel.Build().Select(menu => menu.Id));
         Assert.Null(MacMenuModel.Build()[0].TitleKey);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullscreenMenuCommandWorksWithoutAMenuGesture(bool keepF11) =>
+        RateAndTagWindowFixture.RunMediaPage((window, _) =>
+        {
+            ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+            try
+            {
+                const string id = "window.fullscreen";
+                ShortcutBindingsSection bindings = new ShortcutBindingsSection().Set(id,
+                    keepF11 ? [ShortcutGesture.Parse("F11")] : []);
+                ShortcutService.Publish(bindings);
+                MacMenuNode node = Assert.Single(AllEntries(), entry => entry.CommandId == id);
+                Assert.Null(MacMenuModel.Gesture(ShortcutService.Current, node));
+
+                Assert.Equal(WindowState.Normal, window.WindowState);
+                window.RunMacMenuNode(node);
+                Assert.Equal(WindowState.FullScreen, window.WindowState);
+                window.RunMacMenuNode(node);
+                Assert.Equal(WindowState.Normal, window.WindowState);
+            }
+            finally { ShortcutService.Publish(previous); }
+            return Task.CompletedTask;
+        });
 
     [Fact]
     public void ProfilesAndUpdateCheckAreReachableWithoutAddingMacKeyEquivalents()

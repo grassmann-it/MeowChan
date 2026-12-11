@@ -136,6 +136,9 @@ public partial class MainWindow
     private bool CanRunMainMacMenuNode(MacMenuNode node)
     {
         if (!_workspaceInitialized || _isClosing || !IsEnabled || HasVisibleShellDialog()) return false;
+        if (node.CommandId == "window.fullscreen")
+            return CanChangeFullscreen && _archivePage?.IsReaderDialogOpen != true
+                && !HasBlockingPageDecision() && !ShortcutService.IsCapturing;
         if (node.CommandId == "navigation.continue-reading") return CanResumeReading;
         if (node.CommandId is "profile.new" or "profile.switch") return CanUseProfiles;
         if (node.CommandId == "navigation.settings" || (node.CommandId != null && MainPageOrder.CommandIds.Contains(node.CommandId)))
@@ -175,6 +178,7 @@ public partial class MainWindow
                 if (ActiveMacWindow == this) MinimizeWindow(toTray: false);
                 else ActiveMacWindow.WindowState = WindowState.Minimized;
                 return;
+            case "window.fullscreen": ToggleFullscreen(); return;
             case "help.user-guide": OpenTarget(HelpGuide.Address); return;
             case "about.whats-new": MeowChan.Desktop.OpenActions.Start(ShowWhatsNewAsync, "about.whats-new"); return;
             case "navigation.about": WorkspaceControl<MenuItem>("AboutMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); return;
