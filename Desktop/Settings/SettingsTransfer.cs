@@ -43,6 +43,18 @@ internal readonly record struct BooruViewPreferenceImport(bool? PreviewPrivacy, 
     }
 }
 
+internal sealed class LayoutSettingsImport((JsonPropertyInfo Property, object? Value)[] values)
+{
+    internal bool DiffersFrom(Config config) =>
+        values.Any(entry => !Equals(entry.Property.Get!(config), entry.Value));
+
+    internal void ApplyTo(Config config)
+    {
+        foreach (var (property, value) in values)
+            property.Set!(config, value);
+    }
+}
+
 /// <summary>Builds and validates portable, non-destructive settings exports and imports. File I/O belongs to the UI caller.</summary>
 public static class SettingsTransfer
 {
@@ -55,6 +67,47 @@ public static class SettingsTransfer
     private static readonly string[] ForeignSchemaMarkers = ["$schema", "apiVersion", "kind"];
     private static readonly Lazy<HashSet<string>> KnownPortableSettingKeys = new(BuildKnownPortableSettingKeys);
     private static readonly Lazy<Dictionary<string, JsonPropertyInfo>> ConfigPropertiesByName = new(BuildConfigPropertiesByName);
+
+    // These portable values have no settings row to carry them through the editor draft.
+    private static readonly string[] LayoutSettingsKeys =
+    [
+        nameof(Config.InspectorPostLimit),
+        nameof(Config.InspectorStartupTab),
+        nameof(Config.InspectorSplitMode),
+        nameof(Config.InspectorSplitFacts),
+        nameof(Config.InspectorSplitPostsPercent),
+        nameof(Config.InspectorExcerptLines),
+        nameof(Config.InspectorMediaHeightPercent),
+        nameof(Config.InspectorMediaStrip),
+        nameof(Config.InspectorQuoteLines),
+        nameof(Config.InspectorReplyRefs),
+        nameof(Config.DownloadsInspectorDockWidth),
+        nameof(Config.DownloadsDetailsDockSize),
+        nameof(Config.DownloadsDetailsDockHeight),
+        nameof(Config.DownloadsDetailsListRows),
+        nameof(Config.ThreadPreviewPlacement),
+        nameof(Config.DownloadsLayoutLocked),
+        nameof(Config.DownloadsPanelDrag),
+        nameof(Config.MediaLayoutLocked),
+        nameof(Config.MediaPanelDrag),
+        nameof(Config.MediaPanelPlacement),
+        nameof(Config.MediaSidebarPostExpanded),
+        nameof(Config.MediaPanelDockHeight),
+        nameof(Config.ReaderMediaSidebarPlacement),
+        nameof(Config.ReaderMediaSidebarDockHeight),
+        nameof(Config.ReaderMediaSidebarLayoutLocked),
+        nameof(Config.TaggingPanelPlacement),
+        nameof(Config.TaggingPanelDockHeight),
+        nameof(Config.TaggingPanelStageWidth),
+        nameof(Config.TaggingPanelLayoutLocked),
+        nameof(Config.BooruMediaSidebarPlacement),
+        nameof(Config.BooruMediaSidebarDockHeight),
+        nameof(Config.BooruMediaSidebarLayoutLocked),
+        nameof(Config.ArchiveThreadListHidden),
+        nameof(Config.ArchiveThreadListRight),
+        nameof(Config.ArchiveIndexRetryMaxSeconds),
+        nameof(Config.ArchiveInventoryCacheKiB),
+    ];
 
     /// <summary>
     /// Returns the current settings in the same JSON shape as <see cref="Config"/> serialization, with
@@ -258,6 +311,12 @@ public static class SettingsTransfer
             }
 
             Config snapshot = CreatePortableSnapshot(candidate);
+            var layout = LayoutSettingsKeys.Where(cleaned.ContainsKey)
+                .Select(key => properties[key])
+                .Select(property => (property, property.Get!(candidate)))
+                .ToArray();
+            snapshot.ImportedLayoutSettings = new(layout);
+            snapshot.ImportedLayoutSettings.ApplyTo(snapshot);
             snapshot.ImportedBooruViewPreferences = new(
                 cleaned.ContainsKey(nameof(Config.BooruPreviewPrivacy)) ? candidate.BooruPreviewPrivacy : null,
                 cleaned.ContainsKey(nameof(Config.BooruMediaInfoExpanded)) ? candidate.BooruMediaInfoExpanded : null,
@@ -909,6 +968,7 @@ public static class SettingsTransfer
         keys.Remove("ExportedBy");
         keys.Add(nameof(Config.MinimizeToTray));
         keys.Add(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop));
+        keys.UnionWith(LayoutSettingsKeys);
         return keys;
     }
 
