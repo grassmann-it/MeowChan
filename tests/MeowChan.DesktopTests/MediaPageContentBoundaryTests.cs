@@ -31,6 +31,42 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPageContentBoundaryTests
 {
     [Fact]
+    public void CopyOriginalRechecksTheContentRuleBeforeClipboardHandoff() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        session.Config.LibraryToastLevel = ToastLevel.IncludeSuccesses;
+        GalleryEntry entry = entries[1];
+        Assert.True(session.AllowsLocalMediaThread(entry.Key.Thread));
+        string clipboard = "unchanged";
+        window.CopyFileForTests = path => { clipboard = path; return Task.CompletedTask; };
+        TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.BeforeCopyFileForTests = () => { verified.SetResult(); return resume.Task; };
+        Task copy = window.ArchivePage.CopyOriginalFileAsync!(entry);
+        try
+        {
+            await verified.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            ProfileLease lease = session.ProfileLeaseForTests;
+            SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
+            Assert.False(session.AllowsLocalMediaThread(entry.Key.Thread));
+        }
+        finally { resume.TrySetResult(); }
+        await copy;
+        Assert.Equal("unchanged", clipboard);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<FeedbackToastContent>(),
+            toast => toast.Title == Texts.T("media.copyFile.done"));
+
+        window.BeforeCopyFileForTests = null;
+        await window.ArchivePage.CopyOriginalFileAsync!(entries[0]);
+        Assert.Equal(entries[0].Asset.Path, clipboard);
+    });
+
+    [Fact]
     public void InspectorWorkerChecksCurrentRulesEvenWhenTheCatalogIsWarm() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
