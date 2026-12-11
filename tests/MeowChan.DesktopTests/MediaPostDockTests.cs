@@ -98,16 +98,19 @@ public sealed class MediaPostDockTests
             gesture => gesture.Resolve(platform).Equals(ShortcutGesture.Parse("Shift+P").Resolve(platform)));
     }
 
-    [Fact]
-    public void PostExpansionSurvivesPersistenceAndOrdinarySettingsSaves()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void PostExpansionSurvivesPersistenceAndOrdinarySettingsSaves(bool? expanded)
     {
-        Config config = new() { MediaSidebarPostExpanded = true };
+        Config config = new() { MediaSidebarPostExpanded = expanded };
         var persisted = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config),
             ConfigJsonContext.Default.Config)!;
         Config copied = new();
         copied.CopyFrom(persisted.Clone());
         copied.CopySettingsFieldsFrom(new Config());
-        Assert.True(copied.MediaSidebarPostExpanded);
-        Assert.False(JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!.MediaSidebarPostExpanded);
+        Assert.Equal(expanded, copied.MediaSidebarPostExpanded);
+        Assert.Null(JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!.MediaSidebarPostExpanded);
     }
 }

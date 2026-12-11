@@ -26,7 +26,7 @@ public sealed partial class MediaPage
 {
     private MediaPostDock? _postDock;
     private MediaPostReader? _postReader;
-    private bool _panelPostExpanded;
+    private bool? _panelPostExpanded;
     private MediaLibraryEntry? _postOccurrence;
     private MediaLibraryEntry[] _postOccurrences = [];
     private MediaLibraryTileKey? _postTile;
@@ -39,10 +39,14 @@ public sealed partial class MediaPage
     internal MediaPostDock? PostDock => _postDock;
     internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
     internal Action<MediaPostCapture, Control>? ReadPanelPost { get; set; }
-    internal void RestorePanelPost(bool expanded)
+    // Keep a fixed vertical split while paging through the side dock. The bottom dock keeps its
+    // collapsed default and opens beside the stage when the user expands it.
+    private bool PanelPostExpanded => _panelPostExpanded ?? !_panelAtBottom;
+
+    internal void RestorePanelPost(bool? expanded)
     {
         _panelPostExpanded = expanded;
-        _postDock?.SetExpanded(expanded);
+        _postDock?.SetExpanded(PanelPostExpanded);
         RefreshPanelPost();
     }
 
@@ -67,7 +71,7 @@ public sealed partial class MediaPage
             if (replies.Opening is { } opening) ReadPanelPost?.Invoke(opening, _grid);
         };
         post.Occurrences.Click += (_, _) => ShowPostOccurrences(post.Occurrences);
-        post.SetExpanded(_panelPostExpanded);
+        post.SetExpanded(PanelPostExpanded);
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
         _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(_stageOccurrences!));
@@ -169,9 +173,9 @@ public sealed partial class MediaPage
     internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
-        _panelPostExpanded = !dock.IsExpanded;
-        dock.SetExpanded(_panelPostExpanded);
-        bool expanded = _panelPostExpanded;
+        bool expanded = !dock.IsExpanded;
+        _panelPostExpanded = expanded;
+        dock.SetExpanded(expanded);
         SavePanelSetting?.Invoke(config => config.MediaSidebarPostExpanded = expanded);
         UpdatePanelPostRead();
         NavigationMethod method = WorkspaceFocusInput.Current;

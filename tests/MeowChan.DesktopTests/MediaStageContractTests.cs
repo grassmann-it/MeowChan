@@ -133,6 +133,7 @@ public sealed class MediaStageContractTests
     [InlineData(320, 640, 360, "quer")]
     [InlineData(320, 360, 640, "hoch")]
     [InlineData(320, 640, 360, "video")]
+    [InlineData(420, 640, 360, "quer")]
     [InlineData(500, 640, 360, "quer")]
     [InlineData(500, 360, 640, "hoch")]
     [InlineData(500, 640, 360, "video")]
@@ -190,8 +191,26 @@ public sealed class MediaStageContractTests
 
             MediaPostDock dock = Assert.IsType<MediaPostDock>(page.PostDock);
             MediaStageBar bar = dock.StageBar;
+            Assert.True(dock.IsExpanded);
             // Exercise the video fitting decorator with a known poster and aspect. The native run exercises playback.
             bool video = media == "video";
+            if (!video)
+            {
+                ContextGestures.Settle(window);
+                Rect before = Bounds(bar, panel);
+                string firstPost = Assert.IsType<MediaLibraryTileRow>(page.PanelRow).Entry.PostId!;
+                foreach (int index in new[] { 1 - selected, selected })
+                {
+                    page.Grid.SelectedIndex = index;
+                    await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == index && page.PanelTask.IsCompleted
+                        && !panel.IsShowingStalePicture && dock.HasPost, "the next Media picture and its post");
+                    ContextGestures.Settle(window);
+                    Assert.True(dock.IsExpanded);
+                    Assert.Equal(index == selected, page.PanelRow!.Entry.PostId == firstPost);
+                    Assert.Equal(before.Top, Bounds(bar, panel).Top, 0.5);
+                    Assert.Equal(before.Bottom, Bounds(bar, panel).Bottom, 0.5);
+                }
+            }
 
             foreach ((string edge, MediaPanelSide side, bool bottom) in new[]
             {
@@ -202,14 +221,15 @@ public sealed class MediaStageContractTests
                 page.ApplyLayout(page.PageLayout with { PanelSide = side }, save: false);
                 page.RestorePanelDock(bottom ? MediaSidebarPlacement.Bottom : MediaSidebarPlacement.Right, panelSize);
                 await BooruTestSupport.WaitAsync(() => dock.HasPost && page.PanelTask.IsCompleted, $"the Media post at {edge}");
-                foreach (bool expanded in new[] { false, true })
+                foreach (bool? preference in new bool?[] { null, false, true })
                 {
-                    page.RestorePanelPost(expanded);
+                    page.RestorePanelPost(preference);
                     ContextGestures.Settle(window);
                     Assert.Same(panel, page.Panel);
                     Assert.Same(dock, page.PostDock);
                     Assert.Equal(bottom, page.IsPanelAtBottom);
                     Assert.True(dock.HasPost);
+                    bool expanded = preference ?? !bottom;
                     Assert.Equal(expanded, dock.IsExpanded);
                     if (video)
                     {
@@ -226,7 +246,7 @@ public sealed class MediaStageContractTests
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Same(bar[MediaStageSlot.Post], dock.Toggle);
-                    Assert.Contains(bar.Occurrences, bar.VisibleControls());
+                    Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
                     Rect header = Bounds(panel.HeaderRow, panel);
@@ -234,6 +254,12 @@ public sealed class MediaStageContractTests
                     Rect barRect = Bounds(bar, panel);
                     Rect picture = Bounds(video ? panel.Frame : panel.Picture, panel);
                     Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
+                    if (!bottom && expanded)
+                    {
+                        double stageHeight = barRect.Bottom - Bounds(dock, panel).Top;
+                        Assert.Equal(dock.Bounds.Height - Math.Floor(dock.Bounds.Height * DockStageMetrics.SidePostHeightShare),
+                            stageHeight, 0.5);
+                    }
                     Assert.InRange(card.Top - header.Bottom, -0.5, 0.5);
                     Assert.True(card.Height > 0 && Math.Abs(card.Bottom - barRect.Top) <= 0.5,
                         $"{state}: stage {card} must end at bar {barRect}");
@@ -256,7 +282,7 @@ public sealed class MediaStageContractTests
                         Assert.InRange(dock.Read.Bounds.Height, 31.5, 32.5);
                         Assert.InRange(dock.Occurrences.Bounds.Height, 31.5, 32.5);
                     }
-                    if (!video) Capture(window, $"media-{state}");
+                    if (!video && preference.HasValue) Capture(window, $"media-{state}");
                 }
             }
         }

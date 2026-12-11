@@ -1033,7 +1033,8 @@ namespace MeowChan
         };
         private string _mediaSidebarInfo = "Auto";
         public bool MediaSidebarAutoHide { get; set; }
-        public bool MediaSidebarPostExpanded { get; set; }
+        // Null follows the dock placement. A saved true or false keeps the user's disclosure choice.
+        public bool? MediaSidebarPostExpanded { get; set; }
         public bool MediaSidebarFacts { get; set; } = true;
         public bool MediaSidebarPinned { get; set; }
 

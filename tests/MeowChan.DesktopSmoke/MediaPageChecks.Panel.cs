@@ -229,6 +229,7 @@ internal static partial class MediaPageChecks
         int saved = 0;
         Config config = new();
         page.SavePanelSetting = update => { update(config); ++saved; };
+        page.RestorePanelPost(expanded: false);
         page.Grid.SelectedIndex = 1;
         await PanelUntilAsync(() => page.PanelRow?.Entry == rows[1].Entry && dock.Disclosure.IsEffectivelyVisible
             && AutomationProperties.GetName(dock.Disclosure)?.Contains("1 reply", StringComparison.Ordinal) == true,
@@ -242,7 +243,7 @@ internal static partial class MediaPageChecks
         Press(page.NameFilter, Key.P);
         Require(!dock.IsExpanded && saved == 0, "A P typed in the media filter must stay there.");
         Press(page.Grid, Key.P);
-        Require(dock.IsExpanded && config.MediaSidebarPostExpanded, "P should open the post and save the layout preference.");
+        Require(dock.IsExpanded && config.MediaSidebarPostExpanded == true, "P should open the post and save the layout preference.");
         await PanelUntilAsync(() => dock.Replies.Opening?.Post.PostId == "100", () => "Post 100 did not load.");
         InspectorRecentPostList replies = dock.Replies.Children.OfType<InspectorRecentPostList>().Single();
         Require(replies.Items.OfType<InspectorRecentPost>().Select(post => post.ReplyNumber).SequenceEqual(new[] { "#100", "#101" }),
@@ -251,7 +252,7 @@ internal static partial class MediaPageChecks
         Press(replies, Key.Escape);
         Require(dock.IsExpanded && replies.OpenPostId == "opening", "The first Escape should close the reply.");
         Press(dock.Disclosure, Key.Escape);
-        Require(!dock.IsExpanded && saved == 2 && !config.MediaSidebarPostExpanded, "The second Escape should close the post.");
+        Require(!dock.IsExpanded && saved == 2 && config.MediaSidebarPostExpanded == false, "The second Escape should close the post.");
         Press(dock.Disclosure, Key.Escape);
         Require(page.Grid.IsKeyboardFocusWithin, "The third Escape should focus the grid.");
 

@@ -469,7 +469,8 @@ public sealed partial class MediaPage
         bool panelShown = dockPlan.IsShown && _panelHasItems && !collapseEmptyFocusBottom;
         bool panelOnSide = dockPlan.IsSide && panelShown;
         bool panelAtBottom = dockPlan.IsBottom && panelShown;
-        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && panelAtBottom != _panelAtBottom
+        bool placementChanged = panelAtBottom != _panelAtBottom;
+        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && placementChanged
             ? TilePanel()?.CaptureAnchor() : null;
         MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
 
@@ -606,6 +607,8 @@ public sealed partial class MediaPage
             _panelShown = panelShown;
             if (!deferPanel) OnPanelShownChanged(panelShown);
         }
+        if (placementChanged && _panelPostExpanded == null)
+            RestorePanelPost(null);
         if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {
