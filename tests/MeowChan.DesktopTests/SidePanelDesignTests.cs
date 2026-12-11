@@ -64,7 +64,7 @@ public sealed class SidePanelDesignTests
 
     private static void Rating(Window window, GalleryDecisionRow row, Control frame, double left, double right, bool popover)
     {
-        int cell = popover ? (right - left < 336 ? 32 : 40) : 24;
+        int cell = popover ? (row.Bounds.Width < 336 ? 32 : 40) : 24;
         int glyph = popover ? 24 : 20;
         Rect Star(int index) => In(row.StarButtons[index], frame);
         Rect favorite = In(row.FavoriteButton, frame), clear = In(row.ClearButton, frame);
