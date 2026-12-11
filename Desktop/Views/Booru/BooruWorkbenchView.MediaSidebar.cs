@@ -248,9 +248,9 @@ internal sealed partial class BooruWorkbenchView
         KeyDown += OnMediaSidebarKeyDown;
         _mediaSidebar.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || ShortcutServiceCapturing()) return;
+            if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || ShortcutServiceCapturing()) return;
             e.Handled = true;
-            SetMediaSidebarOpen(open: false, returnFocus: true);
+            ReturnFocusFromMediaSidebar();
         };
         Button picture = _mediaSidebar.OpenGallery;
         bool OpenSidebarGallery() => CurrentSidebarResult() is { } result && CanOpenResultMedia(result) && OpenGallery(result.PostId);
@@ -411,6 +411,16 @@ internal sealed partial class BooruWorkbenchView
         RenderMediaSidebar(_model.Search.View);
         SaveMediaSidebar?.Invoke(open);
         if (!open && returnFocus && focusedPost != null) FocusSidebarHit(focusedPost);
+    }
+
+    private void ReturnFocusFromMediaSidebar()
+    {
+        string? post = _sidebarContent?.Row.Post.PostId
+            ?? (_resultView == BooruResultView.Gallery ? _gallery.CurrentPostId : null)
+            ?? _cursorPostId;
+        if (post != null) FocusSidebarHit(post);
+        else if (_resultView == BooruResultView.Gallery && ReferenceEquals(_gallery.Parent, _results)) FocusGalleryStage();
+        else FocusSearchInput();
     }
 
     private void FocusSidebarHit(string postId)
@@ -891,8 +901,7 @@ internal sealed partial class BooruWorkbenchView
             if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !ShortcutServiceCapturing())
             {
                 e.Handled = true;
-                string? post = _sidebarContent?.Row.Post.PostId ?? _cursorPostId;
-                if (post != null) FocusSidebarHit(post);
+                ReturnFocusFromMediaSidebar();
             }
         };
         // Tab order: hits, pager, handle, sidebar.

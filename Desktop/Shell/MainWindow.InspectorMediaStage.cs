@@ -567,7 +567,6 @@ public partial class MainWindow
                 e.Handled = true;
                 break;
             case Key.Enter:
-            case Key.Space:
                 if (InspectorMediaStage is not { } stage || !ReferenceEquals(e.Source, stage)) return;
                 OpenInspectorStageGallery(stage);
                 e.Handled = true;
