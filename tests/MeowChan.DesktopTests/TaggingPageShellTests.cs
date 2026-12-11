@@ -115,11 +115,15 @@ public sealed class TaggingPageShellTests
     public void AQueuedArchiveOccurrenceCanBeRatedAndFavoritedAfterRecapture() => WithTaggingPage(true, async (window, session, key) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        TagQueueItem queued = Assert.Single(page.Queue.Items);
+        await WaitAsync(window, () => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true } panel
+            && panel.HeaderLine.Contains(queued.Name, StringComparison.Ordinal)
+            && panel.FavoriteButton.IsEffectivelyEnabled
+            && panel.DecisionRow.StarButtons[2] is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true },
+            "the sidebar decisions for the verified queued picture after recapture");
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
         ToggleButton favorite = sidebar.FavoriteButton;
         ToggleButton thirdStar = sidebar.DecisionRow.StarButtons[2];
-        await WaitAsync(window, () => favorite.IsEffectivelyEnabled && thirdStar.IsEffectivelyEnabled
-            && thirdStar.IsEffectivelyVisible, "sidebar decisions after verifying the saved picture");
         AssertFavoriteHelp(favorite, "viewer.favorite.add");
 
         Point starCenter = thirdStar.TranslatePoint(new Rect(thirdStar.Bounds.Size).Center, window)!.Value;

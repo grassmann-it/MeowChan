@@ -110,23 +110,32 @@ public sealed class ReaderMediaSidebarHostClickTests
             page.TickMediaSidebarFollow();
             await page.MediaSidebarTask;
             var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
-            Assert.Contains("post.png", sidebar.HeaderLine);
             Button action = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
-            Assert.True(action.IsEffectivelyEnabled);
+            await WaitForAction("post.png");
+            string previousKey = Assert.IsType<string>(sidebar.DescribedMediumKey);
 
             posts.SelectedItem = b;
             Invoke();
             Assert.Empty(targets);
 
             page.TickMediaSidebarFollow();
-            await page.MediaSidebarTask;
-            Assert.Contains("same.png", sidebar.HeaderLine);
+            await WaitForAction("same.png");
+            Assert.NotEqual(previousKey, sidebar.DescribedMediumKey);
             Invoke();
             // 73-2: the action first checks the shown original, then writes.
             await BooruTestSupport.WaitAsync(() => targets.Count > 0, "the click on the followed post's medium");
             var attachment = Assert.Single(b.Attachments);
             GalleryEntry expected = Assert.IsType<GalleryEntry>(await attachment.ResolveEntry!(CancellationToken.None));
             Assert.Equal(expected.Asset.Sha256, Assert.Single(targets));
+
+            Task WaitForAction(string name) => BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return sidebar.HeaderLine.Contains(name, StringComparison.Ordinal)
+                    && sidebar.DescribedMediumKey is { } key && sidebar.Load.ShownKey == key
+                    && !sidebar.IsShowingStalePicture && sidebar.CanUseMediaActions && sidebar.MetadataTask.IsCompleted
+                    && action.IsEffectivelyVisible && action.IsEffectivelyEnabled;
+            }, $"the verified {name} and its enabled rating and tagging action");
 
             void Invoke()
             {
@@ -392,6 +401,11 @@ public sealed class ReaderMediaSidebarHostClickTests
                     await page.MediaSidebarTask;
                     ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
                     Assert.True(page.IsMediaSidebarShown);
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        return sidebar.CanUseMediaActions && sidebar.MetadataTask.IsCompleted;
+                    }, "the verified Reader picture and its metadata");
                     await CheckPopups(sidebar);
                     Assert.True(sidebar.FavoriteButton.IsEffectivelyEnabled);
                     Click(window, sidebar.FavoriteButton);

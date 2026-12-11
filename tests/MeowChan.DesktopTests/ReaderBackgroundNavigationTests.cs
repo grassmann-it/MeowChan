@@ -58,11 +58,12 @@ public sealed class ReaderBackgroundNavigationTests
             ReaderArchiveTestFixture.Load(page, view);
             ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
             TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
-            RealizeCards(posts, scrolledPast: 50);
-            var anchor = page.CurrentReaderAnchor;
-            Assert.Equal("p050", anchor?.PostId);
             ArchivePostRow selected = (ArchivePostRow)posts.Items[60]!;
             posts.SelectedItem = selected;
+            RealizeCards(posts, scrolledPast: 50);
+            var anchor = FirstVisibleCard(posts);
+            Assert.NotEqual(selected.Id, anchor.PostId);
+            Assert.Equal(anchor, page.CurrentReaderAnchor);
             tabs.SelectedIndex = 1;
             ReaderArchiveTestFixture.Load(page, view, resetPage: false);
 
@@ -148,11 +149,11 @@ public sealed class ReaderBackgroundNavigationTests
             ReaderArchiveTestFixture.Load(page, view);
             ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
             TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
-            RealizeCards(posts, scrolledPast: 5); // the user scrolled the list: p005 is the first card in view, p003 and p004 are above
-            (string PostId, double Top)? onPosts = page.CurrentReaderAnchor;
-            Assert.Equal("p005", onPosts?.PostId);
+            RealizeCards(posts, scrolledPast: 5);
+            var onPosts = FirstVisibleCard(posts);
+            Assert.Equal(onPosts, page.CurrentReaderAnchor);
             tabs.SelectedIndex = tab;
-            Assert.Equal(onPosts, page.CurrentReaderAnchor); // as in 1.0.x: a refresh or a quote-back returns to the scroll position, not to the selected post
+            Assert.Equal(onPosts, page.CurrentReaderAnchor);
         });
     }
 
@@ -284,6 +285,22 @@ public sealed class ReaderBackgroundNavigationTests
 
     private static ListBoxItem RealizeCards(ListBox posts, int scrolledPast) =>
         RealizeItems(posts, ((IEnumerable<ArchivePostRow>)posts.ItemsSource!).Cast<object>().ToList(), scrolledPast);
+
+    private static (string PostId, double Top) FirstVisibleCard(ListBox posts)
+    {
+        posts.UpdateLayout();
+        Rect viewport = new(posts.Bounds.Size);
+        Control first = Assert.IsAssignableFrom<Control>(posts.ContainerFromIndex(0));
+        Point firstPosition = Assert.IsType<Point>(first.TranslatePoint(default, posts));
+        Assert.True(firstPosition.Y + first.Bounds.Height <= viewport.Top, "The fixture must scroll the first card out of view.");
+        foreach (ArchivePostRow row in posts.Items.OfType<ArchivePostRow>())
+        {
+            if (posts.ContainerFromItem(row) is Control card && card.TranslatePoint(default, posts) is Point position
+                && viewport.Intersects(new Rect(position, card.Bounds.Size)))
+                return (row.Id, position.Y);
+        }
+        throw new InvalidOperationException("The scrolled viewport contains no post cards.");
+    }
 
     private static void Press(Control target, Key key, KeyModifiers modifiers) =>
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = target });

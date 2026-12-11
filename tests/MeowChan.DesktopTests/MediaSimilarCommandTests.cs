@@ -359,11 +359,12 @@ public sealed class MediaSimilarCommandTests : IDisposable
             page.List.SelectedIndex = 0;
             Settle(window);
 
-            // Selection bar exposes Find similar button for 1 eligible item and invokes callback.
-            Assert.True(page.SelectionSimilarButton.IsEffectivelyVisible);
-            Assert.True(page.SelectionSimilarButton.IsEnabled);
-            Assert.Equal("tagging.selection.similar", AutomationProperties.GetAutomationId(page.SelectionSimilarButton));
-            page.SelectionSimilarButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // More exposes Find similar for the selected image under the catalog command.
+            ContextMenu selection = OpenSelection();
+            MenuItem similar = BooruResultActionsTests.Item(selection, CommandId);
+            Assert.True(similar.IsEffectivelyEnabled);
+            Assert.Equal(CommandCatalog.Label(CommandId), similar.Header);
+            BooruResultActionsTests.Click(similar);
             Settle(window);
             Assert.Equal(photo.Key, Assert.Single(requested).Key);
 
@@ -400,15 +401,31 @@ public sealed class MediaSimilarCommandTests : IDisposable
             Assert.True(reboundPress.Handled);
             Assert.Equal(photo.Key, Assert.Single(requested).Key);
 
-            // Video entry disables the button; multi-selection hides it.
+            // The same menu disables the command for video and omits it for multi-selection.
             page.List.SelectedIndex = 1;
             Settle(window);
-            Assert.True(page.SelectionSimilarButton.IsEffectivelyVisible);
-            Assert.False(page.SelectionSimilarButton.IsEnabled);
+            selection = OpenSelection();
+            Assert.False(BooruResultActionsTests.Item(selection, CommandId).IsEffectivelyEnabled);
+            selection.Close();
+            Settle(window);
 
             page.List.Selection.SelectRange(0, 1);
             Settle(window);
-            Assert.False(page.SelectionSimilarButton.IsVisible);
+            Assert.Equal(2, page.SelectedCount);
+            selection = OpenSelection();
+            Assert.DoesNotContain(selection.Items.OfType<MenuItem>(), item => Equals(item.Tag, CommandId));
+            selection.Close();
+
+            ContextMenu OpenSelection()
+            {
+                Button more = page.SelectionMoreButton;
+                Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
+                Assert.Equal("tagging.selection.more", AutomationProperties.GetAutomationId(more));
+                ContextGestures.Click(more);
+                ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+                Assert.True(menu.IsOpen);
+                return menu;
+            }
         }
         finally
         {
@@ -596,11 +613,19 @@ public sealed class MediaSimilarCommandTests : IDisposable
             Assert.Equal("101", Assert.Single(requested).PostId);
             requested.Clear();
 
-            // List view renders the action button with the catalog command label rather than the Media fallback.
+            // The list uses the card menu for similarity and preserves the catalog command label.
             view.SetResultView(BooruResultView.List, save: false);
             Settle(window);
-            Button listButton = ById<Button>(view, BooruWorkbenchView.FindSimilarPrefix + "101");
-            Assert.Equal(CommandCatalog.Label(CommandId), listButton.Content);
+            Border listHit = ById<Border>(view, "BooruResult:101");
+            ContextMenu listMenu = BooruResultActionsTests.OpenContext(window, listHit);
+            MenuItem listItem = BooruResultActionsTests.Item(listMenu, CommandId);
+            Assert.True(listItem.IsEffectivelyEnabled);
+            Assert.Equal(CommandCatalog.Label(CommandId), listItem.Header);
+            BooruResultActionsTests.Click(listItem);
+            Settle(window);
+            Assert.Equal("101", Assert.Single(requested).PostId);
+            requested.Clear();
+
             view.SetResultView(BooruResultView.Grid, save: false);
             Settle(window);
             savedHit = ById<Border>(view, "BooruResult:101");
