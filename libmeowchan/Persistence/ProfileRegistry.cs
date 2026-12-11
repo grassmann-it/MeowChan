@@ -203,6 +203,8 @@ internal sealed class ProfileRegistry
         byte[] bytes;
         try
         {
+            // The profile list is outside any live profile and can legitimately have no parent yet.
+            if (RegistryEntryMissing(path)) return new(null, Missing: true, false);
             byte[]? saved = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
             if (saved == null)
                 return new(null, Missing: RegistryEntryMissing(path), false);
