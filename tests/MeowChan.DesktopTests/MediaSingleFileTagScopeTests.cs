@@ -26,6 +26,9 @@ public sealed class MediaSingleFileTagScopeTests
     public void OneGroupedFileWritesExactlyThePassingOccurrences(string action, bool filtered) =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page, host) =>
         {
+            await page.PresentTask;
+            await BooruTestSupport.WaitAsync(() => page.PublishedFilterRevision == page.FilterRevision
+                && page.Tiles is [{ Occurrences.Count: 2 }], "the published group with both saved occurrences");
             MediaLibraryTile original = Assert.Single(page.Tiles);
             Assert.Equal(2, original.Occurrences.Count);
             MediaLibraryEntry a = Assert.Single(original.Occurrences, entry => entry.Thread.Thread == "42");
@@ -43,6 +46,7 @@ public sealed class MediaSingleFileTagScopeTests
                 Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(a.Thread)));
                 await page.PresentTask;
             }
+            Assert.Equal(page.FilterRevision, page.PublishedFilterRevision);
             MediaLibraryTile tile = Assert.Single(page.Tiles);
             Assert.Equal(2, tile.Occurrences.Count); // The display group (and multi-selection contract) is untouched.
             if (filtered) Assert.Equal(a.Thread, tile.Entry.Thread);
@@ -148,7 +152,11 @@ public sealed class MediaSingleFileTagScopeTests
                 }
                 finally { dialog.Close(); }
             }
-            else await surface.Session.AddAsync(tag, surface.WriteToken);
+            else
+            {
+                surface.Input.Text = tag;
+                Assert.True(await surface.CommitTypedAsync());
+            }
 
             PrivateTagStoreSnapshot after = Snapshot();
             Assert.Equal(revision + 1, after.Revision);

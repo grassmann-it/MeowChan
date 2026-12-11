@@ -312,6 +312,9 @@ public sealed class MediaStampScopeTests
     public void FilteredGroupedTileWritesOnlyTheMatchingOccurrence(string action) =>
         RateAndTagWindowFixture.RunMediaPage(async (_, page, session) =>
         {
+            await page.PresentTask;
+            await BooruTestSupport.WaitAsync(() => page.PublishedFilterRevision == page.FilterRevision
+                && page.Tiles is [{ Occurrences.Count: 2 }], "the published group with both saved occurrences");
             MediaLibraryTile group = Assert.Single(page.Tiles);
             MediaLibraryEntry a = Assert.Single(group.Occurrences, entry => entry.Thread.Thread == "42");
             MediaLibraryEntry b = Assert.Single(group.Occurrences, entry => entry.Thread.Thread == "41");
@@ -323,8 +326,12 @@ public sealed class MediaStampScopeTests
             Assert.IsType<QuickTagStamp>(page.TagPopoverOptions?.Invoke(TagContext.Empty).Stamp).Replace(["filtered-stamp"]);
             Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(a.Thread)));
             await page.PresentTask;
-            Assert.Equal(2, Assert.Single(page.Tiles).Occurrences.Count);
+            Assert.Equal(page.FilterRevision, page.PublishedFilterRevision);
+            MediaLibraryTile filtered = Assert.Single(page.Tiles);
+            Assert.Equal(a.Thread, filtered.Entry.Thread);
+            Assert.Equal(2, filtered.Occurrences.Count);
             page.Grid.Selection.Clear();
+            long revision = Snapshot(session).Revision;
 
             if (action == "matches")
             {
@@ -353,6 +360,7 @@ public sealed class MediaStampScopeTests
             if (action != "match-editor")
                 await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo for the filtered stamp");
             PrivateTagStoreSnapshot saved = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+            Assert.Equal(revision + 1, saved.Revision);
             Assert.Equal(tag, Assert.Single(saved.TagsOf(subjectA)).Id);
             Assert.Empty(saved.TagsOf(subjectB));
             if (action == "match-editor") return;
