@@ -26,6 +26,13 @@ public partial class AboutWindow
     private const double ReleaseNoteTitleInset = WorkspaceMetrics.IconNormal + WorkspaceMetrics.IconTextGap;
     private readonly List<(AboutReleaseNoteSection Source, TextBlock Heading, ToggleButton Button)> _releaseNoteHeadings = new();
     private bool _releaseNotesRequested;
+    private TextBlock? _releaseNoteJumpTarget;
+
+    private void ResetReleaseNotePosition()
+    {
+        _releaseNoteJumpTarget = null;
+        WhatsNewScroll.Offset = default;
+    }
 
     private void FocusReleaseNotes()
     {
@@ -111,7 +118,7 @@ public partial class AboutWindow
         };
         button.Click += (_, _) =>
         {
-            if (HeadingOffset(heading) is { } offset) WhatsNewScroll.Offset = new Vector(0, offset);
+            _releaseNoteJumpTarget = heading;
             UpdateReleaseNoteNavigation();
         };
         _releaseNoteHeadings.Add((section, heading, button));
@@ -127,6 +134,13 @@ public partial class AboutWindow
         {
             // Supply just enough space to align even a short final section with the viewport top.
             WhatsNewEndSpace.Height = Math.Ceiling(Math.Max(0, lastHeading + WhatsNewScroll.Viewport.Height - WhatsNewSections.Bounds.Bottom));
+        }
+        if (_releaseNoteJumpTarget is { } target && HeadingOffset(target) is { } position
+            && position <= WhatsNewScroll.ScrollBarMaximum.Y)
+        {
+            // A jump can arrive before the first layout pass that includes the end spacer.
+            _releaseNoteJumpTarget = null;
+            WhatsNewScroll.Offset = new Vector(0, position);
         }
         double top = WhatsNewScroll.Offset.Y;
         ToggleButton active = _releaseNoteHeadings[0].Button;

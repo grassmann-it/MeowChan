@@ -250,7 +250,7 @@ public partial class AboutWindow : Window
     private void OnAboutTabChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, AboutTabs)) return;
-        if (AboutTabs.SelectedItem == WhatsNewTab) WhatsNewScroll.Offset = default;
+        if (AboutTabs.SelectedItem == WhatsNewTab) ResetReleaseNotePosition();
         LoadReleaseNotesIfSelected();
         OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
     }
@@ -264,7 +264,7 @@ public partial class AboutWindow : Window
             Height = WorkspaceMetrics.DialogPreferredSize(DialogSize.L).Height;
         }
         AboutTabs.SelectedItem = WhatsNewTab;
-        WhatsNewScroll.Offset = default;
+        ResetReleaseNotePosition();
         LoadReleaseNotesIfSelected();
     }
 
