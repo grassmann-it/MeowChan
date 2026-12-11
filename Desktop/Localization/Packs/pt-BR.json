@@ -8810,6 +8810,10 @@
     "media.layout.panelPlacement.auto": "Barra lateral de mídia: automática",
     "media.layout.panelPlacement.needsPanel": "Ative a barra lateral de mídia para escolher a posição dela.",
     "media.layout.panelPlacement.needsWidth": "Exige largura de página de pelo menos {0} DIP.",
-    "media.layout.panelPlacement.needsHeight": "Exige altura de pelo menos {0} DIP."
+    "media.layout.panelPlacement.needsHeight": "Exige altura de pelo menos {0} DIP.",
+    "media.layout.lock": "Bloquear layout",
+    "media.layout.lockHelp": "Manter fixos os tamanhos dos divisores e a posição das barras laterais.",
+    "media.layout.lockedReason": "Desbloqueie o layout para alterar as posições.",
+    "media.layout.reset.locked": "Desbloqueie o layout para redefini-lo."
   }
 }

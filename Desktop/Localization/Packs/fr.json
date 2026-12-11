@@ -8804,6 +8804,10 @@
     "media.layout.panelPlacement.auto": "Panneau des médias : automatique",
     "media.layout.panelPlacement.needsPanel": "Active le panneau des médias pour choisir sa position.",
     "media.layout.panelPlacement.needsWidth": "Nécessite une largeur de page d’au moins {0} DIP.",
-    "media.layout.panelPlacement.needsHeight": "Nécessite une hauteur d’au moins {0} DIP."
+    "media.layout.panelPlacement.needsHeight": "Nécessite une hauteur d’au moins {0} DIP.",
+    "media.layout.lock": "Verrouiller la disposition",
+    "media.layout.lockHelp": "Conserver la taille des séparateurs et la position des panneaux.",
+    "media.layout.lockedReason": "Déverrouillez la disposition pour changer les positions.",
+    "media.layout.reset.locked": "Déverrouillez la disposition pour la réinitialiser."
   }
 }

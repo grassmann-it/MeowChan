@@ -47,6 +47,11 @@ internal class PanelResizeGrip : GridSplitter
 
     private void ApplyCursor(bool force = false)
     {
+        if (!IsEnabled)
+        {
+            Cursor = null;
+            return;
+        }
         if (!force && Cursor != null) return;
         try
         {
@@ -99,11 +104,19 @@ internal class PanelResizeGrip : GridSplitter
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsFocusedProperty || change.Property == IsPointerOverProperty) InvalidateVisual();
+        if (change.Property == IsEnabledProperty)
+        {
+            if (!IsEnabled) _dragOrigin = null;
+            if (this.IsAttachedToVisualTree()) ApplyCursor(force: true);
+            else Cursor = null;
+            InvalidateVisual();
+        }
+        else if (change.Property == IsFocusedProperty || change.Property == IsPointerOverProperty) InvalidateVisual();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnKeyDown(e); return; }
         if (e.KeyModifiers == KeyModifiers.None && IsFocused && !_dragOrigin.HasValue && ResizeKey?.Invoke(e.Key) == true)
             e.Handled = true;
@@ -111,6 +124,7 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
             || e.KeyModifiers != KeyModifiers.None && !(AllowShiftDrag && e.KeyModifiers == KeyModifiers.Shift)) return;
         ShiftDown = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
@@ -126,12 +140,14 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         ShiftDown = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         base.OnPointerMoved(e);
     }
 
     protected override void OnDragStarted(VectorEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnDragStarted(e); return; }
         _dragOrigin = Offset();
         if (_dragOrigin.HasValue) ResizeStarted?.Invoke();
@@ -139,6 +155,7 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnDragDelta(VectorEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnDragDelta(e); return; }
         if (_dragOrigin is not { } origin || Offset() is not { } offset) return;
         // Thumb measures from its original press in local coordinates. Compensate when layout moves the grip.
@@ -147,6 +164,7 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnDragCompleted(VectorEventArgs e)
     {
+        if (!IsEffectivelyEnabled) { _dragOrigin = null; return; }
         if (ResizeMoved == null) { base.OnDragCompleted(e); return; }
         if (!_dragOrigin.HasValue) return;
         _dragOrigin = null;

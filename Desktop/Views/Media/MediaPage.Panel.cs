@@ -533,7 +533,7 @@ public sealed partial class MediaPage
     }
 
     internal string? PanelPlacementDisabledReason(string commandOrRowId) =>
-        MediaLayoutMenu.PlacementDisabledReason(commandOrRowId, _layout, PanelPlacementRoom());
+        MediaLayoutMenu.PlacementDisabledReason(commandOrRowId, _layout, PanelPlacementRoom(), _layoutLocked);
 
     internal bool CanRunPanelPlacementCommand(string commandId) =>
         !_lifetime.IsCancellationRequested
@@ -549,7 +549,7 @@ public sealed partial class MediaPage
 
     internal void ApplyPanelPlacement(MediaSidebarPlacement placement, bool save = true)
     {
-        if (_lifetime.IsCancellationRequested) return;
+        if (_lifetime.IsCancellationRequested || _layoutLocked) return;
         MediaSidebarPlacement normalized = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
         if (normalized == _panelPlacement) return;
         _panelPlacement = normalized;
@@ -563,7 +563,7 @@ public sealed partial class MediaPage
 
     internal void ApplyPanelDockHeight(int dockHeight, bool save = true)
     {
-        if (_lifetime.IsCancellationRequested) return;
+        if (_lifetime.IsCancellationRequested || _layoutLocked) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         _panelDockState.ClearDrag();
         bool changed = clamped != _panelDockHeight;
@@ -586,11 +586,12 @@ public sealed partial class MediaPage
             HandleWidth,
             () => MediaPanelAvailableVertical(),
             () => _panelDockHeight,
-            () => { if (_plan is { } plan) LayoutBody(plan); },
-            height => ApplyPanelDockHeight(height),
-            () => _panelShown && _panelAtBottom,
+            () => { if (!_layoutLocked && _plan is { } plan) LayoutBody(plan); },
+            height => { if (!_layoutLocked) ApplyPanelDockHeight(height); },
+            () => !_layoutLocked && _panelShown && _panelAtBottom,
             "media.panel.resize",
-            readContentMinimumHeight: MediaPanelContentMinimumHeight);
+            readContentMinimumHeight: MediaPanelContentMinimumHeight,
+            canResize: () => !_layoutLocked);
 
     // ---- following the selection ----------------------------------------------------------------------------------------------------
 

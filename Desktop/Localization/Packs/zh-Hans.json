@@ -8662,6 +8662,10 @@
     "media.layout.panelPlacement.auto": "媒体侧栏：自动",
     "media.layout.panelPlacement.needsPanel": "开启媒体侧栏后才能选择它的位置。",
     "media.layout.panelPlacement.needsWidth": "需要至少 {0} DIP 的页面宽度。",
-    "media.layout.panelPlacement.needsHeight": "需要至少 {0} DIP 的高度。"
+    "media.layout.panelPlacement.needsHeight": "需要至少 {0} DIP 的高度。",
+    "media.layout.lock": "锁定布局",
+    "media.layout.lockHelp": "固定分隔条尺寸和侧栏位置。",
+    "media.layout.lockedReason": "解锁布局后才能更改位置。",
+    "media.layout.reset.locked": "解锁布局后才能重置。"
   }
 }

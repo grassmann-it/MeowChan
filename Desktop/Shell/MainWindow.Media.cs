@@ -268,6 +268,7 @@ public partial class MainWindow
         // the tag list switch stays in its own key (MediaBooruMode), so both ways of switching it write the same state.
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
         _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
+        _mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
@@ -283,6 +284,7 @@ public partial class MainWindow
             config.MediaPanelPlacement = placement;
             config.MediaPanelDockHeight = dockHeight;
         });
+        _mediaPage.SaveLayoutLockAsync = locked => _session.SaveViewPreferencesAsync(config => config.MediaLayoutLocked = locked);
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) =>
         {

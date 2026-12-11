@@ -8883,6 +8883,10 @@
     "media.layout.panelPlacement.auto": "Panel médií: automaticky",
     "media.layout.panelPlacement.needsPanel": "Zapni panel médií, abys mohl vybrat jeho umístění.",
     "media.layout.panelPlacement.needsWidth": "Vyžaduje šířku stránky alespoň {0} DIP.",
-    "media.layout.panelPlacement.needsHeight": "Vyžaduje výšku alespoň {0} DIP."
+    "media.layout.panelPlacement.needsHeight": "Vyžaduje výšku alespoň {0} DIP.",
+    "media.layout.lock": "Zamknout rozvržení",
+    "media.layout.lockHelp": "Ponechat velikosti děličů a umístění panelů beze změny.",
+    "media.layout.lockedReason": "Pro změnu umístění odemkněte rozvržení.",
+    "media.layout.reset.locked": "Pro obnovení nejprve odemkněte rozvržení."
   }
 }

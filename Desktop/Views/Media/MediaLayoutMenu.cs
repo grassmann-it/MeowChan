@@ -36,23 +36,26 @@ internal readonly record struct MediaPanelPlacementRoom(
 }
 
 /// <summary>
-/// The complete Media page layout choice edited by <see cref="MediaLayoutMenu"/>: the page blocks and side widths (<see cref="MediaPageLayout"/>)
-/// plus the media sidebar's dock placement and saved bottom height.
+/// The complete Media page layout choice edited by <see cref="MediaLayoutMenu"/>: the page blocks and side widths (<see cref="MediaPageLayout"/>),
+/// the media sidebar's dock placement and saved bottom height, and whether the layout is locked against splitter resizing, position changes and reset.
 /// </summary>
 internal readonly record struct MediaPageLayoutChoice(
     MediaPageLayout Layout,
     MediaSidebarPlacement PanelPlacement = MediaSidebarPlacement.Auto,
-    int PanelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault)
+    int PanelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault,
+    bool LayoutLocked = false)
 {
     internal static MediaPageLayoutChoice Reset => new(
         MediaPageLayout.Reset,
         MediaSidebarPlacement.Auto,
-        AdaptiveMediaDockRules.BottomHeightDefault);
+        AdaptiveMediaDockRules.BottomHeightDefault,
+        LayoutLocked: false);
 
     internal MediaPageLayoutChoice Normalized() => new(
         (Layout ?? MediaPageLayout.Standard).Normalized(),
         Enum.IsDefined(PanelPlacement) ? PanelPlacement : MediaSidebarPlacement.Auto,
-        AdaptiveMediaDockRules.ClampBottomHeight(PanelDockHeight));
+        AdaptiveMediaDockRules.ClampBottomHeight(PanelDockHeight),
+        LayoutLocked);
 }
 
 /// <summary>
@@ -76,7 +79,7 @@ internal static class MediaLayoutMenu
         CaptionSourceId = IdPrefix + "caption.source", CaptionDetailsId = IdPrefix + "caption.details",
         SizeSmallId = IdPrefix + "size.small", SizeMediumId = IdPrefix + "size.medium",
         SizeLargeId = IdPrefix + "size.large", PresetStandardId = IdPrefix + "preset.standard", PresetBooruId = IdPrefix + "preset.booru",
-        PresetGridSidebarId = IdPrefix + "preset.gridSidebar", ResetId = IdPrefix + "reset";
+        PresetGridSidebarId = IdPrefix + "preset.gridSidebar", LockId = IdPrefix + "lock", ResetId = IdPrefix + "reset";
 
     /// <summary>The exclusive groups of the tag list's side, the media panel's placement, the size and the presets.</summary>
     internal const string SideGroup = "side", PanelSideGroup = "panelSide", SizeGroup = "size", PresetGroup = "preset";
@@ -112,12 +115,18 @@ internal static class MediaLayoutMenu
     /// Why a media sidebar placement choice cannot be chosen right now, or null when it is available.
     /// Accepts either the menu row ID or the corresponding placement command ID.
     /// </summary>
-    internal static string? PlacementDisabledReason(string rowOrCommandId, MediaPageLayout current, MediaPanelPlacementRoom? panelRoom = null)
+    internal static string? PlacementDisabledReason(
+        string rowOrCommandId,
+        MediaPageLayout current,
+        MediaPanelPlacementRoom? panelRoom = null,
+        bool layoutLocked = false)
     {
         ArgumentNullException.ThrowIfNull(current);
         string rowId = RowIdForCommand(rowOrCommandId) ?? rowOrCommandId;
         if (rowId is not (PanelSideLeftId or PanelSideRightId or PanelPlacementBottomId or PanelPlacementAutoId))
             return null;
+        if (layoutLocked)
+            return Texts.T("media.layout.lockedReason");
         MediaPageLayout now = current.Normalized();
         if (!now.Panel)
             return Texts.T("media.layout.panelPlacement.needsPanel");
@@ -163,7 +172,8 @@ internal static class MediaLayoutMenu
         MediaPageLayout current,
         string? panelHint = null,
         MediaSidebarPlacement panelPlacement = MediaSidebarPlacement.Auto,
-        MediaPanelPlacementRoom? panelRoom = null)
+        MediaPanelPlacementRoom? panelRoom = null,
+        bool layoutLocked = false)
     {
         ArgumentNullException.ThrowIfNull(current);
         MediaPageLayout now = current.Normalized();
@@ -175,16 +185,21 @@ internal static class MediaLayoutMenu
         void Separator() => rows.Add(new(LayoutMenuRowKind.Separator, IdPrefix + "separator." + rows.Count, string.Empty));
         // A section names itself (like the gallery's menu): a heading line at the top of each group of rows.
         void Heading(string key) => rows.Add(new(LayoutMenuRowKind.Note, IdPrefix + "heading." + rows.Count, Texts.T(key)));
-        // The placement of a side bar means nothing while its bar is off: the radios say so instead of silently doing nothing.
+        // The placement of a side bar means nothing while its bar is off or locked: the radios say so instead of silently doing nothing.
         void Side(string group, string id, string label, bool on, bool barShown, string reasonKey) =>
-            rows.Add(new(LayoutMenuRowKind.Choice, id, label) { Checked = on, Group = group, DisabledReason = barShown ? null : Texts.T(reasonKey) });
+            rows.Add(new(LayoutMenuRowKind.Choice, id, label)
+            {
+                Checked = on,
+                Group = group,
+                DisabledReason = layoutLocked ? Texts.T("media.layout.lockedReason") : barShown ? null : Texts.T(reasonKey)
+            });
         void PanelChoice(string id, string labelKey, bool selected) =>
             rows.Add(new(LayoutMenuRowKind.Choice, id, Texts.T(labelKey))
             {
                 Checked = selected,
                 Group = PanelSideGroup,
                 CommandId = CommandIdForRow(id),
-                DisabledReason = PlacementDisabledReason(id, now, panelRoom)
+                DisabledReason = PlacementDisabledReason(id, now, panelRoom, layoutLocked)
             });
 
         Heading("media.layout.group.sidebars");
@@ -218,7 +233,18 @@ internal static class MediaLayoutMenu
         MediaLayoutPreset? matching = now.MatchingPreset;
         foreach ((string id, string key, MediaLayoutPreset preset) in Presets) Choice(PresetGroup, id, Texts.T(key), matching == preset);
         Separator();
-        rows.Add(new(LayoutMenuRowKind.Action, ResetId, Texts.T(ResetId)) { Hint = Texts.T("media.layout.resetHelp"), IconKey = "rotate-ccw" });
+        rows.Add(new(LayoutMenuRowKind.Toggle, LockId, Texts.T(LockId))
+        {
+            Checked = layoutLocked,
+            Hint = Texts.T("media.layout.lockHelp"),
+            IconKey = "shield"
+        });
+        rows.Add(new(LayoutMenuRowKind.Action, ResetId, Texts.T(ResetId))
+        {
+            Hint = Texts.T("media.layout.resetHelp"),
+            DisabledReason = layoutLocked ? Texts.T("media.layout.reset.locked") : null,
+            IconKey = "rotate-ccw"
+        });
         return new LayoutMenuModel(MenuName, rows);
     }
 
@@ -231,23 +257,30 @@ internal static class MediaLayoutMenu
         switch (rowId)
         {
             case TagListId: return state with { Layout = now with { TagList = !now.TagList } };
-            case SideLeftId: return state with { Layout = now with { TagListSide = MediaTagListSide.Left } };
-            case SideRightId: return state with { Layout = now with { TagListSide = MediaTagListSide.Right } };
+            case SideLeftId: return state.LayoutLocked ? state : state with { Layout = now with { TagListSide = MediaTagListSide.Left } };
+            case SideRightId: return state.LayoutLocked ? state : state with { Layout = now with { TagListSide = MediaTagListSide.Right } };
             case PanelId: return state with { Layout = now with { Panel = !now.Panel } };
-            case PanelSideLeftId: return state with { Layout = now with { PanelSide = MediaPanelSide.Left }, PanelPlacement = MediaSidebarPlacement.Right };
-            case PanelSideRightId: return state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Right };
-            case PanelPlacementBottomId: return state with { PanelPlacement = MediaSidebarPlacement.Bottom };
-            case PanelPlacementAutoId: return state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Auto };
+            case PanelSideLeftId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Left }, PanelPlacement = MediaSidebarPlacement.Right };
+            case PanelSideRightId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Right };
+            case PanelPlacementBottomId: return state.LayoutLocked ? state : state with { PanelPlacement = MediaSidebarPlacement.Bottom };
+            case PanelPlacementAutoId: return state.LayoutLocked ? state : state with { Layout = now with { PanelSide = MediaPanelSide.Right }, PanelPlacement = MediaSidebarPlacement.Auto };
             case ChipsId: return state with { Layout = now with { FilterChips = !now.FilterChips } };
             case StatusId: return state with { Layout = now with { StatusLine = !now.StatusLine } };
-            case ResetId: return MediaPageLayoutChoice.Reset;
+            case LockId: return state with { LayoutLocked = !state.LayoutLocked };
+            case ResetId: return state.LayoutLocked ? state : MediaPageLayoutChoice.Reset;
         }
         foreach ((string id, MediaTileCaption part, _) in Captions)
             if (id == rowId) return state with { Layout = now with { Caption = now.Caption ^ part } };
         foreach ((string id, _, MediaTileSize size) in Sizes)
             if (id == rowId) return state with { Layout = now with { TileSize = size } };
         foreach ((string id, _, MediaLayoutPreset preset) in Presets)
-            if (id == rowId) return state with { Layout = MediaPageLayout.For(preset, now) };
+        {
+            if (id != rowId) continue;
+            MediaPageLayout nextLayout = MediaPageLayout.For(preset, now);
+            if (state.LayoutLocked)
+                nextLayout = nextLayout with { TagListSide = now.TagListSide, PanelSide = now.PanelSide, TagListWidth = now.TagListWidth, PanelWidth = now.PanelWidth };
+            return state with { Layout = nextLayout };
+        }
         return null;
     }
 
