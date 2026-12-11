@@ -113,7 +113,7 @@ internal static class ArchiveCatalog
         ("savedSearch.text", "Text", "Text"),
         ("savedSearch.sources", "Sources", "Quellen"),
         ("savedSearch.boards", "Boards", "Boards"),
-        ("savedSearch.states", "Source state", "Quellzustand"),
+        ("savedSearch.states", "Source state", "Quellenzustand"),
         ("savedSearch.capture", "Capture", "Erfassung"),
         ("savedSearch.posts", "Has posts", "Mit Posts"),
         ("savedSearch.yes", "Yes", "Ja"),
