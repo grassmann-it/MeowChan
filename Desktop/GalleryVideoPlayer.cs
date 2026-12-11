@@ -36,7 +36,6 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 {
     internal const double NativeMinimumHeight = 100;
-    private static readonly TimeSpan PausedPictureRefresh = TimeSpan.FromSeconds(1);
     private readonly VideoView _video = new() { Name = "GalleryNativeVideo", MinHeight = NativeMinimumHeight };
     private readonly Image _softwareVideo = new() { Name = "GallerySoftwareVideo", MinHeight = NativeMinimumHeight, Stretch = Avalonia.Media.Stretch.Uniform };
     // Status and time belong to the themed transport below the black media viewport.
@@ -1385,7 +1384,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 using (PerformanceDiagnostics.Measure("video.seek.set-time", revision: request.Generation))
                 {
                     if (_intent.Current.Mode == VideoPlaybackMode.Paused)
-                        playback.Surface?.RequestPausedRefresh(PausedPictureRefresh);
+                        playback.Surface?.RequestPausedRefresh();
                     player.Time = position;
                 }
                 if (Math.Abs(player.Time - position) > 250)

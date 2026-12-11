@@ -406,7 +406,7 @@ internal sealed partial class GalleryVideoPlayer
         await CommandAsync(playback =>
         {
             if (_intent.Current.Mode != VideoPlaybackMode.Paused) return;
-            playback.Surface?.RequestPausedRefresh(PausedPictureRefresh);
+            playback.Surface?.RequestPausedRefresh();
             playback.Player.NextFrame();
         });
         await Task.Delay(FrameReadbackDelayMs);
