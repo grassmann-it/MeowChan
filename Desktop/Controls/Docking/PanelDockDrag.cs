@@ -37,7 +37,17 @@ internal sealed class PanelDockDrag
                     && !ReferenceEquals(root.FocusManager?.GetFocusedElement(), focus))
                     focus.Focus(WorkspaceFocusInput.ForTransfer(focus));
                 Show(show);
-            }, (visual, point) => FindDrop(visual, point, focused, focusMethod));
+                if (!show && panel is Visual dock && focused != null && dock.IsVisualAncestorOf(focused))
+                {
+                    // Capture release and an optional drop both run before this callback.
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (TopLevel.GetTopLevel(focused) == root && focused.IsEffectivelyVisible && focused.IsEffectivelyEnabled
+                            && root.FocusManager?.GetFocusedElement() is null or TopLevel)
+                            focused.Focus(focusMethod);
+                    }, DispatcherPriority.Loaded);
+                }
+            }, FindDrop);
         });
 
         void Show(bool show)
@@ -64,7 +74,7 @@ internal sealed class PanelDockDrag
             _zones.Show(room.SideFits, room.BottomFits, shortLabels: !_includeLeft);
         }
 
-        WorkspaceDrag.Drop? FindDrop(Visual root, Point point, Control? focused, NavigationMethod focusMethod)
+        WorkspaceDrag.Drop? FindDrop(Visual root, Point point)
         {
             if (_zones is not { IsVisible: true } zones || overlayHost() is not { } host
                 || root.TranslatePoint(point, host) is not { } local) return null;
@@ -80,18 +90,7 @@ internal sealed class PanelDockDrag
                 PanelDragEdge.Right => MediaPanelKeys.PlacementRightCommandId,
                 _ => MediaPanelKeys.PlacementBottomCommandId
             };
-            return new(zones.Zone(edge), () =>
-            {
-                place(command);
-                if (panel is not Visual dock || focused == null || !dock.IsVisualAncestorOf(focused)) return;
-                // The pointer release and the new dock geometry can both unset focus.
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (TopLevel.GetTopLevel(focused) is { } top && focused.IsEffectivelyVisible && focused.IsEffectivelyEnabled
-                        && top.FocusManager?.GetFocusedElement() is null or TopLevel)
-                        focused.Focus(focusMethod);
-                }, DispatcherPriority.Loaded);
-            });
+            return new(zones.Zone(edge), () => place(command));
         }
     }
 
