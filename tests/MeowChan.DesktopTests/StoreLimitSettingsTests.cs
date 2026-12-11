@@ -234,18 +234,23 @@ public sealed class StoreLimitSettingsTests
     public void TheThumbnailMemoryHintNamesTheLargestPreviewAndWhatTheMaximumCostsInEveryLanguage()
     {
         string previous = Texts.Language;
+        string[] pixelBudget = ["pixel budget", "Pixelbudget", "rozpočet pixelů", "presupuesto de píxeles", "budget de pixels",
+            "budget dei pixel", "画素容量", "픽셀 예산", "Budżet pikseli", "orçamento de pixels", "Бюджет пикселей", "像素预算"];
         try
         {
-            foreach (string language in Languages)
+            Assert.Equal(pixelBudget.Length, Languages.Length);
+            foreach ((string language, string budget) in Languages.Zip(pixelBudget))
             {
                 Texts.SetLanguage(language);
                 string hint = Texts.T("budgets.thumbnailCacheTilesHint");
-                string point = language == "en" ? "." : ",";
-                // A video poster is 340 x 250 x 4 bytes = about 0.33 MiB: 384 of them are about 125 MiB, 8192 are about 2.6 GiB.
-                Assert.Contains("0" + point + "33", hint);
-                Assert.Contains("125", hint);
-                Assert.Contains("2" + point + "6", hint);
-                Assert.DoesNotContain("60 MiB", hint);
+                Assert.Equal(Texts.Own("budgets.thumbnailCacheTilesHint"), hint);
+                Assert.Contains(budget, hint, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(Config.ThumbnailCacheTilesMinimum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
+                Assert.Contains(Config.ThumbnailCacheTilesMaximum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
+                string pixelHint = Texts.T("budgets.thumbnailCacheMiBHint",
+                    Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum);
+                Assert.Contains($"{Config.ThumbnailCacheMiBDefault} MiB", pixelHint);
+                Assert.Contains($"{Config.ThumbnailCacheMiBMinimum}–{Config.ThumbnailCacheMiBMaximum} MiB", pixelHint);
             }
         }
         finally { Texts.SetLanguage(previous); }
