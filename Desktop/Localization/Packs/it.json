@@ -7329,7 +7329,7 @@
     "tagging.page.stamp.expand": "Mostra i tag del timbro",
     "tagging.page.stamp.collapse": "Nascondi i tag del timbro",
     "tagging.page.tile.tags": "Tag: {0}",
-    "tagging.page.empty.queue": "Seleziona dei media nella pagina Media e scegli «Aggiungi alla coda di tagging».",
+    "tagging.page.empty.queue": "Seleziona dei media nella pagina Media e scegli «Aggiungi alla coda\u00a0di\u00a0tagging».",
     "tagging.page.empty.media": "Vai a Media",
     "tagging.page.empty.how": "Come funziona il tagging?",
     "tagging.page.empty.allDone": "Tutte le voci sono completate o saltate ({0}).",

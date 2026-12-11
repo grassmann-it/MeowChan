@@ -7372,7 +7372,7 @@
     "tagging.page.stamp.expand": "Показать теги штампа",
     "tagging.page.stamp.collapse": "Скрыть теги штампа",
     "tagging.page.tile.tags": "Теги: {0}",
-    "tagging.page.empty.queue": "Выделите медиа на странице «Медиа» и выберите «Добавить в очередь тегов».",
+    "tagging.page.empty.queue": "Выделите медиа на странице «Медиа» и выберите «Добавить в очередь\u00a0тегов».",
     "tagging.page.empty.media": "Перейти в раздел «Медиа»",
     "tagging.page.empty.how": "Как работает разметка тегами?",
     "tagging.page.empty.allDone": "Все записи выполнены или пропущены ({0}).",

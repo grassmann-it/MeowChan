@@ -7329,7 +7329,7 @@
     "tagging.page.stamp.expand": "Mostrar as tags do carimbo",
     "tagging.page.stamp.collapse": "Ocultar as tags do carimbo",
     "tagging.page.tile.tags": "Tags: {0}",
-    "tagging.page.empty.queue": "Selecione mídias na página Mídia e escolha “Adicionar à fila de tags”.",
+    "tagging.page.empty.queue": "Selecione mídias na página Mídia e escolha “Adicionar à fila\u00a0de\u00a0tags”.",
     "tagging.page.empty.media": "Ir para Mídia",
     "tagging.page.empty.how": "Como funciona a marcação com tags?",
     "tagging.page.empty.allDone": "Todas as entradas estão concluídas ou puladas ({0}).",

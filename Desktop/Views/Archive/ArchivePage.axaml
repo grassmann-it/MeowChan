@@ -1220,9 +1220,9 @@
                 </Border>
                 <!-- Use the full reader column as the centring area, like the neighbouring sidebar. -->
                 <Panel x:Name="ArchiveReaderEmptyStates" Grid.RowSpan="2">
-                    <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState" IconRole="file-text">
+                    <controls:WorkspaceEmptyState x:Name="ArchiveSelectHintState" Classes="workspace-empty-icon-state" IconRole="file-text">
                         <TextBlock x:Name="ArchiveSelectHint" Classes="workspace-empty-text localized" />
-                        <Button x:Name="ArchiveSelectHintAction" HorizontalAlignment="Center" Click="OnArchiveSelectHintActionClick" />
+                        <Button x:Name="ArchiveSelectHintAction" Classes="primary" Click="OnArchiveSelectHintActionClick" />
                     </controls:WorkspaceEmptyState>
                     <Panel>
                         <Panel.IsVisible>

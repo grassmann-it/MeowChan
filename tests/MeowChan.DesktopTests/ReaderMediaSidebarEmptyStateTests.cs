@@ -59,7 +59,16 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                     Assert.True(preview.IsEffectivelyVisible);
                     Assert.Equal(Texts.T("emptyState.archive.title"), centre.Title);
                     Assert.Equal(Texts.T("emptyState.readerSidebar.title"), preview.Title);
-                    Assert.True(Assert.IsType<Button>(centre.Action).IsEffectivelyVisible);
+                    Button action = Assert.IsType<Button>(centre.Action);
+                    Assert.True(action.IsEffectivelyVisible);
+                    Assert.Contains("primary", action.Classes);
+                    Assert.Equal(centre.Bounds.Width, action.Bounds.Width);
+                    Assert.Equal(32, action.Bounds.Height);
+                    IconLabel group = Assert.Single(action.GetVisualDescendants().OfType<IconLabel>());
+                    Assert.Equal(Texts.T("archive.postLink.open"), group.Label.Text);
+                    Assert.True(group.IconSlot.IsEffectivelyVisible);
+                    Point groupCentre = group.TranslatePoint(new Rect(group.Bounds.Size).Center, action)!.Value;
+                    Assert.InRange(Math.Abs(groupCentre.X - action.Bounds.Width / 2), 0, 1);
                     Assert.Null(preview.Action);
 
                     Assert.Equal(15, centre.TitleText!.FontSize);

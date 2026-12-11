@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -68,6 +69,9 @@ public partial class ArchivePage
         ArchiveSelectHintState.RefreshAutomation();
         bool hasSelection = _selectedThread != null;
         string actionKey = hasSelection ? "emptyState.archive.openReader" : "archive.postLink.open";
+        string icon = CommandCatalog.Get(hasSelection ? "reader.expand" : "archive.post-link").Icon;
+        if (IconButtons.KeyOf(ArchiveSelectHintAction) != icon)
+            CommandBindings.ShowIconBeforeText(ArchiveSelectHintAction, icon);
         ArchiveSelectHintAction.Content = Texts.T(actionKey);
         AutomationProperties.SetName(ArchiveSelectHintAction, Texts.T(actionKey));
         ArchiveSelectHintAction.IsEnabled = hasSelection ? CanExpandReader : CanOpenPostLink;

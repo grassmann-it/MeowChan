@@ -130,7 +130,7 @@ internal static class TaggingPageCatalog
         ("tagging.page.stamp.expand", "Show stamp tags", "Stempel-Tags aufklappen"),
         ("tagging.page.stamp.collapse", "Hide stamp tags", "Stempel-Tags einklappen"),
         ("tagging.page.tile.tags", "Tags: {0}", "Tags: {0}"),
-        ("tagging.page.empty.queue", "Select media on the Media page and choose “Add to tagging queue”.", "Wähle auf der Medienseite Medien aus und nimm „Zur Tagging-Warteschlange“."),
+        ("tagging.page.empty.queue", "Select media on the Media page and choose “Add to tagging\u00a0queue”.", "Wähle auf der Medienseite Medien aus und nimm „Zur\u00a0Tagging-Warteschlange“."),
         ("tagging.page.empty.media", "Go to Media", "Zur Medienseite"),
         ("tagging.page.empty.add", "Add media", "Medien hinzufügen"),
         ("tagging.page.empty.reviewSkipped", "Review skipped media ({0})", "Übersprungene Medien ansehen ({0})"),

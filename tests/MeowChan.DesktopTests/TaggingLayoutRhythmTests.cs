@@ -165,6 +165,43 @@ public sealed class TaggingLayoutRhythmTests
     });
 
     [Theory]
+    [InlineData(420d)]
+    [InlineData(700d)]
+    public void EmptyQueueFitsTheReadingColumnAndCentersTheFullWidthPrimaryAction(double width) => WithPage(page =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(SessionHost(page).StartAsync());
+        page.AddRequested = () => { };
+        RenderSnapshot(page, TagQueueSnapshot.Empty);
+        Window window = new() { Width = width, Height = 750, Content = page };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            WorkspaceEmptyState state = Assert.IsType<WorkspaceEmptyState>(page.EmptyText.Parent);
+            Assert.Equal(420, state.MaxWidth);
+            if (width > 420) Assert.Equal(420, state.Bounds.Width);
+            Assert.InRange(state.Bounds.Width, 0, 420);
+            var lines = page.EmptyText.TextLayout.TextLines;
+            string text = page.EmptyText.Text!;
+            string lastLine = text[lines.Take(lines.Count - 1).Sum(line => line.Length)..];
+            Assert.Contains('\u00a0', lastLine);
+
+            Button action = page.EmptyMediaButton;
+            Assert.True(action.IsEffectivelyVisible);
+            Assert.Contains("primary", action.Classes);
+            Assert.Equal(state.Bounds.Width, action.Bounds.Width);
+            Assert.Equal(32, action.Bounds.Height);
+            IconLabel group = Assert.Single(action.GetVisualDescendants().OfType<IconLabel>());
+            Assert.Equal(Texts.T("tagging.page.empty.media"), group.Label.Text);
+            Assert.True(group.IconSlot.IsEffectivelyVisible);
+            Point groupCentre = group.TranslatePoint(new Rect(group.Bounds.Size).Center, action)!.Value;
+            Assert.InRange(Math.Abs(groupCentre.X - action.Bounds.Width / 2), 0, 1);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData("en")]
     [InlineData("de")]
     public void EveryEmptyStateOwnsAtMostOneEnabledPrimaryAndStartRegainsItOnReturn(string language) => WithPage(page =>

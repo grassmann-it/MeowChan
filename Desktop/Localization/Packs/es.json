@@ -7323,7 +7323,7 @@
     "tagging.page.stamp.expand": "Mostrar las etiquetas del sello",
     "tagging.page.stamp.collapse": "Ocultar las etiquetas del sello",
     "tagging.page.tile.tags": "Etiquetas: {0}",
-    "tagging.page.empty.queue": "Seleccione medios en la página Medios y elija «Añadir a la cola de etiquetado».",
+    "tagging.page.empty.queue": "Seleccione medios en la página Medios y elija «Añadir a la cola\u00a0de\u00a0etiquetado».",
     "tagging.page.empty.media": "Ir a Medios",
     "tagging.page.empty.how": "¿Cómo funciona el etiquetado?",
     "tagging.page.empty.allDone": "Todas las entradas están terminadas u omitidas ({0}).",
