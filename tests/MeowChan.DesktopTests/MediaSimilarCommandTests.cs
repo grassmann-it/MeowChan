@@ -613,11 +613,19 @@ public sealed class MediaSimilarCommandTests : IDisposable
             Assert.Equal("101", Assert.Single(requested).PostId);
             requested.Clear();
 
-            // List view renders the action button with the catalog command label rather than the Media fallback.
+            // The list uses the card menu for similarity and preserves the catalog command label.
             view.SetResultView(BooruResultView.List, save: false);
             Settle(window);
-            Button listButton = ById<Button>(view, BooruWorkbenchView.FindSimilarPrefix + "101");
-            Assert.Equal(CommandCatalog.Label(CommandId), listButton.Content);
+            Border listHit = ById<Border>(view, "BooruResult:101");
+            ContextMenu listMenu = BooruResultActionsTests.OpenContext(window, listHit);
+            MenuItem listItem = BooruResultActionsTests.Item(listMenu, CommandId);
+            Assert.True(listItem.IsEffectivelyEnabled);
+            Assert.Equal(CommandCatalog.Label(CommandId), listItem.Header);
+            BooruResultActionsTests.Click(listItem);
+            Settle(window);
+            Assert.Equal("101", Assert.Single(requested).PostId);
+            requested.Clear();
+
             view.SetResultView(BooruResultView.Grid, save: false);
             Settle(window);
             savedHit = ById<Border>(view, "BooruResult:101");
