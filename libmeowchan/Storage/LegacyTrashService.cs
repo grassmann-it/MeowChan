@@ -278,7 +278,7 @@ internal sealed class LegacyTrashService
         return ReleasePreview(entry);
     });
 
-    internal void ReleaseOriginal(LegacyTrashReleasePreview approved, Action<LegacyTrashEntry> authorize,
+    internal LegacyTrashEntry ReleaseOriginal(LegacyTrashReleasePreview approved, Action<LegacyTrashEntry> authorize,
         ProfileAdmissionToken admission, CancellationToken token) => _lease.RunStoreWrite(admission, () =>
     {
         ArgumentNullException.ThrowIfNull(authorize);
@@ -293,7 +293,7 @@ internal sealed class LegacyTrashService
         token.ThrowIfCancellationRequested();
         // Keep the verified original open through retirement of the reservation. No filesystem name or payload is changed.
         _store.Remove(entry);
-        return true;
+        return entry;
     });
 
     internal IReadOnlyList<LegacyTrashEntry> Recover(ProfileAdmissionToken admission, CancellationToken token)

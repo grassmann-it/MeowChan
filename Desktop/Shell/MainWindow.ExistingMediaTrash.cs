@@ -296,9 +296,10 @@ public partial class MainWindow
 
     private void RefreshTrashMediaViews(IReadOnlyList<LegacyTrashEntry> changed)
     {
+        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
+        _archiveIndex?.MarkDirty(threads.OfType<ResourceId>());
         _legacyMediaRebuildPending = true;
         RebuildMediaAfterLegacyReturn();
-        var threads = changed.Select(entry => LegacyTrashSelection.TryReadOwner(entry, out var owner) ? owner!.Occurrence.Thread : null).ToArray();
         _archivePage?.RefreshParkedMedia(threads);
         if (_inspectorMediaStamp is { } stamp && threads.Contains(stamp.Thread))
         {

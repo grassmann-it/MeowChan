@@ -141,6 +141,34 @@ public sealed class MediaTrashWorkflowTests
     });
 
     [Fact]
+    public void UndoMarksTheParkedArchiveThreadDirtyEvenDuringManifestBackoff() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp, fileCount: 1);
+        await using var host = CreateHost(profile);
+        await using var window = await ShowWindowAsync(host);
+        Click(window.FindControl<Button>("MediaNavigationButton")!);
+        var page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaLibraryEntry selected = Assert.Single(page.ShownEntries);
+        var index = Assert.IsType<ArchiveIndexSession>(window.ArchiveIndexForTests);
+        await window.TrashExistingMediaAsync([selected], () => true, default);
+        await index.RefreshAsync(force: true);
+        var parked = await index.ReconcileAsync();
+        Assert.DoesNotContain(parked.Entries, entry => entry.AssetId == selected.AssetId);
+        var undo = window.GetVisualDescendants().OfType<FeedbackToastContent>()
+            .Single(candidate => candidate.ActionButton is { } button && AutomationProperties.GetName(button) == Texts.T("mediaTrash.undo"));
+
+        await undo.RunActionAsync();
+
+        Assert.True(File.Exists(Assert.Single(files)));
+        Assert.Contains((await index.ReconcileAsync(checkExternal: false)).Entries,
+            entry => entry.AssetId == selected.AssetId && entry.Presence == MediaLibraryPresence.Present);
+    });
+
+    [Fact]
     public void FailedMoveNamesTheFileAndOpensItsDiagnosticWithAWayToTheTrash() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

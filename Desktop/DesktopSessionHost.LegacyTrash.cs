@@ -287,7 +287,7 @@ internal sealed partial class DesktopSessionHost
         return LegacyTrash.PrepareReleaseOriginal(current.Id, current.RecoveryRevision, token);
     }, token);
 
-    internal Task ReleaseLegacyTrashOriginalAsync(LegacyTrashReleasePreview approved, CancellationToken token = default)
+    internal Task<LegacyTrashEntry> ReleaseLegacyTrashOriginalAsync(LegacyTrashReleasePreview approved, CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(ReleaseLegacyTrashOriginalAsync), "existing-media", admission => Task.Run(() =>
             LegacyTrash.ReleaseOriginal(approved, current =>
             {

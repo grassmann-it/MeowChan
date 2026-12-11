@@ -44,7 +44,11 @@ public partial class MainWindow
                 (entry, consent, token) => RefreshAfterTrashMutationAsync(_session.PurgeLegacyTrashAsync(entry, token, consent: consent), entry),
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
                 _session.PrepareLegacyTrashReleaseOriginalAsync,
-                (preview, token) => RefreshAfterReturnAsync(_session.ReleaseLegacyTrashOriginalAsync(preview, token)),
+                async (preview, token) =>
+                {
+                    LegacyTrashEntry released = await _session.ReleaseLegacyTrashOriginalAsync(preview, token);
+                    if (!_isClosing) RefreshTrashMediaViews([released]);
+                },
                 _session.CanPurgeLegacyTrash, _session.InspectLegacyTrashConflictAsync,
                 _session.FilterVisibleLegacyTrashAsync, new(
                     _session.ReadPendingMediaTrashAsync, _session.RemovePendingMediaTrashAsync,
@@ -74,16 +78,6 @@ public partial class MainWindow
     {
         await mutation;
         if (!_isClosing) RefreshTrashMediaViews([entry]);
-    }
-
-    private async Task RefreshAfterReturnAsync(Task mutation)
-    {
-        // A failed command may still update the journal. Only a completed restore or verified
-        // release of the original path makes the indexed original available again.
-        await mutation;
-        if (_isClosing) return;
-        _legacyMediaRebuildPending = true;
-        RebuildMediaAfterLegacyReturn();
     }
 
     private void RebuildMediaAfterLegacyReturn()
