@@ -26,7 +26,7 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruWorkbenchView
 {
-    private const double SidebarGap = 8;
+    private const double SidebarGap = MediaPage.HandleWidth;
     private const double SidebarHitsMinimum = 480;
     // The panel stays beside the hits while both fit with the smallest panel width (480 + 8 + 240 = 728 DIP).
     private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthMinimum;
@@ -168,8 +168,6 @@ internal sealed partial class BooruWorkbenchView
             includeLeft: true, namePrefix: "BooruMediaSidebarDrag");
         _mediaSidebar.InsertLayoutLock(_sidebarDock.LockIndicator);
         Grid.SetColumn(_mediaSidebarColumn, 2);
-        _mediaSidebarColumn.Margin = _mediaSidebar.Margin;
-        _mediaSidebar.Margin = default;
         Grid.SetRow(_galleryHitsDock, 2);
         _mediaSidebarColumn.Children.AddRange([_mediaSidebar, _galleryHitsDock]);
         _mediaSidebar.RevealScope = _galleryHitsDock.RevealScope = _previewReveals;
@@ -864,7 +862,6 @@ internal sealed partial class BooruWorkbenchView
             }
             Grid.SetRow(_mediaSidebarColumn, 2);
             Grid.SetColumn(_mediaSidebarColumn, 0);
-            _mediaSidebarColumn.Margin = default;
             return;
         }
 
@@ -886,8 +883,6 @@ internal sealed partial class BooruWorkbenchView
         }
         Grid.SetRow(_mediaSidebarColumn, 0);
         Grid.SetColumn(_mediaSidebarColumn, onLeft ? 0 : 2);
-        double margin = BooruMediaSidebar.HandleMargin;
-        _mediaSidebarColumn.Margin = onLeft ? new Thickness(0, 0, margin, 0) : new Thickness(margin, 0, 0, 0);
         ApplyMediaSidebarSideColumns(visible);
     }
 
@@ -902,14 +897,13 @@ internal sealed partial class BooruWorkbenchView
         ColumnDefinition hits = definitions[onLeft ? 2 : 0], sidebar = definitions[onLeft ? 0 : 2];
         if (columns == _mediaSidebarColumns && hits.Width.IsStar) return;
         _mediaSidebarColumns = columns;
-        double margin = BooruMediaSidebar.HandleMargin;
         hits.MinWidth = visible ? SidebarHitsMinimum : 0;
         hits.MaxWidth = double.PositiveInfinity;
         hits.Width = GridLength.Star;
-        definitions[1].Width = new GridLength(visible ? MediaPage.HandleWidth : 0);
-        sidebar.MinWidth = visible ? Config.MediaPanelWidthMinimum + margin : 0;
-        sidebar.MaxWidth = columns is { } shown ? shown.Maximum + margin : double.PositiveInfinity;
-        sidebar.Width = new GridLength(columns is { } target ? target.Width + margin : 0);
+        definitions[1].Width = new GridLength(visible ? SidebarGap : 0);
+        sidebar.MinWidth = visible ? Config.MediaPanelWidthMinimum : 0;
+        sidebar.MaxWidth = columns is { } shown ? shown.Maximum : double.PositiveInfinity;
+        sidebar.Width = new GridLength(columns is { } target ? target.Width : 0);
     }
 
     private PanelResizeGrip EnsureMediaHandle(Grid layout)
@@ -954,7 +948,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _mediaSidebarLayoutLocked || _sidebarAtBottom || _mediaLayout is not { } layout || !_mediaSidebar.IsVisible) return;
         ColumnDefinition column = layout.ColumnDefinitions[Grid.GetColumn(_mediaSidebarColumn)];
-        double actual = (column.Width.IsAbsolute ? column.Width.Value : column.ActualWidth) - BooruMediaSidebar.HandleMargin;
+        double actual = column.Width.IsAbsolute ? column.Width.Value : column.ActualWidth;
         if (!double.IsFinite(actual) || actual <= 0 || Math.Abs(DisplayedMediaSidebarWidth - actual) < 1) return;
         StoreMediaSidebarWidth(Math.Clamp((int)Math.Round(actual), Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum));
     }
