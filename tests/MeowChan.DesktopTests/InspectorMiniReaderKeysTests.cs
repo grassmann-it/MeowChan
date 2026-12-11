@@ -1763,8 +1763,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => media.IsEffectivelyVisible && media.ItemCount == 20
                 && media.ContainerFromIndex(0) is ListBoxItem, "twenty saved images in the unselected Media grid");
 
-            for (int tab = 0; tab < 6 && !media.IsKeyboardFocusWithin; tab++)
+            var stops = new HashSet<IInputElement>();
+            while (!media.IsKeyboardFocusWithin)
+            {
+                var stop = Assert.IsAssignableFrom<IInputElement>(window.FocusManager?.GetFocusedElement());
+                Assert.True(stops.Add(stop), $"Tab circled back to {stop} before reaching the Media grid.");
                 Press(window, Key.Tab);
+            }
             Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(0)), window.FocusManager?.GetFocusedElement());
 
             Press(window, Key.Space);
@@ -1794,15 +1799,23 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(crossedRowBreaks >= 3, $"Expected multiple row-edge crossings across 20 images, got {crossedRowBreaks}.");
 
             GalleryEntry twentieth = Assert.IsType<GalleryEntry>(media.Items[19]);
+            var beforeGallery = media.CaptureScrollAnchor();
+            Assert.NotNull(beforeGallery);
             Press(window, Key.Enter);
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
                 && viewer.CurrentEntry?.EntryKey == twentieth.EntryKey, "the gallery opened at the 20th image");
 
             Press(window, Key.Escape);
-            await UntilAsync(downloads, () => !gallery.IsVisible && stageHost.IsEffectivelyVisible,
+            await UntilAsync(downloads, () => !gallery.IsVisible && stageHost.IsEffectivelyVisible
+                && media.ContainerFromIndex(19) is ListBoxItem { IsFocused: true },
                 "closing the gallery back to the Downloads Media grid");
             Assert.Equal(19, media.SelectedIndex);
-            Assert.Same(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(19)), window.FocusManager?.GetFocusedElement());
+            Assert.Equal(twentieth.EntryKey, Assert.IsType<GalleryEntry>(media.SelectedItem).EntryKey);
+            Assert.Equal(twentieth.EntryKey, Assert.IsType<GalleryEntry>(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(19)).DataContext).EntryKey);
+            var afterGallery = media.CaptureScrollAnchor();
+            Assert.NotNull(afterGallery);
+            Assert.Equal(beforeGallery.Value.Index, afterGallery.Value.Index);
+            Assert.InRange(Math.Abs(beforeGallery.Value.Offset - afterGallery.Value.Offset), 0, 1);
             cycles.AssertNoCycles("twenty-image keyboard walk and gallery return");
         }, twoThreads: true, additionalImages: 14, configure: config =>
         {

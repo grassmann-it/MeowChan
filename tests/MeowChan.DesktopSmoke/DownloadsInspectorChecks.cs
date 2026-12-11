@@ -132,10 +132,7 @@ internal static class DownloadsInspectorChecks
                 .Any(text => text.IsVisible && text.Opacity > 0 && text.Text == longPost.Excerpt),
             "The expanded reply does not show the original longer text in place of its excerpt.");
         Button readLong = Part<Button>(longReply, "RecentPostRead");
-        Press(longReply, Key.Tab);
-        Require(readLong.IsFocused, "Tab from the expanded reply did not reach Open in reader.");
-        Press(readLong, Key.Tab, KeyModifiers.Shift);
-        Require(longReply.IsFocused, "Shift+Tab from Open in reader did not return to the reply's row.");
+        CheckPostTabPath(longReply, longReply, readLong);
         Press(longReply, Key.Enter);
         await Program.WaitUntilAsync(() => reader.IsVisible
             && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorLongReply }, Details);
@@ -183,8 +180,7 @@ internal static class DownloadsInspectorChecks
         Button readImage = Part<Button>(imageReply, "RecentPostRead");
         Press(imageReply, Key.Tab);
         Require(picture.IsFocused, "Tab from the image-only reply did not reach its picture.");
-        Press(picture, Key.Tab);
-        Require(readImage.IsFocused, "Tab from the picture did not reach Open in reader.");
+        CheckPostTabPath(imageReply, picture, readImage);
         SmokeActionClick.Execute(readImage);
         await CheckImageReaderAndReturnAsync();
         Tap(Part<Grid>(await RealizeRecentAsync(2), "RecentPostSummary"), twice: true);
@@ -557,6 +553,26 @@ internal static class DownloadsInspectorChecks
             Program.CaptureWindow(window, $"smoke-downloads-inspector-{tab}-{theme.ToLowerInvariant()}.png");
         }
         await WorkViewCaptures.SetThemeAsync(window, originalTheme);
+    }
+
+    private static void CheckPostTabPath(Control row, Control start, Button read)
+    {
+        var stops = new List<Control> { start };
+        while (!read.IsFocused)
+        {
+            Control from = stops[^1];
+            Press(from, Key.Tab);
+            Control? next = TopLevel.GetTopLevel(row)?.FocusManager?.GetFocusedElement() as Control;
+            Require(next is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }
+                && row.IsVisualAncestorOf(next) && !stops.Contains(next),
+                $"Tab from {from.Name} reached {next?.Name ?? "no control"} before Open in reader.");
+            stops.Add(next!);
+        }
+        for (int index = stops.Count - 1; index > 0; index--)
+        {
+            Press(stops[index], Key.Tab, KeyModifiers.Shift);
+            Require(stops[index - 1].IsFocused, $"Shift+Tab from {stops[index].Name} did not return to {stops[index - 1].Name}.");
+        }
     }
 
     private static KeyEventArgs Press(Control control, Key key, KeyModifiers modifiers = KeyModifiers.None)
