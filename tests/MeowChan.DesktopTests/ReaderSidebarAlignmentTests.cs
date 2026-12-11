@@ -3,9 +3,11 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
 using static MeowChan.DesktopTests.ReaderMediaSidebarLayoutTests;
 
 namespace MeowChan.DesktopTests;
@@ -13,6 +15,74 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ReaderSidebarAlignmentTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PostsAndSavedMediaUseTheSameTwoHeaderRows(bool largeReader, bool listShown)
+    {
+        using ReaderArchiveTestFixture archive = new();
+        ArchivedThreadView thread = await archive.CaptureAsync(new("offline", "reader", "1"), "Header rows",
+            [new("1", 0, PostFieldPresence.All, Html: "Test post")]);
+        archive.Run(page =>
+        {
+            page.ArchiveThreadListHiddenPreference = !listShown;
+            page.ReaderLargeThreadListShownPreference = listShown;
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = true, SidebarAlways = true });
+            ReaderArchiveTestFixture.Load(page, thread);
+            Control content = largeReader ? page.DetachReader() : page;
+            Window window = new() { Content = content, Width = 1920, Height = 1000 };
+            try
+            {
+                window.Show();
+                foreach (MediaSidebarPlacement edge in new[]
+                    { MediaSidebarPlacement.Left, MediaSidebarPlacement.Right, MediaSidebarPlacement.Top, MediaSidebarPlacement.Bottom })
+                {
+                    page.ApplyMediaSidebarPlacement(edge, save: false);
+                    ContextGestures.Settle(window);
+                    ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+                    Assert.True(page.IsMediaSidebarShown);
+                    sidebar.Describe("No. 1", "fixture.png", "", true);
+                    sidebar.DescribeMediaHeader("/reader/ · No. 1");
+                    foreach (string tab in new[] { "ArchivePostsTab", "ArchiveMediaTab" })
+                    {
+                        Find<TabControl>("ArchiveContentTabs").SelectedItem = Find<TabItem>(tab);
+                        ContextGestures.Settle(window);
+                        Rect head = In(Find<HeaderBar>("ReaderHeaderBar"));
+                        Rect tools = In(Find<Grid>("ReaderToolbarRow"));
+                        Rect body = In(Find<Border>("ArchiveReaderContent"));
+                        Assert.Equal(WorkspaceMetrics.InputHeight, head.Height, 1);
+                        Assert.Equal(WorkspaceMetrics.Space8, tools.Top - head.Bottom, 1);
+                        Assert.Equal(WorkspaceMetrics.InputHeight, tools.Height, 1);
+                        Assert.Equal(WorkspaceMetrics.Space8, body.Top - tools.Bottom, 1);
+                        if (edge != MediaSidebarPlacement.Top)
+                            Assert.Equal(largeReader ? 0 : WorkspaceMetrics.Space12, head.Top, 1);
+                        if (edge is MediaSidebarPlacement.Left or MediaSidebarPlacement.Right)
+                        {
+                            Assert.Equal(head.Top, In(sidebar.HeaderRow).Top, 1);
+                            Assert.Equal(head.Center.Y, In(sidebar.Title).Center.Y, 1);
+                        }
+                        if (listShown)
+                        {
+                            Rect search = In(Find<Control>("ArchiveSearchText"));
+                            Assert.Equal(head.Top, search.Top, 1);
+                            Assert.Equal(head.Center.Y, search.Center.Y, 1);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (largeReader) { window.Content = null; page.AttachReader(content); }
+                window.Close();
+            }
+
+            T Find<T>(string name) where T : Control => Assert.IsAssignableFrom<T>(page.FindControl<Control>(name));
+            Rect In(Control control) => new(control.TranslatePoint(default, content)!.Value, control.Bounds.Size);
+        }, hosted: true);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

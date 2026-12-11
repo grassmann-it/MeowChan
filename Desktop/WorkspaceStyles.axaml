@@ -4654,7 +4654,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <Style Selector="controls|HeaderBar.reader-thread-header">
-        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Card}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
     </Style>
     <Style Selector="controls|HeaderBar.reader-origin-header">
         <Setter Property="Margin" Value="{DynamicResource Workspace.Inset.ReaderOriginHeader}" />

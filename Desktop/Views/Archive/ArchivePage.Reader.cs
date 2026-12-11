@@ -503,7 +503,7 @@ public partial class ArchivePage
             ReaderHostingStep("detach.12");
             WireReaderSurface(pane);
             ReaderHostingStep("detach.13");
-            pane.Margin = new Thickness(16);
+            pane.Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, WorkspaceMetrics.Space16);
             ReaderHostingStep("detach.14");
             UpdateReaderOriginChrome();
             ReaderHostingStep("detach.15");

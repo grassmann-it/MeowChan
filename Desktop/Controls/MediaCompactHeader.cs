@@ -146,6 +146,12 @@ internal sealed class MediaCompactHeader : Grid
         ToolTip.SetTip(Meta, location);
     }
 
+    internal void AlignTitleWithInputRow()
+    {
+        RowDefinitions[0].Height = new GridLength(WorkspaceMetrics.InputHeight);
+        _title.VerticalAlignment = VerticalAlignment.Center;
+    }
+
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)
     {
         _actions.Children.Remove(favorite);

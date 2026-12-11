@@ -388,12 +388,12 @@
                 </archive:ArchiveFilterListLayout>
             </Grid>
             <GridSplitter x:Name="ArchiveSplitter" Grid.Column="1" Width="6" ResizeDirection="Columns" PointerReleased="OnArchiveSplitReleased" KeyUp="OnArchiveSplitKeyUp" />
-            <Grid x:Name="ArchiveReaderPane" Grid.Column="2" RowSpacing="{StaticResource Workspace.Space.8}">
+            <Grid x:Name="ArchiveReaderPane" Grid.Column="2" RowSpacing="{StaticResource Workspace.Layout.Space.ControlGap}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
+                <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Layout.Space.ControlGap}">
                     <controls:HeaderBar x:Name="ReaderHeaderBar" Classes="reader-thread-header">
                         <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Classes="reader-origin-button" Content="Media" IsVisible="False" Click="OnMediaReturnClick" />
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />

@@ -281,6 +281,7 @@ public partial class ArchivePage
         CreateSidebarVideo(sidebar);
         // r93: the shared stage (no compact head in the picture, no frame, no filmstrip) with the shared bar under it.
         MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu);
+        sidebar.HeaderRow.AlignTitleWithInputRow();
         stageBar.Step = StepMediaSidebarStage;
         sidebar.SingleClickActs = true;
         sidebar.LocalPictureExposureChanged = () =>

@@ -143,7 +143,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Rect tabsBox = Within(tabs, header);
                 if (width >= 776) Assert.False(tabRow.IsStacked);
                 if (!tabRow.IsStacked)
-                    Assert.True(header.Bounds.Height == 48,
+                    Assert.True(header.Bounds.Height == WorkspaceMetrics.InputHeight,
                         $"{language}, {width} DIP: header {header.Bounds.Height}, back {back.Bounds.Height}, title {titleBox.Height}, status {statusBox.Height}, tabs {tabsBox.Height}");
                 Assert.Single(title.TextLayout.TextLines);
                 Assert.Single(status.LabelControl.TextLayout.TextLines);
