@@ -68,7 +68,7 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
     }
 
-    internal void UseDockStageHeader(params Button[] stageActions)
+    private void UseDockStageHeader(params Button[] stageActions)
     {
         if (_closeFace.Child is ThemeVariantScope scope) scope.Child = null;
         _closeFace.Child = null;

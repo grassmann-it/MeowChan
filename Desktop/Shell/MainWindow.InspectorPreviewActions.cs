@@ -121,7 +121,8 @@ public partial class MainWindow
     }
 
     private ContextMenu BuildInspectorMediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
-        Action openGallery, Action? showInThread, Func<MediaMenuAction, bool>? exclude = null, Func<Task>? rateAndTag = null)
+        Action openGallery, Action? showInThread, Func<MediaMenuAction, bool>? exclude = null, Func<Task>? rateAndTag = null,
+        IReadOnlyList<Control>? extraItems = null)
     {
         bool Current() => !_isClosing && current() && _session.AllowsLocalMediaThread(entry.Key.Thread);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()
@@ -133,7 +134,7 @@ public partial class MainWindow
         if (rateAndTag != null) handlers[MediaMenuAction.RateAndTag] = rateAndTag;
         return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry), Current, handlers,
             present: MediaFileActions.IsPresent(entry), hasPost: entry.Post != null,
-            hasProviderPost: GalleryProviderPostUrl(entry) != null, exclude: exclude,
+            hasProviderPost: GalleryProviderPostUrl(entry) != null, exclude: exclude, extraItems: extraItems,
             configure: facts => ResolvedMediaMenuFacts(facts, entry));
     }
 

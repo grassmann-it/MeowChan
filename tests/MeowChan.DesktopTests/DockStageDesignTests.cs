@@ -45,8 +45,8 @@ public sealed class DockStageDesignTests
     public void LongTitleAndOriginLeaveTheDetailHeadButtonsInTheirSlots() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
-            ReaderMediaSidebar stage = InspectorStagePicture.Create("TestStage", docked: true);
-            stage.UseDockStageHeader();
+            ReaderMediaSidebar stage = new();
+            stage.AttachMediaPostDock((picture, _, _, _) => new MediaPostDock(picture, new MediaPostRepliesView(includeOpening: true)));
             string title = new string('M', 130) + ".png";
             string origin = "/wg/ · " + new string('w', 140);
             stage.Describe("", title, "240 MiB", canOpen: true);

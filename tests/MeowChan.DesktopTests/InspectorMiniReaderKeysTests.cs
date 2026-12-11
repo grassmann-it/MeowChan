@@ -968,9 +968,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Assert.False(bar.OnRow(bar.Queue));
                 Assert.Equal(width >= 320, bar.OnRow(bar.Reader));
                 Assert.DoesNotContain(actions, Label);
-                Assert.Equal(48, stage.HeaderRow.Bounds.Height, 0);
-                Assert.True(stage.HeaderRow.IsVisualAncestorOf(stage.Close));
-                Assert.False(stage.HeaderRow.IsVisualAncestorOf(bar.Favorite));
+                Assert.False(stage.HeaderRow.IsEffectivelyVisible);
+                Assert.True(bar.IsVisualAncestorOf(bar.Favorite));
                 AssertStageBarLayout(bar);
                 Assert.True(stage.TranslatePoint(new Point(0, stage.Bounds.Height), bar)!.Value.Y <= 0.5,
                     "The stage picture must end above the action row.");
@@ -1550,10 +1549,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => media.SelectedIndex == 5 && media.ContainerFromIndex(5) is ListBoxItem,
                 "stepping to the last medium and revealing its tile");
 
-            // Close button (✕) closes the stage and returns focus to the grid without re-selecting.
-            Button closeStage = stageHost.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "InspectorMediaStageClose");
-            Assert.True(closeStage.Focus());
-            closeStage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // The stage menu closes the stage and returns focus to the grid without re-selecting.
+            var stageBar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
+            ToggleButton stageMore = Assert.IsType<ToggleButton>(stageBar.Actions.More);
+            await ClickStageControlAsync(window, downloads, stageMore);
+            var menu = Assert.IsType<ContextMenu>(stageMore.ContextMenu);
+            MenuItem closeStage = StageMenuItem(menu, "detail.stageClose");
+            Assert.True(closeStage.Command!.CanExecute(null));
+            closeStage.Command.Execute(null);
             downloads.Layout();
             Assert.False(stageHost.IsEffectivelyVisible);
             Assert.Equal(-1, media.SelectedIndex);
@@ -2605,7 +2608,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
                     ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
                     InspectorStageBar bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
-                    Control closeStage = stageHost.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "InspectorMediaStageClose");
+                    ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
 
                     foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
                     {
@@ -2618,7 +2621,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                             downloads.Layout();
 
                             Assert.Equal(Texts.T("detail.stage"), AutomationProperties.GetName(stage));
-                            Assert.Equal(Texts.T("detail.stageClose"), AutomationProperties.GetName(closeStage));
+                            await ClickStageControlAsync(window, downloads, more);
+                            ContextMenu stageMenu = Assert.IsType<ContextMenu>(more.ContextMenu);
+                            Assert.Equal(Texts.T("detail.stageClose"), StageMenuItem(stageMenu, "detail.stageClose").Header);
+                            stageMenu.Close();
                             Assert.Equal(Texts.T("detail.stageResize"), AutomationProperties.GetName(grip));
 
                             Assert.True(Within(stageHost, inspector), $"Stage overflowed dock in {language}/{variant} (bottom={bottom}).");

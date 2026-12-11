@@ -27,7 +27,6 @@ public partial class MainWindow
     internal ReaderInlineVideoSlot? InspectorMediaStageVideo { get; private set; }
     private ItemStepper? _inspectorMediaPosition;
     private InspectorStageBar? _inspectorStageBar;
-    private PanelCloseButton? _inspectorMediaStageClose;
     private (int Index, int Count)? _lastInspectorMediaPosition;
     private Control? _inspectorMediaStagePictureHost;
     private ContextMenuHost? _inspectorStageMenu;
@@ -118,7 +117,6 @@ public partial class MainWindow
     private void LocalizeInspectorMediaStage()
     {
         InspectorMediaStageGrip.SetText(Texts.T("detail.stageResize"), Texts.T("detail.stageResizeHint"));
-        _inspectorMediaStageClose?.LocalizeWithEscape(Texts.T("detail.stageClose"));
         if (InspectorMediaStage is { } stage)
         {
             stage.Localize();
@@ -366,20 +364,6 @@ public partial class MainWindow
             if (view.IsLocalPictureExposed) PlayInspectorStageVideo();
         };
 
-        PanelCloseButton close = view.Close;
-        close.Name = "InspectorMediaStageClose";
-        view.CloseKey = "detail.stageClose";
-        view.ToggleCommandId = null;
-        view.UseDockStageHeader(view.InfoToggle);
-        view.SettingsButton.IsVisible = false;
-        AutomationProperties.SetAutomationId(close, close.Name);
-        close.LocalizeWithEscape(Texts.T("detail.stageClose"));
-        close.Click += (_, e) =>
-        {
-            e.Handled = true;
-            CloseInspectorMediaStage();
-        };
-
         ItemStepper position = new("InspectorMediaPosition", "InspectorMediaPrevious", "InspectorMediaNext")
         {
             ShowGroupIcon = false, IsVisible = false
@@ -418,7 +402,6 @@ public partial class MainWindow
         _inspectorMediaStagePictureHost = picture;
         _inspectorMediaPosition = position;
         _inspectorStageBar = navigation;
-        _inspectorMediaStageClose = close;
         _inspectorMediaStageUpdate = update;
         InspectorMediaStageVideo = video;
         InspectorMediaStage = view;
@@ -433,7 +416,7 @@ public partial class MainWindow
     private void SizeInspectorMediaStagePicture()
     {
         if (InspectorMediaStage is { } view && _inspectorMediaStagePictureHost is { } picture)
-            view.SetDockPictureHeight(Math.Max(0, picture.Bounds.Height - DockStageMetrics.HeaderHeight), _config.InspectorMediaHeightPercent);
+            view.SetDockPictureHeight(picture.Bounds.Height, _config.InspectorMediaHeightPercent);
     }
 
     private bool CanPresentInspectorMedia(GalleryEntry entry) => InspectorMediaBody.IsEffectivelyVisible
@@ -470,8 +453,6 @@ public partial class MainWindow
             string dimensions = entry.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
                 ? MediaFactGrid.FormatDimensions(width, height) : string.Empty;
             view.Describe(string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
-            view.DescribeMediaHeader(string.IsNullOrEmpty(entry.Post?.PostId) ? $"/{entry.Key.Thread.Board}/"
-                : $"/{entry.Key.Thread.Board}/ · #{entry.Post.PostId}");
             view.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
             view.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
                 () => ReferenceEquals(_inspectorStagedEntry, entry) && CanPresentInspectorStage(entry)), video);
@@ -544,9 +525,20 @@ public partial class MainWindow
             if (!TryInspectMediaPost(entry, fromStage: true))
                 OpenActions.Start(() => RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, Current), "inspector.media-stage-action");
         }
+        MenuItem closeStage = new()
+        {
+            Tag = "detail.stageClose",
+            Header = Texts.T("detail.stageClose"),
+            Icon = WorkspaceIcons.Create(WorkspaceIcons.Close),
+            Command = new DelegateCommand(() =>
+            {
+                CloseInspectorMediaStage();
+                _inspectorStagePendingFocus = true;
+            }, Current)
+        };
         return BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
             entry.Post != null ? ShowInThread : null, overflow ? OnToolbar : null,
-            () => OpenInspectorMediaRateAndTagAsync(entry, bar.RateAndTag, Current));
+            () => OpenInspectorMediaRateAndTagAsync(entry, bar.RateAndTag, Current), extraItems: [closeStage]);
     }
 
     private void PresentInspectorMediaPosition()
