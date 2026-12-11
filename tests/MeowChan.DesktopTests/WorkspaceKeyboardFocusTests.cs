@@ -186,7 +186,9 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
             output.WriteLine($"Visible focus rings after Tab={rings.Length}; adorned elements=" +
                 string.Join(", ", rings.Select(ring => DescribeElement(AdornerLayer.GetAdornedElement(ring)))));
             Assert.True(tabs.Post.IsFocused, afterTab);
-            Assert.Single(rings);
+            WorkspaceFocusRing ring = Assert.Single(rings);
+            Assert.Same(tabs.Post, AdornerLayer.GetAdornedElement(ring));
+            Assert.Equal(ColorOf(Token("Workspace.FocusRing")), ColorOf(ring.BorderBrush));
             Assert.Equal(ColorOf(Token("Workspace.AccentSurface")), ColorOf(presenter.Background));
         }
         finally { window.Close(); }

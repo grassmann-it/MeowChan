@@ -3652,6 +3652,7 @@
     <Style Selector="ToggleButton.segment-single">
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>
     <Style Selector=":is(Panel).compact-sidebar > ToggleButton.segment">
         <Setter Property="Width" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" />

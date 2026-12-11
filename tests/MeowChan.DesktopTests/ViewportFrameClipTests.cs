@@ -462,10 +462,8 @@ public sealed class ViewportFrameClipTests
 
     private static void CheckInsetFocusEdges(Window window, SKBitmap before, SKBitmap after, Rect item, Rect viewport, Edge? clipped = Edge.Top)
     {
-        bool highContrast = window.Classes.Contains(ThemeRuntime.HighContrastClass);
-        string focusToken = highContrast ? WorkspaceTokens.FocusRing : "Workspace.Accent";
-        Assert.True(window.TryFindResource(focusToken, window.ActualThemeVariant, out object? accent), focusToken);
-        SKColor stroke = BrushColor(accent);
+        Assert.True(window.TryFindResource(WorkspaceTokens.FocusRing, window.ActualThemeVariant, out object? brush), WorkspaceTokens.FocusRing);
+        SKColor stroke = BrushColor(brush);
         double scale = window.RenderScaling;
         foreach (Edge edge in new[] { Edge.Top, Edge.Bottom, Edge.Left, Edge.Right })
         {
@@ -487,9 +485,9 @@ public sealed class ViewportFrameClipTests
             }
 
             double minimum = Math.Max(visible.Width, visible.Height) * scale / 2;
-            int accentPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == stroke && before.GetPixel(x, y) != stroke);
-            Assert.True(accentPixels >= minimum,
-                $"The {edge} focus stroke needs at least {minimum} new accent pixels in {visible} at {scale:P0}. Found {accentPixels}.");
+            int focusPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == stroke && before.GetPixel(x, y) != stroke);
+            Assert.True(focusPixels >= minimum,
+                $"The {edge} focus stroke needs at least {minimum} new focus-ring pixels in {visible} at {scale:P0}. Found {focusPixels}.");
         }
     }
 
