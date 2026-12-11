@@ -169,9 +169,15 @@ public sealed class BooruSearchTabsViewToggleTests
             Settle();
             var panel = Find<Control>("BooruMediaSidebar");
             Assert.True(toggle.IsChecked == true && panel.IsEffectivelyVisible);
-            Near(page.Bounds.Width - 12, Bounds(panel).Right);
-            Near(8, Bounds(panel).Left - Bounds(view.Gallery.Stage).Right);
-            Assert.True(Bounds(view.Gallery.Stage).Width >= 480 - tolerance);
+            Rect stage = Bounds(view.Gallery.Stage);
+            Rect column = Bounds(view.DetailsPaneFocusScope);
+            Rect details = Bounds(panel);
+            string edges = $"Closed stage: {closed}; open stage: {stage}; details column: {column}; sidebar: {details}";
+            Assert.True(Math.Abs(closed.Right - column.Right) <= tolerance, edges);
+            Assert.True(Math.Abs(column.Right - details.Right) <= tolerance, edges);
+            Near(page.Bounds.Width - 12, details.Right);
+            Near(8, details.Left - stage.Right);
+            Assert.True(stage.Width >= 480 - tolerance);
             Assert.True(Find<Button>("BooruMediaTagsFlyoutButton").Focus());
             toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Settle();
