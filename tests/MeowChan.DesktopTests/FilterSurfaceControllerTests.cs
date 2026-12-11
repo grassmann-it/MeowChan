@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 
@@ -9,6 +11,7 @@ namespace MeowChan.DesktopTests;
 
 // The behaviour the archive and the media filter surfaces share. Controls without an Avalonia application or a window:
 // the keyboard focus return needs a real TopLevel and stays with the native filter-surface smokes.
+[Collection("Avalonia global state")]
 public sealed class FilterSurfaceControllerTests
 {
     private static (FilterSurfaceController Controller, FilterToggleButton Toggle, Border Surface) Make(bool drivesVisibility, Func<bool>? ended = null, bool overlay = true)
@@ -210,4 +213,94 @@ public sealed class FilterSurfaceControllerTests
             }
             finally { page.EndLifetime(); }
         });
+
+    [Theory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public void FractionalScalingRoundingKeepsTheInlineArchiveFilterWithoutLayoutCycles(double scale) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
+            const double layoutWidth = 400;
+            const double layoutHeight = 600;
+            // inlineHeight = 600 - 392.4 - 8 = 199.6. At both 1.25x (249.5 -> 250 px) and 1.5x (299.4 -> 300 px),
+            // Avalonia rounds DesiredSize.Height up to 200 DIP, so _resultsTop + reserve = 600.4 DIP (+0.4 DIP).
+            const double reserve = 392.4;
+            FillingFilter filter = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 10, IsVisible = false };
+            Border results = new();
+            ArchiveFilterListLayout layout = new()
+            {
+                Width = layoutWidth,
+                Height = layoutHeight,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                ReserveResultsHeight = _ => reserve
+            };
+            layout.Children.Add(filter);
+            layout.Children.Add(results);
+            layout.Children.Add(new Border { IsVisible = false });
+
+            Window window = new() { Width = 500, Height = 700, Content = layout };
+            try
+            {
+                window.Show();
+                window.SetRenderScaling(scale);
+                ContextGestures.Settle(window);
+                Assert.Equal(scale, window.RenderScaling);
+                Rect closed = results.Bounds;
+
+                filter.IsVisible = true;
+                ContextGestures.Settle(window);
+
+                Assert.True(filter.UseLayoutRounding);
+                Assert.Equal(scale, LayoutHelper.GetLayoutScale(filter));
+                Assert.True(layout.IsMeasureValid && layout.IsArrangeValid);
+                Assert.Equal(200, filter.DesiredSize.Height, precision: 6);
+                Assert.Equal(layoutHeight + 0.4, filter.DesiredSize.Height + WorkspaceMetrics.Space8 + reserve, precision: 6);
+                Assert.Equal(200, filter.Bounds.Bottom, precision: 6);
+                Assert.Equal(208, results.Bounds.Top, precision: 6);
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+                Assert.False(filter.Bounds.Intersects(results.Bounds));
+                Assert.Equal(closed.Bottom, results.Bounds.Bottom, precision: 6);
+                cycles.AssertNoCycles($"archive filter inline rounding at {scale}x");
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ArrangingAtAClearlySmallerFinalHeightFallsBackToOverlay()
+    {
+        const double width = 400;
+        const double measuredHeight = 600;
+        const double finalHeight = 500;
+        const double reserve = 392.4;
+        FillingFilter filter = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 10 };
+        Border results = new();
+        ArchiveFilterListLayout layout = new() { ReserveResultsHeight = _ => reserve };
+        layout.Children.Add(filter);
+        layout.Children.Add(results);
+        layout.Children.Add(new Border { IsVisible = false });
+
+        layout.Measure(new Size(width, measuredHeight));
+        layout.Arrange(new Rect(0, 0, width, measuredHeight));
+        Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+        Assert.Equal(208, results.Bounds.Top, precision: 6);
+
+        layout.Arrange(new Rect(0, 0, width, finalHeight));
+
+        Assert.True(layout.IsMeasureValid);
+        Assert.Equal(new Rect(0, 0, width, finalHeight), results.Bounds);
+        Assert.True(filter.Bounds.Intersects(results.Bounds));
+        Assert.Equal(0, filter.Bounds.Top);
+        Assert.True(filter.Bounds.Bottom <= finalHeight);
+        Assert.True(filter.ZIndex > results.ZIndex);
+    }
+
+    private sealed class FillingFilter : Control
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsFinite(availableSize.Width) ? availableSize.Width : 300,
+                double.IsFinite(availableSize.Height) ? availableSize.Height : 560);
+    }
 }
