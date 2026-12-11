@@ -760,7 +760,10 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
                 config.PersonalAppearance = importedAppearance;
                 ReaderSettingsPreferences.Apply(page, config);
                 editor.CancelChanges();
-                Assert.Null(editor.SelectedReadingFontSize);
+                NumericUpDown exactSize = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
+                ComboBox preset = editor.FindControl<ComboBox>("ReadingFontSizeInput")!;
+                Assert.Equal(20m, exactSize.Value);
+                Assert.Equal(20m, editor.ReaderFontDip);
 
                 bool toggledShortcutHelp = !config.ShowShortcutHelp;
                 editor.ShowShortcutHelp = toggledShortcutHelp;
@@ -769,8 +772,12 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
                 Assert.Equal(toggledShortcutHelp, config.ShowShortcutHelp);
                 Assert.Equal(20, config.PersonalAppearance.ReaderFontDip);
                 Assert.Equal(20d, body.FontSize);
+                Assert.Null(editor.SelectedReadingFontSize);
+                Assert.Equal(-1, preset.SelectedIndex);
 
-                editor.SelectedReadingFontSize = editor.ReadingFontSizeChoices.Single(choice => choice.Value == "Normal");
+                preset.SetCurrentValue(ComboBox.SelectedItemProperty,
+                    editor.ReadingFontSizeChoices.Single(choice => choice.Value == "Normal"));
+                Assert.Equal(15m, exactSize.Value);
                 Assert.True(editor.HasUnsavedChanges);
                 Save(editor);
                 window.UpdateLayout();

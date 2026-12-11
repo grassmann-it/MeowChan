@@ -133,6 +133,9 @@ public partial class SettingsEditor
             _personalAppearanceDraft = config.PersonalAppearance;
             _readingFontSizeEdited = false;
             _importedReadingFontSize = null;
+            // Synchronize the selection before RefreshChoices replaces the bound items.
+            // A custom DIP size has no preset to carry over from the previous draft.
+            SetReadingFontSizeChoiceWithoutDraftEdit(Choice(ReadingFontSizeChoices, config.EffectiveReadingFontSizeChoice));
         }
         UiTextPercent = config.UiTextPercent;
         MotionDurationPercent = config.MotionDurationPercent;
@@ -331,8 +334,8 @@ public partial class SettingsEditor
         _readingFontSizeEdited = true;
         if (PersonalAppearanceDraft.ReaderFontDip != null)
             _personalAppearanceDraft = PersonalAppearanceDraft with { ReaderFontDip = null };
-        if (_importedReadingFontSize != null)
-            SetReaderFontDip((int)ThemeCustomization.EffectiveReaderFontDip(choice, null));
+        SetReaderFontDip((int)ThemeCustomization.EffectiveReaderFontDip(choice, null));
+        ClearResetNumberError(ReaderFontDipInput);
         RaisePersonalAppearanceResetAvailability();
     }
 
