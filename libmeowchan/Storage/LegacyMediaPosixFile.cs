@@ -302,9 +302,9 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         // Test syncing support before recording intent, then repeat validation at the destructive boundary.
         FlushDirectory(stage);
         commitIntent();
-        if (ReadEvidence(file, token) != expected) throw new LegacyTrashRecoveryRequiredException();
+        // After the durable intent, finish verification and deletion even if the caller cancels.
+        if (ReadEvidence(file, CancellationToken.None) != expected) throw new LegacyTrashRecoveryRequiredException();
         VerifyNamesAndIdentity();
-        token.ThrowIfCancellationRequested();
         // The owned 0700 stage is the deletion boundary. Linux may not supply a birth ID:
         // the held file, length and SHA-256 are checked again after recording the intent.
         // A same-UID writer can still race this name-based syscall. An ambiguous result

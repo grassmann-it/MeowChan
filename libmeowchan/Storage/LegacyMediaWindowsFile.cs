@@ -172,12 +172,10 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             : new(LegacyTrashNativeOutcome.ReturnConflict);
     }
 
-    public void Purge() => Purge(CancellationToken.None);
-
-    private void Purge(CancellationToken token)
+    public void Purge()
     {
         RequireConfirmedFile();
-        DeleteVerifiedHandle(_file, token);
+        DeleteVerifiedHandle(_file);
         _finished = true;
         // POSIX disposition removes this opened link when its handle closes, even if a metadata handle remains open.
         _file.Dispose();
@@ -204,10 +202,10 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         if (commitIntent == null) return;
 
         commitIntent();
-        if (ReadEvidence(payload._file, token).Evidence != snapshot.Evidence)
+        if (ReadEvidence(payload._file, CancellationToken.None).Evidence != snapshot.Evidence)
             throw new LegacyTrashRecoveryRequiredException();
         VerifyNames();
-        payload.Purge(token);
+        payload.Purge();
         if (!HasOnlyEntries(stage)) throw new LegacyTrashRecoveryRequiredException();
 
         void VerifyNames()
