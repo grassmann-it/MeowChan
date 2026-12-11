@@ -44,9 +44,13 @@ public partial class SettingsEditor
     public string AdaptiveRecheckStartLabel => Texts.T("settings.adaptiveRecheckStart");
     public string AdaptiveRecheckMinimumLabel => Texts.T("settings.adaptiveRecheckMinimum");
     public string AdaptiveRecheckMaximumLabel => Texts.T("settings.adaptiveRecheckMaximum");
-    public string AdaptiveRecheckStartHelp => FieldHelp(nameof(AdaptiveRecheckStartSecondsInput), SecondsHelp);
-    public string AdaptiveRecheckMinimumHelp => FieldHelp(nameof(AdaptiveRecheckMinimumSecondsInput), SecondsHelp);
-    public string AdaptiveRecheckMaximumHelp => FieldHelp(nameof(AdaptiveRecheckMaximumSecondsInput), SecondsHelp);
+    public string RecheckTimerHint => DefaultAndRange(ResetDefaults.Values.RecheckTimer, RecheckTimerInput.Minimum, RecheckTimerInput.Maximum);
+    public string AdaptiveRecheckStartHint => DefaultAndRange(ResetDefaults.Values.AdaptiveRecheckStartSeconds, AdaptiveRecheckLowerBound, AdaptiveRecheckUpperBound);
+    public string AdaptiveRecheckMinimumHint => DefaultAndRange(ResetDefaults.Values.AdaptiveRecheckMinimumSeconds, AdaptiveRecheckLowerBound, AdaptiveRecheckUpperBound);
+    public string AdaptiveRecheckMaximumHint => DefaultAndRange(ResetDefaults.Values.AdaptiveRecheckMaximumSeconds, AdaptiveRecheckLowerBound, AdaptiveRecheckUpperBound);
+    public string AdaptiveRecheckStartHelp => FieldHelp(nameof(AdaptiveRecheckStartSecondsInput), SecondsHelp + ". " + AdaptiveRecheckStartHint);
+    public string AdaptiveRecheckMinimumHelp => FieldHelp(nameof(AdaptiveRecheckMinimumSecondsInput), SecondsHelp + ". " + AdaptiveRecheckMinimumHint);
+    public string AdaptiveRecheckMaximumHelp => FieldHelp(nameof(AdaptiveRecheckMaximumSecondsInput), SecondsHelp + ". " + AdaptiveRecheckMaximumHint);
 
     private void LoadAdaptiveRecheckDraft(Config config)
     {
@@ -104,5 +108,6 @@ public partial class SettingsEditor
 
     private void RaiseAdaptiveRecheckTextsChanged() => Raise(
         [nameof(AdaptiveRecheckEnabledLabel), nameof(AdaptiveRecheckHint), nameof(AdaptiveRecheckStartLabel),
-            nameof(AdaptiveRecheckMinimumLabel), nameof(AdaptiveRecheckMaximumLabel)]);
+            nameof(AdaptiveRecheckMinimumLabel), nameof(AdaptiveRecheckMaximumLabel), nameof(RecheckTimerHint),
+            nameof(AdaptiveRecheckStartHint), nameof(AdaptiveRecheckMinimumHint), nameof(AdaptiveRecheckMaximumHint)]);
 }

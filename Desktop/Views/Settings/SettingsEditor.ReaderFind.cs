@@ -18,7 +18,8 @@ public partial class SettingsEditor
     public decimal ReaderFindHistoryLimitMinimum => Config.ReaderFindHistoryLimitMinimum;
     public decimal ReaderFindHistoryLimitMaximum => Config.ReaderFindHistoryLimitMaximum;
     public string ReaderFindHistoryLimitLabel => Texts.T("readerFind.historyLimit");
-    public string ReaderFindHistoryLimitHint => Texts.T("readerFind.historyLimitHint");
+    public string ReaderFindHistoryLimitHint => Texts.T("readerFind.historyLimitHint") + " "
+        + DefaultAndRange(ResetDefaults.Values.ReaderFindHistoryLimit, ReaderFindHistoryLimitMinimum, ReaderFindHistoryLimitMaximum);
     public string ReaderFindHistoryLimitHelp => FieldHelp(nameof(ReaderFindHistoryLimitInput), ReaderFindHistoryLimitHint);
 
     private void LoadReaderFindHistoryDraft(Config config)
