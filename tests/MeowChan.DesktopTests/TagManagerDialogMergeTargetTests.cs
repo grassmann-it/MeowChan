@@ -5,11 +5,11 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 
@@ -33,7 +33,7 @@ public sealed class TagManagerDialogMergeTargetTests
             (name, revision, token) => Task.FromResult(store.RemoveAlias(name, revision, token))));
 
     [Fact]
-    public void TwoTargetsWithTheSamePrefixAreToldApartBeforeConfirming() => BooruComponentDispatcher.Run(() =>
+    public void TwoTargetsWithTheSamePrefixAreToldApartBeforeConfirming() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize(); Texts.SetLanguage("en");
@@ -42,17 +42,22 @@ public sealed class TagManagerDialogMergeTargetTests
         PrivateTagStore store = new(temp.Path, lease);
         TagId first = store.Define(Prefix + "-one").Tag, second = store.Define(Prefix + "-two").Tag;
         long revision = store.ReadSnapshot().Revision;
-        TagManagerDialog dialog = new(Manager(store)) { Width = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Width };
+        Window owner = new() { Width = 1200, Height = 800 };
+        TagManagerDialog dialog = new(Manager(store))
+        {
+            Width = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Width,
+            Classes = { MotionPolicy.OffClass }
+        };
+        owner.Show();
+        Task shown = dialog.ShowDialog(owner);
         try
         {
-            dialog.Show();
             dialog.PlatformImpl!.Activated?.Invoke();
-            dialog.UpdateLayout();
+            ContextGestures.Settle(dialog);
             foreach (TagManagerRow row in dialog.Session.Rows) dialog.List.SelectedItems!.Add(row);
-            Dispatcher.UIThread.RunJobs();
+            ContextGestures.Settle(dialog);
             Assert.True(dialog.MergeButton.IsEnabled);
-            Assert.True(dialog.MergeButton.Focus());
-            Press(Key.Enter, PhysicalKey.Enter);
+            ContextGestures.KeyStroke(dialog.MergeButton, Key.Enter, PhysicalKey.Enter);
             Assert.True(dialog.MergePanel.IsVisible);
             Assert.True(dialog.MergeCancelButton.IsFocused); // the safe answer stays the default
 
@@ -66,24 +71,29 @@ public sealed class TagManagerDialogMergeTargetTests
             Assert.Equal(chosen, ToolTip.GetTip(closed));
 
             // The opened selector wraps every name over several lines instead of cutting it: both entries show their different ending.
-            Assert.True(dialog.MergeTarget.Focus());
-            Assert.True(dialog.MergeTarget.IsFocused && dialog.MergeTarget.IsEffectivelyEnabled);
-            Press(Key.F4, PhysicalKey.F4);
+            dialog.MergeTarget.BringIntoView();
+            Assert.True(dialog.MergeTarget.IsEffectivelyEnabled);
+            ContextGestures.KeyStroke(dialog.MergeTarget, Key.F4, PhysicalKey.F4);
             Assert.True(dialog.MergeTarget.IsDropDownOpen);
-            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
             foreach (TagManagerRow row in dialog.Session.Rows)
             {
                 Control container = Assert.IsAssignableFrom<Control>(dialog.MergeTarget.ContainerFromItem(row));
                 TextBlock text = container.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == row.Name);
+                Assert.True(text.IsEffectivelyVisible && text.Bounds.Width > 0);
                 Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
                 Assert.False(text.TextLayout.TextLines.Any(line => line.HasCollapsed), row.Name + " was cut in the opened selector");
                 Assert.True(text.TextLayout.TextLines.Count > 1, row.Name + " should wrap");
             }
-            Press(Key.Escape, PhysicalKey.Escape);
+            Control focused = Assert.IsAssignableFrom<Control>(dialog.FocusManager?.GetFocusedElement());
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(focused));
+            root.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            root.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            ContextGestures.Settle(dialog);
             Assert.False(dialog.MergeTarget.IsDropDownOpen);
 
             // Choosing the other target with the keyboard changes the full name line, the selector's name and the preview together.
-            Press(Key.Down, PhysicalKey.ArrowDown);
+            if (dialog.MergeTarget.SelectedIndex == 0) ContextGestures.KeyStroke(dialog.MergeTarget, Key.Down, PhysicalKey.ArrowDown);
+            else ContextGestures.KeyStroke(dialog.MergeTarget, Key.Up, PhysicalKey.ArrowUp);
             string other = Assert.IsType<TagManagerRow>(dialog.MergeTarget.SelectedItem).Name;
             Assert.NotEqual(chosen, other);
             AssertTarget(other);
@@ -98,16 +108,13 @@ public sealed class TagManagerDialogMergeTargetTests
                 Assert.Contains("“" + name + "”", dialog.MergePreview.Text);
                 Assert.True(dialog.MergeTargetName.Bounds.Width <= dialog.Bounds.Width);
             }
-
-            void Press(Key key, PhysicalKey physical)
-            {
-                dialog.KeyPress(key, RawInputModifiers.None, physical, null);
-                dialog.KeyRelease(key, RawInputModifiers.None, physical, null);
-                Dispatcher.UIThread.RunJobs();
-                dialog.UpdateLayout();
-            }
         }
-        finally { dialog.Close(); }
+        finally
+        {
+            dialog.Close();
+            owner.Close();
+            await shown;
+        }
         Assert.NotEqual(first, second);
     });
 }
