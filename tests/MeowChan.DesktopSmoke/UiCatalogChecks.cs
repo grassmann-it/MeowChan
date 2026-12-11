@@ -50,57 +50,65 @@ internal static partial class UiCatalogChecks
         string modeBefore = window.SessionHost.Config.WorkspaceMode;
         _baselineMode = "Simple"; // the page images show the middle tier; the Barebones and Advanced images are the tier scenes
         UiCatalog.Begin(output);
-        SyntheticShellRows? rows = null;
-        _booru = null;
-        try
+        List<Exception> cleanup = [];
+        async Task Restore(Func<Task> step) { try { await step(); } catch (Exception exception) { cleanup.Add(exception); } }
+        async Task RestoreWorkspaceAsync()
         {
-            await PresentationChecks.SwitchModeAsync(window, _baselineMode);
-            rows = await SyntheticShellRows.CreateAsync(window, WorkViewCaptures.DownloadEntries());
-            if (scenes.Any(scene => scene.Name.StartsWith("booru", StringComparison.Ordinal)))
-            {
-                _booru = new WorkViewBooruChecks(window);
-                await _booru.InitializeAsync();
-            }
-            for (int cell = 0; cell < cells.Length; cell++)
-            {
-                (string language, string theme) = cells[cell];
-                if (Texts.Language != language) await FooterNavigationChecks.PersistLanguageAsync(window, language);
-                await WorkViewCaptures.SetThemeAsync(window, theme);
-                UiCatalog.Theme = theme;
-                await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
-                foreach (Scene scene in scenes)
-                {
-                    // Tier scenes show the layout, not colour or language: two cells (EN Light, DE Dark) cover both.
-                    if (scene.Once && cell != 0) continue;
-                    if (scene.TiersOnly && string.IsNullOrWhiteSpace(configuredCells)
-                        && !(language == "en" && theme == "Light") && !(language == "de" && theme == "Dark")) continue;
-                    try
-                    {
-                        await scene.Run(window);
-                        Console.WriteLine("SMOKE ui catalog scene OK: " + scene.Name + " " + theme + "/" + language);
-                    }
-                    catch (Exception exception)
-                    {
-                        Console.WriteLine("SMOKE ui catalog scene FAILED: " + scene.Name + " " + theme + "/" + language + ": " + exception);
-                        UiCatalog.Skip(scene.Name, exception.GetType().Name + ": " + exception.Message.Split('\n')[0]);
-                    }
-                    await ResetAsync(window);
-                }
-            }
-        }
-        finally
-        {
-            List<Exception> cleanup = [];
-            async Task Restore(Func<Task> step) { try { await step(); } catch (Exception exception) { cleanup.Add(exception); } }
             await Restore(() => ResetAsync(window));
             await Restore(() => PresentationChecks.SwitchModeAsync(window, modeBefore));
             await Restore(() => WorkViewCaptures.SetThemeAsync(window, themeBefore));
             await Restore(() => FooterNavigationChecks.PersistLanguageAsync(window, languageBefore));
-            if (rows != null)
+        }
+
+        bool workspaceRestored = false;
+        _booru = null;
+        try
+        {
+            await PresentationChecks.SwitchModeAsync(window, _baselineMode);
+            await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window, WorkViewCaptures.DownloadEntries());
+            try
             {
-                try { await rows.DisposeAsync(); }
-                catch (Exception exception) { cleanup.Add(exception); }
+                if (scenes.Any(scene => scene.Name.StartsWith("booru", StringComparison.Ordinal)))
+                {
+                    _booru = new WorkViewBooruChecks(window);
+                    await _booru.InitializeAsync();
+                }
+                for (int cell = 0; cell < cells.Length; cell++)
+                {
+                    (string language, string theme) = cells[cell];
+                    if (Texts.Language != language) await FooterNavigationChecks.PersistLanguageAsync(window, language);
+                    await WorkViewCaptures.SetThemeAsync(window, theme);
+                    UiCatalog.Theme = theme;
+                    await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
+                    foreach (Scene scene in scenes)
+                    {
+                        // Tier scenes show the layout, not colour or language: two cells (EN Light, DE Dark) cover both.
+                        if (scene.Once && cell != 0) continue;
+                        if (scene.TiersOnly && string.IsNullOrWhiteSpace(configuredCells)
+                            && !(language == "en" && theme == "Light") && !(language == "de" && theme == "Dark")) continue;
+                        try
+                        {
+                            await scene.Run(window);
+                            Console.WriteLine("SMOKE ui catalog scene OK: " + scene.Name + " " + theme + "/" + language);
+                        }
+                        catch (Exception exception)
+                        {
+                            Console.WriteLine("SMOKE ui catalog scene FAILED: " + scene.Name + " " + theme + "/" + language + ": " + exception);
+                            UiCatalog.Skip(scene.Name, exception.GetType().Name + ": " + exception.Message.Split('\n')[0]);
+                        }
+                        await ResetAsync(window);
+                    }
+                }
             }
+            finally
+            {
+                workspaceRestored = true;
+                await RestoreWorkspaceAsync();
+            }
+        }
+        finally
+        {
+            if (!workspaceRestored) await RestoreWorkspaceAsync();
             if (_booru != null) await Restore(() => _booru.DisposeAsync().AsTask());
             await Restore(() => { UiCatalog.Finish("source-built harness run " + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm") + " UTC"); return Task.CompletedTask; });
             if (cleanup.Count > 0) Console.WriteLine("SMOKE ui catalog cleanup problems: " + string.Join(" | ", cleanup.Select(e => e.Message)));
