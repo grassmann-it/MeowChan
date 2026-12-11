@@ -109,7 +109,8 @@ internal sealed class MediaStageBar : Panel
     {
         List<Control> shown = [Previous, Position, Next];
         foreach (MediaStageSlot slot in Order)
-            if (_slots.TryGetValue(slot, out Control? control) && control.IsVisible && !(slot == MediaStageSlot.Occurrences && _narrow))
+            if (_slots.TryGetValue(slot, out Control? control) && control.IsVisible && control.IsHitTestVisible
+                && !(slot == MediaStageSlot.Occurrences && _narrow))
                 shown.Add(control);
         return shown;
     }

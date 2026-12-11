@@ -3861,7 +3861,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         if (!panel.IsVisible) downloads.CallWindow("OpenWorkspaceDetails");
         downloads.Layout();
-        downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(windowWidth >= 1900 ? 1000 : 560);
+        downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(windowWidth >= 1900 ? 1000 : 880);
         downloads.Layout();
         await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the reading layout");
         Assert.True(recent.TryRevealPost("104"));

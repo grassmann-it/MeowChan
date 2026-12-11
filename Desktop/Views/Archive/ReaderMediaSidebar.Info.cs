@@ -771,7 +771,8 @@ internal sealed partial class ReaderMediaSidebar
             head.Children.Add(_closeFace);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
-            _card.Margin = overlay || _frameOnly ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
+            // r87: a dock stage starts directly under its header (design 2.3, no inset).
+            _card.Margin = overlay || _frameOnly || _dockStage ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
         if (moveDetails)
         {

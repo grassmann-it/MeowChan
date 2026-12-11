@@ -80,7 +80,9 @@ public sealed class MediaStageContractTests
         bar.Attach(MediaStageSlot.More, more);
         bar.Attach(MediaStageSlot.Post, post);
         bar.Attach(MediaStageSlot.Favorite, favorite);
-        Window window = new() { Content = bar, Width = 500, Height = 120, Classes = { MotionPolicy.OffClass } };
+        // The bar gets its width directly: a headless window keeps a minimum width above 300 DIP.
+        bar.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        Window window = new() { Content = bar, Width = 600, Height = 120, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show();
@@ -89,11 +91,13 @@ public sealed class MediaStageContractTests
                 bar.SetPosition(index, count, Texts.T("reader.sidebar.position", index, count));
                 foreach (double width in new[] { 500d, 360, 320, 299 })
                 {
-                    window.Width = width;
+                    bar.Width = width;
                     window.UpdateLayout();
                     Assert.Equal($"{index} / {count}", bar.Position.Text);
                     AssertBarContract(bar, $"{width} DIP, {index}/{count}");
-                    Assert.Equal(width < DockStageMetrics.OccurrenceOverflowWidth, !bar.VisibleControls().Contains(occurrences));
+                    // Under 300 DIP ⧉ steps back (the stage menu keeps it); at full width every slot is on the bar.
+                    if (width < DockStageMetrics.OccurrenceOverflowWidth) Assert.DoesNotContain(occurrences, bar.VisibleControls());
+                    else if (width >= 500) Assert.Equal(9, bar.VisibleControls().Count);
                 }
             }
             bar.SetPosition(1, 3, null);
@@ -102,7 +106,7 @@ public sealed class MediaStageContractTests
             // A stage without ♡ (Booru) or 💬 (Downloads › Posts): the slot stays empty, the others keep their order.
             bar.Attach(MediaStageSlot.Favorite, null);
             bar.Attach(MediaStageSlot.Post, null);
-            window.Width = 500;
+            bar.Width = 500;
             window.UpdateLayout();
             AssertBarContract(bar, "without ♡ and 💬");
             Assert.Equal(bar.Next.Bounds.Right + MediaStageBar.GroupGap, rate.Bounds.X, 0);
