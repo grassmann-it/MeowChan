@@ -682,8 +682,8 @@ internal sealed class MediaConflictsDialog : Window
         pane.Viewport.PointerWheelChanged += (_, e) =>
         {
             if (pane.Image.Source == null || e.Delta.Y == 0) return;
-            // A plain wheel scrolls the stacked preview. Ctrl+wheel zooms either layout.
-            if (Bounds.Width < StackedWidth && !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            // A plain wheel scrolls the stacked preview; the shared zoom gesture works in either layout.
+            if (Bounds.Width < StackedWidth && !ItemActivation.IsZoomWheel(e.KeyModifiers)) return;
             Point point = e.GetPosition(pane.Viewport);
             Size bounds = pane.Viewport.Bounds.Size;
             SetView(_view.ZoomBy(Math.Pow(1.25, e.Delta.Y), pane.Dimensions,

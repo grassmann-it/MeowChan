@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
@@ -245,6 +247,18 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
                 await BooruTestSupport.WaitAsync(() => dialog.RowsForTests.Children.All(card =>
                     card.GetVisualDescendants().OfType<Image>().Count(img => img.Source != null) == 2),
                     "privacy off restores card thumbnails");
+
+                BooruReviewTestPlatform.Resize(dialog, 800);
+                Canvas viewport = Find<Canvas>(dialog, "MediaConflictActive");
+                Image preview = Assert.Single(viewport.Children.OfType<Image>());
+                WaitUntil(dialog, () => dialog.Bounds.Width < 900 && preview.Source != null && preview.Width > 0,
+                    "the stacked comparison preview is ready");
+                Point pointer = Assert.IsType<Point>(viewport.TranslatePoint(new Point(viewport.Bounds.Width / 2, 20), dialog));
+                double fittedWidth = preview.Width;
+                dialog.MouseWheel(pointer, new Vector(0, 1), RawInputModifiers.None);
+                Assert.Equal(fittedWidth, preview.Width);
+                dialog.MouseWheel(pointer, new Vector(0, 1), OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+                Assert.True(preview.Width > fittedWidth);
             }
             finally
             {
