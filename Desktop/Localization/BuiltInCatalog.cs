@@ -398,7 +398,7 @@ internal static class BuiltInCatalog
         ("detail.startupTab", "Default tab in the detail panel", "Standard-Reiter im Detailpanel"),
         ("detail.startupTabLast", "Last used", "Wie zuletzt"),
         ("detail.infoThread", "Thread information", "Thread-Informationen"),
-        ("detail.infoWatch", "Watch", "Überwachung"),
+        ("detail.infoWatch", "Watch", "Beobachtung"),
         ("detail.infoWatchRules", "Watch rules", "Watch-Regeln"),
         ("detail.infoPostFilter", "Hidden by active post filters.", "Wegen aktiver Post-Filter ausgeblendet."),
         ("detail.infoPaused", "Paused", "Pausiert"),
