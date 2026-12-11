@@ -4,6 +4,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
+using Semi.Avalonia.DataGrid;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -322,11 +324,33 @@ public sealed class NarrowShellLayoutTests : IDisposable
     // ---- the shell rows in the XAML -------------------------------------------------------------------------------
 
     [Fact]
-    public void TheSourceBoardCellShortensTheHostAndTheHeadsEndInAnEllipsis()
+    public void TheSourceAndBoardBothFitAt960Dip() => DownloadWindowFixture.Run(fixture =>
     {
-        string main = Source("Desktop/Shell/MainWindow.axaml");
-        Assert.Contains("<TextBlock Text=\"{Binding HostName}\" VerticalAlignment=\"Center\" TextTrimming=\"CharacterEllipsis\" ToolTip.Tip=\"{Binding HostName}\" />", main);
-        Assert.DoesNotContain("<Grid ColumnDefinitions=\"Auto,*\" ColumnSpacing=\"{StaticResource Workspace.Space.8}\" VerticalAlignment=\"Center\">", main);
+        const string host = "boards.4channel.org";
+        BooruReviewTestPlatform.Resize(fixture.Window, 960);
+        fixture.ShowThreads([ThreadStatusPresenterTests.Entry(3) with { HostName = host }]);
+        ContextGestures.Settle(fixture.Window);
+        Assert.Equal(960, fixture.Window.ClientSize.Width);
+        var thread = Assert.Single(fixture.Window.VisibleThreads);
+        var column = fixture.Threads.Columns.Single(c => c.SortMemberPath == "SourceBoard");
+        var cell = Assert.IsAssignableFrom<Control>(column.GetCellContent(thread));
+        var labels = cell.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        var source = Assert.Single(labels, label => label.Text == host);
+        var board = Assert.Single(labels, label => label.Text == thread.BoardLabel);
+        foreach (var label in new[] { source, board })
+        {
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            var bounds = new Rect(label.TranslatePoint(default, fixture.Threads)!.Value, label.Bounds.Size);
+            Assert.True(new Rect(fixture.Threads.Bounds.Size).Contains(bounds));
+        }
+        Assert.True(source.Bounds.Right <= board.Bounds.Left);
+        return Task.CompletedTask;
+    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+
+    [Fact]
+    public void TheColumnHeadingsEndInAnEllipsis()
+    {
         Assert.Contains("<Style Selector=\"DataGridColumnHeader TextBlock\"><Setter Property=\"TextTrimming\" Value=\"CharacterEllipsis\" /></Style>",
             Source("Desktop/WorkspaceStyles.axaml"));
     }

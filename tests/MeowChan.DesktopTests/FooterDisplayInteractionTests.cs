@@ -209,6 +209,36 @@ public sealed class FooterDisplayInteractionTests
         finally { session.BeforeFinalWriteIoForTests = null; }
     });
 
+    [Fact]
+    public void MovingStatusDoesNotReorderTheVisibleMoreMenu() => WithWindow(async (window, session, _, _) =>
+    {
+        await window.SetFooterPageVisibleAsync("booru", true);
+        await window.SetFooterPageVisibleAsync("archive", false);
+        var more = Find<WorkspaceNavigationTab>(window, "ToolsNavigationButton");
+        var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+        string[] initial = Visible();
+        Assert.Equal(new[] { "nav.archive", "nav.tagging", "nav.rules", "nav.sources", "nav.status" },
+            initial.Where(id => id != "nav.booru"));
+        var before = window.FooterLayout;
+        session.Config.FooterPages = before.Move("navigation.status", -1).ToStored();
+        await window.SetFooterPageVisibleAsync("media", false);
+        await window.SetFooterPageVisibleAsync("media", true);
+        Assert.NotEqual(before.Order.ToArray(), window.FooterLayout.Order.ToArray());
+        Assert.Equal(initial, Visible());
+
+        string[] Visible()
+        {
+            Layout(window);
+            menu.ShowAt(more);
+            Layout(window);
+            Assert.True(menu.IsOpen);
+            string[] ids = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible)
+                .Select(item => Assert.IsType<string>(item.Tag)).ToArray();
+            menu.Hide();
+            return ids;
+        }
+    }, workspaceMode: "Barebones");
+
     [Theory]
     [InlineData("Advanced")]
     [InlineData("Simple")]
@@ -250,9 +280,11 @@ public sealed class FooterDisplayInteractionTests
                         if (width < 1100)
                         {
                             Assert.Equal(40d, mode.Width);
-                            IconGlyph icon = Assert.IsType<IconGlyph>(selection.Child);
+                            Border icon = Assert.IsType<Border>(selection.Child);
                             Assert.True(icon.IsEffectivelyVisible);
-                            Assert.Equal("columns", icon.Role);
+                            Assert.Equal("columns", MenuIcons.KeyOf(icon));
+                            Assert.NotNull(Assert.IsType<ImageBrush>(icon.OpacityMask).Source);
+                            Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
                             Rect glyph = BoundsIn(icon, footer);
                             Assert.True(mode.Contains(glyph));
                             Assert.InRange(glyph.Center.X, mode.Center.X - 1, mode.Center.X + 1);
