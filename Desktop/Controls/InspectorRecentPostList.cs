@@ -304,6 +304,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
         return new(selected, _expandedReply, _pendingAnchor ?? anchor, ScrollOffset);
     }
 
+    internal void RestoreDockViewport(ViewportAnchor anchor)
+    {
+        if (_pendingAnchor == null) QueueViewportAnchor(anchor);
+    }
+
     internal void SetPosts(IReadOnlyList<InspectorRecentPost>? posts, string? openingPostId = null,
         PostPlacement? restore = null)
     {

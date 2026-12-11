@@ -98,6 +98,7 @@ public partial class MainWindow
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
         {
             ShortcutContext = "downloads",
+            DeferViewportRetirement = () => _inspectorMediaDockPlacementPending,
             PointerPlayFocus = () => InspectorRecentList.FocusPosts()
         };
         InspectorSplitMedia.VideoRow.Children.Add(InspectorSplitVideo.Below);
@@ -181,9 +182,15 @@ public partial class MainWindow
     private void QueueInspectorContentLayout() => (_inspectorContentLayoutUpdate ??= new(() =>
     {
         if (_isClosing) return;
+        bool redocked = _inspectorMediaDockPlacementPending;
         _inspectorMediaDockPlacementPending = false;
         ApplyInspectorContentDensity();
         ApplyInspectorSplit();
+        if (redocked)
+        {
+            RestoreDownloadsDockViewport();
+            InspectorSplitVideo.RecheckViewport();
+        }
     })).Request();
 
     private void LocalizeInspectorSplit()
@@ -213,6 +220,7 @@ public partial class MainWindow
         double width = InspectorPostBody.Bounds.Width;
         InspectorSplitMode mode = InspectorReadingLayout;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
+        if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
         bool split = available && InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
             && ThreadPreviewRules.Split(mode, width);
 
@@ -490,7 +498,7 @@ public partial class MainWindow
             && _session.AllowsLocalMediaThread(entry.Key.Thread);
         return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
             Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
-                Placement: InspectorSplitMedia.IsBottomDock ? null : PlacementMode.LeftEdgeAlignedTop));
+                Placement: InspectorSplitMedia.IsBottomDock ? null : PlacementMode.LeftEdgeAlignedTop, DockHeader: InspectorHeader));
     }
 
     private void LoadInspectorSplitPicture()

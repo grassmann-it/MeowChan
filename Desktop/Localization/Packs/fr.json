@@ -1887,6 +1887,8 @@
     "detail.dock.size.full": "Pleine hauteur",
     "detail.dock.size.custom": "Personnalisée",
     "detail.dock.close": "Fermer les détails",
+    "detail.dock.drag": "Déplacer le panneau de détails par glissement",
+    "detail.dock.dragHint": "Faites glisser l’en-tête pour déplacer le panneau de détails. Appuyez sur Échap pour annuler.",
     "detail.dock.collapse": "Réduire les détails à une barre",
     "detail.dock.expand": "Développer les détails",
     "detail.dock.maximize": "Détails en pleine hauteur",

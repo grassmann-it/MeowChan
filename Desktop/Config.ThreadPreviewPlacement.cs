@@ -11,6 +11,9 @@ public partial class Config
 {
     private ThreadPreviewPlacement _threadPreviewPlacement;
 
+    public bool DownloadsLayoutLocked { get; set; }
+    public bool DownloadsPanelDrag { get; set; } = true;
+
     public ThreadPreviewPlacement ThreadPreviewPlacement
     {
         get => _threadPreviewPlacement;

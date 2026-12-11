@@ -464,6 +464,8 @@ internal static class BuiltInCatalog
         ("detail.dock.size.full", "Full height", "Volle Höhe"),
         ("detail.dock.size.custom", "Custom", "Eigene"),
         ("detail.dock.close", "Close details", "Details schließen"),
+        ("detail.dock.drag", "Drag details panel", "Detailbereich per Ziehen verschieben"),
+        ("detail.dock.dragHint", "Drag the header to move the details panel. Press Esc to cancel.", "Ziehe am Kopf des Detailbereichs, um ihn zu verschieben. Esc bricht ab."),
         ("detail.dock.collapse", "Collapse details to a bar", "Details zur Leiste einklappen"),
         ("detail.dock.expand", "Expand details", "Details aufklappen"),
         ("detail.dock.maximize", "Details at full height", "Details in voller Höhe"),

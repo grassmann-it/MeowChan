@@ -127,7 +127,7 @@ public partial class MainWindow
         return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
             Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
                 || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
-                Placement: placement, Step: Step));
+                Placement: placement, Step: Step, DockHeader: InspectorHeader));
     }
 
     private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>

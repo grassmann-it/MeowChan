@@ -52,7 +52,7 @@ public partial class MainWindow
         InspectorSelectionHeader.RowSpacing = singleLine ? 0 : WorkspaceMetrics.Space4;
         Grid.SetRow(InspectorBarStatistics, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
-        double chrome = _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32;
+        double chrome = Math.Max(buttonsWidth, _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32);
         double source = singleLine && !_downloadsDetailsBar && !string.IsNullOrEmpty(InspectorSource.Text)
             ? InspectorSourceMaximumWidth + InspectorSource.Margin.Left : 0;
         double barSummary = _downloadsDetailsBar && InspectorSelection.IsVisible ? 106 : 0;

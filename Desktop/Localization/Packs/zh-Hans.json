@@ -1858,6 +1858,8 @@
     "detail.dock.size.full": "全高",
     "detail.dock.size.custom": "自定义",
     "detail.dock.close": "关闭详情",
+    "detail.dock.drag": "拖动详情面板",
+    "detail.dock.dragHint": "拖动标题栏即可移动详情面板。按 Esc 取消。",
     "detail.dock.collapse": "将详情折叠为一栏",
     "detail.dock.expand": "展开详情",
     "detail.dock.maximize": "以全高查看详情",

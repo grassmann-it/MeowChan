@@ -14,9 +14,9 @@ internal sealed class PanelDragZones : Panel
 {
     private static readonly PanelDragEdge[] Edges = Enum.GetValues<PanelDragEdge>();
 
-    internal PanelDragZones()
+    internal PanelDragZones(bool includeLeft, string namePrefix)
     {
-        Name = "MediaPanelDragZones";
+        Name = namePrefix + "Zones";
         IsVisible = false;
         IsHitTestVisible = false;
         ZIndex = 3;
@@ -24,7 +24,8 @@ internal sealed class PanelDragZones : Panel
         {
             Children.Add(new Border
             {
-                Name = "MediaPanelDrag" + edge,
+                Name = namePrefix + edge,
+                IsVisible = includeLeft || edge != PanelDragEdge.Left,
                 Classes = { "panel-drag-zone" },
                 Child = new TextBlock
                 {
@@ -57,11 +58,11 @@ internal sealed class PanelDragZones : Panel
         return new Rect(x, area.Height * .45 - height / 2, width, height);
     }
 
-    internal static PanelDragEdge? HitTest(Size area, Point point, bool sideFits, bool bottomFits)
+    internal static PanelDragEdge? HitTest(Size area, Point point, bool sideFits, bool bottomFits, bool includeLeft = true)
     {
         foreach (PanelDragEdge edge in Edges)
         {
-            if (!(edge == PanelDragEdge.Bottom ? bottomFits : sideFits)) continue;
+            if (edge == PanelDragEdge.Left && !includeLeft || !(edge == PanelDragEdge.Bottom ? bottomFits : sideFits)) continue;
             Rect bounds = ZoneBounds(area, edge);
             if (bounds.Width > 0 && bounds.Height > 0 && bounds.Contains(point)) return edge;
         }
@@ -70,11 +71,11 @@ internal sealed class PanelDragZones : Panel
 
     internal Control Zone(PanelDragEdge edge) => Children[(int)edge];
 
-    internal void Show(bool sideFits, bool bottomFits)
+    internal void Show(bool sideFits, bool bottomFits, bool shortLabels)
     {
         SetZone(PanelDragEdge.Left, "media.layout.panelSide.left", sideFits);
-        SetZone(PanelDragEdge.Right, "media.layout.panelSide.right", sideFits);
-        SetZone(PanelDragEdge.Bottom, "media.layout.panelPlacement.bottom", bottomFits);
+        SetZone(PanelDragEdge.Right, shortLabels ? "detail.previewPlacementRight" : "media.layout.panelSide.right", sideFits);
+        SetZone(PanelDragEdge.Bottom, shortLabels ? "detail.previewPlacementBottom" : "media.layout.panelPlacement.bottom", bottomFits);
         IsVisible = true;
     }
 

@@ -468,6 +468,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Action? PictureActivated { get; init; }
     internal bool ContainVideoFrame { get; init; }
     internal bool ForceSoftwareVideo { get; init; }
+    internal Func<bool>? DeferViewportRetirement { get; init; }
     internal ReaderHoverVideoInfo? HoverPreviewInfo { get; set; }
 
     private bool InViewport()
@@ -483,8 +484,14 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     private void RetireOutsideViewport()
     {
-        if ((_activation != null || _player != null) && !InViewport())
+        if ((_activation != null || _player != null) && DeferViewportRetirement?.Invoke() != true && !InViewport())
             OpenActions.Start(RetireForHostAsync, "reader.video.out-of-viewport");
+    }
+
+    internal void RecheckViewport()
+    {
+        if (_activation != null || _player != null)
+            Dispatcher.UIThread.Post(RetireOutsideViewport, DispatcherPriority.Loaded);
     }
 
     internal void OfferSavedPreview(ReaderInlineVideoController? controller, GalleryEntry? entry,

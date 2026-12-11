@@ -1601,6 +1601,8 @@
     "detail.dock.size.full": "Altezza intera",
     "detail.dock.size.custom": "Personalizzata",
     "detail.dock.close": "Chiudi i dettagli",
+    "detail.dock.drag": "Trascina il pannello dei dettagli",
+    "detail.dock.dragHint": "Trascina l’intestazione per spostare il pannello dei dettagli. Premi Esc per annullare.",
     "detail.dock.collapse": "Riduci i dettagli a una barra",
     "detail.dock.expand": "Espandi i dettagli",
     "detail.dock.maximize": "Dettagli ad altezza intera",

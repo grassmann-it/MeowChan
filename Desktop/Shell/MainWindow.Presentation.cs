@@ -27,8 +27,6 @@ public partial class MainWindow
     private bool _updatingWorkspaceLayout;
     private bool _workspaceInspectorVisible;
     private bool _normalWorkspaceInspectorVisible;
-    private bool _workspaceNarrowInspectorVisible;
-    private bool _normalWorkspaceNarrowInspectorVisible;
     private bool _workspaceNarrowLayout;
     private bool _workspaceInspectorOverlayStyle;
     private CoalescedUiUpdate? _workspaceRefresh;
@@ -63,6 +61,7 @@ public partial class MainWindow
         InitializeInspectorMedia();
         InitializeInspectorActions();
         InitializeDownloadsDetailsDock();
+        InitializeDownloadsDockLayout();
         InspectorLayout.SizeChanged += OnInspectorSizeChanged;
         DeferredLayoutUpdate fitInspectorTabs = new(() =>
         {
@@ -108,6 +107,7 @@ public partial class MainWindow
         _inspectorStageMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
+        _downloadsDockDrag?.Cancel();
         ClearInspectorThreadInfo();
         ClearInspectorPreviews();
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
@@ -173,6 +173,7 @@ public partial class MainWindow
     }
     private void OnWorkspaceSizeChanged(object? sender, SizeChangedEventArgs e)
     {
+        _downloadsDockDrag?.Cancel();
         RefreshWorkspaceMinimumAfterResize();
         RememberNormalGeometry();
         QueueWindowPreferences();
@@ -245,7 +246,6 @@ public partial class MainWindow
                 if (barebones)
                 {
                     _normalWorkspaceInspectorVisible = _workspaceInspectorVisible;
-                    _normalWorkspaceNarrowInspectorVisible = _workspaceNarrowInspectorVisible;
                     // Initial mode selects presentation only. Persisted geometry is
                     // already installed before the first native window is opened.
                     if (_barebonesGeometry.Capture(_config.ShrinkWindowForBarebones, _appliedWorkspaceMode != null,
@@ -255,7 +255,6 @@ public partial class MainWindow
                         SetWorkspaceWindowSize(850, 530);
                     }
                     _workspaceInspectorVisible = false;
-                    _workspaceNarrowInspectorVisible = false;
                 }
                 else if (_appliedWorkspaceMode != null && WorkViewDensity.Compact(WorkViewSetting.Parse(_appliedWorkspaceMode)))
                 {
@@ -266,7 +265,6 @@ public partial class MainWindow
                         WindowState = geometry.State;
                     }
                     _workspaceInspectorVisible = _normalWorkspaceInspectorVisible;
-                    _workspaceNarrowInspectorVisible = _normalWorkspaceNarrowInspectorVisible;
                 }
                 _appliedWorkspaceMode = mode;
                 _workViews.Set(view);
@@ -319,6 +317,7 @@ public partial class MainWindow
             }
             }
             finally { _applyingColumnProfile = false; }
+            ApplyDownloadsDockLock();
             LocalizeWorkspace();
             UpdateWorkspaceLayout();
             RefreshWorkspace();
@@ -373,6 +372,7 @@ public partial class MainWindow
         ToolTip.SetTip(WorkspaceModeComboBox, Texts.T("shell.mode"));
         LocalizeInspectorActions();
         LocalizeDownloadsDetailsDock();
+        LocalizeDownloadsDockLayout();
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
@@ -784,12 +784,23 @@ public partial class MainWindow
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
             bool watchTab = IsDownloadsWatcherTab;
-            bool open = watchTab ? _downloadsWatcherDetailsOpen
-                : UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
-            ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width, open);
+            bool open = watchTab ? _downloadsWatcherDetailsOpen : _workspaceInspectorVisible;
+            ThreadPreviewPlacement placement = _config.ThreadPreviewPlacement;
+            ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(placement, Bounds.Width, open, _downloadsAutoOnSide);
             bool bottom = slot == ThreadPreviewSlot.Bottom;
-            ApplyDownloadsDetailsPlacement(bottom, headerHeight, feedbackListMinimum);
             bool visible = slot != ThreadPreviewSlot.None;
+            if (placement == ThreadPreviewPlacement.Auto && visible)
+            {
+                if (bottom != _downloadsDetailsAtBottom && (DownloadsStageOpen || DownloadsSplitInUse)
+                    && !DownloadsActivePreviewFits(bottom) && DownloadsActivePreviewFits(_downloadsDetailsAtBottom))
+                    bottom = _downloadsDetailsAtBottom;
+                if (Bounds.Width > 0) _downloadsAutoOnSide = !bottom;
+            }
+            else if (placement != ThreadPreviewPlacement.Auto) _downloadsAutoOnSide = null;
+            bool overlay = visible && !bottom && narrow && placement == ThreadPreviewPlacement.Right;
+            if (visible && inspector.IsVisible && !bottom && !_downloadsDetailsAtBottom && overlay != _workspaceInspectorOverlayStyle)
+                BeginDownloadsDockMove();
+            ApplyDownloadsDetailsPlacement(bottom, visible, headerHeight, feedbackListMinimum);
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
@@ -800,11 +811,11 @@ public partial class MainWindow
                 }
                 else
                 {
+                    _downloadsDockDrag?.Cancel();
                     MeowChan.Desktop.Motion.CompositionMotion.ResetDock(inspector);
                 }
             }
-            bool docked = visible && !bottom && !narrow;
-            bool overlay = visible && !bottom && narrow;
+            bool docked = visible && !bottom && !overlay;
             if (_workspaceInspectorOverlayStyle != overlay)
             {
                 _workspaceInspectorOverlayStyle = overlay;
@@ -824,17 +835,18 @@ public partial class MainWindow
                 }
             }
             splitter.IsVisible = docked;
-            Grid.SetColumn(inspector, bottom || narrow ? 0 : 2);
-            Grid.SetColumnSpan(inspector, bottom || narrow ? 3 : 1);
+            Grid.SetColumn(inspector, bottom || overlay ? 0 : 2);
+            Grid.SetColumnSpan(inspector, bottom || overlay ? 3 : 1);
             inspector.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+            double keepWidth = _keepDownloadsDockContent ? DownloadsActivePreviewMinimumWidth(bottom: false) : 0;
             inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
-                Config.DownloadsInspectorDockWidthDefault) : double.NaN;
+                Math.Max(Config.DownloadsInspectorDockWidthDefault, keepWidth)) : double.NaN;
             inspector.Margin = overlay && watchTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
             ArrangeDownloadsInspectorInset();
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
-            inspectorColumn.Width = new GridLength(docked ? _workspaceInspectorWidth : 0);
+            inspectorColumn.Width = new GridLength(docked ? Math.Max(_workspaceInspectorWidth, keepWidth) : 0);
             RefreshDetailsToggleIcon();
         }
         finally { _updatingWorkspaceLayout = false; }
@@ -852,7 +864,7 @@ public partial class MainWindow
 
     private void OnInspectorSplitterDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (!WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
+        if (_config.DownloadsLayoutLocked || !WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
         e.Handled = true;
         WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth, WorkspaceContentGrid.Bounds.Width));
     }
@@ -860,8 +872,7 @@ public partial class MainWindow
     private void OpenWorkspaceDetails()
     {
         if (!_workspaceInitialized || GetWorkspaceSelection() == null) return;
-        if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = true;
-        else _workspaceInspectorVisible = true;
+        _workspaceInspectorVisible = true;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
         RequestInspectorPostFocus();
@@ -893,8 +904,7 @@ public partial class MainWindow
         }
         if (closing && WorkspaceInspector.IsKeyboardFocusWithin)
             DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
-        if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = !closing;
-        else _workspaceInspectorVisible = !closing;
+        _workspaceInspectorVisible = !closing;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
         if (!closing) RequestInspectorPostFocus();

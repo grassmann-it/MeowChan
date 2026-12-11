@@ -127,16 +127,55 @@ internal static class MediaLayoutMenu
             return null;
         if (layoutLocked)
             return Texts.T("media.layout.lockedReason");
-        MediaPageLayout now = current.Normalized();
-        if (!now.Panel)
+        if (!current.Normalized().Panel)
             return Texts.T("media.layout.panelPlacement.needsPanel");
-        MediaPanelPlacementRoom room = panelRoom ?? MediaPanelPlacementRoom.Unconstrained;
+        return PlacementRoomDisabledReason(rowId, panelRoom ?? MediaPanelPlacementRoom.Unconstrained);
+    }
+
+    internal static string? PlacementRoomDisabledReason(string rowId, MediaPanelPlacementRoom room)
+    {
         if (rowId is PanelSideLeftId or PanelSideRightId && !room.SideFits)
             return Texts.T("media.layout.panelPlacement.needsWidth", room.MinimumSideWidthDip);
         if (rowId == PanelPlacementBottomId && !room.BottomFits)
             return Texts.T("media.layout.panelPlacement.needsHeight", room.MinimumBottomHeightDip);
         return null;
     }
+
+    internal static IEnumerable<LayoutMenuRow> PlacementRows(MediaSidebarPlacement placement, MediaPanelSide side,
+        Func<string, string?> disabledReason, bool includeLeft = true)
+    {
+        LayoutMenuRow Choice(string id, string labelKey, bool selected) =>
+            new(LayoutMenuRowKind.Choice, id, Texts.T(labelKey))
+            {
+                Checked = selected,
+                Group = PanelSideGroup,
+                CommandId = CommandIdForRow(id),
+                DisabledReason = disabledReason(id)
+            };
+
+        if (includeLeft)
+            yield return Choice(PanelSideLeftId, PanelSideLeftId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Left);
+        yield return Choice(PanelSideRightId, includeLeft ? PanelSideRightId : "detail.previewPlacementRight",
+            placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Right);
+        yield return Choice(PanelPlacementBottomId, includeLeft ? PanelPlacementBottomId : "detail.previewPlacementBottom",
+            placement == MediaSidebarPlacement.Bottom);
+        yield return Choice(PanelPlacementAutoId, includeLeft ? PanelPlacementAutoId : "detail.previewPlacementAuto",
+            placement == MediaSidebarPlacement.Auto);
+    }
+
+    internal static LayoutMenuRow LockRow(bool locked) => new(LayoutMenuRowKind.Toggle, LockId, Texts.T(LockId))
+    {
+        Checked = locked,
+        Hint = Texts.T("media.layout.lockHelp"),
+        IconKey = "shield"
+    };
+
+    internal static LayoutMenuRow ResetRow(bool locked) => new(LayoutMenuRowKind.Action, ResetId, Texts.T(ResetId))
+    {
+        Hint = Texts.T("media.layout.resetHelp"),
+        DisabledReason = locked ? Texts.T("media.layout.reset.locked") : null,
+        IconKey = "rotate-ccw"
+    };
 
     private static readonly (string Id, MediaTileCaption Part, string Icon)[] Captions =
     [
@@ -193,15 +232,6 @@ internal static class MediaLayoutMenu
                 Group = group,
                 DisabledReason = layoutLocked ? Texts.T("media.layout.lockedReason") : barShown ? null : Texts.T(reasonKey)
             });
-        void PanelChoice(string id, string labelKey, bool selected) =>
-            rows.Add(new(LayoutMenuRowKind.Choice, id, Texts.T(labelKey))
-            {
-                Checked = selected,
-                Group = PanelSideGroup,
-                CommandId = CommandIdForRow(id),
-                DisabledReason = PlacementDisabledReason(id, now, panelRoom, layoutLocked)
-            });
-
         Heading("media.layout.group.sidebars");
         Toggle(TagListId, Texts.T("media.tagList"), now.TagList, "tag");
         Side(SideGroup, SideLeftId, Texts.T("media.layout.side.left"), now.TagListSide == MediaTagListSide.Left, now.TagList, "media.layout.side.needsTagList");
@@ -214,10 +244,7 @@ internal static class MediaLayoutMenu
             IconKey = placement == MediaSidebarPlacement.Bottom ? "panel-bottom"
                 : now.PanelSide == MediaPanelSide.Left ? "panel-left" : "panel-right"
         });
-        PanelChoice(PanelSideLeftId, "media.layout.panelSide.left", placement == MediaSidebarPlacement.Right && now.PanelSide == MediaPanelSide.Left);
-        PanelChoice(PanelSideRightId, "media.layout.panelSide.right", placement == MediaSidebarPlacement.Right && now.PanelSide == MediaPanelSide.Right);
-        PanelChoice(PanelPlacementBottomId, "media.layout.panelPlacement.bottom", placement == MediaSidebarPlacement.Bottom);
-        PanelChoice(PanelPlacementAutoId, "media.layout.panelPlacement.auto", placement == MediaSidebarPlacement.Auto);
+        rows.AddRange(PlacementRows(placement, now.PanelSide, id => PlacementDisabledReason(id, now, panelRoom, layoutLocked)));
         Separator();
         Heading("media.layout.group.meta");
         Toggle(ChipsId, Texts.T(ChipsId), now.FilterChips, "filter");
@@ -233,18 +260,8 @@ internal static class MediaLayoutMenu
         MediaLayoutPreset? matching = now.MatchingPreset;
         foreach ((string id, string key, MediaLayoutPreset preset) in Presets) Choice(PresetGroup, id, Texts.T(key), matching == preset);
         Separator();
-        rows.Add(new(LayoutMenuRowKind.Toggle, LockId, Texts.T(LockId))
-        {
-            Checked = layoutLocked,
-            Hint = Texts.T("media.layout.lockHelp"),
-            IconKey = "shield"
-        });
-        rows.Add(new(LayoutMenuRowKind.Action, ResetId, Texts.T(ResetId))
-        {
-            Hint = Texts.T("media.layout.resetHelp"),
-            DisabledReason = layoutLocked ? Texts.T("media.layout.reset.locked") : null,
-            IconKey = "rotate-ccw"
-        });
+        rows.Add(LockRow(layoutLocked));
+        rows.Add(ResetRow(layoutLocked));
         return new LayoutMenuModel(MenuName, rows);
     }
 

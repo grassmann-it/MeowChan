@@ -1908,6 +1908,8 @@
     "detail.dock.size.full": "Полная высота",
     "detail.dock.size.custom": "Своя высота",
     "detail.dock.close": "Закрыть сведения",
+    "detail.dock.drag": "Перетаскивание панели сведений",
+    "detail.dock.dragHint": "Перетащите заголовок, чтобы переместить панель сведений. Для отмены нажмите Esc.",
     "detail.dock.collapse": "Свернуть сведения до полосы",
     "detail.dock.expand": "Развернуть сведения",
     "detail.dock.maximize": "Сведения на полную высоту",

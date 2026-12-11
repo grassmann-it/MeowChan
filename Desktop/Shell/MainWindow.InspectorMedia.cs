@@ -392,22 +392,10 @@ public partial class MainWindow
         else PauseInspectorPreviews();
     }
 
-    private void OnInspectorDockPlacementChoiceChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (InspectorDockSizeSettings != null)
-            InspectorDockSizeSettings.IsVisible = InspectorPreviewPlacementChoice.SelectedIndex != (int)ThreadPreviewPlacement.Right;
-    }
-
     private void OnInspectorMediaSettingsOpening(object? sender, EventArgs e)
     {
         RefreshInspectorLocalPreviewMenu();
         OpenInspectorSplitSettings();
-        InspectorPreviewPlacementLabel.Text = Texts.T("detail.previewPlacement");
-        InspectorPreviewPlacementChoice.ItemsSource = new[]
-        {
-            Texts.T("detail.previewPlacementAuto"), Texts.T("detail.previewPlacementRight"), Texts.T("detail.previewPlacementBottom")
-        };
-        InspectorPreviewPlacementChoice.SelectedIndex = (int)_config.ThreadPreviewPlacement;
         InspectorDockSizeSettings.IsVisible = _config.ThreadPreviewPlacement != ThreadPreviewPlacement.Right;
         InspectorDockSizeLabel.Text = Texts.T("detail.dock.sizeSetting");
         InspectorDockSizeChoice.ItemsSource = Enum.GetValues<DetailsDockSize>().Select(DownloadsDetailsSizeLabel).ToArray();
@@ -476,8 +464,8 @@ public partial class MainWindow
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_isClosing && InspectorMediaSettings.Flyout?.IsOpen == true && InspectorPreviewPlacementChoice.IsEffectivelyVisible)
-                InspectorPreviewPlacementChoice.Focus(NavigationMethod.Tab);
+            if (!_isClosing && InspectorMediaSettings.Flyout?.IsOpen == true && InspectorStartupTabChoice.IsEffectivelyVisible)
+                InspectorStartupTabChoice.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
 
     private void OnInspectorMediaSettingsClosed(object? sender, EventArgs e)
@@ -494,7 +482,7 @@ public partial class MainWindow
 
     private async void OnInspectorMediaSettingsSave(object? sender, RoutedEventArgs e)
     {
-        if (InspectorStartupTabChoice.SelectedIndex is < 0 or > 3 || InspectorPreviewPlacementChoice.SelectedIndex is < 0 or > 2
+        if (InspectorStartupTabChoice.SelectedIndex is < 0 or > 3
             || InspectorSplitModeChoice.SelectedIndex is < 0 or > 2 || InspectorSplitShare.Value is not decimal splitShare
             || splitShare != decimal.Truncate(splitShare) || InspectorExcerptLinesInput.Value is not decimal excerptLines
             || excerptLines != decimal.Truncate(excerptLines) || InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
@@ -517,11 +505,10 @@ public partial class MainWindow
         DetailsDockSize dockSize = (DetailsDockSize)InspectorDockSizeChoice.SelectedIndex;
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
-        ThreadPreviewPlacement oldPlacement = _config.ThreadPreviewPlacement;
-        ThreadPreviewPlacement placement = (ThreadPreviewPlacement)InspectorPreviewPlacementChoice.SelectedIndex;
+        bool editGeometry = !_config.DownloadsLayoutLocked;
+        bool editBottom = editGeometry && _config.ThreadPreviewPlacement != ThreadPreviewPlacement.Right;
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
         InspectorDetailTab startup = (InspectorDetailTab)InspectorStartupTabChoice.SelectedIndex;
-        bool wasOpen = DownloadsDetailsVisible;
         bool watcher = IsDownloadsWatcherTab;
         InspectorDetailTab currentTab = ActiveInspectorTab;
         string profile = _config.WorkspaceMode;
@@ -531,21 +518,22 @@ public partial class MainWindow
             if (_pendingDownloadsDetailsDock != null) await FlushWindowPreferencesAsync();
             await _session.SaveViewPreferencesAsync(config =>
             {
-                if (placement != ThreadPreviewPlacement.Right)
+                if (editBottom && !config.DownloadsLayoutLocked)
                 {
                     config.DownloadsDetailsDockSize = dockSize;
                     config.DownloadsDetailsListRows = (int)listRows;
                 }
-                PresentationProfile layout = config.GetLayoutProfile(profile);
-                layout.InspectorSplitModeOverride = splitMode;
+                if (editGeometry && !config.DownloadsLayoutLocked)
+                {
+                    config.GetLayoutProfile(profile).InspectorSplitModeOverride = splitMode;
+                    config.InspectorSplitPostsPercent = (int)splitShare;
+                }
                 if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
                 {
                     if (watcher) config.LastWatcherInspectorTab = currentTab;
                     else config.LastInspectorTab = currentTab;
                 }
-                config.ThreadPreviewPlacement = placement;
                 config.InspectorStartupTab = startup;
-                config.InspectorSplitPostsPercent = (int)splitShare;
                 config.InspectorExcerptLines = (int)excerptLines;
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
@@ -564,17 +552,10 @@ public partial class MainWindow
                 _inspectorSessionTab = _watcherInspectorSessionTab = null;
                 RestoreInspectorTab();
             }
-            if (oldPlacement != placement)
-            {
-                if (!watcher)
-                {
-                    if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = wasOpen;
-                    else _workspaceInspectorVisible = wasOpen;
-                }
-            }
-            if (placement != ThreadPreviewPlacement.Right && dockSizeChanged)
+            if (editBottom && dockSizeChanged)
             {
                 _downloadsDetailsFullHeight = false;
+                _keepDownloadsDockContent = false;
                 if (dockSize != DetailsDockSize.Bar) _downloadsDetailsLastExpanded = dockSize;
             }
             UpdateWorkspaceLayout();

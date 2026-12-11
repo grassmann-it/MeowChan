@@ -1623,6 +1623,8 @@
     "detail.dock.size.full": "Pełna wysokość",
     "detail.dock.size.custom": "Niestandardowy",
     "detail.dock.close": "Zamknij szczegóły",
+    "detail.dock.drag": "Przeciąganie panelu szczegółów",
+    "detail.dock.dragHint": "Przeciągnij nagłówek, aby przenieść panel szczegółów. Naciśnij Esc, aby anulować.",
     "detail.dock.collapse": "Zwiń szczegóły do paska",
     "detail.dock.expand": "Rozwiń szczegóły",
     "detail.dock.maximize": "Szczegóły na pełną wysokość",

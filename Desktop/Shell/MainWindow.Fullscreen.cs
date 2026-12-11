@@ -868,7 +868,8 @@ public partial class MainWindow
     {
         if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
-        if (escape && _selectedPage == WorkspacePage.Media && _mediaPage?.TryCancelPanelDrag() == true)
+        if (escape && (_selectedPage == WorkspacePage.Media && _mediaPage?.TryCancelPanelDrag() == true
+            || _selectedPage == WorkspacePage.Downloads && TryCancelDownloadsDockDrag()))
         {
             e.Handled = true;
             return;

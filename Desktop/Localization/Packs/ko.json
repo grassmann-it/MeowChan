@@ -1858,6 +1858,8 @@
     "detail.dock.size.full": "전체 높이",
     "detail.dock.size.custom": "사용자 지정",
     "detail.dock.close": "세부 정보 닫기",
+    "detail.dock.drag": "상세 정보 패널 끌어서 이동",
+    "detail.dock.dragHint": "머리글을 끌어 상세 정보 패널을 이동하세요. Esc 키를 누르면 취소됩니다.",
     "detail.dock.collapse": "세부 정보를 막대로 접기",
     "detail.dock.expand": "세부 정보 펼치기",
     "detail.dock.maximize": "세부 정보를 전체 높이로 보기",

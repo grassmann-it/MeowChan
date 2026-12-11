@@ -27,7 +27,6 @@ public partial class MainWindow
     private double _downloadsDetailsListMinimum;
     private DetailsDockFit _downloadsDetailsFit;
     private bool DownloadsDetailsVisible => WorkspaceInspector.IsVisible;
-    private bool UseNarrowInspectorVisibility => _workspaceNarrowLayout && _config.ThreadPreviewPlacement == ThreadPreviewPlacement.Right;
 
     private void InitializeDownloadsDetailsDock()
     {
@@ -53,16 +52,16 @@ public partial class MainWindow
         DownloadsDetailsGrip.ResetRequested = CycleDownloadsDetailsSize;
     }
 
-    private void ApplyDownloadsDetailsPlacement(bool bottom, double tableHeaderHeight, double feedbackListMinimum)
+    private void ApplyDownloadsDetailsPlacement(bool bottom, bool visible, double tableHeaderHeight, double feedbackListMinimum)
     {
+        bool returnGripFocus = !bottom && (DownloadsDetailsGrip.IsFocused || DownloadsDetailsControls.IsKeyboardFocusWithin)
+            || bottom && WorkspaceInspectorSplitter.IsFocused;
+        bool contentOpen = visible && (DownloadsStageOpen || DownloadsSplitInUse);
+        if (!contentOpen) _keepDownloadsDockContent = false;
         if (bottom != _downloadsDetailsAtBottom)
         {
-            _inspectorMediaDockPlacementPending = true;
+            if (visible && WorkspaceInspector.IsVisible) BeginDownloadsDockMove();
             _downloadsDetailsAtBottom = bottom;
-            _inspectorStageDragging = false;
-            InspectorMediaSettings.Flyout?.Hide();
-            InspectorMoreActions.Flyout?.Hide();
-            _downloadsWatcherDetailsMenu?.Close();
             if (!bottom)
             {
                 _downloadsDetailsFullHeight = false;
@@ -75,8 +74,7 @@ public partial class MainWindow
         }
 
         DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
-        _downloadsDetailsAvailable = Math.Max(0, WorkspaceBody.Bounds.Height - DownloadsIntakeSection.Bounds.Height
-            - DownloadsIntakeSection.Margin.Bottom);
+        _downloadsDetailsAvailable = DownloadsDockAvailableHeight;
         double rowHeight = list.RowHeight;
         if (IsDownloadsWatcherTab && DownloadsWatcherList.ContainerFromIndex(0) is Control { Bounds.Height: > 0 } watcher)
             rowHeight = watcher.Bounds.Height;
@@ -90,6 +88,12 @@ public partial class MainWindow
         DetailsDockFit fit = bottom
             ? DetailsDockRules.Fit(wish.Item1, wish.Item2, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum)
             : default;
+        if (bottom && _keepDownloadsDockContent && !_downloadsDetailsDrag.HasValue && !fit.ListHidden)
+        {
+            double minimum = Math.Min(DownloadsActivePreviewMinimumHeight(bottom: true), _downloadsDetailsAvailable - _downloadsDetailsListMinimum);
+            if (minimum >= DetailsDockRules.CompactHeight && fit.Height < minimum)
+                fit = fit with { Height = minimum, Effective = fit.Effective == DetailsDockSize.Bar ? DetailsDockSize.Compact : fit.Effective };
+        }
         bool bar = bottom && !fit.ListHidden && fit.Effective == DetailsDockSize.Bar;
         bool focusContent = bar && !_downloadsDetailsBar && (InspectorPreviewSlot.IsKeyboardFocusWithin
             || InspectorPreviewHeader.IsKeyboardFocusWithin || InspectorProblemsBody.IsKeyboardFocusWithin
@@ -98,9 +102,11 @@ public partial class MainWindow
         bool focusList = fit.ListHidden && DownloadsPanel.IsKeyboardFocusWithin;
         bool barChanged = _downloadsDetailsBar != bar;
         bool fitChanged = _downloadsDetailsFit != fit;
+        bool wasListHidden = _downloadsDetailsFit.ListHidden;
         _downloadsDetailsFit = fit;
         _downloadsDetailsBar = bar;
-        if (fitChanged) QueueKeepDownloadsSelectionVisible();
+        if (fitChanged && (!_inspectorMediaDockPlacementPending || fit.ListHidden != wasListHidden))
+            QueueKeepDownloadsSelectionVisible();
         if (barChanged)
         {
             if (bar)
@@ -131,6 +137,7 @@ public partial class MainWindow
         if (fitChanged || barChanged) LocalizeDownloadsDetailsDock();
         if (focusContent) DownloadsDetailsCollapse.Focus();
         if (focusList) DownloadsDetailsFull.Focus();
+        if (returnGripFocus && visible) DownloadsDockLayoutButton.Focus();
     }
 
     private void QueueKeepDownloadsSelectionVisible()
@@ -146,6 +153,8 @@ public partial class MainWindow
 
     private void SetDownloadsDetailsSize(DetailsDockSize size, double? height = null)
     {
+        if (_config.DownloadsLayoutLocked) return;
+        _keepDownloadsDockContent = false;
         _downloadsDetailsFullHeight = false;
         if (size != DetailsDockSize.Bar) _downloadsDetailsLastExpanded = size;
         _config.DownloadsDetailsDockSize = size;
@@ -173,8 +182,7 @@ public partial class MainWindow
     private static readonly string[] DownloadsDetailsSizeCommands =
         ["details.size.larger", "details.size.smaller", "details.size.full"];
 
-    private bool CanSizeDownloadsDetails => _selectedPage == WorkspacePage.Downloads && _downloadsDetailsAtBottom
-        && WorkspaceInspector.IsEffectivelyVisible && !_largeReaderOpen && (_gallery == null || _gallerySuspended);
+    private bool CanSizeDownloadsDetails => CanUseDownloadsDockLayout && _downloadsDetailsAtBottom && !_config.DownloadsLayoutLocked;
 
     private bool RunDownloadsDetailsSizeCommand(string command)
     {

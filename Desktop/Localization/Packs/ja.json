@@ -1858,6 +1858,8 @@
     "detail.dock.size.full": "最大の高さ",
     "detail.dock.size.custom": "カスタム",
     "detail.dock.close": "詳細を閉じる",
+    "detail.dock.drag": "詳細パネルをドラッグして移動",
+    "detail.dock.dragHint": "ヘッダーをドラッグすると詳細パネルを移動できます。Esc キーでキャンセルします。",
     "detail.dock.collapse": "詳細をバーに折りたたむ",
     "detail.dock.expand": "詳細を展開",
     "detail.dock.maximize": "詳細を最大の高さにする",

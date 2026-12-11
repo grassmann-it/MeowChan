@@ -3549,6 +3549,8 @@ namespace MeowChan
                 DownloadsDetailsDockHeight = DownloadsDetailsDockHeight,
                 DownloadsDetailsListRows = DownloadsDetailsListRows,
                 ThreadPreviewPlacement = ThreadPreviewPlacement,
+                DownloadsLayoutLocked = DownloadsLayoutLocked,
+                DownloadsPanelDrag = DownloadsPanelDrag,
                 MediaLayoutLocked = MediaLayoutLocked,
                 MediaPanelDrag = MediaPanelDrag,
                 MediaPanelPlacement = MediaPanelPlacement,
@@ -4041,6 +4043,8 @@ namespace MeowChan
             DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
             ThreadPreviewPlacement = source.ThreadPreviewPlacement;
+            DownloadsLayoutLocked = source.DownloadsLayoutLocked;
+            DownloadsPanelDrag = source.DownloadsPanelDrag;
             MediaLayoutLocked = source.MediaLayoutLocked;
             MediaPanelDrag = source.MediaPanelDrag;
             MediaPanelPlacement = source.MediaPanelPlacement;
