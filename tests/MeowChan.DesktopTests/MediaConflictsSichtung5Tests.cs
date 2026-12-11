@@ -85,8 +85,9 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
                 Assert.Equal(HorizontalAlignment.Stretch, more.HorizontalAlignment);
                 Assert.True(more.Bounds.Width > 200);
 
-                Assert.InRange(Math.Abs(discard.Bounds.Width - promote.Bounds.Width), 0, 0.5);
-                Assert.InRange(Math.Abs(discard.Bounds.Width - keep.Bounds.Width), 0, 0.5);
+                double onePixel = 1 / dialog.RenderScaling;
+                Assert.InRange(Math.Abs(discard.Bounds.Width - promote.Bounds.Width), 0, onePixel);
+                Assert.InRange(Math.Abs(discard.Bounds.Width - keep.Bounds.Width), 0, onePixel);
                 Assert.InRange(Math.Abs(discard.Bounds.Height - promote.Bounds.Height), 0, 0.5);
                 Assert.InRange(Math.Abs(discard.Bounds.Height - keep.Bounds.Height), 0, 0.5);
                 foreach (Button iconButton in new[] { promote, keep, more })

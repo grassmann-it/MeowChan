@@ -16,7 +16,7 @@ namespace MeowChan.DesktopSmoke;
 
 // Search group: filename search and SHA-256 media hash search. The draft stays in the fixed
 // header across resizing and scrolling; results scroll in the body. Neither dialog has a
-// separate error text: request failures are its polite status line, which sits in the header.
+// separate error text: request failures are shown in the fixed area next to the dialog actions.
 internal static partial class DialogFrameChecks
 {
     private static readonly TimeSpan SearchDeadline = TimeSpan.FromSeconds(20);
@@ -76,9 +76,11 @@ internal static partial class DialogFrameChecks
             if (DialogGallery.Active)
             {
                 var stage = Part<DialogMediaStage>(dialog, "FilenameSearchStage", "filename");
+                var stagePicture = Part<ReaderMediaSidebar>(stage, "FilenameSearchStagePicture", "filename");
                 await SearchWaitAsync(() => results.Items.OfType<InspectorDialogMediaItem>().Any(item => item.Preview != null));
                 results.SelectedItem = results.Items.OfType<InspectorDialogMediaItem>().First(item => item.Preview != null);
-                await SearchWaitAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null));
+                await SearchWaitAsync(() => stagePicture.Picture is { IsEffectivelyVisible: true, Source: not null });
+                await Settle();
                 DialogGallery.Record(dialog, "search-filename-stage", "default size", "Selected local filename match above the preview grid");
                 stage.Dismiss();
                 results.SelectedIndex = -1;
@@ -120,8 +122,8 @@ internal static partial class DialogFrameChecks
             await Settle();
             TextBlock status = Part<TextBlock>(dialog, "FilenameSearchStatus", "filename failure");
             Require(status.Text == FilenameSearchCatalog.T("filename.search.failed")
-                && status.GetVisualAncestors().Contains(Part<Control>(dialog, DialogFrame.HeaderName, "filename failure")),
-                "filename: failure status must stay visible in the fixed header.");
+                && status.GetVisualAncestors().Contains(Part<Control>(dialog, DialogFrame.FooterName, "filename failure")),
+                "filename: failure status must stay visible in the fixed footer.");
             await VerifyFrameAsync(dialog, "search/filename failed normal", "search-filename-failed");
             await SearchResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
             await VerifyFrameAsync(dialog, "search/filename failed minimum");

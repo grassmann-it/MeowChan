@@ -218,7 +218,7 @@ public sealed class LocalizationTests : IDisposable
         Assert.Empty(Texts.Warnings);
         Assert.Equal("fr", Texts.Language);
         Assert.Equal("Mes préférences", Texts.T("settings.title"));
-        Assert.Equal("Discard the interrupted operations (1) and delete 1,5 KiB?",
+        Assert.Equal("Discard interrupted work (1) and delete 1,5 KiB?",
             Texts.T("transfer.interrupted.confirmWithSize", 1, SizeText.Format(1536)));
     }
 

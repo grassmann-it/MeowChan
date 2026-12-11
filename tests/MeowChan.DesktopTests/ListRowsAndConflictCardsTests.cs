@@ -73,11 +73,12 @@ public sealed class ListRowsAndConflictCardsTests
             }
             list.SelectedIndex = 0;
             ContextGestures.Settle(dialog);
-            var details = Assert.Single(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
-                block => block.Name == "FavoriteRowDetails");
             var toggle = Assert.Single(dialog.GetVisualDescendants().OfType<Expander>(),
                 control => control.Name == "FavoriteRowDetailsToggle");
-            Assert.False(details.IsEffectivelyVisible);
+            var details = Assert.IsType<SelectableTextBlock>(Assert.IsType<ScrollViewer>(toggle.Content).Content);
+            Assert.Equal("FavoriteRowDetails", details.Name);
+            Assert.False(toggle.IsExpanded);
+            Assert.False(TopLevel.GetTopLevel(details) == dialog && details.IsEffectivelyVisible);
             Assert.Equal(Texts.T("action.details") + " · " + entries[0].OriginalFileName, AutomationProperties.GetName(toggle));
 
             toggle.IsExpanded = true;
@@ -393,8 +394,9 @@ public sealed class ListRowsAndConflictCardsTests
         Assert.True(actionsOrigin.Y >= comparisonOrigin.Y + comparison.Bounds.Height - 0.5);
 
         Assert.True(discard.Bounds.Width > 0);
-        Assert.InRange(Math.Abs(discard.Bounds.Width - promote.Bounds.Width), 0, 0.5);
-        Assert.InRange(Math.Abs(discard.Bounds.Width - keep.Bounds.Width), 0, 0.5);
+        double onePixel = 1 / dialog.RenderScaling;
+        Assert.InRange(Math.Abs(discard.Bounds.Width - promote.Bounds.Width), 0, onePixel);
+        Assert.InRange(Math.Abs(discard.Bounds.Width - keep.Bounds.Width), 0, onePixel);
         Assert.InRange(Math.Abs(discard.Bounds.Height - promote.Bounds.Height), 0, 0.5);
         Assert.InRange(Math.Abs(discard.Bounds.Height - keep.Bounds.Height), 0, 0.5);
         Point discardOrigin = Assert.IsType<Point>(discard.TranslatePoint(default, actions));

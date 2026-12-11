@@ -21,10 +21,12 @@ internal sealed class DialogMediaDetails : Expander
             Name = name, Focusable = true, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta", "tnum" }
         };
         AutomationProperties.SetLabeledBy(_text, this);
-        Content = new ScrollViewer
+        ScrollViewer content = new()
         {
             Content = _text, MaxHeight = 100, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
+        content[!IsVisibleProperty] = this[!IsExpandedProperty];
+        Content = content;
         IsVisible = false;
     }
 

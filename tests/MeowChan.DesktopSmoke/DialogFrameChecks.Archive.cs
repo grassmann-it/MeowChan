@@ -36,9 +36,9 @@ internal static partial class DialogFrameChecks
                 host.Show(owner);
                 await Program.WaitUntilAsync(() => host.IsVisible && page.Bounds.Height > 0);
                 await ExportOverlayFrameAsync(owner, host, page);
+                await MetadataFrameAsync(host, page);
                 await FavoritesFrameAsync(host, page, root);
                 await OriginalExportFrameAsync(host, page, root);
-                await MetadataFrameAsync(host, page);
             }
             finally { host.Close(); }
         }
@@ -192,23 +192,26 @@ internal static partial class DialogFrameChecks
             "favorites overview: tile did not expose only the filename in its tooltip and accessible name.");
         list.SelectedIndex = 0;
         var stage = Part<DialogMediaStage>(dialog, "FavoritesStage", "favorites overview");
-        await Program.WaitUntilAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null));
+        var stagePicture = Part<ReaderMediaSidebar>(stage, "FavoritesStagePicture", "favorites overview");
+        await Program.WaitUntilAsync(() => stagePicture.Picture is { IsEffectivelyVisible: true, Source: not null });
+        await Settle();
         if (DialogGallery.Active)
             DialogGallery.Record(dialog, "favorites-overview-stage", "default size", "Selected local favorite above the preview grid");
         stage.Dismiss();
         await Settle();
         var firstDetails = Part<SelectableTextBlock>(dialog, "FavoriteRowDetails", "favorites overview");
         var firstToggle = Part<Expander>(dialog, "FavoriteRowDetailsToggle", "favorites overview");
-        Require(!firstDetails.IsEffectivelyVisible, "favorites overview: Details was initially open.");
+        bool DetailsVisible() => TopLevel.GetTopLevel(firstDetails) == dialog && firstDetails.IsEffectivelyVisible;
+        Require(!firstToggle.IsExpanded && !DetailsVisible(), "favorites overview: Details was initially open.");
         firstToggle.IsExpanded = true;
         await Settle();
-        Require(firstDetails.IsEffectivelyVisible
+        Require(DetailsVisible()
             && (firstDetails.Text ?? string.Empty).Contains("asset0", StringComparison.Ordinal)
             && (firstDetails.Text ?? string.Empty).Contains(entries[0].Key.Sha256, StringComparison.Ordinal),
             "favorites overview: Details did not reveal the asset ID and SHA-256 checksum.");
         firstToggle.IsExpanded = false;
         await Settle();
-        Require(!firstDetails.IsEffectivelyVisible, "favorites overview: closing Details did not hide the checksum.");
+        Require(!DetailsVisible(), "favorites overview: closing Details did not hide the checksum.");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "favorites overview minimum", "favorites-overview-min");
         Escape(dialog);

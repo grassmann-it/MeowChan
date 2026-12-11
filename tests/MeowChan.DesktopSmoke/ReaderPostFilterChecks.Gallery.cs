@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -52,6 +53,7 @@ internal static partial class ReaderPostFilterChecks
             Task dialog = page.OpenPostFiltersAsync();
             await Program.WaitUntilAsync(() => page.PostFilterWindow is { IsVisible: true } shown && !shown.Model.IsBusy, () => "post filter dialog not open");
             PostFilterDialog filterDialog = page.PostFilterWindow!;
+            filterDialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PostFilterPattern").Text = "example draft";
             await DialogGalleryChecks.RecordWindowAsync(filterDialog, "post-filters-dialog");
             filterDialog.Close();
             await dialog;

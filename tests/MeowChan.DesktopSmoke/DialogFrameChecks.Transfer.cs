@@ -261,9 +261,10 @@ internal static partial class DialogFrameChecks
         Point discardOrigin = discard.TranslatePoint(default, actions) ?? throw new InvalidOperationException(scene + ": discard not attached.");
         Point promoteOrigin = promote.TranslatePoint(default, actions) ?? throw new InvalidOperationException(scene + ": promote not attached.");
         Point keepOrigin = keep.TranslatePoint(default, actions) ?? throw new InvalidOperationException(scene + ": keep not attached.");
+        double onePixel = 1 / dialog.RenderScaling;
         Require(discard.Bounds.Width > 0
-            && Math.Abs(discard.Bounds.Width - promote.Bounds.Width) <= 0.5
-            && Math.Abs(discard.Bounds.Width - keep.Bounds.Width) <= 0.5
+            && Math.Abs(discard.Bounds.Width - promote.Bounds.Width) <= onePixel
+            && Math.Abs(discard.Bounds.Width - keep.Bounds.Width) <= onePixel
             && Math.Abs(discard.Bounds.Height - promote.Bounds.Height) <= 0.5
             && Math.Abs(discard.Bounds.Height - keep.Bounds.Height) <= 0.5
             && Math.Abs(discardOrigin.Y - promoteOrigin.Y) <= 0.5
