@@ -408,7 +408,11 @@ public sealed class IconTextAlignmentTests
                 IconInkProbe.Ink iconInk = CaptureInk(window, content.Icon, slot.Inflate(0.25));
                 IconInkProbe.Ink capitalInk = CaptureInk(window, label, text);
                 Near(capitalInk.Bounds.Center.Y, iconInk.OpticalCenter.Y);
-                Assert.InRange(iconInk.Bounds.Height / capitalInk.Bounds.Height, 1.25, 1.6);
+                double heightRatio = iconInk.Bounds.Height / capitalInk.Bounds.Height;
+                Assert.True(heightRatio is >= 1.25 and <= 1.6,
+                    $"{label.FontFamily} {label.FontWeight} {label.FontSize} DIP at {window.RenderScaling:P0}, " +
+                    $"{content.Icon.GetType().Name} in {slot}: ink ratio {heightRatio:F4}, capital {capitalInk.Bounds}, icon {iconInk.Bounds}, " +
+                    $"optical center {iconInk.OpticalCenter}.");
                 Assert.True(slot.Inflate(0.25).Contains(iconInk.Bounds), $"Icon ink {iconInk.Bounds} exceeds {slot}.");
             }
         }

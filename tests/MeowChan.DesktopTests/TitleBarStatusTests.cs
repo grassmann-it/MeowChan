@@ -83,7 +83,9 @@ public sealed class TitleBarStatusTests : IDisposable
             {
                 Rect slot = Bounds(icon);
                 Assert.Equal(slot.Width, slot.Height);
-                AssertNear(blockCenter, Ink(icon).Centroid.Y, icon.Name!);
+                IconInkProbe.Ink ink = Ink(icon);
+                AssertNear(blockCenter, ink.Centroid.Y,
+                    $"{icon.Name}, {scale:P0} DPI, {textPercent}% text, slot {slot}, ink {ink.Bounds}, rate face {download.FontFamily}");
             }
             AssertNear(blockCenter, Ink(downloadCount).Bounds.Center.Y, downloadCount.Name!);
             AssertNear(blockCenter, Ink(problemCount).Bounds.Center.Y, problemCount.Name!);
