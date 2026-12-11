@@ -379,6 +379,7 @@ public sealed partial class TaggingPage
             Grid.SetRow(panel, atBottom ? tracks.Dock : 0);
             Grid.SetRowSpan(panel, atBottom ? 1 : 2);
             Grid.SetColumn(panel, pane);
+            panel.SetBottomStageLocked(_panelLayoutLocked);
             panel.SetDockPlacement(atBottom, Bounds.Width);
             // r93: the shared stage has no inset (as on the Media page): header, picture and bar reach the pane's edges.
             panel.Padding = default;

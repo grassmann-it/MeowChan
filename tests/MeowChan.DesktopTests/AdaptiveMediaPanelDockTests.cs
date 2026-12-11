@@ -1707,6 +1707,15 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(MediaSidebarPlacement.Bottom, savedDock[^1].Placement);
                 Assert.Same(slot, page.PanelVideo);
                 Assert.Equal(0, livePlayer.DisposeCalls);
+                Control stageGrip = Assert.IsAssignableFrom<Control>(panel.BottomStageGrip);
+                Assert.True(stageGrip.IsEffectivelyVisible && stageGrip.IsEffectivelyEnabled);
+                page.SetPanelLayoutLock(true, save: false);
+                Settle(window, 640, 900);
+                Assert.False(stageGrip.IsEffectivelyVisible);
+                Assert.False(stageGrip.IsEffectivelyEnabled);
+                page.SetPanelLayoutLock(false, save: false);
+                Settle(window, 640, 900);
+                Assert.True(stageGrip.IsEffectivelyVisible && stageGrip.IsEffectivelyEnabled);
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Auto, save: false);
 
                 // 900 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Bottom; same panel, live video, focus & selection survive.
@@ -2044,7 +2053,16 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.False(view.IsMediaSidebarAtBottom);
             Assert.Equal(0, postsDetachCount);
             Assert.Equal(Texts.T("media.panel.resize"), AutomationProperties.GetName(grip));
-            Assert.True(BooruMediaSidebarTests.ById<Control>(view, "BooruGalleryHitsGrip").IsEffectivelyVisible);
+            PanelResizeGrip galleryGrip = BooruMediaSidebarTests.ById<PanelResizeGrip>(view, "BooruGalleryHitsGrip");
+            Assert.True(galleryGrip.IsEffectivelyVisible);
+            view.SetMediaSidebarLayoutLock(true, save: false);
+            Settle(window, 1280, 900);
+            Assert.False(galleryGrip.IsEffectivelyVisible);
+            Assert.False(galleryGrip.IsEffectivelyEnabled);
+            Assert.False(galleryGrip.ResizeKey!(Key.Up));
+            view.SetMediaSidebarLayoutLock(false, save: false);
+            Settle(window, 1280, 900);
+            Assert.True(galleryGrip.IsEffectivelyVisible && galleryGrip.IsEffectivelyEnabled);
 
             // Placement switch (Bottom / Auto) works and persists BooruMediaSidebarPlacement.
             view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom);

@@ -1653,6 +1653,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     private async void OnArchiveSplitKeyUp(object? sender, KeyEventArgs e) => await SaveArchiveSplitAsync();
     private async Task SaveArchiveSplitAsync()
     {
+        if (ReaderMedia.SidebarLayoutLocked) return;
         ColumnDefinition list = ThreadListHost.ColumnDefinitions[ThreadListColumn];
         if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
         double width = Config.NormalizeArchiveSplitWidth(list.Width.Value);

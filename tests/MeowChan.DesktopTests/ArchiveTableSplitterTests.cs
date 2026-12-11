@@ -126,6 +126,19 @@ public sealed class ArchiveTableSplitterTests
             Assert.Equal(330, list.Bounds.Width);
             await session.FlushPreferencesAsync();
 
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarLayoutLocked = true });
+            Settle(window);
+            Assert.False(splitter.IsEffectivelyEnabled);
+            Point lockedStart = splitter.TranslatePoint(new Rect(splitter.Bounds.Size).Center, window)!.Value;
+            Point lockedEnd = new(lockedStart.X + 45, lockedStart.Y);
+            window.MouseDown(lockedStart, MouseButton.Left);
+            window.MouseMove(lockedEnd, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(lockedEnd, MouseButton.Left);
+            Settle(window);
+            Assert.Equal(330, list.Bounds.Width);
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarLayoutLocked = false });
+            Assert.True(splitter.IsEffectivelyEnabled);
+
             ComboBox modes = FindByAutomationId<ComboBox>(window, "WorkspaceModeComboBox");
             await SelectWorkViewAsync(WorkView.Simple);
             Assert.Equal(650, list.Bounds.Width);
