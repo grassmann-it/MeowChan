@@ -1790,6 +1790,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         LocalizeExport();
         LocalizeFilterSurface();
         LocalizeSearch();
+        if (_threadStripApplied) UpdateThreadStripSearchPlaceholders(inStrip: true);
         LocalizeEmptyState();
         UpdateArchiveEmptyState();
         RefreshArchiveResultActions();

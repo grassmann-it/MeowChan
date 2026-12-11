@@ -668,6 +668,7 @@ public static class SettingsTransfer
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize,
             ArchiveThreadListHidden = source.ArchiveThreadListHidden,
             ArchiveThreadListEdge = source.ArchiveThreadListEdge,
+            ArchiveThreadStripHeight = source.ArchiveThreadStripHeight,
             ReaderMediaSidebar = source.ReaderMediaSidebar,
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth,
             ReaderContentMinimumWidth = source.ReaderContentMinimumWidth,

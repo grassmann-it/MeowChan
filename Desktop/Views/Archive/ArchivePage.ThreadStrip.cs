@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -23,16 +24,18 @@ namespace MeowChan;
 // A strip is one row of cards; search and "Filters and sorting" stand in a column at its start, the pager at its end.
 public partial class ArchivePage
 {
-    internal const double ThreadStripHeightDefault = 152, ThreadStripHeightMinimum = 120, ThreadStripHeightMaximum = 240;
-    internal const double ThreadStripToolsWidth = 340, ThreadStripCardWidth = 300, ThreadStripReaderMinimum = 240;
-    internal const double ThreadStripMinimumPageWidth = 720, ThreadStripFilterWidth = 560;
-    private const int ThreadStripThumbnail = 88;
+    internal const double ThreadStripHeightMinimum = Config.ArchiveThreadStripHeightMinimum;
+    internal const double ThreadStripHeightMaximum = Config.ArchiveThreadStripHeightMaximum;
+    internal const double ThreadStripMinimumPageWidth = 720;
+    private const double ThreadStripToolsWidth = 8 * WorkspaceMetrics.InputHeight;
+    private const double ThreadStripTextWidth = 200, ThreadStripReaderMinimum = 240, ThreadStripFilterWidth = 560;
+    // One target at each display scale for every strip height. A 2:1 original can still fill the tallest slot.
+    private const int ThreadStripThumbnail = (int)(2 * (ThreadStripHeightMaximum - 2 * WorkspaceMetrics.Space8));
     private const double ThreadStripWheelStep = 64;
 
     private ThreadListEdge? _threadListStrip;
     private bool _threadStripApplied;
     private Grid? _threadStripHost;
-    private double _threadStripHeight = ThreadStripHeightDefault;
     private PanelResizeGrip? _threadStripGrip;
     private ITemplate<Panel?>? _threadListPanel;
     private IDataTemplate? _threadListTemplate;
@@ -44,12 +47,17 @@ public partial class ArchivePage
     private bool ThreadStripWanted => _threadListStrip != null && ThreadStripOffered;
     internal bool IsThreadListStrip => _threadStripApplied;
     internal bool IsThreadListStripAtTop => _threadStripApplied && _threadListStrip == ThreadListEdge.Top;
+    internal double ArchiveThreadStripHeightPreference { get; set; } = Config.ArchiveThreadStripHeightDefault;
 
     private void InitializeThreadStrip()
     {
         // Two columns and the results bar's column exist from the start: the strip only changes widths, never the definitions.
         ArchiveListPane.ColumnDefinitions = new ColumnDefinitions("*,0");
         if (ArchiveResultsSurface.Child is Grid results) results.ColumnDefinitions = new ColumnDefinitions("*,0");
+        ArchiveThreads.Styles.Add(new Style(s => s.OfType<ListBox>().Class("thread-strip").Descendant().OfType<ListBoxItem>())
+        {
+            Setters = { new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch) }
+        });
         _threadListRowSpacing = ArchiveListPane.RowSpacing;
         PanelResizeGrip grip = _threadStripGrip = new PanelResizeGrip
         {
@@ -88,8 +96,13 @@ public partial class ArchivePage
         if (row < 0 || row >= host.RowDefinitions.Count) return;
         double height = host.RowDefinitions[row].ActualHeight;
         if (!double.IsFinite(height) || height <= 0) return;
-        _threadStripHeight = Math.Clamp(Math.Round(height), ThreadStripHeightMinimum, ThreadStripHeightMaximum);
+        height = Config.NormalizeArchiveThreadStripHeight(Math.Round(height));
+        if (height == ArchiveThreadStripHeightPreference) return;
+        ArchiveThreadStripHeightPreference = height;
         UpdateLayoutMode();
+        if (SaveReaderMediaSwitches is { } save)
+            OpenActions.Start(() => SaveMediaSwitchAsync(save(config => config.ArchiveThreadStripHeight = height, [])),
+                "archive.threadList.resize");
     }
 
     // Lays the list out as a strip in host (true) or takes a strip back to the side layout (false).
@@ -105,7 +118,7 @@ public partial class ArchivePage
         host.ColumnDefinitions[1].Width = host.ColumnDefinitions[2].Width = new GridLength(0);
         host.ColumnSpacing = 0;
         Grid.SetIsSharedSizeScope(host, false);
-        double height = Math.Clamp(_threadStripHeight, ThreadStripHeightMinimum, ThreadStripHeightMaximum);
+        double height = Config.NormalizeArchiveThreadStripHeight(ArchiveThreadStripHeightPreference);
         double reader = host.Bounds.Height > 0
             ? Math.Min(ThreadStripReaderMinimum, Math.Max(0, host.Bounds.Height - height - AdaptiveMediaDockRules.GripHeight))
             : ThreadStripReaderMinimum;
@@ -173,6 +186,8 @@ public partial class ArchivePage
         ArchiveListPane.ColumnDefinitions[0].Width = new GridLength(ThreadStripToolsWidth);
         ArchiveListPane.ColumnDefinitions[1].Width = GridLength.Star;
         ArchiveListPane.ZIndex = 5;
+        ArchiveSearchPanelScroll.VerticalAlignment = VerticalAlignment.Center;
+        UpdateThreadStripSearchPlaceholders(inStrip: true);
         Grid.SetRow(ArchiveFilterLayout, 0);
         Grid.SetColumn(ArchiveFilterLayout, 1);
         ArchiveFilterLayout.ClipToBounds = false;
@@ -207,6 +222,8 @@ public partial class ArchivePage
         ArchiveListPane.ColumnDefinitions[0].Width = GridLength.Star;
         ArchiveListPane.ColumnDefinitions[1].Width = new GridLength(0);
         ArchiveListPane.ClearValue(ZIndexProperty);
+        ArchiveSearchPanelScroll.ClearValue(VerticalAlignmentProperty);
+        UpdateThreadStripSearchPlaceholders(inStrip: false);
         Grid.SetRow(ArchiveFilterLayout, 1);
         Grid.SetColumn(ArchiveFilterLayout, 0);
         ArchiveFilterLayout.ClipToBounds = true;
@@ -230,21 +247,36 @@ public partial class ArchivePage
         ArchiveThreads.Classes.Remove("thread-strip");
     }
 
+    private void UpdateThreadStripSearchPlaceholders(bool inStrip)
+    {
+        string search = Texts.T("archive.search");
+        ArchiveSearchText.PlaceholderText = inStrip ? search : Texts.T("archive.searchHint");
+        ArchiveFilenameQuery.PlaceholderText = inStrip ? search : Texts.T("search.scope.filename.placeholder");
+        ArchiveHashQuery.PlaceholderText = inStrip ? search : Texts.T("search.scope.hash.placeholder");
+    }
+
     // One card: preview (blurred like the list's when privacy asks for it), title in at most two lines, source and board, posts, ♡.
     private static Control CreateThreadStripCard()
     {
-        ArchiveListPreviewPlaceholder placeholder = new()
+        Border placeholder = new()
         {
             [!IsVisibleProperty] = new Binding("!" + nameof(ArchiveThreadRow.HasPreviewAttachment)),
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder"),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge"),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
-            BorderThickness = new Thickness(1), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top
+            BorderThickness = new Thickness(1), IsHitTestVisible = false
         };
         Panel preview = new()
         {
-            [!IsVisibleProperty] = new Binding(nameof(ArchiveThreadRow.HasPreviewAttachment)), VerticalAlignment = VerticalAlignment.Top,
-            Children = { new ArchiveAttachmentView { [!DataContextProperty] = new Binding(nameof(ArchiveThreadRow.PreviewAttachment)) } }
+            [!IsVisibleProperty] = new Binding(nameof(ArchiveThreadRow.HasPreviewAttachment)),
+            Children =
+            {
+                new ArchiveAttachmentView(threadStripPreview: true)
+                {
+                    [!DataContextProperty] = new Binding(nameof(ArchiveThreadRow.PreviewAttachment)),
+                    [ArchiveAttachmentView.ThreadListPreviewSizeProperty] = ThreadStripThumbnail
+                }
+            }
         };
         TextBlock title = new()
         {
@@ -260,19 +292,33 @@ public partial class ArchivePage
         TrimTipTextBlock status = new() { [!TextBlock.TextProperty] = new Binding(nameof(ArchiveThreadRow.Status)), Classes = { "workspace-meta", "tnum" } };
         StackPanel text = new()
         {
-            Spacing = WorkspaceMetrics.Space2, VerticalAlignment = VerticalAlignment.Top, Children = { title, identity, status }
+            Spacing = WorkspaceMetrics.Space2, VerticalAlignment = VerticalAlignment.Center, Children = { title, identity, status }
         };
-        Grid.SetColumn(text, 1);
         ArchiveThreadFavoriteButton favorite = new() { VerticalAlignment = VerticalAlignment.Top };
-        Grid.SetColumn(favorite, 2);
-        Grid card = new()
+        Grid.SetColumn(favorite, 1);
+        Grid details = new()
         {
-            Name = "ArchiveThreadStripCard", Width = ThreadStripCardWidth, ClipToBounds = true,
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8),
-            Children = { placeholder, preview, text, favorite }
+            Width = ThreadStripTextWidth, ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
+            Children = { text, favorite }
         };
-        card.SetValue(ArchiveAttachmentView.ThreadListPreviewSizeProperty, ThreadStripThumbnail);
-        return card;
+        Grid.SetColumn(details, 1);
+        return new ThreadStripCard
+        {
+            Name = "ArchiveThreadStripCard", ClipToBounds = true,
+            ColumnDefinitions = new ColumnDefinitions("0,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(WorkspaceMetrics.Space8),
+            Children = { placeholder, preview, details }
+        };
+    }
+
+    private sealed class ThreadStripCard : Grid
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double height = double.IsFinite(availableSize.Height)
+                ? availableSize.Height : Config.ArchiveThreadStripHeightDefault - 2 * WorkspaceMetrics.Space8;
+            ColumnDefinitions[0].Width = new GridLength(height * ArchiveAttachmentView.ThreadStripPreviewAspect);
+            return base.MeasureOverride(availableSize);
+        }
     }
 }

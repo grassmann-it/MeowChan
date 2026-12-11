@@ -162,6 +162,9 @@ public sealed class ArchiveAttachmentView : UserControl
     internal static readonly AttachedProperty<int> ThreadListPreviewSizeProperty =
         AvaloniaProperty.RegisterAttached<ArchiveAttachmentView, Control, int>("ThreadListPreviewSize", Config.ArchiveThreadPreviewSizeDefault, inherits: true);
 
+    internal const double ThreadStripPreviewAspect = 4d / 3;
+    private readonly bool _threadStripPreview;
+
     /// <summary>
     /// Inherited: the reader's hover preview. An attachment in its subtree offers the enlarged preview while the pointer rests on it,
     /// when the option is on; without one (lists, gallery strips) nothing happens on hover.
@@ -235,8 +238,15 @@ public sealed class ArchiveAttachmentView : UserControl
     // Without either the legacy limits stay exactly as they were (no height override).
     private void ApplyFrameLimits(ArchiveAttachmentRow? row, bool large)
     {
-        _slot.SquareSize = row?.Compact == true ? GetValue(ThreadListPreviewSizeProperty) : 0;
+        int previewSize = GetValue(ThreadListPreviewSizeProperty);
+        _slot.SquareSize = row?.Compact == true && !_threadStripPreview ? previewSize : 0;
         _slot.HeightLimitAtMaximumWidth = double.NaN;
+        if (_threadStripPreview)
+        {
+            _slot.MaximumWidthOverride = previewSize;
+            _slot.MaximumHeightOverride = previewSize / ThreadStripPreviewAspect;
+            return;
+        }
         double factor = FocusFactor();
         double visible = factor > 1 || _expanded ? VisibleFrameHeight() : double.NaN;
         double width = row?.ThumbnailWidth > 0 ? row.ThumbnailWidth : MediaFramePanel.MaximumWidth(large);
@@ -462,8 +472,16 @@ public sealed class ArchiveAttachmentView : UserControl
     private int _request;
     internal TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    public ArchiveAttachmentView()
+    public ArchiveAttachmentView() : this(threadStripPreview: false) { }
+
+    internal ArchiveAttachmentView(bool threadStripPreview)
     {
+        _threadStripPreview = threadStripPreview;
+        if (threadStripPreview)
+        {
+            _preview.ClipToBounds = true;
+            _image.StretchDirection = StretchDirection.DownOnly;
+        }
         Avalonia.Automation.AutomationProperties.SetAutomationId(_image, "ReaderAttachmentPreview");
         _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         _provenance[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
@@ -847,7 +865,7 @@ public sealed class ArchiveAttachmentView : UserControl
         bool large = row?.LargePreview == true;
         _column.Lead.IsVisible = !compact;
         _preview.PictureUsesSlot = compact;
-        _image.Stretch = compact ? Stretch.Uniform : Stretch.Fill;
+        _image.Stretch = _threadStripPreview ? Stretch.UniformToFill : compact ? Stretch.Uniform : Stretch.Fill;
         ApplyFrameLimits(row, large);
         SetFrame(large, row?.KnownAspect);
         if (!compact) _slot.InvalidateMeasure();
@@ -890,7 +908,8 @@ public sealed class ArchiveAttachmentView : UserControl
     // preview that was scrolled out (pixels released) or a recycled container keeps the geometry and the list does not jump again.
     private void SetFrame(bool large, double? aspect)
     {
-        _preview.Aspect = _slot.SquareSize > 0 ? null : aspect;
+        _preview.Aspect = _threadStripPreview || _slot.SquareSize > 0 ? null : aspect;
+        if (_threadStripPreview) aspect = ThreadStripPreviewAspect;
         if (_slot.Large == large && _slot.Aspect == aspect) return;
         _slot.Large = large; _slot.Aspect = aspect;
         if (_slot.SquareSize > 0) return;
