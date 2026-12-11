@@ -158,9 +158,10 @@ internal static class DialogFrame
             layout.Children.Add(details.Content);
             content = layout;
         }
-        Border strip = new() { Child = content };
-        strip.Classes.Add("workspace-error");
-        strip.IsVisible = !string.IsNullOrWhiteSpace(error.Text);
+        Border strip = new WorkspaceBanner
+        {
+            Child = content, ShowSeverityIcon = true, IsVisible = !string.IsNullOrWhiteSpace(error.Text)
+        };
         error.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) strip.IsVisible = !string.IsNullOrWhiteSpace(error.Text);

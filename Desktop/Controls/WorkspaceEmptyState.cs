@@ -35,6 +35,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
     private string? _title;
     private bool _automationOwned;
     private Control? _action;
+    private ScrollViewer? _scrollHost;
     private bool _roomForMascot;
     private bool _mascotQueued;
 
@@ -45,7 +46,17 @@ internal sealed class WorkspaceEmptyState : StackPanel
         Children.Add(_mascot);
         Children.Add(_iconField);
         // Keep a single follower per state. It only resolves artwork while the state can display it.
-        AttachedToVisualTree += (_, _) => ThemeLogo.Follow(_mascot, _ => RefreshGraphic());
+        AttachedToVisualTree += (_, _) =>
+        {
+            _scrollHost = this.FindAncestorOfType<ScrollViewer>();
+            if (_scrollHost != null) _scrollHost.PropertyChanged += OnScrollHostChanged;
+            ThemeLogo.Follow(_mascot, _ => RefreshGraphic());
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_scrollHost != null) _scrollHost.PropertyChanged -= OnScrollHostChanged;
+            _scrollHost = null;
+        };
     }
 
     /// <summary>The contextual glyph used when the mascot is off or the available area is small.</summary>
@@ -93,10 +104,21 @@ internal sealed class WorkspaceEmptyState : StackPanel
     {
         // Use the surface's measure constraint, before margin and the reading-width limit.
         Classes.Set(NarrowClass, availableSize.Width + HostHorizontalInset < NarrowWidth);
-        _roomForMascot = !IconOnly && availableSize.Width >= MascotMinimumWidth && availableSize.Height >= MascotMinimumHeight;
+        double width = availableSize.Width, height = availableSize.Height;
+        if (_scrollHost is { } scroll)
+        {
+            if (double.IsPositiveInfinity(width)) width = scroll.Viewport.Width;
+            if (double.IsPositiveInfinity(height)) height = scroll.Viewport.Height;
+        }
+        _roomForMascot = !IconOnly && width >= MascotMinimumWidth && height >= MascotMinimumHeight;
         Classes.Set("workspace-empty-small", !_roomForMascot);
         RefreshGraphic();
         return base.MeasureCore(availableSize);
+    }
+
+    private void OnScrollHostChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == ScrollViewer.ViewportProperty) InvalidateMeasure();
     }
 
     internal string? Title

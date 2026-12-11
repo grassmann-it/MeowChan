@@ -152,6 +152,34 @@ public sealed class WorkspaceEmptyStateThemedTests
         });
 
     [Fact]
+    public void AShortScrollViewportShowsTheGlyphUntilThePaneHasRoomForTheMascot() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalMode = MascotStore.Mode;
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "No results.", iconRole: "search");
+            ScrollViewer scroll = new() { Content = state, Height = 160 };
+            Window window = new() { Width = 900, Height = 600, Content = scroll };
+            try
+            {
+                MascotStore.SetMode(Config.MascotModeBuiltin);
+                window.Show();
+                window.UpdateLayout();
+                Assert.False(state.Mascot.IsEffectivelyVisible);
+                AssertGlyph(state, "search");
+                scroll.Height = 300;
+                window.UpdateLayout();
+                Assert.True(state.Mascot.IsEffectivelyVisible);
+                Assert.Same(ThemeLogo.BitmapFor(state.Mascot.ActualThemeVariant), state.Mascot.Source);
+            }
+            finally
+            {
+                window.Close();
+                MascotStore.SetMode(originalMode);
+            }
+        });
+
+    [Fact]
     public void AnOwnMascotAndTheWarningSurviveThemeAndModeChanges() =>
         BooruComponentDispatcher.Run(() =>
         {
