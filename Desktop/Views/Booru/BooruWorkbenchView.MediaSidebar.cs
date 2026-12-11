@@ -145,6 +145,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _mediaSidebarLayoutLocked == locked) return;
         _mediaSidebarLayoutLocked = locked;
+        _galleryDockDrag = null;
         _mediaDockState.ClearDrag();
         _sidebarDock?.RefreshHeader();
         RenderMediaSidebar(_model.Search.View);
@@ -685,8 +686,9 @@ internal sealed partial class BooruWorkbenchView
         PanelResizeGrip? grip = expanded && TopLevel.GetTopLevel(this) != null ? EnsureGalleryDockGrip() : _galleryDockGrip;
         if (grip != null)
         {
-            if (!expanded && grip.IsFocused) FocusGalleryStage();
-            grip.IsVisible = expanded;
+            bool canResize = expanded && !_mediaSidebarLayoutLocked;
+            if (!canResize && grip.IsFocused) FocusGalleryStage();
+            grip.IsVisible = grip.IsEnabled = grip.IsTabStop = canResize;
             string label = Texts.T("booru.gallery.dock.resize");
             AutomationProperties.SetName(grip, label);
             ToolTip.SetTip(grip, label);
@@ -708,6 +710,7 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebarColumn.Children.Insert(1, grip);
         grip.ResizeStarted = () =>
         {
+            if (_mediaSidebarLayoutLocked) return;
             double height = _mediaSidebarColumn.RowDefinitions[2].Height.Value;
             _galleryDockDrag = (height, height);
         };
@@ -726,12 +729,13 @@ internal sealed partial class BooruWorkbenchView
         };
         grip.ResetRequested = () =>
         {
+            if (_mediaSidebarLayoutLocked) return;
             _galleryDockDrag = null;
             StoreGalleryDockHeight(Config.BooruGalleryDockHeightDefault);
         };
         grip.ResizeKey = key =>
         {
-            if (ShortcutServiceCapturing() || key is not (Key.Up or Key.Down)) return false;
+            if (_mediaSidebarLayoutLocked || ShortcutServiceCapturing() || key is not (Key.Up or Key.Down)) return false;
             double height = _mediaSidebarColumn.RowDefinitions[2].Height.Value;
             CommitGalleryDockHeight(height + (key == Key.Up ? DetailsDockRules.KeyStep : -DetailsDockRules.KeyStep), height);
             return true;

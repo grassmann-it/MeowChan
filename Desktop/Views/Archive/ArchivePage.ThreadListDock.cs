@@ -51,6 +51,7 @@ public partial class ArchivePage
     private void DescribeThreadListHeader()
     {
         bool enabled = ArchiveSplitter.IsVisible && !ReaderMedia.SidebarLayoutLocked;
+        ArchiveSplitter.IsEnabled = enabled;
         if (!enabled) _threadListDockDrag?.TryCancel();
         PanelDockDrag.DescribeHeader(ArchiveThreadListHeader, enabled, "archive.threadList.dragHint");
     }

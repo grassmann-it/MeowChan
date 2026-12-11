@@ -196,12 +196,7 @@ public partial class MainWindow
     internal static void RefreshWorkspaceModeSelectionPresentation(ComboBox modes)
     {
         modes.SelectionBoxItemTemplate = modes.Classes.Contains("view-icon-only")
-            ? new FuncDataTemplate<object>((_, _) =>
-            {
-                var icon = new IconGlyph { Role = "columns" };
-                icon.Bind(IconGlyph.ForegroundProperty, modes.GetObservable(ComboBox.ForegroundProperty));
-                return icon;
-            })
+            ? new FuncDataTemplate<object>((_, _) => CommandBindings.IconFromKey("columns", deferMask: true))
             : new FuncDataTemplate<object>((value, _) => new TextBlock { Text = WorkspaceModeSelectionText(value) });
     }
 

@@ -1654,7 +1654,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     private async Task SaveArchiveSplitAsync()
     {
         ColumnDefinition list = ThreadListHost.ColumnDefinitions[ThreadListColumn];
-        if (!ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
+        if (ReaderMedia.SidebarLayoutLocked || !ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
         double width = Config.NormalizeArchiveSplitWidth(list.Width.Value);
         _archiveSplitWidth = width;
         list.Width = new GridLength(width);

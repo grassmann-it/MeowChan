@@ -1851,6 +1851,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 }
 
                 page.TogglePanel();
+                MediaSidebarPlacement previousPlacement = page.PanelPlacement;
+                page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+                Settle(window, 1920, 900);
+                Control stageGrip = Assert.IsAssignableFrom<Control>(panel.BottomStageGrip);
+                Assert.True(stageGrip.IsEffectivelyEnabled && stageGrip.IsTabStop);
+                page.SetPanelLayoutLock(true, save: false);
+                Settle(window, 1920, 900);
+                Assert.False(stageGrip.IsEffectivelyEnabled);
+                Assert.False(stageGrip.IsTabStop);
+                page.SetPanelLayoutLock(false, save: false);
+                page.ApplyPanelPlacement(previousPlacement, save: false);
                 page.SetPanelLayoutLock(true, save: false);
                 Settle(window, 1920, 900);
                 ListBox queue = page.ShownList;
@@ -2044,7 +2055,15 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.False(view.IsMediaSidebarAtBottom);
             Assert.Equal(0, postsDetachCount);
             Assert.Equal(Texts.T("media.panel.resize"), AutomationProperties.GetName(grip));
-            Assert.True(BooruMediaSidebarTests.ById<Control>(view, "BooruGalleryHitsGrip").IsEffectivelyVisible);
+            Control hitsGrip = BooruMediaSidebarTests.ById<Control>(view, "BooruGalleryHitsGrip");
+            Assert.True(hitsGrip.IsEffectivelyVisible && hitsGrip.IsEffectivelyEnabled);
+            view.SetMediaSidebarLayoutLock(true, save: false);
+            Settle(window, 1280, 900);
+            Assert.False(hitsGrip.IsEffectivelyVisible);
+            Assert.False(hitsGrip.IsEffectivelyEnabled);
+            view.SetMediaSidebarLayoutLock(false, save: false);
+            Settle(window, 1280, 900);
+            Assert.True(hitsGrip.IsEffectivelyVisible && hitsGrip.IsEffectivelyEnabled);
 
             // Placement switch (Bottom / Auto) works and persists BooruMediaSidebarPlacement.
             view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom);

@@ -501,6 +501,8 @@ internal sealed partial class ReaderMediaSidebar
     /// </summary>
     internal void ConfigureBottomStageWidth(Func<int> read, Action<int> save) => _bottomColumns.ConfigureStage(read, save);
 
+    internal void SetBottomStageLock(bool locked) => _bottomColumns.SetStageLock(locked);
+
     internal Control? BottomStageGrip => _bottomColumns.Grip;
 
     internal double BottomStageWidth => _bottomColumns.StageWidthFor(_bottomColumns.Bounds.Width);
@@ -527,6 +529,14 @@ internal sealed partial class ReaderMediaSidebar
             _details = details;
             _aspect = aspect;
             _controlsHeight = controlsHeight;
+        }
+
+        internal void SetStageLock(bool locked)
+        {
+            if (_grip is not { } grip) return;
+            _dragWidth = null;
+            grip.IsEnabled = grip.IsTabStop = !locked;
+            InvalidateArrange();
         }
 
         internal void ConfigureStage(Func<int> read, Action<int> save)
@@ -557,7 +567,7 @@ internal sealed partial class ReaderMediaSidebar
             grip.LostFocus += (_, _) => Accent(false);
             grip.PointerPressed += (_, e) =>
             {
-                if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+                if (!grip.IsEnabled || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
                 _dragStartX = e.GetPosition(this).X;
                 _dragStartWidth = StageWidthFor(Bounds.Width);
                 _dragWidth = _dragStartWidth;
@@ -587,7 +597,7 @@ internal sealed partial class ReaderMediaSidebar
             grip.KeyDown += (_, e) =>
             {
                 int step = e.Key switch { Avalonia.Input.Key.Left => -1, Avalonia.Input.Key.Right => 1, _ => 0 };
-                if (step == 0 || e.KeyModifiers != Avalonia.Input.KeyModifiers.None) return;
+                if (!grip.IsEnabled || step == 0 || e.KeyModifiers != Avalonia.Input.KeyModifiers.None) return;
                 e.Handled = true;
                 Commit(ClampStage(StageWidthFor(Bounds.Width) + step * AdaptiveMediaDockRules.KeyStep, Bounds.Width));
             };

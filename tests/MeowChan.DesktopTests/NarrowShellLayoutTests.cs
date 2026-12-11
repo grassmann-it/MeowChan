@@ -342,7 +342,7 @@ public sealed class NarrowShellLayoutTests : IDisposable
         ContentPresenter box = new() { Content = new ComboBoxItem { Tag = "Advanced", Content = "Advanced" }, ContentTemplate = modes.SelectionBoxItemTemplate };
         box.UpdateChild();
         if (compact)
-            Assert.Equal("columns", Assert.IsType<IconGlyph>(box.Child).Role);
+            Assert.Equal("columns", MenuIcons.KeyOf(Assert.IsType<Border>(box.Child)));
         else
         {
             TextBlock label = Assert.IsType<TextBlock>(box.Child);
