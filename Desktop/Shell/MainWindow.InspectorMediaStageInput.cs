@@ -123,16 +123,13 @@ public partial class MainWindow
             && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
         Control target = fromStage && ReferenceEquals(anchor, InspectorMediaStage) && _inspectorStageBar is { } bar
             ? bar.RateAndTag : anchor;
-        PlacementMode? placement = !_downloadsDetailsAtBottom
-            ? PlacementMode.LeftEdgeAlignedTop
-            : fromStage ? PlacementMode.RightEdgeAlignedTop : null;
         try
         {
             target.Classes.Set("dock-stage-active", fromStage);
             await OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
                 Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
                     || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
-                    Placement: placement, Step: Step, DockHeader: InspectorHeader));
+                    Step: Step, DockHeader: InspectorHeader, DockArea: InspectorMediaContent));
             if (fromStage && QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, target))
                 await popover.Result;
         }

@@ -1234,6 +1234,16 @@
              Space: 2/4/8/12/16/24/32. Inset: Section, Message, Footer, Chip, ChipCompact, Card, Overlay, Page (12, page margin).
              Text: Caption 11, Meta 12, Body 13, Section 14, Subtitle 16, Title 20 (the brand's 19 is a special case).
              From code bind a resource, e.g. control[!Border.CornerRadiusProperty] = new DynamicResourceExtension(key). -->
+        <x:Double x:Key="Workspace.DropZone.IdleOpacity">0.82</x:Double>
+        <Thickness x:Key="Workspace.Dock.OutlineThickness">1</Thickness>
+        <Thickness x:Key="Workspace.DropZone.ActiveOutline">2</Thickness>
+        <Thickness x:Key="Workspace.Inset.DockDropLabel">8,4</Thickness>
+        <Thickness x:Key="Workspace.Inset.DockLockNotice">12,8</Thickness>
+        <Thickness x:Key="Workspace.Inset.DockMenu">4</Thickness>
+        <Thickness x:Key="Workspace.Inset.DockMenuRow">4,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.DockMediaFlyout">12</Thickness>
+        <Thickness x:Key="Workspace.Inset.ReaderOriginHeader">8,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.ReaderOriginButton">6,0,10,0</Thickness>
         <!-- Shared composition values and fallbacks for dynamic appearance resources. -->
         <Color x:Key="Workspace.Icon.NativeInk.Dark">#F0F0F0</Color>
         <Color x:Key="Workspace.Icon.NativeInk.Light">#1E1E1E</Color>
@@ -4517,22 +4527,157 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Border.panel-drag-zone">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="2" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="8" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Dock.OutlineThickness}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
+        <Setter Property="Opacity" Value="{DynamicResource Workspace.DropZone.IdleOpacity}" />
     </Style>
     <Style Selector="Border.panel-drag-zone.workspace-drop-target">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.DropZone.ActiveOutline}" />
         <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Border.panel-drag-zone:disabled">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-        <Setter Property="Opacity" Value="0.5" />
+    <Style Selector="Border.panel-drag-symbol">
+        <Setter Property="Width" Value="{DynamicResource Workspace.Layout.RowHeight.Comfortable}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.RowHeight.Comfortable}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="Border.panel-drag-zone:disabled > TextBlock">
+    <Style Selector="controls|IconGlyph.panel-layout-lock">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Border.panel-drag-symbol > Border">
+        <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.panel-drag-caption">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Border.panel-drag-zone.workspace-drop-target TextBlock.panel-drag-caption">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Border.panel-drag-label, Border.panel-drag-notice">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+    </Style>
+    <Style Selector="Border.panel-drag-label">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Dock.OutlineThickness}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockDropLabel}" />
+    </Style>
+    <Style Selector="TextBlock.panel-drag-title">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
+        <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
+    </Style>
+    <Style Selector="Border.panel-drag-notice">
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockLockNotice}" />
+    </Style>
+    <Style Selector="FlyoutPresenter.dock-layout-menu, MenuFlyoutPresenter.dock-layout-menu">
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockMenu}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Dock.OutlineThickness}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
+    </Style>
+    <Style Selector="FlyoutPresenter.dock-layout-menu /template/ Border">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+    </Style>
+    <Style Selector="MenuFlyoutPresenter.dock-layout-menu /template/ Border">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+    </Style>
+    <Style Selector=":is(Button).dock-layout-row, MenuFlyoutPresenter.dock-layout-menu MenuItem">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Normal}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.RowHeight.Normal}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockMenuRow}" />
+    </Style>
+    <Style Selector=":is(Button).dock-layout-row:disabled /template/ ContentPresenter#PART_ContentPresenter, MenuFlyoutPresenter.dock-layout-menu MenuItem:disabled">
+        <Setter Property="Foreground" Value="{DynamicResource ButtonDefaultDisabledForeground}" />
+    </Style>
+    <Style Selector=":is(Button).dock-layout-row controls|MenuStateChip /template/ Border#PART_CheckBar &gt; Path, MenuFlyoutPresenter.dock-layout-menu controls|MenuStateChip /template/ Border#PART_CheckBar &gt; Path">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="FlyoutPresenter.dock-media-flyout">
+        <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Border.dock-media-flyout-frame">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Dock.OutlineThickness}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockMediaFlyout}" />
+    </Style>
+    <Style Selector="TextBlock.dock-rating-title">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector=":is(Control).dock-rating-title">
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Border.dock-media-flyout-frame Border.chip-key.shortcut-digit">
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.Icon}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Icon}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Icon}" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Button.dock-rating-open /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-origin-header">
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Card}" />
+        <Setter Property="Margin" Value="{DynamicResource Workspace.Inset.ReaderOriginHeader}" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-origin-header TextBlock#ArchiveReaderTitle">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
+        <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-origin-header > Button.reader-origin-button">
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.ReaderOriginButton}" /><Setter Property="BorderThickness" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}" />
+        <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
+    </Style>
+    <Style Selector="Button.reader-origin-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-origin-header Button.reader-origin-watch">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-origin-header Button.reader-origin-watch controls|IconGlyph">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.reader-origin-watch-dot">
+        <Setter Property="Width" Value="{DynamicResource Workspace.Space.8}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Space.8}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Pill}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Success}" />
+    </Style>
+    <Style Selector="Border.reader-origin-watch-dot.paused, Border.reader-origin-watch-dot.neutral">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="Border.booru-tile-bar"><Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /></Style>
     <Style Selector="Border.booru-tile WrapPanel.booru-tile-actions > Button, Border.booru-tile WrapPanel.booru-tile-actions > CheckBox">
@@ -4734,7 +4879,7 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
-    <Style Selector="GridSplitter.panel-resize-grip:pointerover">
+    <Style Selector="GridSplitter.panel-resize-grip:pointerover:not(.handle-only)">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
     <!-- E5: motion-off also silences transitions the theme brings along on the roles above. -->

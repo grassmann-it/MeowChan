@@ -21,6 +21,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Effects;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
@@ -304,16 +305,17 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         };
         AutomationProperties.SetAutomationId(SourceTagsButton, SourceTagsButton.Name);
         _sourceTagsFlyout.OverlayInputPassThroughElement = SourceTagsButton;
-        _sourceTagsFlyout.Content = _sourceTagsScroll;
+        Border sourceTagsFrame = new() { Classes = { "dock-media-flyout-frame" }, Child = _sourceTagsScroll };
+        _sourceTagsFlyout.FlyoutPresenterClasses.Add("dock-media-flyout");
+        _sourceTagsFlyout.Content = sourceTagsFrame;
         _sourceTagsScroll.Content = Tags;
         SourceTagsButton.Click += (_, _) =>
         {
             if (_sourceTagsFlyout.IsOpen) { _sourceTagsFlyout.Hide(); return; }
             FactsFlyout.Hide();
-            Size room = TopLevel.GetTopLevel(this)?.ClientSize ?? Bounds.Size;
-            _sourceTagsScroll.Width = QuickTagPopover.WidthFor(room.Width);
-            _sourceTagsScroll.MaxHeight = Math.Max(0, room.Height / 2);
-            _sourceTagsFlyout.ShowAt(SourceTagsButton);
+            if (DockFlyoutPlacement.Prepare(_sourceTagsFlyout, sourceTagsFrame, SourceTagsButton, this, _header,
+                DockFlyoutPlacement.RatingWidth))
+                _sourceTagsFlyout.ShowAt(SourceTagsButton);
         };
         _sourceTagsFlyout.Opened += (_, _) => TagsFlyoutChanged?.Invoke();
         _sourceTagsFlyout.Closed += (_, _) => Dispatcher.UIThread.Post(() => TagsFlyoutChanged?.Invoke(), DispatcherPriority.Background);
@@ -697,7 +699,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             return;
         }
         _sourceTagsFlyout.Hide();
-        FactsFlyout.Toggle(Info, InfoMaximumShare);
+        TopLevel.GetTopLevel(this)?.UpdateLayout();
+        FactsFlyout.Toggle(Info, this, _header, InfoMaximumShare);
     }
 
     private void CloseFlyouts()

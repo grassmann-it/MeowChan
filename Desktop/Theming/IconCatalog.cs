@@ -35,6 +35,7 @@ internal static class IconCatalog
 
     private static readonly Dictionary<string, Definition> Glyphs = new()
     {
+        ["lock"] = new("M3.5,7.5 L12.5,7.5 L12.5,14 L3.5,14 Z M5.5,7.5 L5.5,4.5 A2.5,2.5 0 0 1 10.5,4.5 L10.5,7.5"),
         [Close] = new("M4,4 L12,12 M12,4 L4,12"),
         [CloseSmall] = new("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", SmallClass),
         // Three dots as very short round-capped strokes, so they scale with the stroke weight like every other icon.

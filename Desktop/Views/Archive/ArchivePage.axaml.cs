@@ -689,13 +689,13 @@ public partial class ArchivePage : UserControl
                                 resetPage ? null : _readerInteractionRevision, focusIntent: focusIntent, passiveOpen: true);
                         }
                     }
-                    else if (focusIntent != null) focusIntent.Restore(ArchiveCloseReader);
-                    else ArchiveCloseReader.Focus();
+                    else if (focusIntent != null) focusIntent.Restore(ReaderOriginButton);
+                    else ReaderOriginButton.Focus();
                 }
                 else if (filenameNavigation == null && _largeReader)
                 {
-                    if (focusIntent != null) focusIntent.Restore(ArchiveCloseReader);
-                    else ArchiveCloseReader.Focus();
+                    if (focusIntent != null) focusIntent.Restore(ReaderOriginButton);
+                    else ReaderOriginButton.Focus();
                 }
             }
         }
@@ -852,7 +852,9 @@ public partial class ArchivePage : UserControl
         UpdateReaderThreadActions();
         UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
-        ArchiveReaderTitle.Text = _thread?.DisplayTitle ?? string.Empty;
+        ArchiveReaderTitle.Text = _thread is { } shown
+            ? (_largeReader ? "/" + shown.Summary.Id.Board + "/ · " : string.Empty) + shown.DisplayTitle
+            : string.Empty;
         UpdateReaderThreadFavorite();
         DateTimeOffset now = DateTimeOffset.Now;
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;

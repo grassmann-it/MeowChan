@@ -8901,6 +8901,10 @@
     "media.layout.panelPlacement.needsHeight": "Vyžaduje výšku alespoň {0} DIP.",
     "media.layout.lock": "Zamknout rozvržení",
     "media.layout.lockHelp": "Ponechat velikosti děličů a umístění panelů beze změny.",
+    "media.layout.dockLeft": "Ukotvit vlevo",
+    "media.layout.dockRight": "Ukotvit vpravo",
+    "media.layout.dockBottom": "Ukotvit dole",
+    "media.layout.lockedDrag": "Rozvržení je uzamčeno · odemkněte je v nabídce panelu",
     "media.layout.lockedReason": "Pro změnu umístění odemkněte rozvržení.",
     "media.layout.reset.locked": "Pro obnovení nejprve odemkněte rozvržení."
   }

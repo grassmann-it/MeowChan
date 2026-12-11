@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -74,9 +75,10 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="Placement">An optional edge of the anchor to open beside.</param>
 /// <param name="Step">Changes the selected medium after a Left or Right key closes the flyout.</param>
 /// <param name="DockHeader">The dock header that can still be grabbed while the flyout is open.</param>
+/// <param name="DockArea">The content area for an anchor outside the sidebar's visual tree.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
     Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null,
-    PlacementMode? Placement = null, Action<int>? Step = null, Control? DockHeader = null);
+    PlacementMode? Placement = null, Action<int>? Step = null, Control? DockHeader = null, Control? DockArea = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -115,6 +117,7 @@ internal sealed record QuickTagPopoverOptions
     internal NavigationMethod? OpenMethod { get; init; }
     internal PlacementMode? Placement { get; init; }
     internal Control? DockHeader { get; init; }
+    internal Control? DockArea { get; init; }
     /// <summary>Base name of the controls (<c>QuickTagPopoverInput</c>, …).</summary>
     internal string Name { get; init; } = "QuickTagPopover";
     /// <summary>
@@ -176,6 +179,7 @@ internal sealed class QuickTagPopover
     private readonly Flyout _flyout = CreateFlyout(IsCompositionKey);
     private KeyEventArgs? _compositionKey;
     private readonly Control _anchor;
+    private readonly Control? _dockArea, _dockHeader;
     private readonly QuickTagPopoverOptions _options;
     private readonly TaskCompletionSource<QuickTagPopoverCloseReason> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Border _frame = new() { Padding = new Thickness(12), Width = Width, MaxHeight = FallbackMaximumHeight };
@@ -207,7 +211,16 @@ internal sealed class QuickTagPopover
         Control content, Action? unsubscribe, GalleryDecisionRow? decisionRow = null)
     {
         _anchor = anchor;
-        _verifySidebarImage = anchor.GetSelfAndVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault()?.CaptureImageActionGuard();
+        ReaderMediaSidebar? sidebar = SidebarOf(anchor);
+        _verifySidebarImage = sidebar?.CaptureImageActionGuard();
+        _dockArea = options.DockArea ?? sidebar;
+        _dockHeader = options.DockArea == null ? sidebar?.PopupHeader : null;
+        if (_dockArea != null)
+        {
+            _flyout.FlyoutPresenterClasses.Add("dock-media-flyout");
+            _frame.Classes.Add("dock-media-flyout-frame");
+            _frame.ClearValue(Border.PaddingProperty);
+        }
         _decisionRow = decisionRow;
         _options = options;
         if (options.Placement is { } placement) _flyout.Placement = placement;
@@ -268,6 +281,14 @@ internal sealed class QuickTagPopover
         Closed += _ => release();
     }
 
+    private static ReaderMediaSidebar? SidebarOf(Control anchor) =>
+        anchor.GetSelfAndVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault();
+
+    private static bool IsDocked(Control anchor, QuickTagPopoverOptions options) =>
+        options.DockArea != null || SidebarOf(anchor) != null;
+
+    internal static string DockHeading => CommandCatalog.Label("media.rating.edit").TrimEnd('…', '.').TrimEnd();
+
     // ---- creation -----------------------------------------------------------------------------------------------------
 
     /// <summary>Builds the popover around <paramref name="session"/> without showing it. <paramref name="label"/> is the file name or selection.</summary>
@@ -294,9 +315,11 @@ internal sealed class QuickTagPopover
                 AwaitingFirstTarget = options.ReadTargetAsync != null
             };
             surface = createdSurface;
+            bool docked = IsDocked(anchor, options);
             if (createdSurface.AwaitingFirstTarget) createdSurface.Refresh();
             Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
-            surface.UseWrappingActions(performers);
+            if (docked) surface.UseDockActions(performers);
+            else surface.UseWrappingActions(performers);
             surface.UsePopoverLayout();
             if (TopLevel.GetTopLevel(anchor) is MainWindow window) surface.FilterMediaByTag = window.FilterFromOwnedTag;
             creationProbe?.Invoke();
@@ -319,7 +342,7 @@ internal sealed class QuickTagPopover
             GalleryDecisionRow? decisionRow = null;
             if (options.Decision is { } decision)
             {
-                decisionRow = NewDecisionRow(options, decision);
+                decisionRow = NewDecisionRow(options, decision, docked);
                 decisionRow.UseTagLayerHints();
                 decisionRow.FieldFocused = () => createdSurface.Input.IsKeyboardFocusWithin;
                 decisionRow.ReturnFocus = () => createdSurface.FocusField(NavigationMethod.Pointer);
@@ -363,6 +386,7 @@ internal sealed class QuickTagPopover
         ArgumentNullException.ThrowIfNull(anchor);
         options ??= new QuickTagPopoverOptions();
         string title = string.IsNullOrWhiteSpace(label) ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label.Trim());
+        bool docked = IsDocked(anchor, options);
         TextBlock heading = new() { Text = title, Classes = { "workspace-panel-title" }, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1,
             VerticalAlignment = VerticalAlignment.Center, Name = options.Name + "Title" };
         ToolTip.SetTip(heading, title);
@@ -370,7 +394,13 @@ internal sealed class QuickTagPopover
         close.Localize(Texts.T("tags.quick.close"));
         // Same header as the surface: the title on the left, the × alone at the right edge, 24 dip of empty space between.
         Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,24,Auto"), Name = options.Name + "Header" };
-        header.Children.Add(heading);
+        if (docked)
+        {
+            heading.Text = DockHeading;
+            heading.Classes.Add("dock-rating-title");
+            header.Children.Add(new IconLabel(CommandBindings.NamedIcon("star"), heading) { LabelGap = WorkspaceMetrics.IconTextGapCompact });
+        }
+        else header.Children.Add(heading);
         header.Children.Add(close);
         Grid.SetColumn(close, 2);
         TextBlock text = new() { Text = options.DelayBlockedReason ? null : reason, TextWrapping = TextWrapping.Wrap,
@@ -384,7 +414,7 @@ internal sealed class QuickTagPopover
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         StackPanel content = new() { Spacing = 12, Children = { header } };
         // A medium that cannot be tagged can still be rated: the row stays on top, the reason below it.
-        GalleryDecisionRow? decisionRow = options.Decision is { } decision ? NewDecisionRow(options, decision) : null;
+        GalleryDecisionRow? decisionRow = options.Decision is { } decision ? NewDecisionRow(options, decision, docked) : null;
         if (decisionRow != null) content.Children.Add(decisionRow);
         content.Children.Add(text);
         AutomationProperties.SetName(content, Texts.T("tags.quick.name", string.IsNullOrWhiteSpace(label) ? Texts.T("tags.quick.heading") : label.Trim()));
@@ -398,9 +428,9 @@ internal sealed class QuickTagPopover
         return popover;
     }
 
-    private static GalleryDecisionRow NewDecisionRow(QuickTagPopoverOptions options, QuickTagPopoverDecision decision)
+    private static GalleryDecisionRow NewDecisionRow(QuickTagPopoverOptions options, QuickTagPopoverDecision decision, bool docked)
     {
-        GalleryDecisionRow row = new(options.Name + "Decision")
+        GalleryDecisionRow row = new(options.Name + "Decision", dockChrome: docked)
         {
             FavoriteVisible = decision.SetFavorite != null, KeyContext = options.TooltipKeyContext,
             ReserveNoticeSpace = decision.ReadViewAsync != null
@@ -497,6 +527,11 @@ internal sealed class QuickTagPopover
         if (_closed || _shown) return this;
         CheckCurrent();
         if (_closed) return this;
+        if (_dockArea != null && !FitDockFrame())
+        {
+            Close(QuickTagPopoverCloseReason.Dismissed);
+            return this;
+        }
         Current?.Close(QuickTagPopoverCloseReason.Replaced);
         _shown = true;
         Current = this;
@@ -540,6 +575,7 @@ internal sealed class QuickTagPopover
     {
         _flyout.Opened -= OnOpened;
         if (_closed) return;
+        if (_dockArea != null && _anchor is Button) _anchor.Classes.Add("dock-rating-open");
         AttachKeyGuard();
         // Run after the flyout has attached and laid out its field. Reuse the same focus contract when Tab repairs a lost focus.
         Dispatcher.UIThread.Post(() => FocusInside(_openMethod), DispatcherPriority.Input);
@@ -605,12 +641,16 @@ internal sealed class QuickTagPopover
 
     private void OnFlyoutOpening(object? sender, EventArgs e)
     {
+        if (_dockArea != null) return;
         _sizeHost = TopLevel.GetTopLevel(_anchor);
         if (_sizeHost != null) _sizeHost.SizeChanged += OnHostSizeChanged;
         FitFrame(_sizeHost?.ClientSize ?? default);
     }
 
     private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => FitFrame(e.NewSize);
+
+    private bool FitDockFrame() => _dockArea != null && DockFlyoutPlacement.Prepare(
+        _flyout, _frame, _anchor, _dockArea, _dockHeader, DockFlyoutPlacement.RatingWidth);
 
     private void FitFrame(Size size)
     {
@@ -656,6 +696,7 @@ internal sealed class QuickTagPopover
         _guard?.Stop();
         _guard = null;
         _flyout.Opened -= OnOpened;
+        _anchor.Classes.Remove("dock-rating-open");
         _flyout.Closed -= OnFlyoutClosed;
         _flyout.Opening -= OnFlyoutOpening;
         if (_sizeHost != null) _sizeHost.SizeChanged -= OnHostSizeChanged;

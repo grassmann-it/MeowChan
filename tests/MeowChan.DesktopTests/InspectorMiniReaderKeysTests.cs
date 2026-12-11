@@ -59,6 +59,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Texts.SetLanguage("en");
     }
 
+    private static int StageKeyStep(double span) => Math.Max(1, (int)Math.Round(800 / Math.Max(1, span - 8)));
+
     [Fact]
     public void TheKeysAreNamedTheWayThePlatformSpellsThem()
     {
@@ -1433,7 +1435,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
-            int expectedRight = Config.InspectorStageRightPercentDefault + 4;
+            int expectedRight = Config.InspectorStageRightPercentDefault + 2 * StageKeyStep(mediaContent.Bounds.Height);
             Assert.Equal(expectedRight, mediaContent.RowDefinitions[0].Height.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Height > rightHeight, "the increased right stage height");
             await UntilAsync(downloads, () =>
@@ -1460,7 +1462,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
-            int expectedBottom = Config.InspectorStageBottomPercentDefault - 4;
+            int expectedBottom = Config.InspectorStageBottomPercentDefault - 2 * StageKeyStep(mediaContent.Bounds.Width);
             Assert.Equal(expectedBottom, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width < bottomWidth, "the reduced bottom stage width");
             await UntilAsync(downloads, () =>
@@ -2752,12 +2754,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal(bottom ? 0 : 2, Grid.GetColumn(stageHost));
         await DockedMediaFlyoutTests.CheckFactsAsync(stage);
         Assert.False(postsPanel.InfoToggle.IsChecked);
+        var bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
+        Grid popupArea = downloads.Find<Grid>("InspectorMediaContent");
         Assert.True(stage.Focus());
         int index = media.PreviewIndex;
         RateAndTagWindowFixture.PressR(window);
         await WaitForFlyoutAsync();
-        Assert.Same(stage, QuickTagPopover.Current!.Anchor);
-        Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
+        Assert.Same(bar.RateAndTag, QuickTagPopover.Current!.Anchor);
+        Assert.Equal(PlacementMode.Custom, QuickTagPopover.Current.Flyout.Placement);
+        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, bar.RateAndTag, popupArea, null, 320);
         Press(window, Key.Right);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null && media.PreviewIndex == index + 1,
             "the next medium and closed flyout");
@@ -2765,17 +2770,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(stage.Focus());
         Press(window, Key.T, OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift);
         await WaitForFlyoutAsync();
-        Assert.Same(stage, QuickTagPopover.Current!.Anchor);
-        Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
+        Assert.Same(bar.RateAndTag, QuickTagPopover.Current!.Anchor);
+        Assert.Equal(PlacementMode.Custom, QuickTagPopover.Current.Flyout.Placement);
+        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, bar.RateAndTag, popupArea, null, 320);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the dismissed flyout");
-        var bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
         GalleryEntry mediaEntry = Assert.IsType<GalleryEntry>(media.SelectedItem);
         await CheckWritesAsync(mediaEntry, bar.RateAndTag, stage, "downloads-media");
         await ClickStageControlAsync(window, downloads, bar.RateAndTag);
         await WaitForFlyoutAsync();
-        Assert.Same(stage, QuickTagPopover.Current!.Anchor);
-        Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
+        Assert.Same(bar.RateAndTag, QuickTagPopover.Current!.Anchor);
+        Assert.Equal(PlacementMode.Custom, QuickTagPopover.Current.Flyout.Placement);
+        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, bar.RateAndTag, popupArea, null, 320);
         QuickTagPopover open = QuickTagPopover.Current!;
         if (placement == ThreadPreviewPlacement.Auto)
         {
@@ -2790,7 +2796,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal(bottom ? 0 : 2, Grid.GetRow(inspector));
         Assert.Same(open, QuickTagPopover.Current);
         Assert.True(open.IsOpen && open.Surface?.IsKeyboardFocusWithin == true);
-        Assert.Same(stage, open.Anchor);
+        Assert.Same(bar.RateAndTag, open.Anchor);
+        DockedMediaFlyoutTests.AssertDockPopup(open.Frame, bar.RateAndTag, popupArea, null, 320);
         Press(window, Key.Escape);
         AssertNoEditor();
         cycles.AssertNoCycles("Downloads Media rating flyout");
@@ -2886,7 +2893,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
-            int expectedWider = Config.InspectorStageRightPercentDefault + 4;
+            int rightStep = StageKeyStep(mediaContent.Bounds.Width);
+            int expectedWider = Config.InspectorStageRightPercentDefault + 2 * rightStep;
             Assert.Equal(expectedWider, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             Assert.Equal(100 - expectedWider, mediaContent.ColumnDefinitions[0].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width > initialStageWidth,
@@ -2897,7 +2905,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
-            int expectedNarrower = expectedWider - 6;
+            int expectedNarrower = expectedWider - 3 * rightStep;
             Assert.Equal(expectedNarrower, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width < initialStageWidth,
                 "the narrowed right-side stage after Right arrow");
@@ -2974,13 +2982,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             double initialBottomStageWidth = stageHost.Bounds.Width;
+            int bottomStep = StageKeyStep(mediaContent.Bounds.Width);
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
-            Assert.Equal(Config.InspectorStageBottomPercentDefault - 2, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            Assert.Equal(Config.InspectorStageBottomPercentDefault - bottomStep, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width < initialBottomStageWidth,
                 "the narrowed bottom-dock stage after Right arrow");
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
-            Assert.Equal(Config.InspectorStageBottomPercentDefault + 2, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            Assert.Equal(Config.InspectorStageBottomPercentDefault + bottomStep, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width > initialBottomStageWidth,
                 "the widened bottom-dock stage after Left arrow");
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });

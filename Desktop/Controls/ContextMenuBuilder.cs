@@ -85,10 +85,10 @@ internal sealed class ContextMenuBuilder
 
     /// <summary>A switch; a switch that is not <paramref name="available"/> stays visible with its state, disabled, and says <paramref name="reason"/>.</summary>
     internal ContextMenuBuilder Check(string id, string label, bool isChecked, Action invoke, bool available = true,
-        string? reason = null, string? icon = null, string? shortcutCommandId = null)
+        string? reason = null, string? icon = null, string? shortcutCommandId = null, bool showChoiceIcon = false)
     {
         ArgumentNullException.ThrowIfNull(invoke);
-        return Add(new(ContextMenuEntryKind.Check, id, label, null, null, isChecked, available, reason, invoke, true, Icon: icon, ShortcutCommandId: shortcutCommandId));
+        return Add(new(ContextMenuEntryKind.Check, id, label, null, null, isChecked, available, reason, invoke, true, Icon: icon, ShortcutCommandId: shortcutCommandId, ShowChoiceIcon: showChoiceIcon));
     }
 
     /// <summary>A switch presented with its catalog command's icon, label and shortcut.</summary>
@@ -297,9 +297,9 @@ internal sealed class ContextMenuBuilder
             AutomationProperties.SetAcceleratorKey(item, shortcut ?? string.Empty);
         }
         if (entry.Dangerous) item.Classes.Add("danger");
+        if (entry.ShowChoiceIcon) item.Classes.Add("menu-choice-icon");
         if (entry.Kind == ContextMenuEntryKind.Radio)
         {
-            if (entry.ShowChoiceIcon) item.Classes.Add("menu-choice-icon");
             item.ToggleType = MenuItemToggleType.Radio;
             item.GroupName = entry.Group;
             item.IsChecked = entry.Checked;

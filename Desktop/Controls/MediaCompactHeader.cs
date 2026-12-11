@@ -101,6 +101,8 @@ internal sealed class MediaCompactHeader : Grid
         Children.Add(_metadata);
     }
 
+    internal void InsertLayoutLock(Control indicator) => _actions.Children.Insert(0, indicator);
+
     internal void InsertDecisionAction(Button action) => _actions.Children.Insert(1, action);
 
     internal void RemoveInfoAction(ToggleButton info) => _actions.Children.Remove(info);

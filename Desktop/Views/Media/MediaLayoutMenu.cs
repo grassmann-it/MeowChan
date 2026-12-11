@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -144,30 +145,33 @@ internal static class MediaLayoutMenu
     internal static IEnumerable<LayoutMenuRow> PlacementRows(MediaSidebarPlacement placement, MediaPanelSide side,
         Func<string, string?> disabledReason, bool includeLeft = true)
     {
-        LayoutMenuRow Choice(string id, string labelKey, bool selected) =>
+        LayoutMenuRow Choice(string id, string labelKey, string icon, bool selected) =>
             new(LayoutMenuRowKind.Choice, id, Texts.T(labelKey))
             {
                 Checked = selected,
                 Group = PanelSideGroup,
+                IconKey = icon,
+                ShowChoiceIcon = true,
                 CommandId = CommandIdForRow(id),
                 DisabledReason = disabledReason(id)
             };
 
         if (includeLeft)
-            yield return Choice(PanelSideLeftId, PanelSideLeftId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Left);
-        yield return Choice(PanelSideRightId, includeLeft ? PanelSideRightId : "detail.previewPlacementRight",
-            placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Right);
-        yield return Choice(PanelPlacementBottomId, includeLeft ? PanelPlacementBottomId : "detail.previewPlacementBottom",
-            placement == MediaSidebarPlacement.Bottom);
-        yield return Choice(PanelPlacementAutoId, includeLeft ? PanelPlacementAutoId : "detail.previewPlacementAuto",
-            placement == MediaSidebarPlacement.Auto);
+            yield return EdgeChoice(PanelDragEdge.Left, PanelSideLeftId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Left);
+        yield return EdgeChoice(PanelDragEdge.Right, PanelSideRightId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Right);
+        yield return EdgeChoice(PanelDragEdge.Bottom, PanelPlacementBottomId, placement == MediaSidebarPlacement.Bottom);
+        yield return Choice(PanelPlacementAutoId, "detail.previewPlacementAuto", "columns", placement == MediaSidebarPlacement.Auto);
+
+        LayoutMenuRow EdgeChoice(PanelDragEdge edge, string id, bool selected) =>
+            Choice(id, PanelDragZones.LabelKey(edge), PanelDragZones.Icon(edge), selected);
     }
 
     internal static LayoutMenuRow LockRow(bool locked) => new(LayoutMenuRowKind.Toggle, LockId, Texts.T(LockId))
     {
         Checked = locked,
         Hint = Texts.T("media.layout.lockHelp"),
-        IconKey = "shield"
+        IconKey = "lock",
+        ShowChoiceIcon = true
     };
 
     internal static LayoutMenuRow ResetRow(bool locked) => new(LayoutMenuRowKind.Action, ResetId, Texts.T(ResetId))

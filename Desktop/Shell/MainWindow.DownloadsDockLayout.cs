@@ -22,6 +22,7 @@ public partial class MainWindow
     private const string DownloadsPanelDragRow = "detail.dock.drag";
     private PanelDockDrag? _downloadsDockDrag;
     private LayoutMenuPanel? _downloadsDockLayoutMenu;
+    private Control? _downloadsDockLock;
     private Cursor? _downloadsDockDragCursor;
     private bool? _downloadsAutoOnSide;
     private bool _keepDownloadsDockContent;
@@ -56,14 +57,18 @@ public partial class MainWindow
 
     private void InitializeDownloadsDockLayout()
     {
+        _downloadsDockLock = PanelDockDrag.CreateLockIndicator("DownloadsDockLayoutLock");
+        InspectorHeaderButtons.Children.Insert(0, _downloadsDockLock);
         InspectorHeader.AttachedToVisualTree += (_, _) => UpdateDownloadsDockDragAffordance();
-        _downloadsDockDrag = new PanelDockDrag(InspectorHeader, WorkspaceInspector, () => WorkspaceContentGrid,
+        _downloadsDockDrag = new PanelDockDrag(InspectorHeader, WorkspaceInspector, () => WorkspaceBody,
             () => CanDragDownloadsDock, DownloadsPlacementRoom, id => TryRunDownloadsDockPlacement(id),
             includeLeft: false, namePrefix: "DownloadsPanelDrag",
+            locked: () => CanUseDownloadsDockLayout && _config.DownloadsLayoutLocked,
+            title: () => InspectorTitle.Text ?? Texts.T("detail.title"),
             exclude: hit => WorkspaceDrag.Part<SelectableTextBlock>(hit, InspectorHeader) is { } text
                 && text.SelectionStart != text.SelectionEnd);
 
-        var menu = new LayoutMenuPanel("DownloadsDockLayoutMenu", DownloadsDockLayoutRows, ApplyDownloadsDockLayoutRow);
+        var menu = new LayoutMenuPanel("DownloadsDockLayoutMenu", DownloadsDockLayoutRows, ApplyDownloadsDockLayoutRow, dockMenu: true);
         _downloadsDockLayoutMenu = menu;
         var scroller = new ScrollViewer
         {
@@ -71,10 +76,10 @@ public partial class MainWindow
         };
         var flyout = new Flyout
         {
-            Content = scroller, Placement = PlacementMode.BottomEdgeAlignedRight, FlyoutPresenterClasses = { "gallery-overflow" }
+            Content = scroller, Placement = PlacementMode.BottomEdgeAlignedRight, FlyoutPresenterClasses = { "gallery-overflow", "dock-layout-menu" }
         };
         DownloadsDockLayoutButton.Focusable = true;
-        DownloadsDockLayoutButton.Content = CommandBindings.NamedIcon("columns");
+        DownloadsDockLayoutButton.Content = CommandBindings.NamedIcon("more-horizontal");
         PopupToggle.BindFlyout(DownloadsDockLayoutButton, flyout);
         menu.CloseRequested += () => flyout.Hide();
         menu.AddHandler(KeyDownEvent, (_, e) => { if (menu.HandleMenuKey(e)) e.Handled = true; }, RoutingStrategies.Tunnel);
@@ -210,7 +215,7 @@ public partial class MainWindow
             Checked = _config.DownloadsPanelDrag
         });
         rows.Add(MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked));
-        return new(Texts.T("detail.previewPlacement"), rows);
+        return new(string.Empty, rows);
     }
 
     private void ApplyDownloadsDockLayoutRow(LayoutMenuRow row)
@@ -246,6 +251,7 @@ public partial class MainWindow
     private void ApplyDownloadsDockLock()
     {
         bool editable = !_config.DownloadsLayoutLocked;
+        if (_downloadsDockLock is { } icon) icon.IsVisible = !editable;
         WorkspaceInspectorSplitter.IsEnabled = DownloadsDetailsGrip.IsEnabled = editable;
         InspectorMediaStageGrip.IsEnabled = InspectorSplitGrip.IsEnabled = editable;
         InspectorDockSizeSettings.IsEnabled = InspectorSplitModeChoice.IsEnabled = InspectorSplitShare.IsEnabled = editable;
@@ -260,6 +266,7 @@ public partial class MainWindow
 
     private void LocalizeDownloadsDockLayout()
     {
+        if (_downloadsDockLock is { } icon) PanelDockDrag.LocalizeLockIndicator(icon);
         string title = Texts.T("detail.previewPlacement");
         AutomationProperties.SetName(DownloadsDockLayoutButton, title);
         SetInspectorTip(DownloadsDockLayoutButton, title);
@@ -272,7 +279,7 @@ public partial class MainWindow
         bool enabled = _config.DownloadsPanelDrag && !_config.DownloadsLayoutLocked;
         if (!enabled) _downloadsDockDrag?.Cancel();
         InspectorHeader.Cursor = enabled && InspectorHeader.IsAttachedToVisualTree()
-            ? _downloadsDockDragCursor ??= new Cursor(StandardCursorType.SizeAll) : null;
+            ? _downloadsDockDragCursor ??= new Cursor(StandardCursorType.Hand) : null;
         string? hint = enabled ? Texts.T("detail.dock.dragHint") : null;
         AutomationProperties.SetHelpText(InspectorHeader, hint);
         ToolTip.SetTip(InspectorHeader, hint);

@@ -8678,6 +8678,10 @@
     "media.layout.panelPlacement.needsHeight": "높이가 최소 {0} DIP여야 합니다.",
     "media.layout.lock": "레이아웃 잠금",
     "media.layout.lockHelp": "구분선 크기와 사이드바 위치를 고정합니다.",
+    "media.layout.dockLeft": "왼쪽에 도킹",
+    "media.layout.dockRight": "오른쪽에 도킹",
+    "media.layout.dockBottom": "아래에 도킹",
+    "media.layout.lockedDrag": "레이아웃이 잠겨 있습니다 · 패널 메뉴에서 잠금을 해제하세요",
     "media.layout.lockedReason": "위치를 바꾸려면 레이아웃 잠금을 해제하세요.",
     "media.layout.reset.locked": "초기화하려면 먼저 레이아웃 잠금을 해제하세요."
   }

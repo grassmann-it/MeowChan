@@ -72,6 +72,8 @@ internal sealed partial class ReaderMediaSidebar
     private readonly ScrollViewer _expandedRows = new() { Name = "ReaderMediaSidebarExpanded", IsVisible = false,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     internal MediaFactsFlyout FactsFlyout { get; } = new("ReaderMediaSidebarFacts");
+    internal Control? FactsPopupArea { get; set; }
+    internal Control PopupHeader => _headBar;
     private readonly Border _dockedExpansion = new();
     // The Tagging page opens its hover expansion above the picture and above native video.
     // The class carries the fill and the edge; the shadow sits on this popup child, never on the in-window overlay class.
@@ -209,7 +211,12 @@ internal sealed partial class ReaderMediaSidebar
     internal void ToggleDetails()
     {
         RevealBars();
-        if (!_postWithoutMedia && _fileName.Length > 0) FactsFlyout.Toggle(InfoToggle, _infoPreferences.MediaSidebarInfoMaximumShare);
+        if (!_postWithoutMedia && _fileName.Length > 0)
+        {
+            TopLevel.GetTopLevel(this)?.UpdateLayout();
+            FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
+                _infoPreferences.MediaSidebarInfoMaximumShare);
+        }
         else InfoToggle.IsChecked = false;
     }
 
@@ -293,6 +300,24 @@ internal sealed partial class ReaderMediaSidebar
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetHelpText(item, tip);
         }
+    }
+
+    internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply)
+    {
+        SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
+        List<Control> layoutItems = [];
+        _settingsMenu.Opening += (_, _) =>
+        {
+            foreach (Control old in layoutItems) _settingsMenu.Items.Remove(old);
+            layoutItems.Clear();
+            if (ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel())?.ItemsSource
+                is IEnumerable<Control> items)
+                layoutItems.AddRange(items);
+            layoutItems.Add(new Separator());
+            for (int index = 0; index < layoutItems.Count; index++)
+                _settingsMenu.Items.Insert(index, layoutItems[index]);
+        };
+        _settingsMenu.Opened += (_, _) => _settingsMenu.Popup.Child?.Classes.Set("dock-layout-menu", true);
     }
 
     internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
@@ -839,8 +864,9 @@ internal sealed partial class ReaderMediaSidebar
     {
         _header.Localize();
         CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
-        ToolTip.SetTip(SettingsButton, Texts.T("media.sidebar.settings"));
-        AutomationProperties.SetName(SettingsButton, Texts.T("media.sidebar.settings"));
+        string menu = Texts.T(_mediaPostDock == null ? "media.sidebar.settings" : "media.layout.name");
+        ToolTip.SetTip(SettingsButton, menu);
+        AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
         CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
         LocalizeBottomActions();

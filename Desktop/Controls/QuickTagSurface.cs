@@ -375,6 +375,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     // The hairline between the decision row and the field (12 dip of air on both sides: the field area's 8 plus the line's own 4).
     private Border? _decisionDivider;
     private IQuickTagExtraUndo? _extraUndo;
+    private readonly Grid _header;
+    private bool _dockChrome;
     private readonly TextBlock _title = new() { Classes = { "workspace-panel-title" }, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
     private readonly PanelCloseButton _close;
     private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
@@ -473,7 +475,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_markedBadge, AutomationLiveSetting.Polite);
         _markBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false, Name = _name + "MarkBar", Children = { _markedBadge, _markedClear } };
 
-        Grid header = new() { Height = WorkspaceMetrics.InputHeight, ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Name = _name + "Header" };
+        Grid header = _header = new() { Height = WorkspaceMetrics.InputHeight, ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Name = _name + "Header" };
         header.Children.Add(_title);
         header.Children.Add(_close); Grid.SetColumn(_close, 1);
         _close.VerticalAlignment = VerticalAlignment.Center;
@@ -781,11 +783,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _flow.ClipToBounds = true;
         var body = (Grid)_flow.Content!;
         body.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0);
-        body.Children.Remove(Footer);
-        body.RowDefinitions.RemoveAt(body.RowDefinitions.Count - 1);
         _compactSuggestionStrip = true;
         _strip.ClearValue(MinHeightProperty);
         _more.Margin = default;
+        if (_dockChrome) return; // A short dock can scroll to every action.
+        body.Children.Remove(Footer);
+        body.RowDefinitions.RemoveAt(body.RowDefinitions.Count - 1);
         Content = null;
         Grid.SetRow(Footer, 1);
         Content = new Grid
@@ -794,6 +797,37 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             RowSpacing = WorkspaceMetrics.Space8,
             Children = { _flow, Footer }
         };
+    }
+
+    internal void UseDockActions(Button? additional)
+    {
+        _dockChrome = true;
+        _title.Classes.Add("dock-rating-title");
+        _title.Text = QuickTagPopover.DockHeading;
+        _header.Children.Remove(_title);
+        IconLabel heading = new(CommandBindings.NamedIcon("star"), _title)
+        {
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            LabelGap = WorkspaceMetrics.IconTextGapCompact
+        };
+        heading.Classes.Add("dock-rating-title");
+        _header.Children.Insert(0, heading);
+
+        Footer.Children.Clear();
+        Footer.ColumnDefinitions = new ColumnDefinitions("*,*");
+        Footer.RowDefinitions = new RowDefinitions("Auto,Auto");
+        Footer.ColumnSpacing = Footer.RowSpacing = WorkspaceMetrics.Space8;
+        Button[] buttons = additional == null ? [_undo, _stamp, _advanced] : [_undo, _stamp, _advanced, additional];
+        for (int index = 0; index < buttons.Length; index++)
+        {
+            Button button = buttons[index];
+            SizeFooterButton(button, compactSpacing: true, fill: true);
+            Grid.SetRow(button, index / 2);
+            Grid.SetColumn(button, index % 2);
+            if (index == 2 && additional == null) Grid.SetColumnSpan(button, 2);
+            Footer.Children.Add(button);
+        }
+        FooterStacked = false;
     }
 
     internal void UseWrappingActions(Button? additional = null)
@@ -1314,7 +1348,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         TagCoverage coverage = _session.Coverage();
         if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
         else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
-        _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
+        _title.Text = _dockChrome ? QuickTagPopover.DockHeading : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         bool hasSuggestions = _shown.Count > 0;
         _stripEmpty.IsVisible = !hasSuggestions && !AwaitingFirstTarget;
@@ -1481,7 +1515,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private void ApplyFooterLayout(bool stacked)
     {
-        if (Footer.Children is [PanelActionStack]) return;
+        if (_dockChrome || Footer.Children is [PanelActionStack]) return;
         FooterStacked = stacked;
         Button[] buttons = [_undo, _stamp, _advanced];
         Footer.ColumnDefinitions.Clear();
@@ -1536,7 +1570,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (_sidebarSections != null && ReferenceEquals(button, _advanced)) AutomationProperties.SetName(button, label);
         content.Label.Classes.Set("compact-action-label", _sidebarSections != null);
         // At the popover minimum keep the full command names; the outbound editor retains its arrow.
-        content.IconSlot.IsVisible = Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
+        content.IconSlot.IsVisible = _dockChrome || Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
         // The icon follows the label's foreground (also its disabled look). Only a control in a window can load it.
         if (_attached && content.Icon is ContentControl)
             content.Icon = CommandBindings.ButtonIcon(icon, (int)WorkspaceMetrics.IconNormal, content.Label, byKey: true);
@@ -2155,14 +2189,21 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private sealed class ShortcutKeyBadge : Border
     {
         protected override Type StyleKeyOverride => typeof(Border);
-        internal string? Text { set => ((TextBlock)Child!).Text = value; }
+        internal string? Text
+        {
+            set
+            {
+                ((TextBlock)Child!).Text = value;
+                Classes.Set("shortcut-digit", value is { Length: 1 } && char.IsDigit(value[0]));
+            }
+        }
         internal void SetChord(bool active) => PseudoClasses.Set(":chord", active);
     }
 
     private static ShortcutKeyBadge KeyBadge(string text)
     {
         TextBlock label = new() { Text = text, Classes = { WorkspaceChips.Label } };
-        ShortcutKeyBadge badge = new() { Child = label, Classes = { WorkspaceChips.Chip, WorkspaceChips.Badge, "chip-key" }, IsHitTestVisible = false };
+        ShortcutKeyBadge badge = new() { Child = label, Text = text, Classes = { WorkspaceChips.Chip, WorkspaceChips.Badge, "chip-key" }, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
         return badge;
     }

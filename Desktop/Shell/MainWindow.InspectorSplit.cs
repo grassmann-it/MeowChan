@@ -510,7 +510,7 @@ public partial class MainWindow
             && _session.AllowsLocalMediaThread(entry.Key.Thread);
         return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
             Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
-                Placement: InspectorSplitMedia.IsBottomDock ? null : PlacementMode.LeftEdgeAlignedTop, DockHeader: InspectorHeader));
+                DockHeader: InspectorHeader, DockArea: InspectorSplitPane));
     }
 
     private void LoadInspectorSplitPicture()

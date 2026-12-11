@@ -7,12 +7,16 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -31,7 +35,7 @@ public sealed partial class MediaPage
     private int? _postCount;
     private Button? _stagePrevious, _stageNext, _stageOccurrences;
     private TextBlock? _stagePosition;
-    private ContextMenu? _postOccurrenceMenu;
+    private Flyout? _postOccurrenceMenu;
 
     internal MediaPostDock? PostDock => _postDock;
     internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
@@ -231,7 +235,7 @@ public sealed partial class MediaPage
         _postCount = null;
         _postDock?.SetSummary(null);
         _postDock?.Replies.Clear();
-        _postOccurrenceMenu?.Close();
+        _postOccurrenceMenu?.Hide();
         _postOccurrenceMenu = null;
         if (_postDock is { } dock) dock.Read.IsEnabled = false;
     }
@@ -284,34 +288,54 @@ public sealed partial class MediaPage
 
     private void ShowPostOccurrences(Control anchor)
     {
-        if (_panelRow is not { } row || row.Tile.Occurrences.Count < 2) return;
-        if (_postOccurrences.Length < 2) { ShowOccurrences(row.Tile); return; }
-        _postOccurrenceMenu?.Close();
-        var menu = _postOccurrenceMenu = new ContextMenu();
-        foreach (MediaLibraryEntry occurrence in _postOccurrences)
+        if (_panel is not { } region || _panelRow is not { } row || row.Tile.Occurrences.Count < 2) return;
+        if (_postOccurrenceMenu is { IsOpen: true } previous) { previous.Hide(); return; }
+        string title = Texts.T("media.occurrences");
+        MediaLibraryEntry[] occurrences = _postOccurrences;
+        LayoutMenuRow[] rows = occurrences.Select((occurrence, index) => new LayoutMenuRow(
+            LayoutMenuRowKind.Choice, index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            occurrence.PostId is { } id
+                ? "/" + occurrence.Thread.Board + "/ · " + GalleryViewer.FormatPostAssociation(id, occurrence.Position)
+                : occurrence.Name ?? occurrence.ThreadTitle)
         {
-            bool selected = occurrence == (_postOccurrence ?? row.Entry);
-            var choice = new MenuItem
+            Group = "MediaPostOccurrence",
+            Checked = occurrence == (_postOccurrence ?? row.Entry)
+        }).Append(new LayoutMenuRow(LayoutMenuRowKind.Action, "media.occurrences", title) { IconKey = "copy" }).ToArray();
+
+        Flyout menu = new() { FlyoutPresenterClasses = { "dock-media-flyout" }, OverlayInputPassThroughElement = anchor };
+        LayoutMenuPanel items = new("MediaPostOccurrenceMenu", () => new(string.Empty, rows), choice =>
+        {
+            if (!ReferenceEquals(_panelRow, row)) return;
+            menu.Hide();
+            if (choice.Id == "media.occurrences")
+                Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_panelRow, row)) ShowOccurrences(row.Tile); });
+            else if (int.TryParse(choice.Id, out int index) && AllowsPanelPostThread(occurrences[index].Thread))
             {
-                Header = occurrence.PostId is { } id
-                    ? "/" + occurrence.Thread.Board + "/ · " + GalleryViewer.FormatPostAssociation(id, occurrence.Position)
-                    : occurrence.Name ?? occurrence.ThreadTitle,
-                ToggleType = MenuItemToggleType.Radio, GroupName = "MediaPostOccurrence", IsChecked = selected
-            };
-            choice.Click += (_, _) =>
-            {
-                if (!ReferenceEquals(_panelRow, row) || !AllowsPanelPostThread(occurrence.Thread)) return;
-                _postOccurrence = occurrence;
+                _postOccurrence = occurrences[index];
                 RefreshPanelPost();
-            };
-            menu.Items.Add(choice);
-        }
-        var all = new MenuItem { Header = Texts.T("media.occurrences") };
-        all.Click += (_, _) => { if (ReferenceEquals(_panelRow, row)) ShowOccurrences(row.Tile); };
-        menu.Items.Add(all);
-        anchor.ContextMenu = menu;
-        menu.Closed += (_, _) => { if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null; };
-        menu.Open(anchor);
+            }
+        }, dockMenu: true);
+        items.Refresh();
+        items.CloseRequested += menu.Hide;
+        items.AddHandler(KeyDownEvent, (_, e) => { if (items.HandleMenuKey(e)) e.Handled = true; }, RoutingStrategies.Tunnel);
+        Border frame = new()
+        {
+            Classes = { "dock-media-flyout-frame" },
+            Child = new ScrollViewer { Content = items, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+        };
+        if (!DockFlyoutPlacement.Prepare(menu, frame, anchor, region, region.PopupHeader, DockFlyoutPlacement.OccurrencesWidth)) return;
+        AutomationProperties.SetName(frame, title);
+        menu.Content = frame;
+        _postOccurrenceMenu = menu;
+        menu.Opened += (_, _) => items.FocusFirst(WorkspaceFocusInput.Current);
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_postOccurrenceMenu, menu)) _postOccurrenceMenu = null;
+            if (anchor.IsEffectivelyVisible && TopLevel.GetTopLevel(anchor) is { } root
+                && root.FocusManager?.GetFocusedElement() is null or TopLevel)
+                anchor.Focus(WorkspaceFocusInput.Current);
+        };
+        menu.ShowAt(anchor);
     }
 
     private void ShowPanelReplyMedia(GalleryEntry medium)

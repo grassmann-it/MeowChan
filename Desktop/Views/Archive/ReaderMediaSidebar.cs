@@ -435,10 +435,12 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal Control Card => _card;
     /// <summary>The header line above the card (post, file, size and its buttons).</summary>
     internal Control HeaderRow => _header;
+    internal void InsertLayoutLock(Control indicator) => _header.InsertLayoutLock(indicator);
+
     internal void SetHeaderDragAffordance(Cursor? cursor, string? hint)
     {
-        _header.Background = cursor == null && !_dockStageHeader ? null : Brushes.Transparent;
-        _heading.Cursor = _header.Meta.Cursor = cursor;
+        _header.Background = Brushes.Transparent;
+        _header.Cursor = cursor;
         ToolTip.SetTip(_header, hint);
         AutomationProperties.SetHelpText(_header, hint);
     }
@@ -947,12 +949,12 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void OpenTagEditor(Control anchor) => OpenActions.Start(() => EditTagsAsync(anchor), "media.tags.edit");
 
-    internal Task EditTagsAsync() => _horizontalContentApplied ? EditTagsFromShortcutAsync()
-        : EditTagsAsync(UsesTagFlyout ? _frame : _details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
+    internal Task EditTagsAsync() => UsesTagFlyout ? EditTagsAsync(null) : _horizontalContentApplied ? EditTagsFromShortcutAsync()
+        : EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
 
     internal Task EditTagsFromShortcutAsync()
     {
-        if (!_horizontalContentApplied) return EditTagsAsync(_mediaPostDock != null ? _rateAndTagButton : null);
+        if (UsesTagFlyout || !_horizontalContentApplied) return EditTagsAsync(!UsesTagFlyout && _mediaPostDock != null ? _rateAndTagButton : null);
         if (_bottomTagSlot.Content is QuickTagSurface editor)
             editor.FocusField();
         else
@@ -971,7 +973,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _cancelTagEditor = cancel;
         int revision = _mediumRevision;
         bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions;
-        Control anchor = origin ?? (UsesTagFlyout ? _frame : _infoBar.EditorAnchor);
+        Control anchor = origin ?? _infoBar.EditorAnchor;
         Visual[] anchorPath = [];
         void OnAnchorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
@@ -998,6 +1000,8 @@ internal sealed partial class ReaderMediaSidebar : Border
             }
             if (origin == null)
             {
+                if (UsesTagFlyout) anchor = _rateAndTag is { IsEffectivelyVisible: true } custom ? custom
+                    : _rateAndTagButton.IsEffectivelyVisible ? _rateAndTagButton : InfoToggle;
                 anchor.BringIntoView();
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
             }

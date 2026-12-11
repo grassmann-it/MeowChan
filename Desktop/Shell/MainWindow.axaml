@@ -695,11 +695,12 @@
                     </Grid>
                 </Border>
                 </Grid>
-                <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="{StaticResource Workspace.Space.8}" HorizontalAlignment="Stretch"
-                              Classes="inspector-dock" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                <docking:PanelResizeGrip x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="{DynamicResource Workspace.Layout.Space.ControlGap}"
+                              KeyboardIncrement="{DynamicResource Workspace.Layout.Space.ControlGap}" HorizontalAlignment="Stretch"
+                              DrawHandleOnly="True" Orientation="Vertical" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               DoubleTapped="OnInspectorSplitterDoubleTapped" />
                 <docking:PanelResizeGrip x:Name="DownloadsDetailsGrip" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False"
-                                         Orientation="Horizontal" Background="Transparent" />
+                                         Orientation="Horizontal" DrawHandleOnly="True" Background="Transparent" />
                 <Border x:Name="WorkspaceInspector" Classes="toast-right-pane" Grid.Column="2" ClipToBounds="True">
                     <Border x:Name="DownloadsInspectorSurface" Classes="downloads-pane workspace-pane" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,Auto,Auto,*">
@@ -1182,7 +1183,7 @@
                                                AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <Grid x:Name="InspectorMediaContent" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0">
                                         <Grid x:Name="InspectorMediaStageHost" IsVisible="False" ClipToBounds="True" />
-                                        <docking:PanelResizeGrip x:Name="InspectorMediaStageGrip" IsVisible="False"
+                                        <docking:PanelResizeGrip x:Name="InspectorMediaStageGrip" IsVisible="False" DrawHandleOnly="True"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                                         <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
                                                  KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"

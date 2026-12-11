@@ -106,6 +106,7 @@ public partial class ArchivePage
             Restore(() => pane.ClearValue(ReaderPostLayout.LargeReaderProperty));
             Restore(() => UnwireReaderSurface(pane));
             Restore(() => pane.Margin = margin);
+            Restore(UpdateReaderOriginChrome);
             Restore(() => ArchiveCloseReader.IsVisible = closeVisible);
             Restore(() => ArchiveReadPosts.IsVisible = readVisible);
             Restore(() => UpdateReaderNavigation());
