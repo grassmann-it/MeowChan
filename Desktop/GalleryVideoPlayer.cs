@@ -1048,6 +1048,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             player.Playing += (_, _) =>
             {
                 if (!CurrentPlayer()) return;
+                // Native pause and resume acknowledgements are ordered on the input
+                // thread, even when the resume command overtakes the pause callback.
+                if (_intent.Current.Mode == VideoPlaybackMode.Playing) surfaceForEvents?.ResumeCapture();
                 // Start, resume, repeat and replay may (re)create the output and reset mute.
                 // An Intel host without a CoreAudio endpoint needs the same defensive
                 // audio-track admission on every play epoch, not only the first medium.
