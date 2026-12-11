@@ -11,7 +11,9 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Logging;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -31,6 +33,61 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruMediaSidebarTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ThePreviewHitTargetLeavesPicturePixelsIntact(bool dark, bool highContrast) => InWindow((harness, model, view, window) =>
+    {
+        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        window.Classes.Set("high-contrast", highContrast);
+        // A custom palette can give both states fully opaque fills.
+        window.Resources["Workspace.Raised"] = Brushes.Magenta;
+        window.Resources["Workspace.AccentSurface"] = Brushes.Gold;
+        harness.Serve(pages: 1, perPage: 1);
+        using SKBitmap picture = new(80, 80);
+        picture.Erase(SKColors.Cyan);
+        using SKData encoded = picture.Encode(SKEncodedImageFormat.Png, 100);
+        byte[] bytes = encoded.ToArray();
+        harness.Previews.OnPreview = _ => bytes;
+        Search(model, view);
+        var sidebar = Sidebar(view);
+        BooruComponentDispatcher.Wait(sidebar.PreviewReady);
+        Settle(window);
+        var image = ById<Image>(sidebar, "BooruMediaPreview");
+        Point center = image.TranslatePoint(new Point(image.Bounds.Width / 2, image.Bounds.Height / 2), window)!.Value;
+        Button button = sidebar.OpenGallery;
+
+        AssertPicture();
+        window.MouseMove(center);
+        Assert.True(button.IsPointerOver);
+        AssertPicture();
+        window.MouseDown(center, MouseButton.Left);
+        Assert.True(button.IsPressed);
+        AssertPicture();
+        window.MouseMove(new Point(1, 1), RawInputModifiers.LeftMouseButton);
+        window.MouseUp(new Point(1, 1), MouseButton.Left);
+        Assert.True(button.Focus(NavigationMethod.Tab));
+        AssertPicture();
+        sidebar.PresentSelection(true, "101");
+        AssertPicture();
+
+        void AssertPicture()
+        {
+            Settle(window);
+            using WriteableBitmap frame = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
+            using MemoryStream png = new();
+            frame.Save(png, PngBitmapEncoderOptions.Default);
+            png.Position = 0;
+            using SKBitmap pixels = SKBitmap.Decode(png);
+            int x = (int)(center.X * window.RenderScaling), y = (int)(center.Y * window.RenderScaling);
+            Assert.Equal(SKColors.Cyan, pixels.GetPixel(x, y));
+            Assert.Equal(SKColors.Cyan, pixels.GetPixel(x - 5, y));
+            Assert.Equal(SKColors.Cyan, pixels.GetPixel(x + 5, y));
+        }
+    });
+
     [Fact]
     public void TheListAndInspectorNameTheSameOriginalAndOnlyTheInspectorIsPrimary() => InWindow((harness, model, view, window) =>
     {

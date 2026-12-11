@@ -31,6 +31,10 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed class BooruMediaSidebar : Grid, IDisposable
 {
+    // This button sits above the picture. The transparent root retains the hit area,
+    // while the keyboard focus adorner comes from the same style as other buttons.
+    private static readonly FuncControlTemplate<Button> PreviewClickTemplate =
+        new((_, _) => new Border { Background = Brushes.Transparent });
     private const double Inset = WorkspaceMetrics.Space8;
     private const int PreviewEdge = 512;
     private const double RatingDotSize = 8;
@@ -142,6 +146,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal Button OpenGallery { get; } = new()
     {
         Name = "BooruMediaOpenGallery", Focusable = true, IsTabStop = true, ZIndex = 2, Classes = { "ghost" },
+        Template = PreviewClickTemplate,
         Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, ClipToBounds = true,
         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Center
@@ -445,6 +450,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _saved = saved;
         _presentation.SetResultTreatment(target.Revision, row.Post.Identity, TreatmentFor(row.Post));
         bool canPlay = _playback is not null && row.Post.Playback is not null;
+        if (canPlay) OpenGallery.ClearValue(Button.TemplateProperty);
+        else OpenGallery.Template = PreviewClickTemplate;
         OpenGallery.HorizontalAlignment = canPlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         OpenGallery.VerticalAlignment = canPlay ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         OpenGallery.Content = canPlay ? (_openPlaybackIcon ??= CommandBindings.IconFromKey("image", deferMask: true)) : null;
