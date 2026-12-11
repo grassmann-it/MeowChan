@@ -374,7 +374,7 @@ internal sealed partial class GalleryViewer
         switch (command)
         {
             case QuickTagCommands.StampApply: _ = StampFromTaggingStripAsync(); break;
-            case QuickTagCommands.CommitNext: _ = TaggingCommitAsync(); break;
+            case QuickTagCommands.CommitNext:
             case TagKeyScope.Done: DecideFromTaggingStrip(TagQueueState.Done); break;
             case TagKeyScope.Skip: DecideFromTaggingStrip(TagQueueState.Skipped); break;
             case TagKeyScope.Back: _ = TaggingBackAsync(); break;
@@ -535,24 +535,6 @@ internal sealed partial class GalleryViewer
         if (_taggingSurface is not { } surface || !result.FinishesMedium(surface.Session.Target)) return;
         if (surface.Session.Target.IsSelection && (_entry == null || _tagController?.IsMarked(_entry) != true)) return;
         TaggingDecide(TagQueueState.Done);
-    }
-
-    // Ctrl+Enter in the mode: the typed tag is taken over (when there is one) and the medium is finished; a refused tag keeps the medium open.
-    private async Task TaggingCommitAsync()
-    {
-        if (_tagging is not { } walk || _entry is not { } entry || !TaggingActionsAvailable) return;
-        try
-        {
-            if (_taggingSurface is { } surface && !string.IsNullOrWhiteSpace(surface.Input.Text))
-            {
-                IQuickTagTarget target = surface.Session.Target;
-                if (!await surface.CommitTypedAsync() || !ReferenceEquals(surface, _taggingSurface)
-                    || !ReferenceEquals(target, surface.Session.Target)) return;
-            }
-            if (ReferenceEquals(walk, _tagging) && ReferenceEquals(entry, _entry) && TaggingActionsAvailable)
-                TaggingDecide(TagQueueState.Done);
-        }
-        catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.tagging")) { /* Logged and shown. */ }
     }
 
     // F1 in the mode: the decision keys under their own heading, before the gallery's way back.

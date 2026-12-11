@@ -21,16 +21,36 @@ internal sealed partial class GalleryViewer
             || _navigationPending || _terminalRetirement) return;
 
         int index = walk.IndexOf(entry.EntryKey);
-        IReadOnlyList<string> checklist = walk.ChecklistOf(index);
-        if (checklist.Count == 0)
-        {
-            await RecordTaggingDecisionAsync(TagQueueState.Done, prefix);
-            return;
-        }
-
         _taggingChecklistRunning = true;
         try
         {
+            if (HasPendingTagDraft(_threadSection?.Input))
+            {
+                SayTagging(Texts.T("tagging.status.finishDraft"));
+                return;
+            }
+            if (_tagSurface is { } surface && HasPendingTagDraft(surface.Input))
+            {
+                if (_tagPanelOpen && !surface.Input.IsComposing && surface.Session.Ready)
+                {
+                    IQuickTagTarget target = surface.Session.Target;
+                    if (!await surface.CommitTypedAsync(deferWhenBusy: false) || !StillCurrent() || !ReferenceEquals(surface, _tagSurface)
+                        || !ReferenceEquals(target, surface.Session.Target)) return;
+                }
+                if (HasPendingTagDraft(surface.Input))
+                {
+                    SayTagging(Texts.T("tagging.status.finishDraft"));
+                    return;
+                }
+            }
+
+            IReadOnlyList<string> checklist = walk.ChecklistOf(index);
+            if (checklist.Count == 0)
+            {
+                await RecordTaggingDecisionAsync(TagQueueState.Done, prefix);
+                return;
+            }
+
             if (ChecklistSatisfied(entry, checklist))
             {
                 await RecordTaggingDecisionAsync(TagQueueState.Done, prefix, awaitSave: true);
@@ -73,6 +93,9 @@ internal sealed partial class GalleryViewer
             && !_navigationPending && !_terminalRetirement && AllowsMedia?.Invoke(entry) != false
             && walk.StateOf(index) != null;
     }
+
+    private static bool HasPendingTagDraft(IdentitySuggestionBox? input) =>
+        input != null && (input.IsComposing || !string.IsNullOrWhiteSpace(input.DraftText));
 
     private bool ChecklistSatisfied(GalleryEntry entry, IReadOnlyList<string> names)
     {

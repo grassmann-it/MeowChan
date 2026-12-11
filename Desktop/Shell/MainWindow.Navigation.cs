@@ -504,7 +504,7 @@ public partial class MainWindow
         _diagnosticsPage.CancelStorageCheckAsync = CancelStorageCheckAsync;
         _diagnosticsPage.ConfirmStorageAsync = ids => ConfirmStorageAsync(_session.Projection.View.Threads
             .Where(entry => ids.Contains(entry.WatchId)).Select(entry => entry.Snapshot.Url));
-        _diagnosticsPage.AttachFeedback(_feedback);
+        _diagnosticsPage.AttachFeedback(_feedback, () => OpenLegacyTrashAsync());
         _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
         _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
         InitializeStatusPage();

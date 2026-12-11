@@ -1,9 +1,11 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
@@ -14,12 +16,30 @@ namespace MeowChan;
 public partial class DiagnosticsPage
 {
     private SessionFeedbackStore? _feedback;
-    internal void AttachFeedback(SessionFeedbackStore feedback)
+    private Func<Task>? _openTrashFromFeedback;
+    internal void AttachFeedback(SessionFeedbackStore feedback, Func<Task>? openTrash = null)
     {
         if (_feedback != null) _feedback.Changed -= RefreshFeedback;
         _feedback = feedback;
+        _openTrashFromFeedback = openTrash;
         _feedback.Changed += RefreshFeedback;
         RefreshFeedback();
+    }
+
+    internal void RevealSessionFeedback(long id)
+    {
+        if (_ended || _feedback?.Entries.FirstOrDefault(entry => entry.Id == id) is not { } entry) return;
+        Expander section = this.FindControl<Expander>("SessionFeedbackSection")!;
+        DataGrid grid = this.FindControl<DataGrid>("SessionFeedbackGrid")!;
+        section.IsExpanded = true;
+        grid.SelectedItem = entry;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_ended || !grid.IsEffectivelyVisible || grid.SelectedItem is not SessionFeedback selected || selected.Id != id) return;
+            grid.ScrollIntoView(selected, null);
+            grid.Focus();
+            grid.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
     private void RefreshFeedback()
     {
@@ -63,6 +83,7 @@ public partial class DiagnosticsPage
         AutomationProperties.SetHelpText(copy, Texts.T("diagnostics.copyPrivacy"));
         SetIconLabel(this.FindControl<Button>("DismissSessionFeedbackButton")!, "check", Texts.T("feedback.markRead"));
         SetIconLabel(this.FindControl<Button>("ClearSessionFeedbackButton")!, "x-circle", Texts.T("feedback.clear"));
+        SetIconLabel(this.FindControl<Button>("OpenTrashFromSessionFeedbackButton")!, "trash-2", Texts.T("mediaTrash.open"));
     }
 
     /// <summary>A button of icon and text (catalog icon by file name): the content is built once, a language change only renames it.</summary>
@@ -84,7 +105,15 @@ public partial class DiagnosticsPage
         this.FindControl<Button>("CopySessionFeedbackButton")!.IsEnabled = !_ended && _copy != null && entry != null;
         this.FindControl<Button>("DismissSessionFeedbackButton")!.IsEnabled = !_ended && entry != null
             && _feedback != null && !_feedback.IsDismissed(entry);
+        this.FindControl<Button>("OpenTrashFromSessionFeedbackButton")!.IsVisible = !_ended && _openTrashFromFeedback != null
+            && entry?.Operation == MainWindow.MediaTrashMoveFailureOperation;
         RenderDiagnosticActionFeedback();
+    }
+    private async void OnOpenTrashFromSessionFeedback(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && _openTrashFromFeedback is { } openTrash
+            && this.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem is SessionFeedback { Operation: MainWindow.MediaTrashMoveFailureOperation })
+            await openTrash();
     }
     private void OnDismissFeedback(object? sender, RoutedEventArgs e)
     {

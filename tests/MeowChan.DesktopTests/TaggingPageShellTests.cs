@@ -254,6 +254,37 @@ public sealed class TaggingPageShellTests
     });
 
     [Fact]
+    public void TypingOnThePictureAndFinishingKeepsTheWholeTag() =>
+        WithTaggingPage(false, async (window, session, key) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            Assert.True(page.StartButton.Focus());
+            Press(window, PhysicalKey.Space);
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsFocused: true,
+                TagSurface.Session.Ready: true }, "the picture with its tag editor available");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            var entry = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            var subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
+            var queueKey = viewer.Tagging!.Items[0].Key;
+
+            Assert.True(TagKeyAtFocus(window, Key.D4, symbol: "4").Handled);
+            await WaitAsync(window, () => session.GetMediaRating(key) == 4, "rating from the picture layer");
+            Assert.True(TagKeyAtFocus(window, Key.O, symbol: "o").Handled);
+            Assert.True(panel.Input.IsKeyboardFocusWithin);
+            foreach (char letter in "range_circle")
+                TypeTag(window, letter == '_' ? Key.OemMinus : Key.A + (letter - 'a'), letter.ToString(),
+                    letter == '_' ? KeyModifiers.Shift : KeyModifiers.None);
+            Assert.Equal("orange_circle", panel.Input.DraftText);
+
+            viewer.TaggingDoneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(window, () => session.GetTagQueue()!.Items.Single(item => item.Key == queueKey).State == TagQueueState.Done,
+                "the queued picture marked done");
+            Assert.Contains(session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject), tag => tag.Name.Display == "orange_circle");
+        }, includeSecondImage: true);
+
+    [Fact]
     public void TheGalleryTaggingLayersKeepTextAndChipNavigationAwayFromTheReaderAndMetadata() =>
         WithTaggingPage(false, async (window, session, key) =>
         {
@@ -382,9 +413,10 @@ public sealed class TaggingPageShellTests
             }
             Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
             Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.True(viewer.IsTagPanelOpen && viewer.IsTaggingMode);
             Assert.True(TagKeyAtFocus(window, Key.Escape).Handled);
-            Assert.False(viewer.IsTagPanelOpen);
-            Assert.True(viewer.IsTaggingMode);
+            await WaitAsync(window, () => !host.IsVisible && window.GalleryTagging == null && page.StartButton.IsFocused,
+                "the second Escape leaving the walk and restoring focus to Start");
 
             void CheckUnchanged(int? stars)
             {
@@ -1202,9 +1234,8 @@ public sealed class TaggingPageShellTests
     private static void CloseQueueWithEscape(Window window, GalleryViewer viewer)
     {
         Assert.True(viewer.IsTagPanelOpen);
-        Press(window, PhysicalKey.Escape);
-        Assert.False(viewer.IsTagPanelOpen);
-        Assert.True(viewer.IsTaggingMode);
+        viewer.FocusGallerySurface();
+        Assert.True(viewer.IsFocused);
         Press(window, PhysicalKey.Escape);
     }
 

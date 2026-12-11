@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -111,6 +112,42 @@ public sealed class MediaTrashWorkflowTests
 
         FeedbackToastContent? UndoToast() => window.GetVisualDescendants().OfType<FeedbackToastContent>()
             .FirstOrDefault(candidate => candidate.ActionButton is { } button && AutomationProperties.GetName(button) == Texts.T("mediaTrash.undo"));
+    });
+
+    [Fact]
+    public void FailedMoveNamesTheFileAndOpensItsDiagnosticWithAWayToTheTrash() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        await using var window = await ShowWindowAsync(host);
+        Click(window.FindControl<Button>("MediaNavigationButton")!);
+        var page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        string filename = Path.GetFileName(files[0]);
+        MediaLibraryEntry selected = Assert.Single(page.Tiles, tile => tile.Entry.Name == filename).Entry;
+        File.Delete(files[0]);
+
+        await window.TrashExistingMediaAsync([selected], () => true, default);
+        TextBlock banner = window.FindControl<TextBlock>("ShellActionError")!;
+        Assert.True(banner.IsEffectivelyVisible);
+        Assert.Contains(filename, banner.Text);
+        Assert.Empty(await host.ReadLegacyTrashAsync());
+
+        Click(window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!);
+        var grid = Find<DataGrid>(window, "SessionFeedbackGrid");
+        var entry = Assert.IsType<SessionFeedback>(grid.SelectedItem);
+        Assert.Equal(MainWindow.MediaTrashMoveFailureOperation, entry.Operation);
+        Assert.Equal(banner.Text, entry.Summary);
+        Assert.False(string.IsNullOrWhiteSpace(entry.Details));
+        Assert.True(Find<Expander>(window, "SessionFeedbackSection").IsExpanded);
+        Assert.Contains(entry.Details!, Find<TextBox>(window, "SessionFeedbackDetails").Text);
+
+        Click(Find<Button>(window, "OpenTrashFromSessionFeedbackButton"));
+        Window bin = await DialogAsync(window, "LegacyTrashWindow");
+        Click(Find<Button>(bin, "LegacyTrashClose"));
     });
 
     [Fact]

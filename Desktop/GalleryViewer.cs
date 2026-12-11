@@ -2346,7 +2346,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         IdentitySuggestionBox? tagInput = FocusedTagInput;
         TagKeyDecision tagKey = TagKeyScope.Classify(TagScopeActive, tagLayer, TagFieldIsEmpty(tagInput, e.Source),
             tagInput?.IsComposing == true, tagInput?.HasSuggestionList == true, e, ShortcutService.Current,
-            _shortcutContext, walkActive: _tagging != null);
+            _shortcutContext, walkActive: _tagging != null, video: _entry?.Kind == SavedMediaKind.Video);
         if ((!TagScopeActive || tagLayer == TagKeyLayer.Picture) && RevealForKeyboard(e)) return;
         bool allowShellChord = !TagScopeActive || tagLayer == TagKeyLayer.Picture
             || TagKeyScope.AllowsShellChord(e, ShortcutService.Current.Platform, composing: false);
@@ -2388,6 +2388,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             return;
         }
         if (TagScopeActive && tagKey.Action == TagKeyAction.FocusField && _filmstrip.IsKeyboardFocusWithin && HandleFilmstripKey(e)) return;
+        if (TagScopeActive && tagKey.Action == TagKeyAction.TypeIntoField && IsGalleryShortcutInput(e)
+            && RouteTagScopeKey(e, tagKey)) return;
         if (TagScopeActive && tagKey.Action is TagKeyAction.FocusField or TagKeyAction.Blocked
             && (tagKey.CommandId != null || ReferenceEquals(e.Source, routingOwner))
             && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;

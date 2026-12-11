@@ -625,6 +625,12 @@ internal sealed partial class GalleryViewer
             case TagKeyAction.FocusField:
                 _tagSurface!.FocusFieldWithoutScrolling();
                 break;
+            case TagKeyAction.TypeIntoField:
+                if (TextEntryKeys.TextOf(e, ShortcutService.Current.Platform) is { } text)
+                    e.Handled = _tagSurface!.TypeIntoField(text);
+                else
+                    _tagSurface!.FocusFieldWithoutScrolling(); // Leave IME and keys without a symbol to native input.
+                return true;
             case TagKeyAction.Blocked:
                 if (!_announcedBlockedTagKey)
                 {
@@ -771,7 +777,8 @@ internal sealed partial class GalleryViewer
             return true;
         }
         if (TagLayer != TagKeyLayer.Picture) return surface.RouteEscape();
-        if (_freeTagMode) EndFreeTagMode();
+        if (_tagging != null && CloseRequested is { } closeWalk) closeWalk();
+        else if (_freeTagMode) EndFreeTagMode();
         else CloseTagPanel();
         return true;
     }

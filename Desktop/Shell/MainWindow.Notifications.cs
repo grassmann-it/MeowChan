@@ -96,6 +96,9 @@ public partial class MainWindow
         {
             // Capture/count repeats even when this occurrence has already been dismissed.
             if (_feedback.IsDismissed(entry)) return;
+            if (operation == MediaTrashMoveFailureOperation)
+                actions = [new(() => Texts.T("mediaTrash.open"), () => OpenLegacyTrashAsync(), "trash-2"),
+                    new(() => Texts.T("feedback.open"), () => OpenMediaTrashDiagnosticsAsync(entry), "list")];
             if (GallerySuppressesShellFeedback(operation, essential) && _gallery is { } viewer)
             {
                 if (IsGalleryActionFault(operation)) ShowGalleryActionFeedback(viewer, title, message, type, entry, actions);
@@ -245,8 +248,21 @@ public partial class MainWindow
     {
         if (_shellFeedback?.Operation == PluginStartupRepairOperation)
             await OpenActions.RunAsync(ReviewStartupPluginRepairsAsync, PluginStartupRepairOperation);
+        else if (_shellFeedback is { Operation: MediaTrashMoveFailureOperation } entry)
+            await OpenMediaTrashDiagnosticsAsync(entry);
         else
             OnDiagnosticsNavigationClick(sender, e);
+    }
+
+    private Task OpenMediaTrashDiagnosticsAsync(SessionFeedback entry)
+    {
+        if (GallerySuppressesFeedback) CloseGallery();
+        if (ShowStatus(StatusSegment.Diagnostics))
+        {
+            RecordStartupInputAccepted(WorkspacePage.Status);
+            _diagnosticsPage?.RevealSessionFeedback(entry.Id);
+        }
+        return Task.CompletedTask;
     }
     private void RememberFeedbackReturnTarget(object? source)
     {
@@ -396,7 +412,7 @@ public partial class MainWindow
     // Viewer actions are presented in the viewer. Background faults go to diagnostics.
     private static bool IsGalleryActionFault(string operation) => operation is
         "gallery.action" or "gallery.provider-post" or "video.snapshot"
-        or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo"
+        or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo" or MediaTrashMoveFailureOperation
         or "media.queue.add" or "media.label" or "media.rating" or "media.tags"
         or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
 

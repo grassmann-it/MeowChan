@@ -216,6 +216,7 @@
                             </controls:RowFocusDataGrid>
                             <TextBox x:Name="SessionFeedbackDetails" Classes="mono" IsReadOnly="True" TextWrapping="Wrap" MinHeight="{DynamicResource Workspace.Size.Input}" MaxHeight="90" />
                             <WrapPanel Classes="workspace-toolbar">
+                                <Button x:Name="OpenTrashFromSessionFeedbackButton" Click="OnOpenTrashFromSessionFeedback" IsVisible="False" />
                                 <Button x:Name="CopySessionFeedbackButton" Click="OnCopyFeedback" />
                                 <Button x:Name="DismissSessionFeedbackButton" Click="OnDismissFeedback" />
                                 <Button x:Name="ClearSessionFeedbackButton" Click="OnClearFeedback" />
