@@ -32,7 +32,6 @@ namespace MeowChan.Desktop.Booru;
 internal sealed class BooruMediaSidebar : Grid, IDisposable
 {
     private const double Inset = WorkspaceMetrics.Space8;
-    internal const double HandleMargin = 2;
     private const int PreviewEdge = 512;
     private const double RatingDotSize = 8;
     private CancellationTokenSource? _previewDecode;
@@ -280,7 +279,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
                 new Setter(ChipOutline.StrokeThicknessProperty, 1d)
             }
         });
-        Margin = new Thickness(HandleMargin, 0, 0, 0); // the 6 DIP handle and this margin keep the former 8 DIP gap to the hits
         RowDefinitions = new RowDefinitions("Auto,Auto,*");
         ClipToBounds = true;
         _title.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);

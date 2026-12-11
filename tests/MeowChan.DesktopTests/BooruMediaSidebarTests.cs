@@ -783,21 +783,19 @@ public sealed class BooruMediaSidebarTests
         Assert.True(view.OpenGallery("101"));
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
-
         foreach (double height in new[] { 28d, 32d })
         {
             sidebar.Resources[WorkspaceTokens.SizeControl] = height;
             Settle(window);
 
-            Assert.Equal(height, header.Bounds.Height);
-            Assert.Equal(new Size(height, height), sidebar.Close.Bounds.Size);
+            AssertDetailHeader(sidebar);
+            Assert.Equal(40d, sidebar.StageBar.Bounds.Height);
+            Assert.Equal(new Size(32, 32), sidebar.SourceTagsButton.Bounds.Size);
             Assert.Equal(height, sidebar.Actions.Bounds.Height);
             Button[] buttons = sidebar.Actions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
             Assert.NotEmpty(buttons);
             Assert.All(buttons, button => Assert.Equal(height, button.Bounds.Height));
-            Assert.Equal(WorkspaceMetrics.Space8, In(header, sidebar).Top);
-            Assert.Equal(WorkspaceMetrics.Space8, sidebar.Bounds.Height - In(sidebar.Actions, sidebar).Bottom, 0);
+            Assert.Equal(sidebar.Bounds.Height, In(sidebar.Actions, sidebar).Bottom, precision: 0);
         }
     });
 
@@ -1187,13 +1185,14 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        TextBlock title = ById<TextBlock>(sidebar, "BooruMediaTitle");
+        (TextBlock title, TextBlock origin) = AssertDetailHeader(sidebar);
         Assert.Equal(Texts.T("booru.ui.post.title", "101"), title.Text);
-        Assert.Equal(In(sidebar.Select, sidebar).Center.Y, In(title, sidebar).Center.Y, precision: 0);
+        Assert.Contains(Texts.T("booru.ui.result.short.score", "12"), origin.Text);
         Assert.False(sidebar.Info.IsChecked);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         Assert.True(sidebar.SourceTagsAvailable);
         Assert.Equal(mode != BooruResultView.Gallery, sidebar.OpenGallery.IsEffectivelyVisible);
+        Size panelSize = sidebar.Bounds.Size;
         Rect preview = sidebar.PreviewFrameForTests.Bounds;
         Rect actions = sidebar.Actions.Bounds;
 
@@ -1201,6 +1200,7 @@ public sealed class BooruMediaSidebarTests
         Assert.Contains("101.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaSize")));
         Assert.True(Fact<Control>(sidebar, "BooruMediaShown").IsEffectivelyVisible);
+        Assert.Equal(panelSize, sidebar.Bounds.Size);
         Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
         Assert.Equal(actions, sidebar.Actions.Bounds);
 
@@ -1208,12 +1208,14 @@ public sealed class BooruMediaSidebarTests
         else view.SetCursor("102");
         Settle(window);
         Assert.Equal(Texts.T("booru.ui.post.title", "102"), title.Text);
+        Assert.Contains(Texts.T("booru.ui.result.short.score", "0"), origin.Text);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         ExpandInfo(sidebar, window);
         Assert.Equal("0", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         Assert.Contains("102.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         ContextGestures.Click(sidebar.Info);
         Assert.False(sidebar.FactsFlyout.IsOpen);
+        Assert.Equal(panelSize, sidebar.Bounds.Size);
         Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
         Assert.Equal(actions, sidebar.Actions.Bounds);
         AssertNoLocalEditing(sidebar);
@@ -1280,21 +1282,13 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
-        TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
         Assert.Equal("1/2", ById<TextBlock>(view, "BooruItemStepperValue").Text);
         foreach (int width in new[] { 240, 320, 400, 560, 900 })
         {
             view.ApplyMediaSidebarWidthForTests(width);
             Settle(window);
-            Assert.Equal(32, header.Bounds.Height);
+            var (title, _) = AssertDetailHeader(sidebar);
             Assert.Contains("101", title.Text);
-            double center = In(sidebar.Select, header).Center.Y;
-            Assert.All(new Control[] { title, sidebar.Close },
-                control => Assert.Equal(center, In(control, header).Center.Y, precision: 0));
-            Assert.True(In(sidebar.Select, header).Right < In(title, header).Left);
-            Assert.True(In(title, header).Right <= In(sidebar.Close, header).Left);
-            Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
         }
         Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
         // The post menu follows the tabs. The provider tags remain reachable through the menu and their shortcut.
@@ -1310,263 +1304,3 @@ public sealed class BooruMediaSidebarTests
         Assert.Null(sidebar.StageBar.RateAndTag);
         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
         Assert.True(ById<Button>(sidebar, "BooruPanelBooruLoad:101").IsFocused);
-    });
-
-    [Theory]
-    [InlineData("en", 1.0)]
-    [InlineData("en", 1.5)]
-    [InlineData("de", 1.0)]
-    [InlineData("de", 1.5)]
-    [InlineData("ru", 1.0)]
-    [InlineData("ru", 1.5)]
-    [InlineData("ko", 1.0)]
-    [InlineData("ko", 1.5)]
-    public void GalleryDetailsHeaderAlignsWithTheStageAndKeepsPositionAccessible(string language, double scaling) =>
-        InWindow((harness, model, view, window) =>
-        {
-            Texts.SetLanguage(language);
-            window.SetRenderScaling(scaling);
-            const string postId = "12345678";
-            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
-                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"), BooruUiFixtures.Post(postId))));
-            Search(model, view);
-            Assert.True(view.OpenGallery(postId));
-            Settle(window);
-            Assert.Equal(scaling, window.RenderScaling);
-
-            BooruMediaSidebar sidebar = Sidebar(view);
-            Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
-            TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
-            string postTitle = Texts.T("booru.ui.post.title", postId);
-            GalleryTagPanelPosition position = new(2, 2, More: false);
-
-            foreach (int width in new[] { 320, 360, 560 })
-            {
-                view.ApplyMediaSidebarWidthForTests(width);
-                Settle(window);
-                Assert.True(sidebar.IsEffectivelyVisible && sidebar.SourceTagsAvailable);
-                Assert.InRange(sidebar.Bounds.Width, width - 0.5, width + 0.5);
-                Rect head = In(header, sidebar);
-                Assert.InRange(head.Top, 7.5, 8.5);
-                Assert.InRange(sidebar.Bounds.Height - In(sidebar.Actions, sidebar).Bottom, 7.5, 8.5);
-                Assert.InRange(head.Height, 31.5, 32.5);
-
-                Assert.Same(title, Assert.Single(header.GetVisualDescendants().OfType<TextBlock>()
-                    .Where(text => text.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(text.Text))));
-                Assert.Equal(postTitle, title.Text);
-                Assert.Equal(postTitle, ToolTip.GetTip(title));
-                Assert.Equal(MediaPositionText.Long(position), AutomationProperties.GetHelpText(sidebar.Select));
-                Rect close = In(sidebar.Close, header);
-                Assert.True(close.Width >= 32 && close.Height >= 32);
-                Assert.True(In(title, header).Right <= close.Left);
-
-                MediaStageContractTests.AssertBarContract(sidebar.StageBar, $"Booru gallery at {width} DIP");
-                Assert.NotNull(sidebar.StageBar.More);
-
-                double sidebarTop = In(sidebar, view).Top;
-                double selectionCenter = In(sidebar.Select, view).Center.Y;
-                Click(sidebar.Close);
-                Settle(window);
-                Assert.False(sidebar.IsEffectivelyVisible);
-                Assert.True(view.Gallery.SelectBox.IsEffectivelyVisible);
-                Assert.InRange(Math.Abs(In(view.Gallery.Stage, view).Top - sidebarTop), 0, 0.5);
-                Assert.InRange(Math.Abs(In(view.Gallery.SelectBox, view).Center.Y - selectionCenter), 0, 1);
-                Click(ById<ToggleButton>(view, "BooruMediaToggle"));
-                Settle(window);
-            }
-
-            Click(sidebar.Select);
-            Settle(window);
-            Assert.True(sidebar.Select.IsChecked);
-            Assert.Equal(MediaPositionText.Long(position, marked: true), AutomationProperties.GetHelpText(sidebar.Select));
-            Assert.True(view.OpenGallery("101"));
-            Settle(window);
-            Assert.Equal(MediaPositionText.Long(new(1, 2, More: false)), AutomationProperties.GetHelpText(sidebar.Select));
-        });
-
-    [Fact]
-    public void GalleryDetailsCanResizeOneDipAtATimeWithoutLayoutCycles() => InWindow((harness, model, view, window) =>
-    {
-        Texts.SetLanguage("ru");
-        window.SetRenderScaling(1.5);
-        harness.Serve(pages: 1, perPage: 2);
-        Search(model, view);
-        Assert.True(view.OpenGallery("101"));
-        Settle(window);
-        BooruMediaSidebar sidebar = Sidebar(view);
-        ILogSink? previousSink = Logger.Sink;
-        LayoutCycleLog log = new(previousSink);
-        Logger.Sink = log;
-        try
-        {
-            for (int width = 240; width <= 600; width++)
-            {
-                view.ApplyMediaSidebarWidthForTests(width);
-                Settle(window);
-                Assert.InRange(sidebar.Bounds.Width, width - 0.5, width + 0.5);
-            }
-        }
-        finally { Logger.Sink = previousSink; }
-        Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
-    });
-
-    private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
-    {
-        internal ConcurrentQueue<string> Cycles { get; } = new();
-
-        public bool IsEnabled(LogEventLevel level, string area) =>
-            (area == "Layout" && level >= LogEventLevel.Warning) || previous?.IsEnabled(level, area) == true;
-
-        public void Log(LogEventLevel level, string area, object? source, string messageTemplate) =>
-            Log(level, area, source, messageTemplate, []);
-
-        public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
-        {
-            if (area == "Layout" && level >= LogEventLevel.Warning
-                && (messageTemplate.Contains("cycle", StringComparison.OrdinalIgnoreCase)
-                    || messageTemplate.Contains("loop", StringComparison.OrdinalIgnoreCase)))
-                Cycles.Enqueue(messageTemplate + " " + string.Join(", ", propertyValues));
-            if (previous?.IsEnabled(level, area) == true)
-                previous.Log(level, area, source, messageTemplate, propertyValues);
-        }
-    }
-
-    internal static void InWindow(Action<BooruUiHarness, BooruWorkbenchModel, BooruWorkbenchView, Window> test) =>
-        BooruComponentDispatcher.Run(() =>
-        {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
-            BooruUiHarness harness = new();
-            using BooruWorkbenchModel model = new(harness.Services);
-            using BooruWorkbenchView view = new(model, ownsModel: false);
-            view.RestoreMediaSidebar(open: true);
-            Window window = new() { Content = view, Width = 1840, Height = 920 };
-            window.Show();
-            try
-            {
-                window.PlatformImpl!.Activated?.Invoke();
-                Dispatcher.UIThread.RunJobs();
-                test(harness, model, view, window);
-            }
-            finally { window.Close(); }
-        });
-
-    internal static void Search(BooruWorkbenchModel model, BooruWorkbenchView view)
-    {
-        BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
-        BooruComponentDispatcher.WaitUntil(() => !model.Search.View.Rows.IsEmpty
-            && model.Search.View.Rows.All(row => row.Preview == BooruPreviewState.Ready)
-            && Sidebar(view).IsVisible, "the sidebar and result previews");
-    }
-
-    internal static void Settle(Window window)
-    {
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
-    }
-
-    internal static void Resize(Window window, int width)
-    {
-        BooruReviewTestPlatform.Resize(window, width);
-        Settle(window);
-    }
-
-    internal static BooruMediaSidebar Sidebar(BooruWorkbenchView view) => ById<BooruMediaSidebar>(view, "BooruMediaSidebar");
-
-    internal static void ExpandInfo(BooruMediaSidebar sidebar, Window window)
-    {
-        Assert.False(sidebar.Info.IsChecked);
-        ContextGestures.Click(sidebar.Info);
-        Settle(window);
-        Assert.True(sidebar.Info.IsChecked);
-    }
-
-    internal static T ById<T>(Control root, string id) where T : Control => SidePanelDesignTests.ById<T>(root, id);
-
-    internal static Button SourceTag(BooruMediaSidebar sidebar, string tag)
-    {
-        if (!sidebar.ShowsSourceTagContent) ToggleSourceTagsFromKey(sidebar);
-        BooruComponentDispatcher.WaitUntil(() => sidebar.Tags.Content != null, "source tags to be presented");
-        ContextGestures.Settle(TopLevel.GetTopLevel(sidebar.Tags)!);
-        return ById<Button>(sidebar.Tags, "BooruPanelTag:" + tag);
-    }
-
-    internal static void ToggleSourceTagsFromKey(BooruMediaSidebar sidebar)
-    {
-        Button more = Assert.IsType<Button>(sidebar.StageBar.More);
-        ContextGestures.KeyStroke(more, Key.T, PhysicalKey.T);
-    }
-
-    internal static T Fact<T>(BooruMediaSidebar sidebar, string id) where T : Control => ById<T>(sidebar.FactsFlyout.Body, id);
-
-    internal static Rect In(Control control, Control root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
-
-    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-    private static void PressPointer(Window window, Control control, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        AvaloniaSynchronizationContext.InstallIfNeeded();
-        Settle(window);
-        Point point = default;
-        Visual? hit = null;
-        BooruComponentDispatcher.WaitUntil(() =>
-        {
-            window.UpdateLayout();
-            control.BringIntoView();
-            window.UpdateLayout();
-            point = control.TranslatePoint(new Rect(control.Bounds.Size).Center, window)!.Value;
-            hit = window.InputHitTest(point) as Visual;
-            return hit?.GetSelfAndVisualAncestors().Contains(control) == true;
-        }, $"a pointer hit on {AutomationProperties.GetAutomationId(control)}");
-        Control? target = hit?.GetSelfAndVisualAncestors().OfType<Control>()
-            .FirstOrDefault(ancestor => AutomationProperties.GetAutomationId(ancestor) != null);
-        Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(control),
-            $"Pointer at {point} hit {hit} in {target?.Name} instead of {control.Name} at {In(control, window)}.");
-        window.MouseDown(point, MouseButton.Left, modifiers);
-        window.MouseUp(point, MouseButton.Left, modifiers);
-        Settle(window);
-    }
-
-    private static void Focus(Control control) => Assert.True(control.Focus(NavigationMethod.Directional));
-
-    internal static Border Hit(BooruWorkbenchView view, string id) => ById<Border>(view, "BooruResult:" + id);
-
-    private static byte[] Png(int width, int height)
-    {
-        using SKBitmap bitmap = new(width, height);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using SKImage image = SKImage.FromBitmap(bitmap);
-        using SKData data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
-
-    private static KeyEventArgs KeyPress(Key key, Control source, KeyModifiers modifiers = KeyModifiers.None) =>
-        new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = source };
-
-    private sealed class SampleTime
-    {
-        private readonly List<(TimeSpan Due, TaskCompletionSource Ready)> _waiting = new();
-        private TimeSpan _now;
-        internal int Scheduled { get; private set; }
-
-        internal SampleTime(BooruMediaSidebar sidebar) => sidebar.SampleDelayAsync = WaitAsync;
-
-        private async Task WaitAsync(TimeSpan delay, CancellationToken token)
-        {
-            ++Scheduled;
-            TaskCompletionSource ready = new();
-            using var registration = token.Register(() => ready.TrySetCanceled(token));
-            _waiting.Add((_now + delay, ready));
-            await ready.Task;
-        }
-
-        internal void Advance(int milliseconds)
-        {
-            Dispatcher.UIThread.RunJobs();
-            _now += TimeSpan.FromMilliseconds(milliseconds);
-            var due = _waiting.Where(wait => wait.Due <= _now).ToArray();
-            _waiting.RemoveAll(wait => wait.Due <= _now || wait.Ready.Task.IsCompleted);
-            foreach (var wait in due) wait.Ready.TrySetResult();
-            Dispatcher.UIThread.RunJobs();
-        }
-    }
-}
