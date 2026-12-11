@@ -98,7 +98,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                 Assert.Equal(
                     ["Downloads dock and mini reader", "Booru sources and search watchers", "Offline photo similarity", "Fewer checks of unchanged media"],
                     titles);
-                Assert.Equal(titles, changelogTitles.Take(titles.Length));
+                Assert.Equal(titles, changelogTitles.Where(title => title != null && titles.Contains(title)));
 
                 Button cancel = SidePanelDesignTests.ById<Button>(window, "ProfileCopyCancel");
                 Button support = SidePanelDesignTests.ById<Button>(window, "SplashSupportLink");

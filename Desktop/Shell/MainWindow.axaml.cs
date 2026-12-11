@@ -582,7 +582,7 @@ public partial class MainWindow : Window
             SyncBooruNavigation();
             UpdateInteractionState();
             RefreshWorkViewNotice();
-            OfferWhatsNewAfterUpgradeIfNeeded();
+            OpenActions.Start(OfferWhatsNewAfterUpgradeIfNeededAsync, "about.whatsNew.upgrade");
             NotifyFavoritesUnreadable();
             TryOfferFirstRunSetup();
         });
