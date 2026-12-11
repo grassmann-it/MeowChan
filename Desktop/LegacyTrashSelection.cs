@@ -12,6 +12,7 @@ using MeowChan.Downloader;
 using MeowChan.Import;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
@@ -26,6 +27,8 @@ internal sealed record LegacyTrashOwner(MediaLibraryEntry Entry, string? ImportI
 internal sealed record LegacyTrashSelection(string Root, string Path, string OwnerRevision,
     IReadOnlyList<string> References, bool IsShared)
 {
+    internal LocalMediaObservation? LocalTagObservation { get; init; }
+
     internal static bool CanOffer(MediaLibraryEntry entry) => entry.Presence == MediaLibraryPresence.Present
         && entry.Directory is { Length: > 0 } directory && System.IO.Path.IsPathFullyQualified(directory)
         && !VirtualMediaManifests.OwnsDirectory(directory) && entry.FolderItemId == null
@@ -206,7 +209,12 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
         }
         if (refs.Count == 0) throw Unavailable();
         LegacyTrashOwner ownerRevision = new(entry, entry.ImportItemId, entry.BooruPostId, generation, importRevision);
-        return new(root, pathOnDisk, JsonSerializer.Serialize(ownerRevision), refs.ToArray(), shared);
+        LocalMediaObservation.TryCreate(entry.Thread, resolved.Manifest.Directory, resolved.Asset.RequestedFileName,
+            resolved.Asset.AssetId, resolved.Asset.Length, resolved.Asset.Sha256, out var localTagObservation);
+        return new(root, pathOnDisk, JsonSerializer.Serialize(ownerRevision), refs.ToArray(), shared)
+        {
+            LocalTagObservation = localTagObservation
+        };
     }
 
     private static bool Same(string? left, string? right) => left != null && right != null

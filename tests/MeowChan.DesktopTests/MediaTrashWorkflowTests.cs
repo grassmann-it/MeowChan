@@ -11,10 +11,13 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Ratings;
 using MeowChan.Storage;
+using MeowChan.Tags;
 
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
@@ -300,6 +303,94 @@ public sealed class MediaTrashWorkflowTests
 
         await host.RestoreLegacyTrashAsync(expired);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(preview.Snapshot.OriginalPath));
+    }
+
+    [Theory]
+    [InlineData("favorite", false)]
+    [InlineData("favorite", true)]
+    [InlineData("rating", false)]
+    [InlineData("rating", true)]
+    [InlineData("tag", false)]
+    [InlineData("tag", true)]
+    [InlineData("local-tag", true)]
+    [InlineData("album", false)]
+    [InlineData("album", true)]
+    [InlineData("unreadable-favorites", false)]
+    [InlineData("unreadable-ratings", true)]
+    [InlineData("unreadable-tags", true)]
+    [InlineData("unreadable-albums", true)]
+    public async Task PersonalProtectionBlocksPurgeAndDirectParkingButAllowsRestore(string protection, bool afterParking)
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        host.EnableLegacyTrashPurgeForTests();
+        await host.StartAsync();
+        if (!host.CanPurgeLegacyTrash) return;
+
+        GalleryEntry gallery = (await ReadGalleryAsync(host))[0];
+        var occurrence = await host.ResolveGalleryTrashOccurrenceAsync(gallery, default);
+        var preview = await host.PrepareLegacyTrashAsync(occurrence);
+        string original = preview.Snapshot.OriginalPath;
+        string other = files.Single(file => file != original);
+        byte[] bytes = await File.ReadAllBytesAsync(original), otherBytes = await File.ReadAllBytesAsync(other);
+        LegacyTrashEntry? parked = afterParking ? await host.ParkLegacyTrashAsync(preview) : null;
+
+        ProfileLease lease = host.ProfileLeaseForTests;
+        var key = MediaRejectStore.KeyOf(occurrence)!;
+        switch (protection)
+        {
+            case "favorite":
+                Assert.True(new FavoriteStore(profile, lease).SetFavorite(new(key, bytes.Length, occurrence.Name), true));
+                break;
+            case "rating":
+                Assert.True(new MediaRatingStore(profile, lease).Set(key, 4).Changed);
+                break;
+            case "tag":
+            case "local-tag":
+                var subject = protection == "tag" ? Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(gallery))
+                    : new MediaTagSubject.Local(Assert.IsType<LocalMediaObservation>(preview.Selection.LocalTagObservation), null);
+                Assert.True(new PrivateTagStore(profile, lease).DefineAndSetMediaSubjects("keep", [subject]).Changed);
+                break;
+            case "album":
+                var member = MediaAlbumMemberKey.BytesOf(occurrence)!.Value;
+                await host.MediaAlbums.CreateAsync(await host.MediaAlbums.ReadAsync(), "Keep", [member]);
+                break;
+            default:
+                string file = protection switch
+                {
+                    "unreadable-favorites" => "media-favorites.json",
+                    "unreadable-ratings" => "media-ratings.json",
+                    "unreadable-tags" => PrivateTagStore.FileName,
+                    "unreadable-albums" => MediaAlbumStore.FileName,
+                    _ => throw new ArgumentOutOfRangeException(nameof(protection))
+                };
+                await File.WriteAllTextAsync(Path.Combine(profile, file), "{");
+                break;
+        }
+
+        if (parked == null)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => host.ParkLegacyTrashAsync(preview, forPurge: true));
+            Assert.Empty(await host.ReadLegacyTrashAsync());
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(original));
+            parked = await host.ParkLegacyTrashAsync(preview);
+        }
+
+        var expired = parked with { DeletedAt = DateTimeOffset.UtcNow.AddDays(-60) };
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            lease.RunStoreWrite(admission, () => { new LegacyTrashStore(lease).Update(parked, expired); return true; });
+
+        Assert.Empty(await host.VerifyParkedTrashForPurgeAsync([expired], default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => host.PurgeLegacyTrashAsync(expired));
+        Assert.Empty(await host.SweepMediaTrashAsync(default));
+        Assert.Equal(LegacyTrashPhase.Parked, await host.ReadVisibleLegacyTrashPhaseAsync(expired));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(expired.Payload.AbsoluteDirectory, expired.Payload.Name)));
+        Assert.Equal(otherBytes, await File.ReadAllBytesAsync(other));
+
+        await host.RestoreLegacyTrashAsync(expired);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(original));
+        Assert.Empty(await host.ReadLegacyTrashAsync());
     }
 
     [Fact]

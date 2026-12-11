@@ -53,6 +53,7 @@ internal sealed partial class DesktopSessionHost
                 if (current.IsShared || current.OwnerRevision != approved.Selection.OwnerRevision
                     || current.Root != approved.Snapshot.Root || current.Path != approved.Snapshot.OriginalPath
                     || !current.References.SequenceEqual(approved.Selection.References)) throw LegacyTrashSelection.Unavailable();
+                if (forPurge) RequireUnprotectedLegacyTrash(approved.Occurrence, current, token);
                 var policy = Config.TrashPolicy;
                 var entries = LegacyTrash.Read();
                 if (!policy.CanAdd(approved.Snapshot.Evidence.Length, MediaTrashPolicy.Size(entries)))
@@ -99,9 +100,10 @@ internal sealed partial class DesktopSessionHost
                     || !LegacyTrashSelection.IsAllowedByContentBoundary(row, boundary)) continue;
                 try
                 {
+                    AuthorizeLegacyTrashPurge(entry, row, token);
                     if (LegacyTrash.IsParkedPayloadPresent(row)) verified.Add(entry);
                 }
-                catch (Exception error) when (IsMediaTrashError(error) && approved.Count > 1)
+                catch (Exception error) when (IsMediaTrashError(error))
                 {
                     // This row cannot contribute to the approved count or size.
                 }
@@ -180,7 +182,7 @@ internal sealed partial class DesktopSessionHost
             LegacyTrash.Purge(approved.Id, current =>
             {
                 if (stillAllowed?.Invoke() == false) throw LegacyTrashSelection.Unavailable();
-                AuthorizeLegacyTrashEntry(approved, current, token);
+                AuthorizeLegacyTrashPurge(approved, current, token);
             }, admission, token), token), captureAfter: false);
 
     internal Task<LegacyTrashReturnPreview> PrepareLegacyTrashReturnAsync(LegacyTrashEntry approved, string newName,
@@ -226,15 +228,22 @@ internal sealed partial class DesktopSessionHost
                 AuthorizeLegacyTrashLocation(current, token);
             }, admission, token), token));
 
-    private void AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
+    private void AuthorizeLegacyTrashPurge(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
+    {
+        var selection = AuthorizeLegacyTrashEntry(approved, current, token);
+        if (!LegacyTrashSelection.TryReadOwner(current, out var owner)) throw LegacyTrashSelection.Unavailable();
+        RequireUnprotectedLegacyTrash(owner!.Occurrence, selection, token);
+    }
+
+    private LegacyTrashSelection AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
     {
         EnsureReady();
         if (!MatchesLegacyTrashRow(approved, current) || current.Phase != LegacyTrashPhase.Parked)
             throw LegacyTrashSelection.Unavailable();
-        AuthorizeLegacyTrashLocation(current, token);
+        return AuthorizeLegacyTrashLocation(current, token);
     }
 
-    private void AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token, string? returnPath = null)
+    private LegacyTrashSelection AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token, string? returnPath = null)
     {
         if (returnPath != null && LegacyTrash.ContainsOriginalPath(returnPath)) throw LegacyTrashSelection.Unavailable();
         if (!LegacyTrashSelection.TryReadOwner(current, out var owner)) throw LegacyTrashSelection.Unavailable();
@@ -243,6 +252,7 @@ internal sealed partial class DesktopSessionHost
             || owner.Entry.Length != current.Snapshot.Evidence.Length
             || !string.Equals(owner.Entry.Sha256, current.Snapshot.Evidence.Sha256, StringComparison.OrdinalIgnoreCase)
             || !now.References.SequenceEqual(current.References)) throw LegacyTrashSelection.Unavailable();
+        return now;
     }
 
     internal static bool MatchesLegacyTrashRow(LegacyTrashEntry approved, LegacyTrashEntry current) =>
