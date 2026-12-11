@@ -180,7 +180,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _retry = new() { Name = RetryName, Classes = { "stretch-action" } };
-    private readonly StackPanel _statusStack = new() { Spacing = WorkspaceTokens.Space(8) };
+    private readonly WorkspaceEmptyState _statusStack = new()
+    {
+        Name = "BooruSearchStatusState", HasInlineIcon = true, HorizontalAlignment = HorizontalAlignment.Stretch,
+        Spacing = WorkspaceTokens.Space(8), Margin = new Thickness(0)
+    };
+    private readonly WorkspaceEmptyState _searchWaitState =
+        WorkspaceEmptyState.Create("BooruSearchWaitState", string.Empty, iconRole: "clock");
     private BooruNoticeKind? _statusIconTone;
     private WorkspaceEmptyState _restoredState = null!;
     private readonly Border _noticeHost = new();
@@ -581,6 +587,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         _statusStack.Children.Add(statusMessage);
         _statusStack.Children.Add(_retry);
+        _searchWaitState.IsVisible = false;
         WireSearchAccount(_statusStack);
         // The repair route's actions sit under the status text, left-aligned like "Create watcher"; they never stretch across the box.
         WireRepair(_searchRepair, _statusStack);
@@ -601,7 +608,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area;
         // toolbar row 2 keeps its slots meanwhile. Wrapping in a vertical ScrollViewer preserves centering when content fits
         // and prevents clipping when many sources are listed in a short or narrow window.
-        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, BuildNewTabState(), BuildRestoredSearchState()]);
+        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, _searchWaitState, BuildNewTabState(), BuildRestoredSearchState()]);
         AutomationProperties.SetAutomationId(_stateHost, _stateHost.Name);
         foreach (Control stateChild in _stateHost.Children)
             stateChild.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateStateScroll(); };
@@ -1312,6 +1319,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             BooruWatcherListStatus.Failed => Texts.T("booru.ui.watchers.loadFailed", BooruText.CodeText(view.Code)),
             _ => string.Empty
         };
+        _watchersEmpty.IconRole = view.Status == BooruWatcherListStatus.Loading ? "clock" : "eye";
+        _watchersEmpty.IsError = view.Status == BooruWatcherListStatus.Failed;
         _watchersEmpty.Title = view.Status == BooruWatcherListStatus.Empty ? Texts.T("emptyState.watchers.title") : null;
         _watchersEmpty.RefreshAutomation();
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);

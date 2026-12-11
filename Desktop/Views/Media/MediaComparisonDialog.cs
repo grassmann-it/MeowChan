@@ -46,6 +46,8 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
     {
         Text = Texts.T("media.compare.loading"), TextWrapping = TextWrapping.Wrap, Name = "MediaCompareStatus"
     };
+    private readonly WorkspaceEmptyState _stageState = WorkspaceEmptyState.Create("MediaComparisonState",
+        Texts.T("media.compare.loading"), iconRole: "clock");
     private readonly Button _fit = IconButtons.WithText(Action("MediaCompareFit", "command.gallery.fit"), "maximize-2");
     private readonly Button _zoomIn = IconButtons.WithText(Action("MediaCompareZoomIn", "command.gallery.zoom-in"), "zoom-in");
     private readonly Button _zoomOut = IconButtons.WithText(Action("MediaCompareZoomOut", "command.gallery.zoom-out"), "zoom-out");
@@ -70,6 +72,8 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         Grid panes = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         AddPane(panes, _left, 0);
         AddPane(panes, _right, 1);
+        Grid.SetColumnSpan(_stageState, 2);
+        panes.Children.Add(_stageState);
         Button close = _close;
         close.IsEnabled = true;
         close.Click += (_, _) => Close();
@@ -104,6 +108,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         Relabel(_close, "action.close");
         if (!Ready && string.IsNullOrEmpty(_failure)) _status.Text = Texts.T("media.compare.loading");
         else if (!string.IsNullOrEmpty(_failure)) _failure = _status.Text = Texts.T("media.compare.failed");
+        if (_stageState.IsVisible) _stageState.Sentence!.Text = _status.Text;
     });
 
     private static void Relabel(Button button, string key)
@@ -220,6 +225,8 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             {
                 _failure = _status.Text = Texts.T("media.compare.failed");
                 _status.Classes.Set("workspace-error", true);
+                _stageState.IsError = true;
+                _stageState.Sentence!.Text = _failure;
                 return;
             }
             // P-088: each pane is decoded at its physical size; zooming in decodes a sharper one when needed (EnsureSharpness).
@@ -242,6 +249,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             _left.Entry = entries[0];
             _right.Entry = entries[1];
             left = right = null;
+            _stageState.IsVisible = false;
             SetView(MediaComparisonView.Fit);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -251,6 +259,8 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             {
                 _failure = _status.Text = Texts.T("media.compare.failed");
                 _status.Classes.Set("workspace-error", true);
+                _stageState.IsError = true;
+                _stageState.Sentence!.Text = _failure;
             }
         }
         finally

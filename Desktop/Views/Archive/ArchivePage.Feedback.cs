@@ -4,7 +4,9 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -19,6 +21,9 @@ public partial class ArchivePage
     private readonly DispatcherTimer _statusMessageTimer = new();
     private bool _statusMessageExpired;
     private bool _statusOverlayHovered;
+    private StartupCapabilities _startupCapabilities = StartupCapabilities.Initial;
+    internal Action? OpenStartupStatus { get; set; }
+
 
     internal static TimeSpan StatusMessageDuration(string text) =>
         TimeSpan.FromMilliseconds(Math.Clamp(5000 + 50 * text.Length, 5000, 15000));
@@ -144,9 +149,29 @@ public partial class ArchivePage
         Thickness margin = new(8, 8, 8, bottom);
         if (ArchiveStatusOverlay.Margin != margin) ArchiveStatusOverlay.Margin = margin;
     }
+
+    void IStartupCapabilityObserver.UpdateStartupCapabilities(StartupCapabilities capabilities)
+    {
+        if (_startupCapabilities == capabilities) return;
+        _startupCapabilities = capabilities;
+        UpdateFeedbackVisuals();
+    }
+
+    private void OnArchiveStartupStatusClick(object? sender, RoutedEventArgs e) => OpenStartupStatus?.Invoke();
+
     private void UpdateFeedbackVisuals()
     {
         bool contentLoading = !_ended && (_busy || _archiveListProvisional || _activationPending && !CanRead);
+        bool starting = !_ended && !_listLoaded && !_archiveListProvisional && !_startupCapabilities.SessionReady
+            && OpenStartupStatus != null && (contentLoading || _startupCapabilities.RecoveryFailed);
+        ArchiveStartupState.IsVisible = starting;
+        if (starting)
+        {
+            ArchiveStartupState.IsError = _startupCapabilities.RecoveryFailed;
+            ArchiveStartupText.Text = StartupPagePlaceholder.PhaseText(_startupCapabilities);
+            StartupPagePlaceholder.ApplyStatusButtonText(ArchiveStartupStatus);
+        }
+        contentLoading &= !starting;
         ArchiveContentLoading.IsLoading = ArchiveContentLoading.IsVisible = contentLoading;
         ArchiveMediaLoading.IsLoading = ArchiveMediaLoading.IsVisible = _mediaLoading && !_ended;
         ArchiveContentLoadingText.Text = contentLoading

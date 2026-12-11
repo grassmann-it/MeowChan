@@ -31,6 +31,8 @@ internal static class IconCatalog
         "zoom-out",
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    private const string SearchPath = "M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5";
+
     internal sealed record Definition(string Data, string? ExtraClass = null);
 
     private static readonly Dictionary<string, Definition> Glyphs = new()
@@ -52,6 +54,10 @@ internal static class IconCatalog
         [Heart] = new(HeartPath),
         [HeartFilled] = new(HeartPath),
         [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
+        ["eye"] = new("M1,8 C4,2 12,2 15,8 C12,14 4,14 1,8 Z M10,8 A2,2 0 1 1 6,8 A2,2 0 1 1 10,8 Z"),
+        ["search"] = new(SearchPath),
+        ["list"] = new("M2,4 L3,4 M6,4 L14,4 M2,8 L3,8 M6,8 L14,8 M2,12 L3,12 M6,12 L14,12"),
+        ["tag"] = new("M2,2 L8,2 L14,8 L8,14 L2,8 Z M5,5 L5.25,5"),
         ["image"] = new("M2,2 L14,2 L14,14 L2,14 Z M2,12 L6,8 L9,11 L11,9 L14,12 M6,5 A1,1 0 1 0 6,7 A1,1 0 1 0 6,5"),
         ["file-text"] = new("M4,1.5 L9.5,1.5 L13,5 L13,14.5 L4,14.5 Z M9.5,1.5 L9.5,5 L13,5 M6.5,8 L10.5,8 M6.5,11 L10.5,11"),
         [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
@@ -87,7 +93,7 @@ internal static class IconCatalog
         ["settings"] = ("sliders", "M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16"),
         ["menu-check"] = (Check, "M 2,8 L 6,12 L 14,4"),
         ["video-play"] = ("play", "M 0,0 L 0,18 L 14,9 Z"),
-        ["search-field"] = ("search", "M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5"),
+        ["search-field"] = ("search", SearchPath),
         ["search-clear"] = ("x", "M 3,3 L 11,11 M 11,3 L 3,11"),
         ["filter-add"] = ("plus", "M 8,3 L 8,13 M 3,8 L 13,8")
     };

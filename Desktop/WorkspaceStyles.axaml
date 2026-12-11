@@ -1539,8 +1539,11 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
     </Style>
-    <Style Selector="Border.workspace-empty-icon > controls|IconGlyph">
+    <Style Selector="controls|IconGlyph.workspace-empty-glyph">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="controls|IconGlyph.workspace-empty-glyph.workspace-empty-error">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
     </Style>
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-icon-state TextBlock.workspace-empty-title">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Subtitle.Size}" />
@@ -1565,6 +1568,21 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.BodyStrong.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
         <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-small:not(.workspace-empty-compact),
+                     controls|WorkspaceEmptyState.workspace-empty-warning">
+        <Setter Property="Margin" Value="{StaticResource Workspace.Inset.EmptyStateIcon}" />
+        <Setter Property="Spacing" Value="{StaticResource Workspace.Space.4}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-small:not(.workspace-empty-icon-state) Border.workspace-empty-icon,
+                     controls|WorkspaceEmptyState.workspace-empty-warning Border.workspace-empty-icon">
+        <Setter Property="Width" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-inline Border.workspace-empty-icon">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.Icon}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.Icon}" />
+        <Setter Property="Background" Value="Transparent" />
     </Style>
     <!-- First run uses the same state as a compact band under Details, so the source choices keep their initial viewport position. -->
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact">

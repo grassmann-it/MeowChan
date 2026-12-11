@@ -69,9 +69,9 @@ public sealed class EmptyStateStyleTests
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateNarrowMascot}", Setting(narrowMascot, "Height"));
 
         string control = File.ReadAllText(Root("Desktop/Controls/WorkspaceEmptyState.cs"));
-        Assert.Contains("ThemeLogo.Follow(mascot, variant =>", control);
-        Assert.Contains("bool shown = !MascotStore.IsHidden;", control);
-        Assert.Contains("mascot.Source = shown ? ThemeLogo.BitmapFor(variant) : null;", control);
+        Assert.Contains("ThemeLogo.Follow(_mascot, _ => RefreshGraphic())", control);
+        Assert.Contains("!MascotStore.IsHidden", control);
+        Assert.Contains("_mascot.Source = show ? ThemeLogo.BitmapFor(_mascot.ActualThemeVariant) : null;", control);
         Assert.DoesNotContain("Assets/meowchan", control);
         Assert.DoesNotContain("BoxShadow", control);
         Assert.DoesNotContain("Transitions", control);

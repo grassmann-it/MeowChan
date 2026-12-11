@@ -290,7 +290,7 @@ internal sealed partial class BooruWorkbenchView
         if (!ReferenceEquals(_retry.Parent, _statusStack))
         {
             if (_retry.Parent is Panel previous) previous.Children.Remove(_retry);
-            _statusStack.Children.Insert(1, _retry);
+            _statusStack.Children.Insert(_statusStack.Children.IndexOf((Control)_statusText.Parent!) + 1, _retry);
         }
         _retry.Classes.Set("primary", false);
         _retry.Classes.Set("stretch-action", true);
@@ -330,8 +330,10 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_pausedText, _pausedText.Text);
         _pausedHost.IsVisible = paused;
         if (paused) ApplyTone(_pausedHost, BooruNoticeKind.Warning);
-        // A running search shows Cancel in the Search slot and no extra sentence; new and restored tabs show centred empty states.
+        // Cancel stays in the Search slot while the result area shows the pending search.
         bool searching = view.Status == BooruSearchStatus.Searching;
+        _searchWaitState.IsVisible = searching && view.VisibleRows.IsEmpty;
+        if (_searchWaitState.IsVisible) _searchWaitState.Sentence!.Text = _statusText.Text;
         bool otherState = below || searching || _disabledSourceHost.IsVisible;
         bool newTab = RenderNewTabState(view, otherState);
         bool restored = RenderRestoredSearchState(view, otherState || newTab);

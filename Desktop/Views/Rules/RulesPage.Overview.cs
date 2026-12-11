@@ -4,9 +4,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -19,6 +21,9 @@ namespace MeowChan;
 // saves the scope's draft through SaveCurrentAsync, Delete saves the catalog without the rule through the same store callback.
 public partial class RulesPage
 {
+    internal Action? OpenStartupStatus { get; set; }
+    private void OnRulesStartupStatusClick(object? sender, RoutedEventArgs e) => OpenStartupStatus?.Invoke();
+
     private string? _overviewFingerprint;
     private (string Key, string Scope)? _overviewStatus;
     private readonly Dictionary<(MediaRuleScope Scope, string Action), Button> _overviewButtons = new();
@@ -95,8 +100,10 @@ public partial class RulesPage
 
         bool ready = (_available || _rulesReadable) && _hasConfirmed;
         RulesOverviewEmpty.IsVisible = overview.IsEmpty || !ready;
-        // Create the Rules navigation icon when first shown so the asset loader is available.
-        if (RulesOverviewEmpty.IsVisible) RulesOverviewEmptyIcon.Content ??= CommandBindings.NamedIcon(CommandCatalog.IconForState("navigation.rules", null), 32);
+        RulesOverviewEmpty.IconRole = ready ? "list" : "clock";
+        RulesOverviewEmpty.IsError = !ready && HasError;
+        RulesStartupStatus.IsVisible = !ready && !_available && OpenStartupStatus != null;
+        if (RulesStartupStatus.IsVisible) StartupPagePlaceholder.ApplyStatusButtonText(RulesStartupStatus);
         RulesOverviewEmptyTitle.Text = Texts.T("rules.overview.emptyTitle");
         RulesOverviewEmptyTitle.IsVisible = ready;
         RulesOverviewEmptyText.Text = ready ? Texts.T("rules.overview.empty")

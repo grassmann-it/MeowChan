@@ -80,7 +80,7 @@ public partial class ArchivePage
             bool limitChanged = _sidebarFit.PreviewMaximumPixels != value.PreviewMaximumPixels;
             _sidebarFit = value;
             if (limitChanged && _mediaSidebar?.Load.ShownSource is { } source && (long)source.Width * source.Height > value.PreviewMaximumPixels)
-                _mediaSidebar.ShowPlaceholder(Texts.T("archive.tooLarge"));
+                _mediaSidebar.ShowUnavailable(Texts.T("archive.tooLarge"));
             if (_mediaSidebarShown) RefreshMediaSidebar();
         }
     }

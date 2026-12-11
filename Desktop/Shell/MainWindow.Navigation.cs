@@ -174,6 +174,8 @@ public partial class MainWindow
         if (_isClosing || _archivePage != null) return;
         using var phase = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("archive.host.ensure");
         _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.OpenStartupStatus = OpenStartupStatus;
+        ForwardStartupCapabilitiesTo(_archivePage);
         _archivePage.ArchiveIndex = _archiveIndex;
         _archivePage.ReaderWindowThreadTitleChanged += UpdateWorkspaceWindowTitle;
         _archivePage.ReaderPane.PropertyChanged += OnReaderFullscreenHostVisibilityChanged;
@@ -518,6 +520,7 @@ public partial class MainWindow
         if (_isClosing || _rulesPage != null) return;
         _rulesPage = new RulesPage(() => _session.TryGetConfirmedMediaRules()
             ?? throw new InvalidOperationException("Rules have not been loaded."), _session.SaveRulesAsync, deferInitialLoad: true);
+        _rulesPage.OpenStartupStatus = OpenStartupStatus;
         _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
         _rulesPage.AttachTemplateServices(() => _restoreCompleted ? _session.LoadRuleTemplatesAsync()
             : _session.LoadRuleTemplatesReadOnlyAsync(), _session.SaveRuleTemplatesAsync);
@@ -537,6 +540,7 @@ public partial class MainWindow
             if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage?.EditScope(Rules.MediaRuleScope.ForSource(source));
         }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
         {
+            OpenStartupStatus = OpenStartupStatus,
             OpenBooruWatchers = source => OpenActions.Start(() => ShowBooruSourceWatchersAsync(source), "booru.source.watchers"),
             CanOpenBooruWatchers = () => HasLiveBooruWorkbench,
             GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
@@ -600,16 +604,18 @@ public partial class MainWindow
         }
     }
 
+    private void OpenStartupStatus()
+    {
+        if (ShowStatus(StatusSegment.Diagnostics)) RecordStartupInputAccepted(WorkspacePage.Status);
+    }
+
     private void MountStartupPlaceholder(WorkspacePage page, ContentControl host)
     {
         if (_isClosing) return;
         StartupCapabilities capabilities = CurrentStartupCapabilities;
         if (!_startupPlaceholders.TryGetValue(page, out StartupPagePlaceholder? placeholder))
         {
-            placeholder = new StartupPagePlaceholder(page, capabilities, () =>
-            {
-                if (ShowStatus(StatusSegment.Diagnostics)) RecordStartupInputAccepted(WorkspacePage.Status);
-            });
+            placeholder = new StartupPagePlaceholder(page, capabilities, OpenStartupStatus);
             _startupPlaceholders[page] = placeholder;
         }
         else

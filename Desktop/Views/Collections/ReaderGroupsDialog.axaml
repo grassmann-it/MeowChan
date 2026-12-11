@@ -13,7 +13,7 @@
             </Grid>
           </Border>
           <Grid x:Name="GroupDetails" Grid.Column="1">
-            <controls:WorkspaceEmptyState x:Name="GroupEmptyState" IsVisible="False" />
+            <controls:WorkspaceEmptyState x:Name="GroupEmptyState" IconRole="list" IsVisible="False" />
             <ScrollViewer x:Name="GroupEditorScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" IsVisible="False">
               <controls:CappedAutoRowGrid x:Name="GroupEditorGrid" RowDefinitions="Auto,Auto,Auto,Auto,*" CappedRow="2" RowSpacing="{StaticResource Workspace.Space.8}">
                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
@@ -26,7 +26,7 @@
                 <TextBlock x:Name="GroupMembersLabel" Grid.Row="1" Classes="workspace-field-label" TextWrapping="Wrap" />
                 <Grid x:Name="GroupMembersHost" Grid.Row="2">
                   <ListBox x:Name="GroupMembers" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                  <controls:WorkspaceEmptyState x:Name="GroupMembersEmpty" Classes="group-members-empty" IsVisible="False" />
+                  <controls:WorkspaceEmptyState x:Name="GroupMembersEmpty" IconRole="file-text" Classes="group-members-empty" IsVisible="False" />
                 </Grid>
                 <StackPanel Grid.Row="3" Classes="workspace-field">
                   <Grid x:Name="GroupCandidateHeader" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">

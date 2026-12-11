@@ -15,7 +15,7 @@
         <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
             <Border Classes="workspace-dialog-body">
                 <Grid>
-                    <controls:WorkspaceEmptyState x:Name="BookmarksEmpty" IsVisible="False">
+                    <controls:WorkspaceEmptyState x:Name="BookmarksEmpty" IconRole="file-text" IsVisible="False">
                         <TextBlock x:Name="BookmarksEmptyText" Classes="workspace-empty-text" />
                     </controls:WorkspaceEmptyState>
                     <Grid x:Name="BookmarksPopulated" ColumnSpacing="{StaticResource Workspace.Space.16}" RowSpacing="{StaticResource Workspace.Space.12}">

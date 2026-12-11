@@ -143,7 +143,9 @@
                                 <Border Grid.Column="1" Background="{DynamicResource Workspace.Panel}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
                                         Padding="{StaticResource Workspace.Inset.Chip}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                         IsHitTestVisible="False" IsVisible="{Binding #HistoryEmpty.IsVisible}">
-                                    <TextBlock x:Name="HistoryEmpty" Classes="muted" Foreground="{DynamicResource Workspace.EmptyStateText}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <controls:WorkspaceEmptyState IconRole="clock" IconOnly="True" Classes="workspace-empty-inline" Margin="0">
+                                        <TextBlock x:Name="HistoryEmpty" Classes="workspace-empty-text" Foreground="{DynamicResource Workspace.EmptyStateText}" />
+                                    </controls:WorkspaceEmptyState>
                                 </Border>
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="HistoryStart" Classes="workspace-meta tnum" />
@@ -209,7 +211,9 @@
                         <TextBlock x:Name="SourcesTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <controls:HelpButton x:Name="StatisticsHelpButton" Grid.Column="1" HelpKey="help.stats" ShowFlyoutChevron="True" />
                     </Grid>
-                    <TextBlock x:Name="SourcesEmpty" Classes="muted" Foreground="{DynamicResource Workspace.EmptyStateText}" TextWrapping="Wrap" IsVisible="False" />
+                    <controls:WorkspaceEmptyState IconRole="list" IsVisible="{Binding #SourcesEmpty.IsVisible}">
+                        <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" Foreground="{DynamicResource Workspace.EmptyStateText}" IsVisible="False" />
+                    </controls:WorkspaceEmptyState>
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
                               GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="72"

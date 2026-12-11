@@ -248,6 +248,9 @@ public partial class SavedArchiveSearchesDialog : Window
         split.RowDefinitions = new(stacked ? "*,*" : "*");
         Border detail = this.FindControl<Border>("SavedSearchSelectionCard")!;
         Grid.SetColumn(detail, stacked ? 0 : 1); Grid.SetRow(detail, stacked ? 1 : 0);
+        Control state = this.FindControl<WorkspaceEmptyState>("SavedSearchSelectionState")!;
+        Grid.SetRow(state, Grid.GetRow(detail));
+        Grid.SetColumn(state, Grid.GetColumn(detail));
     }
     internal void CloseForLifetime() { if (_closed) return; _closingAccepted = true; _lifetime.Cancel(); Close(); }
     private Button Button(string name) => this.FindControl<Button>(name)!;
@@ -490,12 +493,16 @@ public partial class SavedArchiveSearchesDialog : Window
         ArrangeWorkspace();
         UpdateFooter(browsing);
         this.FindControl<TextBlock>("SavedSearchSelectionName")!.Text = Selected?.Name ?? "";
-        // Without a selection the detail pane says what to do next instead of staying blank.
-        this.FindControl<TextBlock>("SavedSearchSelectionDefinition")!.Text = Selected is { } selected
+        TextBlock definition = this.FindControl<TextBlock>("SavedSearchSelectionDefinition")!;
+        WorkspaceEmptyState state = this.FindControl<WorkspaceEmptyState>("SavedSearchSelectionState")!;
+        bool missing = Selected == null;
+        definition.Text = Selected is { } selected
             ? selected.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported")
-            // A store that cannot be read or written has no "save one here" advice: the error strip above already says why the list is empty.
             : _snapshot == null || (_snapshot.Searches.Count == 0 && !_snapshot.CanWrite) ? ""
             : Texts.T(_snapshot.Searches.Count == 0 ? "savedSearch.empty" : "savedSearch.choose");
+        state.IsVisible = missing && !string.IsNullOrEmpty(definition.Text);
+        if (state.IsVisible) state.Show(definition.Text!);
+        definition.IsVisible = !missing;
         foreach (string id in new[] { "SavedSearchCreate", "SavedSearchApply", "SavedSearchRename", "SavedSearchReplace", "SavedSearchDelete" })
         {
             Button(id).IsVisible = browsing;

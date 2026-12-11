@@ -522,8 +522,8 @@ public sealed partial class MediaPage
         // The minimum line height centres a one-line text in that height; a status that needs two lines (a narrow window, a long language) gets
         // both: a WrapPanel's ItemHeight measured it into one line's height and its second line vanished (narrow-window sweep, 16.11.2026).
         MinLineWrapPanel row = new() { ItemSpacing = ToolbarGap, LineSpacing = 2, KeepPairOnOneLine = true };
-        row[!Layoutable.MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
-        row[!MinLineWrapPanel.MinLineHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
+        row[!Layoutable.MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeInput);
+        row[!MinLineWrapPanel.MinLineHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeInput);
         status.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(status); row.Children.Add(_untaggedLink);
         return _statusContext = new MatchContextLine(row) { Name = "MediaStatusRow" };

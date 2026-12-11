@@ -341,12 +341,19 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(BoardsTab, pending);
         bool threadsEmpty = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
         bool boardsEmpty = VisibleBoards.Count == 0;
+        StartupCapabilities capabilities = CurrentStartupCapabilities;
+        bool starting = !current && !watchers && !_startupPreviewShown
+            && (_session.State == DesktopSessionState.Starting || capabilities.RecoveryFailed);
+        string emptyPending = starting ? StartupPagePlaceholder.PhaseText(capabilities) : pending;
+        if (starting && (boards ? boardsEmpty : threadsEmpty) && foldedQuery == null) summary.IsVisible = false;
+        UpdateDownloadsEmptyStartup(ThreadsEmptyPanel, ThreadsEmptyStatusButton, starting && !boards && threadsEmpty, capabilities.RecoveryFailed, "eye");
+        UpdateDownloadsEmptyStartup(BoardsEmptyPanel, BoardsEmptyStatusButton, starting && boards && boardsEmpty, capabilities.RecoveryFailed, "archive");
         ThreadsEmptyPanel.Title = current && threadsEmpty && !watchers && !boards
             ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.noWatchedThreads") : null;
         BoardsEmptyPanel.Title = current && boardsEmpty && !watchers && boards
             ? Texts.T(active ? "emptyState.downloads.searchTitle" : UrlList.Count == 0 ? "emptyState.downloads.title" : "downloads.boards") : null;
-        ThreadsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
-        BoardsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "downloads.boardsEmpty") : pending;
+        ThreadsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : emptyPending;
+        BoardsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "downloads.boardsEmpty") : emptyPending;
         ThreadsEmptyPanel.RefreshAutomation();
         BoardsEmptyPanel.RefreshAutomation();
         ThreadsEmptyState.IsVisible = threadsEmpty;
@@ -374,6 +381,16 @@ public partial class MainWindow
         if (DownloadsWarmstartShown)
             Dispatcher.UIThread.Post(RefreshWarmstartInspector, DispatcherPriority.Background);
     }
+
+    private static void UpdateDownloadsEmptyStartup(WorkspaceEmptyState state, Button button, bool show, bool failed, string emptyIcon)
+    {
+        state.IconRole = show ? "clock" : emptyIcon;
+        state.IsError = show && failed;
+        button.IsVisible = show;
+        if (show) StartupPagePlaceholder.ApplyStatusButtonText(button);
+    }
+
+    private void OnDownloadsEmptyStatusClick(object? sender, RoutedEventArgs args) => OpenStartupStatus();
 
     private void RefreshDownloadStatusFilterBar(bool watchers, bool boards, bool current)
     {

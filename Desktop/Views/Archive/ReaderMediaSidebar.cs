@@ -335,10 +335,12 @@ internal sealed partial class ReaderMediaSidebar : Border
     };
     private readonly WorkspaceEmptyState _emptyState = new()
     {
-        Name = "ReaderMediaSidebarEmptyState", IsVisible = false
+        Name = "ReaderMediaSidebarEmptyState", IconRole = "image", IsVisible = false
     };
     private readonly Button _emptyAction = new() { Name = "ReaderMediaSidebarEmptyAction", HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
     private string? _shownEmptyKey, _shownEmptyTitleKey;
+    private bool _showingEmptySelection;
+    private bool HasStatus => _status.IsVisible || _emptyState.IsVisible && !_showingEmptySelection;
     // Centred on the frame, which is centred on the picture; its size follows the picture that is shown (VideoPlayMark).
     private readonly VideoPlayMarkView _play = new() { Name = "ReaderMediaSidebarPlay", IsVisible = false };
     // The shared media badges over exactly the shown picture. The sidebar keeps its own play button (MediaPlayMarkMode.External) and draws no
@@ -409,7 +411,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void UseQuietEmptyState()
     {
         _emptyState.IconRole = "image";
-        _emptyState.Classes.Add("workspace-empty-quiet");
+        _emptyState.Classes.AddRange(["workspace-empty-icon-state", "workspace-empty-quiet"]);
     }
 
     /// <summary>Raised by the themed empty state's single action.</summary>
@@ -619,15 +621,15 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.PointerReleased += (_, e) =>
         {
             if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source) || InStageChrome(e.Source)
-                || _emptyState.IsVisible || !IsCurrentFramePress(e.Pointer)
-                || (_bitmap != null ? PictureIsStale : !_status.IsVisible && !_frameOnly)) return;
+                || (_emptyState.IsVisible && _showingEmptySelection) || !IsCurrentFramePress(e.Pointer)
+                || (_bitmap != null ? PictureIsStale : !HasStatus && !_frameOnly)) return;
             e.Handled = true;
             PictureActivated?.Invoke(this, EventArgs.Empty);
         };
 
         _frame.DoubleTapped += (_, e) =>
         {
-            if (_dockStage || IsOverlaySource(e.Source) || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
+            if (_dockStage || IsOverlaySource(e.Source) || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !HasStatus)) return;
             e.Handled = true;
             GalleryRequested?.Invoke(this, EventArgs.Empty);
         };
@@ -835,7 +837,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void LocalizeEmptyState()
     {
-        if (!_emptyState.IsVisible) return;
+        if (!_emptyState.IsVisible || !_showingEmptySelection) return;
         string? action = EmptyActionKey == null ? null : Texts.T(EmptyActionKey);
         _emptyState.Show(Texts.T(_shownEmptyKey ?? EmptyKey), action == null ? null : _emptyAction,
             Texts.T(_shownEmptyTitleKey ?? EmptyTitleKey));
@@ -877,7 +879,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     /// <summary>Whether the frame advertises an available activation (tests read it); only Media opts into the double-click affordance.</summary>
     internal bool FrameClickable => (SingleClickActs || UseGalleryCursor) && Open.IsEnabled
-        && (_bitmap != null || _status.IsVisible || _frameOnly);
+        && (_bitmap != null || HasStatus || _frameOnly);
 
     /// <summary>
     /// Updates the media header, staging it with the other facts when a metadata read is pending.
@@ -1324,7 +1326,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (displayed && Current())
             {
                 SetImageVerification(false);
-                ShowPlaceholder(Texts.T("reader.sidebar.unavailable"));
+                ShowUnavailable(Texts.T("reader.sidebar.unavailable"));
             }
             return false;
         }
@@ -1462,13 +1464,15 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ShowLoading(ReaderMediaLoadingLook look, string text)
     {
         if (look == ReaderMediaLoadingLook.DimPrevious && _bitmap != null) Dim(text);
-        else if (look != ReaderMediaLoadingLook.Keep) SetPlaceholder(text, answered: false);
+        else if (look != ReaderMediaLoadingLook.Keep) SetPlaceholder(text, answered: false, "clock");
     }
 
     /// <summary>The placeholder with a short text (loading, cannot be shown); the previous picture is given back.</summary>
-    internal void ShowPlaceholder(string text) => SetPlaceholder(text, answered: true);
+    internal void ShowPlaceholder(string text) => SetPlaceholder(text, answered: true, "clock");
 
-    private void SetPlaceholder(string text, bool answered)
+    internal void ShowUnavailable(string text) => SetPlaceholder(text, answered: true, "image", error: true);
+
+    private void SetPlaceholder(string text, bool answered, string iconRole, bool error = false)
     {
         ClearPicture(answered);
         _image.IsVisible = false;
@@ -1476,8 +1480,17 @@ internal sealed partial class ReaderMediaSidebar : Border
         _edge.IsVisible = false;
         _play.IsVisible = false;
         _placeholder.IsVisible = true;
-        _emptyState.IsVisible = false;
-        SetStatusOverlay(text, overImage: false);
+        _showingEmptySelection = false;
+        _emptyState.IsHitTestVisible = false;
+        _emptyState.IsVisible = text.Length > 0;
+        if (_emptyState.IsVisible)
+        {
+            _emptyState.Title = null;
+            _emptyState.IconRole = iconRole;
+            _emptyState.IsError = error;
+            _emptyState.Show(text);
+        }
+        SetStatusOverlay(string.Empty, overImage: false);
         _badgesOn = false;
         UpdateInfoLayout();
         UpdateFrameCursor();
@@ -1514,7 +1527,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// post's picture dimmed under "No. … has no media" read as that post's medium). The previous picture is given back; only a medium that is
     /// still loading keeps it dimmed (<see cref="ShowLoading"/>).
     /// </summary>
-    internal void ShowNoMedia(string text) => ShowPlaceholder(text);
+    internal void ShowNoMedia(string text) => SetPlaceholder(text, answered: true, "image");
 
     /// <summary>
     /// A medium that is still loading: the last picture stays, half transparent, under the text, so stepping to another medium does not make the
@@ -1533,8 +1546,12 @@ internal sealed partial class ReaderMediaSidebar : Border
             _image.Opacity = 0.5;
             _placeholder.IsVisible = false;
         }
-        else _placeholder.IsVisible = true;
-        SetStatusOverlay(text, overImage: _bitmap != null);
+        else
+        {
+            SetPlaceholder(text, answered: false, "clock");
+            return;
+        }
+        SetStatusOverlay(text, overImage: true);
         UpdateFrameCursor();
         UpdateInfoLayout();
         Load.Dimmed();
@@ -1553,6 +1570,10 @@ internal sealed partial class ReaderMediaSidebar : Border
         DescribeMediaHeader(null);
         Describe(string.Empty, string.Empty, string.Empty, false);
         ConfigureFavorite(null);
+        _showingEmptySelection = true;
+        _emptyState.IsHitTestVisible = true;
+        _emptyState.IconRole = "image";
+        _emptyState.IsError = false;
         _emptyState.IsVisible = true;
         LocalizeEmptyState();
     }

@@ -135,7 +135,7 @@ public sealed partial class MediaPage
         OpenActions.Start(() => _panelVideoController.ConfigureAsync((video with { Enabled = true }).Clamped()), "media.sidebar.video-settings");
         if (!_panelShown) return;
         if (limitChanged && _panel?.Load.ShownSource is { } source && (long)source.Width * source.Height > fit.PreviewMaximumPixels)
-            _panel.ShowPlaceholder(Texts.T("archive.tooLarge"));
+            _panel.ShowUnavailable(Texts.T("archive.tooLarge"));
         OfferPanelVideo(_panelRow);
         if (fitChanged) RefreshPanel();
     }

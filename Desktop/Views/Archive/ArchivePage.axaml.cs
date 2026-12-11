@@ -32,7 +32,7 @@ namespace MeowChan;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
     Justification = "The workspace host calls EndLifetime to cancel page work and retire the page command routers.")]
-public partial class ArchivePage : UserControl
+public partial class ArchivePage : UserControl, IStartupCapabilityObserver
 {
     internal const int DefaultPageSize = Config.ArchivePageSizeDefault;
     private const int BacklinksPageSize = 50;

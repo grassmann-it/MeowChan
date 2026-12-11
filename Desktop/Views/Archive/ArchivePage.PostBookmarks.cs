@@ -48,7 +48,8 @@ public partial class ArchivePage
         Name = "ReaderPostBookmarksPanel", Classes = { "workspace-overlay" }, IsVisible = false
     };
     private readonly ListBox _readerBookmarkList = new() { Name = "ReaderPostBookmarkList", MaxHeight = 220 };
-    private readonly TextBlock _readerBookmarkStatus = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly WorkspaceEmptyState _readerBookmarkStatus =
+        WorkspaceEmptyState.Create("ReaderBookmarkState", string.Empty, iconRole: "file-text");
     private Button _readerBookmarkClose = null!;
     private int _readerBookmarkRequest;
     private CancellationTokenSource? _readerBookmarkNavigation;
@@ -108,13 +109,15 @@ public partial class ArchivePage
             CommandBindings.Refresh(open);
             CommandBindings.Refresh(edit);
         };
+        _readerBookmarkStatus.IsVisible = false;
         _readerBookmarkPanel.Padding = new Avalonia.Thickness(WorkspaceMetrics.Space8);
         _readerBookmarkPanel.Child = new StackPanel
         {
             Spacing = WorkspaceMetrics.Space8,
             Children =
             {
-                new DockPanel { Children = { _readerBookmarkClose, _readerBookmarkStatus } },
+                new DockPanel { Children = { _readerBookmarkClose } },
+                _readerBookmarkStatus,
                 _readerBookmarkList,
                 new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4, Children = { open, edit } }
             }
@@ -157,8 +160,9 @@ public partial class ArchivePage
         _readerBookmarkPanel.IsVisible = true;
         OverlayFrame.MakeClose(_readerBookmarkClose, Texts.T("action.close"));
         if (edited == null) _readerBookmarkClose.Focus();
-        _readerBookmarkStatus.Classes.Set("workspace-error", false);
-        _readerBookmarkStatus.Text = Texts.T("bookmarks.loading");
+        _readerBookmarkStatus.IsError = false;
+        _readerBookmarkStatus.IconRole = "clock";
+        _readerBookmarkStatus.Sentence!.Text = Texts.T("bookmarks.loading");
         _readerBookmarkStatus.IsVisible = true;
         if (edited == null) _readerBookmarkList.ItemsSource = null;
         try
@@ -171,8 +175,9 @@ public partial class ArchivePage
             if (edited != null && snapshot.Bookmarks.FirstOrDefault(entry => entry.Key == edited) is { } saved)
                 _readerBookmarkList.SelectedItem = saved;
             else _readerBookmarkList.SelectedIndex = Math.Min(Math.Max(previousIndex, 0), snapshot.Bookmarks.Count - 1);
-            _readerBookmarkStatus.Classes.Set("workspace-error", false);
-            _readerBookmarkStatus.Text = Texts.T("bookmarks.empty");
+            _readerBookmarkStatus.IsError = false;
+            _readerBookmarkStatus.IconRole = "file-text";
+            _readerBookmarkStatus.Sentence!.Text = Texts.T("bookmarks.empty");
             _readerBookmarkStatus.IsVisible = snapshot.Bookmarks.Count == 0;
             if (snapshot.Bookmarks.Count > 0 && _readerBookmarkClose.IsFocused)
                 _readerBookmarkList.Focus();
@@ -184,8 +189,8 @@ public partial class ArchivePage
         {
             if (request == _readerBookmarkRequest)
             {
-                _readerBookmarkStatus.Classes.Set("workspace-error", true);
-                _readerBookmarkStatus.Text = Texts.T("bookmarks.failed", error.Message);
+                _readerBookmarkStatus.IsError = true;
+                _readerBookmarkStatus.Sentence!.Text = Texts.T("bookmarks.failed", error.Message);
                 _readerBookmarkStatus.IsVisible = true;
             }
         }
@@ -212,8 +217,8 @@ public partial class ArchivePage
                 CloseReaderBookmarks(restoreFocus: false);
             else if (!_ended && request == _readerBookmarkRequest)
             {
-                _readerBookmarkStatus.Classes.Set("workspace-error", true);
-                _readerBookmarkStatus.Text = Texts.T("bookmarks.missing");
+                _readerBookmarkStatus.IsError = true;
+                _readerBookmarkStatus.Sentence!.Text = Texts.T("bookmarks.missing");
                 _readerBookmarkStatus.IsVisible = true;
             }
         }

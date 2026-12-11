@@ -30,6 +30,8 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Border>
+                        <controls:WorkspaceEmptyState x:Name="SavedSearchSelectionState" Grid.Column="1"
+                                                      IconRole="search" IsVisible="False" />
                     </Grid>
                 </Grid>
                 <ScrollViewer x:Name="SavedSearchEditorScroll" IsVisible="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

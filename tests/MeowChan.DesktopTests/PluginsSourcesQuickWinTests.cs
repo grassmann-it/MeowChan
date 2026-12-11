@@ -8,6 +8,7 @@ public sealed class PluginsSourcesQuickWinTests
 {
     private const string Sources = "Desktop/Views/Sources/SourcesPage.axaml";
     private const string Management = "Desktop/Views/Plugins/PluginsPage.axaml";
+    private static readonly XNamespace A = "https://github.com/avaloniaui";
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     [Fact]
@@ -45,9 +46,20 @@ public sealed class PluginsSourcesQuickWinTests
         XDocument source = Markup(Sources);
         XElement noMatches = Named(source, "SourcesListNoMatches", "TextBlock");
         Assert.Equal("workspace-empty-text", (string?)noMatches.Attribute("Classes"));
-        Assert.Equal("Center", (string?)noMatches.Attribute("TextAlignment"));
-        Assert.Equal("Center", (string?)noMatches.Attribute("HorizontalAlignment"));
-        Assert.Equal("{StaticResource Workspace.Inset.EmptyState}", (string?)noMatches.Attribute("Margin"));
+        XElement state = Named(source, "SourcesListNoMatchesState", "WorkspaceEmptyState");
+        Assert.Same(state, noMatches.Parent);
+        Assert.Equal("search", (string?)state.Attribute("IconRole"));
+        XDocument styles = Markup("Desktop/WorkspaceStyles.axaml");
+        XElement stateStyle = Assert.Single(styles.Root!.Elements(A + "Style"),
+            element => (string?)element.Attribute("Selector") == "controls|WorkspaceEmptyState");
+        Assert.Contains(stateStyle.Elements(A + "Setter"), element =>
+            (string?)element.Attribute("Property") == "Margin" &&
+            (string?)element.Attribute("Value") == "{StaticResource Workspace.Inset.EmptyState}");
+        XElement textStyle = Assert.Single(styles.Root!.Elements(A + "Style"),
+            element => (string?)element.Attribute("Selector") == "TextBlock.workspace-empty-text, SelectableTextBlock.workspace-empty-text");
+        foreach (string property in new[] { "HorizontalAlignment", "TextAlignment" })
+            Assert.Contains(textStyle.Elements(A + "Setter"), element =>
+                (string?)element.Attribute("Property") == property && (string?)element.Attribute("Value") == "Center");
         foreach (string name in new[] { "SourceOverviewWorkersPanel", "SourcePluginBlock" })
             Assert.Equal("{DynamicResource Workspace.Line.Subtle}", (string?)Named(source, name, "Border").Attribute("BorderBrush"));
     }

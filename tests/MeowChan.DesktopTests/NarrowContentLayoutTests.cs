@@ -345,10 +345,11 @@ public sealed class NarrowContentLayoutTests
 
             // 180 dip is the minimum the list edge can be dragged to: the title and the order box no longer share a line.
             (TrimTipTextBlock narrowTitle, TwoWayToggle narrowSort, Grid narrowHead) = TagSidebarHead(180);
-            Assert.Equal(2, narrowHead.RowDefinitions.Count);
             Assert.Equal(WorkspaceMetrics.Space8, narrowHead.ColumnSpacing);
-            Assert.Equal(WorkspaceMetrics.Space4, narrowHead.RowSpacing);
-            Assert.Equal(1, Grid.GetRow(narrowSort));
+            SearchBox narrowSearch = Assert.Single(narrowHead.Children.OfType<SearchBox>());
+            Assert.Equal(4, Grid.GetRow(narrowSort));
+            Assert.True(narrowSearch.Bounds.Top > narrowTitle.Bounds.Bottom);
+            Assert.True(narrowSort.Bounds.Top > narrowSearch.Bounds.Bottom);
             Assert.Equal(0, Grid.GetColumn(narrowSort));
             Assert.Equal(2, Grid.GetColumnSpan(narrowSort));
             Assert.False(narrowTitle.Bounds.Intersects(narrowSort.Bounds),
@@ -359,6 +360,8 @@ public sealed class NarrowContentLayoutTests
 
             // 280 dip is room enough for both again: back on one line, title left, sort switch right.
             (TrimTipTextBlock wideTitle, TwoWayToggle wideSort, Grid wideHead) = TagSidebarHead(280);
+            SearchBox wideSearch = Assert.Single(wideHead.Children.OfType<SearchBox>());
+            Assert.InRange(Math.Abs(narrowSearch.Bounds.Center.Y - wideSearch.Bounds.Center.Y), 0, 1);
             Assert.Equal(0, Grid.GetRow(wideSort));
             Assert.Equal(1, Grid.GetColumn(wideSort));
             Assert.Equal(1, Grid.GetColumnSpan(wideSort));

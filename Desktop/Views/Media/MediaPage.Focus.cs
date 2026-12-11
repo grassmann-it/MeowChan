@@ -67,23 +67,24 @@ public sealed partial class MediaPage
     /// <summary>The mode can start while the header is shown (an empty library has no header to hide).</summary>
     internal bool CanToggleFocusMode => !_lifetime.IsCancellationRequested && (_focusMode || _headerBody.IsVisible);
 
-    // Called once by the constructor, after the header is composed: wraps the rows that the mode hides into two groups around the filter
-    // error (which stays: a refused filter explains an empty grid) and puts the focus row in their place. Spacing and order are those the
-    // rows had as direct children of the header body, so the header looks as before while the mode is off.
+    private Action _refreshSummaryVisibility = null!;
+
+    // Group the rows that Focus hides. Filter failures remain visible, and selection actions keep their own slot.
     private void InstallFocus(Panel body)
     {
         Control[] top = { _searchCarryOffer, (Control)_filterChips.Parent! };
-        Control[] bottom = { _queryHint, _statusContext, _filterSurface! };
+        Control[] bottom = { _queryHint, _filterSurface! };
         int at = _headerBody.Children.IndexOf(top[0]);
         foreach (Control row in top) _headerBody.Children.Remove(row);
         foreach (Control row in bottom) _headerBody.Children.Remove(row);
         _topRows = new StackPanel { Name = "MediaHeaderTools", Spacing = _headerBody.Spacing };
-        _bottomRows = new StackPanel { Name = "MediaHeaderStatus", Spacing = _headerBody.Spacing };
+        _bottomRows = new StackPanel { Name = "MediaHeaderOptions", Spacing = _headerBody.Spacing };
         foreach (Control row in top) _topRows.Children.Add(row);
         foreach (Control row in bottom) _bottomRows.Children.Add(row);
         _refreshTopRowsVisibility = TrackHeaderGroupVisibility(_topRows, () => !_focusMode);
         _refreshBottomRowsVisibility = TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);
-        _headerBody.Children.Insert(at, BuildFocusRow());
+        _refreshSummaryVisibility = TrackHeaderGroupVisibility(_summaryGroup, () => !_focusMode);
+        _headerBody.Children.Insert(0, BuildFocusRow());
         _headerBody.Children.Insert(at + 1, _topRows);
         _headerBody.Children.Insert(_headerBody.Children.IndexOf(_filterError) + 1, _bottomRows);
         AutomationProperties.SetLiveSetting(_focusAnnouncement, AutomationLiveSetting.Polite);
@@ -137,7 +138,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || on == _focusMode || on && !CanToggleFocusMode) return;
         // The control that has the keyboard focus may be hidden by the change: the focus goes on where the user's attention is.
-        bool inHeader = FocusWithin(_toolbar!) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
+        bool inHeader = FocusWithin(_toolbar!) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!) || FocusWithin(_summaryGroup), inRow = FocusWithin(_focusRow);
         bool fromPageMenu = on && _more.Flyout?.IsOpen == true;
         _focusMode = on;
         if (on)
@@ -148,6 +149,7 @@ public sealed partial class MediaPage
         _focusRow.IsVisible = on;
         _refreshTopRowsVisibility();
         _refreshBottomRowsVisibility();
+        _refreshSummaryVisibility();
         // The title bar and subtitle go too. The counter lives on in the focus row. The rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
         _toolbar!.IsVisible = _mediaTitleBar.IsVisible = !on;

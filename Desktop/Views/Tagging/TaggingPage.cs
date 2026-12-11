@@ -39,7 +39,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TaggingHeader _header;
     private readonly StackPanel _listPresentation = HeaderGroup("TaggingListPresentation");
     private readonly Grid _listColumn = new() { Name = "TaggingListColumn", RowDefinitions = new RowDefinitions("Auto,*") };
-    private readonly Border _error = new() { Name = "TaggingError", Classes = { "workspace-error" }, IsVisible = false };
+    private readonly WorkspaceBanner _error = new() { Name = "TaggingError", ShowSeverityIcon = true, IsVisible = false };
+    private readonly WorkspaceEmptyState _queueWait =
+        WorkspaceEmptyState.Create("TaggingQueueWait", string.Empty, iconRole: "clock");
     private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
     private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", HorizontalAlignment = HorizontalAlignment.Left };
@@ -59,7 +61,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly Border _columnHeaderSurface = new() { Name = "TaggingColumnHeaderSurface", Classes = { "workspace-table-header" } };
     private readonly ListBox _list = new TaggingResultList() { Name = "TaggingList", Classes = { "tagging-table" }, SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _empty = new() { Name = "TaggingEmpty" };
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "TaggingEmptyState", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new() { Name = "TaggingEmptyState", IconRole = "tag", IsVisible = false };
     // Empty-state actions side by side, centred; they wrap to a second line on a narrow page instead of running off both edges (like the Media page's).
     private readonly WrapPanel _emptyActions = new() { Name = "TaggingEmptyActions", Classes = { "workspace-toolbar" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _emptyMedia = new() { Name = "TaggingEmptyMedia" };
@@ -251,7 +253,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         table.Children.Add(body);
         Border surface = new() { Name = "TaggingListSurface", Child = table, Classes = { "workspace-section-flush" } };
         AutomationProperties.SetAutomationId(surface, "TaggingListSurface");
+        _queueWait.IsVisible = false;
         listArea.Children.Add(surface);
+        listArea.Children.Add(_queueWait);
 
         Border list = new() { Child = listArea, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), ClipToBounds = true };
         bool dockSizeChanged = false;
@@ -360,12 +364,12 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
         var previousFocus = focus?.GetFocusedElement();
         bool first = !_queueWork.Loaded;
-        if (first) ShowStatus(Texts.T("tagging.page.loading"));
+        if (first) ShowQueueLoading(true);
         Task load = _queueWork.LoadAsync();
         UpdateActions();
         await load;
         if (_queueWork.Ended) return;
-        if (first) ShowStatus(null);
+        if (first) ShowQueueLoading(false);
         Show();
         Dispatcher.UIThread.Post(() =>
         {
@@ -382,13 +386,13 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         if (!_queueWork.CanReload) return;
         bool hadFocus = _retryLoad.IsFocused;
-        ShowStatus(Texts.T("tagging.page.loading"));
+        ShowQueueLoading(true);
         _retryLoad.IsEnabled = false;
         UpdateActions();
         await _queueWork.LoadAsync();
         if (_queueWork.Ended) return;
+        ShowQueueLoading(false);
         Show();
-        ShowStatus(null);
         // The banner (and with it the button that had the focus) is gone when the file could be read: the keyboard goes on to the list.
         if (!hadFocus) return;
         if (_queueWork.ErrorText == null) FocusOnOpen();
@@ -689,6 +693,13 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         }, keyContext: "tagging", wrapLabel: true);
         if (_start.Content is IconLabel startLabel) startLabel.Label.TextTrimming = TextTrimming.None;
         _header.InvalidateMetrics();
+    }
+
+    private void ShowQueueLoading(bool loading)
+    {
+        _queueWait.IsVisible = loading && _rows.Count == 0;
+        if (_queueWait.IsVisible) _queueWait.Sentence!.Text = Texts.T("tagging.page.loading");
+        ShowStatus(loading && !_queueWait.IsVisible ? Texts.T("tagging.page.loading") : null);
     }
 
     private void ShowStatus(string? text)

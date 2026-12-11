@@ -109,7 +109,7 @@ public sealed partial class TaggingPage
             && (long)source.Width * source.Height > fit.PreviewMaximumPixels)
         {
             CancelPanelLoad();
-            panel.ShowPlaceholder(Texts.T("archive.tooLarge"));
+            panel.ShowUnavailable(Texts.T("archive.tooLarge"));
         }
         else if (limitChanged && (panel.Load.Awaiting || (fit.PreviewMaximumPixels > previous.PreviewMaximumPixels && !panel.Load.HasPicture))
             && _panelRow is { } row)

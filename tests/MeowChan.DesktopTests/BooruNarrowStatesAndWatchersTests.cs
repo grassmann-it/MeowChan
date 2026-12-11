@@ -150,7 +150,7 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Border status = ByName<Border>(view, BooruWorkbenchView.StatusName);
         Button retry = ById<Button>(status, BooruWorkbenchView.RetryName);
         IconLabel content = Assert.Single(retry.GetVisualDescendants().OfType<IconLabel>());
-        var cardBody = In(Assert.IsType<StackPanel>(status.Child), view);
+        var cardBody = In(Assert.IsType<WorkspaceEmptyState>(status.Child), view);
         var button = In(retry, view);
         var mark = In(content.IconSlot, view);
         var label = In(content.Label, view);
@@ -185,7 +185,7 @@ public sealed class BooruNarrowStatesAndWatchersTests
 
         Button retry = ById<Button>(status, BooruWorkbenchView.RetryName);
         IconLabel content = Assert.Single(retry.GetVisualDescendants().OfType<IconLabel>());
-        var cardBody = In(Assert.IsType<StackPanel>(status.Child), view);
+        var cardBody = In(Assert.IsType<WorkspaceEmptyState>(status.Child), view);
         var button = In(retry, view);
         var mark = In(content.IconSlot, view);
         var label = In(content.Label, view);

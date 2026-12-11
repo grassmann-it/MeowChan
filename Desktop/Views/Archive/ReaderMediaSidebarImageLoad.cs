@@ -67,7 +67,7 @@ internal sealed class ReaderMediaSidebarImageLoad
         Finish();
         // Resolution, decoding and poster failures all obey the same rule: keep a valid preview of THIS medium, never another post's.
         if (!keepPicture || !string.Equals(_view.Load.ShownKey, _key, StringComparison.Ordinal))
-            _view.ShowPlaceholder(message ?? Texts.T(textKey));
+            _view.ShowUnavailable(message ?? Texts.T(textKey));
     }
 
     internal async Task<ReaderMediaSidebarContent.Picture> ReadImageAsync(GalleryEntry entry, GalleryDecodeRequest.Fit target,

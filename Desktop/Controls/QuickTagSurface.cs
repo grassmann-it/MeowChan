@@ -407,7 +407,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private Border? _sidebarFooter;
     private readonly Border _stripHost = new();
     private readonly Border _upper = new();
-    private readonly TextBlock _stripEmpty = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _stripEmpty = WorkspaceEmptyState.CreateInline(null, "SuggestionsEmpty", "search");
     private readonly Button _more = new() { Classes = { "ghost" }, BorderThickness = default, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     // r92: the status line of the last change and, beside it, Undo while there is something to undo (tag field and flyout).
     private readonly Grid _statusRow;
@@ -417,7 +417,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly WrapPanel _allChips = new() { ItemSpacing = AssignedItemSpacing, LineSpacing = AssignedLineSpacing };
     private readonly TextBlock _someHeading = new() { Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly WrapPanel _someChips = new() { ItemSpacing = AssignedItemSpacing, LineSpacing = AssignedLineSpacing };
-    private readonly TextBlock _assignedEmpty = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _assignedEmpty = WorkspaceEmptyState.CreateInline(null, "AssignedEmpty", "tag");
     private readonly StackPanel _assigned;
     private readonly ContentControl _extra = new() { IsVisible = false };
     private GalleryThreadDock? _sidebarDock;
@@ -475,7 +475,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _allChips.Name = _name + "Assigned"; _someChips.Name = _name + "AssignedSome"; _status.Name = _name + "Status";
         _undo.Name = _name + "Undo"; _stamp.Name = _name + "Stamp"; _advanced.Name = _name + "Advanced"; _title.Name = _name + "Title"; _extra.Name = _name + "Extra";
         _stripHost.Name = _name + "SuggestionsHost"; _upper.Name = _name + "Body"; _flow.Name = _name + "Scroll";
-        _stripEmpty.Name = _name + "SuggestionsEmpty"; _assignedEmpty.Name = _name + "AssignedEmpty";
+        _stripEmpty.Sentence!.Name = _name + "SuggestionsEmpty";
+        _assignedEmpty.Sentence!.Name = _name + "AssignedEmpty";
         _markedClear.Name = _name + "MarkedClear";
         AutomationProperties.SetAutomationId(_input, _input.Name);
         AutomationProperties.SetAutomationId(_advanced, _advanced.Name);
@@ -1430,7 +1431,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         {
             bool loaded = _session.Snapshot != null;
             _assignedEmpty.IsVisible &= loaded;
-            _assignedEmpty.Text = hasSuggestions ? Texts.T("tags.quick.dock.mediaEmpty") : _stripEmpty.Text;
+            _assignedEmpty.Sentence!.Text = hasSuggestions ? Texts.T("tags.quick.dock.mediaEmpty") : _stripEmpty.Sentence!.Text;
             if (_assignedEmpty.IsVisible) _stripEmpty.IsVisible = false;
             _sidebarSuggestionArea.IsVisible = loaded && (hasSuggestions || _stripEmpty.IsVisible || _more.IsVisible);
         }
@@ -1493,7 +1494,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         PresentLayer();
         AutomationProperties.SetName(_strip, Texts.T("tags.quick.suggestions"));
         AutomationProperties.SetHelpText(_strip, Texts.T("tags.quick.suggestions.help"));
-        _stripEmpty.Text = Texts.T("tags.quick.suggestions.empty");
+        _stripEmpty.Sentence!.Text = Texts.T("tags.quick.suggestions.empty");
         _markedClear.Content = Texts.T("tags.quick.marked.clear");
         AutomationProperties.SetName(_markedClear, Texts.T("tags.quick.marked.clearName"));
         ToolTip.SetTip(_markedClear, Texts.T("tags.quick.marked.clearName"));
@@ -1503,7 +1504,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ToolTip.SetTip(_more, Texts.T("tags.quick.moreName"));
         AutomationProperties.SetHelpText(_allChips, Texts.T("tags.quick.assigned.help"));
         AutomationProperties.SetHelpText(_someChips, Texts.T("tags.quick.assigned.help"));
-        _assignedEmpty.Text = Texts.T("tags.quick.assigned.empty");
+        _assignedEmpty.Sentence!.Text = Texts.T("tags.quick.assigned.empty");
         ToolTip.SetTip(_undo, FooterTip("tags.quick.undo", QuickTagKeys.TextWithKey("tags.quick.undoTip", QuickTagKeys.UndoGesture(_platform))));
         if (QuickTagKeys.StampGesture(_platform) is { } stampKey) AutomationProperties.SetAcceleratorKey(_stamp, stampKey);
         else _stamp.ClearValue(AutomationProperties.AcceleratorKeyProperty);
