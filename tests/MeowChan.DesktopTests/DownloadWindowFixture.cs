@@ -62,7 +62,9 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
             candidate => candidate.IsEffectivelyVisible && AdornerLayer.GetAdornedElement(candidate) is Visual target
                 && target.GetSelfAndVisualAncestors().Contains(jump));
-        Assert.Equal(new Thickness(1), ring.BorderThickness);
+        Assert.True(window.TryFindResource("Workspace.FocusRing.InsetThickness", window.ActualThemeVariant, out object? thickness));
+        Assert.Equal(new Thickness(2), Assert.IsType<Thickness>(thickness));
+        Assert.Equal(thickness, ring.BorderThickness);
         Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color);
         Assert.Equal(border, presenter.BorderThickness);
         Assert.Equal(bounds, jump.Bounds);
