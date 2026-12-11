@@ -107,7 +107,8 @@ public sealed partial class ActionToolBar
             Control item = GeneratedItems[i];
             if (!item.IsVisible || IsOmitted(item)) continue;
             bool adaptive = UsesLabelPlan && HasAdaptiveLabel(item);
-            bool inline = item.IsAttachedToVisualTree() && item.GetVisualParent() is ActionToolBarPanel;
+            bool inline = item.IsAttachedToVisualTree() && item.GetVisualParent() is ActionToolBarPanel
+                && !item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass);
             ActionWidth estimate = adaptive || !inline ? EstimateInlineVariants(item, adaptive) : default;
             if (inline)
             {
@@ -123,8 +124,17 @@ public sealed partial class ActionToolBar
     {
         double actual = item.DesiredSize.Width;
         if (!width.Adaptive) return new(actual, actual, false);
-        return IsCompactLabel(LabelTarget(item)) ? width with { Icon = actual } : width with { Text = actual };
+        Control target = LabelTarget(item);
+        bool compact = IsCompactLabel(target);
+        IconLabel? face = InlineLabel(target);
+        // A reparented item can still have the face measured under More until
+        // its inline template has picked up the compact style.
+        if (face == null || compact == (face.ShowLabel && face.Label.IsVisible)) return width;
+        return compact ? width with { Icon = actual } : width with { Text = actual };
     }
+
+    private static IconLabel? InlineLabel(Control item) =>
+        (item as ContentControl)?.Content as IconLabel ?? item.GetVisualDescendants().OfType<IconLabel>().FirstOrDefault();
 
     private static ActionWidth EstimateInlineVariants(Control item, bool adaptive)
     {
@@ -144,7 +154,7 @@ public sealed partial class ActionToolBar
         double text = icon;
         if (item is TemplatedControl control)
         {
-            var face = (control as ContentControl)?.Content as IconLabel;
+            var face = InlineLabel(control);
             TextBlock? label = face?.Label;
             string? caption = label?.Text ?? (control as ContentControl)?.Content as string
                 ?? (control as SelectingItemsControl)?.SelectedItem?.ToString();
@@ -237,7 +247,10 @@ public sealed partial class ActionToolBar
         _appliedSpacePlan = plan;
         _resetSpaceStep = false;
         plan.Project(SpaceStep, LabelBudget, shown, labelled, returning, reentryMargin, continuing ? _previousLabels : null);
-        ProjectedActionWidth = plan.FixedWidth + plan.WidthOf(shown, labelled);
+    }
+
+    internal void PresentSpaceLabels(bool[] labelled)
+    {
         for (int i = 0; i < GeneratedItems.Length; i++)
         {
             Control face = LabelTarget(GeneratedItems[i]);
@@ -263,14 +276,16 @@ public sealed partial class ActionToolBar
 
     // Capture only the face already on screen. Changing the compact class to measure
     // its alternative would invalidate the live template twice at the same width.
-    internal bool RecordInlineActionWidths(bool exceedsSlot)
+    internal bool RecordInlineActionWidths(double measuredWidth)
     {
+        ProjectedActionWidth = measuredWidth;
         if (_actionWidths is not { } widths || DirectHost is not { } host) return false;
         bool changed = false;
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
-            if (!item.IsVisible || !host.Children.Contains(item) || !item.IsAttachedToVisualTree()) continue;
+            if (!item.IsVisible || !host.Children.Contains(item) || !item.IsAttachedToVisualTree()
+                || item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass)) continue;
             ActionWidth old = widths[i];
             ActionWidth actual = WithMeasuredVariant(item, old);
             if (Math.Abs(actual.Text - old.Text) <= ActionToolBarPanel.SlotTolerance
@@ -280,6 +295,6 @@ public sealed partial class ActionToolBar
         }
         if (!changed) return false;
         _spacePlanKey = null;
-        return exceedsSlot;
+        return changed;
     }
 }

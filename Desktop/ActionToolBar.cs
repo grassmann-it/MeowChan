@@ -973,14 +973,14 @@ public sealed class ActionToolBarPanel : StackPanel
             bool canFit = !owner.HasLayoutSlot || double.IsFinite(width) && !probing;
             if (canFit && FitActions(owner, items, width, _moreSlot)) ApplyProjection(owner, items);
             Size measured = MeasureProjection(owner, more);
-            if (canFit && owner.RecordInlineActionWidths(measured.Width > width + SlotTolerance))
+            if (canFit && owner.RecordInlineActionWidths(measured.Width) && measured.Width > width + SlotTolerance)
             {
                 // A newly inline control can replace an estimate with its styled width.
                 // Correct the projection here, within the same measure and with the same slot.
                 FitActions(owner, items, width, _moreSlot, correctMetrics: true);
                 ApplyProjection(owner, items);
                 measured = MeasureProjection(owner, more);
-                owner.RecordInlineActionWidths(exceedsSlot: false);
+                owner.RecordInlineActionWidths(measured.Width);
             }
             if (canFit) _fittedWidth = measured.Width;
             _separatorLayer.Measure(Size.Infinity);
@@ -1126,6 +1126,7 @@ public sealed class ActionToolBarPanel : StackPanel
             }
             else if (currentIndex != index) destination.Children.Move(currentIndex, index);
         }
+        if (owner.UsesLabelPlan) owner.PresentSpaceLabels(_plannedLabels);
         owner.SetOverflow(_overflow.Count, _overflow.Count == 1 ? _overflow.First() : null,
             repairFocus: !repairedFocus);
 

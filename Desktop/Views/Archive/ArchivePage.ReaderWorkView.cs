@@ -67,7 +67,9 @@ public partial class ArchivePage
                 ReaderToolbar.InvalidateActionMetrics();
         };
         ReaderToolbar.FitToMeasuredSlot = true;
-        ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels);
+        // Return and recovery actions stay inline when their translated labels
+        // cannot all fit. The plan restores their labels before optional tools.
+        ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels with { CompactRequiredLabels = true });
         ReaderMediaTools.UseLabelPlan(WorkViewPolicy.ReaderMediaToolLabels);
         ReaderMediaActions.UseLabelPlan(WorkViewPolicy.ReaderMediaActionLabels);
     }

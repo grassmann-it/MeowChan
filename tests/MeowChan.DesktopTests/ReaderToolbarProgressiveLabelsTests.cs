@@ -122,7 +122,10 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         Control[] shown = direct.Children.Where(item => item.IsEffectivelyVisible).ToArray();
         Assert.NotEmpty(shown);
         Assert.InRange(bar.LabelDecisionWidth, direct.Bounds.Width - 0.5, direct.Bounds.Width + 0.5);
-        Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
+        Assert.True(bar.UnusedWidth >= -ActionToolBarPanel.SlotTolerance,
+            $"{Texts.Language}: {bar.ProjectedActionWidth:F2} DIP occupied in {direct.Bounds.Width:F2} DIP, "
+            + $"step {bar.SpaceStep}/{bar.Steps.Count}, More={bar.More!.IsVisible}. "
+            + string.Join(", ", shown.Select(item => $"{item.Name}={item.DesiredSize.Width:F2}")));
         Assert.Equal(menu.Children.Count(item => item.IsVisible), bar.OverflowCount);
         Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)), item =>
         {
@@ -174,7 +177,11 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
     }
 
     private static (Control Item, bool Inline, bool Labelled)[] Projection(ActionToolBar bar) =>
-        bar.GeneratedItems.Select(item => (item, bar.DirectHost!.Children.Contains(item), HasLabel(item))).ToArray();
+        bar.GeneratedItems.Select(item =>
+        {
+            bool inline = bar.DirectHost!.Children.Contains(item);
+            return (item, inline, inline && HasLabel(item));
+        }).ToArray();
 
     internal static bool HasLabel(Control item) => item.GetVisualDescendants().OfType<TextBlock>()
         .Any(label => label.IsEffectivelyVisible && label.Opacity > 0 && label.Bounds.Width > 0 && !string.IsNullOrWhiteSpace(label.Text));
