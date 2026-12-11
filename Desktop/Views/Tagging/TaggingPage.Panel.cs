@@ -712,10 +712,6 @@ public sealed partial class TaggingPage
         string key = PanelMediaKey(row, entry);
         bool changed = key != _panelMediaKey;
         BooruPreviewTreatment treatment = TaggingPreviewTreatment(entry);
-        panel.SetBooruPictureTreatment(treatment, resetReveal: changed,
-            canReveal: treatment == BooruPreviewTreatment.Blur
-                ? () => IsPanelShown && _panelMediaKey == key && TaggingPreviewTreatment(entry) == BooruPreviewTreatment.Blur
-                : null);
         if (changed)
         {
             _panelPictureMenu?.Close();
@@ -726,6 +722,11 @@ public sealed partial class TaggingPage
             panel.SetImageVerification(true);
             panel.ShowPlaceholder(treatment == BooruPreviewTreatment.Hide ? string.Empty : Texts.T("reader.sidebar.loading"));
         }
+        // Clear the previous picture before changing the mask. A clear target must never unmask the outgoing picture.
+        panel.SetBooruPictureTreatment(treatment, resetReveal: changed,
+            canReveal: treatment == BooruPreviewTreatment.Blur
+                ? () => IsPanelShown && _panelMediaKey == key && TaggingPreviewTreatment(entry) == BooruPreviewTreatment.Blur
+                : null);
         BindPanelLocalPreview(panel, row, entry, key, treatment);
 
         GalleryTagPanelPosition position = DescribePanel(panel, row, entry, key);

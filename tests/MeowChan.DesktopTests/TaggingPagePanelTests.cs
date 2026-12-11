@@ -64,26 +64,54 @@ public sealed class TaggingPagePanelTests
     public void ActivePrivacyProtectsTheSameBooruPreviewAcrossTheTaggingViews(bool grid) => WithPage(grid, async fixture =>
     {
         await fixture.ShowsAsync(1);
-        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
-            && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Show,
-            "the initial unprotected Booru preview");
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Show, "initial preview");
         fixture.ClickEntry(1);
         TagQueueKey selected = fixture.Items[0].Key;
         fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
-        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
-            && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Blur,
-            "the sidebar image is blurred after the live privacy change");
-        TaggingThumbnail thumbnail = Assert.Single(fixture.Entry(1).GetVisualDescendants().OfType<TaggingThumbnail>());
-        Assert.Equal(BooruPreviewTreatment.Blur, Assert.IsType<BooruPreviewPresentation>(Assert.Single(
-            thumbnail.GetVisualDescendants().OfType<BooruPreviewPresentation>())).Treatment);
-        Assert.Equal(selected, Assert.IsType<TaggingQueueRow>(Assert.Single(fixture.List.Selection.SelectedItems)).Key);
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "live privacy change");
+        AssertProtectedThumbnail();
+        fixture.Page.SetViewMode(grid ? TaggingViewMode.List : TaggingViewMode.Grid, save: false);
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "view change with privacy active");
+        AssertProtectedThumbnail();
         Assert.Equal("42", fixture.Session.GetTagQueue()!.Items[0].BooruPost);
 
+        var protectedSource = fixture.Picture.Source;
+        BooruPreviewPresentation presentation = Assert.IsType<BooruPreviewPresentation>(Presentation());
+        bool exposedWhileBound = false;
+        presentation.PictureExposureChanged += () => exposedWhileBound |= presentation.IsPictureExposed
+            && ReferenceEquals(protectedSource, fixture.Picture.Source);
         fixture.ClickEntry(2);
-        await fixture.ShowsAsync(2);
-        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
-            && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Show,
-            "the recycled sidebar leaves the unrelated preview unmasked");
+        await WaitForPreviewAsync(2, BooruPreviewTreatment.Show, "sidebar recycled for the unrelated image");
+        Assert.NotSame(protectedSource, fixture.Picture.Source);
+        Assert.False(exposedWhileBound);
+
+        BooruPreviewPresentation? Presentation() => fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>();
+
+        async Task WaitForPreviewAsync(int number, BooruPreviewTreatment expected, string phase)
+        {
+            await fixture.ShowsAsync(number);
+            try
+            {
+                await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Picture.IsEffectivelyVisible
+                    && (Presentation()?.Treatment ?? BooruPreviewTreatment.Show) == expected
+                    && (Presentation()?.IsPictureExposed ?? true) == (expected == BooruPreviewTreatment.Show), phase);
+            }
+            catch (TimeoutException error)
+            {
+                throw new TimeoutException($"{phase} for {fixture.Items[number - 1].Key}. Expected {expected}, "
+                    + $"treatment {Presentation()?.Treatment}, shown {fixture.Panel.Load.ShownKey}, "
+                    + $"bitmap {fixture.Picture.Source is Bitmap}, visible {fixture.Picture.IsEffectivelyVisible}.", error);
+            }
+        }
+
+        void AssertProtectedThumbnail()
+        {
+            TaggingThumbnail thumbnail = Assert.Single(fixture.Entry(1).GetVisualDescendants().OfType<TaggingThumbnail>());
+            BooruPreviewPresentation mask = Assert.Single(thumbnail.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.Equal(BooruPreviewTreatment.Blur, mask.Treatment);
+            Assert.False(mask.IsPictureExposed);
+            Assert.Equal(selected, Assert.IsType<TaggingQueueRow>(Assert.Single(fixture.List.Selection.SelectedItems)).Key);
+        }
     }, booruFirst: true);
 
     [Fact]
