@@ -52,16 +52,25 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                     Typeface strong;
                     try
                     {
-                        _ = Resolve(preview, FontWeight.Normal, out GlyphTypeface regular);
+                        Typeface regularTypeface = Resolve(preview, FontWeight.Normal, out GlyphTypeface regular);
                         strong = Resolve(preview, FontWeight.SemiBold, out GlyphTypeface strongFace);
                         Assert.True(regular.VariationAxes.Any(axis => axis.MinimumValue == 400 && axis.MaximumValue == 700));
                         Assert.NotSame(regular, strongFace);
                         regularNative = NativeFace(regular);
                         strongNative = NativeFace(strongFace);
+                        Assert.NotEqual(IntPtr.Zero, regularNative.Handle);
                         Assert.NotEqual(IntPtr.Zero, strongNative.Handle);
-                        Assert.NotEqual(regularNative.Handle, strongNative.Handle);
-                        var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
-                        Assert.Same(strongFace, Assert.Single(text.TextLines.Single().TextRuns.OfType<ShapedTextRun>()).GlyphRun.GlyphTypeface);
+                        using var normalText = new TextLayout("H", regularTypeface, 100, Brushes.Black);
+                        using var strongText = new TextLayout("H", strong, 100, Brushes.Black);
+                        ShapedTextRun normalRun = Assert.Single(normalText.TextLines.Single().TextRuns.OfType<ShapedTextRun>());
+                        ShapedTextRun strongRun = Assert.Single(strongText.TextLines.Single().TextRuns.OfType<ShapedTextRun>());
+                        Assert.Same(regular, normalRun.GlyphRun.GlyphTypeface);
+                        Assert.Same(strongFace, strongRun.GlyphRun.GlyphTypeface);
+                        // The fixture uses 500 and 580 design units at wght 400 and 600, respectively.
+                        Assert.Equal(50d, normalRun.Size.Width, precision: 2);
+                        Assert.Equal(58d, strongRun.Size.Width, precision: 2);
+                        Assert.True(strongRun.GlyphRun.InkBounds.Width > normalRun.GlyphRun.InkBounds.Width);
+                        using var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
                         using DrawingContext drawing = canvas.CreateDrawingContext();
                         text.Draw(drawing, default);
                     }
