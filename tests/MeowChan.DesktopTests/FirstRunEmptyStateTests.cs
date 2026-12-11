@@ -62,9 +62,9 @@ public sealed class FirstRunEmptyStateTests : IDisposable
                 Assert.Single(window.GetVisualDescendants().OfType<WorkspaceEmptyState>(), candidate => ReferenceEquals(candidate, state));
 
                 path.Text = folder.Path;
-                Assert.False(state.IsVisible); // the empty state yields once a path text exists
+                await BooruTestSupport.WaitAsync(() => !state.IsVisible, "the welcome band yields to a populated path");
                 path.Text = string.Empty;
-                Assert.True(state.IsVisible); // and returns only for a really empty draft
+                await BooruTestSupport.WaitAsync(() => state.IsVisible, "the welcome band returns for an empty path");
             }
             finally { window.Close(); }
         });
