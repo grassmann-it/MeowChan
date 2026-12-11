@@ -123,6 +123,30 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Equal(MediaMenuReasons.TagsUnknown, Assert.Single(said));
     });
 
+    [Fact]
+    public void TheFolderPickedForVideoFramesSurvivesSavingAnOpenSettingsDraft() => DownloadWindowFixture.Run(async fixture =>
+    {
+        using TempDirectory destination = new();
+        BooruResultActionsTests.Click(fixture.Find<Button>("SettingsNavigationButton"));
+        SettingsEditor editor = fixture.Window.SettingsEditor;
+        Assert.Empty(editor.GalleryFrameDirectory);
+        bool newShortcutHelp = !editor.ShowShortcutHelp;
+        editor.ShowShortcutHelp = newShortcutHelp;
+        fixture.Window.GalleryFramePickerForTests = () => Task.FromResult<string?>(destination.Path);
+
+        Assert.Equal((destination.Path, false), await fixture.Window.ResolveGalleryFrameDirectoryAsync());
+        Assert.Equal(destination.Path, editor.GalleryFrameDirectory);
+        Assert.Equal(newShortcutHelp, editor.ShowShortcutHelp);
+
+        bool saved = false;
+        editor.Saved += (_, _) => saved = true;
+        BooruResultActionsTests.Click(editor.FindControl<Button>("SaveSettingsButton")!);
+        await BooruTestSupport.WaitAsync(() => saved && !editor.IsBusy, "settings saved");
+        Config persisted = Config.LoadConfig(fixture.Window.SessionHost.ProfileDirectory);
+        Assert.Equal(destination.Path, persisted.GalleryFrameDirectory);
+        Assert.Equal(newShortcutHelp, persisted.ShowShortcutHelp);
+    });
+
     [Theory]
     [InlineData(ShortcutPlatform.Windows, KeyModifiers.Control)]
     [InlineData(ShortcutPlatform.Linux, KeyModifiers.Control)]

@@ -868,6 +868,11 @@ public partial class SettingsEditor
                     _initialGalleryPlayback = _initialGalleryPlayback with { KeepVideoSpeed = _config.GalleryKeepVideoSpeed };
                     GalleryKeepVideoSpeed = _config.GalleryKeepVideoSpeed;
                     break;
+                case SettingsFieldId.GalleryFrameDirectory:
+                    RefreshGroupBaseline(GalleryFrameDirectoryInput, _config.GalleryFrameDirectory);
+                    GalleryFrameDirectory = _config.GalleryFrameDirectory;
+                    ClearGalleryFrameDirectoryError();
+                    break;
                 case SettingsFieldId.ReaderInlineVideoMaxPlayers:
                     ReaderInlineVideoMaxPlayers = _config.ReaderInlineVideoMaxPlayers;
                     ResetNumber(ReaderInlineVideoMaxPlayersInput, _config.ReaderInlineVideoMaxPlayers);
