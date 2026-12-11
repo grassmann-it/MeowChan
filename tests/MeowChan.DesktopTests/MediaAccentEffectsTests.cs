@@ -160,7 +160,7 @@ public sealed class MediaAccentEffectsTests
     public void ContrastClampPreservesNonAccentUserOverridesAndReplacesOnlyAccentRole()
     {
         ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
-        Color customPanel = Color.Parse("#232A3A");
+        Color customPanel = Color.Parse("#202024");
         Color savedAccent = Color.Parse("#4CC38A");
         var userOverrides = new Dictionary<string, Color>(StringComparer.Ordinal)
         {
@@ -168,12 +168,24 @@ public sealed class MediaAccentEffectsTests
             ["Workspace.Accent"] = savedAccent,
         };
 
-        MediaAccentClampResult? clamped = MediaAccentContrastClamp.Clamp(dark, userOverrides, Color.Parse("#3B82F6"));
+        Color mediaSeed = Color.Parse("#3B82F6");
+        ThemePreview customSurface = ThemeCustomization.Preview(dark,
+            new Dictionary<string, Color>(StringComparer.Ordinal) { ["Workspace.Panel"] = customPanel });
+        Assert.Empty(customSurface.Contrast.Errors);
+
+        MediaAccentClampResult? clamped = MediaAccentContrastClamp.Clamp(dark, userOverrides, mediaSeed);
         Assert.NotNull(clamped);
-        Assert.Equal(customPanel, clamped.Palette.Colors["Workspace.Panel"]);
+        foreach (string key in ThemeUserColors.Require(ThemeUserColors.Surface).Seeds)
+            Assert.Equal(customSurface.Palette.Colors[key], clamped.Palette.Colors[key]);
         Assert.NotEqual(savedAccent, clamped.Palette.Colors["Workspace.Accent"]);
-        double hueDiff = HueDistance(Color.Parse("#3B82F6").ToHsl().H, clamped.ClampedAccent.ToHsl().H);
+        double hueDiff = HueDistance(mediaSeed.ToHsl().H, clamped.ClampedAccent.ToHsl().H);
         Assert.InRange(hueDiff, 0, 12);
+
+        userOverrides["Workspace.Panel"] = Color.Parse("#232A3A");
+        ThemePreview invalidSurface = ThemeCustomization.Preview(dark, userOverrides);
+        Assert.Contains(invalidSurface.Contrast.Errors,
+            issue => issue.Foreground == "Workspace.Muted" && issue.Background == "Workspace.Hover");
+        Assert.Null(MediaAccentContrastClamp.Clamp(dark, userOverrides, mediaSeed));
     }
 
     [Fact]
