@@ -148,6 +148,33 @@ public sealed class BooruHitKeyboardTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExportSavesOnlyTheFocusedHitAndLeavesTheSearchFieldAlone(bool grid) =>
+        BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
+        {
+            harness.Serve(pages: 1, perPage: 3);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            view.SetResultView(grid ? BooruResultView.Grid : BooruResultView.List, save: false);
+            BooruMediaSidebarTests.Search(model, view);
+            BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[1].CanLoad, "the second original");
+            var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+            void Export(Control target)
+            {
+                Assert.True(target.Focus(NavigationMethod.Tab));
+                GridRowNavigationAssertions.Press(window, PhysicalKey.E, primary);
+            }
+
+            Export(Field<SearchBox>(view, "_input"));
+            Export(BooruMediaSidebarTests.Hit(view, "101"));
+            Assert.Empty(harness.Queue.Loads);
+            Export(BooruMediaSidebarTests.Hit(view, "102"));
+            BooruComponentDispatcher.WaitUntil(() => harness.Queue.Loads.Count == 1, "the focused original");
+            Assert.Equal("102", Assert.Single(harness.Queue.Loads).PostId);
+            Assert.Equal(grid ? BooruResultView.Grid : BooruResultView.List, view.ResultView);
+        });
+
     [Fact]
     public void EnterAndDoubleClickOpenTheExactHitWhetherItIsSavedOrRemote() => OnDispatcher(async () =>
     {

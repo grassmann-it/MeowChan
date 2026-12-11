@@ -161,12 +161,20 @@ internal sealed partial class BooruWorkbenchView
         card.KeyDown += (_, e) =>
         {
             if (!result.IsCurrent()) return;
-            if (!e.Handled && !ShortcutServiceCapturing() && !CommandRouter.IsNativeInput(e.Source, e.Key)
-                && ShortcutService.Current.Matches(e, PhotoSimilarityMenu.CommandId, "booru"))
+            if (!e.Handled && !ShortcutServiceCapturing() && !CommandRouter.IsNativeInput(e.Source, e.Key))
             {
-                e.Handled = true;
-                TryRunFindSimilar(result);
-                return;
+                if (ShortcutService.Current.Matches(e, "media.export-original", "booru") && OwnsTarget())
+                {
+                    e.Handled = true;
+                    if (PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide) result.Run(ResultAction.Load);
+                    return;
+                }
+                if (ShortcutService.Current.Matches(e, PhotoSimilarityMenu.CommandId, "booru"))
+                {
+                    e.Handled = true;
+                    TryRunFindSimilar(result);
+                    return;
+                }
             }
             if (ReferenceEquals(e.Source, card) && ReferenceEquals(preview.Frame.Child, preview.Presentation)
                 && preview.Presentation.TryRevealKeyDown(e)) return;

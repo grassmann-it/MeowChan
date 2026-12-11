@@ -1002,7 +1002,7 @@ public sealed class EffectiveShortcutBindings
         // The Booru toolbar shares navigation and export in both galleries. The separate viewer also exposes image transforms.
         if (id is "gallery.close" or "gallery.previous" or "gallery.next" or "gallery.first" or "gallery.last")
             return Array.AsReadOnly(new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer });
-        if (id == "media.export-original") return Array.AsReadOnly(new[] { "gallery", "media", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer });
+        if (id == "media.export-original") return Array.AsReadOnly(new[] { "gallery", "media", "booru", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer });
         if (id is "gallery.fit" or "gallery.fit-width" or "gallery.fit-height" or "gallery.actual-size"
             or "gallery.zoom-in" or "gallery.zoom-out" or "gallery.rotate" or "gallery.flip-horizontal")
             return Array.AsReadOnly(new[] { "gallery", CommandCatalog.BooruViewer });
