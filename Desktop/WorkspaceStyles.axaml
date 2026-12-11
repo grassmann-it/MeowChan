@@ -1382,6 +1382,7 @@
         <!-- Card (PT4, card mode of the tagging mode): the big decision targets under the picture, 48 high and at least 120 wide. -->
         <x:Double x:Key="Workspace.Size.Card">48</x:Double>
         <x:Double x:Key="Workspace.Size.CardWidth">120</x:Double>
+        <x:Double x:Key="Workspace.Size.NumberFieldWidth">120</x:Double>
         <!-- Polish 05.12.: Semi indents an Expander's header and content by 16 dip (header margin 8 + padding 8, content padding 16). Every
              Expander in MeowChan is a group inside a column (Settings, Diagnostics filters, first-run details), so its title and content start on
              the column's line like the labels above and below it; the chevron sits at the column's end edge. The vertical rhythm is Semi's. -->

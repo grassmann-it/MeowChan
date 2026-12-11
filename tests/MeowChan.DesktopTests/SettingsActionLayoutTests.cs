@@ -14,6 +14,43 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class SettingsActionLayoutTests
 {
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1380)]
+    [InlineData(1920)]
+    public void NumberFieldIsCompactAndItsSpinnerAlignsWithTheSelectors(double width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        Window window = new() { Width = width, Height = 850, Content = editor };
+        try
+        {
+            window.Show();
+            editor.SelectCategory("settings.reading-media");
+            ContextGestures.Settle(window);
+            NumericUpDown number = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
+            ComboBox selector = editor.FindControl<ComboBox>("ReadingFontSizeInput")!;
+            Button spinner = Assert.Single(number.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "PART_IncreaseButton");
+            Assert.Equal(120d, number.Bounds.Width, precision: 1);
+            Assert.InRange(Right(spinner) - Right(selector), -1, 1);
+
+            editor.SelectCategory("settings.downloads");
+            NumericUpDown bandwidth = editor.FindControl<NumericUpDown>("BandwidthInput")!;
+            bandwidth.Value = 100000;
+            ContextGestures.Settle(window);
+            TextBox text = Assert.Single(bandwidth.GetVisualDescendants().OfType<TextBox>());
+            ScrollViewer textScroll = Assert.Single(text.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.Equal("100000", text.Text);
+            Assert.True(textScroll.Viewport.Width > 0);
+            Assert.InRange(textScroll.Extent.Width - textScroll.Viewport.Width, -1, 1);
+        }
+        finally { window.Close(); }
+
+        double Right(Control control) => control.TranslatePoint(default, window)!.Value.X + control.Bounds.Width;
+    });
+
     [Fact]
     public void WorkViewTableGainsTheAvailableHeightAndKeepsItsOwnScrollbar() => BooruComponentDispatcher.Run(() =>
     {

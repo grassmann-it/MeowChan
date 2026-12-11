@@ -88,6 +88,8 @@
         <!-- Keyboard focus enters the template's text box, so it needs the field semantics too. -->
         <!-- Numbers are right-aligned in their field (the unit is named by the label and the help text). -->
         <Style Selector="NumericUpDown">
+            <Setter Property="Width" Value="{StaticResource Workspace.Size.NumberFieldWidth}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
             <Setter Property="TextAlignment" Value="Right" />
         </Style>
         <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox">
