@@ -163,7 +163,11 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ThemePack original = await ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip());
-            var damaged = new Dictionary<string, byte[]>(original.Files) { [ThemeFontValidatorTests.Regular] = [1, 2, 3] };
+            byte[] corruptFont = [1, 2, 3];
+            ThemeFileException rejected = await Assert.ThrowsAsync<ThemeFileException>(
+                () => ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip(regular: corruptFont)));
+            Assert.Equal(ThemeTokenDiagnosticCode.FontFormat, rejected.Diagnostic!.Code);
+            var damaged = new Dictionary<string, byte[]>(original.Files) { [ThemeFontValidatorTests.Regular] = corruptFont };
             ThemeTokenDocument document = original.Theme.Document!;
             Assert.Equal(ThemeTokenDiagnosticCode.FontFormat, Assert.Throws<ThemeFileException>(() =>
                 ThemeFontCollection.Open(document, ThemePackageLimits.Default, (name, _) => damaged.GetValueOrDefault(name), preview: true))
@@ -181,8 +185,12 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
             }
             finally { installed.Close(); }
 
-            ThemePack missing = await ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip(includeRegular: false));
-            var preview = Open(missing, preview: true);
+            ThemeFileException incomplete = await Assert.ThrowsAsync<ThemeFileException>(
+                () => ThemeFontValidatorTests.ReadPack(ThemeFontValidatorTests.Zip(includeRegular: false)));
+            Assert.Equal(ThemeFileError.Invalid, incomplete.Reason);
+
+            var preview = ThemeFontCollection.Open(document, ThemePackageLimits.Default,
+                (name, _) => name == ThemeFontValidatorTests.Regular ? null : original.Files.GetValueOrDefault(name), preview: true);
             try
             {
                 Assert.Null(preview.Head(ThemeTokenTheme.Dark, FontSlot.Reading));
