@@ -1,7 +1,10 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
 using static MeowChan.DesktopTests.BooruMediaSidebarTests;
 
@@ -32,6 +35,32 @@ public sealed class BooruSidebarInteractionTests
         Assert.Same(selected, SourceTag(sidebar, "tag_80"));
         model.Search.SetInput("-tag_80");
         Assert.Contains(WorkspaceChips.Exclude, Assert.IsType<ChipOutline>(SourceTag(sidebar, "tag_80").Content).Classes);
+        Assert.Equal(1, harness.Search.Requests);
+    });
+
+    [Fact]
+    public void ClickRemovesIncludedTagAndShiftStillExcludes() => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve();
+        view.SetResultView(BooruResultView.Grid, save: false);
+        Search(model, view);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        model.Search.SetInput("cat BLUE_EYES");
+        Button selected = SourceTag(sidebar, "blue_eyes");
+        ContextGestures.MenuKey(selected);
+        ContextMenu menu = Assert.IsType<ContextMenu>(selected.ContextMenu);
+        Assert.Equal(Texts.T("booru.panel.tagAddGesture"), MenuShortcutText.GetText(
+            Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuTagRemove))));
+        menu.Close();
+        ContextGestures.Click(SourceTag(sidebar, "blue_eyes"));
+        Assert.Equal("cat", model.Search.View.Input);
+        Assert.True(Hit(view, "101").IsFocused);
+        ContextGestures.Click(SourceTag(sidebar, "cat"), modifiers: RawInputModifiers.Shift);
+        Assert.Equal("-cat", model.Search.View.Input);
+        ContextGestures.Click(SourceTag(sidebar, "cat"));
+        Assert.Equal("cat", model.Search.View.Input);
+        ContextGestures.Click(SourceTag(sidebar, "cat"));
+        Assert.Empty(model.Search.View.Input);
         Assert.Equal(1, harness.Search.Requests);
     });
 

@@ -821,7 +821,7 @@
     "booru.facts.score": "Оценка",
     "booru.panel.saved": "Сохранено",
     "booru.panel.archiveFile": "В архиве · 1 файл",
-    "booru.panel.tagGestures": "Щелчок добавляет · Shift исключает · Правая кнопка открывает меню",
+    "booru.panel.tagGestures": "Щелчок добавляет или удаляет · Shift исключает · Правая кнопка открывает меню",
     "booru.panel.tagAddGesture": "Щелчок",
     "booru.panel.tagExcludeGesture": "Shift+щелчок",
     "booru.panel.tagCategoryCount": "{0} · {1}",

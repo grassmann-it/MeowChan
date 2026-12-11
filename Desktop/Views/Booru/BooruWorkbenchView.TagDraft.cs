@@ -21,7 +21,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _resultTagChips = new();
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _shownTagDraft;
 
-    internal ContextMenuBuilder? ComposeTagMenu(string tag, BooruResultTarget? target = null, Action? afterDraftEdit = null)
+    internal ContextMenuBuilder? ComposeTagMenu(string tag, BooruResultTarget? target = null, Action? afterDraftEdit = null,
+        bool clickRemoves = false)
     {
         ResultLinkScope? scope = CaptureResultLink(target);
         object? tab = _tabs.SelectedItem;
@@ -31,7 +32,7 @@ internal sealed partial class BooruWorkbenchView
 
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(tag)
             .Item(MenuTagAdd, Texts.T("booru.ui.tags.menuAdd"), () => Edit(BooruTagDraftAction.Include), availableWhen: Available, icon: "plus",
-                gestureText: afterDraftEdit is null ? null : Texts.T("booru.panel.tagAddGesture"))
+                gestureText: afterDraftEdit is null || clickRemoves ? null : Texts.T("booru.panel.tagAddGesture"))
             .Item(MenuTagExclude, Texts.T("booru.ui.tags.menuExclude"), () => Edit(BooruTagDraftAction.Exclude), availableWhen: Available, icon: "minus",
                 gestureText: afterDraftEdit is null ? null : Texts.T("booru.panel.tagExcludeGesture"));
         if (target is not null && _model.Search.SupportsWatchers(_model.Search.View) && !_model.Search.WatchersWithheld(_model.Search.View))
@@ -62,7 +63,8 @@ internal sealed partial class BooruWorkbenchView
             }, availableWhen: Available, icon: "external-link", tooltip: Texts.T("booru.ui.tags.openWikiTip", url));
         }
         menu
-            .Item(MenuTagRemove, Texts.T("action.remove"), () => Edit(BooruTagDraftAction.Remove), availableWhen: Available, icon: "x")
+            .Item(MenuTagRemove, Texts.T("action.remove"), () => Edit(BooruTagDraftAction.Remove), availableWhen: Available, icon: "x",
+                gestureText: clickRemoves ? Texts.T("booru.panel.tagAddGesture") : null)
             .Section()
             .Command("tags.copy-name", () =>
             {

@@ -807,7 +807,7 @@
     "booru.facts.score": "Pontuação",
     "booru.panel.saved": "Salvo",
     "booru.panel.archiveFile": "No acervo · 1 arquivo",
-    "booru.panel.tagGestures": "Clique para adicionar · Shift para excluir · Botão direito para mais opções",
+    "booru.panel.tagGestures": "Clique para adicionar ou remover · Shift para excluir · Botão direito para mais opções",
     "booru.panel.tagAddGesture": "Clique",
     "booru.panel.tagExcludeGesture": "Shift+clique",
     "booru.panel.tagCategoryCount": "{0} · {1}",

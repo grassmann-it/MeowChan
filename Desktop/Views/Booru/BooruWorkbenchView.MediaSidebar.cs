@@ -1339,15 +1339,17 @@ internal sealed partial class BooruWorkbenchView
                 AutomationProperties.SetName(chip, name);
                 AutomationProperties.SetHelpText(chip, hint);
                 ToolTip.SetTip(chip, hint);
+                bool clickRemoves = state == BooruTagDraftState.Included;
                 chip.Click += (_, _) =>
                 {
                     if (!SidebarResultIsCurrent(result)) return;
-                    EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
-                        CaptureResultLink(result.Target));
+                    var action = chip.ExcludeOnClick ? BooruTagDraftAction.Exclude
+                        : clickRemoves ? BooruTagDraftAction.Remove : BooruTagDraftAction.Include;
+                    EditTagDraft(tag.Name, action, CaptureResultLink(result.Target));
                     FocusSidebarHit(result.PostId);
                 };
                 _sidebarTagMenus.Add(new ContextMenuHost(chip,
-                    () => SidebarResultIsCurrent(result) ? ComposeTagMenu(tag.Name, result.Target,
+                    () => SidebarResultIsCurrent(result) ? ComposeTagMenu(tag.Name, result.Target, clickRemoves: clickRemoves,
                         afterDraftEdit: () => { if (SidebarResultIsCurrent(result)) FocusSidebarHit(result.PostId); }) : null,
                     () => { if (SidebarResultIsCurrent(result)) FocusSidebarHit(result.PostId); }));
                 chips.Children.Add(chip);
