@@ -12,10 +12,7 @@ public sealed class VideoPlaybackEngineLifetimeTests
     {
         // Wiring guard: coordinator-only tests cannot catch a native engine disposal
         // accidentally inserted inside its per-medium cleanup callback (27526f0659).
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root != null && !File.Exists(Path.Combine(root.FullName, "Desktop", "GalleryVideoPlayer.cs"))) root = root.Parent;
-        Assert.NotNull(root);
-        string source = File.ReadAllText(Path.Combine(root.FullName, "Desktop", "GalleryVideoPlayer.cs"));
+        string source = File.ReadAllText(DesktopSourcePath("GalleryVideoPlayer.cs"));
         string Between(string start, string end)
         {
             int first = source.IndexOf(start, StringComparison.Ordinal);
@@ -28,13 +25,94 @@ public sealed class VideoPlaybackEngineLifetimeTests
         Assert.DoesNotContain("_engine.Dispose", drain);
         Assert.DoesNotContain("_engine?.Dispose", drain);
         Assert.DoesNotContain("_engine =", drain);
-        Assert.Contains("playback.Player.Stop();", drain);
-        Assert.Contains("playback.Player.Dispose();", drain);
+        int stop = drain.IndexOf("playback.Player.Stop();", StringComparison.Ordinal);
+        int detach = drain.IndexOf("playback.Events.DetachAll();", StringComparison.Ordinal);
+        int dispose = drain.IndexOf("playback.Player.Dispose();", StringComparison.Ordinal);
+        Assert.True(stop >= 0 && stop < detach && detach < dispose);
         Assert.Contains("playback.Surface?.Dispose();", drain);
         Assert.Contains("playback.Stream?.Dispose();", drain);
         Assert.Contains("playback.NativeFile?.Dispose();", drain);
         Assert.Contains("_engine ??=", Between("private async Task ShowCoreAsync", "private bool IsCurrent"));
         Assert.Contains("_engine?.Dispose(); _engine = null;", Between("private async Task ReleaseEngineAsync", "public ValueTask DisposeAsync"));
+    }
+
+    [Fact]
+    public void AllPersistentSubscriptionsBelongToThePlaybackUsedByPartialStartCleanup()
+    {
+        string source = File.ReadAllText(DesktopSourcePath("GalleryVideoPlayer.cs"));
+        string[] events = ["Playing", "Paused", "Stopped", "SeekableChanged", "LengthChanged", "TimeChanged",
+            "ESAdded", "ESDeleted", "ESSelected", "EndReached", "EncounteredError"];
+        int create = source.IndexOf("Playback playback = startingPlayback = new(", StringComparison.Ordinal);
+        Assert.True(create >= 0);
+        int publish = source.IndexOf("_playback = playback;", create, StringComparison.Ordinal);
+        Assert.True(publish > create);
+        string wiring = source[create..publish];
+        Assert.Equal(events.Length, wiring.Split("playback.Events.Attach<", StringSplitOptions.None).Length - 1);
+        foreach (string name in events)
+            Assert.Contains($"h => ownedPlayer.{name} += h, h => ownedPlayer.{name} -= h", wiring);
+        int partial = source.IndexOf("_playback = startingPlayback ?? new Playback(", publish, StringComparison.Ordinal);
+        int end = source.IndexOf("private LibVLC GetVideoEngine(", publish, StringComparison.Ordinal);
+        Assert.True(partial > publish && partial < end);
+        Assert.Contains("await ClearPlaybackAsync(generation)", source[partial..end]);
+
+        string fallback = File.ReadAllText(DesktopSourcePath("GalleryVideoPlayer.Decoding.cs"));
+        int clear = fallback.IndexOf("await ClearPlaybackAsync(generation)", StringComparison.Ordinal);
+        int retry = fallback.IndexOf("await StartPlaybackAsync(playback.Entry", StringComparison.Ordinal);
+        Assert.True(clear >= 0 && clear < retry);
+    }
+
+    [Theory]
+    [InlineData(11)] // A complete playback is retired after end, cancellation or failure.
+    [InlineData(5)]  // A later registration fails during start.
+    public void EverySuccessfulRegistrationIsReleasedOnceBeforeTheNextAttempt(int successfulRegistrations)
+    {
+        CountedVlcEvent<EventArgs>[] events = Enumerable.Range(0, 11).Select(_ => new CountedVlcEvent<EventArgs>()).ToArray();
+        var playback = new VlcEventSubscriptions();
+        for (int index = 0; index < successfulRegistrations; index++)
+            playback.Attach(events[index].Add, events[index].Remove, (_, _) => { });
+        if (successfulRegistrations < events.Length)
+        {
+            Assert.Throws<InvalidOperationException>(() => playback.Attach<EventArgs>(
+                _ => throw new InvalidOperationException("Synthetic attach failure"), events[successfulRegistrations].Remove, (_, _) => { }));
+        }
+
+        playback.DetachAll();
+        playback.DetachAll();
+        for (int index = 0; index < events.Length; index++)
+            events[index].AssertBalanced(index < successfulRegistrations ? 1 : 0);
+
+        // The fallback registers on a new native player. Its bindings are independent of the old attempt.
+        var fallback = new VlcEventSubscriptions();
+        var fallbackEvent = new CountedVlcEvent<EventArgs>();
+        fallback.Attach(fallbackEvent.Add, fallbackEvent.Remove, (_, _) => { });
+        playback.DetachAll();
+        fallbackEvent.Raise(EventArgs.Empty);
+        fallback.DetachAll();
+        fallbackEvent.AssertBalanced(expected: 1);
+    }
+
+    [Fact]
+    public void ADetachFailureStillAttemptsTheRemainingHandlersAndSurfacesTheFailure()
+    {
+        var playback = new VlcEventSubscriptions();
+        var playing = new CountedVlcEvent<EventArgs>();
+        var stopped = new CountedVlcEvent<EventArgs>();
+        var failure = new InvalidOperationException("Synthetic detach failure");
+        playback.Attach(playing.Add, playing.Remove, (_, _) => { });
+        playback.Attach(stopped.Add, h => { stopped.Remove(h); throw failure; }, (_, _) => { });
+
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(playback.DetachAll));
+        playback.DetachAll();
+        playing.AssertBalanced(expected: 1);
+        stopped.AssertBalanced(expected: 1);
+    }
+
+    private static string DesktopSourcePath(string filename)
+    {
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "Desktop", filename))) root = root.Parent;
+        Assert.NotNull(root);
+        return Path.Combine(root.FullName, "Desktop", filename);
     }
 
     [Fact]
