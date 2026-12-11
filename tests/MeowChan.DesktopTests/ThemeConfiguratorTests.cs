@@ -329,7 +329,8 @@ public sealed class ThemeConfiguratorTests : IDisposable
         model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text, model.Preview(ThemeTokenTheme.Dark).Palette.Colors["Workspace.Panel"]);
         ThemeRoleView weak = model.Role(ThemeTokenTheme.Dark, ThemeUserColors.Text);
         Assert.Matches(@"^1,\d : 1 – zu schwach für Text$", ThemeColorsText.Contrast(weak));
-        Assert.Equal("Übernehmen geht noch nicht: In „Dunkel“ ist die Farbe „Text“ zu schwach für Text.", ThemeColorsText.BlockText(model.Block));
+        Assert.Matches(@"^Übernehmen geht noch nicht: In „Dunkel“ hat „Text“ auf „Hintergrund“ nur 1,\d : 1, Text braucht aber 4,5 : 1\.$",
+            ThemeColorsText.BlockText(model.Block)!);
         Assert.Equal("4,8", ThemeColorsText.Ratio(4.87));
         Assert.Null(ThemeColorsText.BlockText(null));
     }
