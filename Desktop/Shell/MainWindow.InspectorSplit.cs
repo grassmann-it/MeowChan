@@ -222,24 +222,41 @@ public partial class MainWindow
         InspectorSplitMode mode = InspectorReadingLayout;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
         if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
-        bool split = available && InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
+        bool beside = available && InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
             && ThreadPreviewRules.Split(mode, width);
+        // r93: too narrow for the stage beside the posts, but tall enough: the same stage stands over the list, as in Downloads › Media
+        // (same fit rule, same remembered stage share). Otherwise the posts show their media in the row as before.
+        bool stacked = !beside && available && mode != InspectorSplitMode.Off
+            && InspectorStageFits(_downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Width, InspectorPreviewSlot.Bounds.Height);
+        bool split = beside || stacked;
+        _inspectorSplitStacked = stacked;
 
         ColumnDefinitions columns = InspectorRecentPosts.ColumnDefinitions;
-        columns[0].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
-        columns[2].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
+        columns[0].MinWidth = beside ? ThreadPreviewRules.SplitPostsMinimum : 0;
+        columns[2].MinWidth = beside ? ThreadPreviewRules.SplitMediaMinimum : 0;
         int postsPercent = SharedInspectorPostsPercent();
-        columns[0].Width = split ? new GridLength(postsPercent, GridUnitType.Star) : GridLength.Star;
-        columns[1].Width = new GridLength(split ? DetailsDockRules.Grip : 0);
-        columns[2].Width = split ? new GridLength(100 - postsPercent, GridUnitType.Star) : new GridLength(0);
+        columns[0].Width = beside ? new GridLength(postsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[1].Width = new GridLength(beside ? DetailsDockRules.Grip : 0);
+        columns[2].Width = beside ? new GridLength(100 - postsPercent, GridUnitType.Star) : new GridLength(0);
+        RowDefinitions rows = InspectorRecentPosts.RowDefinitions;
+        int stagePercent = _config.InspectorStagePercent(_downloadsDetailsAtBottom);
+        rows[0].MinHeight = rows[2].MinHeight = stacked ? Config.InspectorStageMinimumPaneHeight : 0;
+        rows[0].Height = stacked ? new GridLength(stagePercent, GridUnitType.Star) : GridLength.Star;
+        rows[1].Height = new GridLength(stacked ? DetailsDockRules.Grip : 0);
+        rows[2].Height = stacked ? new GridLength(100 - stagePercent, GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(InspectorRecentList, stacked ? 2 : 0);
+        Grid.SetColumn(InspectorSplitPane, stacked ? 0 : 2);
+        Grid.SetColumnSpan(InspectorSplitPane, stacked ? 3 : 1);
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
-        InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
+        InspectorSplitPane.IsVisible = split;
+        InspectorSplitGrip.IsVisible = beside;
         if (split)
         {
-            double mediaWidth = Math.Max(ThreadPreviewRules.SplitMediaMinimum,
+            double mediaWidth = stacked ? width : Math.Max(ThreadPreviewRules.SplitMediaMinimum,
                 (width - DetailsDockRules.Grip) * (100 - postsPercent) / 100);
+            double stageHeight = stacked ? InspectorPostBody.Bounds.Height * stagePercent / 100 : InspectorPostBody.Bounds.Height;
             InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
-            InspectorSplitMedia.SetDockPictureHeight(Math.Max(0, InspectorPostBody.Bounds.Height - MediaStageBar.Height40), _config.InspectorMediaHeightPercent);
+            InspectorSplitMedia.SetDockPictureHeight(Math.Max(0, stageHeight - MediaStageBar.Height40), stacked ? 100 : _config.InspectorMediaHeightPercent);
         }
         if (!split)
         {
@@ -256,6 +273,11 @@ public partial class MainWindow
     /// r87: Posts and Media share one remembered divider, so the stage keeps its place and width when the tab changes.
     /// The stage share of the current edge is the master; the posts share mirrors it within its own limits.
     /// </summary>
+    private bool _inspectorSplitStacked;
+
+    /// <summary>r93: the Posts stage stands over the list (narrow dock with enough height).</summary>
+    internal bool InspectorSplitStacked => _inspectorSplitStacked && InspectorSplitPane.IsVisible;
+
     private int SharedInspectorPostsPercent() => Math.Clamp(100 - _config.InspectorStagePercent(_downloadsDetailsAtBottom),
         Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
 
@@ -636,7 +658,10 @@ public partial class MainWindow
     private bool InspectorPostsExpectsSplit() =>
         InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
         && ThreadPreviewRules.Split(InspectorReadingLayout,
-            InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width);
+            InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width)
+        // r93: the stage over the list counts as the Posts stage too.
+        || InspectorReadingLayout != InspectorSplitMode.Off
+            && InspectorStageFits(_downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Width, InspectorPreviewSlot.Bounds.Height);
 
     private bool TryInspectMediaPost(GalleryEntry entry) => TryInspectMediaPost(entry, fromStage: false);
 

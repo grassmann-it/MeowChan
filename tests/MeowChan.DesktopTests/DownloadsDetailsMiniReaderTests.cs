@@ -305,9 +305,11 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         {
             width.Width = new GridLength(320);
             fixture.Layout();
-            Assert.False(list.SplitMode);
+            // r93: too narrow for the stage beside the posts: the same stage stands over the list (no column split, no grip).
             Assert.Equal(GridLength.Star, recent.ColumnDefinitions[0].Width);
             Assert.Equal(new GridLength(0), recent.ColumnDefinitions[2].Width);
+            Assert.False(grip.IsEffectivelyVisible);
+            Assert.Equal(list.SplitMode, window.InspectorSplitStacked);
             width.Width = new GridLength(880);
             fixture.Layout();
         }
@@ -325,7 +327,9 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.Layout();
         Assert.Equal(320, fixture.Find<Border>("WorkspaceInspector").Bounds.Width);
         Assert.False(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter").IsVisible);
-        Assert.False(list.SplitMode);
+        // r93: at 320 DIP the Posts stage is never beside the list; if the height allows it stands over the list.
+        Assert.False(grip.IsEffectivelyVisible);
+        Assert.Equal(list.SplitMode, window.InspectorSplitStacked);
         cycles.AssertNoCycles("Downloads Posts split sizing");
 
         void PressGripKey(Key key)

@@ -1150,15 +1150,15 @@
                                       RowSpacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="InspectorPostNotice" Margin="12,4" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" IsVisible="False">
+                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0" IsVisible="False">
                                         <controls:InspectorRecentPostList x:Name="InspectorRecentList" Classes="inspector-recent-posts downloads-posts"
                                                  KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                                        <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
+                                        <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Grid.RowSpan="3" Orientation="Vertical" ResizeDirection="Columns"
                                                                  DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
                                         <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
-                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" />
+                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" Grid.RowSpan="3" Grid.ColumnSpan="3" />
                                     </Grid>
                                     <ItemsControl x:Name="InspectorPostLoading" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                                   Margin="12,8" AutomationProperties.AccessibilityView="Raw">
