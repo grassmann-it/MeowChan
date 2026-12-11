@@ -57,7 +57,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false, bool keyboardInSidebar = false, bool dockChrome = false)
     {
         Name = name;
-        _starGlyphSize = dockChrome ? WorkspaceMetrics.IconNormal : compact ? 20 : 24;
+        _starGlyphSize = dockChrome ? (int)WorkspaceMetrics.IconNormal : compact ? 20 : 24;
         _popover = !compact && !dockChrome;
         _sidebar = sidebar;
         _keyboardRating = !sidebar || keyboardInSidebar;
