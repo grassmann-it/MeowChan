@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -78,6 +79,40 @@ public sealed class DockedMediaFlyoutTests
 
             double InWindow(Control control) => control.TranslatePoint(default, window)!.Value.X;
         }, duplicateBytes: false, width: width);
+
+    [Fact]
+    public void WhereElseAnchorsInsideMediaAndKeepsTheChosenOccurrence() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, _) =>
+        {
+            page.ApplyLayout(page.PageLayout with { Panel = true, TagList = false, PanelWidth = 420, PanelSide = MediaPanelSide.Right }, save: false);
+            page.RestorePanelDock(MediaSidebarPlacement.Right, AdaptiveMediaDockRules.BottomHeightDefault);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return page.IsPanelShown && page.PanelRow?.Tile.IsGroup == true && page.PostDock is { HasPost: true };
+            }, "the Media dock with two occurrences");
+
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            Button anchor = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaStageOccurrences");
+            var menu = Open();
+            LayoutMenuRow other = Assert.Single(menu.Model!.Interactive, row => row.Kind == LayoutMenuRowKind.Choice && !row.Checked);
+            ContextGestures.Click(menu.ButtonOf(other.Id)!);
+            Assert.Null(page.OccurrencesWindow);
+            menu = Open();
+            Assert.True(menu.Model!.Find(other.Id)!.Checked);
+            RateAndTagWindowFixture.Escape(window);
+            ContextGestures.Settle(window);
+            Assert.False(menu.IsAttachedToVisualTree());
+
+            LayoutMenuPanel Open()
+            {
+                ContextGestures.Click(anchor);
+                FlyoutPresenter presenter = Assert.IsAssignableFrom<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
+                Border frame = Assert.IsType<Border>(presenter.Content);
+                AssertDockPopup(frame, anchor, sidebar, sidebar.PopupHeader, 340);
+                return Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(frame.Child).Content);
+            }
+        }, duplicateBytes: true);
 
     private static Button Star(ReaderMediaSidebar sidebar) => Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(),
         button => AutomationProperties.GetAutomationId(button) == "ReaderMediaSidebarRateAndTag" && button.IsEffectivelyVisible);

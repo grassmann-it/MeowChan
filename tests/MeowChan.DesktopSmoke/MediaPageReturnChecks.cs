@@ -103,9 +103,9 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => page.PostDock is { HasPost: true } && page.PanelRow?.Entry == target);
             Key(Tile(chosen), Avalonia.Input.Key.P);
             await UntilAsync(() => page.PostDock?.Replies.Opening?.Post.PostId == target.PostId);
-            Control openingRow = page.PostDock!.Replies.GetVisualDescendants().OfType<ListBoxItem>()
+            Control OpeningRow() => page.PostDock!.Replies.GetVisualDescendants().OfType<ListBoxItem>()
                 .Single(row => row.DataContext is InspectorRecentPost { Id: "opening" });
-            Key(openingRow, Avalonia.Input.Key.Enter);
+            Key(OpeningRow(), Avalonia.Input.Key.Enter);
             await UntilAsync(() => readerHost.IsVisible && ReaderPost() == target.PostId);
             Button origin = archive.FindControl<Button>("ArchiveCloseReader")!;
             HeaderBar originHeader = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
@@ -123,7 +123,7 @@ internal static partial class MediaPageChecks
                 && panel.CaptureAnchor() is { } sameAnchor && sameAnchor.Index == anchor.Index
                 && Math.Abs(sameAnchor.Offset - anchor.Offset) < 1.5,
                 "Escape must return to the same tile and scroll anchor with the Archive search intact.");
-            Key(openingRow, Avalonia.Input.Key.Enter);
+            Key(OpeningRow(), Avalonia.Input.Key.Enter);
             await UntilAsync(() => readerHost.IsVisible && origin.IsEffectivelyVisible && ReaderPost() == target.PostId);
             origin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => !readerHost.IsVisible && mediaHost.IsVisible && FocusOn(chosen));
