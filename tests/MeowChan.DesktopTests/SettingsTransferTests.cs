@@ -700,6 +700,8 @@ public sealed class SettingsTransferTests
         source.InspectorTileMaximumEdge = 244;
         JsonObject expected = Serialize(source); // All profiles already present, so this read is non-materializing.
         foreach (string key in ExcludedKeys) expected.Remove(key);
+        expected[nameof(Config.FollowSystemAccent)] = source.FollowSystemAccent;
+        expected[nameof(Config.ArchiveThreadListRight)] = source.ArchiveThreadListRight;
         expected["ExportedBy"] = "MeowChan 1.1.0";
 
         Config input = throughUiSnapshot ? SettingsExportUi.CaptureSavedSnapshot(source) : source;

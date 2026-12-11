@@ -122,7 +122,9 @@ public partial class SettingsEditor
             new(ThemePreference.ClassicDark, Texts.T("theme.classicDark")),
             new(ThemePreference.ClassicLight, Texts.T("theme.classicLight"))
         ];
-        choices.AddRange(_config.UserThemes.Themes.Select(theme => new SettingsChoice(theme.Preference, theme.Name)));
+        UserThemeLibrary library = _importedSettings is { ImportedSettings: { } fields } imported && fields.Contains(nameof(Config.UserThemes))
+            ? imported.UserThemes : _config.UserThemes;
+        choices.AddRange(library.Themes.Select(theme => new SettingsChoice(theme.Preference, theme.Name)));
         ThemeChoices = choices.AsReadOnly();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThemeChoices)));
         SelectedTheme = ThemeChoices.FirstOrDefault(choice => choice.Value == preference) ?? ThemeChoices[0];

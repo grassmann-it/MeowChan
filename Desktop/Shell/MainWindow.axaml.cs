@@ -1447,6 +1447,8 @@ public partial class MainWindow : Window
             _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
             if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
             _booruPage?.View.RefreshTabTitles();
+            if (candidate.ImportedSettings is { } imported)
+                ApplyImportedViewPreferences(imported);
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore, mediaTileGapBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();

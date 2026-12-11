@@ -1326,8 +1326,7 @@ namespace MeowChan
         public bool BooruPreviewPrivacy { get; set; }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruSourceTagsExpanded { get; set; } = true;
-        [JsonIgnore] internal BooruViewPreferenceImport ImportedBooruViewPreferences { get; set; }
-        [JsonIgnore] internal LayoutSettingsImport? ImportedLayoutSettings { get; set; }
+        [JsonIgnore] internal ImportedSettingsFields? ImportedSettings { get; set; }
         // TG1: the tagging page shows its queue as a list or as a grid of thumbnails ("List" or "Grid"); a view preference of the profile.
         private string _taggingPageView = nameof(TaggingViewMode.List);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -1535,9 +1534,8 @@ namespace MeowChan
                 _deserializedLayoutProfiles = value
                     .Where(pair => pair.Value != null)
                     .ToDictionary(pair => pair.Key, pair => NormalizeProfile(pair.Value), StringComparer.Ordinal);
-                foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
-                    if (value.TryGetValue(mode, out PresentationProfile? profile) && profile != null)
-                        _layoutProfiles[mode] = NormalizeProfile(profile);
+                foreach (var (mode, profile) in _deserializedLayoutProfiles)
+                    _layoutProfiles[mode] = profile;
             }
         }
 
@@ -1688,9 +1686,8 @@ namespace MeowChan
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.
             if (_deserializedLayoutProfiles == null) return;
-            foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
-                if (_deserializedLayoutProfiles.TryGetValue(mode, out PresentationProfile? profile))
-                    _layoutProfiles[mode] = profile;
+            foreach (var (mode, profile) in _deserializedLayoutProfiles)
+                _layoutProfiles[mode] = profile;
             _deserializedLayoutProfiles = null;
         }
 
@@ -3468,8 +3465,7 @@ namespace MeowChan
                 LocalMediaPreviewPrivacyTagging = LocalMediaPreviewPrivacyTagging,
                 LocalMediaPreviewPrivacyFilmstrip = LocalMediaPreviewPrivacyFilmstrip,
                 BooruSourceTagsExpanded = BooruSourceTagsExpanded,
-                ImportedBooruViewPreferences = ImportedBooruViewPreferences,
-                ImportedLayoutSettings = ImportedLayoutSettings,
+                ImportedSettings = ImportedSettings,
                 TaggingPreviewColumn = TaggingPreviewColumn,
                 TaggingPagePanel = TaggingPagePanel,
                 TaggingStampBlock = TaggingStampBlock,
@@ -4121,8 +4117,6 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(source);
             source.Validate();
-            source.ImportedBooruViewPreferences.ApplyTo(this);
-            source.ImportedLayoutSettings?.ApplyTo(this);
             if (source.PendingDownloadRootBinding != null || source.SettingsBaselineDownloadPath is not { } downloadPathBaseline ||
                 !ProfileSnapshot.PathComparer.Equals(source.NormalizeDownloadPath(downloadPathBaseline), source.CanonicalDownloadPath))
                 DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
@@ -4573,6 +4567,8 @@ namespace MeowChan
             ToastMaximumSeconds = source.ToastMaximumSeconds;
             TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
             TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
+
+            source.ImportedSettings?.Apply(source, this, includeDownloadPath: false);
         }
 
         internal void ForgetReadingPositionFile()

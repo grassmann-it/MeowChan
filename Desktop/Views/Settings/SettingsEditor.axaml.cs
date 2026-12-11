@@ -224,8 +224,8 @@ namespace MeowChan
         public event EventHandler? Cancelled;
         private bool _canEditDraft = true;
         private bool _canApplySettings = true;
-        private BooruViewPreferenceImport _importedBooruViewPreferences;
-        private LayoutSettingsImport? _importedLayoutSettings;
+        private Config? _importedSettings;
+        private System.Text.Json.Nodes.JsonObject? _importedFormBaseline;
         private bool _saveButtonPendingApplied;
         private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
         private readonly Dictionary<string, Grid[]> _categorySettingsRows = new(StringComparer.Ordinal);
@@ -1359,7 +1359,7 @@ namespace MeowChan
         {
             if (IsBusy || !CanEditDraft || _isClosed) return;
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
-            _importedLayoutSettings = null;
+            ClearImportedSettings();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
@@ -1430,6 +1430,7 @@ namespace MeowChan
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadAccentEffectsDraft(_config);
+            LoadMascotDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1926,150 +1927,16 @@ namespace MeowChan
                     _shortcutValidationBlocked = true;
                     return;
                 }
-                Config candidate = _config.Clone();
-                candidate.ImportedBooruViewPreferences = _importedBooruViewPreferences;
-                _importedBooruViewPreferences.ApplyTo(candidate);
-                candidate.ImportedLayoutSettings = _importedLayoutSettings;
-                _importedLayoutSettings?.ApplyTo(candidate);
-                // What this save persists; edits made to the shared draft (here or in the shortcuts window) while it runs stay pending.
+                // Edits made to the shared shortcuts draft while this save runs stay pending.
                 ShortcutBindingsSection savedShortcuts = ShortcutsEditor.Draft;
-                ShortcutBindingsCommit.ApplyTo(candidate, savedShortcuts);
-                candidate.DownloadPath = normalizedPath!;
-                candidate.RecheckTimer = GetPositiveInteger(RecheckTimer, Texts.T("settings.recheckLabel"));
-                ApplyAdaptiveRecheckDraft(candidate);
-                ApplyMediaVerificationDraft(candidate);
-                ApplyArchiveThumbnailsDraft(candidate);
-                candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
-                candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
-                candidate.ParallelDownloadsPerSource = GetInteger(ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel,
-                    1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
-                candidate.SaveUrlsOnExit = SaveUrlsOnExit;
-                candidate.ShowBoardAdmissionWizard = ShowBoardAdmissionWizard;
-                candidate.MinimizeToTray = MinimizeToTray;
-                candidate.CloseToTray = CloseToTray;
-                candidate.StartInTray = StartInTray;
-                candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
-                candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
-                candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
-                WindowMaterialDraft.ApplyTo(candidate);
-                ApplyPlatformMannersDraft(candidate);
-                candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
-                ApplyDesignEffectsDraft(candidate);
-                candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
-                bool viewChanged = WorkViewSetting.Parse(candidate.WorkspaceMode) != WorkViewSetting.Parse(_initialWorkspaceMode);
-                if (CompactDensity != _initialCompactDensity || (_importedReadingFontSize != null && viewChanged))
-                    candidate.CompactDensity = CompactDensity;
-                if (PendingImportedReadingFontSize is { } importedSize && (viewChanged || importedSize != _initialReadingFontSize))
-                    candidate.ReadingFontSize = importedSize;
-                SaveDesignTokenDraft(candidate);
-                candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
-                candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
-                candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
-                candidate.Language = SelectedLanguage?.Code ?? _config.Language;
-                candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
-                if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
-                    candidate.ChooseReadingFontSize(selectedReadingFontSize);
-                ApplyReaderTypographyDraft(candidate);
-                candidate.SettingsBaselineReadingFontSize = _initialReadingFontSize;
-                candidate.SettingsBaselineWorkspaceMode = _initialWorkspaceMode;
-                candidate.ReaderPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
-                candidate.VideoAutoplay = VideoAutoplay;
-                candidate.VideoStartMuted = VideoStartMuted;
-                candidate.VideoVolume = VideoVolume;
-                candidate.VideoHardwareDecoding = SelectedVideoDecoding?.Value ?? Config.VideoDecodingAutomatic;
-                candidate.SettingsBaselineVideoVolume = _initialVideoVolume;
-                CaptureGalleryPlaybackDraft().ApplyTo(candidate);
-                candidate.SettingsBaselineGalleryPlayback = _initialGalleryPlayback;
-                candidate.ShowShortcutHelp = ShowShortcutHelp;
-                candidate.RememberReadingPosition = RememberReadingPosition;
-                candidate.MonitorClipboardUrls = MonitorClipboardUrls;
-                candidate.SubmitUrlsOnPaste = SubmitUrlsOnPaste;
-                candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
-                candidate.ShowInformationNotifications = ShowInformationNotifications;
-                ApplyWorkViewSwitchNoticeDraft(candidate);
-                ApplyToastDraft(candidate);
-                ApplySystemNotificationsDraft(candidate);
-                ApplyReaderFindHistoryDraft(candidate);
-                ApplyReaderTagQuickSuggestionDraft(candidate);
-                ApplyShutdownLimitDraft(candidate);
-                ApplyBulkRetryDraft(candidate);
-                candidate.ShowWarningNotifications = ShowWarningNotifications;
-                candidate.ShowErrorNotifications = ShowErrorNotifications;
-                candidate.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
-                candidate.UpdateIntervalHours = GetInteger(UpdateIntervalHours, UpdateIntervalLabel, Config.UpdateIntervalMinimumHours, Config.UpdateIntervalMaximumHours);
-                candidate.UpdateRetryMinutes = GetInteger(UpdateRetryMinutes, UpdateRetryLabel, Config.UpdateRetryMinimumMinutes, Config.UpdateRetryMaximumMinutes);
-                candidate.MinimumFreeSpaceGiB = GetInteger(MinimumFreeSpaceGiB, ReserveLabel, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum);
-                candidate.PluginMaximumProductionWorkers = GetInteger(ProductionWorkers, ProductionWorkersLabel, 1, 8);
-                candidate.PluginWorkerIdleMinutes = GetInteger(WorkerIdleMinutes, WorkerIdleMinutesLabel, 1, 30);
-                candidate.PluginSourceHeapMiB = GetInteger(SourceHeapMiB, SourceHeapMiBLabel, 128, 1024);
-                candidate.PluginFilterHeapMiB = GetInteger(FilterHeapMiB, FilterHeapMiBLabel, 256, 2048);
-                SaveLocalTaggerLimits(candidate);
-                candidate.BooruCatalogLimitMiB = GetInteger(BooruCatalogMiB, BooruCatalogMiBLabel, Config.BooruCatalogMinimumLimitMiB, Config.BooruCatalogMaximumLimitMiB);
-                candidate.BooruRetryAfterCooldownHours = GetInteger(BooruRetryAfterCooldownHours, BooruRetryAfterCooldownHoursLabel, Config.BooruRetryAfterCooldownMinimumHours, Config.BooruRetryAfterCooldownMaximumHours);
-                candidate.PrivateTagLimit = GetInteger(PrivateTagLimit, PrivateTagLimitLabel, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit);
-                candidate.PrivateTagFileLimitMiB = GetInteger(PrivateTagFileMiB, PrivateTagFileMiBLabel, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB);
-                candidate.PrivateTagCustomKindLimit = GetInteger(PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum);
-                candidate.PrivateTagParentLimit = GetInteger(PrivateTagParentLimit, PrivateTagParentLimitLabel, Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum);
-                candidate.SavedMediaFilterLimit = GetInteger(SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum);
-                candidate.MediaIndexCacheLimitMiB = GetInteger(MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
-                candidate.JournalStartupCacheMiB = GetInteger(JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Persistence.WorkStateStore.JournalStartupCacheMinMiB, Persistence.WorkStateStore.JournalStartupCacheMaxMiB);
-                candidate.FavoriteEntryLimit = GetInteger(FavoriteEntryLimit, FavoriteEntryLimitLabel, Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum);
-                candidate.FavoriteFileLimitMiB = GetInteger(FavoriteFileLimitMiB, FavoriteFileLimitMiBLabel, Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum);
-                candidate.PostBookmarkLimit = GetInteger(PostBookmarkLimit, PostBookmarkLimitLabel, Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum);
-                candidate.SavedSearchLimit = GetInteger(SavedSearchLimit, SavedSearchLimitLabel, Config.SavedSearchLimitMinimum, Config.SavedSearchLimitMaximum);
-                candidate.ReaderGroupLimit = GetInteger(ReaderGroupLimit, ReaderGroupLimitLabel, Config.ReaderGroupLimitMinimum, Config.ReaderGroupLimitMaximum);
-                candidate.ProfileRegistryLimit = GetInteger(ProfileRegistryLimit, ProfileRegistryLimitLabel, Config.ProfileRegistryLimitMinimum, Config.ProfileRegistryLimitMaximum);
-                candidate.SourcesWatchPreviewRows = GetInteger(SourcesWatchPreviewRows, SourcesWatchPreviewRowsLabel, Config.SourcesWatchPreviewRowsMinimum, Config.SourcesWatchPreviewRowsMaximum);
-                candidate.ExportConfirmFiles = GetInteger(ExportConfirmFiles, ExportConfirmFilesLabel, Config.ExportConfirmFilesMinimum, Config.ExportConfirmFilesMaximum);
-                candidate.ExportConfirmGiB = GetInteger(ExportConfirmGiB, ExportConfirmGiBLabel, Config.ExportConfirmGiBMinimum, Config.ExportConfirmGiBMaximum);
-                candidate.PosterCacheLimitMiB = GetInteger(PosterCacheLimitMiB, PosterCacheLimitMiBLabel, Config.PosterCacheLimitMiBMinimum, Config.PosterCacheLimitMiBMaximum);
-                candidate.PosterCacheFileLimit = GetInteger(PosterCacheFileLimit, PosterCacheFileLimitLabel, Config.PosterCacheFileLimitMinimum, Config.PosterCacheFileLimitMaximum);
-                candidate.AudioProbeCacheLimitMiB = GetInteger(AudioProbeCacheLimitMiB, AudioProbeCacheLimitMiBLabel, Config.AudioProbeCacheLimitMiBMinimum, Config.AudioProbeCacheLimitMiBMaximum);
-                candidate.AudioProbeCacheEntries = GetInteger(AudioProbeCacheEntries, AudioProbeCacheEntriesLabel, Config.AudioProbeCacheEntriesMinimum, Config.AudioProbeCacheEntriesMaximum);
-                candidate.ThumbnailCacheTiles = GetInteger(ThumbnailCacheTiles, ThumbnailCacheTilesLabel, Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum);
-                candidate.ClipboardUrlLimit = GetInteger(ClipboardUrlLimit, ClipboardUrlLimitLabel, Config.ClipboardUrlLimitMinimum, Config.ClipboardUrlLimitMaximum);
-                candidate.ClipboardTextLimitKiB = GetInteger(ClipboardTextLimitKiB, ClipboardTextLimitKiBLabel, Config.ClipboardTextLimitKiBMinimum, Config.ClipboardTextLimitKiBMaximum);
-                candidate.GalleryImageCacheMiB = GetInteger(GalleryImageCacheMiB, GalleryImageCacheMiBLabel, Config.GalleryImageCacheMiBMinimum, Config.GalleryImageCacheMiBMaximum);
-                candidate.GalleryPreloadAhead = GetInteger(GalleryPreloadAhead, GalleryPreloadAheadLabel, Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum);
-                candidate.GalleryPreloadBehind = GetInteger(GalleryPreloadBehind, GalleryPreloadBehindLabel, Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum);
-                candidate.ImageTileDiskCacheMiB = GetInteger(ImageTileDiskCacheMiB, ImageTileDiskCacheMiBLabel, Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum);
-                candidate.PixelBufferReleaseSeconds = GetInteger(PixelBufferReleaseSeconds, PixelBufferReleaseSecondsLabel, Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum);
-                candidate.ImportMaxFilesPerBatch = GetInteger(ImportMaxFilesPerBatch, ImportMaxFilesPerBatchLabel, Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum);
-                candidate.ImportMaxBatchGiB = GetInteger(ImportMaxBatchGiB, ImportMaxBatchGiBLabel, Config.ImportMaxBatchGiBMinimum, Config.ImportMaxBatchGiBMaximum);
-                candidate.ImportMaxFileMiB = GetInteger(ImportMaxFileMiB, ImportMaxFileMiBLabel, Config.ImportMaxFileMiBMinimum, Config.ImportMaxFileMiBMaximum);
-                candidate.ImportMaxTotalFiles = GetInteger(ImportMaxTotalFiles, ImportMaxTotalFilesLabel, Config.ImportMaxTotalFilesMinimum, Config.ImportMaxTotalFilesMaximum);
-                candidate.ImportMaxTagsPerBatch = GetInteger(ImportMaxTagsPerBatch, ImportMaxTagsPerBatchLabel, Config.ImportMaxTagsPerBatchMinimum, Config.ImportMaxTagsPerBatchMaximum);
-                candidate.ImportMaxBatches = GetInteger(ImportMaxBatches, ImportMaxBatchesLabel, Config.ImportMaxBatchesMinimum, Config.ImportMaxBatchesMaximum);
-                candidate.FolderSourceMaxFiles = GetInteger(FolderSourceMaxFiles, FolderSourceMaxFilesLabel, Config.FolderSourceMaxFilesMinimum, Config.FolderSourceMaxFilesMaximum);
-                candidate.FolderSourceMaxRoots = GetInteger(FolderSourceMaxRoots, FolderSourceMaxRootsLabel, Config.FolderSourceMaxRootsMinimum, Config.FolderSourceMaxRootsMaximum);
-                candidate.FolderSourceHashParallelism = GetInteger(FolderSourceHashParallelism, FolderSourceHashParallelismLabel, Config.FolderSourceHashParallelismMinimum, Config.FolderSourceHashParallelismMaximum);
-                candidate.FolderSourceHashMaxFileGiB = GetInteger(FolderSourceHashMaxFileGiB, FolderSourceHashMaxFileGiBLabel, Config.FolderSourceHashMaxFileGiBMinimum, Config.FolderSourceHashMaxFileGiBMaximum);
-                candidate.FolderSourceRescanMinutes = GetInteger(FolderSourceRescanMinutes, FolderSourceRescanMinutesLabel, Config.FolderSourceRescanMinutesMinimum, Config.FolderSourceRescanMinutesMaximum);
-                candidate.FolderSourceCatalogLimitMiB = GetInteger(FolderSourceCatalogLimitMiB, FolderSourceCatalogLimitMiBLabel, Config.FolderSourceCatalogLimitMiBMinimum, Config.FolderSourceCatalogLimitMiBMaximum);
-                candidate.FolderSourceGalleryHashWindow = GetInteger(FolderSourceGalleryHashWindow, FolderSourceGalleryHashWindowLabel, Config.FolderSourceGalleryHashWindowMinimum, Config.FolderSourceGalleryHashWindowMaximum);
-                candidate.FolderSourceBackgroundHashing = FolderSourceBackgroundHashing;
-                candidate.MediaIndexMaxEntries = GetInteger(MediaIndexMaxEntries, MediaIndexMaxEntriesLabel, Config.MediaIndexMaxEntriesMinimum, Config.MediaIndexMaxEntriesMaximum);
-                candidate.MediaIndexMaxThreads = GetInteger(MediaIndexMaxThreads, MediaIndexMaxThreadsLabel, Config.MediaIndexMaxThreadsMinimum, Config.MediaIndexMaxThreadsMaximum);
-                candidate.ImportCatalogLimitMiB = GetInteger(ImportCatalogLimitMiB, ImportCatalogLimitMiBLabel, Config.ImportCatalogLimitMiBMinimum, Config.ImportCatalogLimitMiBMaximum);
-                ApplyStatisticsDraft(candidate, _config);
-                ApplyReaderDraft(candidate);
-                ApplyBooruSearchDraft(candidate);
-                ApplyYtDlpDraft(candidate);
-                ApplyTagQueueDraft(candidate);
-                ApplyBooruGalleryDraft(candidate);
-                candidate.BooruListLayout = CaptureBooruListDraft();
-                ApplyViewerDraft(candidate);
-                ApplyExportFilenameTemplateDraft(candidate);
-                ApplyQuickTagDraft(candidate);
-                ApplyLimitsDraft(candidate);
-                ApplyFooterDraft(candidate);
-                ApplyViewerBackdropDraft(candidate);
-                ApplyAccentEffectsDraft(candidate);
-                ApplyMascotDraft(candidate);
-
-                if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
-                    throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
-                candidate.BandwidthLimiter = bandwidth;
+                Config candidate = BuildSettingsCandidate(normalizedPath!, savedShortcuts);
+                if (_importedSettings is { ImportedSettings: { } fields } imported && _importedFormBaseline is { } baseline)
+                {
+                    fields.RestoreUnedited(imported, baseline, candidate);
+                    if (fields.Contains(nameof(Config.Theme)) || fields.Contains(nameof(Config.UserThemes))
+                        || fields.Contains(nameof(Config.ThemeOverrides)) || fields.Contains(nameof(Config.FollowSystemAccent)))
+                        candidate.SettingsBaselineTheme = null;
+                }
                 try { candidate.Validate(); }
                 catch (ArgumentException exception) when (exception.ParamName == nameof(Config.DownloadPath))
                 {
@@ -2128,12 +1995,161 @@ namespace MeowChan
             }
         }
 
+        private Config BuildSettingsCandidate(string normalizedPath, ShortcutBindingsSection savedShortcuts)
+        {
+            Config candidate = _config.Clone();
+            if (_importedSettings is { ImportedSettings: { } fields } imported)
+            {
+                fields.Apply(imported, candidate);
+                candidate.ImportedSettings = fields;
+            }
+            ShortcutBindingsCommit.ApplyTo(candidate, savedShortcuts);
+            candidate.DownloadPath = normalizedPath;
+            candidate.RecheckTimer = GetPositiveInteger(RecheckTimer, Texts.T("settings.recheckLabel"));
+            ApplyAdaptiveRecheckDraft(candidate);
+            ApplyMediaVerificationDraft(candidate);
+            ApplyArchiveThumbnailsDraft(candidate);
+            candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
+            candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
+            candidate.ParallelDownloadsPerSource = GetInteger(ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel,
+                1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
+            candidate.SaveUrlsOnExit = SaveUrlsOnExit;
+            candidate.ShowBoardAdmissionWizard = ShowBoardAdmissionWizard;
+            candidate.MinimizeToTray = MinimizeToTray;
+            candidate.CloseToTray = CloseToTray;
+            candidate.StartInTray = StartInTray;
+            candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
+            candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
+            candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
+            WindowMaterialDraft.ApplyTo(candidate);
+            ApplyPlatformMannersDraft(candidate);
+            candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
+            ApplyDesignEffectsDraft(candidate);
+            candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
+            bool viewChanged = WorkViewSetting.Parse(candidate.WorkspaceMode) != WorkViewSetting.Parse(_initialWorkspaceMode);
+            if (CompactDensity != _initialCompactDensity || _importedSettings != null)
+                candidate.CompactDensity = CompactDensity;
+            if (PendingImportedReadingFontSize is { } importedSize && (viewChanged || importedSize != _initialReadingFontSize))
+                candidate.ReadingFontSize = importedSize;
+            SaveDesignTokenDraft(candidate);
+            candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
+            candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
+            candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
+            candidate.Language = SelectedLanguage?.Code ?? _config.Language;
+            candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
+            if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
+                candidate.ChooseReadingFontSize(selectedReadingFontSize);
+            ApplyReaderTypographyDraft(candidate);
+            candidate.SettingsBaselineReadingFontSize = _initialReadingFontSize;
+            candidate.SettingsBaselineWorkspaceMode = _initialWorkspaceMode;
+            candidate.ReaderPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
+            candidate.VideoAutoplay = VideoAutoplay;
+            candidate.VideoStartMuted = VideoStartMuted;
+            candidate.VideoVolume = VideoVolume;
+            candidate.VideoHardwareDecoding = SelectedVideoDecoding?.Value ?? Config.VideoDecodingAutomatic;
+            candidate.SettingsBaselineVideoVolume = _initialVideoVolume;
+            CaptureGalleryPlaybackDraft().ApplyTo(candidate);
+            candidate.SettingsBaselineGalleryPlayback = _initialGalleryPlayback;
+            candidate.ShowShortcutHelp = ShowShortcutHelp;
+            candidate.RememberReadingPosition = RememberReadingPosition;
+            candidate.MonitorClipboardUrls = MonitorClipboardUrls;
+            candidate.SubmitUrlsOnPaste = SubmitUrlsOnPaste;
+            candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
+            candidate.ShowInformationNotifications = ShowInformationNotifications;
+            ApplyWorkViewSwitchNoticeDraft(candidate);
+            ApplyToastDraft(candidate);
+            ApplySystemNotificationsDraft(candidate);
+            ApplyReaderFindHistoryDraft(candidate);
+            ApplyReaderTagQuickSuggestionDraft(candidate);
+            ApplyShutdownLimitDraft(candidate);
+            ApplyBulkRetryDraft(candidate);
+            candidate.ShowWarningNotifications = ShowWarningNotifications;
+            candidate.ShowErrorNotifications = ShowErrorNotifications;
+            candidate.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
+            candidate.UpdateIntervalHours = GetInteger(UpdateIntervalHours, UpdateIntervalLabel, Config.UpdateIntervalMinimumHours, Config.UpdateIntervalMaximumHours);
+            candidate.UpdateRetryMinutes = GetInteger(UpdateRetryMinutes, UpdateRetryLabel, Config.UpdateRetryMinimumMinutes, Config.UpdateRetryMaximumMinutes);
+            candidate.MinimumFreeSpaceGiB = GetInteger(MinimumFreeSpaceGiB, ReserveLabel, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum);
+            candidate.PluginMaximumProductionWorkers = GetInteger(ProductionWorkers, ProductionWorkersLabel, 1, 8);
+            candidate.PluginWorkerIdleMinutes = GetInteger(WorkerIdleMinutes, WorkerIdleMinutesLabel, 1, 30);
+            candidate.PluginSourceHeapMiB = GetInteger(SourceHeapMiB, SourceHeapMiBLabel, 128, 1024);
+            candidate.PluginFilterHeapMiB = GetInteger(FilterHeapMiB, FilterHeapMiBLabel, 256, 2048);
+            SaveLocalTaggerLimits(candidate);
+            candidate.BooruCatalogLimitMiB = GetInteger(BooruCatalogMiB, BooruCatalogMiBLabel, Config.BooruCatalogMinimumLimitMiB, Config.BooruCatalogMaximumLimitMiB);
+            candidate.BooruRetryAfterCooldownHours = GetInteger(BooruRetryAfterCooldownHours, BooruRetryAfterCooldownHoursLabel, Config.BooruRetryAfterCooldownMinimumHours, Config.BooruRetryAfterCooldownMaximumHours);
+            candidate.PrivateTagLimit = GetInteger(PrivateTagLimit, PrivateTagLimitLabel, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit);
+            candidate.PrivateTagFileLimitMiB = GetInteger(PrivateTagFileMiB, PrivateTagFileMiBLabel, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB);
+            candidate.PrivateTagCustomKindLimit = GetInteger(PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum);
+            candidate.PrivateTagParentLimit = GetInteger(PrivateTagParentLimit, PrivateTagParentLimitLabel, Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum);
+            candidate.SavedMediaFilterLimit = GetInteger(SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum);
+            candidate.MediaIndexCacheLimitMiB = GetInteger(MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
+            candidate.JournalStartupCacheMiB = GetInteger(JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Persistence.WorkStateStore.JournalStartupCacheMinMiB, Persistence.WorkStateStore.JournalStartupCacheMaxMiB);
+            candidate.FavoriteEntryLimit = GetInteger(FavoriteEntryLimit, FavoriteEntryLimitLabel, Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum);
+            candidate.FavoriteFileLimitMiB = GetInteger(FavoriteFileLimitMiB, FavoriteFileLimitMiBLabel, Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum);
+            candidate.PostBookmarkLimit = GetInteger(PostBookmarkLimit, PostBookmarkLimitLabel, Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum);
+            candidate.SavedSearchLimit = GetInteger(SavedSearchLimit, SavedSearchLimitLabel, Config.SavedSearchLimitMinimum, Config.SavedSearchLimitMaximum);
+            candidate.ReaderGroupLimit = GetInteger(ReaderGroupLimit, ReaderGroupLimitLabel, Config.ReaderGroupLimitMinimum, Config.ReaderGroupLimitMaximum);
+            candidate.ProfileRegistryLimit = GetInteger(ProfileRegistryLimit, ProfileRegistryLimitLabel, Config.ProfileRegistryLimitMinimum, Config.ProfileRegistryLimitMaximum);
+            candidate.SourcesWatchPreviewRows = GetInteger(SourcesWatchPreviewRows, SourcesWatchPreviewRowsLabel, Config.SourcesWatchPreviewRowsMinimum, Config.SourcesWatchPreviewRowsMaximum);
+            candidate.ExportConfirmFiles = GetInteger(ExportConfirmFiles, ExportConfirmFilesLabel, Config.ExportConfirmFilesMinimum, Config.ExportConfirmFilesMaximum);
+            candidate.ExportConfirmGiB = GetInteger(ExportConfirmGiB, ExportConfirmGiBLabel, Config.ExportConfirmGiBMinimum, Config.ExportConfirmGiBMaximum);
+            candidate.PosterCacheLimitMiB = GetInteger(PosterCacheLimitMiB, PosterCacheLimitMiBLabel, Config.PosterCacheLimitMiBMinimum, Config.PosterCacheLimitMiBMaximum);
+            candidate.PosterCacheFileLimit = GetInteger(PosterCacheFileLimit, PosterCacheFileLimitLabel, Config.PosterCacheFileLimitMinimum, Config.PosterCacheFileLimitMaximum);
+            candidate.AudioProbeCacheLimitMiB = GetInteger(AudioProbeCacheLimitMiB, AudioProbeCacheLimitMiBLabel, Config.AudioProbeCacheLimitMiBMinimum, Config.AudioProbeCacheLimitMiBMaximum);
+            candidate.AudioProbeCacheEntries = GetInteger(AudioProbeCacheEntries, AudioProbeCacheEntriesLabel, Config.AudioProbeCacheEntriesMinimum, Config.AudioProbeCacheEntriesMaximum);
+            candidate.ThumbnailCacheTiles = GetInteger(ThumbnailCacheTiles, ThumbnailCacheTilesLabel, Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum);
+            candidate.ClipboardUrlLimit = GetInteger(ClipboardUrlLimit, ClipboardUrlLimitLabel, Config.ClipboardUrlLimitMinimum, Config.ClipboardUrlLimitMaximum);
+            candidate.ClipboardTextLimitKiB = GetInteger(ClipboardTextLimitKiB, ClipboardTextLimitKiBLabel, Config.ClipboardTextLimitKiBMinimum, Config.ClipboardTextLimitKiBMaximum);
+            candidate.GalleryImageCacheMiB = GetInteger(GalleryImageCacheMiB, GalleryImageCacheMiBLabel, Config.GalleryImageCacheMiBMinimum, Config.GalleryImageCacheMiBMaximum);
+            candidate.GalleryPreloadAhead = GetInteger(GalleryPreloadAhead, GalleryPreloadAheadLabel, Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum);
+            candidate.GalleryPreloadBehind = GetInteger(GalleryPreloadBehind, GalleryPreloadBehindLabel, Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum);
+            candidate.ImageTileDiskCacheMiB = GetInteger(ImageTileDiskCacheMiB, ImageTileDiskCacheMiBLabel, Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum);
+            candidate.PixelBufferReleaseSeconds = GetInteger(PixelBufferReleaseSeconds, PixelBufferReleaseSecondsLabel, Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum);
+            candidate.ImportMaxFilesPerBatch = GetInteger(ImportMaxFilesPerBatch, ImportMaxFilesPerBatchLabel, Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum);
+            candidate.ImportMaxBatchGiB = GetInteger(ImportMaxBatchGiB, ImportMaxBatchGiBLabel, Config.ImportMaxBatchGiBMinimum, Config.ImportMaxBatchGiBMaximum);
+            candidate.ImportMaxFileMiB = GetInteger(ImportMaxFileMiB, ImportMaxFileMiBLabel, Config.ImportMaxFileMiBMinimum, Config.ImportMaxFileMiBMaximum);
+            candidate.ImportMaxTotalFiles = GetInteger(ImportMaxTotalFiles, ImportMaxTotalFilesLabel, Config.ImportMaxTotalFilesMinimum, Config.ImportMaxTotalFilesMaximum);
+            candidate.ImportMaxTagsPerBatch = GetInteger(ImportMaxTagsPerBatch, ImportMaxTagsPerBatchLabel, Config.ImportMaxTagsPerBatchMinimum, Config.ImportMaxTagsPerBatchMaximum);
+            candidate.ImportMaxBatches = GetInteger(ImportMaxBatches, ImportMaxBatchesLabel, Config.ImportMaxBatchesMinimum, Config.ImportMaxBatchesMaximum);
+            candidate.FolderSourceMaxFiles = GetInteger(FolderSourceMaxFiles, FolderSourceMaxFilesLabel, Config.FolderSourceMaxFilesMinimum, Config.FolderSourceMaxFilesMaximum);
+            candidate.FolderSourceMaxRoots = GetInteger(FolderSourceMaxRoots, FolderSourceMaxRootsLabel, Config.FolderSourceMaxRootsMinimum, Config.FolderSourceMaxRootsMaximum);
+            candidate.FolderSourceHashParallelism = GetInteger(FolderSourceHashParallelism, FolderSourceHashParallelismLabel, Config.FolderSourceHashParallelismMinimum, Config.FolderSourceHashParallelismMaximum);
+            candidate.FolderSourceHashMaxFileGiB = GetInteger(FolderSourceHashMaxFileGiB, FolderSourceHashMaxFileGiBLabel, Config.FolderSourceHashMaxFileGiBMinimum, Config.FolderSourceHashMaxFileGiBMaximum);
+            candidate.FolderSourceRescanMinutes = GetInteger(FolderSourceRescanMinutes, FolderSourceRescanMinutesLabel, Config.FolderSourceRescanMinutesMinimum, Config.FolderSourceRescanMinutesMaximum);
+            candidate.FolderSourceCatalogLimitMiB = GetInteger(FolderSourceCatalogLimitMiB, FolderSourceCatalogLimitMiBLabel, Config.FolderSourceCatalogLimitMiBMinimum, Config.FolderSourceCatalogLimitMiBMaximum);
+            candidate.FolderSourceGalleryHashWindow = GetInteger(FolderSourceGalleryHashWindow, FolderSourceGalleryHashWindowLabel, Config.FolderSourceGalleryHashWindowMinimum, Config.FolderSourceGalleryHashWindowMaximum);
+            candidate.FolderSourceBackgroundHashing = FolderSourceBackgroundHashing;
+            candidate.MediaIndexMaxEntries = GetInteger(MediaIndexMaxEntries, MediaIndexMaxEntriesLabel, Config.MediaIndexMaxEntriesMinimum, Config.MediaIndexMaxEntriesMaximum);
+            candidate.MediaIndexMaxThreads = GetInteger(MediaIndexMaxThreads, MediaIndexMaxThreadsLabel, Config.MediaIndexMaxThreadsMinimum, Config.MediaIndexMaxThreadsMaximum);
+            candidate.ImportCatalogLimitMiB = GetInteger(ImportCatalogLimitMiB, ImportCatalogLimitMiBLabel, Config.ImportCatalogLimitMiBMinimum, Config.ImportCatalogLimitMiBMaximum);
+            ApplyStatisticsDraft(candidate, _config);
+            ApplyReaderDraft(candidate);
+            ApplyBooruSearchDraft(candidate);
+            ApplyYtDlpDraft(candidate);
+            ApplyTagQueueDraft(candidate);
+            ApplyBooruGalleryDraft(candidate);
+            candidate.BooruListLayout = CaptureBooruListDraft();
+            ApplyViewerDraft(candidate);
+            if (_importedSettings != null && candidate.GalleryLayoutResetRequested)
+                GalleryLayoutPreferences.Default.ApplyTo(candidate);
+            ApplyExportFilenameTemplateDraft(candidate);
+            ApplyQuickTagDraft(candidate);
+            ApplyLimitsDraft(candidate);
+            ApplyFooterDraft(candidate);
+            ApplyViewerBackdropDraft(candidate);
+            ApplyAccentEffectsDraft(candidate);
+            ApplyMascotDraft(candidate);
+
+            if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
+                throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
+            candidate.BandwidthLimiter = bandwidth;
+            return candidate;
+        }
+
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             ShortcutsEditor.CommitSaved(savedShortcuts);
-            _importedBooruViewPreferences = default;
-            _importedLayoutSettings = null;
+            ClearImportedSettings();
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
             RecheckTimer = _config.RecheckTimer;
@@ -2197,6 +2213,7 @@ namespace MeowChan
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadAccentEffectsDraft(_config);
+            LoadMascotDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);

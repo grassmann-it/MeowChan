@@ -876,6 +876,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(settings);
         Config frozen = settings.Clone();
+        settings.ImportedSettings?.Apply(settings, frozen);
         // Clone starts a new editing baseline. Admission freezes an existing draft instead:
         // retain its original merge baseline, independently of later caller edits.
         frozen.SettingsBaselineCompactDensity = settings.SettingsBaselineCompactDensity;
@@ -953,7 +954,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     CommitDownloadsSettings(candidate, admission);
                     PublishConfig(candidate);
                 }, admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
-            if (settings.ImportedBooruViewPreferences.PreviewPrivacy is not null)
+            if (settings.ImportedSettings?.Contains(nameof(Config.BooruPreviewPrivacy)) == true)
                 LocalMediaContent.SetPreviewPrivacy(Config.BooruPreviewPrivacy);
             _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();

@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 
 namespace MeowChan;
 
@@ -27,6 +28,26 @@ public partial class MainWindow
         void ApplyIfCurrent()
         {
             if (ReferenceEquals(ToolbarCustomization.Save, save)) OnToolbarLayoutsChanged();
+        }
+    }
+
+    private void ApplyImportedViewPreferences(ImportedSettingsFields imported)
+    {
+        if (imported.Contains(nameof(Config.ToolbarLayouts)))
+            ToolbarCustomization.Load(_config.ToolbarLayouts);
+
+        if (_mediaPage is { } media)
+        {
+            if (imported.Contains(nameof(Config.MediaSort)) || imported.Contains(nameof(Config.MediaSortDirection)))
+            {
+                var (sort, direction) = MediaSortPreference.Restore(_config.MediaSort, _config.MediaSortDirection);
+                media.RestoreSort(sort, direction);
+            }
+            if (imported.Contains(nameof(Config.MediaBooruMode)) || imported.Contains(nameof(Config.MediaTagListSort)))
+                media.RestoreBooruMode(_config.MediaBooruMode,
+                    Enum.TryParse(_config.MediaTagListSort, out MediaTagListSort tagSort) ? tagSort : MediaTagListSort.Count);
+            if (imported.Contains(nameof(Config.MediaLayout)))
+                media.RestoreLayout(MediaPageLayout.Parse(_config.MediaLayout, _config.MediaBooruMode));
         }
     }
 
