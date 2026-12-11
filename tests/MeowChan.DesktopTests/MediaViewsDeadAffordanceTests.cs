@@ -97,8 +97,9 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     public void BothHostsSayWhetherASingleClickOnThePictureActs()
     {
         string panel = Source("Desktop/Views/Media/MediaPage.Panel.cs"), reader = Source("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
-        Assert.Contains("panel.SingleClickActs = slot.IsOffered;", panel);
+        Assert.Contains("panel.SingleClickActs = row != null;", panel);
         Assert.Contains("UseGalleryCursor = true", panel);
+        Assert.Contains("private void OnPanelPictureActivated() => StartOpenPanelMedia();", panel);
         // r93: the reader's sidebar is the shared stage: a click is one step larger (the gallery), the play button plays.
         Assert.Contains("sidebar.SingleClickActs = true;", Source("Desktop/Views/Archive/ArchivePage.MediaSidebar.cs"));
         Assert.Contains("private void OnMediaSidebarPictureActivated() => OpenMediaSidebarMedia();", reader);

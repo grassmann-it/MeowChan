@@ -203,7 +203,7 @@ public sealed class MediaPanelClickAndPositionTests
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             Image picture = SidePanelDesignTests.ById<Image>(panel, "ReaderMediaSidebarPicture");
 
-            // Image: single-click focuses frame (does not open gallery), Space does not open gallery, double-click opens gallery, middle-click opens externally.
+            // A picture click enlarges the image. Space is reserved for video, and middle-click opens the original externally.
             page.Grid.SelectedIndex = imageIndex;
             await BooruTestSupport.WaitAsync(() =>
             {
@@ -212,25 +212,25 @@ public sealed class MediaPanelClickAndPositionTests
                     && picture.Source is Bitmap && panel.Open.IsEffectivelyEnabled;
             }, "Media panel image preview");
 
-            Assert.False(panel.SingleClickActs);
+            Assert.True(panel.SingleClickActs);
             Assert.True(panel.UseGalleryCursor);
             Assert.True(panel.FrameClickable);
             Assert.Same(PointerCursors.Hand, panel.Frame.Cursor);
 
             Assert.True(page.NameFilter.Focus());
             ContextGestures.Click(picture);
-            Assert.Empty(opened);
-            Assert.Same(panel.Frame, window.FocusManager!.GetFocusedElement());
+            await BooruTestSupport.WaitAsync(() => opened.Count > 0, "click on the Media panel image to open its gallery entry");
+            Assert.Equal(rows[imageIndex].Entry, Assert.Single(opened));
+            opened.Clear();
 
             window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
             ContextGestures.Settle(window);
             Assert.Empty(opened);
 
-            Point imageCenter = new Rect(picture.Bounds.Size).Center;
-            ContextGestures.DoubleClick(picture, new Point(imageCenter.X + picture.Bounds.Width / 3, imageCenter.Y));
-            await BooruTestSupport.WaitAsync(() => opened.Count > 0, "double-click on Media panel image to open gallery");
-            Assert.Equal(rows[imageIndex].Entry.AssetId, Assert.Single(opened).AssetId);
+            ContextGestures.Click(Assert.IsType<Button>(panel.StageBar?.Gallery));
+            await BooruTestSupport.WaitAsync(() => opened.Count > 0, "the image's enlarge action to open its gallery entry");
+            Assert.Equal(rows[imageIndex].Entry, Assert.Single(opened));
             opened.Clear();
 
             ContextGestures.MiddleClick(picture);
@@ -241,7 +241,7 @@ public sealed class MediaPanelClickAndPositionTests
             Assert.True(external.Current);
             Assert.Empty(opened);
 
-            // Video: SingleClickActs becomes true, single-click toggles video (does not open gallery), double-click opens gallery.
+            // The idle poster follows the same enlarge rule. Space starts playback in the panel.
             page.Grid.SelectedIndex = videoIndex;
             await BooruTestSupport.WaitAsync(() =>
             {
@@ -265,17 +265,15 @@ public sealed class MediaPanelClickAndPositionTests
                 posterKey: panel.DescribedMediumKey);
             ContextGestures.Settle(window);
 
-            ContextGestures.Click(slot.Activator);
+            ContextGestures.KeyStroke(page.Grid, Key.Space, PhysicalKey.Space);
             await slot.ActivationTask;
             Assert.Equal(1, videoStarts);
             Assert.Empty(opened);
 
-            Point activatorCenter = new Rect(slot.Activator.Bounds.Size).Center;
-            ContextGestures.DoubleClick(slot.Activator,
-                new Point(activatorCenter.X + slot.Activator.Bounds.Width / 3, activatorCenter.Y));
-            await BooruTestSupport.WaitAsync(() => opened.Count > 0, "double-click on Media panel video to open gallery");
-            Assert.Equal(rows[videoIndex].Entry.AssetId, Assert.Single(opened).AssetId);
-            Assert.Equal(2, videoStarts); // Only the first click of the pair starts inline playback.
+            ContextGestures.Click(picture);
+            await BooruTestSupport.WaitAsync(() => opened.Count > 0, "click on the Media panel poster to open its gallery entry");
+            Assert.Equal(rows[videoIndex].Entry, Assert.Single(opened));
+            Assert.Equal(1, videoStarts);
 
             commands.Clear();
             ContextGestures.MiddleClick(picture);
@@ -285,16 +283,16 @@ public sealed class MediaPanelClickAndPositionTests
             Assert.Equal(rows[videoIndex].Entry.AssetId, external.Entry.AssetId);
             Assert.True(external.Current);
             Assert.Equal(rows[videoIndex].Entry.AssetId, Assert.Single(opened).AssetId);
-            Assert.Equal(2, videoStarts);
+            Assert.Equal(1, videoStarts);
 
-            // Moving back to an image clears SingleClickActs again.
+            // The picture remains an enlarge target when moving back to an image.
             page.Grid.SelectedIndex = imageIndex;
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
                 return page.PanelRow?.Index == imageIndex && page.PanelTask.IsCompleted;
             }, "Media panel back on image tile");
-            Assert.False(panel.SingleClickActs);
+            Assert.True(panel.SingleClickActs);
         }
         finally
         {

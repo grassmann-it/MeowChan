@@ -205,11 +205,7 @@ public sealed class SidebarContextGestureTests
 
         Assert.True(page.NameFilter.Focus());
         ContextGestures.Click(picture);
-        Assert.True(frame.IsFocused, "A single click must focus the panel after the occurrence changes.");
-        Assert.Empty(galleryPaths);
-        Point imageCenter = new Rect(picture.Bounds.Size).Center;
-        ContextGestures.DoubleClick(picture, new Point(imageCenter.X + picture.Bounds.Width / 3, imageCenter.Y));
-        await BooruTestSupport.WaitAsync(() => galleryPaths.Count != 0, "the new occurrence to open in the gallery");
+        await BooruTestSupport.WaitAsync(() => galleryPaths.Count != 0, "one picture click to open the new occurrence in the gallery");
         Assert.Equal(media[1].Path, Assert.Single(galleryPaths));
 
         ContextGestures.MiddleClick(picture);
