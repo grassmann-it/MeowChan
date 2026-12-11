@@ -953,24 +953,52 @@ public sealed class BooruMediaSidebarTests
                 Control actions = ById<Control>(sidebar, "BooruMediaActions");
                 Button[] buttons = new[] { "BooruLoad", "BooruCopyLink", "BooruOpenPost" }
                     .Select(action => ById<Button>(sidebar, $"BooruPanel{action}:101")).ToArray();
-                Button last = actions.GetVisualChildren().OfType<Button>().Last();
-                Assert.All(buttons, button =>
+                Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
+                Assert.All(buttons.Take(language == "ru" ? 2 : 3), button => Assert.True(button.IsEffectivelyVisible));
+                Button[] direct = buttons.Where(button => button.IsEffectivelyVisible).ToArray();
+                Assert.All(direct.Append(more), button =>
                 {
-                    Assert.True(button.Focusable && button.IsTabStop && button.IsEffectivelyVisible);
+                    Assert.True(button.Focusable && button.IsTabStop && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                     Assert.Equal(In(buttons[0], actions).Y, In(button, actions).Y);
                     Assert.InRange(In(button, actions).Right, 0, actions.Bounds.Width);
-                    AssertActionLabelFits(button, requireLabel: false);
                 });
-                Assert.Equal(ActionLabelRow.ItemGap, In(last, actions).Left - In(buttons[^1], actions).Right, precision: 0);
+                Assert.All(direct, button => AssertActionLabelFits(button, requireLabel: false));
+                Assert.Equal(ActionLabelRow.ItemGap, In(more, actions).Left - In(direct[^1], actions).Right, precision: 0);
                 Assert.True(buttons[0].Bounds.Width < actions.Bounds.Width - WorkspaceMetrics.InputHeight);
+                AssertLinkAction(buttons[1], BooruWorkbenchView.MenuCopyLink, harness.Links.Copied);
+                AssertLinkAction(buttons[2], BooruWorkbenchView.MenuOpenPost, harness.Links.Opened);
                 if (width == 1840)
                 {
                     view.ApplyMediaSidebarWidthForTests(800);
                     Settle(window);
-                    Assert.All(buttons, button => AssertActionLabelFits(button, requireLabel: true));
+                    Assert.All(buttons, button =>
+                    {
+                        Assert.True(button.IsEffectivelyVisible);
+                        AssertActionLabelFits(button, requireLabel: true);
+                    });
                     view.ApplyMediaSidebarWidthForTests(360);
                     Settle(window);
+                }
+
+                void AssertLinkAction(Button button, string id, List<string> invoked)
+                {
+                    invoked.Clear();
+                    if (button.IsEffectivelyVisible)
+                    {
+                        ContextGestures.Click(button);
+                    }
+                    else
+                    {
+                        ContextGestures.Click(more);
+                        ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+                        Assert.True(menu.IsOpen);
+                        MenuItem item = BooruResultActionsTests.Item(menu, id);
+                        Assert.True(item.IsEffectivelyEnabled);
+                        BooruResultActionsTests.Click(item);
+                    }
+                    Settle(window);
+                    Assert.Equal("https://danbooru.donmai.us/posts/101", Assert.Single(invoked));
                 }
             }
         }
