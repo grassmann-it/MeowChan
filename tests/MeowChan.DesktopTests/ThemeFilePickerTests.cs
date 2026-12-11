@@ -187,7 +187,7 @@ public sealed class ThemeFilePickerTests
         using var destination = new PickedFile(openRead: () => readable ? input : throw new NotSupportedException(),
             openWrite: () => throw new InvalidOperationException("The selected content was opened for write."));
         var picker = new Picker { Destination = destination };
-        await Assert.ThrowsAsync<ThemeExportUnsafeTargetException>(() =>
+        await Assert.ThrowsAsync<UnsafeFilePickerExportTargetException>(() =>
             ThemeFilePicker.ExportAsync(picker, MakeTheme(), "Save theme", "Theme files"));
         Assert.True(destination.Disposed);
         Assert.Equal("existing contents"u8.ToArray(), previous);

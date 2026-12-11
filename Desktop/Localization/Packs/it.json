@@ -1098,6 +1098,7 @@
     "settings.transfer.exportTitle": "Esporta le impostazioni salvate (senza le modifiche non salvate)",
     "settings.transfer.exportFileType": "Impostazioni in JSON",
     "settings.transfer.exportFailed": "Impossibile esportare le impostazioni. Controlla la destinazione e riprova. La bozza delle impostazioni non è stata salvata né modificata.",
+    "settings.transfer.exportNeedsSafeTarget": "Scegli un nuovo file o una cartella locale in cui sia possibile sostituire i file esistenti in sicurezza.",
     "settings.transfer.import": "Importa le impostazioni nella bozza…",
     "settings.transfer.importTitle": "Importa le impostazioni nella bozza (è comunque necessario salvare)",
     "settings.transfer.imported": "Impostazioni caricate nella bozza. Controlla percorsi e scorciatoie, poi premi Salva per applicarle.",

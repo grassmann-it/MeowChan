@@ -1098,6 +1098,7 @@
     "settings.transfer.exportTitle": "Exportar configurações salvas (alterações não salvas não são incluídas)",
     "settings.transfer.exportFileType": "Configurações em JSON",
     "settings.transfer.exportFailed": "Não foi possível exportar as configurações. Verifique o destino e tente novamente. Seu rascunho de configurações não foi salvo nem alterado.",
+    "settings.transfer.exportNeedsSafeTarget": "Escolha um novo arquivo ou uma pasta local que permita substituir arquivos existentes com segurança.",
     "settings.transfer.import": "Importar configurações para o rascunho…",
     "settings.transfer.importTitle": "Importar configurações para o rascunho (ainda é necessário salvar)",
     "settings.transfer.imported": "Configurações carregadas no rascunho. Revise os caminhos e atalhos e clique em Salvar para aplicá-las.",

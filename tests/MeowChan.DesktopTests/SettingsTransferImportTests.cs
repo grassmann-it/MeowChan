@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -21,6 +23,85 @@ public sealed class SettingsTransferImportTests : IDisposable
         Texts.Initialize();
         Texts.SetLanguage("en");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImportedLayoutAndArchiveValuesSurviveSaveAndRespectMissingKeys(bool legacy) => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using TempDirectory downloads = new();
+        Config live = new() { DownloadPath = downloads.Path, ArchiveThreadListHidden = true, DownloadsInspectorDockWidth = 500 };
+        Config source = live.Clone();
+        source.ThreadPreviewPlacement = ThreadPreviewPlacement.Left;
+        source.DownloadsLayoutLocked = source.MediaLayoutLocked = source.ReaderMediaSidebarLayoutLocked = true;
+        source.TaggingPanelLayoutLocked = source.BooruMediaSidebarLayoutLocked = true;
+        source.DownloadsPanelDrag = source.MediaPanelDrag = false;
+        source.TaggingPanelStageWidth = 480;
+        source.ArchiveThreadListRight = true;
+        source.ArchiveIndexRetryMaxSeconds = 24;
+        source.ArchiveInventoryCacheKiB = 0;
+        source.DownloadsInspectorDockWidth = null;
+
+        JsonObject portable = SettingsTransfer.Export(source, "1.2.0");
+        // These two values are emitted by the parallel export fix.
+        portable[nameof(Config.InspectorSplitFacts)] = true;
+        portable[nameof(Config.MediaSidebarPostExpanded)] = true;
+        portable.Remove(nameof(Config.ArchiveThreadListHidden));
+        if (legacy)
+        {
+            portable.Remove(nameof(Config.DownloadsInspectorDockWidth));
+            portable.Remove(nameof(Config.MediaSidebarPostExpanded));
+            portable.Remove(nameof(Config.ArchiveInventoryCacheKiB));
+        }
+
+        int saves = 0;
+        using SettingsEditor editor = new(live, candidate =>
+        {
+            live.CopySettingsFieldsFrom(candidate.Clone());
+            return Task.CompletedTask;
+        }) { IsAvailable = true };
+        editor.Saved += (_, _) => saves++;
+        Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(portable.ToJsonString()).Settings);
+        editor.LoadPortableSettingsIntoDraft(imported);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.False(live.DownloadsLayoutLocked);
+        Assert.False(live.InspectorSplitFacts);
+        Assert.True(live.MediaPanelDrag);
+
+        editor.CancelChanges();
+        Assert.False(editor.HasUnsavedChanges);
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => saves == 1 && !editor.IsBusy, "settings saved after discarding import");
+        Assert.False(live.DownloadsLayoutLocked);
+        Assert.False(live.InspectorSplitFacts);
+        editor.LoadPortableSettingsIntoDraft(imported);
+        int previousCacheKiB = live.ArchiveInventoryCacheKiB;
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => saves == 2 && !editor.IsBusy, "imported layout and archive settings saved");
+
+        Assert.Equal(ThreadPreviewPlacement.Left, live.ThreadPreviewPlacement);
+        Assert.True(live.DownloadsLayoutLocked);
+        Assert.True(live.MediaLayoutLocked);
+        Assert.True(live.ReaderMediaSidebarLayoutLocked);
+        Assert.True(live.TaggingPanelLayoutLocked);
+        Assert.True(live.BooruMediaSidebarLayoutLocked);
+        Assert.False(live.DownloadsPanelDrag);
+        Assert.False(live.MediaPanelDrag);
+        Assert.Equal(480, live.TaggingPanelStageWidth);
+        Assert.True(live.ArchiveThreadListHidden);
+        Assert.True(live.ArchiveThreadListRight);
+        Assert.True(live.InspectorSplitFacts);
+        Assert.Equal(!legacy, live.MediaSidebarPostExpanded);
+        Assert.Equal(legacy ? 500d : (double?)null, live.DownloadsInspectorDockWidth);
+        Assert.Equal(24, live.ArchiveIndexRetryMaxSeconds);
+        Assert.Equal(legacy ? previousCacheKiB : 0, live.ArchiveInventoryCacheKiB);
+
+        live.DownloadsLayoutLocked = false;
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => saves == 3 && !editor.IsBusy, "unrelated settings saved");
+        Assert.False(live.DownloadsLayoutLocked);
+    });
 
     [Fact]
     public void ExportedSettingsImportIntoDraftOnlyAndDiscardRestoresSavedConfig() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
@@ -261,6 +342,7 @@ public sealed class SettingsTransferImportTests : IDisposable
     {
         string[] keys =
         [
+            "settings.transfer.exportNeedsSafeTarget",
             "settings.transfer.import",
             "settings.transfer.importTitle",
             "settings.transfer.imported",

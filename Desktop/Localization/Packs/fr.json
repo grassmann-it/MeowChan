@@ -1098,6 +1098,7 @@
     "settings.transfer.exportTitle": "Exporter les paramètres enregistrés (sans les modifications non enregistrées)",
     "settings.transfer.exportFileType": "Paramètres en JSON",
     "settings.transfer.exportFailed": "Les paramètres n’ont pas pu être exportés. Vérifiez la destination et réessayez. Votre brouillon de paramètres n’a été ni enregistré ni modifié.",
+    "settings.transfer.exportNeedsSafeTarget": "Choisissez un nouveau fichier ou un dossier local où les fichiers existants peuvent être remplacés en toute sécurité.",
     "settings.transfer.import": "Importer les paramètres dans le brouillon…",
     "settings.transfer.importTitle": "Importer les paramètres dans le brouillon (il faudra encore enregistrer)",
     "settings.transfer.imported": "Les paramètres ont été chargés dans le brouillon. Vérifiez les chemins et les raccourcis, puis cliquez sur Enregistrer pour les appliquer.",

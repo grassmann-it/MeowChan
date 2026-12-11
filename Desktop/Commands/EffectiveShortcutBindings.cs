@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.Json;
 using Avalonia.Input;
 using MeowChan.Desktop.Localization;
 
@@ -21,6 +22,12 @@ public sealed record ShortcutGesture(string Key, IReadOnlyList<string> Modifiers
         if (key.Length == 1 && char.IsAsciiDigit(key[0])) key = "D" + key;
         return new(key, Array.AsReadOnly(parts[..^1]));
     }
+
+    internal static ShortcutGesture Read(JsonElement gesture) => new(
+        gesture.GetProperty("Key").GetString()!,
+        Array.AsReadOnly(gesture.GetProperty("Modifiers").EnumerateArray().Select(modifier => modifier.GetString()!).ToArray()),
+        gesture.TryGetProperty("Symbol", out var symbol) ? symbol.GetString() : null);
+
     public KeyGesture Resolve(ShortcutPlatform platform)
     {
         KeyModifiers mods = KeyModifiers.None;
@@ -694,7 +701,7 @@ public sealed class EffectiveShortcutBindings
             foreach (string id in values.Keys.ToArray())
                 values[id] = values[id].Where(g => !IsSingleCharacterKey(g)).ToList().AsReadOnly();
         var issues = new List<ShortcutIssue>();
-        section = (section ?? new()).MigrateCommandAliases();
+        section = (section ?? new()).MigrateCommandAliases(os);
         if (!section.IsEditable) issues.Add(ShortcutIssue.FromReason("", new("unsupportedSchema", "Unsupported shortcut schema; defaults active / Unbekanntes Kürzelschema; Standards aktiv"), blocksSave: false));
         else
         {
@@ -714,11 +721,11 @@ public sealed class EffectiveShortcutBindings
                     var raw = entry.Value;
                     var mode = raw.GetProperty("Mode").GetString();
                     var array = raw.GetProperty("Gestures");
-                    if (array.GetArrayLength() > 8 || mode is not "Replace" and not "Unbound" || mode == "Unbound" && array.GetArrayLength() != 0 || mode == "Replace" && array.GetArrayLength() == 0) throw new ShortcutIssueReason("invalidMode", "Invalid binding mode / Ungültiger Belegungsmodus").ToException();
+                    if (array.GetArrayLength() > ShortcutBindingsSection.MaximumGestures || mode is not "Replace" and not "Unbound" || mode == "Unbound" && array.GetArrayLength() != 0 || mode == "Replace" && array.GetArrayLength() == 0) throw new ShortcutIssueReason("invalidMode", "Invalid binding mode / Ungültiger Belegungsmodus").ToException();
                     var gestures = new List<ShortcutGesture>();
                     foreach (var g in array.EnumerateArray())
                     {
-                        var gesture = new ShortcutGesture(g.GetProperty("Key").GetString()!, Array.AsReadOnly(g.GetProperty("Modifiers").EnumerateArray().Select(m => m.GetString()!).ToArray()), g.TryGetProperty("Symbol", out var symbol) ? symbol.GetString() : null);
+                        ShortcutGesture gesture = ShortcutGesture.Read(g);
                         if (InvalidIssueReason(gesture, os) is { } reason) throw reason.ToException();
                         if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.refresh" or "booru.search.watch" or "booru.search.download-all"
                             or "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next"

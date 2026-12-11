@@ -177,9 +177,7 @@ public sealed class SettingsExportUiTests
     {
         Config saved = new() { UrlTextExportLimitMiB = 7, SlashTagSuggestionCount = 14, VideoScrubCacheLimitMiB = 256 };
         Config snapshot = SettingsExportUi.CaptureSavedSnapshot(saved);
-        using var file = new MemoryFile();
-        // Simulate a pre-existing longer file: overwrite must not leave trailing content.
-        file.Bytes.Write(Enumerable.Repeat((byte)'X', 100_000).ToArray());
+        using var file = new MemoryFile { Bytes = new ExportStream { Failure = "truncate" } };
         var provider = new SaveProvider { Result = Task.FromResult<IStorageFile?>(file) };
         saved.UrlTextExportLimitMiB = 11;
         await SettingsExportUi.ExportSnapshotAsync(snapshot, provider, new DateTime(2026, 11, 14), CancellationToken.None);
@@ -189,10 +187,10 @@ public sealed class SettingsExportUiTests
         Assert.Null(file.WriteContext); // Task.Run does not inherit xUnit's/UI's SynchronizationContext.
         Assert.Equal(1, file.DisposeCalls);
         Assert.Null(file.DisposeContext);
-        Assert.Equal(new[] { "truncate", "write", "flush", "dispose" }, file.Bytes.Operations.Select(operation => operation.Name));
+        Assert.Equal(new[] { "write", "flush", "dispose" }, file.Bytes.Operations.Select(operation => operation.Name));
         Assert.All(file.Bytes.Operations, operation => Assert.Null(operation.Context));
         Assert.Equal(1, file.Bytes.DisposeCalls);
-        Assert.Equal("meowchan-settings-2026-11-14.json", provider.Options!.SuggestedFileName);
+        Assert.Equal("meowchan-settings-2026-11-14_00-00-00-000.json", provider.Options!.SuggestedFileName);
         JsonObject json = JsonNode.Parse(file.Bytes.ToArray())!.AsObject();
         Assert.Equal(7, json[nameof(Config.UrlTextExportLimitMiB)]!.GetValue<int>());
         Assert.Equal(14, json[nameof(Config.SlashTagSuggestionCount)]!.GetValue<int>());
@@ -200,6 +198,56 @@ public sealed class SettingsExportUiTests
         Assert.NotNull(json["ExportedBy"]);
         Assert.False(json.ContainsKey(nameof(Config.WindowWidth)));
         Assert.False(json.ContainsKey(nameof(Config.SourceMediaIntegrityPermissions)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExistingPathlessExportIsNeverOpenedForWriting(bool readable)
+    {
+        using var file = new MemoryFile { FailRead = !readable };
+        byte[] previous = Encoding.UTF8.GetBytes(SettingsTransfer.Export(new Config { RecheckTimer = 75 }).ToJsonString());
+        file.Bytes.Write(previous);
+        var provider = new SaveProvider { Result = Task.FromResult<IStorageFile?>(file) };
+
+        await Assert.ThrowsAsync<UnsafeFilePickerExportTargetException>(() => SettingsExportUi.ExportSnapshotAsync(
+            new Config(), provider, DateTime.UnixEpoch, CancellationToken.None));
+
+        Assert.Equal(0, file.WriteCalls);
+        Assert.Equal(1, file.DisposeCalls);
+        Assert.Equal(previous, file.Bytes.ToArray());
+    }
+
+    [Fact]
+    public async Task FailedLocalStagingKeepsPreviousExportAndSuccessfulRetryReplacesIt()
+    {
+        using TempDirectory folder = new();
+        string destination = Path.Combine(folder.Path, "settings.json");
+        byte[] previous = Encoding.UTF8.GetBytes(SettingsTransfer.Export(new Config { RecheckTimer = 75 }).ToJsonString());
+        await File.WriteAllBytesAsync(destination, previous);
+        using var file = new MemoryFile { Path = new Uri(destination) };
+        var provider = new SaveProvider { Result = Task.FromResult<IStorageFile?>(file) };
+        var failure = new IOException("Simulated short write to the stage.");
+        Config snapshot = new() { RecheckTimer = 120 };
+
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => SettingsExportUi.ExportSnapshotAsync(
+            snapshot, provider, DateTime.UnixEpoch, CancellationToken.None, async (stage, bytes, token) =>
+            {
+                await stage.WriteAsync(bytes[..1], token);
+                Assert.Equal(previous, await File.ReadAllBytesAsync(destination, token));
+                throw failure;
+            })));
+        Assert.Equal(previous, await File.ReadAllBytesAsync(destination));
+        Assert.Equal(destination, Assert.Single(Directory.GetFiles(folder.Path)));
+        Assert.Equal(0, file.WriteCalls);
+
+        using var retry = new MemoryFile { Path = new Uri(destination) };
+        await SettingsExportUi.ExportSnapshotAsync(snapshot, new SaveProvider { Result = Task.FromResult<IStorageFile?>(retry) },
+            DateTime.UnixEpoch, CancellationToken.None);
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(await File.ReadAllBytesAsync(destination)).Settings);
+        Assert.Equal(120, imported.RecheckTimer);
+        Assert.Equal(destination, Assert.Single(Directory.GetFiles(folder.Path)));
+        Assert.Equal(0, retry.WriteCalls);
     }
 
     [Fact]
@@ -286,7 +334,6 @@ public sealed class SettingsExportUiTests
     }
 
     [Theory]
-    [InlineData("truncate")]
     [InlineData("write")]
     [InlineData("flush")]
     [InlineData("dispose")]
@@ -410,8 +457,10 @@ public sealed class SettingsExportUiTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ar-SA");
-            FilePickerSaveOptions options = SettingsExportUi.SaveOptions(new DateTime(2026, 2, 3));
-            Assert.Equal("meowchan-settings-2026-02-03.json", options.SuggestedFileName);
+            DateTime now = new(2026, 2, 3, 14, 5, 6);
+            FilePickerSaveOptions options = SettingsExportUi.SaveOptions(now);
+            Assert.Equal("meowchan-settings-2026-02-03_14-05-06-000.json", options.SuggestedFileName);
+            Assert.NotEqual(options.SuggestedFileName, SettingsExportUi.SaveOptions(now.AddMilliseconds(1)).SuggestedFileName);
             Assert.Equal("json", options.DefaultExtension);
             Assert.Equal(true, options.ShowOverwritePrompt);
             Assert.Equal("*.json", Assert.Single(Assert.Single(options.FileTypeChoices!).Patterns!));
@@ -560,27 +609,29 @@ public sealed class SettingsExportUiTests
         public Task<IStorageFolder?> TryGetWellKnownFolderAsync(WellKnownFolder wellKnownFolder) => throw new NotSupportedException();
     }
 
-    // URI/Name/metadata APIs intentionally throw: the export must never query or reopen a path.
+    // The default URI models a pathless picker grant.
     private sealed class MemoryFile : IStorageFile
     {
         internal ExportStream Bytes { get; init; } = new();
         internal bool Disposed => DisposeCalls != 0;
         internal int DisposeCalls { get; private set; }
         internal bool FailOpen { get; init; }
+        internal bool FailRead { get; init; }
         internal int WriteCalls { get; private set; }
         internal SynchronizationContext? WriteContext { get; private set; }
         internal SynchronizationContext? DisposeContext { get; private set; }
         internal TaskCompletionSource OpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource? GateOpen { get; init; }
         public string Name => throw new NotSupportedException();
-        public Uri Path => throw new NotSupportedException();
+        public Uri Path { get; init; } = new("content://picker/settings.json");
         public bool CanBookmark => false;
         public void Dispose()
         {
             DisposeCalls++;
             DisposeContext = SynchronizationContext.Current;
         }
-        public Task<Stream> OpenReadAsync() => throw new NotSupportedException();
+        public Task<Stream> OpenReadAsync() => FailRead ? throw new NotSupportedException()
+            : Task.FromResult<Stream>(new MemoryStream(Bytes.ToArray(), writable: false));
         public async Task<Stream> OpenWriteAsync()
         {
             WriteCalls++;

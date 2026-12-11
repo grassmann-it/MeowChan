@@ -1098,6 +1098,7 @@
     "settings.transfer.exportTitle": "Exportar la configuración guardada (no incluye los cambios sin guardar)",
     "settings.transfer.exportFileType": "Configuración en JSON",
     "settings.transfer.exportFailed": "No se pudo exportar la configuración. Compruebe el destino y vuelva a intentarlo. El borrador de configuración no se ha guardado ni modificado.",
+    "settings.transfer.exportNeedsSafeTarget": "Elige un archivo nuevo o una carpeta local donde puedas reemplazar archivos de forma segura.",
     "settings.transfer.import": "Importar la configuración al borrador…",
     "settings.transfer.importTitle": "Importar la configuración al borrador (aún es necesario guardar)",
     "settings.transfer.imported": "La configuración se ha cargado en el borrador. Revise las rutas y los atajos y luego pulse Guardar para aplicarla.",

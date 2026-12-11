@@ -3257,7 +3257,9 @@ saved settings instead. Shortcut bindings have their own reset in the shortcut
 editor and are not changed by these section/all-settings reset actions.
 
 Under **More settings actions**, choose **Export saved settings…** and a destination.
-The suggested filename is `meowchan-settings-yyyy-MM-dd.json`. The export uses the
+The suggested filename is `meowchan-settings-yyyy-MM-dd_HH-mm-ss-fff.json`.
+MeowChan replaces existing files only where it can publish the complete export in
+one operation. If the destination cannot do that, choose a new file. The export uses the
 saved settings, even if another category has an invalid or unsaved draft. It does
 not save, discard or change that draft. The JSON includes `SchemaVersion` and
 `ExportedBy` but omits window geometry, first-run/notice state, integrity consent,
@@ -3287,7 +3289,9 @@ Abschnitts-/Gesamtaktionen ändern sie nicht.
 
 Wähle unter **Weitere Einstellungsaktionen** den Eintrag **Gespeicherte Einstellungen
 exportieren…** und ein Ziel. Der Dateivorschlag lautet
-`meowchan-settings-yyyy-MM-dd.json`. Exportiert werden die gespeicherten Einstellungen,
+`meowchan-settings-yyyy-MM-dd_HH-mm-ss-fff.json`. MeowChan ersetzt eine vorhandene
+Datei nur, wenn der vollständige Export in einem Schritt an ihre Stelle treten kann.
+Andernfalls wähle eine neue Datei. Exportiert werden die gespeicherten Einstellungen,
 auch bei einem ungültigen oder ungespeicherten Entwurf in einer anderen Kategorie.
 Der Entwurf wird weder gespeichert noch verworfen oder verändert. Die JSON-Datei
 enthält `SchemaVersion` und `ExportedBy`, aber keine Fenstergeometrie,

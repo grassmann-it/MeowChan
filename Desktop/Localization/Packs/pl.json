@@ -1113,6 +1113,7 @@
     "settings.transfer.exportTitle": "Eksport zapisanych ustawień (bez niezapisanych zmian)",
     "settings.transfer.exportFileType": "Ustawienia w formacie JSON",
     "settings.transfer.exportFailed": "Nie udało się wyeksportować ustawień. Sprawdź miejsce docelowe i spróbuj ponownie. Wersja robocza ustawień nie została zapisana ani zmieniona.",
+    "settings.transfer.exportNeedsSafeTarget": "Wybierz nowy plik lub folder lokalny, w którym można bezpiecznie zastąpić istniejące pliki.",
     "settings.transfer.import": "Importuj ustawienia do wersji roboczej…",
     "settings.transfer.importTitle": "Importuj ustawienia do wersji roboczej (nadal wymagane jest zapisanie)",
     "settings.transfer.imported": "Ustawienia zostały wczytane do wersji roboczej. Sprawdź ścieżki i skróty klawiszowe, a następnie kliknij Zapisz, aby je zastosować.",

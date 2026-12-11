@@ -1076,6 +1076,7 @@
     "settings.transfer.exportTitle": "保存済みの設定をエクスポート（未保存の変更は含まれません）",
     "settings.transfer.exportFileType": "設定のJSON",
     "settings.transfer.exportFailed": "設定をエクスポートできませんでした。保存先を確認して、もう一度試してください。設定の下書きは保存も変更もされていません。",
+    "settings.transfer.exportNeedsSafeTarget": "新しいファイルを指定するか、既存のファイルを安全に置き換えられるローカルフォルダーを選んでください。",
     "settings.transfer.import": "設定を下書きにインポート…",
     "settings.transfer.importTitle": "設定を下書きにインポート（反映には保存が必要です）",
     "settings.transfer.imported": "設定を下書きに読み込みました。パスとショートカットを確認してから、保存して適用してください。",

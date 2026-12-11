@@ -131,13 +131,14 @@ public partial class SettingsEditor
             await SettingsExportUi.ExportSnapshotAsync(snapshot, provider, DateTime.Now, cancellation);
         }
         catch (OperationCanceledException) { /* Closing or cancelling a picker is not an export error. */ }
-        catch (Exception)
+        catch (Exception error)
         {
             // A provider exception may contain a profile path. Neither display nor log it.
             if (!_isClosed && !cancellation.IsCancellationRequested)
             {
                 ErrorDetails = null;
-                SetErrorMessage("settings.transfer.exportFailed");
+                SetErrorMessage(error is UnsafeFilePickerExportTargetException
+                    ? "settings.transfer.exportNeedsSafeTarget" : "settings.transfer.exportFailed");
             }
         }
         finally
@@ -202,6 +203,7 @@ public partial class SettingsEditor
         using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         _personalAppearanceDraft = imported.PersonalAppearance;
         _importedBooruViewPreferences = imported.ImportedBooruViewPreferences;
+        _importedLayoutSettings = imported.ImportedLayoutSettings;
         _importedReadingFontSize = imported.ReadingFontSize;
         _readingFontSizeEdited = false;
         ResetInterfaceDraft(imported);
@@ -245,7 +247,7 @@ public partial class SettingsEditor
     }
 }
 
-/// <summary>Testable save-dialog boundary. No path conversion, persistence, or mutation of the editor draft.</summary>
+/// <summary>Exports a frozen snapshot to the destination authorized by the save dialog.</summary>
 internal static class SettingsExportUi
 {
     // Config.Clone is an editor-baseline operation, not a read-only snapshot: its compatibility
@@ -255,7 +257,7 @@ internal static class SettingsExportUi
     internal static FilePickerSaveOptions SaveOptions(DateTime date) => new()
     {
         Title = Texts.T("settings.transfer.exportTitle"),
-        SuggestedFileName = "meowchan-settings-" + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".json",
+        SuggestedFileName = "meowchan-settings-" + date.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture) + ".json",
         DefaultExtension = "json",
         ShowOverwritePrompt = true,
         FileTypeChoices = new[]
@@ -264,9 +266,8 @@ internal static class SettingsExportUi
         }
     };
 
-    // Only the IStorageFile returned by this Save picker authorizes a write/overwrite. Never reopen its path,
-    // choose an alternate target or retry a failed provider write. Unsupported save dialogs fail visibly.
-    internal static async Task ExportSnapshotAsync(Config snapshot, IStorageProvider provider, DateTime date, CancellationToken cancellation)
+    internal static async Task ExportSnapshotAsync(Config snapshot, IStorageProvider provider, DateTime date, CancellationToken cancellation,
+        Func<Stream, ReadOnlyMemory<byte>, CancellationToken, Task>? writeStageForTests = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!provider.CanSave) throw new NotSupportedException();
@@ -277,14 +278,10 @@ internal static class SettingsExportUi
             using (file)
             {
                 cancellation.ThrowIfCancellationRequested();
-                // Finish serialization before opening/truncating the authorized target. All I/O runs off the UI thread.
+                // Finish serialization before opening the authorized destination. All I/O runs off the UI thread.
                 byte[] bytes = Encoding.UTF8.GetBytes(SettingsTransfer.Export(snapshot).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 cancellation.ThrowIfCancellationRequested();
-                await using Stream stream = await file.OpenWriteAsync().ConfigureAwait(false);
-                if (stream.CanSeek) { stream.Position = 0; stream.SetLength(0); }
-                // After opening the target, finish and flush even if the editor closes, to avoid cancellation-torn JSON.
-                await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
-                await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                await AtomicFilePickerExport.WriteAsync(file, bytes, cancellation, writeStageForTests).ConfigureAwait(false);
             }
         // Ensure the delegate takes ownership of (and disposes) the file even if cancellation arrives before it starts.
         }, CancellationToken.None).ConfigureAwait(false);
