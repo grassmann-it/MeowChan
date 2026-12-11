@@ -525,7 +525,11 @@ public sealed class MediaFirstSidebarTests
                 Assert.Equal(new Thickness(8, 0), button.Padding);
                 Assert.Equal(Math.Ceiling(label.TextLayout.Width) + 40, button.Width);
             }
-            Assert.Equal(WorkspaceMetrics.InputHeight, gear.Bounds.Width);
+            StackPanel gearContent = Assert.IsType<StackPanel>(gear.Content);
+            Assert.All(gearContent.Children, child => Assert.True(child.IsEffectivelyVisible && child.Bounds.Width > 0));
+            Assert.Equal(2, gearContent.Children.Count);
+            Assert.Equal(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact, gear.Bounds.Width);
+            Assert.True(gearContent.Bounds.Width <= gear.Bounds.Width);
             Assert.Equal(default, gear.Padding);
             Assert.True(close.IsEffectivelyVisible);
             Assert.False(close.Focusable);
