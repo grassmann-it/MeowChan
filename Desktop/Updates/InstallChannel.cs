@@ -49,7 +49,10 @@ internal sealed record InstallFacts(OSPlatform Platform, string BaseDirectory, s
 internal sealed record InstallIdentity(string Channel, string Origin, string Commit, bool SelfUpdateEligible,
     string Reason, string? BuildRepository, string? BuildRunId)
 {
-    internal string FormatVersion(string version) => $"{version} · {Channel} · {Origin} · {Commit}";
+    internal string FormatVersion(string version, bool showUnspecifiedChannel = true) =>
+        !showUnspecifiedChannel && Channel == InstallChannel.None
+            ? $"{version} · {Origin} · {Commit}"
+            : $"{version} · {Channel} · {Origin} · {Commit}";
 }
 
 internal static class InstallChannelDetector

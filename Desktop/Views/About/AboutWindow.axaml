@@ -81,13 +81,17 @@
                                            IsVisible="{Binding #UpdateActionErrorText.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             </StackPanel>
                         </Border>
-                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
-                            <Button x:Name="ProjectLink" Classes="link" Tag="https://github.com/grassmann-it/MeowChan" Click="OnLinkClick"/>
-                            <Button x:Name="UserGuideLink" Classes="link" AutomationProperties.AutomationId="about.user-guide" Click="OnLinkClick"/>
-                            <Button x:Name="AuthorLink" Classes="link" Tag="https://github.com/grassmann-it" Click="OnLinkClick"/>
-                        </WrapPanel>
-                        <TextBlock x:Name="LicenseText"/>
-                        <Border Classes="dialog-section-card">
+                        <Border x:Name="ProjectLinksCard" Classes="dialog-section-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <WrapPanel x:Name="ProjectLinks" ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
+                                    <Button x:Name="ProjectLink" Classes="link" Tag="https://github.com/grassmann-it/MeowChan" Click="OnLinkClick"/>
+                                    <Button x:Name="UserGuideLink" Classes="link" AutomationProperties.AutomationId="about.user-guide" Click="OnLinkClick"/>
+                                    <Button x:Name="AuthorLink" Classes="link" Tag="https://github.com/grassmann-it" Click="OnLinkClick"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="LicenseText"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="SupportSection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="SupportTitle" Classes="section-title"/>
                                 <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
@@ -161,7 +165,7 @@
                                 </Expander>
                                 <TextBox x:Name="LicenseFullText" Grid.Row="1" Classes="mono" MinHeight="120" IsReadOnly="True" AcceptsReturn="True"
                                          FontFamily="{DynamicResource Workspace.Font.Mono}"
-                                         TextWrapping="Wrap" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                                         TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                             </Grid>
                         </Grid>
                     </DockPanel>

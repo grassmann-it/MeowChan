@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -7,6 +8,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -17,6 +19,15 @@ public sealed class AboutQuickWinTests : IDisposable
 
     public AboutQuickWinTests() => Texts.Initialize();
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage(_language); }
+
+    [Theory]
+    [InlineData(InstallChannel.None, "1.2.0 · local · a1b2c3d")]
+    [InlineData(InstallChannel.AppImage, "1.2.0 · appimage · local · a1b2c3d")]
+    public void AboutVersionOmitsOnlyTheUnspecifiedChannel(string channel, string expected)
+    {
+        InstallIdentity install = new(channel, "local", "a1b2c3d", false, "", null, null);
+        Assert.Equal(expected, install.FormatVersion("1.2.0", showUnspecifiedChannel: false));
+    }
 
     [Fact]
     public void AboutChromeUsesNormalTypeTabularFiguresAndBalancedActions() => BooruComponentDispatcher.Run(() =>
@@ -40,6 +51,17 @@ public sealed class AboutQuickWinTests : IDisposable
             Assert.Null(window.FindControl<TextBlock>("TaglineText"));
             Assert.Contains("tnum", version.Classes);
             Assert.Equal("folder", IconButtons.KeyOf(openLogFolder));
+            Assert.Equal(TextWrapping.NoWrap, licenseText.TextWrapping);
+            Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(licenseText));
+            Assert.Contains("THIRD‑PARTY‑NOTICES.md", window.FindControl<TextBlock>("LicenseText")!.Text);
+            Border linksCard = window.FindControl<Border>("ProjectLinksCard")!;
+            foreach (string card in new[] { "SupportSection", "CommunitySection" })
+            {
+                Border peer = window.FindControl<Border>(card)!;
+                Assert.Contains("dialog-section-card", linksCard.Classes);
+                Assert.Equal(peer.Bounds.Width, linksCard.Bounds.Width, 0);
+                Assert.Equal(peer.Padding, linksCard.Padding);
+            }
             Assert.Contains("mono", licenseText.Classes);
             Assert.Equal("Entwicklung unterstützen", window.FindControl<Button>("DonationLink")!.Content);
 
