@@ -19,14 +19,16 @@ public sealed class JournalTextSharingTests
         work.CommitIntent(new WorkResource { Url = Url, OutputRoot = profile.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
         for (int index = 0; index < 3; index++) Assert.True(work.CommitMedia(Row(profile.Path, index)));
 
-        IReadOnlyList<MediaWork> rows = work.LoadMedia(Url, 1);
+        WorkResource owner = Assert.Single(work.LoadResources());
+        IReadOnlyList<MediaWork> rows = work.LoadMedia(owner.Url, 1);
         Assert.Equal(3, rows.Count);
         MediaWork first = rows[0];
         foreach (MediaWork row in rows)
         {
             // Once per thread instead of once per row.
+            Assert.Same(owner.Url, row.ResourceUrl);
             Assert.Same(first.ResourceUrl, row.ResourceUrl);
-            Assert.Same(first.Variant, row.Variant);
+            Assert.Same("original", row.Variant);
             Assert.Same(first.TargetVolume, row.TargetVolume);
             Assert.Same(first.TargetVolume, row.VerificationReceipt!.Volume);
             Assert.Same(first.LocalOriginal!.ProfileIdentity, row.LocalOriginal!.ProfileIdentity);
@@ -38,6 +40,25 @@ public sealed class JournalTextSharingTests
             Assert.Same(row.CommittedAssetId, row.LocalOriginal.Sha256);
             Assert.Same(row.CommittedAssetId, row.ExpectedSha256);
         }
+    }
+
+    [Fact]
+    public void NonstandardVariantsRemainOrdinalAndTheArchivedReceiptsUseTheirCheckedOwner()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        work.CommitIntent(new WorkResource { Url = Url, OutputRoot = profile.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
+        foreach (var (index, variant) in new[] { (0, "Original"), (1, "Original"), (2, "original") })
+            Assert.True(work.CommitMedia(Row(profile.Path, index) with
+            { Variant = variant, AcquisitionRevisionKey = null, AttachmentReferences = [] }));
+
+        WorkResource owner = Assert.Single(work.LoadResources());
+        IReadOnlyList<MediaWork> rows = work.ReadCompletedArchiveReceipts(owner.Url, CancellationToken.None);
+        Assert.Equal(new[] { "Original", "Original", "original" }, rows.Select(row => row.Variant));
+        Assert.Same(rows[0].Variant, rows[1].Variant);
+        Assert.Same("original", rows[2].Variant);
+        Assert.All(rows, row => Assert.Same(owner.Url, row.ResourceUrl));
     }
 
     [Fact]

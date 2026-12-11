@@ -50,9 +50,11 @@ internal static class JournalText
     }
 
     /// <summary>The same row with its repeated text shared; the given instance when nothing can be shared.</summary>
-    internal static MediaWork Share(MediaWork media)
+    internal static MediaWork Share(MediaWork media, string? checkedOwnerUrl = null)
     {
-        string url = Pool(media.ResourceUrl), variant = Pool(media.Variant);
+        // The checked owner string also shares across a batch when the process pool is full.
+        string url = Pool(checkedOwnerUrl ?? media.ResourceUrl);
+        string variant = media.Variant == "original" ? "original" : Pool(media.Variant);
         string? volume = media.TargetVolume == null ? null : Pool(media.TargetVolume);
         string? expectedSha256 = Same(media.ExpectedSha256, media.CommittedAssetId) ? media.CommittedAssetId : media.ExpectedSha256;
         VerifiedMediaReceipt? verification = Share(media.VerificationReceipt, media);

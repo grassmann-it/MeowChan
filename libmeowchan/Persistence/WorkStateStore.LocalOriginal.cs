@@ -133,7 +133,7 @@ public sealed partial class WorkStateStore
                         MediaWorkKey key = new(rows.GetString(0), rows.GetInt64(1), rows.GetString(2), rows.GetString(3), rows.GetString(4));
                         if (MediaWorkKey.Of(media) == key && media.Status == MediaWorkStatus.Succeeded
                             && media.CommittedAssetId != null && media.LocalOriginal?.Sha256 == sha256)
-                            candidates.Add(media);
+                            candidates.Add(JournalText.Share(media, key.Url));
                     }
                 }
                 catch (SqliteException)
