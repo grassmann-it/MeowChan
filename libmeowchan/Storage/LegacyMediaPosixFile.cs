@@ -268,7 +268,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     public void Purge() => throw new PlatformNotSupportedException(
         "POSIX cannot exclusively unlink this opened original by file identity.");
 
-    internal static void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+    internal static void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
     {
         if (parked.Phase != LegacyTrashPhase.Parked) throw new LegacyTrashRecoveryRequiredException();
         LegacyTrashService.ValidateSnapshot(parked.Snapshot);
@@ -291,17 +291,14 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         if (ReadHandle(file.SafeFileHandle) != entry || ReadEvidence(file, token) != expected)
             throw new LegacyTrashRecoveryRequiredException();
 
-        // Check syncing support and ownership before recording intent, then recheck the
-        // names and held object at the destructive boundary after the durable write.
+        VerifyNamesAndIdentity();
+        if (commitIntent == null) return;
+
+        // Test syncing support before recording intent, then repeat validation at the destructive boundary.
         FlushDirectory(stage);
-        RequireAttachedStage();
-        RequireVacantOriginal();
         commitIntent();
         if (ReadEvidence(file, token) != expected) throw new LegacyTrashRecoveryRequiredException();
-        RequireAttachedStage();
-        RequireVacantOriginal();
-        if (ReadHandle(file.SafeFileHandle) != entry || ReadAt(stage, name) != entry)
-            throw new LegacyTrashRecoveryRequiredException();
+        VerifyNamesAndIdentity();
         token.ThrowIfCancellationRequested();
         // The private directory excludes other users. A same-UID process can still race
         // this name-based syscall, so an ambiguous result must never commit a tombstone.
@@ -312,6 +309,14 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         FlushDirectory(stage);
         RequireAttachedStage();
         if (ReadAt(stage, name) is not null) throw new LegacyTrashRecoveryRequiredException();
+
+        void VerifyNamesAndIdentity()
+        {
+            RequireAttachedStage();
+            RequireVacantOriginal();
+            if (ReadHandle(file.SafeFileHandle) != entry || ReadAt(stage, name) != entry)
+                throw new LegacyTrashRecoveryRequiredException();
+        }
 
         void RequireAttachedStage()
         {

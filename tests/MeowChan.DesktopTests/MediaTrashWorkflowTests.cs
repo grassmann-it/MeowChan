@@ -469,7 +469,9 @@ public sealed class MediaTrashWorkflowTests
             payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
             bytes = await File.ReadAllBytesAsync(payload);
             string unrelated = Path.Combine(parked.Payload.AbsoluteDirectory, "unrelated.bin");
+            Assert.Single(await host.VerifyParkedTrashForPurgeAsync([parked], default));
             await File.WriteAllBytesAsync(unrelated, [4, 2]);
+            Assert.Empty(await host.VerifyParkedTrashForPurgeAsync([parked], default));
             await Assert.ThrowsAsync<LegacyTrashRecoveryRequiredException>(() => host.PurgeLegacyTrashAsync(parked));
             Assert.Equal(LegacyTrashPhase.Parked, await host.ReadVisibleLegacyTrashPhaseAsync(parked));
             Assert.Equal(bytes, await File.ReadAllBytesAsync(payload));

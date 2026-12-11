@@ -500,9 +500,10 @@ public sealed class LegacyTrashServiceTests
         }
 
         public bool CanPurge => true;
-        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        public void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
         {
             using ILegacyTrashFile file = OpenVerified(parked.Payload, parked.Snapshot.Evidence, token)!;
+            if (commitIntent == null) return;
             commitIntent();
             file.Purge();
         }

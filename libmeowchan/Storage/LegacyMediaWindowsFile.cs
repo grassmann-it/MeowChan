@@ -185,7 +185,7 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             throw new IOException("The former trash name is occupied after purge.");
     }
 
-    internal static void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+    internal static void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
     {
         if (parked.Phase != LegacyTrashPhase.Parked) throw new LegacyTrashRecoveryRequiredException();
         LegacyTrashService.ValidateSnapshot(parked.Snapshot);
@@ -199,12 +199,21 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
         using SafeFileHandle original = OpenDirectory(snapshot.Original.AbsoluteDirectory, 0, snapshot.Original.DirectoryIdentity);
         using LegacyMediaWindowsFile payload = OpenVerified(parked.Payload, snapshot.Evidence, token)
             ?? throw new LegacyTrashRecoveryRequiredException();
+        VerifyNames();
+        payload.RequireConfirmedFile();
+        if (commitIntent == null) return;
+
         commitIntent();
-        if (!HasOnlyEntries(stage, allowPayload: true)) throw new LegacyTrashRecoveryRequiredException();
-        if (InspectRelative(original, snapshot.Original.Name).Kind != LegacyTrashEntryKind.Missing)
-            throw new LegacyTrashNameConflictException();
+        VerifyNames();
         payload.Purge(token);
         if (!HasOnlyEntries(stage)) throw new LegacyTrashRecoveryRequiredException();
+
+        void VerifyNames()
+        {
+            if (!HasOnlyEntries(stage, allowPayload: true)) throw new LegacyTrashRecoveryRequiredException();
+            if (InspectRelative(original, snapshot.Original.Name).Kind != LegacyTrashEntryKind.Missing)
+                throw new LegacyTrashNameConflictException();
+        }
     }
 
     internal static SafeFileHandle OpenRelocationDirectory(string path, string expectedIdentity, bool forDeletion = false)

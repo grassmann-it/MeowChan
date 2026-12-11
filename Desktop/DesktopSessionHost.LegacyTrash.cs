@@ -101,7 +101,8 @@ internal sealed partial class DesktopSessionHost
                 try
                 {
                     AuthorizeLegacyTrashPurge(entry, row, token);
-                    if (LegacyTrash.IsParkedPayloadPresent(row)) verified.Add(entry);
+                    LegacyTrash.VerifyParkedForPurge(row, token);
+                    verified.Add(row);
                 }
                 catch (Exception error) when (IsMediaTrashError(error))
                 {

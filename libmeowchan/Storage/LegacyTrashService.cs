@@ -152,15 +152,10 @@ internal sealed class LegacyTrashService
         token.ThrowIfCancellationRequested();
         _lease.EnsureDirectoryIdentity();
         LegacyTrashEntry parked = RequireParked(id);
-        RequireRoot(parked.Snapshot);
-        var relocation = new StorageRelocationJournal(_lease);
-        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Original.AbsoluteDirectory);
-        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Root);
-        if (_backend.Inspect(parked.Snapshot.Original).Kind != LegacyTrashEntryKind.Missing)
-            throw new LegacyTrashNameConflictException();
+        RequirePurgeLocation(parked);
         LegacyTrashEntry purging = parked with { Phase = LegacyTrashPhase.Purging };
         RequireParkedPayloadIdentity(parked, () => authorize(parked));
-        _backend.PurgeParked(parked, () =>
+        _backend.CheckOrPurgeParked(parked, () =>
         {
             authorize(parked);
             token.ThrowIfCancellationRequested();
@@ -171,6 +166,25 @@ internal sealed class LegacyTrashService
         _store.Update(purging, purging with { Phase = LegacyTrashPhase.Purged });
         return true;
     });
+
+    internal void VerifyParkedForPurge(LegacyTrashEntry parked, CancellationToken token)
+    {
+        RequirePurgeEnabled();
+        token.ThrowIfCancellationRequested();
+        _lease.EnsureDirectoryIdentity();
+        RequirePurgeLocation(parked);
+        _backend.CheckOrPurgeParked(parked, commitIntent: null, token);
+    }
+
+    private void RequirePurgeLocation(LegacyTrashEntry parked)
+    {
+        RequireRoot(parked.Snapshot);
+        var relocation = new StorageRelocationJournal(_lease);
+        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Original.AbsoluteDirectory);
+        relocation.RequireNoSwitchingDirectory(parked.Snapshot.Root);
+        if (_backend.Inspect(parked.Snapshot.Original).Kind != LegacyTrashEntryKind.Missing)
+            throw new LegacyTrashNameConflictException();
+    }
 
     internal IReadOnlyList<LegacyTrashEntry> PurgeExpired(IEnumerable<LegacyTrashEntry> visible,
         Func<MediaTrashPolicy> readPolicy, DateTimeOffset now, Action<LegacyTrashEntry, LegacyTrashEntry> authorize,
@@ -590,10 +604,10 @@ internal sealed class LegacyTrashService
             => OperatingSystem.IsWindows() ? LegacyMediaWindowsFile.OpenVerified(location, expected, token)
                 : LegacyMediaPosixFile.OpenVerified(location, expected, token);
 
-        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        public void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
         {
-            if (OperatingSystem.IsWindows()) LegacyMediaWindowsFile.PurgeParked(parked, commitIntent, token);
-            else LegacyMediaPosixFile.PurgeParked(parked, commitIntent, token);
+            if (OperatingSystem.IsWindows()) LegacyMediaWindowsFile.CheckOrPurgeParked(parked, commitIntent, token);
+            else LegacyMediaPosixFile.CheckOrPurgeParked(parked, commitIntent, token);
         }
     }
 }

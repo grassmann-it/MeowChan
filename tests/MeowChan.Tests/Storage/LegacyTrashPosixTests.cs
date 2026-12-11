@@ -203,6 +203,9 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         service.EnablePurgeForTests();
         Assert.True(service.CanPurge);
         Assert.False(LegacyTrashService.SupportsAutomaticRetention);
+        service.VerifyParkedForPurge(parked, default);
+        Assert.Equal(parked.Snapshot.Evidence, EvidenceAt(parked.Payload));
+        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
         service.Purge(parked.Id, current => Assert.Equal(parked.Id, current.Id), admission, default);
 
         Assert.Equal(LegacyTrashPhase.Purged, new LegacyTrashService(lease).FindByOriginalPath(files.OriginalPath)?.Phase);
@@ -285,6 +288,9 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
             }
             byte[] previousPayload = File.ReadAllBytes(payload);
             service.EnablePurgeForTests();
+            Exception? rejected = Record.Exception(() => service.VerifyParkedForPurge(parked, default));
+            Assert.True(rejected is IOException or InvalidDataException, change);
+            Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
             Exception? error = Record.Exception(() => service.Purge(parked.Id, _ => { }, admission, default));
             Assert.True(error is IOException or InvalidDataException, change);
             Assert.Equal(previousPayload, File.ReadAllBytes(payload));
@@ -567,14 +573,14 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         Action? purgeCheckpoint = null, bool afterUnlink = false) : ILegacyTrashBackend
     {
         public bool CanPurge => purgeCheckpoint != null;
-        public void PurgeParked(LegacyTrashEntry parked, Action commitIntent, CancellationToken token)
+        public void CheckOrPurgeParked(LegacyTrashEntry parked, Action? commitIntent, CancellationToken token)
         {
-            LegacyMediaPosixFile.PurgeParked(parked, () =>
+            LegacyMediaPosixFile.CheckOrPurgeParked(parked, commitIntent == null ? null : () =>
             {
                 commitIntent();
                 if (!afterUnlink) purgeCheckpoint?.Invoke();
             }, token);
-            if (afterUnlink) purgeCheckpoint?.Invoke();
+            if (commitIntent != null && afterUnlink) purgeCheckpoint?.Invoke();
         }
         public string CaptureDirectoryToken(string directory) => LegacyMediaPosixFile.CaptureDirectoryToken(directory);
         public string CreateStageDirectory(string directory, string token, string name) =>
