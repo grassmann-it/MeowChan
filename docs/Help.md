@@ -523,8 +523,8 @@ newest saved place elsewhere.
 
 Primary actions stay at the left of the toolbar; presentation controls sit at the
 right when there is room. In Archive these are **Columns** and the compact
-**List/Table** pair; in Downloads, **Choose columns** and **Show details**; in
-Tagging, **Choose columns**, **List/Grid** and **Help**.
+**List/Table** pair. Downloads has **View** and **Details**. Tagging has **View**,
+**List/Grid** and **Help**.
 
 Actions stay directly on the toolbar as long as they fit, so a wide window shows
 more of them than a narrow one. Only when the width runs out do actions move
@@ -822,7 +822,7 @@ https://boards.4chan.org/g/thread/123,https://boards.4chan.org/g/thread/456
    [board preview](#board-admission-and-exclusions) opens by default. Review which
    threads are checked, then choose **Apply all boards and watch** when ready.
 
-In **Downloads**, **Copy list URLs (n)** sits to the left of **Choose columns…**
+In **Downloads**, **Copy list URLs (n)** sits to the left of **View**
 and moves into the list toolbar’s **…** menu in a narrow layout. It copies URLs
 from the active **Threads** or **Boards** tab, each URL once and one per line.
 With a filter active, **Copy result URLs (n)** copies only the matching entries.
@@ -830,6 +830,18 @@ You can also focus the **Threads** list, check or clear its filter, and use **Ct
 (**⌘A** then **⌘C** on macOS). The selection is scoped to the active tab and
 filter. Adding a watch by URL starts from the source as it is now. GChan’s
 download progress, already downloaded IDs and saved posts stay in GChan.
+
+In Downloads, open **View** (**Alt+V**) to choose columns for the current table
+under **Rows** and to place or lock the details panel under **Arrange**. The
+**Details** button still opens and closes the panel. Its ⋯ menu offers placement,
+**Lock layout** and **More view options…**. **Reset view** resets the current
+table’s columns and, when layout is unlocked, the details panel’s placement and size.
+
+**Deutsch:** **Ansicht** (**Alt+V**) bündelt die Spalten der aktiven Tabelle
+unter **Zeilen** und die Position und Sperre des Detailbereichs unter
+**Anordnen**. **Details** klappt den Bereich auf und zu. Sein ⋯ bietet die
+Positionen, **Layout sperren** und **Weitere Ansichtsoptionen…**. **Ansicht
+zurücksetzen** stellt die Spalten wieder her. Bei entsperrtem Layout setzt es auch Position und Größe des Detailbereichs zurück.
 
 #### Bring over saved files
 
@@ -1027,6 +1039,17 @@ Quellenautorisierung, Plugin-Aktivierung oder Suchbeobachtungspause. Quellen,
 Suchbeobachtungen und Downloads laufen nach ihren bisherigen Pausen-, Cooldown- und
 Verfügbarkeitsregeln weiter. Anzeigen setzt keine pausierte Suchbeobachtung automatisch
 fort, sendet keine Suche und umgeht diese Regeln nicht.
+
+**View** (**Alt+V**) opens the display options next to **Details**. In **Grid**,
+use **Tiles** to change size, thumbnail fit and when tile information appears.
+Right-click **List / Grid / Gallery** for the same choices. Tile information
+set to **On hover** also appears when the tile has keyboard focus.
+
+**Deutsch:** **Ansicht** (**Alt+V**) öffnet die Optionen neben **Details**. Im
+**Raster** stellst du unter **Kacheln** Größe, Zuschnitt und Sichtbarkeit der
+Kachel-Infos ein. Ein Rechtsklick auf **Liste / Raster / Galerie** führt zu
+denselben Optionen. Bei **Überfahren** erscheinen Kachel-Infos auch am
+Tastaturfokus.
 
 #### Content profiles and preview privacy
 
@@ -2316,13 +2339,17 @@ und **Esc** schließt die Bühne.
 
 ### Gallery filmstrip / Filmstreifen in der Galerie
 
-**English:** Press **Shift+L** to show or hide the filmstrip. The gallery layout
-menu places it at the top or bottom. **Show in thread** opens the current
+**English:** Press **Shift+L** to show or hide the filmstrip. Open **View**
+(**Alt+V**, or **More → View** in compact layouts). **Show** controls the
+filmstrip, tools, info line and hints. **Arrange** places the filmstrip at the
+top or bottom. **Show in thread** opens the current
 medium’s post in the Reader. **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens the tag
 input for the current medium after the tag panel has been collapsed.
 
-**Deutsch:** **Umschalt+L** zeigt oder verbirgt den Filmstreifen. Im Layout-Menü
-der Galerie lässt er sich oben oder unten platzieren. **Im Thread anzeigen**
+**Deutsch:** **Umschalt+L** zeigt oder verbirgt den Filmstreifen. Öffne
+**Ansicht** (**Alt+V**, in kompakten Leisten über **Mehr → Ansicht**).
+**Anzeigen** steuert Filmstreifen, Werkzeuge, Infozeile und Hinweise.
+Unter **Anordnen** platzierst du den Filmstreifen oben oder unten. **Im Thread anzeigen**
 öffnet den Post des aktuellen Mediums im Reader. **Strg+Umschalt+T** (**⌘⇧T**
 auf macOS) öffnet nach dem Einklappen des Tag-Panels wieder die Tag-Eingabe für
 das aktuelle Medium.
@@ -4023,14 +4050,20 @@ rather than silently skipping files. Video autoplay also applies to the first or
 manually selected video with saved Slideshow mode, without starting automatic next.
 Seeking and volume changes preserve whether the video was playing or paused.
 
-In the gallery’s slideshow settings, **Order** offers **As in the view**,
+In the gallery, **View → Playback** contains the slideshow settings. The arrow
+beside the slideshow button opens the same flyout on **Playback**. Choose
+**All settings…** for seconds per image, minimum video duration and repeat
+count. **Order** offers **In order**,
 **Reverse** and **Shuffle**. Shuffle starts with the current item and plays
 each loaded item once. Enable **Picture only**, then start the slideshow to
 hide the panels, controls and pointer. Press **Esc** or click the picture to
 pause and bring the controls back.
 
-In den Diashow-Einstellungen der Galerie bietet **Reihenfolge** die Auswahl
-**Wie in der Ansicht**, **Rückwärts** und **Zufällig**. Die zufällige Wiedergabe
+In der Galerie stehen die Diashow-Einstellungen unter **Ansicht →
+Wiedergabe**. Der Pfeil am Diashow-Knopf öffnet dasselbe Flyout bei
+**Wiedergabe**. Sekunden pro Bild, Mindestdauer und Durchläufe erreichst du
+über **Alle Einstellungen…**. **Reihenfolge** bietet **Der Reihe nach**,
+**Rückwärts** und **Zufällig**. Die zufällige Wiedergabe
 beginnt beim aktuellen Medium und spielt jedes geladene Medium einmal. Aktiviere
 **Nur Bild** und starte die Diashow, um Seitenleisten, Bedienelemente und
 Mauszeiger auszublenden. **Esc** oder ein Klick aufs Bild pausiert die Diashow
@@ -5108,6 +5141,15 @@ storage limits are under **Storage and limits**.
 
 Open **Tagging** (German: **Taggen**) with its footer button right after Media (in Barebones under **More**) to see queue progress,
 the shared stamp editor and entries marked **Open**, **Finished** or **Skipped**.
+Open **View** (**Alt+V**) to show, place or lock the media sidebar. **Rows**
+controls thumbnails in **List**. The **List / Grid** and media sidebar
+buttons are available directly on the toolbar.
+
+**Deutsch:** **Ansicht** (**Alt+V**) bietet die Medienleiste, ihre Position und
+die Layoutsperre. Unter **Zeilen** schaltest du in der **Liste** die
+Vorschaubilder ein oder aus. **Liste / Raster** und der Leistenknopf sind
+direkt erreichbar.
+
 **Start tagging** or **Continue tagging (no. n)** opens a gallery walk over open entries. It gives the picture room with a compact filmstrip
 below it and the queue decisions in reach. The walk uses the open entries shown by the current group and filter.
 Choose **Open** or **All entries** when reviewing finished or skipped entries and you want to start tagging open entries.

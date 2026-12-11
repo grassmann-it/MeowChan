@@ -325,7 +325,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (!_syncingView) SetResultView(_viewToggle.SelectedIndex switch { 1 => BooruResultView.Grid, 2 => BooruResultView.Gallery, _ => BooruResultView.List }, save: true);
         };
-        _viewBar.Children.AddRange([_sizeGroup, _viewToggle, _panelSlot]);
+        _viewBar.Children.AddRange([_sizeGroup, _viewToggle, _viewOptionsButton, _panelSlot]);
         _panelSlot.Children.Add(_mediaToggle);
         foreach ((ToggleButton button, ToolbarLabel label, _) in ResultSegments())
         {
@@ -338,7 +338,10 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderResultViewBar(BooruSearchView view)
     {
-        _viewBar.IsVisible = !view.Rows.IsEmpty || CanPage(view);
+        _viewBar.IsVisible = IsCurrentSearchSurface();
+        _viewToggle.IsVisible = !view.Rows.IsEmpty || CanPage(view);
+        ViewFlyout.LocalizeTrigger(_viewOptionsButton, _viewOptionsLabel, "booru.view", "booru");
+        _booruView?.Refresh();
         foreach ((ToggleButton button, ToolbarLabel content, string key) in ResultSegments())
         {
             string label = Texts.T(key);

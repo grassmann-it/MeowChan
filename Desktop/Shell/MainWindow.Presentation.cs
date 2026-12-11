@@ -889,7 +889,9 @@ public partial class MainWindow
         if (closingFromInspector && !IsDownloadsWatcherTab && DetailsToggleButton.IsEffectivelyVisible) DetailsToggleButton.Focus();
     }
 
-    private void ToggleWorkspaceDetails()
+    private void ToggleWorkspaceDetails() => ToggleDownloadsDetails(focusContent: true);
+
+    private void ToggleDownloadsDetails(bool focusContent)
     {
         bool closing = DownloadsDetailsVisible;
         if (IsDownloadsWatcherTab)
@@ -911,7 +913,7 @@ public partial class MainWindow
         _workspaceInspectorVisible = !closing;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
-        if (!closing)
+        if (!closing && focusContent)
         {
             FocusFailedCheckOnDetailsOpen();
             RequestInspectorPostFocus();
@@ -922,7 +924,7 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized || !ReferenceEquals(e.Source, DownloadsTabs)) return;
         ClearCopyListUrlsStatus();
-        DownloadsColumnsButton.ContextMenu?.Close();
+        _downloadsView.Hide();
         RefreshDownloadSearchPresentation();
         UpdateWorkspaceLayout();
         RefreshWorkspaceInspector();

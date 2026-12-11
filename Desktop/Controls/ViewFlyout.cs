@@ -11,13 +11,15 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
 internal enum ViewRowKind { Switch, Segment, Chips, Combo }
-internal sealed record ViewRow(string Label, ViewRowKind Kind, IReadOnlyList<LayoutMenuRow> Options, bool Stacked = false)
+internal sealed record ViewRow(string Label, ViewRowKind Kind, IReadOnlyList<LayoutMenuRow> Options, bool Stacked = false,
+    string? Note = null)
 {
     internal static ViewRow Switch(LayoutMenuRow option) => new(option.Label, ViewRowKind.Switch, [option]);
 }
@@ -43,17 +45,22 @@ internal sealed class ViewFlyout
     private readonly List<Action<ViewRow>> _refreshRows = [];
     private readonly Dictionary<string, Control> _editors = new(StringComparer.Ordinal);
     private Button? _reset;
+    private Button? _settings;
+    private readonly List<TextBlock> _titles = [];
     private TextBlock? _resetReason;
     private bool _refreshing, _restoreFocus, _disposed;
     private NavigationMethod _method;
+    private long _openRevision;
+    private IInputElement? _focusAtOpen;
 
-    internal ViewFlyout(string name, Func<ViewFlyoutModel> read, Action<LayoutMenuRow> apply, string allKey, Action all)
+    internal ViewFlyout(string name, Func<ViewFlyoutModel> read, Action<LayoutMenuRow> apply, string allKey, Action all,
+        bool aboveAnchor = false)
     {
         _read = read;
         _apply = apply;
         _allKey = allKey;
         _all = all;
-        Surface = new StackPanel { Name = name, Spacing = 12 };
+        Surface = new StackPanel { Name = name, Spacing = WorkspaceMetrics.Space12 };
         KeyboardNavigation.SetTabNavigation(Surface, KeyboardNavigationMode.Cycle);
         ScrollViewer viewport = new()
         {
@@ -61,7 +68,12 @@ internal sealed class ViewFlyout
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        Flyout = new Flyout { Content = viewport, Placement = PlacementMode.BottomEdgeAlignedRight, VerticalOffset = 8 };
+        Flyout = new Flyout
+        {
+            Content = viewport,
+            Placement = aboveAnchor ? PlacementMode.TopEdgeAlignedRight : PlacementMode.BottomEdgeAlignedRight,
+            VerticalOffset = aboveAnchor ? -WorkspaceMetrics.Space8 : WorkspaceMetrics.Space8
+        };
         Flyout.FlyoutPresenterClasses.Add("workspace-view-flyout");
         Flyout.Popup.ShouldUseOverlayLayer = true;
         Flyout.Bind(PopupFlyoutBase.OverlayInputPassThroughElementProperty, Flyout.GetObservable(FlyoutBase.TargetProperty));
@@ -72,38 +84,70 @@ internal sealed class ViewFlyout
                 cancel.Cancel = true;
                 return;
             }
+            ++_openRevision;
             _restoreFocus = true;
             _method = NavigationMethod.Tab;
             if (Flyout.Target is { } target)
             {
+                _focusAtOpen = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
                 _method = WorkspaceFocusInput.ForTransfer(target);
                 if (TopLevel.GetTopLevel(target) is { } root &&
-                    target.TranslatePoint(new Point(0, target.Bounds.Height), root) is { } edge)
-                    viewport.MaxHeight = Math.Max(96, root.ClientSize.Height - edge.Y - 36);
+                    target.TranslatePoint(new Point(0, aboveAnchor ? 0 : target.Bounds.Height), root) is { } edge)
+                    viewport.MaxHeight = Math.Max(96, (aboveAnchor ? edge.Y : root.ClientSize.Height - edge.Y) - 36);
             }
             viewport.Offset = default;
             Build();
         };
-        Flyout.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        Flyout.Opened += (_, _) =>
         {
-            if (IsOpen) _editors.Values.FirstOrDefault(control => control.IsEffectivelyEnabled)?.Focus(_method);
-        }, DispatcherPriority.Loaded);
+            Texts.Changed += OnLanguageChanged;
+            long revision = _openRevision;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!IsOpen || revision != _openRevision || Flyout.Target is not { } target) return;
+                IInputElement? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
+                if (focus is Visual focused && !ReferenceEquals(focus, _focusAtOpen) && !ReferenceEquals(focus, target)
+                    && focused is not TopLevel && !Surface.IsVisualAncestorOf(focused) && !focused.IsVisualAncestorOf(Surface)) return;
+                Control? preferred = InitialEditor?.Invoke(target) is { } id ? EditorOf(id) : null;
+                (preferred is { IsEffectivelyEnabled: true } ? preferred : TabStops().FirstOrDefault())?.Focus(_method);
+            }, DispatcherPriority.Loaded);
+        };
         Flyout.Closed += (_, _) =>
         {
-            if (_restoreFocus && Flyout.Target is { IsEffectivelyVisible: true } target)
-                target.Focus(WorkspaceFocusInput.Current == NavigationMethod.Pointer ? NavigationMethod.Pointer : _method);
+            Texts.Changed -= OnLanguageChanged;
+            ++_openRevision;
+            if (!_restoreFocus || Flyout.Target is not { IsEffectivelyVisible: true } target) return;
+            IInputElement? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
+            if (focus is Control control && control is not TopLevel && control.IsAttachedToVisualTree()
+                && !ReferenceEquals(focus, _focusAtOpen) && !Surface.IsVisualAncestorOf(control)) return;
+            target.Focus(WorkspaceFocusInput.Current == NavigationMethod.Pointer ? NavigationMethod.Pointer : _method);
         };
         Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None ||
+            if (e.KeyModifiers != KeyModifiers.None ||
                 _editors.Values.OfType<ComboBox>().Any(combo => combo.IsDropDownOpen)) return;
-            e.Handled = true;
-            Hide();
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                Hide();
+            }
+            else if (e.Key is Key.Up or Key.Down && e.Source is not ComboBox)
+            {
+                Control[] stops = TabStops().ToArray();
+                if (stops.Length == 0) return;
+                int current = Array.FindIndex(stops, stop => stop.IsKeyboardFocusWithin);
+                int next = current < 0
+                    ? (e.Key == Key.Down ? 0 : stops.Length - 1)
+                    : (current + (e.Key == Key.Down ? 1 : stops.Length - 1)) % stops.Length;
+                stops[next].Focus(NavigationMethod.Directional);
+                e.Handled = true;
+            }
         }, RoutingStrategies.Tunnel);
     }
 
     internal Flyout Flyout { get; }
     internal StackPanel Surface { get; }
+    internal Func<Control?, string?>? InitialEditor { get; set; }
     internal bool IsOpen => Flyout.IsOpen;
     internal void Show(Control anchor)
     {
@@ -120,13 +164,25 @@ internal sealed class ViewFlyout
     internal ViewFlyoutModel Model => _read();
     internal Control? EditorOf(string id) => _editors.GetValueOrDefault(id);
 
+    private IEnumerable<Control> TabStops() => _editors.Values.Distinct()
+        .Where(control => control.IsEffectivelyEnabled && KeyboardNavigation.GetIsTabStop(control));
+
+    internal void BindTrigger(Button button)
+    {
+        PopupToggle.BindFlyout(button, Flyout);
+        button.Focusable = true;
+    }
+
     internal static void SetTrigger(Button button, TextBlock label)
     {
         IconButtons.Record(button, Icon);
         button.Content = new IconLabel(CommandBindings.ButtonIcon(Icon, 16, label, byKey: true),
-            label, trailingIcon: WorkspaceIcons.CreateMenuChevron(label));
+            label, trailingIcon: WorkspaceIcons.CreateMenuChevron(label)) { LabelGap = WorkspaceMetrics.Space4 };
         button.Focusable = true;
     }
+
+    internal static ViewRow Placement(string label, LayoutMenuModel menu) => new(label, ViewRowKind.Segment,
+        menu.Rows.Where(row => row.Kind == LayoutMenuRowKind.Choice).ToArray());
 
     internal static void LocalizeTrigger(Button button, TextBlock label, string command, string context)
     {
@@ -140,16 +196,26 @@ internal sealed class ViewFlyout
         if (IsOpen) Refresh(_read());
     }
 
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) Refresh();
+        else Dispatcher.UIThread.Post(Refresh);
+    }
+
     private void Build()
     {
         Surface.Children.Clear();
         _editors.Clear();
         _refreshRows.Clear();
+        _titles.Clear();
         ViewFlyoutModel model = _read();
         foreach (ViewGroup group in model.Groups)
         {
             StackPanel section = new();
-            section.Children.Add(new TextBlock { Text = Texts.T(group.TitleKey), Classes = { "view-group-title" } });
+            TextBlock title = new() { Classes = { "view-group-title" } };
+            AutomationProperties.SetHeadingLevel(title, 1);
+            section.Children.Add(title);
+            _titles.Add(title);
             foreach (ViewRow row in group.Rows)
                 section.Children.Add(BuildRow(row));
             Surface.Children.Add(section);
@@ -165,7 +231,7 @@ internal sealed class ViewFlyout
             Hide();
             _apply(reset);
         };
-        Button all = FooterButton(Texts.T(_allKey) + "…", "view-link", HorizontalAlignment.Right);
+        Button all = _settings = FooterButton(Texts.T(_allKey) + "…", "view-link", HorizontalAlignment.Right);
         Track("view.all", all);
         all.Click += (_, _) =>
         {
@@ -185,9 +251,15 @@ internal sealed class ViewFlyout
         _refreshing = true;
         try
         {
-            int index = 0;
-            foreach (ViewRow row in model.Groups.SelectMany(group => group.Rows))
-                _refreshRows[index++](row);
+            int index = 0, groupIndex = 0;
+            foreach (ViewGroup group in model.Groups)
+            {
+                _titles[groupIndex++].Text = Texts.T(group.TitleKey);
+                foreach (ViewRow row in group.Rows)
+                    _refreshRows[index++](row);
+            }
+            SetFooterLabel(_reset!, Texts.T("view.reset"));
+            SetFooterLabel(_settings!, Texts.T(_allKey) + "…");
             _reset!.IsEnabled = model.Reset.Enabled;
             ShowReason(_resetReason!, model.Reset.DisabledReason);
         }
@@ -225,7 +297,13 @@ internal sealed class ViewFlyout
                 if (combo.SelectedIndex >= 0) Activate(row.Options[combo.SelectedIndex].Id);
             };
             editor = combo;
-            refresh = next => combo.SelectedIndex = SelectedIndex(next);
+            refresh = next =>
+            {
+                string[] labels = next.Options.Select(option => option.Label).ToArray();
+                if (combo.ItemsSource is string[] current && !current.SequenceEqual(labels))
+                    combo.ItemsSource = labels;
+                combo.SelectedIndex = SelectedIndex(next);
+            };
         }
         else
         {
@@ -284,7 +362,13 @@ internal sealed class ViewFlyout
                     ? selected : Array.FindIndex(next.Options.ToArray(), option => option.Enabled);
                 for (int i = 0; i < buttons.Length; i++)
                 {
-                    UpdateOption(buttons[i], next.Options[i]);
+                    LayoutMenuRow option = next.Options[i];
+                    UpdateOption(buttons[i], option);
+                    if (option.IconKey == null)
+                    {
+                        if (buttons[i].Content is TextBlock text) text.Text = option.Label;
+                        else buttons[i].Content = option.Label;
+                    }
                     buttons[i].IsChecked = next.Options[i].Checked;
                     if (segment) KeyboardNavigation.SetIsTabStop(buttons[i], i == tabStop);
                 }
@@ -294,9 +378,10 @@ internal sealed class ViewFlyout
         AutomationProperties.SetLabeledBy(editor, label);
         _refreshRows.Add(next =>
         {
+            label.Text = next.Label;
             refresh(next);
             ShowReason(reason, string.Join(" ", next.Options.Select(option => option.DisabledReason)
-                .OfType<string>().Distinct()));
+                .Append(next.Note).OfType<string>().Distinct()));
         });
 
         if (row.Stacked)
@@ -323,7 +408,7 @@ internal sealed class ViewFlyout
     {
         control.IsEnabled = option.Enabled;
         AutomationProperties.SetName(control, option.Label);
-        string? tip = option.DisabledReason ?? option.Hint ?? (option.IconKey != null ? option.Label : null);
+        string? tip = option.DisabledReason ?? option.Description ?? option.Hint ?? (option.IconKey != null ? option.Label : null);
         ToolTip.SetTip(control, tip);
         AutomationProperties.SetHelpText(control, tip);
     }
@@ -338,6 +423,12 @@ internal sealed class ViewFlyout
         };
         AutomationProperties.SetName(button, text);
         return button;
+    }
+
+    private static void SetFooterLabel(Button button, string text)
+    {
+        ((TextBlock)button.Content!).Text = text;
+        AutomationProperties.SetName(button, text);
     }
 
     private static int SelectedIndex(ViewRow row) => Array.FindIndex(row.Options.ToArray(), option => option.Checked);

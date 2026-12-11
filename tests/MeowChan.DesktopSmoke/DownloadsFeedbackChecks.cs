@@ -452,8 +452,8 @@ internal static class DownloadsFeedbackChecks
             refreshSearch.Invoke(window, null);
             if (window.FindControl<DataGrid>("ThreadsDataGrid")!.ItemsSource is System.Collections.ICollection { Count: 0 })
             {
-                Require(!window.FindControl<Button>("CopyListUrlsButton")!.IsVisible && !window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible,
-                    "An empty Downloads page still shows its list tools.");
+                Require(!window.FindControl<Button>("CopyListUrlsButton")!.IsVisible && window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible,
+                    "The empty Downloads page should keep View and hide Copy list URLs.");
                 Require(window.FindControl<TextBlock>("ThreadsEmptyState")!.Text == Texts.T("emptyState.downloads.description"), "The empty guide changed text.");
             }
             noteStart.Invoke(window, null);

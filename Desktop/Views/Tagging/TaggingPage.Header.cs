@@ -47,7 +47,7 @@ public sealed partial class TaggingPage
         _panelSlot.Children.Add(_panelToggle);
         _listPresentation.Children.AddRange([_viewSwitch, _columnsButton, _panelSlot]);
         _add.Classes.Add("bar-flat");
-        _columnsButton.Classes.Add("bar-flat");
+        _columnsButton.Classes.AddRange(["bar-flat", "view-trigger"]);
         _clearDone.Classes.Add("bar-flat");
         _clear.Classes.Add("bar-flat");
         foreach (Button button in new[] { _start, _add, _help, _stampButton, _groupManage, _clearDone, _clear,

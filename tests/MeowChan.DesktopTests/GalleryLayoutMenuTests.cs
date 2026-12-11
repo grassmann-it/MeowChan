@@ -74,16 +74,15 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             root.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             ContextGestures.Settle(root);
             Assert.Same(tool, pressSource);
-            ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
-            PopupContentAssertions.Rendered(layout, "Gallery layout context menu");
-            TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(layout));
-            MenuItem row = layout.Items.OfType<MenuItem>().First(item => item.IsEnabled);
+            ViewFlyout view = viewer.GalleryView;
+            PopupContentAssertions.Rendered(view.Flyout.Popup, "Gallery View");
+            TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(view.Surface));
+            Control row = Assert.IsAssignableFrom<Control>(view.EditorOf(GalleryLayoutMenu.FilmstripId));
             Assert.True(row.Focus());
             Assert.Same(row, popup.FocusManager?.GetFocusedElement());
             popup.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             ContextGestures.Settle(popup);
-            Assert.Same(layout, viewer.LayoutContextMenu);
-            Assert.True(layout.IsOpen);
+            Assert.True(view.IsOpen);
             Assert.Null(viewer.MediaMenu);
         }
         finally
@@ -377,17 +376,19 @@ public sealed class GalleryLayoutMenuTests : IDisposable
     // ---- wiring, commands, policy, texts -------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheLayoutCommandsExistInTheGalleryScopeAndAreUnbound()
+    public void TheViewCommandAndLayoutCommandsKeepTheirGalleryScope()
     {
         foreach (string id in new[] { "gallery.layout-menu", "gallery.layout.tools", "gallery.layout.info", "gallery.layout.hints",
                      "gallery.layout.filmstrip-top", "gallery.layout.filmstrip-bottom", "gallery.layout.reset" })
         {
             CommandDefinition command = CommandCatalog.Get(id);
             Assert.Equal(CommandScope.Gallery, command.Scope);
-            Assert.Null(command.Shortcut); // plan §2.4: no catalog key; the gallery key scheme (revision 13) gives info and hints a yielding default
+            Assert.Equal(id == GalleryLayoutMenu.OpenCommandId ? "Alt+V" : null, command.Shortcut);
             Assert.Contains("gallery-keyboard", command.Contexts);
             if (id is "gallery.layout.info" or "gallery.layout.hints")
                 Assert.Equal(GalleryShortcutScheme.LayoutDefaults[id], Assert.Single(command.DefaultGestures).Display(ShortcutPlatform.Linux));
+            else if (id == GalleryLayoutMenu.OpenCommandId)
+                Assert.Equal("Alt+V", Assert.Single(command.DefaultGestures).Display(ShortcutPlatform.Linux));
             else
                 Assert.Empty(command.DefaultGestures);
             Assert.False(string.IsNullOrWhiteSpace(CommandCatalog.Label(id)));
@@ -454,9 +455,8 @@ public sealed class GalleryLayoutMenuTests : IDisposable
         Assert.Contains("new Control[] { _dockStack, _overlayFooter, _filmstrip }", menu);
         Assert.Contains("ContextRequestedEvent, OnDockContextRequested", menu);
         Assert.DoesNotContain("_viewport.ContextRequested", menu);
-        // The flyout and the context menu come from the same model; ApplyChrome stays the one place that applies visibility.
-        Assert.Contains("LayoutMenuBuilder.ToContextMenu(LayoutMenuNow()", menu);
-        Assert.Contains("new LayoutMenuPanel(\"GalleryLayoutMenu\", LayoutMenuNow, ApplyLayoutRow)", menu);
+        Assert.Contains("new(\"GalleryViewFlyout\", ReadGalleryView, ApplyGalleryView", menu);
+        Assert.Contains("if (SetLayoutMenuOpen(true)) e.Handled = true", menu);
         Assert.Contains("ChangeLayoutChoice(mode, next)", menu);
         Assert.Contains("ResetLayout(mode)", menu);
         foreach (string block in new[] { "_chrome.IsVisible", "_infoOverlay.IsVisible", "_filmstrip.IsVisible", "_dockTransportHost.IsVisible", "_quality.IsVisible" })

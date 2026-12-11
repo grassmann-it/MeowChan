@@ -76,12 +76,16 @@ public sealed class ToolbarVisualIconAuditTests
             for (int change = 0; change < 2; change++)
             {
                 bool shown = page.ShowPreviewColumn;
-                var columns = ContextMenuBuilder.Build(page.ColumnMenuModel()!)!;
-                MenuIconAudit.Verify("tagging-columns", columns.Items.OfType<Control>());
-                MenuItem preview = Assert.Single(columns.Items.OfType<MenuItem>());
-                Assert.Equal("image", MenuIcons.KeyOf(preview));
+                Button trigger = page.ColumnsButton;
+                Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(Assert.IsAssignableFrom<IconLabel>(trigger.Content).Icon));
+                page.TaggingView.Show(trigger);
+                Settle(window);
+                PopupContentAssertions.Rendered(page.TaggingView.Flyout.Popup, "Tagging View");
+                ToggleSwitch preview = Assert.IsType<ToggleSwitch>(page.TaggingView.EditorOf("tagging.preview-column"));
                 Assert.Equal(shown, preview.IsChecked);
-                preview.Command!.Execute(null);
+                Assert.Equal(Texts.T("command.tagging.preview-column"), AutomationProperties.GetName(preview));
+                ContextGestures.KeyStroke(preview, Key.Space, PhysicalKey.Space);
+                page.TaggingView.Hide();
                 Assert.Equal(!shown, page.ShowPreviewColumn);
             }
 

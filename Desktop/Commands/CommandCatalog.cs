@@ -67,6 +67,7 @@ public static class CommandCatalog
         new("tagging.move-last", "command.tagging.move-last", "Move to the end", "Ans Ende", "chevrons-down", "Alt+End", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.add", "command.tagging.add", "Add…", "Hinzufügen…", "plus", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.stamp", "command.tagging.stamp", "Stamp", "Stempel", "tag", "F9", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
+        new("tagging.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.preview-column", "command.tagging.preview-column", "Thumbnails", "Vorschaubilder", "image", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.clear-done", "command.tagging.clear-done", "Remove finished", "Erledigte entfernen", "check-square", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.clear", "command.tagging.clear", "Clear queue…", "Warteschlange leeren…", "x-circle", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
@@ -138,6 +139,7 @@ public static class CommandCatalog
         new("navigation.status", "command.navigation.status", "Status", "Status", "activity", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         // The Statistics segment of Status: no default gesture; the header graph and the tray open it.
         new("navigation.statistics", "command.navigation.statistics", "Statistics", "Statistik", "monitor", null, CommandScope.Application, new[] { "status-segment", "header-graph", "tray" }),
+        new("booru.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new("booru.search.submit", "booru.tabs.command.submit", "Submit Booru search", "Booru-Suche starten", "search", "Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.alternate", "booru.tabs.command.alternate", "Submit Booru search in a new tab", "Booru-Suche in einem neuen Tab starten", "search", "Shift+Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.refresh", "booru.ui.search.refresh", "Refresh", "Aktualisieren", "refresh-cw", "Primary+R", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru", BooruInlineGallery }),
@@ -293,7 +295,7 @@ public static class CommandCatalog
         new("gallery.post-overlay-toggle", "command.gallery.post-overlay-toggle", "Overlay / dock post panel", "Post-Panel überlagern / andocken", "layers", "Shift+A", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.filmstrip-toggle", "command.gallery.filmstrip-toggle", "Show / hide filmstrip", "Filmstreifen anzeigen / ausblenden", "film", "Shift+L", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         // GL3: the layout menu. All unbound (rebindable); the filmstrip row of the menu is the Shift+L command above.
-        new("gallery.layout-menu", "command.gallery.layout-menu", "Open layout menu", "Layout-Menü öffnen", "columns", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.layout-menu", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.tools", "command.gallery.layout.tools", "Layout: show / hide tools", "Layout: Werkzeuge anzeigen / ausblenden", "tool", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.info", "command.gallery.layout.info", "Layout: show / hide info line", "Layout: Infozeile anzeigen / ausblenden", "info", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.hints", "command.gallery.layout.hints", "Layout: show / hide hints", "Layout: Hinweise anzeigen / ausblenden", "help", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
@@ -357,6 +359,7 @@ public static class CommandCatalog
         new("input.focus-settings-search", "command.input.focus-settings-search", "Search settings", "Einstellungen durchsuchen", "search", "Primary+F", CommandScope.Settings, new[] { "settings" }, new[] { "settings" }),
         new("input.focus-diagnostics-search", "command.input.focus-diagnostics-search", "Search diagnostics", "Diagnose durchsuchen", "search", "Primary+F", CommandScope.Diagnostics, new[] { "diagnostics" }),
         new("archive.clear-filter", "command.archive.clear-filter", "Remove filter", "Filter entfernen", "x", null, CommandScope.Archive, new[] { "archive-active-filter-chip" }),
+        new("downloads.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Downloads, new[] { "downloads-table" }),
         new("table.choose-columns", "command.table.choose-columns", "Choose columns…", "Spalten auswählen…", "columns", null, CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-table", "archive-table" }),
         new("table.reset-layout", "command.table.reset-layout", "Reset table layout", "Tabellenlayout zurücksetzen", "rotate-ccw", null, CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-table", "archive-table", "split-layout" }),
         new("reader.font-size", "command.reader.font-size", "Reading font size", "Leseschriftgröße", "type", null, CommandScope.Reader | CommandScope.Media | CommandScope.Settings, new[] { "reader-toolbar", "settings-reading-media" }),

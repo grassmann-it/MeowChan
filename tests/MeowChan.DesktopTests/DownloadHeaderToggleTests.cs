@@ -1044,7 +1044,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     {
         fixture.ShowThreads([Thread(1), Thread(2)]);
         fixture.Select(1);
-        var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
+        var columns = fixture.Find<Button>("DownloadsColumnsButton");
         fixture.Layout();
         Assert.True(columns.IsEffectivelyVisible && columns.IsAttachedToVisualTree());
 
@@ -1057,21 +1057,18 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             {
                 Assert.True(fixture.Threads.Focus());
                 Press(fixture, fixture.Window, gesture);
-                var menu = Assert.IsType<ContextMenu>(columns.ContextMenu);
-                Control? anchor = menu.PlacementTarget;
-                Assert.Same(columns, anchor);
-                Assert.True(menu.IsOpen && anchor is { IsEffectivelyVisible: true } && anchor.IsAttachedToVisualTree()
-                    && anchor.Bounds.Width > 0 && anchor.Bounds.Height > 0,
-                    $"{mode}: menu.IsOpen={menu.IsOpen}, anchor={Describe(anchor)}, attached={anchor?.IsAttachedToVisualTree()}, " +
-                    $"visible={anchor?.IsEffectivelyVisible}, bounds={anchor?.Bounds}");
-                Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "archive.columnsReset"));
-                if (mode == "Advanced") Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "ThreadsDataGrid.ThreadNumber"));
-                Assert.True(menu.IsKeyboardFocusWithin, $"{mode}: the opened menu takes the keyboard, focus is on {Focused()}.");
+                ViewFlyout view = fixture.Window.DownloadsView;
+                Assert.Same(columns, view.Flyout.Target);
+                Assert.True(view.IsOpen && columns.IsEffectivelyVisible && columns.IsAttachedToVisualTree()
+                    && columns.Bounds.Width > 0 && columns.Bounds.Height > 0);
+                Assert.Equal(["view.show", "view.arrange", "view.rows"], view.Model.Groups.Select(group => group.TitleKey));
+                Assert.IsType<Button>(view.EditorOf(MediaLayoutMenu.ResetId));
+                if (mode == "Advanced") Assert.IsType<ToggleButton>(view.EditorOf("ThreadsDataGrid.ThreadNumber"));
+                Assert.True(view.Surface.IsKeyboardFocusWithin, $"{mode}: the opened View takes the keyboard, focus is on {Focused()}.");
 
-                Press(fixture, TopLevel.GetTopLevel(menu)!, closing);
-                Assert.True(!menu.IsOpen && columns.IsChecked == false && columns.ContextMenu == null,
-                    $"{mode}, {closing}: menu.IsOpen={menu.IsOpen}, columns.IsChecked={columns.IsChecked}");
-                Assert.True(fixture.Threads.IsKeyboardFocusWithin, $"{mode}, {closing}: focus returns to the table, it is on {Focused()}.");
+                Press(fixture, TopLevel.GetTopLevel(view.Surface)!, closing);
+                Assert.False(view.IsOpen);
+                Assert.True(columns.IsKeyboardFocusWithin, $"{mode}, {closing}: focus returns to View, it is on {Focused()}.");
             }
         }
         finally { ShortcutService.Publish(original); }
@@ -1090,7 +1087,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     {
         fixture.ShowThreads([Thread(1)]);
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
-        var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
+        var columns = fixture.Find<Button>("DownloadsColumnsButton");
         var details = fixture.Find<ToggleButton>("DetailsToggleButton");
         var slot = Assert.IsType<SidebarToggleGroup>(details.Parent);
         ToolbarLayoutSet original = ToolbarCustomization.Current;

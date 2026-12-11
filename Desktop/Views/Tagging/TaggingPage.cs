@@ -626,9 +626,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _grid.IsVisible = !empty && _viewMode == TaggingViewMode.Grid;
         _columnHeader.IsVisible = !empty && _viewMode == TaggingViewMode.List;
         _columnHeaderSurface.IsVisible = _columnHeader.IsVisible;
-        // "Choose columns…" only means something where there are columns: the list view (the work view still decides first, by the
-        // toolbar's own omission of the item; a hidden item takes no width and no group line).
-        _columnsButton.IsVisible = _viewMode == TaggingViewMode.List;
+        _taggingView.Refresh();
         RenderEmptyState(queue);
         RenderStamp();
         _errorText.Text = _queueWork.ErrorText;

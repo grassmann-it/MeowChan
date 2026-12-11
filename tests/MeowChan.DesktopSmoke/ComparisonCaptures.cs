@@ -294,15 +294,13 @@ internal static class ComparisonCaptures
         Program.CaptureWindow(window, fileName);
     }
 
-    // An empty list shrinks the list toolbar to the empty-state guide (4b79032e, RefreshDownloadsToolbarEmptiness): Search,
-    // Columns and Copy URLs have nothing to act on and are hidden, so the scene reviews the guide and its next-step button.
     private static Control EmptyAction(MainWindow window) => window.FindControl<Button>("ThreadsEmptyImportButton")!;
 
-    // Hidden, not merely disabled: neither on the bar nor under its "More". The toolbar itself stays only for an open inspector.
+    // View remains available for column and dock preferences on the empty table.
     private static bool ListToolsHidden(MainWindow window) =>
-        new[] { "DownloadSearchButton", "DownloadsColumnsButton" }.All(name => !window.FindControl<Button>(name)!.IsVisible)
-        && !window.FindControl<Button>("CopyListUrlsButton")!.IsVisible
-        && window.FindControl<ActionToolBar>("WorkspaceListActions")!.IsVisible == window.FindControl<Border>("WorkspaceInspector")!.IsVisible;
+        !window.FindControl<Button>("DownloadSearchButton")!.IsVisible &&
+        !window.FindControl<Button>("CopyListUrlsButton")!.IsVisible &&
+        window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible;
 
     // Passive diagnostics only: do not focus, navigate, open popups or alter the scene.
     private static void WriteEmptyDiagnostics(MainWindow window, string fileName, string stage)

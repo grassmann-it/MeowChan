@@ -216,7 +216,8 @@ internal static class TaggingPageChecks
             tagging.SetViewMode(TaggingViewMode.Grid, save: true);
             await SettleAsync(window);
             Require(tagging.ViewMode == TaggingViewMode.Grid && tagging.TileGrid.IsVisible && !tagging.List.IsVisible
-                && !tagging.ColumnsButton.IsEffectivelyVisible && tagging.GridViewAction.IsChecked == true,
+                && tagging.ColumnsButton.IsEffectivelyVisible && tagging.GridViewAction.IsChecked == true
+                && tagging.TaggingView.Model.Find("tagging.preview-column")?.Enabled == false,
                 "The grid view is not shown after the switch.");
             Require(tagging.TileGrid.SelectedItems!.Count == 2 && tagging.SelectionText.Text == "2 selected", "The grid lost the selection: " + tagging.TileGrid.SelectedItems.Count);
             Require(tagging.TileGrid.ContainerFromIndex(0) is ListBoxItem, "The grid built no tile.");

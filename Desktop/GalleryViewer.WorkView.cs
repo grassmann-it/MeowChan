@@ -108,8 +108,6 @@ internal sealed partial class GalleryViewer
         WorkViewElement.SetId(_findSimilarButton, "gallery.menu.find-similar"); Mark(_findSimilarButton);
         WorkViewElement.SetId(_exportOriginal, "gallery.menu.export-original"); Mark(_exportOriginal);
         WorkViewElement.SetId(_saveFrame, "gallery.menu.save-frame"); Mark(_saveFrame);
-        WorkViewElement.SetId(_videoRepeatToggle, "gallery.menu.video-repeat"); Mark(_videoRepeatToggle);
-        WorkViewElement.SetId(_videoRule, "gallery.menu.video-rule"); Mark(_videoRule);
         WorkViewElement.SetId(_overlayToggle, "gallery.menu.overlay-toggle"); Mark(_overlayToggle);
         WorkViewElement.SetId(_postOverlayToggle, "gallery.menu.post-overlay-toggle"); Mark(_postOverlayToggle);
         WorkViewElement.SetId(_fullscreenButton, "gallery.menu.fullscreen"); Mark(_fullscreenButton);

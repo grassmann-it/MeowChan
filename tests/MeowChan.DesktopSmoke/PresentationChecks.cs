@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -273,14 +274,15 @@ internal static class PresentationChecks
         Require(completion.IsVisible && !grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Status)).IsVisible,
             "Barebones download columns did not start with compact defaults.");
         await OpenColumnsAsync();
-        ContextMenu menu = columnsButton.ContextMenu ?? throw new InvalidOperationException("Download columns menu did not open.");
-        MenuItem completionItem = menu.Items.OfType<MenuItem>().ElementAt(grid.Columns.IndexOf(completion));
-        Require(completionItem.IsChecked && completionItem.ToggleType == MenuItemToggleType.CheckBox,
-            "Download columns menu did not expose checked native items.");
-        completionItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        ViewFlyout view = window.DownloadsView;
+        Require(view.IsOpen, "Downloads View did not open.");
+        var completionItem = (ToggleButton)view.EditorOf("ThreadsDataGrid.Completion")!;
+        Require(completionItem.IsChecked == true, "The completion column chip is unchecked.");
+        SmokeActionClick.Execute(completionItem);
         await Program.WaitUntilAsync(() => !completion.IsVisible &&
             PersistedConfigMatches(config => config.GetLayoutProfile("Barebones").ColumnVisibility.TryGetValue("ThreadsDataGrid.Completion", out bool visible) && !visible));
-        menu.Close();
+        Require(view.IsOpen, "Toggling a column closed View.");
+        view.Hide();
         if (toolbar.More != null) toolbar.More.IsChecked = false;
 
         await SwitchModeAsync(window, "Advanced");
@@ -290,11 +292,10 @@ internal static class PresentationChecks
         Require(!completion.IsVisible, "The Barebones column choice did not return after switching modes.");
 
         await OpenColumnsAsync();
-        MenuItem reset = columnsButton.ContextMenu!.Items.OfType<MenuItem>().Last();
-        reset.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        SmokeActionClick.Execute((Button)view.EditorOf(MediaLayoutMenu.ResetId)!);
+        Require(!view.IsOpen, "Reset view left the Downloads flyout open.");
         await Program.WaitUntilAsync(() => completion.IsVisible &&
             PersistedConfigMatches(config => !config.GetLayoutProfile("Barebones").ColumnVisibility.ContainsKey("ThreadsDataGrid.Completion")));
-        columnsButton.ContextMenu?.Close();
         if (toolbar.More != null) toolbar.More.IsChecked = false;
         Config restarted = Config.LoadConfig();
         Require(restarted.WorkspaceMode == "Barebones" &&

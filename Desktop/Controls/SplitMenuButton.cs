@@ -24,9 +24,13 @@ internal sealed class SplitMenuButton : Button
     private sealed class Peer(SplitMenuButton owner) : ButtonAutomationPeer(owner), IExpandCollapseProvider
     {
         public bool ShowsMenu => true;
-        public ExpandCollapseState ExpandCollapseState => owner.Flyout?.IsOpen == true ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+        private bool IsExpanded => owner.Flyout is { IsOpen: true } flyout && ReferenceEquals(flyout.Target, owner);
+        public ExpandCollapseState ExpandCollapseState => IsExpanded ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
         public void Expand() => owner.Flyout?.ShowAt(owner);
-        public void Collapse() => owner.Flyout?.Hide();
+        public void Collapse()
+        {
+            if (IsExpanded) owner.Flyout?.Hide();
+        }
         internal void Changed(bool expanded) => RaisePropertyChangedEvent(ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty,
             expanded ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded, expanded ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed);
     }
@@ -34,8 +38,7 @@ internal sealed class SplitMenuButton : Button
 
 /// <summary>
 /// A panel that sits in a home panel and is lent to a host (a flyout's content) for a while: <see cref="Lend"/> takes it out of its home and
-/// into the host, <see cref="Return"/> puts it back at the same place. Both are safe to call twice. One panel, two ways to reach it (G2: the
-/// slideshow settings under "⋯" and in the flyout of the split button).
+/// into the host, <see cref="Return"/> puts it back at the same place. Both are safe to call twice.
 /// The panel has exactly one owner at any time: <see cref="Return"/> only gives back what <see cref="Lend"/> took (a panel that was never
 /// lent is the owner's to place, with <see cref="PlaceAtHome"/>), and every placement takes the panel from its old parent first.
 /// </summary>

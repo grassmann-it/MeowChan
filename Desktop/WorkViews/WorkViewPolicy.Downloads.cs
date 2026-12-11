@@ -21,7 +21,7 @@ public static partial class WorkViewPolicy
         new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "input.focus-download-search", OverflowOrder: 5),
         new("downloads.toolbar.columns", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
-            "table.choose-columns", OverflowOrder: 10),
+            "downloads.view", OverflowOrder: 10),
         new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "watch.copy-all-links", OverflowOrder: 20),
         Same("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Required, "thread.details"),

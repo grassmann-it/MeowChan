@@ -314,7 +314,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal IEnumerable<Visual> GetGalleryVisualDescendants() =>
         ((Visual)this).GetVisualDescendants().Concat(_nativeVideoOverlay.GetVisualDescendants())
             .Concat(_overflowPanel.GetVisualDescendants()).Prepend(_overflowPanel)
-            .Concat(_slideshowHome?.GetVisualDescendants() ?? []).Distinct(); // G2: the slideshow settings also while the flyout borrows them
+            .Distinct();
     internal bool TryDismissOverlay()
     {
         if (TryExitPictureOnlySlideshow()) return true;
@@ -560,7 +560,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _focusTools.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
         _readPosts.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
         AddOverflowSeparator();
-        _slideshowLoan.PlaceAtHome(); // FP1: the one owner of the settings panel is "⋯"; placing it twice is a no-op (the flyout borrows it later)
+        _overflowPanel.Children.Add(_slideshowHome);
         AddOverflowSeparator();
         _overflowPanel.Children.Add(_viewHeading);
         AddOverflowItem(_overlayToggle, "gallery.overlay-toggle", check: true);
@@ -2363,8 +2363,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // layout menu, as a right-click on free dock area does (GL3). The handled key's key-up is consumed (ConsumeContextKey): no second menu.
         if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && ContextKeyOwner(e.Source) is { } menuOwner && OpenOwnContextMenu(menuOwner))
         { ConsumeContextKey(e, menuOwner.ContextMenu); return; }
-        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source) && ShowLayoutContextMenu())
-        { ConsumeContextKey(e, LayoutContextMenu); return; }
+        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source) && SetLayoutMenuOpen(true))
+        { ConsumeContextKey(e, null); return; }
         if (ContextClick.IsKey(e) && _filmstrip.TryRequestTileContext(e.Source))
         {
             ConsumeContextKey(e, _mediaMenuPresenter.Menu);
@@ -2742,7 +2742,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             GalleryControlTransfer.Cancel(control);
         RetireFilmstrip();
         CloseLayoutMenu();
-        _layoutContextHost?.Dispose();
         _video?.RetireTransportPlacement();
         ReleasePictureOnlyCursor();
         StopViewerInteraction();

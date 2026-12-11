@@ -4,6 +4,17 @@ internal static class ViewFlyoutCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
+        ("view.allSettings", "All settings", "Alle Einstellungen"),
+        ("view.rows", "Rows", "Zeilen"),
+        ("view.columns", "Columns", "Spalten"),
+        ("view.gridRequired", "Switch to Grid to edit tile options.", "Wechsle ins Raster, um die Kacheln anzupassen."),
+        ("view.listRequired", "Switch to List to edit columns.", "Wechsle zur Liste, um Spalten anzupassen."),
+        ("view.taggingBusy", "Wait for the tagging operation to finish.", "Warte, bis der Tagging-Vorgang abgeschlossen ist."),
+        ("view.detailsUnavailable", "Add an entry to show its details.", "Füge einen Eintrag hinzu, um seine Details anzuzeigen."),
+        ("view.crop", "Crop", "Zuschneiden"),
+        ("view.inOrder", "In order", "Der Reihe nach"),
+        ("view.once", "Once", "Einmal"),
+        ("view.minimumTime", "Minimum time", "Mindestdauer"),
         ("view.name", "View", "Ansicht"),
         ("view.show", "Show", "Anzeigen"),
         ("view.arrange", "Arrange", "Anordnen"),

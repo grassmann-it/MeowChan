@@ -356,26 +356,24 @@ public sealed class TaggingLayoutRhythmTests
     [Fact]
     public void TheColumnsMenuFollowsThePreviewStateAndRemoveFinishedIsLabelled() => WithPage(page =>
     {
-        Assert.Equal("Choose columns…", AutomationProperties.GetName(page.ColumnsButton));
+        Assert.Equal("View", AutomationProperties.GetName(page.ColumnsButton));
         Assert.NotNull(ToolTip.GetTip(page.ColumnsButton));
         IconLabel columnsFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
-        Assert.Equal("columns", MenuIcons.KeyOf(columnsFace.Icon));
+        Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(columnsFace.Icon));
         IconGlyph chevron = Assert.IsType<IconGlyph>(columnsFace.Children[2]);
         Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
-        ContextMenuEntry initialPreview = Assert.Single(page.ColumnMenuModel()!.Entries);
-        Assert.Equal("tagging.preview-column", initialPreview.Id);
-        Assert.True(initialPreview.Checked);
+        Assert.Equal(["view.show", "view.arrange", "view.rows"], page.TaggingView.Model.Groups.Select(group => group.TitleKey));
+        Assert.True(page.TaggingView.Model.Find("tagging.preview-column")!.Checked);
         page.RestorePreviewColumn(false);
         Assert.False(page.ShowPreviewColumn);
-        ContextMenuEntry preview = Assert.Single(page.ColumnMenuModel()!.Entries);
-        Assert.False(preview.Checked);
-        preview.Invoke!();
+        Assert.False(page.TaggingView.Model.Find("tagging.preview-column")!.Checked);
+        page.TogglePreviewColumn();
         Assert.True(page.ShowPreviewColumn);
         Assert.Equal("Remove finished", AutomationProperties.GetName(page.ClearDoneButton));
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.ClearDoneButton));
         Texts.SetLanguage("de");
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Spalten auswählen…", AutomationProperties.GetName(page.ColumnsButton));
+        Assert.Equal("Ansicht", AutomationProperties.GetName(page.ColumnsButton));
         Assert.Equal("Erledigte entfernen", Avalonia.Automation.AutomationProperties.GetName(page.ClearDoneButton));
     });
 

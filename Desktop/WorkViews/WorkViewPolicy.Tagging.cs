@@ -23,7 +23,7 @@ public static partial class WorkViewPolicy
         Same("tagging.stamp", WorkViewPage.Tagging, WorkViewKind.Element, Direct),
         Same("tagging.filter", WorkViewPage.Tagging, WorkViewKind.Element, Direct),
         Same("tagging.group", WorkViewPage.Tagging, WorkViewKind.Element, Direct),
-        Same("tagging.columns", WorkViewPage.Tagging, WorkViewKind.Action, Required, "tagging.preview-column"),
+        Same("tagging.columns", WorkViewPage.Tagging, WorkViewKind.Action, Required, "tagging.view"),
         Same("tagging.help", WorkViewPage.Tagging, WorkViewKind.Element, Required),
         Same("tagging.view-toggle", WorkViewPage.Tagging, WorkViewKind.Element, Required),
         // The same actions are reachable at the same place in all three work views.

@@ -14,7 +14,7 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruWorkbenchView
 {
-    private const double ToolbarGap = 6;
+    private const double ToolbarGap = WorkspaceMetrics.Space8;
     private const double ToolbarGroupGap = 16;
     private const double MinimumQueryWidth = 160;
 
@@ -299,6 +299,11 @@ internal sealed partial class BooruWorkbenchView
             foreach (double segment in segmentText) viewText += segment;
             double viewOverlap = (segments.Length - 1) * _view._viewToggle.SegmentOverlap;
             double detailsText = Reserve(Math.Clamp(_view._detailsLabel.NaturalWidth(_view._mediaToggle, h, reserveWeight: FontWeight.SemiBold), 92, 134));
+            _view._viewOptionsButton.Measure(new Size(double.PositiveInfinity, h));
+            double optionsWidth = Reserve(_view._viewOptionsButton.DesiredSize.Width);
+            double ViewWidth(int tier) => (_view._viewToggle.IsVisible
+                ? (tier >= IconViewTier ? segments.Length * h : viewText) - viewOverlap + _itemGap : 0)
+                + optionsWidth;
             double wideGap = Snap(page < TightGapPage ? WorkspaceTokens.Space(8) : ToolbarGroupGap);
 
             _view._itemStepper.SyncCompact(_height);
@@ -314,7 +319,7 @@ internal sealed partial class BooruWorkbenchView
                 Refresh: h,
                 Navigation: navigation,
                 Chip: Reserve(tier >= CompactTier ? 56 : 80),
-                View: (tier >= IconViewTier ? segments.Length * h : viewText) - viewOverlap,
+                View: ViewWidth(tier),
                 Details: tier >= IconDetailsTier ? h : detailsText,
                 Gap: tier >= CompactTier ? Snap(WorkspaceTokens.Space(8)) : wideGap,
                 ItemGap: _itemGap);
@@ -370,8 +375,8 @@ internal sealed partial class BooruWorkbenchView
             _view._resultSlots.Spacing = slots.Gap;
             _view._navigationSlot.Width = slots.Navigation;
             _view._selectionSlot.Width = slots.Chip;
-            _view._viewBar.Spacing = slots.Gap;
-            _view._viewSlot.Width = slots.View + slots.Gap + slots.Details;
+            _view._viewBar.Spacing = _itemGap;
+            _view._viewSlot.Width = slots.View + _itemGap + slots.Details;
             _resultsWidth = hasResultTools ? slots.ResultWidth : 0;
             for (int i = 0; i < segments.Length; i++)
             {

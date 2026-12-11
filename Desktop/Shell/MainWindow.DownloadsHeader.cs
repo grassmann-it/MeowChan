@@ -33,6 +33,7 @@ public partial class MainWindow
         };
         InitializeDownloadsWarmstartBoardStatus();
         _copyListUrlsStatusTimeout.Tick += (_, _) => ClearCopyListUrlsStatus();
+        InitializeDownloadsView();
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyListUrlsButton.Command = new DelegateCommand(
             () => OpenActions.Start(CopyListUrlsAsync, "watch.copy-all-links"), () => CanCopyListUrls);

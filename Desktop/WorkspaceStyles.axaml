@@ -4624,11 +4624,19 @@
         <Setter Property="Margin" Value="0,0,0,4" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="Button.view-trigger">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Padding" Value="8,0" />
+    </Style>
     <Style Selector="ToggleButton.view-choice">
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="MinWidth" Value="30" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+    </Style>
+    <Style Selector="Button.view-reset, Button.view-link">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="Padding" Value="4,0" />
     </Style>
     <Style Selector="Button.view-reset /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />

@@ -141,10 +141,11 @@ internal static class DownloadSearchChecks
             }
             await Program.WaitUntilAsync(() => columnsButton.IsEffectivelyVisible && columnsButton.IsEffectivelyEnabled);
             SmokeActionClick.Execute(columnsButton);
-            MenuItem missingItem = columnsButton.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(item => Equals(item.Header, Texts.T("column.missingMedia")));
-            missingItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            columnsButton.ContextMenu.Close();
+            ViewFlyout view = window.DownloadsView;
+            Require(view.IsOpen, "Downloads View did not open.");
+            SmokeActionClick.Execute((ToggleButton)view.EditorOf("ThreadsDataGrid.MissingMedia")!);
+            Require(view.IsOpen, "Toggling a column closed View.");
+            view.Hide();
             if (columnActions.More != null) columnActions.More.IsChecked = false;
             await Program.WaitUntilAsync(() => missingColumn.IsVisible);
             grid.CollectionView.SortDescriptions.Clear();
