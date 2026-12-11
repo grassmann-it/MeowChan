@@ -58,7 +58,7 @@ public sealed class HeaderIoAlignmentTests
             XElement word = Named(name);
             Assert.Equal("TextBlock", word.Name.LocalName);
             Assert.Equal("muted", (string?)word.Attribute("Classes"));
-            Assert.Equal("{DynamicResource Workspace.Text.Caption}", (string?)word.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)word.Attribute("FontSize"));
             Assert.Null(word.Attribute("LineHeight"));
             Assert.Equal("Normal", (string?)word.Attribute("FontWeight"));
             Assert.Equal("Raw", (string?)word.Attribute("AutomationProperties.AccessibilityView"));
@@ -70,7 +70,7 @@ public sealed class HeaderIoAlignmentTests
             Assert.Equal("tnum", (string?)value.Attribute("FontFeatures"));
             Assert.Equal("0 B/s", (string?)value.Attribute("Text"));
             Assert.Equal("Normal", (string?)value.Attribute("FontWeight"));
-            Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)value.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)value.Attribute("FontSize"));
             Assert.Equal("{DynamicResource Workspace.Text}", (string?)value.Attribute("Foreground"));
             Assert.Null(value.Attribute("LineHeight"));
             Assert.Equal("Raw", (string?)value.Attribute("AutomationProperties.AccessibilityView"));
@@ -82,8 +82,8 @@ public sealed class HeaderIoAlignmentTests
             Assert.Equal("muted", (string?)title.Attribute("Classes"));
             Assert.Equal("Center", (string?)title.Attribute("HorizontalAlignment"));
             Assert.Equal("Center", (string?)title.Attribute("TextAlignment"));
-            Assert.Equal("{DynamicResource Workspace.Text.HeaderMetricTitle}", (string?)title.Attribute("FontSize"));
-            Assert.Equal("SemiBold", (string?)title.Attribute("FontWeight"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)title.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Weight}", (string?)title.Attribute("FontWeight"));
             Assert.Null(title.Attribute("LineHeight"));
             Assert.Equal("Raw", (string?)title.Attribute("AutomationProperties.AccessibilityView"));
         }
@@ -104,24 +104,29 @@ public sealed class HeaderIoAlignmentTests
     }
 
     [Fact]
-    public void WideMetricBlocksKeepTheTitleAboveTheTwoRates()
+    public void WideMetricBlocksKeepBothRateRowsInsideTheTitleBand()
     {
         Grid grid = new() { ColumnDefinitions = new("Auto,Auto"), RowDefinitions = new("Auto,Auto,Auto") };
         TextBlock title = new(), firstValue = new(), secondValue = new();
         Control firstWord = new(), secondWord = new();
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, HeaderType(100, 1440));
+        var type = HeaderType(100, 1440);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, type);
 
-        Assert.Equal(3, grid.RowDefinitions.Count);
+        Assert.False(type.ShowTitle);
+        Assert.Equal(2, grid.RowDefinitions.Count);
         Assert.Equal(0, Grid.GetRow(title));
         Assert.Equal(0, Grid.GetColumn(title));
         Assert.Equal(2, Grid.GetColumnSpan(title));
-        Assert.Equal(1, Grid.GetRow(firstWord));
-        Assert.Equal(1, Grid.GetRow(firstValue));
-        Assert.Equal(2, Grid.GetRow(secondWord));
-        Assert.Equal(2, Grid.GetRow(secondValue));
+        Assert.Equal(0, Grid.GetRow(firstWord));
+        Assert.Equal(0, Grid.GetRow(firstValue));
+        Assert.Equal(1, Grid.GetRow(secondWord));
+        Assert.Equal(1, Grid.GetRow(secondValue));
         Assert.Equal(0, Grid.GetColumn(firstWord));
         Assert.Equal(1, Grid.GetColumn(firstValue));
+        Assert.Equal(0, Grid.GetColumn(secondWord));
+        Assert.Equal(1, Grid.GetColumn(secondValue));
+        Assert.True(2 * type.RateLineHeight + type.RowSpacing + 4 <= WorkspaceMetrics.TitleBarHeight);
     }
 
     // Screenshot 18.11.2026: the stacked Network/Disk titles were clipped at the top of the title bar. Title, gaps and two rate lines
