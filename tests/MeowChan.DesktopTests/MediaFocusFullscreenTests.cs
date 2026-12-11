@@ -833,6 +833,15 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             window.MouseMove(new Point(300, 250));
             Assert.True(frame.IsVisible);
             await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the gallery header to hide after the pointer leaves");
+            Assert.True(gallery.Focus());
+            Assert.True(Press(gallery, Key.F6));
+            Layout();
+            Button brand = window.FindControl<Button>("BrandAboutButton")!;
+            Assert.Same(brand, window.FocusManager!.GetFocusedElement());
+            Assert.True(Press(brand, Key.F6));
+            Assert.Same(gallery, window.FocusManager.GetFocusedElement());
+            Press(gallery, Key.F6, KeyModifiers.Shift);
+            Assert.Same(gallery, window.FocusManager.GetFocusedElement());
             Assert.Equal(galleryBounds, host.Bounds);
             Assert.True(Press(gallery, Key.Escape));
             Assert.Equal(WindowState.Normal, window.WindowState);
