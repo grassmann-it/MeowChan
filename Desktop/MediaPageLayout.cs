@@ -449,8 +449,10 @@ internal readonly record struct MediaPanelColumns(bool PanelShown, bool Collapse
         double tagList = TagListFor(sidePanelShown);
         if (!sidePanelShown)
             return new MediaPanelColumns(false, false, tagList, 0);
+        // A saved wide sidebar can otherwise leave only the scope prefix of the search box.
+        // Reserve the single toolbar row before growing the panel beyond its minimum.
         double panel = !known ? self.PanelWidth : Math.Clamp(self.PanelWidth, MeowChan.Config.MediaPanelWidthMinimum,
-            Math.Min(MeowChan.Config.MediaPanelWidthMaximum, Math.Max(MeowChan.Config.MediaPanelWidthMinimum, bodyWidth - PanelFixedWidth(tagList, toolbarShown, stackedToolbar))));
+            Math.Min(MeowChan.Config.MediaPanelWidthMaximum, Math.Max(MeowChan.Config.MediaPanelWidthMinimum, bodyWidth - PanelFixedWidth(tagList, toolbarShown))));
         return new MediaPanelColumns(true, false, tagList, panel);
     }
 

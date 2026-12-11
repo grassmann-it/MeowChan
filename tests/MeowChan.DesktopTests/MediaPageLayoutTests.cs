@@ -28,6 +28,20 @@ public sealed class MediaPageLayoutTests : IDisposable
 
     // ---- The value and its presets ----
 
+    [Theory]
+    [InlineData(960)]
+    [InlineData(1380)]
+    public void ARightPanelLeavesTheQueryAndSortRoomAndRecoversItsSavedWidth(int width)
+    {
+        MediaPageLayout layout = MediaPageLayout.Standard with { Panel = true, TagList = false, PanelWidth = 420 };
+        var columns = MediaPanelColumns.ForSide(layout, width, true, stackedToolbar: true);
+        Assert.True(columns.PanelShown);
+        Assert.True(width - columns.PanelWidth - MediaPanelColumns.PanelChrome - 2 * MediaToolbarLayout.HorizontalMargin
+            >= MediaToolbarLayout.NarrowestRowWidth);
+        Assert.InRange(columns.PanelWidth, Config.MediaPanelWidthMinimum, 420);
+        if (width == 1380) Assert.Equal(420, columns.PanelWidth);
+    }
+
     [Fact]
     public void TheStandardLayoutIsTodaysPageAndTheWidthRangeIsASetting()
     {
