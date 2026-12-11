@@ -270,7 +270,7 @@ internal sealed partial class BooruWorkbenchView
         if (card is { IsEffectivelyVisible: true })
         {
             card.BringIntoView();
-            card.Focus(method);
+            card.Focus(card is ResultTile ? method : NavigationMethod.Directional);
         }
         else FocusSearchInput();
     }
