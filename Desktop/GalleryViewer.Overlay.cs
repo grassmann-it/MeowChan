@@ -355,9 +355,9 @@ internal sealed partial class GalleryViewer
         MoveOverlayControl(_postEdgeIndicator, OverlayHost);
         Grid.SetColumn(_postEdgeIndicator, 0); Grid.SetColumnSpan(_postEdgeIndicator, 1);
         Grid.SetRow(_postEdgeIndicator, 0); Grid.SetRowSpan(_postEdgeIndicator, 1);
-        // The way back follows the picture into the native overlay; in the transparency fallback the picture is row 1.
+        // The fallback puts row 0 above the native video, alongside the managed favorite and rating badges.
         MoveOverlayControl(_close, OverlayHost);
-        Grid.SetRow(_close, _nativeOverlayFallback && !_nativeOverlayActive ? 1 : 0); Grid.SetRowSpan(_close, 1);
+        Grid.SetRow(_close, 0); Grid.SetRowSpan(_close, 1);
         UpdateCornerChrome();
         bool post = !IsPictureOnlySlideshow && PostOverlayEffective && (!_contextOpen || _pointerOnPostIndicator) && _entry != null;
         bool postHadFocus = _postEdgeIndicator.IsKeyboardFocusWithin;

@@ -1458,13 +1458,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_nativeOverlayFallback == fallback) return;
         _nativeOverlayFallback = fallback;
+        // The confirmation and top controls stay in row 0, above the native picture in fallback mode.
         _visualRoot.RowDefinitions = new RowDefinitions(fallback ? "Auto,*,Auto,Auto" : "*,Auto,Auto");
         Grid.SetRow(_helpPanel, 0);
-        Grid.SetRow(_favoriteConfirmPanel, fallback ? 1 : 0);
         Grid.SetRow(_body, fallback ? 1 : 0);
         Grid.SetRow(_dockStack, fallback ? 2 : 1);
-        // In the fallback row 0 lies above the picture and the way back is in the picture row, so the help needs no clearance there.
-        _helpPanel.Margin = fallback ? new Thickness(WorkspaceMetrics.GalleryFloatingInset) : new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset);
         ApplyOverlayPlacement();
     }
 
