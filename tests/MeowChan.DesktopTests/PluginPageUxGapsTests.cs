@@ -670,6 +670,17 @@ public sealed class PluginPageUxGapsTests
     private static PluginCandidateObservation Observation(string candidateId, string execution, string version, string path, string? pluginId = null) =>
         new(candidateId, pluginId ?? PluginId, Artifact(execution), Description(version, pluginId), CandidatePath: path);
 
+    internal static async Task AttachLayoutFixtureAsync(PluginsPage page, string directory)
+    {
+        Directory.CreateDirectory(directory);
+        PluginProfileStore store = new(directory);
+        PluginCandidateObservation observation = Observation("layout-fixture", "777777777777", "1.0.0", Path.Combine(directory, "fixture.cs"));
+        await store.ApplyStartupAsync([observation], 0);
+        page.Attach(CreatePassiveServices(store, directory,
+            new PluginInstallationCandidate(observation.CandidateId, observation.CandidatePath!, PluginCandidateKind.Source, 100, [])));
+        await page.ActivateMergedAsync(SourcesPluginsFilter.AllPlugins);
+    }
+
     private static PluginManagementServices CreatePassiveServices(PluginProfileStore store, string directory,
         params PluginInstallationCandidate[] files) =>
         new(store, new PassiveCompiler(), new PassiveInventory(files), directory,
