@@ -26,6 +26,8 @@ internal sealed class DockViewerBackdrop
     private string? _target, _shownTarget, _shownMode, _cacheIdentity;
     private CancellationTokenSource? _pending;
 
+    internal bool IsWatchingEnvironment => _environmentCheck.IsEnabled;
+
     internal DockViewerBackdrop(Panel stage, Func<bool> privacyActive)
     {
         _stage = stage;

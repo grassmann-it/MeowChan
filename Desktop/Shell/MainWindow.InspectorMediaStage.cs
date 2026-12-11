@@ -431,9 +431,16 @@ public partial class MainWindow
         InspectorMediaStageHost.Children.Add(content);
     }
 
+    private void RefreshInspectorStageBackdrops()
+    {
+        if (InspectorMediaStage is { } media) ConfigureInspectorStageBackdrop(media);
+        if (InspectorSplitMedia is { } posts) ConfigureInspectorStageBackdrop(posts);
+    }
+
     private void ConfigureInspectorStageBackdrop(ReaderMediaSidebar view) =>
-        view.ConfigureStageBackdrop(Desktop.Effects.ViewerBackdropSettings.FromConfig(_config),
-            () => _session.LocalMediaContent.PreviewPrivacyEnabled && _inspectorStagedEntry is { } entry
+        view.ConfigureStageBackdrop(Desktop.Effects.ViewerBackdropSettings.FromConfig(_session.Config),
+            () => _session.LocalMediaContent.PreviewPrivacyEnabled
+                && (ReferenceEquals(view, InspectorSplitMedia) ? InspectorSplitCurrent : _inspectorStagedEntry) is { } entry
                 && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread));
 
     private void SizeInspectorMediaStagePicture()

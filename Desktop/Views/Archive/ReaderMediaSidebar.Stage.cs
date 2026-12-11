@@ -17,6 +17,7 @@ internal sealed partial class ReaderMediaSidebar
     private DockPictureChrome? _stageInfo, _stageFocus;
     private bool _keyboardPictureFocus;
     private DockViewerBackdrop? _stageBackdrop;
+    internal bool StageBackdropWatchesEnvironment => _stageBackdrop?.IsWatchingEnvironment == true;
     private (string? Medium, double Aspect)? _dockPosterAspect;
 
     internal double? DockPosterAspect => _dockPosterAspect is { } poster && poster.Medium == _mediumKey

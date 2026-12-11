@@ -21,6 +21,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Effects;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
@@ -3416,6 +3417,41 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.DownloadsInspectorDockWidth = 880;
         config.DownloadsDetailsDockSize = DetailsDockSize.Large;
         config.InspectorSplitMode = InspectorSplitMode.On;
+    });
+
+    [Fact]
+    public Task PostsStageAppliesBackdropChangesAndStopsWatchingWhenSolid() => RunAsync(async (window, downloads, recent) =>
+    {
+        var savedProbe = EffectsEnvironment.ProbeForTests;
+        EffectsEnvironment.ProbeForTests = () => EffectsEnvironmentSnapshot.Normal;
+        try
+        {
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            window.PlatformImpl!.Resize(new Size(1380, 900), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
+            Assert.True(recent.TryRevealPost("105"));
+            ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
+            await UntilAsync(downloads, () => sidebar.Shown != null, "the Posts picture");
+            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+
+            await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeBlurredMedia);
+            downloads.CallWindow("ConfigureMediaPanel");
+            await UntilAsync(downloads, () => sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>()
+                .Any(layer => layer.IsEffectivelyVisible && layer.Picture.Source != null), "the newly enabled Posts backdrop");
+            Assert.True(sidebar.StageBackdropWatchesEnvironment);
+
+            await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeSolid);
+            downloads.CallWindow("ConfigureMediaPanel");
+            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+            Assert.DoesNotContain(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>(), layer => layer.IsVisible);
+            Assert.NotNull(sidebar.Shown);
+        }
+        finally { EffectsEnvironment.ProbeForTests = savedProbe; }
+    }, configure: config =>
+    {
+        config.InspectorSplitMode = InspectorSplitMode.On;
+        config.ViewerBackdropMode = Config.ViewerBackdropModeSolid;
     });
 
     [Fact]

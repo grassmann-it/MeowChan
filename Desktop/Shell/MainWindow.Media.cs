@@ -125,7 +125,7 @@ public partial class MainWindow
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _mediaPage?.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
-        if (InspectorMediaStage is { } stage) ConfigureInspectorStageBackdrop(stage);
+        RefreshInspectorStageBackdrops();
         _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.RefreshPanelStageWidth();
