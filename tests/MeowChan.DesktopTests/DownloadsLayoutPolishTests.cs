@@ -1,5 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -34,13 +38,16 @@ public sealed class DownloadsLayoutPolishTests
         XElement[] columns = grid.Descendants(A + "DataGridTemplateColumn").ToArray();
 
         XElement status = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Status");
-        Assert.Equal("{StaticResource Downloads.Table.StatusWidth}", (string?)status.Attribute("Width"));
-        Assert.Equal("132", Assert.Single(window.Descendants(A + "DataGridLength"),
-            item => (string?)item.Attribute(X + "Key") == "Downloads.Table.StatusWidth").Value);
+        Assert.Equal("Auto", (string?)status.Attribute("Width"));
+        Assert.Equal("{StaticResource Downloads.Table.StatusMaxWidth}", (string?)status.Attribute("MaxWidth"));
+        Assert.Equal("260", Assert.Single(window.Descendants(X + "Double"),
+            item => (string?)item.Attribute(X + "Key") == "Downloads.Table.StatusMaxWidth").Value);
         Assert.Single(status.Descendants(A + "Ellipse"));
         Assert.Equal("None", (string?)grid.Attribute("GridLinesVisibility"));
         Assert.Equal("None", (string?)Named(window, "BoardsDataGrid").Attribute("GridLinesVisibility"));
         Assert.Equal("{StaticResource Downloads.Table.StatusMinWidth}", (string?)status.Attribute("MinWidth"));
+        XElement title = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Title");
+        Assert.Equal("*", (string?)title.Attribute("Width"));
 
         XElement transfer = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Completion");
         XElement transferStack = transfer.Descendants(A + "StackPanel").First();
@@ -55,6 +62,35 @@ public sealed class DownloadsLayoutPolishTests
             Assert.Contains("tnum", ClassesOf(cellText));
         }
     }
+
+    [Theory]
+    [InlineData("en", 1920)]
+    [InlineData("de", 1380)]
+    public void PausedStatusGrowsIntoSpaceFromTheTitleColumn(string language, double width) =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            BooruReviewTestPlatform.Resize(fixture.Window, width);
+            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(1)]);
+            DataGrid grid = fixture.Threads;
+            DataGridColumn status = grid.Columns.Single(column => column.SortMemberPath == "Status");
+            DataGridColumn title = grid.Columns.Single(column => column.SortMemberPath == "Title");
+            double watchingWidth = status.ActualWidth;
+            double titleWidth = title.ActualWidth;
+
+            fixture.SetSessionPaused(true);
+            fixture.Layout();
+
+            TextBlock label = Assert.Single(grid.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Classes.Contains("downloads-status-text"));
+            Assert.Equal(Assert.Single(fixture.Window.VisibleThreads).Status, label.Text);
+            Assert.True(status.ActualWidth > watchingWidth);
+            Assert.InRange(status.ActualWidth, 133, 260);
+            Assert.InRange(titleWidth - title.ActualWidth, status.ActualWidth - watchingWidth - 1,
+                status.ActualWidth - watchingWidth + 1);
+            Assert.All(label.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            return Task.CompletedTask;
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
 
     [Fact]
     public void DownloadSearchAlignsWithTheTableAndStatusFiltersStayInTheirFlyout()

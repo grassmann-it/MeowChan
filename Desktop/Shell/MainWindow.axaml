@@ -297,9 +297,9 @@
             <Grid.Resources>
                 <Thickness x:Key="Downloads.TabUnderline">0,0,0,2</Thickness>
                 <Thickness x:Key="Downloads.PostInset">9,10,12,10</Thickness>
-                <DataGridLength x:Key="Downloads.Table.StatusWidth">132</DataGridLength>
                 <DataGridLength x:Key="Downloads.Table.TransferWidth">144</DataGridLength>
                 <x:Double x:Key="Downloads.Table.StatusMinWidth">120</x:Double>
+                <x:Double x:Key="Downloads.Table.StatusMaxWidth">260</x:Double>
                 <x:Double x:Key="Downloads.Table.TransferMinWidth">120</x:Double>
             </Grid.Resources>
             <Grid.Styles>
@@ -542,7 +542,8 @@
                             </DataGridTemplateColumn>
 
                             <!-- Status Column -->
-                            <DataGridTemplateColumn Header="Status" Width="{StaticResource Downloads.Table.StatusWidth}" MinWidth="{StaticResource Downloads.Table.StatusMinWidth}" SortMemberPath="Status">
+                            <DataGridTemplateColumn Header="Status" Width="Auto" MinWidth="{StaticResource Downloads.Table.StatusMinWidth}"
+                                                    MaxWidth="{StaticResource Downloads.Table.StatusMaxWidth}" SortMemberPath="Status">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}"
