@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -339,7 +340,14 @@ public sealed class ToolbarVisualIconAuditTests
             MenuItem[] OpenAndAuditMore()
             {
                 Assert.True(more.IsEffectivelyVisible);
-                ContextGestures.Click(more);
+                ContextGestures.Settle(window);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                ContextGestures.Settle(window);
+                Rect hitArea = PopupContentAssertions.VisibleBounds(more, window);
+                Assert.True(hitArea.Width > 0 && hitArea.Height > 0);
+                Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(hitArea.Center));
+                Assert.Contains(more, hit.GetSelfAndVisualAncestors());
+                ContextGestures.Click(more, point: window.TranslatePoint(hitArea.Center, more));
                 PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, more);
                 MenuItem[] rows = flyout.Items.OfType<MenuItem>().Where(row => row.IsVisible && row.Name != "MediaMenuSection").ToArray();
                 var layouts = rows.Where(row => row.Name == "MediaLayoutSubmenu").ToArray();
