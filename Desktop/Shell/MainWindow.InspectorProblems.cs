@@ -25,7 +25,7 @@ public partial class MainWindow
 {
     private sealed record InspectorProblem(string Cause, string Name, string? Detail = null, int? Attempts = null,
         DateTimeOffset? FailedAt = null, string? Source = null, MediaWork? Media = null, long? Watch = null,
-        DownloadsWatcherFindingProblem? Finding = null);
+        DownloadsWatcherFindingProblem? Finding = null, DiagnosticTarget? CheckTarget = null);
 
     private sealed record InspectorProblemListItem(string? Group, InspectorProblem? Problem);
 
@@ -67,6 +67,7 @@ public partial class MainWindow
         ToolTip.SetTip(InspectorProblemsTab, tabName);
         InspectorProblemsBody.IsVisible = !_downloadsDetailsBar && hasProblems && ActiveInspectorTab == InspectorDetailTab.Problems;
 
+        InspectorNextStep.Text = problems.Any(problem => problem.CheckTarget == null) ? Texts.T("detail.problemsHelp") : null;
         ApplyInspectorContentDensity();
         if (!InspectorProblemsBody.IsVisible)
         {
@@ -84,7 +85,6 @@ public partial class MainWindow
             watcher ? problems.Any(problem => problem.Finding?.CanRetry == true) : canRetry);
         if (watcher)
             InspectorMediaRetryButton.IsEnabled = watcherDetailsCurrent && CanUseDownloadsWatchers && !_retryingDownloadsWatcherProblems;
-        InspectorNextStep.Text = Texts.T("detail.problemsHelp");
         ToolTip.SetTip(InspectorNextStep, string.IsNullOrWhiteSpace(guidance) ? InspectorNextStep.Text : guidance);
         AutomationProperties.SetHelpText(InspectorNextStep, guidance ?? string.Empty);
         AutomationProperties.SetName(InspectorProblemList, tabName);
@@ -104,7 +104,8 @@ public partial class MainWindow
     {
         ThreadSnapshot snapshot = thread.Snapshot;
         List<InspectorProblem> problems = new();
-        AddThreadFailure(snapshot.LastCheckFailure, DiagnosticOperation.Thread, Texts.T("watch.check"), snapshot.LastCheckAtUtc);
+        AddThreadFailure(snapshot.LastCheckFailure, DiagnosticOperation.Thread, Texts.T("command.watch.check"), snapshot.LastCheckAtUtc,
+            new DiagnosticTarget(DiagnosticTargetKind.Thread, thread.WatchId));
         AddThreadFailure(snapshot.Content?.CaptureFailure, DiagnosticOperation.Capture, Texts.T("nav.archive"));
         AddThreadFailure(snapshot.Content?.SelectionFailure, DiagnosticOperation.Selection, Texts.T("nav.rules"));
 
@@ -113,7 +114,7 @@ public partial class MainWindow
         if (snapshot.Work is { } work)
         {
             if (work.CapturePending && !work.ArchiveOnce && snapshot.Content?.CaptureFailure is null)
-                problems.Add(new(Texts.T("nav.archive"), Texts.T("watch.check"), Texts.T("work.capturePending"), Source: thread.Url));
+                problems.Add(new(Texts.T("nav.archive"), Texts.T("command.watch.check"), Texts.T("work.capturePending"), Source: thread.Url));
             var covered = work.Media.Where(item => ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status != MediaWorkStatus.Excluded)
                 .Select(item => item.MediaIdentifier).ToHashSet(StringComparer.Ordinal);
             foreach (MediaWork item in work.Media)
@@ -148,10 +149,11 @@ public partial class MainWindow
             problems.Add(new(Texts.T("work.transferFailure"), thread.IssueDetails, Source: thread.Url));
         return problems.ToArray();
 
-        void AddThreadFailure(FailureInfo? failure, DiagnosticOperation operation, string name, DateTimeOffset? failedAt = null)
+        void AddThreadFailure(FailureInfo? failure, DiagnosticOperation operation, string name, DateTimeOffset? failedAt = null,
+            DiagnosticTarget? checkTarget = null)
         {
             if (failure is not null) problems.Add(new(DiagnosticFailurePresentation.Short(failure, operation), name,
-                DiagnosticFailurePresentation.Inspector(failure, operation), FailedAt: failedAt, Source: thread.Url));
+                DiagnosticFailurePresentation.Inspector(failure, operation), FailedAt: failedAt, Source: thread.Url, CheckTarget: checkTarget));
         }
     }
 
@@ -159,7 +161,8 @@ public partial class MainWindow
     {
         string? detail = problem.Detail is { Length: > 0 } text ? DesktopLog.RedactText(text) : null;
         string timeUnknown = Texts.T("status.unknown");
-        string? time = TimestampText.Detail(problem.FailedAt);
+        bool checkFailure = problem.CheckTarget != null;
+        string? time = TimestampText.Detail(problem.FailedAt, includeSeconds: checkFailure);
         Grid row = new()
         {
             Classes = { "inspector-problem-row" }, ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -174,7 +177,13 @@ public partial class MainWindow
             string metadata = problem.Media != null || problem.Finding != null
                 ? Texts.T("detail.problemAttempts", attempts) + " · " : string.Empty;
             string facts = metadata + Texts.T("detail.problemTime", time ?? timeUnknown);
-            description.Children.Add(new TrimTipTextBlock { Text = facts, Classes = { "workspace-meta", "inspector-problem-meta" } });
+            if (checkFailure)
+            {
+                TextBlock attempt = new() { Text = facts, Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+                AutomationProperties.SetLiveSetting(attempt, AutomationLiveSetting.Polite);
+                description.Children.Add(attempt);
+            }
+            else description.Children.Add(new TrimTipTextBlock { Text = facts, Classes = { "workspace-meta", "inspector-problem-meta" } });
             ToolTip.SetTip(name, problem.Name + Environment.NewLine + facts);
         }
         ToolTip.SetTip(row, detail);
@@ -184,6 +193,12 @@ public partial class MainWindow
         {
             Classes = { "inspector-problem-actions" }, ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4
         };
+        if (problem.CheckTarget is { } target && GetWorkspaceSelection() is ThreadRow { IsHistorical: false })
+        {
+            Button check = AddAction("command.watch.check", () => OpenActions.Start(() => RunCheckTargetsAsync([target], retry: false,
+                item => IsCurrentThreadProblem(problem) && IsCurrentDownloadTarget(item) && _session.CanRequestCheck(item)), "watch.check"));
+            check.Bind(IsEnabledProperty, InspectorCheckButton.GetObservable(IsEnabledProperty));
+        }
         if (problem.Media is { } media && problem.Watch is long watch)
         {
             if (GetWorkspaceSelection() is ThreadRow thread && CanRetryInspectorFile(thread, media))
@@ -210,13 +225,14 @@ public partial class MainWindow
         if (actions.Children.Count > 0) row.Children.Add(actions);
         return row;
 
-        void AddAction(string key, Action invoke)
+        Button AddAction(string key, Action invoke)
         {
             string label = Texts.T(key);
             Button button = new() { Content = label, Classes = { "subtle" }, Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2) };
             AutomationProperties.SetName(button, label + " · " + problem.Name);
             button.Click += (_, _) => invoke();
             actions.Children.Add(button);
+            return button;
         }
     }
 

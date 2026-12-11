@@ -552,7 +552,7 @@ public partial class MainWindow
         InspectorProblem[] problems = single && DownloadsDetailsVisible ? selected switch
         {
             ThreadRow problemRow => ThreadInspectorProblems(problemRow),
-            BoardRow { ErrorDetails.Length: > 0 } board => [new(Texts.T("watch.check"), board.ErrorDetails, Source: board.Url)],
+            BoardRow { ErrorDetails.Length: > 0 } board => [new(Texts.T("command.watch.check"), board.ErrorDetails, Source: board.Url)],
             _ => []
         } : [];
         ShowInspectorProblems(problems, problemThread?.ActionGuidance, problemThread?.CanRetryMedia == true);
@@ -869,7 +869,16 @@ public partial class MainWindow
         _workspaceInspectorVisible = true;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        FocusFailedCheckOnDetailsOpen();
         RequestInspectorPostFocus();
+    }
+
+    private void FocusFailedCheckOnDetailsOpen()
+    {
+        if (ActiveInspectorTab == InspectorDetailTab.Posts && InspectorProblemsTab.IsVisible
+            && SingleSelectedThread() is { Snapshot: { LastCheckFailure: not null } } thread
+            && NothingCaptured(thread))
+            InspectorPreviewTabs.SelectedItem = InspectorProblemsTab;
     }
 
     private void OnDetailsToggleClick(object? sender, RoutedEventArgs e)
@@ -901,7 +910,11 @@ public partial class MainWindow
         _workspaceInspectorVisible = !closing;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
-        if (!closing) RequestInspectorPostFocus();
+        if (!closing)
+        {
+            FocusFailedCheckOnDetailsOpen();
+            RequestInspectorPostFocus();
+        }
     }
 
     private void OnWorkspaceTabChanged(object? sender, SelectionChangedEventArgs e)
