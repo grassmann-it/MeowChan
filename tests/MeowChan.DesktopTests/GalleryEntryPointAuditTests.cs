@@ -184,6 +184,28 @@ public sealed class GalleryEntryPointAuditTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void TheVideoPictureInsetKeepsThePlayerAtTheViewportEdges(bool forceSoftware) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        await using var player = new GalleryVideoPlayer(0, forceSoftwareVideo: forceSoftware, pictureInset: 16);
+        Assert.Equal(default(Thickness), player.Margin);
+        bool software = forceSoftware || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+        Assert.Equal(new Thickness(software ? 16 : 0), player.SurfaceControl.Margin);
+        if (!software)
+        {
+            player.SetExternalTransportHost(new Panel());
+            Size viewport = new(800, 600);
+            player.Measure(viewport);
+            player.Arrange(new Rect(viewport));
+            Assert.Equal(new Rect(viewport), player.SurfaceControl.Bounds);
+            Assert.True(GalleryEdgeHit.At(new Point(799, 300), player.SurfaceControl.Bounds.Size).Post);
+            Assert.True(GalleryEdgeHit.At(new Point(400, 599), player.SurfaceControl.Bounds.Size).Controls);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void SavingAFrameAfterPickingAFolderUsesTheRequestedVideo(bool switchVideo) => DownloadWindowFixture.Run(async fixture =>
     {
         using TempDirectory destination = new();

@@ -345,7 +345,10 @@ internal sealed class MediaConflictsDialog : Window
             MediaConflictActionOutcome outcome = await _decide(row.Id, action, _lifetime.Token);
             _statusBoard.DecisionRecorded();
             if (outcome is MediaConflictActionOutcome.Applied or MediaConflictActionOutcome.AlreadyApplied)
+            {
+                InvalidateRowThumbnails(row.Id);
                 advance = true;
+            }
             else
                 _statusBoard.DecisionFailed(MediaConflictStatus.Failure(outcome == MediaConflictActionOutcome.Unavailable
                     ? "transfer.conflicts.error.promoteUnavailable" : "transfer.conflicts.error.action"));
@@ -372,6 +375,7 @@ internal sealed class MediaConflictsDialog : Window
             else
             {
                 await DrainPreviewReadsAsync();
+                ClearThumbnails();
                 var done = await _doReclaim(_lifetime.Token);
                 _reclaimQuote = null;
                 _statusBoard.Reclaim(MediaConflictStatus.Reclaimed(done.Bytes));
@@ -797,6 +801,15 @@ internal sealed class MediaConflictsDialog : Window
         }
     }
 
+    private void InvalidateRowThumbnails(string rowId)
+    {
+        if (!_thumbnailCache.Remove(rowId, out var cached)) return;
+        int index = IndexOfId(_loaded, rowId);
+        if (index >= 0 && index < _rowThumbnails.Count) ApplyRowThumbnails(_rowThumbnails[index], null, null);
+        cached.Active?.Dispose();
+        cached.Candidate?.Dispose();
+    }
+
     private void StoreRowThumbnails(string rowId, Bitmap? active, Bitmap? candidate)
     {
         if (_closed || _localPreview?.IsActive == true)
@@ -828,7 +841,6 @@ internal sealed class MediaConflictsDialog : Window
         _previewRow = null;
         await Task.WhenAll(_previewReads).WaitAsync(TimeSpan.FromSeconds(15), _lifetime.Token);
         _previewReads.Clear();
-        ClearThumbnails();
     }
 
     private static void ResetPreview(PreviewPane pane)

@@ -897,6 +897,8 @@ public partial class MainWindow
     {
         if (_galleryCoversWorkspace == covers) return;
         _galleryCoversWorkspace = covers;
+        TileLoadingSkeleton.SetPulseSuspended(WorkspacePages, covers);
+        TileLoadingSkeleton.SetPulseSuspended(ReaderHost, covers);
         UpdateMediaPerformancePhase();
         if (covers)
         {

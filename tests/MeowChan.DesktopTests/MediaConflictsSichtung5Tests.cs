@@ -139,7 +139,7 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
         });
 
     [Fact]
-    public void ConflictCardsShowActiveAndAlternativeThumbnailsShortLocationAndStatusWithoutChecksumsOrLayoutShift() =>
+    public void ConflictCardsKeepUnrelatedThumbnailsAfterADecisionAndClearThemForPrivacy() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -162,6 +162,7 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
             }
 
             TaskCompletionSource releaseReads = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dictionary<string, int> previewReads = new();
             MediaConflictRow MakeRow(string thread, char fill)
             {
                 ResourceId resource = new("4chan", "g", thread);
@@ -172,22 +173,28 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
                 {
                     ReadPreviews = async _ =>
                     {
+                        previewReads[thread] = previewReads.GetValueOrDefault(thread) + 1;
                         await releaseReads.Task;
                         return (active, candidate);
                     }
                 };
             }
 
-            MediaConflictRow[] rows = [MakeRow("100", 'a'), MakeRow("101", 'b')];
+            MediaConflictRow[] rows = [MakeRow("100", 'a'), MakeRow("101", 'b'), MakeRow("102", 'c')];
             MediaConflictsDialog dialog = new(
                 (_, _, _) => Task.FromResult(new MediaConflictPage(rows.Length, rows)),
-                (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied),
+                (id, _, _) =>
+                {
+                    Assert.Equal(rows[0].Id, id);
+                    rows[0] = rows[0] with { Status = MediaConflictUserStatus.Kept };
+                    return Task.FromResult(MediaConflictActionOutcome.Applied);
+                },
                 localPreview: privacy.For(LocalPreviewArea.Archive));
             dialog.Show();
             try
             {
                 BooruReviewTestPlatform.Resize(dialog, WorkspaceMetrics.DialogPreferredSize(DialogSize.XL).Width);
-                WaitUntil(dialog, () => dialog.RowsForTests.Children.Count == 2, "cards created before thumbnail decode");
+                WaitUntil(dialog, () => dialog.RowsForTests.Children.Count == rows.Length, "cards created before thumbnail decode");
                 dialog.UpdateLayout();
                 Rect[] beforeDecode = dialog.RowsForTests.Children.Select(card => card.Bounds).ToArray();
 
@@ -216,6 +223,19 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
                         Assert.DoesNotContain(rows[index].ActiveSha256[..12], surface, StringComparison.OrdinalIgnoreCase);
                     }
                 }
+
+                Control untouched = dialog.RowsForTests.Children[2];
+                var previousPixels = untouched.GetVisualDescendants().OfType<Image>().Select(image => image.Source).ToArray();
+                Assert.Equal(2, previousPixels.Length);
+                Assert.All(previousPixels, source => Assert.NotNull(source));
+                Assert.Equal(1, previewReads["102"]);
+                Click(Find<Button>(dialog, "MediaConflictKeep"));
+                await BooruTestSupport.WaitAsync(() => !ReferenceEquals(untouched, dialog.RowsForTests.Children.ElementAtOrDefault(2)),
+                    "conflict cards rebound after the decision");
+                var keptPixels = dialog.RowsForTests.Children[2].GetVisualDescendants().OfType<Image>().Select(image => image.Source).ToArray();
+                Assert.Equal(previousPixels.Length, keptPixels.Length);
+                for (int i = 0; i < previousPixels.Length; ++i) Assert.Same(previousPixels[i], keptPixels[i]);
+                Assert.Equal(1, previewReads["102"]);
 
                 // Turning local preview privacy on clears all card thumbnail bitmaps immediately; turning it off reloads them.
                 privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true, LocalMediaPreviewPrivacyArchive = true });
