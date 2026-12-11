@@ -723,7 +723,7 @@ internal sealed partial class ReaderMediaSidebar
             if (ReferenceEquals(_bottomTagSlot.Parent, _metadataBody))
             {
                 _metadataBody.Children.Remove(_bottomTagSlot);
-                _bottomDetails.Children.Insert(_bottomDetails.Children.IndexOf(_bottomActions), _bottomTagSlot);
+                _bottomDetails.Children.Add(_bottomTagSlot);
             }
             _metadataBody.Children.Remove(_tagsReadNotice);
             _metadataBody.Children.Remove(_decisionError);

@@ -442,7 +442,7 @@ public sealed partial class TaggingPage
             (placement, side) => ApplyPanelPlacement(placement != MediaSidebarPlacement.Right ? placement
                 : side == MediaPanelSide.Left ? MediaSidebarPlacement.Left : MediaSidebarPlacement.FixedRight),
             () => _panelLayoutLocked, locked => SetPanelLayoutLock(locked),
-            () => _panelRow?.Entry.Name ?? panel.Title.Text ?? Texts.T("media.layout.panel"),
+            () => panel.Title.Text ?? Texts.T("media.layout.panel"),
             includeLeft: true, namePrefix: "TaggingPanelDrag");
         panel.ConfigureAdaptiveDock(_taggingDock);
         panel.SaveSidebarSetting = update =>

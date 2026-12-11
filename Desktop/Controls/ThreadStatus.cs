@@ -60,11 +60,29 @@ internal sealed class ThreadStatus : Grid
         PopupToggle.Prepare(_button);
         _button.Focusable = true;
         _button.Click += (_, _) => OpenMenu();
-        IsEffectivelyVisibleChanged += (_, _) =>
+        List<Visual> ancestors = new();
+        AttachedToVisualTree += (_, _) =>
         {
+            foreach (Visual ancestor in this.GetSelfAndVisualAncestors())
+            {
+                ancestors.Add(ancestor);
+                ancestor.PropertyChanged += VisibilityChanged;
+            }
+            UpdateCheckingAnimation();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            foreach (Visual ancestor in ancestors) ancestor.PropertyChanged -= VisibilityChanged;
+            ancestors.Clear();
+            if (_symbolSlot.Children.FirstOrDefault() is IconGlyph glyph) glyph.Classes.Remove("checking");
+            CloseMenu();
+        };
+        void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property != IsVisibleProperty) return;
             UpdateCheckingAnimation();
             if (!IsEffectivelyVisible) CloseMenu();
-        };
+        }
         _button.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Down || e.KeyModifiers != KeyModifiers.Alt || ShortcutService.IsCapturing) return;
@@ -87,7 +105,7 @@ internal sealed class ThreadStatus : Grid
         if (!newTarget && Equals(_presentation, status)) return;
         if (newTarget || _presentation?.Kind != status?.Kind
             || status?.Kind == ThreadStatusKind.Paused && _presentation?.NoteLine1 != status.NoteLine1) CloseMenu();
-        bool announceProblem = announce && IsEffectivelyVisible && IsAttachedToVisualTree()
+        bool announceProblem = announce && IsEffectivelyVisible && this.IsAttachedToVisualTree()
             && !newTarget && status?.IsProblem == true && _presentation?.Kind != status.Kind;
         string? previousIcon = _presentation?.Icon;
         _target = target;

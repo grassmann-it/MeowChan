@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -107,15 +108,25 @@ public partial class ArchivePage
         status.BeforeOpenMenu = () => CloseReaderThreadMenu();
         bool observing = false;
         int refreshQueued = 0;
-        ArchiveReaderPane.IsEffectivelyVisibleChanged += (_, _) => Observe();
+        List<Visual> ancestors = new();
         ArchiveReaderPane.AttachedToVisualTree += (_, _) =>
         {
             if (_ended || TopLevel.GetTopLevel(ArchiveReaderPane) is not MainWindow owner) return;
             _readerStatusOwner = owner;
+            foreach (Visual ancestor in ArchiveReaderPane.GetSelfAndVisualAncestors())
+            {
+                ancestors.Add(ancestor);
+                ancestor.PropertyChanged += VisibilityChanged;
+            }
             Observe();
         };
         ArchiveReaderPane.DetachedFromVisualTree += (_, _) => Detach();
         _lifetime.Token.Register(Detach);
+
+        void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == IsVisibleProperty) Observe();
+        }
 
         void OnProjectionPublished()
         {
@@ -143,6 +154,8 @@ public partial class ArchivePage
 
         void Detach()
         {
+            foreach (Visual ancestor in ancestors) ancestor.PropertyChanged -= VisibilityChanged;
+            ancestors.Clear();
             if (observing && _readerStatusOwner is { } owner) owner.SessionHost.ProjectionPublished -= OnProjectionPublished;
             observing = false;
             _readerStatusOwner = null;

@@ -565,8 +565,8 @@ internal sealed partial class BooruWorkbenchView
         var content = (view.ResultRevision, row, Texts.Language, saved, canSimilar, ShortcutService.Current.Version, maximumPixels);
         if (_sidebarContent != content)
         {
-            if (_sidebarContent is { } previous
-                && (previous.Revision != view.ResultRevision || !ReferenceEquals(previous.Row.Post, row.Post)))
+            if (_sidebarContent is { } previousContent
+                && (previousContent.Revision != view.ResultRevision || !ReferenceEquals(previousContent.Row.Post, row.Post)))
                 _sidebarPictureMenu?.Close();
             _sidebarContent = content;
             _mediaSidebar.Present(target, row, saved, maximumPixels, view.ProviderName);
