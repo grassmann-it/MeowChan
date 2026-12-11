@@ -78,7 +78,6 @@ public partial class MainWindow
         if (_inspectorSplitGallery.Content is IconLabel label) label.Label.IsVisible = false;
         _inspectorSplitFavorite.Refresh();
         PresentInspectorSplitPosition();
-        UpdateInspectorSplitPostActions();
     }
 
     /// <summary>Position of the shown attachment within its post; ‹ › go on to the neighbouring post with media at either end.</summary>
@@ -106,10 +105,6 @@ public partial class MainWindow
         FlushInspectorSplitFollow();
         return true;
     }
-
-    private void UpdateInspectorSplitPostActions() =>
-        InspectorRecentList.SplitActionsPostId = _inspectorSplitBar.IsEffectivelyVisible
-            && _inspectorSplitActionEntry is { } entry && ReferenceEquals(entry, InspectorSplitCurrent) ? entry.Post?.PostId : null;
 
     private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
         && ReferenceEquals(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);
