@@ -24,6 +24,7 @@
                         <ListBox x:Name="SavedSearchList" Focusable="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.Styles>
                                 <Style Selector="ListBoxItem">
+                                    <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Comfortable}" />
                                     <Setter Property="Padding" Value="0" />
                                 </Style>
                             </ListBox.Styles>
@@ -31,7 +32,7 @@
                         <Border x:Name="SavedSearchSelectionCard" Grid.Column="1" Classes="dialog-section-card" Padding="12,0,12,12">
                             <ScrollViewer x:Name="SavedSearchSelection" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                    <Border x:Name="SavedSearchSelectionHeading" MinHeight="{DynamicResource Workspace.Size.Input}">
+                                    <Border x:Name="SavedSearchSelectionHeading" MinHeight="{DynamicResource Workspace.Layout.RowHeight.Comfortable}">
                                         <TextBlock x:Name="SavedSearchSelectionName" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     </Border>
                                     <TextBlock x:Name="SavedSearchSelectionDefinition" Classes="workspace-meta" TextWrapping="Wrap" />

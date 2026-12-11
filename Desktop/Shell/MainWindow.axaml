@@ -315,6 +315,7 @@
                     <Setter Property="MinHeight" Value="{StaticResource Workspace.Layout.Band.TitleBar}" />
                 </Style>
                 <Style Selector="TabControl#DownloadsTabs TabItem">
+                    <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
                     <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
                 </Style>
                 <Style Selector="TabControl.downloads-line-tabs TabItem:selected, TabControl.downloads-line-tabs TabItem:selected:pointerover">
@@ -416,7 +417,7 @@
                 <Border x:Name="DownloadsPanel" Grid.Row="1" Classes="downloads-pane workspace-pane" ClipToBounds="True">
                     <Grid x:Name="DownloadsResultsLayout" RowDefinitions="Auto,0,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
-                        <Border x:Name="DownloadsListHeader" Padding="4,0" MinHeight="{DynamicResource Workspace.Size.Input}">
+                        <Border x:Name="DownloadsListHeader" Padding="4,0" Height="{DynamicResource Workspace.Size.Input}">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto">
                                 <!-- The tabs and the action row measure in separate slots, including in compact mode. -->
                                 <Border>
@@ -429,9 +430,11 @@
                                 <!-- Search and filters lead. Copy URLs, Columns and Details form the trailing group. -->
                                 <Border Grid.Column="1">
                                     <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" PrioritizedOverflow="True"
-                                                FillAvailableWidth="True" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                                                FillAvailableWidth="True" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                                Height="{DynamicResource Workspace.Size.Input}">
                                         <desktop:ActionToolBar.Styles>
-                                            <Style Selector="Button:not(:in-overflow)">
+                                            <Style Selector=":is(Button):not(:in-overflow)">
+                                                <Setter Property="MaxHeight" Value="{DynamicResource Workspace.Size.Input}" />
                                                 <Setter Property="Padding" Value="12,4" />
                                             </Style>
                                         </desktop:ActionToolBar.Styles>
