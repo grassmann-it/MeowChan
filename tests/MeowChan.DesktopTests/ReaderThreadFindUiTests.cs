@@ -251,7 +251,7 @@ public sealed class ReaderThreadFindUiTests
         Assert.True(dismissal > escape.IndexOf("DismissShellHelp()", StringComparison.Ordinal));
         Assert.True(dismissal > escape.IndexOf("_gallery.TryDismissOverlay()", StringComparison.Ordinal));
         Assert.True(dismissal < escape.IndexOf("LeaveFullscreen();", StringComparison.Ordinal));
-        Assert.True(dismissal < escape.IndexOf("CloseLargeReader();", StringComparison.Ordinal));
+        Assert.True(dismissal < escape.IndexOf("CloseLargeReaderFromEscape();", StringComparison.Ordinal));
         string reader = Source("Desktop/Views/Archive/ArchivePage.Reader.cs");
         int method = reader.IndexOf("internal bool TryDismissOverlay", StringComparison.Ordinal);
         string body = reader[method..reader.IndexOf("private void OnReaderFullscreenClick", method, StringComparison.Ordinal)];

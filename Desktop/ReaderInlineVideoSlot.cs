@@ -191,6 +191,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private string? _key;
     private string? _lastOfferedKey;
     private string? _autoplaySuppressedKey;
+    private (string Key, long Position)? _returnPlayback;
     private string? _posterKey;
     private Func<CancellationToken, Task<GalleryEntry?>>? _resolve;
     private string _name = string.Empty;
@@ -296,6 +297,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         }
         void HidePlayback()
         {
+            _returnPlayback = null;
             ForgetPictureClick();
             SuppressAutoplay();
             HostHidden?.Invoke();
@@ -463,6 +465,16 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal string ErrorText => _error.IsVisible ? _error.Text ?? string.Empty : string.Empty;
     internal GalleryVideoPlayer? Player => _player?.Player;
     internal Task ActivationTask { get; private set; } = Task.CompletedTask;
+
+    // Sample before the host is hidden and retires its native player. Resume only if the
+    // same video is still offered when the originating panel is shown again.
+    internal Action? CapturePlayingReturn()
+    {
+        if (_key is not { } key || _playerKey != key || _player is not { IsPlaying: true } playing) return null;
+        long position = playing.Player.PositionMs;
+        return () => _returnPlayback = (key, position);
+    }
+
     internal Action? HostHidden { get; set; }
     internal Action? PresentationChanged { get; set; }
     internal Action? PictureActivated { get; init; }
@@ -552,7 +564,20 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             _live.Text = string.Empty;
             ShowError(null);
         }
-        else UpdatePresentation();
+        else
+        {
+            UpdatePresentation();
+            if (_returnPlayback is { } saved && VideoPlaybackHost.CanPlay(_area))
+            {
+                _returnPlayback = null;
+                if (saved.Key == key)
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_key == saved.Key && !IsLive && _activation == null)
+                            OpenActions.Start(() => PlayAsync(muted: false, pointer: false, resumePosition: saved.Position), "reader.video.return");
+                    }, DispatcherPriority.Loaded);
+            }
+        }
     }
 
     /// <summary>Click, Enter or autoplay: plays the offered video here (creating its player if the bound allows), or resumes it.</summary>
@@ -561,11 +586,11 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Task AutoplayAsync(bool muted = false) => CanAutoplay ? PlayAsync(muted) : Task.CompletedTask;
     internal void SuppressAutoplay() => _autoplaySuppressedKey = _lastOfferedKey;
 
-    internal Task PlayAsync(bool muted, bool pointer)
+    internal Task PlayAsync(bool muted, bool pointer, long? resumePosition = null)
     {
         if (_controller is not { } controller || controller.PlaybackGate?.GalleryOwnsPlayback == true
             || !IsOffered || !CanPlayHere()) return Task.CompletedTask;
-        bool focus = Activator.IsKeyboardFocusWithin && !pointer;
+        bool focus = resumePosition == null && Activator.IsKeyboardFocusWithin && !pointer;
         Task task;
         if (_player != null) task = ActivationTask = ResumeAsync(controller, focus);
         else if (_activation != null) return ActivationTask; // already loading
@@ -573,7 +598,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         {
             CancellationTokenSource activation = new();
             _activation = activation;
-            task = ActivationTask = CreateAsync(controller, activation, muted, focus);
+            task = ActivationTask = CreateAsync(controller, activation, muted, focus, resumePosition);
         }
         // The play button hides itself once the video runs; after a click the focus goes back where the reader's keys work (not into the bar).
         if (pointer && PointerPlayFocus is { } back)
@@ -603,7 +628,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (await controller.PlayAsync(this) && focus) FocusTransport();
     }
 
-    private async Task CreateAsync(ReaderInlineVideoController controller, CancellationTokenSource activation, bool muted, bool focus)
+    private async Task CreateAsync(ReaderInlineVideoController controller, CancellationTokenSource activation, bool muted, bool focus, long? resumePosition)
     {
         string? key = _key;
         long? galleryClaim = controller.PlaybackGate?.GalleryClaimVersion;
@@ -624,6 +649,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 // The controller yields before creating a player, so a release may have cancelled this activation.
                 activation.Token.ThrowIfCancellationRequested();
                 GalleryInlineVideoPlayer player = CreatePlayer(entry, options, controller, muted);
+                player.Player.InitialPlaybackPosition = resumePosition;
                 player.Player.ReleaseInlineHost = () => ReferenceEquals(_player, player) ? RetireForHostAsync() : Task.CompletedTask;
                 player.MuteChosen += muted => controller.SessionMuted = muted;
                 player.Failed += message => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_player, player)) ShowError(message); });

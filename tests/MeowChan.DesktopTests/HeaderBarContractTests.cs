@@ -309,7 +309,7 @@ public sealed class HeaderBarContractTests
     {
         XElement page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
         XElement header = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderHeaderBar");
-        Assert.Equal(["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader", null],
+        Assert.Equal(["ArchiveMediaReturn", "ArchiveGalleryReturn", "ArchiveBackButton", "ArchiveCloseReader", null],
             header.Elements().Select(element => (string?)element.Attribute(X + "Name")));
         XElement content = Assert.Single(header.Elements(), element => element.Name.LocalName == "PageHeader");
         XElement details = content.Elements().First();

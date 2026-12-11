@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
@@ -22,6 +23,21 @@ public partial class ArchivePage
     private TextBlock? _readerDownloadLabel;
     private MenuItem? _readerDownloadNote;
     private long? _readerDownloadMenuWatchId;
+
+    internal Action? MediaReturn { get; set; }
+    private string _mediaReturnLabelKey = "nav.media";
+    internal string MediaReturnLabel => Texts.T(_mediaReturnLabelKey);
+
+    internal void ShowMediaReturn(bool visible, string labelKey = "nav.media")
+    {
+        ArchiveMediaReturn.IsVisible = visible;
+        if (_mediaReturnLabelKey == labelKey) return;
+        _mediaReturnLabelKey = labelKey;
+        ApplyMediaReturnLabel();
+    }
+
+    private void ApplyMediaReturnLabel() => CommandBindings.ApplyLabeled(ArchiveMediaReturn, "media.return", MediaReturnLabel);
+    private void OnMediaReturnClick(object? sender, RoutedEventArgs e) => MediaReturn?.Invoke();
 
     internal static string ReaderHeaderMetadata(int postCount, DateTimeOffset? captured, DateTimeOffset now) =>
         captured is { } time

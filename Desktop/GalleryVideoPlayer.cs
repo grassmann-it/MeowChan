@@ -132,6 +132,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     internal float Rate => _rate;
     /// <summary>The shown position in milliseconds (a pending seek's target while it runs).</summary>
     internal long PositionMs => _timeline.DisplayPosition;
+    /// <summary>A one-time seek for a resumed sidebar video, applied once the new transport is seekable.</summary>
+    internal long? InitialPlaybackPosition { get; set; }
     /// <summary>Whether the transport can seek now (a seekable medium with a known length).</summary>
     internal bool CanSeekNow => !IsDisposed && !_lifetime.HasCleanupPending && _seek.IsEnabled && _canSeek && _length > 0;
     internal bool IsSeekInteracting => _timeline.HasGesture || _timeline.HasPendingSeek;
@@ -1051,6 +1053,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     if (!_intent.MarkPlaying(intent)) return;
                     if (_hoverPreview) HoverPlaybackStarted?.Invoke();
                     _isPlaying = true; _ended = false; _status.Text = string.Empty; EnableTransport(true); RefreshTransportPresentation();
+                    SeekToInitialPlaybackPosition();
                     if (!_hoverPreview) _ = RefreshAudioStateAsync(generation, ownedPlayer);
                     // A replay or repeat may re-open the input; keep the chosen speed.
                     if (!VideoRates.Same(_rate, VideoRates.Normal)) ApplyRate();
@@ -1069,6 +1072,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 _knownSeekable |= args.Seekable != 0;
                 _canSeek = args.Seekable != 0 || (_ended && _knownSeekable);
                 _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
+                SeekToInitialPlaybackPosition();
             });
             player.LengthChanged += (_, args) => PostPlayer(() =>
             {
@@ -1081,6 +1085,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     if (changed) DurationChanged?.Invoke(TimeSpan.FromMilliseconds(args.Length));
                 }
                 RenderTime(); _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
+                SeekToInitialPlaybackPosition();
             });
             player.TimeChanged += (_, args) =>
             {
@@ -1272,8 +1277,17 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         finally { _updatingSeek = false; }
     }
 
+    private void SeekToInitialPlaybackPosition()
+    {
+        if (InitialPlaybackPosition is not { } position || !CanSeekNow) return;
+        InitialPlaybackPosition = null;
+        if (position > 0 && _timeline.RequestPosition(_generation, position, _length, seekable: true) is { } request)
+            QueueUserSeek(request);
+    }
+
     private void QueueUserSeek(VideoSeekRequest request)
     {
+        InitialPlaybackPosition = null;
         // Supersede queued terminal callbacks and repeats while preserving play/pause intent.
         _intent.Set(request.Generation, _intent.Current.Mode);
         SeekInteractionStarted?.Invoke();

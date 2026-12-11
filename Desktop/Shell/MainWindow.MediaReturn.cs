@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -13,17 +14,19 @@ using MeowChan.Tags;
 
 namespace MeowChan;
 
-// MEDIA103-NAV P0: Medien -> "show in thread" -> archive -> "Back to media" (button or Alt+Left) -> the same Medien view.
+// "Show in thread" from Media or Tagging keeps a return point for that visit.
 // One transient return point per jump; a newer jump, leaving the archive or returning ends it. While a gallery is open or
-// suspended for the reader, the gallery owns the way back and this one is hidden. Escape and reader.history-back are untouched.
-// F5 (16.11.2026): the Tagging page's "Show in thread" has the same way back, "Back to Tagging": the same command (media.return), its
-// button and Alt+Left, the same lifecycle; it selects the jumped row on the Tagging page again (ReturnToTaggingPage).
+// suspended for the reader, the gallery owns the way back and this one is hidden.
 public partial class MainWindow
 {
     /// <summary>Where the jump's way back goes: the Media page's view (tile, selection, scroll) or the Tagging page's row.</summary>
-    private abstract record PageReturn;
+    private abstract record PageReturn
+    {
+        internal Func<Task<bool>>? RestoreArchiveSearch { get; set; }
+        internal Action? ResumePlayback { get; init; }
+    }
     private sealed record MediaPageReturn(MediaLibraryReturnPoint Point) : PageReturn;
-    private sealed record TaggingPageReturn(TagQueueKey Key) : PageReturn;
+    private sealed record TaggingPageReturn(TagQueueKey Key, Action? RestoreQueuePlace) : PageReturn;
 
     private PageReturn? _mediaReturn;
     private int _mediaJumpRequest;
@@ -39,9 +42,9 @@ public partial class MainWindow
         int request = ++_mediaJumpRequest;
         // F1: a thread the archive does not hold leaves the page and the archive's loaded thread as they are.
         if (!await ArchiveHoldsJumpTargetAsync(entry.Thread, JumpStillRequested(request))) return;
+        Action? resumePlayback = _mediaPage.PanelVideo?.CapturePlayingReturn();
         if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
-        _mediaReturn = new MediaPageReturn(point);
-        ArchivePage.MediaReturn = ReturnToMedia;
+        _mediaReturn = new MediaPageReturn(point) { ResumePlayback = resumePlayback };
         UpdateMediaReturn();
         await ShowThreadPostInLargeReaderAsync(entry.Thread, entry.PostId, request);
     }
@@ -74,8 +77,7 @@ public partial class MainWindow
 
     // "Show in thread" from the Media and the Tagging page (16.11.2026), like the gallery's: the large reader on the post. First the archive is
     // made to agree with it (the thread selected in the list, ArchivePage.ThreadReveal.cs) and the thread loaded there, then the large reader
-    // opens over that archive: closing it stays on the archive with this thread selected and shown, its focus back on the list. The return
-    // point of a Media jump is in the reader's header (the pane moves into the large reader with it) and Alt+Left is the window's.
+    // opens over that archive. Escape and the origin button return to Media or Tagging. The footer offers an explicit visit to the archive.
     // A later jump, a return or leaving the archive meanwhile owns the page (_mediaJumpRequest): this one stops before its next step.
     private async Task ShowThreadPostInLargeReaderAsync(ResourceId thread, string postId, int request)
     {
@@ -83,11 +85,15 @@ public partial class MainWindow
         ArchivePage archive = ArchivePage;
         ArchivePage.ThreadReveal reveal = await archive.RevealThreadInListAsync(thread);
         if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(thread, restore);
-        if (!Current()) return;
+        if (!Current() || _mediaReturn is not { } target) return;
+        target.RestoreArchiveSearch = reveal.RestoreSearch;
         await archive.LoadThreadAsync(thread);
         if (!Current() || _gallery != null) return;
         if (!_largeReaderOpen) OpenLargeReader(archive.ThreadListFocusTarget);
         if (!_largeReaderOpen) return; // a dialog of the reader keeps it inline
+        _largeReaderMediaReturn = target;
+        Grid.SetRowSpan(ReaderHost, 1); // The footer remains reachable during this reader visit.
+        UpdateReaderOriginFooter(target);
         await archive.FocusPostAsync(postId);
         if (!Current() || !_largeReaderOpen) return;
         archive.EnsureLargeReaderFocus();
@@ -111,26 +117,31 @@ public partial class MainWindow
     }
 
     private void UpdateMediaReturn() => _archivePage?.ShowMediaReturn(_mediaReturn != null && !_isClosing
-        && _gallery == null && _selectedPage == WorkspacePage.Archive, _mediaReturn is TaggingPageReturn ? "command.media.return.tagging" : null);
+        && _gallery == null && _selectedPage == WorkspacePage.Archive, _mediaReturn is TaggingPageReturn ? "nav.tagging" : "nav.media");
 
     private bool CanReturnToMedia => _mediaReturn != null && !_isClosing && _gallery == null
         && (_mediaReturn is TaggingPageReturn ? _taggingPage != null : _mediaPage != null)
         && _selectedPage == WorkspacePage.Archive && _archivePage?.IsArchiveCleanupOpen != true && _archivePage?.IsReaderDialogOpen != true;
 
-    private void ReturnToMedia()
+    private void ReturnToMedia(bool restorePlace = false)
     {
         if (!CanReturnToMedia || _mediaReturn is not { } target) return;
+        WorkspacePage destination = target is TaggingPageReturn ? WorkspacePage.Tagging : WorkspacePage.Media;
+        if (restorePlace && !CanSelectPage(destination)) return;
         if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+        if (restorePlace) target.ResumePlayback?.Invoke();
         switch (target)
         {
             case TaggingPageReturn tagging:
-                ReturnToTaggingPage(tagging.Key); // the page navigation also ends the return point and any still running jump
+                ReturnToTaggingPage(tagging.Key, restorePlace ? tagging.RestoreQueuePlace : null);
                 break;
             case MediaPageReturn media:
                 if (!NavigateWorkspace(WorkspacePage.Media)) return; // also ends the return point and any still running jump
                 StartMediaPageReturn(media.Point, "media.return"); // observed: a failure of the restore is logged and shown (F8)
                 break;
         }
+        if (restorePlace && _selectedPage == destination && target.RestoreArchiveSearch is { } restore)
+            OpenActions.Start(() => restore(), "archive.reveal.restore");
     }
 
     // One Back gesture (Alt+Left, Command-Left on macOS) for three "back" buttons that are never needed at the same time:
