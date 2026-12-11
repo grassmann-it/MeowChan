@@ -131,6 +131,10 @@ public partial class ArchivePage
         pane.ColumnDefinitions = new ColumnDefinitions("*,0,0");
         pane.SizeChanged += (_, e) => { if (!_largeReader && (e.WidthChanged || e.HeightChanged)) QueueMediaSidebarLayout(); };
         pane.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !_largeReader) QueueMediaSidebarLayout(); };
+        ArchiveSplitter.PropertyChanged += (_, e) =>
+        {
+            if (_mediaSidebarAtTop && e.Property == IsVisibleProperty) QueueMediaSidebarLayout();
+        };
         if (ReaderHeaderRows is { } headerRows)
             headerRows.SizeChanged += (_, e) => { if (e.HeightChanged) QueueMediaSidebarLayout(); };
     }
@@ -519,6 +523,19 @@ public partial class ArchivePage
         return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, headerHeight, headerVisible);
     }
 
+    private double MediaSidebarContentMinimumHeight()
+    {
+        const double minimum = AdaptiveMediaDockRules.ContentMinimumHeight;
+        if (ReaderMedia.SidebarPlacement != MediaSidebarPlacement.Top || IsThreadListStrip
+            || !ArchiveSplitter.IsVisible || !ArchiveListPane.IsVisible) return minimum;
+
+        // Both columns start under the dock. Available height already excludes the reader header.
+        double readerHeader = ReaderHeaderRows is { IsVisible: true } header ? header.Bounds.Height : 0;
+        double listHeight = ArchiveSearchPanelScroll.Bounds.Height + ArchiveListPane.RowSpacing
+            + ThreadResultsHeight(DetailsDockRules.TopListRows) + (_largeReader ? ArchiveRoot.Margin.Bottom : 0);
+        return Math.Max(minimum, listHeight - readerHeader);
+    }
+
     private MediaPanelPlacementRoom MediaSidebarPlacementRoom()
     {
         Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
@@ -570,6 +587,12 @@ public partial class ArchivePage
             availableHeight: availableHeight,
             savedBottomHeight: media.SidebarDockHeight,
             recordHistory: ready && hostWidth > 0 && host.Bounds.Height > 0);
+        // Keep the compact dock available on short windows, even when three cards cannot fit.
+        if (dockPlan.IsTop)
+        {
+            double maximumHeight = AdaptiveMediaDockRules.MaximumBottomHeight(availableHeight, MediaSidebarContentMinimumHeight());
+            dockPlan = dockPlan with { BottomHeight = Math.Min(dockPlan.BottomHeight, maximumHeight) };
+        }
         RefreshMediaSidebarToggle();
         bool shown = ready && dockPlan.IsShown;
         bool atBottom = shown && dockPlan.IsHorizontal;
@@ -911,6 +934,7 @@ public partial class ArchivePage
             () => !_ended && _mediaSidebarShown && _mediaSidebarAtBottom,
             "reader.sidebar.splitter",
             sideToolTip: false,
+            readContentMinimumHeight: MediaSidebarContentMinimumHeight,
             canResize: () => !ReaderMedia.SidebarLayoutLocked,
             atTop: () => _mediaSidebarAtTop);
     }

@@ -2189,6 +2189,66 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             }
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TopDockLeavesThreeThreadCardsWhenSearchToolsGrow(bool largeReader) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
+            ArchivePage page = new() { IsReadable = true, ReaderLargeThreadListShownPreference = largeReader };
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with
+            {
+                Sidebar = true, SidebarAlways = true, SidebarPlacement = MediaSidebarPlacement.Top,
+                SidebarDockHeight = AdaptiveMediaDockRules.BottomHeightMaximum
+            });
+            Control content = largeReader ? page.DetachReader() : page;
+            Window window = new() { Content = content, Width = 1450, Height = 1000 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle(window, 1450, 1000);
+                ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+                list.ItemsSource = Enumerable.Range(1, 10).Select(i => new ArchiveThreadRow(new ArchiveThreadSummary(
+                    new ResourceId("synthetic", "b", i.ToString()), "", "Thread", "", ThreadSourceState.Archived,
+                    true, DateTimeOffset.UnixEpoch, null, 1, 1))).ToArray();
+                Settle(window, 1450, 1000);
+                ReaderMediaSidebar dock = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+                double initial = dock.Bounds.Height;
+                ScrollViewer search = page.FindControl<ScrollViewer>("ArchiveSearchPanelScroll")!;
+                search.MinHeight = search.MaxHeight;
+                Settle(window, 1450, 1000);
+                Assert.True(dock.Bounds.Height < initial);
+                double expanded = dock.Bounds.Height;
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMaximum;
+                Settle(window, 1450, 1000);
+                Assert.True(page.IsMediaSidebarShown && dock.Bounds.Height < expanded);
+                double withLargeCards = dock.Bounds.Height;
+                Control third = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(2));
+                double bottom = third.TranslatePoint(new Point(0, third.Bounds.Height), list)!.Value.Y;
+                Assert.InRange(bottom, 3 * Config.ArchiveThreadPreviewSizeMaximum, list.Bounds.Height + 1);
+
+                search.ClearValue(Control.MinHeightProperty);
+                Settle(window, 1450, 1000);
+                Assert.True(dock.Bounds.Height > withLargeCards);
+                double withList = dock.Bounds.Height;
+                page.ToggleThreadList();
+                Settle(window, 1450, 1000);
+                Assert.False(page.IsThreadListVisible);
+                Assert.True(dock.Bounds.Height > withList);
+                Assert.Equal(AdaptiveMediaDockRules.BottomHeightMaximum, page.ReaderMedia.SidebarDockHeight);
+                cycles.AssertNoCycles("Top dock with a changing thread list header");
+            }
+            finally
+            {
+                if (largeReader) { window.Content = null; page.AttachReader(content); }
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
     [Fact]
     public void MediaPanelAtTheTopStandsAboveTheToolbarAndTheTagList() =>
         BooruComponentDispatcher.Run(() =>

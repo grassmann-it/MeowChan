@@ -19,6 +19,10 @@ public partial class ArchivePage
     {
         ShapeFilterSurface();
         ArchiveFilterLayout.ReserveResultsHeight = ReserveFilterResultsHeight;
+        ArchiveSearchPanelScroll.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged && _mediaSidebarAtTop) QueueMediaSidebarLayout();
+        };
         ArchiveResultsBar.SizeChanged += (_, e) => { if (e.HeightChanged) InvalidateFilterResultsReserve(); };
         PopupToggle.Prepare(ArchiveFilters);
         ArchiveFilters.Classes.Add("surface-toggle");
@@ -37,6 +41,7 @@ public partial class ArchivePage
     {
         // The results grid can absorb footer and row changes inside its scrolling row.
         if (IsFilterSurfaceOpen) ArchiveFilterLayout.InvalidateMeasure();
+        if (_mediaSidebarAtTop) QueueMediaSidebarLayout();
     }
 
     private void ShapeFilterSurface()
@@ -52,12 +57,17 @@ public partial class ArchivePage
     private double ReserveFilterResultsHeight(double width)
     {
         // Allow one partly visible row when a scrolled list starts between rows.
-        const int minimumVisibleRows = 3;
-        const int rowSlots = minimumVisibleRows + 1;
+        const int rowSlots = DetailsDockRules.TopListRows + 1;
         // The pager and selection summary dock under the viewport. Measure their
         // actual height so paging, density and selection changes use the same budget.
         Thickness border = ArchiveResultsSurface.BorderThickness;
         ArchiveResultsBar.Measure(new Size(Math.Max(0, width - border.Left - border.Right), double.PositiveInfinity));
+        return ThreadResultsHeight(rowSlots);
+    }
+
+    private double ThreadResultsHeight(int rowSlots)
+    {
+        Thickness border = ArchiveResultsSurface.BorderThickness;
         double chrome = ArchiveResultsBar.DesiredSize.Height + border.Top + border.Bottom;
         if (_threadTable)
         {
