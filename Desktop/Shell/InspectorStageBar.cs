@@ -14,9 +14,7 @@ namespace MeowChan;
 
 internal sealed class InspectorStageBar : Panel
 {
-    private const double Gap = WorkspaceMetrics.Space4;
     private readonly ItemStepper _position;
-    private readonly PanelCloseButton _close;
     private double _preferredActionsWidth;
 
     internal ActionToolBar Actions { get; }
@@ -27,24 +25,37 @@ internal sealed class InspectorStageBar : Panel
     };
     internal Button RateAndTag { get; } = new()
     {
-        Name = "InspectorStageRateAndTag", Classes = { "media-header-action", WorkspaceIcons.SquareClass },
+        Name = "InspectorStageRateAndTag", Classes = { "ghost", WorkspaceIcons.SquareClass },
         Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, MinWidth = 0, Padding = default
     };
     internal Button Reader { get; }
     internal Button Gallery { get; }
     internal Button Queue { get; }
 
-    internal InspectorStageBar(ItemStepper position, PanelCloseButton close, Action<InspectorPreviewAction, Control> invoke,
+    internal InspectorStageBar(ItemStepper position, Action<InspectorPreviewAction, Control> invoke,
         Func<ContextMenu?> more)
     {
         Name = "InspectorStageBar";
-        Height = WorkspaceMetrics.InputHeight;
+        Height = DockStageMetrics.BandHeight;
         _position = position;
-        _close = close;
+        position.Classes.Add("dock-stage-stepper");
+        position.Height = WorkspaceMetrics.InputHeight;
+        DockStageMetrics.SizeAction(position.Previous);
+        DockStageMetrics.SizeAction(position.Next);
         AutomationProperties.SetAutomationId(RateAndTag, RateAndTag.Name);
         Reader = Create("InspectorStageRead", InspectorPreviewAction.Reader);
         Gallery = Create("InspectorStageGallery", InspectorPreviewAction.Gallery);
         Queue = Create("InspectorStageQueue", InspectorPreviewAction.Queue);
+        ToolBar.SetOverflowMode(Queue, OverflowMode.Always);
+        DockStageMetrics.SizeAction(Gallery);
+        Gallery.Classes.Add("dock-stage-button");
+        ((IconLabel)Gallery.Content!).Label.IsVisible = false;
+        ((IconLabel)Reader.Content!).Label.IsVisible = false;
+        ((IconLabel)Queue.Content!).Label.IsVisible = false;
+        DockStageMetrics.SizeAction(Favorite);
+        DockStageMetrics.SizeAction(RateAndTag);
+        Favorite.Classes.Add("dock-stage-button");
+        RateAndTag.Classes.Add("dock-stage-button");
         AutomationProperties.SetAutomationId(Favorite, Favorite.Name);
         WorkViewElement.SetId(Favorite, Favorite.Name!);
         ToolBar.SetOverflowMode(Favorite, OverflowMode.AsNeeded);
@@ -52,12 +63,12 @@ internal sealed class InspectorStageBar : Panel
         {
             Name = "InspectorStageActions", Padding = default, BorderThickness = default, OverflowContextMenu = more,
             FillAvailableWidth = true, FitToArrangedWidth = true,
-            Items = { Favorite, Reader, Gallery, Queue }
+            Items = { Reader, Queue }
         };
         KeyboardNavigation.SetTabNavigation(Actions, KeyboardNavigationMode.Continue);
-        Actions.UseLabelPlan(new("downloads.stage", [], [Reader.Name!, Gallery.Name!, Queue.Name!], [],
-            CoreIcons: [Favorite.Name!], AllowBackfill: false));
-        Children.AddRange([position, RateAndTag, Actions, close]);
+        Actions.UseLabelPlan(new("downloads.stage", [], [], [],
+            CoreIcons: [Reader.Name!, Queue.Name!], AllowBackfill: false));
+        Children.AddRange([position, RateAndTag, Favorite, Actions, Gallery]);
 
         Button Create(string name, InspectorPreviewAction action)
         {
@@ -68,7 +79,8 @@ internal sealed class InspectorStageBar : Panel
         }
     }
 
-    internal bool OnRow(Control action) => action.IsVisible && Actions.DirectHost?.Children.Contains(action) == true;
+    internal bool OnRow(Control action) => action.IsVisible
+        && (action == Gallery || action == Favorite || Actions.DirectHost?.Children.Contains(action) == true);
 
     internal void Present(GalleryEntry? entry)
     {
@@ -86,29 +98,33 @@ internal sealed class InspectorStageBar : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        RateAndTag.Measure(Size.Infinity);
-        _close.Measure(Size.Infinity);
-        double fixedWidth = RateAndTag.DesiredSize.Width + _close.DesiredSize.Width + 3 * Gap;
-        double centerRoom = availableSize.Width - fixedWidth - 3 * WorkspaceMetrics.InputHeight;
-        _position.CenterWidth = Math.Min(_position.NaturalCenter(), Math.Max(0, centerRoom));
+        double fixedWidth = 2 * WorkspaceMetrics.Space4 + WorkspaceMetrics.Space12 + 5 * WorkspaceMetrics.InputHeight;
+        _position.CenterWidth = Math.Clamp(availableSize.Width - fixedWidth - WorkspaceMetrics.InputHeight,
+            0, Math.Max(DockStageMetrics.PositionWidth, _position.NaturalCenter()));
         _position.Measure(Size.Infinity);
-        _preferredActionsWidth = Actions.MeasurePreferredInlineWidth() + ToolbarLabelTiers.LabelReturnRoom;
-        double chromeWidth = _position.DesiredSize.Width + fixedWidth;
-        double actionsWidth = Math.Min(Math.Max(0, availableSize.Width - chromeWidth), _preferredActionsWidth);
+        foreach (Button button in new Button[] { RateAndTag, Favorite, Gallery }) button.Measure(Size.Infinity);
+        _preferredActionsWidth = Actions.MeasurePreferredInlineWidth();
+        double chromeWidth = fixedWidth + _position.CenterWidth;
+        double actionsWidth = Math.Clamp(availableSize.Width - chromeWidth, 0, _preferredActionsWidth);
         Actions.Measure(new Size(actionsWidth, Height));
         return new Size(chromeWidth + actionsWidth, Height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        double rateLeft = _position.DesiredSize.Width + Gap;
-        double actionsLeft = rateLeft + RateAndTag.DesiredSize.Width + Gap;
-        double closeLeft = finalSize.Width - _close.DesiredSize.Width;
-        double actionsWidth = Math.Min(_preferredActionsWidth, Math.Max(0, closeLeft - Gap - actionsLeft));
-        _position.Arrange(new Rect(0, 0, _position.DesiredSize.Width, finalSize.Height));
-        RateAndTag.Arrange(new Rect(rateLeft, 0, RateAndTag.DesiredSize.Width, finalSize.Height));
-        Actions.Arrange(new Rect(actionsLeft, 0, actionsWidth, finalSize.Height));
-        _close.Arrange(new Rect(closeLeft, 0, _close.DesiredSize.Width, finalSize.Height));
+        double controlSize = WorkspaceMetrics.InputHeight;
+        double inset = WorkspaceMetrics.Space4;
+        double middle = (finalSize.Height - controlSize) / 2;
+        double rateLeft = inset + _position.DesiredSize.Width + WorkspaceMetrics.Space12;
+        double favoriteLeft = rateLeft + controlSize;
+        double actionsLeft = favoriteLeft + controlSize;
+        double galleryLeft = finalSize.Width - inset - controlSize;
+        double actionsWidth = Math.Clamp(galleryLeft - actionsLeft, 0, _preferredActionsWidth);
+        _position.Arrange(new Rect(inset, middle, _position.DesiredSize.Width, controlSize));
+        RateAndTag.Arrange(new Rect(rateLeft, middle, controlSize, controlSize));
+        Favorite.Arrange(new Rect(favoriteLeft, middle, controlSize, controlSize));
+        Actions.Arrange(new Rect(actionsLeft, middle, actionsWidth, controlSize));
+        Gallery.Arrange(new Rect(galleryLeft, middle, controlSize, controlSize));
         return finalSize;
     }
 }

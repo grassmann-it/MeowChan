@@ -2,11 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -21,48 +17,17 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     // Created on first use: the default Solid mode never allocates the host, image, scrim or theme/colour subscription.
-    private Image? _blurredBackdropImage;
-    private Border? _blurredBackdropScrim;
-    private Grid? _blurredBackdropHost;
+    private Image? _blurredBackdropImage => _blurredBackdropHost?.Picture;
+    private Border? _blurredBackdropScrim => _blurredBackdropHost?.Scrim;
+    private ViewerBackdropLayer? _blurredBackdropHost;
 
-    private Grid EnsureBlurredBackdropHost()
+    private ViewerBackdropLayer EnsureBlurredBackdropHost()
     {
         if (_blurredBackdropHost is { } existing) return existing;
-        Image image = new()
-        {
-            Name = "GalleryBlurredBackdropImage",
-            Stretch = Stretch.UniformToFill,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            IsHitTestVisible = false
-        };
-        Border scrim = new()
-        {
-            Name = "GalleryBlurredBackdropScrim",
-            IsHitTestVisible = false,
-            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ViewerBackdrop.Scrim")
-        };
-        Grid host = new()
-        {
-            Name = "GalleryBlurredBackdrop",
-            IsHitTestVisible = false,
-            ClipToBounds = true,
-            IsVisible = false
-        };
-        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.LowQuality);
-        AutomationProperties.SetAccessibilityView(host, AccessibilityView.Raw);
-        AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-        AutomationProperties.SetAccessibilityView(scrim, AccessibilityView.Raw);
-        host.Children.Add(image);
-        host.Children.Add(scrim);
-        // Sits above the opaque viewport matte (_viewport.Background / _themeBackdrop) and strictly
-        // below _image, _spreadStage, _video, _statusPlate and _fileOnlyPlate: viewer and video remain opaque.
+        var host = new ViewerBackdropLayer();
         int index = _viewport.Children.IndexOf(_themeBackdrop);
         _viewport.Children.Insert(index >= 0 ? index + 1 : 0, host);
-        _blurredBackdropImage = image;
-        _blurredBackdropScrim = scrim;
-        _blurredBackdropHost = host;
-        return host;
+        return _blurredBackdropHost = host;
     }
 
     private ViewerBackdropSettings _viewerBackdropSettings = ViewerBackdropSettings.Default;
@@ -101,6 +66,14 @@ internal sealed partial class GalleryViewer
 
     /// <summary>Observed background task for the latest blurred backdrop generation (tests).</summary>
     internal Task PendingBlurredBackdropForTests => _pendingBackdropWork;
+
+    internal Func<GalleryEntry, bool>? SuppressBackdropForMedia { get; init; }
+
+    internal void RefreshBackdropPrivacy() => RefreshBlurredBackdropForCurrentMedia();
+
+    private bool BackdropPrivacyActive => _filmstrip?.LocalPreviewSessionChecked == true
+        || _entry is { } entry && (SuppressBackdropForMedia?.Invoke(entry) == true
+            || _watcherGalleryTreatment != MeowChan.Booru.BooruPreviewTreatment.Show);
 
     private bool IsLightBackdropTheme => !ThemePreference.IsDark(ActualThemeVariant);
 
@@ -191,14 +164,7 @@ internal sealed partial class GalleryViewer
         return _effectsEnvironment;
     }
 
-    private void ApplyBackdropPresentation(ViewerBackdropDecision decision)
-    {
-        if (_blurredBackdropImage is not { } image || _blurredBackdropHost is not { } host || _blurredBackdropScrim is not { } scrim) return;
-        image.Stretch = decision.IsAmbient ? Stretch.Fill : Stretch.UniformToFill;
-        host.Opacity = decision.BackdropOpacity;
-        scrim.Opacity = decision.ScrimOpacity;
-        scrim.IsVisible = decision.ScrimOpacity > 0;
-    }
+    private void ApplyBackdropPresentation(ViewerBackdropDecision decision) => _blurredBackdropHost?.Apply(decision);
 
     private void UpdateBlurredBackdropAppearance()
     {
@@ -221,7 +187,7 @@ internal sealed partial class GalleryViewer
     }
 
     private bool IsCurrentEntryBackdropEligible() =>
-        !_terminalRetirement && !_mediaFailed && _entry is { } entry
+        !_terminalRetirement && !_mediaFailed && !BackdropPrivacyActive && _entry is { } entry
         && (entry.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown && _image.Source is Bitmap
             || entry.Kind == SavedMediaKind.Video);
 
@@ -248,7 +214,7 @@ internal sealed partial class GalleryViewer
                 _viewerBackdropSettings, EffectsEnvironmentSnapshot.Normal, IsLightBackdropTheme, mediaEligible: false);
             return;
         }
-        bool eligible = !_terminalRetirement && !_mediaFailed && _entry is { Kind: SavedMediaKind.Image or SavedMediaKind.Unknown }
+        bool eligible = !_terminalRetirement && !_mediaFailed && !BackdropPrivacyActive && _entry is { Kind: SavedMediaKind.Image or SavedMediaKind.Unknown }
             && _image.Source is Bitmap;
         ViewerBackdropDecision decision = ViewerBackdropPolicy.Evaluate(
             _viewerBackdropSettings, CurrentEffectsEnvironment(), IsLightBackdropTheme, eligible);
@@ -325,7 +291,7 @@ internal sealed partial class GalleryViewer
                 _viewerBackdropSettings, EffectsEnvironmentSnapshot.Normal, IsLightBackdropTheme, mediaEligible: false);
             return;
         }
-        bool eligible = !_terminalRetirement && !_mediaFailed && _entry is { Kind: SavedMediaKind.Video };
+        bool eligible = !_terminalRetirement && !_mediaFailed && !BackdropPrivacyActive && _entry is { Kind: SavedMediaKind.Video };
         ViewerBackdropDecision decision = ViewerBackdropPolicy.Evaluate(
             _viewerBackdropSettings, CurrentEffectsEnvironment(), IsLightBackdropTheme, eligible);
         CurrentBlurredBackdropDecision = decision;
@@ -376,11 +342,6 @@ internal sealed partial class GalleryViewer
             "gallery.viewer-backdrop.video");
     }
 
-    private static Bitmap? RenderBackdropPixels(string mode, GalleryFramePixels tinyPixels, int rotation, bool flipped) =>
-        string.Equals(mode, Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
-            ? ViewerAmbientGlowRenderer.RenderPixels(tinyPixels, rotation, flipped)
-            : ViewerBlurredBackdropRenderer.BlurPixels(tinyPixels, rotation, flipped);
-
     private static Bitmap? RenderBackdropEncoded(string mode, byte[] encodedBytes, int rotation, bool flipped) =>
         string.Equals(mode, Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
             ? ViewerAmbientGlowRenderer.RenderEncodedImage(encodedBytes, rotation, flipped)
@@ -403,14 +364,14 @@ internal sealed partial class GalleryViewer
         bool IsStillCurrent() =>
             !_terminalRetirement && ReferenceEquals(_cancelBackdropLoad, cancel)
             && !linked.IsCancellationRequested && requestId == _request && generation == _backdropGeneration
-            && ReferenceEquals(_entry, entry) && !_mediaFailed
+            && ReferenceEquals(_entry, entry) && !_mediaFailed && !BackdropPrivacyActive
             && AllowsMedia?.Invoke(entry) != false
             && string.Equals(Config.NormalizeViewerBackdropMode(_viewerBackdropSettings.Mode), mode, StringComparison.Ordinal)
             && ViewerBackdropPolicy.WantsBackdrop(_viewerBackdropSettings, CurrentEffectsEnvironment());
 
         try
         {
-            Bitmap? rendered = await Task.Run(() => RenderBackdropPixels(mode, tinyPixels, rotation, flipped), linked.Token);
+            Bitmap? rendered = await Task.Run(() => ViewerBackdropLayer.RenderPixels(mode, tinyPixels, rotation, flipped), linked.Token);
             if (rendered == null)
             {
                 if (IsStillCurrent()) ClearBlurredBackdrop();
@@ -465,7 +426,7 @@ internal sealed partial class GalleryViewer
         bool IsStillCurrent() =>
             !_terminalRetirement && ReferenceEquals(_cancelBackdropLoad, cancel)
             && !linked.IsCancellationRequested && requestId == _request && generation == _backdropGeneration
-            && ReferenceEquals(_entry, entry) && !_mediaFailed
+            && ReferenceEquals(_entry, entry) && !_mediaFailed && !BackdropPrivacyActive
             && AllowsMedia?.Invoke(entry) != false
             && string.Equals(Config.NormalizeViewerBackdropMode(_viewerBackdropSettings.Mode), mode, StringComparison.Ordinal)
             && ViewerBackdropPolicy.WantsBackdrop(_viewerBackdropSettings, CurrentEffectsEnvironment());
@@ -532,7 +493,7 @@ internal sealed partial class GalleryViewer
         _blurredBackdropOwner = owner;
         _blurredBackdropKey = key;
         _blurredBackdropMode = mode;
-        Grid host = EnsureBlurredBackdropHost();
+        ViewerBackdropLayer host = EnsureBlurredBackdropHost();
         _blurredBackdropImage!.Source = bitmap;
         CurrentBlurredBackdropDecision = decision;
         ApplyBackdropPresentation(decision);

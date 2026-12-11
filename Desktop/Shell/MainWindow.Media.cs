@@ -128,6 +128,9 @@ public partial class MainWindow
         _booruPage?.View.RefreshVideoPlaybackSettings();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
+        _mediaPage?.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
+        if (InspectorMediaStage is { } stage) ConfigureInspectorStageBackdrop(stage);
+        _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         _mediaPage?.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
@@ -144,6 +147,7 @@ public partial class MainWindow
         page.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         page.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         page.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
+        page.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         page.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
         if (_galleryScrubHost != null) page.ConfigureScrubPreviewCache(_galleryScrubHost.Cache);

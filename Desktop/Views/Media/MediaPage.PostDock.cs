@@ -70,7 +70,7 @@ public sealed partial class MediaPage
         _stageOccurrences = StageButton("MediaStageOccurrences", "copy", () => ShowPostOccurrences(_stageOccurrences!));
         _stagePosition = new TextBlock
         {
-            Name = "MediaStagePosition", Width = 52, MaxLines = 1, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
+            Name = "MediaStagePosition", Width = DockStageMetrics.PositionWidth, MaxLines = 1, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
             Classes = { "media-post-small", "tnum" },
             TextAlignment = Avalonia.Media.TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
@@ -85,13 +85,18 @@ public sealed partial class MediaPage
         MediaPostDock.Add(post.StageBar, enlarge, 9);
         foreach (Button button in new[] { tags, favorite, enlarge })
         {
-            button.Width = button.Height = 32;
-            button.MinWidth = 0;
-            button.Padding = default;
-            button.Focusable = button.IsTabStop = true;
-            button.VerticalAlignment = VerticalAlignment.Center;
+            DockStageMetrics.SizeAction(button);
+            button.Classes.Remove("media-header-action");
+            button.Classes.Add("ghost");
+            button.Classes.Add("dock-stage-button");
         }
-        post.StageBar.SizeChanged += (_, e) => _stageOccurrences.IsVisible = e.NewSize.Width >= 292;
+        post.StageBar.SizeChanged += (_, e) =>
+        {
+            double width = e.NewSize.Width;
+            _stageOccurrences.IsVisible = width + 2 * WorkspaceMetrics.Space4 >= DockStageMetrics.OccurrenceOverflowWidth;
+            double remaining = width - 6 * WorkspaceMetrics.InputHeight - WorkspaceMetrics.Space12;
+            _stagePosition.Width = Math.Clamp(remaining, 0, DockStageMetrics.PositionWidth);
+        };
         LocalizePanelPost();
         return post;
     }
@@ -99,7 +104,7 @@ public sealed partial class MediaPage
     private static Button StageButton(string name, string icon, Action click)
     {
         Button button = new() { Name = name, Classes = { "ghost", "icon-only", WorkspaceIcons.SquareClass },
-            Width = 32, Height = 32, MinWidth = 0, Padding = default, Content = CommandBindings.NamedIcon(icon),
+            Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, MinWidth = 0, Padding = default, Content = CommandBindings.NamedIcon(icon),
             VerticalAlignment = VerticalAlignment.Center };
         button.Click += (_, _) => click();
         return button;
@@ -224,7 +229,7 @@ public sealed partial class MediaPage
         CancelPostCount();
         _postTarget = null;
         _postCount = null;
-        _postDock?.SetCount(null);
+        _postDock?.SetSummary(null);
         _postDock?.Replies.Clear();
         _postOccurrenceMenu?.Close();
         _postOccurrenceMenu = null;
@@ -248,21 +253,21 @@ public sealed partial class MediaPage
             return;
         }
         dock.Replies.Clear();
-        if (_postCount != null || _postCountRead != null || PanelPostOptions() == null) return;
+        if (_postCount != null || _postCountRead != null || PanelPostOptions() is not { } options) return;
         var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        OpenActions.Start(() => ReadPostCountAsync(post, request), "media.post.summary");
+        OpenActions.Start(() => ReadPostCountAsync(post, options, request), "media.post.summary");
     }
 
-    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, CancellationTokenSource request)
+    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, MediaPostReadingOptions options, CancellationTokenSource request)
     {
         CancellationToken token = request.Token;
         try
         {
             await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
-            int count = await _postReader!.CountAsync(post.Id, token);
-            if (token.IsCancellationRequested || _postTarget != post || _postDock is not { IsExpanded: false } dock) return;
+            var (count, excerpt) = await _postReader!.SummaryAsync(post.Id, options, token);
+            if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post || _postDock is not { IsExpanded: false } dock) return;
             _postCount = count;
-            dock.SetCount(count);
+            dock.SetSummary(count, excerpt);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)

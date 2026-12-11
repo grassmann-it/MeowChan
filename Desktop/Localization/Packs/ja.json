@@ -569,6 +569,7 @@
     "settings.reader.mediaSidebarInfo.off": "オフ",
     "command.media.sidebar.info": "メディア情報を表示",
     "command.media.post.toggle": "投稿と返信",
+    "media.post.thread": "スレッド",
     "media.post.read": "スレッドで読む",
     "command.reader.close.toMedia": "メディア",
     "media.post.unavailable": "投稿を表示できません。",

@@ -101,19 +101,20 @@ public sealed class MediaPagePanelLayoutTests
                 if (right) Assert.True(pageHeader.Bounds.Right <= page.PanelHandle.Bounds.X);
                 else Assert.True(pageHeader.Bounds.X >= page.PanelHandle.Bounds.Right);
                 Assert.NotEqual(Grid.GetColumn(surface), Grid.GetColumn(panel));
-                Assert.Equal(side == MediaPanelSide.Right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0), panel.BorderThickness);
+                Assert.Equal(default, panel.BorderThickness);
+                Assert.Equal(default, panel.Padding);
                 Assert.Equal(0, panel.Margin.Top);
                 Assert.Equal(0, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(SidePanelDesignTests.ExpectedCompactHeaderHeight(header), header.Bounds.Height);
+                Assert.Equal(48, header.Bounds.Height);
                 double headerTop = header.TranslatePoint(default, panel)!.Value.Y;
-                Assert.Equal(panel.Padding.Top + WorkspaceMetrics.Space4, headerTop);
-                Assert.Equal(headerTop + header.Bounds.Height + WorkspaceMetrics.Space4 + WorkspaceMetrics.Space8,
+                Assert.Equal(0, headerTop);
+                Assert.Equal(headerTop + header.Bounds.Height,
                     panel.Card.TranslatePoint(default, panel)!.Value.Y);
                 Assert.True(panel.Card.Bounds.Height > 0);
                 Control details = panel.Details;
                 Control last = details.IsVisible ? details : panel.Card;
-                Assert.Equal(panel.Bounds.Height - 8, last.TranslatePoint(default, panel)!.Value.Y + last.Bounds.Height, 0.5);
+                Assert.Equal(panel.Bounds.Height, last.TranslatePoint(default, panel)!.Value.Y + last.Bounds.Height, 0.5);
             }
             Layout(height);
             double firstFrame = panel.Frame.Bounds.Height;
@@ -132,10 +133,12 @@ public sealed class MediaPagePanelLayoutTests
             page.ApplyLayout(page.PageLayout with { PanelWidth = Config.MediaPanelWidthMinimum }, save: false);
             panel.Describe("No. 123", "media.png", "10 MiB", canOpen: true, threadPosition: new(1234567890, 1234567891, false));
             ReaderMediaSidebarLayoutTests.Layout(page, new Size(width, height));
-            SidePanelDesignTests.AssertCompactHeader(panel);
-            // The action row has its own vertical padding inside the sidebar.
             Control header = SidePanelDesignTests.ById<MediaCompactHeader>(panel, "ReaderMediaSidebarHeaderRow");
-            Assert.Equal(panel.Padding.Top + WorkspaceMetrics.Space4, header.TranslatePoint(default, panel)!.Value.Y);
+            Assert.Equal(48, header.Bounds.Height);
+            Assert.Equal(new Point(12, 0), header.TranslatePoint(default, panel)!.Value);
+            Assert.True(header.IsVisualAncestorOf(panel.Close));
+            Assert.Equal(28, panel.Close.Bounds.Width);
+            Assert.Equal("media.png", ToolTip.GetTip(panel.Title));
 
             page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
             ReaderMediaSidebarLayoutTests.Layout(page, new Size(width, height));

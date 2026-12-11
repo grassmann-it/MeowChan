@@ -189,6 +189,8 @@ public partial class ArchivePage
         if (PreviewPost(row) is not { } post) return row;
         (string header, string excerpt) = ArchivePresentation.PostExcerpt(post, ReplyCardMaxLines, ReplyCardMaxCharacters,
             ReaderDateStyle, ExcerptOpeningPostAt(row), DateTimeOffset.Now);
-        return row with { ReplyHeader = header, ReplyExcerpt = PostFilterReplyExcerpt(post, excerpt) };
+        string byline = string.Join("   ", new[] { post.Author, ReaderDateText.Posted(post.PostedAt,
+            ReaderDateStyle, ExcerptOpeningPostAt(row), DateTimeOffset.Now) }.Where(value => !string.IsNullOrEmpty(value)));
+        return row with { ReplyHeader = header, ReplyByline = byline, ReplyExcerpt = PostFilterReplyExcerpt(post, excerpt) };
     }
 }

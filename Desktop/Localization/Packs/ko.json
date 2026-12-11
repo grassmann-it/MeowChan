@@ -569,6 +569,7 @@
     "settings.reader.mediaSidebarInfo.off": "끄기",
     "command.media.sidebar.info": "미디어 정보 표시",
     "command.media.post.toggle": "게시물과 답글",
+    "media.post.thread": "스레드",
     "media.post.read": "스레드에서 읽기",
     "command.reader.close.toMedia": "미디어",
     "media.post.unavailable": "게시물을 표시할 수 없습니다.",

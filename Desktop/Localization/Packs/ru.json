@@ -583,6 +583,7 @@
     "settings.reader.mediaSidebarInfo.off": "Выкл.",
     "command.media.sidebar.info": "Показывать сведения о файле",
     "command.media.post.toggle": "Пост и ответы",
+    "media.post.thread": "Тред",
     "media.post.read": "Читать в треде",
     "command.reader.close.toMedia": "Медиа",
     "media.post.unavailable": "Пост недоступен.",

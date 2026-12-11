@@ -2132,10 +2132,16 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.SelectionForeground}" />
     </Style>
     <Style Selector="ListBox.media-post-replies > ListBoxItem.media-post-opening">
-        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Margin" Value="0,0,0,8" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.media-post-replies > ListBoxItem:focus-visible">
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
+    </Style>
+    <Style Selector="controls|IconGlyph.media-post-glyph">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="TextBlock.media-post-small">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
@@ -2146,9 +2152,15 @@
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
         <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
     </Style>
+    <Style Selector="TextBlock.media-post-file-title">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
     <Style Selector="Button.media-post-disclosure, ToggleButton.media-post-stage-button">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.media-post-disclosure:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
     <Style Selector="TextBlock.media-post-title">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
@@ -2192,6 +2204,49 @@
     <!-- GL5b: the video bar in the gallery's dock: its row is 40 dip (the 32 dip controls and 4 above and below) and has no side inset (the
          dock's own padding is the only inset); the overlay footer and the Windows fallback keep the padding above. -->
     <Style Selector="Border.workspace-media-transport.in-dock"><Setter Property="Padding" Value="0,4" /></Style>
+    <Style Selector="Border.workspace-media-transport.dock-stage-transport">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="Border.dock-stage-transport TextBlock#GalleryVideoTime">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
+    </Style>
+    <Style Selector="ToggleButton.dock-stage-info">
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
+    </Style>
+    <Style Selector="ToggleButton.dock-stage-info /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.dock-stage-info:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.dock-stage-info:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.dock-stage-info:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Button.dock-stage-button /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.dock-stage-button /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.dock-stage-button.dock-stage-active /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.dock-stage-button.dock-stage-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Border.dock-stage-stepper Border.nav-stepper, Border.dock-stage-stepper Border.nav-stepper-frame">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Border.dock-stage-stepper TextBlock.nav-stepper-value">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
     <!-- S2: an icon-only toolbar button: a square of the input height with the catalog icon centred (IconButtons.Apply). -->
     <!-- UIX-02: borderless tier of the three button tiers (primary, normal, borderless). At rest only the icon shows (the tooltip and the
          accessible name carry the meaning); a Hover fill appears under the pointer, the tinted accent surface when pressed or toggled on.

@@ -71,6 +71,7 @@ public partial class MainWindow
         _archivePage?.RevokeReaderHoverContent();
         _archivePage?.RefreshArchiveDialogPreviewRules();
         _mediaPage?.SetBooruPreviewPolicy(policy);
+        if (InspectorMediaStage is { } stage) ConfigureInspectorStageBackdrop(stage);
         SetBooruFilmstripPreviewPolicy(policy);
         RefreshSimilarPhotosPreviewPresentation();
         RefreshBooruDialogPreviews();
@@ -91,5 +92,6 @@ public partial class MainWindow
         gallery.Filmstrip.PreviewTreatment = Treatment;
         gallery.Filmstrip.RefreshPreviewTreatment();
         if (gallery.ProtectWatcherPreviews) gallery.SetWatcherPreviewPolicy(Treatment);
+        gallery.RefreshBackdropPrivacy();
     }
 }

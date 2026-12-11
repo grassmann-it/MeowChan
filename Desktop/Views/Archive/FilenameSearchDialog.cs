@@ -266,7 +266,7 @@ internal sealed class FilenameSearchDialog : Window
         list.Children.Add(results);
         list.Children.Add(_details);
         list.Children.Add(_scope);
-        _stage.HostAbove(list, 0);
+        _stage.HostAbove(list, 0, stageWeight: 2);
         var frame = DialogFrame.Build(header, DialogFrame.Body(list), footer, fillBody: true);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);

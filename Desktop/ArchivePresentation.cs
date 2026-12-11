@@ -363,6 +363,8 @@ internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false
     public string ReplyExcerpt { get; init; } = string.Empty;
     public bool HasReplyExcerpt => ReplyExcerpt.Length > 0;
     public string ReplyCardHeader => ReplyHeader ?? Label;
+    public string ReplyNumber => "#" + Quote.Origin.PostId;
+    public string ReplyByline { get; init; } = string.Empty;
     // 4chan and 8kun number the opening post with the thread number, so the target is exactly the opening post of its thread;
     // other sources get no such marker. A backlink is a reply to the open post, not a reference of it, and carries no marker.
     public bool TargetsOpeningPost => !Backlink && Quote.Target is { Thread.Source: "4chan" or "8kun" } target && target.PostId == target.Thread.Thread;

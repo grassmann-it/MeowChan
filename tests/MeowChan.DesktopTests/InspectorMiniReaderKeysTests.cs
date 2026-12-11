@@ -883,11 +883,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     private static void AssertStageBarLayout(InspectorStageBar bar)
     {
-        Assert.Equal(WorkspaceMetrics.InputHeight, bar.Bounds.Height, 0);
-        Control[] controls = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
+        Assert.Equal(40, bar.Bounds.Height, 0);
+        Control[] controls = new Control[] { bar.Favorite, bar.Reader }
             .Where(bar.OnRow).Prepend(bar.RateAndTag).Prepend(bar.Children.OfType<ItemStepper>().Single())
             .Append(Assert.IsType<ToggleButton>(bar.Actions.More))
-            .Append(bar.Children.OfType<PanelCloseButton>().Single())
+            .Append(bar.Gallery)
             .ToArray();
         Rect[] bounds = controls.Select(control =>
         {
@@ -897,8 +897,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(new Rect(bar.Bounds.Size).Inflate(1).Contains(rect), $"{control.Name}: {rect} outside {bar.Bounds.Size}");
             return rect;
         }).ToArray();
-        Assert.InRange(bounds[0].Left, -1, 1);
-        Assert.InRange(bounds[^1].Right, bar.Bounds.Width - 1, bar.Bounds.Width + 1);
+        Assert.Equal(4, bounds[0].Left, 0);
+        Assert.Equal(4, bar.Bounds.Width - bounds[^1].Right, 0);
+        Assert.Equal(12, bounds[1].Left - bounds[0].Right, 0);
+        Assert.All(bounds.Skip(1), control => Assert.Equal(32, control.Height, 0));
         Assert.All(bounds.Zip(bounds.Skip(1)), pair => Assert.True(pair.First.Right <= pair.Second.Left + 1));
     }
 
@@ -950,7 +952,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             position.Present(9, 184, Texts.T("reader.sidebar.position", 9, 184), marked: false, spaced: true);
 
             bool Label(Button action) => bar.OnRow(action) && ((IconLabel)action.Content!).Label.IsEffectivelyVisible;
-            string[] names = ["InspectorStageRead", "InspectorStageGallery", "InspectorStageQueue"];
             foreach (int width in new[] { 920, 500, 320, 240, 500, 920 })
             {
                 ActionToolBarPanel inline = Assert.IsType<ActionToolBarPanel>(bar.Actions.DirectHost);
@@ -962,16 +963,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
                 Assert.InRange(inline.FitPassCount - before, 0, 2);
                 Assert.InRange(bar.Actions.LabelDecisionWidth - bar.Actions.Bounds.Width, -0.5, 0.5);
-                int visible = actions.Count(bar.OnRow), labels = actions.Count(Label);
-                switch (width)
-                {
-                    case 920: Assert.Equal((3, 3), (visible, labels)); break;
-                    case 500: Assert.InRange(visible, 1, 3); break;
-                    case 320: Assert.InRange(visible, 0, 1); Assert.Equal(0, labels); break;
-                    case 240: Assert.Equal((0, 0), (visible, labels)); break;
-                }
-                Assert.Equal(names.Take(visible), actions.Where(bar.OnRow).Select(button => button.Name));
-                Assert.Equal(names.Take(labels), actions.Where(Label).Select(button => button.Name));
+                Assert.True(bar.OnRow(bar.Gallery));
+                Assert.True(bar.OnRow(bar.Favorite));
+                Assert.False(bar.OnRow(bar.Queue));
+                Assert.Equal(width >= 320, bar.OnRow(bar.Reader));
+                Assert.DoesNotContain(actions, Label);
+                Assert.Equal(48, stage.HeaderRow.Bounds.Height, 0);
+                Assert.True(stage.HeaderRow.IsVisualAncestorOf(stage.Close));
+                Assert.False(stage.HeaderRow.IsVisualAncestorOf(bar.Favorite));
                 AssertStageBarLayout(bar);
                 Assert.True(stage.TranslatePoint(new Point(0, stage.Bounds.Height), bar)!.Value.Y <= 0.5,
                     "The stage picture must end above the action row.");
@@ -984,13 +983,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             ContextGestures.Settle(window);
             Assert.InRange(bar.Bounds.Width, 239, 241);
             AssertStageBarLayout(bar);
-            if (!bar.OnRow(bar.Favorite))
-            {
-                ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
-                Assert.True(more.Focus());
-                Press(window, Key.Enter);
-                Assert.True(StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "favorites.toggle").IsEnabled);
-            }
+            ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
+            Assert.True(more.Focus());
+            Press(window, Key.Enter);
+            ContextMenu overflow = Assert.IsType<ContextMenu>(more.ContextMenu);
+            Assert.Equal(bar.Queue.IsEnabled, StageMenuItem(overflow, "media.queue.add").IsEnabled);
+            Assert.DoesNotContain(overflow.Items.OfType<MenuItem>(), item => Equals(item.Tag, "favorites.toggle"));
         }
         finally { Texts.SetLanguage(previousLanguage); }
     }, configure: config =>
@@ -1132,10 +1130,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ItemStepper position = bar.Children.OfType<ItemStepper>().Single();
         ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
         Assert.True(position.Previous.Focus(NavigationMethod.Tab));
-        IEnumerable<Control> tabStops = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
+        IEnumerable<Control> tabStops = new Control[] { bar.Favorite, bar.Reader }
             .Where(action => bar.OnRow(action) && action.IsEffectivelyEnabled)
-            .Prepend(bar.RateAndTag).Prepend(position.Next).Append(more)
-            .Append(bar.Children.OfType<PanelCloseButton>().Single());
+            .Prepend(bar.RateAndTag).Prepend(position.Next).Append(more).Append(bar.Gallery);
         foreach (Control target in tabStops)
         {
             Press(window, Key.Tab);
@@ -1727,7 +1724,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         static Rect BoundsIn(Control child, Control parent) => new(child.TranslatePoint(default, parent)!.Value, child.Bounds.Size);
         Rect transport = BoundsIn(bar, stageHost);
         Assert.True(new Rect(stageHost.Bounds.Size).Inflate(1).Contains(transport));
-        Assert.True(BoundsIn(stage.Frame, stageHost).Bottom <= transport.Top + 1);
+        Rect picture = BoundsIn(stage.Frame, stageHost);
+        Assert.True(picture.Contains(transport));
+        Assert.Equal(8, picture.Bottom - transport.Bottom, 0);
+        Assert.Equal(8, transport.Left - picture.Left, 0);
+        Assert.Equal(8, picture.Right - transport.Right, 0);
+        Assert.Equal(32, transport.Height, 0);
         InspectorStageBar navigation = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
         Assert.False(stage.Open.IsEffectivelyVisible);
         Assert.True(transport.Bottom <= BoundsIn(navigation, stageHost).Top + 1);

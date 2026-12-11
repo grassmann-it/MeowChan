@@ -103,6 +103,18 @@ public sealed partial class MediaPage
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; set; }
 
+    private Desktop.Effects.ViewerBackdropSettings _panelBackdrop = Desktop.Effects.ViewerBackdropSettings.Default;
+    private Func<bool>? _panelBackdropBooruPrivacy;
+    internal void ConfigurePanelBackdrop(Config config, Func<bool> booruPrivacy)
+    {
+        _panelBackdrop = Desktop.Effects.ViewerBackdropSettings.FromConfig(config);
+        _panelBackdropBooruPrivacy = booruPrivacy;
+        _panel?.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
+    }
+
+    private bool PanelBackdropPrivacyActive() => _panelBackdropBooruPrivacy?.Invoke() == true
+        && _panelRow?.Tile.Occurrences.Any(IsProviderThumbnail) == true;
+
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
         _panelPreferences = preferences;
@@ -221,7 +233,7 @@ public sealed partial class MediaPage
     {
         if (_panel is { } existing) return existing;
         using var phase = PerformanceDiagnostics.Measure("media.panel.create");
-        ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true)
+        ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true, fitVideoFrame: true)
         {
             Name = "MediaPanel", IsVisible = false, Focusable = true, IsTabStop = false,
             UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
@@ -231,12 +243,10 @@ public sealed partial class MediaPage
             MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
         panel.AttachMediaPostDock(CreatePanelPostDock);
+        panel.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
         panel.ConfigurePostOccurrenceOverflow(
             () => _stageOccurrences?.IsVisible == false && _panelRow?.Tile.IsGroup == true,
             () => ShowPostOccurrences(panel.SettingsButton));
-        // The sidebar's border faces the grid (set once; the side comes with the layout).
-        panel[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.CardEdge");
-        // The full-height panel owns the header and card, with a horizontal inset from both edges.
         // Media sidebar placement lives solely in MediaLayoutMenu (unified Left / Right / Bottom / Automatic group).
         panel.ConfigureInfo(_panelPreferences);
         panel.SidebarVideoSettings = SidebarVideoSettings;
@@ -263,6 +273,7 @@ public sealed partial class MediaPage
         ReaderInlineVideoSlot slot = _panelVideo = new ReaderInlineVideoSlot(panel.FrameArea, activatorWhenIdle: true)
         {
             ShortcutContext = "media", OwnerClaims = MediaPanelKeys.PageClaims, PointerPlayFocus = FocusGridAfterPointerPlay,
+            ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true, PictureActivated = StartOpenPanelMedia,
             HostHidden = () => _panelAutoplay?.Stop()
         };
         _panelVideoController.NavigationKeys = TryNavigateGridFromPanel;
@@ -1056,7 +1067,15 @@ public sealed partial class MediaPage
             protectedPlayer.IsVisible = false;
         slot.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
             offered ? token => ResolvePanelBooruVideoAsync(row!, token) : null, row?.Name ?? string.Empty, offered ? StartOpenPanelMedia : null);
-        if (_panel is { } panel) panel.SingleClickActs = slot.IsOffered;
+        if (_panel is { } panel)
+        {
+            panel.SingleClickActs = row != null;
+            panel.SetVideoFrameAspect(entry?.Kind == SavedMediaKind.Video
+                ? panel.DockPosterAspect
+                    ?? InspectorPostMediaLayout.Aspect(_panelLocalPreviewAsset?.Attachment?.Width, _panelLocalPreviewAsset?.Attachment?.Height)
+                    ?? InspectorPostMediaLayout.DefaultVideoAspect
+                : null);
+        }
         SchedulePanelVideoAutoplay(offered ? PanelVideoKey(entry!) : null);
     }
 
@@ -1219,17 +1238,7 @@ public sealed partial class MediaPage
         return Task.WhenAll(slot, _panelVideoController.CloseForShutdownAsync());
     }
 
-    // A sidebar click stays in the preview, regardless of the reader's activation
-    // preference. Only double-click/the explicit Open action may leave this panel.
-    private void OnPanelPictureActivated()
-    {
-        if (_panel is { } panel)
-        {
-            panel.Frame.Focusable = true;
-            panel.Frame.Focus();
-        }
-        if (_panelVideo is { IsOffered: true } slot) _ = slot.ToggleAsync();
-    }
+    private void OnPanelPictureActivated() => StartOpenPanelMedia();
 
     // ---- opening, closing ------------------------------------------------------------------------------------------------------
 

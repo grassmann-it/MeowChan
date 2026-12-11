@@ -29,41 +29,41 @@
                         <Setter Property="BorderThickness" Value="2" />
                     </Style>
                 </StackPanel.Styles>
-                <ItemsControl ItemsSource="{Binding Replies}">
+                <ItemsControl ItemsSource="{Binding Replies}" Margin="12,0,0,0" MaxWidth="{x:Static controls:DockStageMetrics.ReplyReaderWidth}" HorizontalAlignment="Stretch">
                     <ItemsControl.Styles>
                         <Style Selector="Button.reader-reply-card">
-                            <Setter Property="Background" Value="{DynamicResource Reader.Code}" />
-                            <Setter Property="BorderThickness" Value="0" />
-                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-                            <Setter Property="Padding" Value="8,4" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+                            <Setter Property="BorderThickness" Value="2,0,0,0" />
+                            <Setter Property="CornerRadius" Value="0" />
+                            <Setter Property="Padding" Value="12,2,0,2" />
                             <Setter Property="MinHeight" Value="0" />
-                            <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+                            <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
                         </Style>
-                        <Style Selector="Button.reader-reply-card:pointerover /template/ ContentPresenter">
-                            <Setter Property="Background" Value="{DynamicResource Reader.Hover}" />
+                        <Style Selector="Button.reader-reply-card /template/ ContentPresenter">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderBrush" Value="{ReflectionBinding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                            <Setter Property="BorderThickness" Value="{ReflectionBinding BorderThickness, RelativeSource={RelativeSource TemplatedParent}}" />
                         </Style>
-                        <Style Selector="Button.reader-reply-card:pressed /template/ ContentPresenter">
-                            <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
-                        </Style>
-                        <Style Selector="Button.reader-reply-card:focus-visible /template/ ContentPresenter">
-                            <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
-                            <Setter Property="BorderThickness" Value="2" />
+                        <Style Selector="ListBoxItem:selected Button.reader-reply-card, Button.reader-reply-card:pointerover">
+                            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
                         </Style>
                     </ItemsControl.Styles>
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Workspace.Space.8}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="desktop:ArchiveQuoteRow">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <Rectangle Width="4" RadiusX="2" RadiusY="2" Fill="{DynamicResource Reader.Link}" />
-                                <Button Grid.Column="1" Classes="reader-reply-card" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}"
-                                        commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited"
-                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                        <TextBlock Text="{Binding ReplyCardHeader}" Classes="reader-meta" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding ReplyExcerpt}" Foreground="{DynamicResource Reader.Text}" IsVisible="{Binding HasReplyExcerpt}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Button>
-                            </Grid>
+                            <Button Classes="reader-reply-card" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}"
+                                    commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                        <TextBlock Text="{Binding ReplyNumber}" Classes="media-post-small" FontWeight="SemiBold" Foreground="{DynamicResource Workspace.Accent}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding ReplyByline}" Classes="media-post-small workspace-meta" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding ReplyExcerpt}" Classes="workspace-body-text" IsVisible="{Binding HasReplyExcerpt}"
+                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" />
+                                </StackPanel>
+                            </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

@@ -193,6 +193,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (id == "media.sidebar.autohide")
         {
+            if (_dockStageHeader) return null;
             ToggleAutoHide();
             return wasShown ? null : CommandCatalog.Label(id) + " · " +
                 Texts.T(_infoPreferences.MediaSidebarAutoHide ? "workview.column.on" : "settings.reader.mediaSidebarInfo.off");
@@ -235,6 +236,7 @@ internal sealed partial class ReaderMediaSidebar
         _settingsMenu.OverlayInputPassThroughElement = SettingsButton;
         _settingsMenu.Opening += (_, _) =>
         {
+            autoHide.IsVisible = !_dockStageHeader;
             RefreshCheck(autoHide, "media.sidebar.autohide", CommandCatalog.Label("media.sidebar.autohide"), _infoPreferences.MediaSidebarAutoHide);
             RefreshPlacementMenuItems();
         };
@@ -629,7 +631,7 @@ internal sealed partial class ReaderMediaSidebar
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
     internal bool FitDockFrame { get; init; }
 
-    private bool UseOverlayBars => (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
+    private bool UseOverlayBars => !_dockStageHeader && (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
     private bool DockFoot => (_isBottomDock && _rateAndTag == null && !_stageFacts) || !UseOverlayBars || Pinned && !FitDockFrame;
@@ -743,7 +745,7 @@ internal sealed partial class ReaderMediaSidebar
             head.Children.Add(_headBar);
             head.Children.Add(_closeFace);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
-            _headBar[!BackgroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
+            _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             _card.Margin = overlay || _frameOnly ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
         if (moveDetails)
@@ -764,10 +766,10 @@ internal sealed partial class ReaderMediaSidebar
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
         if (focused != null) RestoreDockFocus(focused, focusMethod);
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
-        if (_mediaPostDock != null)
+        if (_dockStageHeader)
         {
-            _headBar.Padding = new Thickness(12, 0, 4, 0);
-            _closeFace.Margin = new Thickness(0, 0, 4, 0);
+            _headBar.Padding = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space4, 0);
+            _headBar.CornerRadius = default;
             _card.Margin = default;
             return;
         }
@@ -850,14 +852,14 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_frameOnly && !_stageFacts) return;
         ApplyContentColumns();
-        _headBar.IsVisible = !_frameOnly && !_overlayHidden;
-        _closeFace.IsVisible = !_frameOnly;
+        _headBar.IsVisible = _dockStageHeader || !_frameOnly && !_overlayHidden;
+        _closeFace.IsVisible = !_frameOnly && !_dockStageHeader;
         _details.IsVisible = !UsesTagFlyout && (DockFoot || !_overlayHidden) && _fileName.Length > 0;
         _infoBar.IsVisible = !UsesTagFlyout && !_horizontalContentApplied;
         _tagsReadNotice.IsVisible = !UsesTagFlyout && _tagsReadNotice.Text?.Length > 0;
         _headerFavorite.IsVisible = _rateAndTag == null && !_frameOnly && !_postWithoutMedia;
         bool hasMedia = !_postWithoutMedia && _fileName.Length > 0;
-        InfoToggle.IsVisible = hasMedia;
+        InfoToggle.IsVisible = hasMedia && (!_dockStage || _bitmap != null || _factPlayer != null);
         if (hasMedia && _showFactsWhenReady)
         {
             _showFactsWhenReady = false;

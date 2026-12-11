@@ -582,6 +582,7 @@
     "settings.reader.mediaSidebarInfo.off": "Wyłączone",
     "command.media.sidebar.info": "Pokaż dane pliku",
     "command.media.post.toggle": "Post i odpowiedzi",
+    "media.post.thread": "Wątek",
     "media.post.read": "Czytaj w wątku",
     "command.reader.close.toMedia": "Media",
     "media.post.unavailable": "Post jest niedostępny.",

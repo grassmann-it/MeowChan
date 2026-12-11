@@ -577,6 +577,7 @@
     "settings.reader.mediaSidebarInfo.off": "Désactivé",
     "command.media.sidebar.info": "Afficher les informations du média",
     "command.media.post.toggle": "Message et réponses",
+    "media.post.thread": "Fil",
     "media.post.read": "Lire dans le fil",
     "command.reader.close.toMedia": "Médias",
     "media.post.unavailable": "Le message est indisponible.",

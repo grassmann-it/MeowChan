@@ -1765,6 +1765,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video.RotateRequested += () => RotateView();
                 _video.ViewSurfaceChanged += OnVideoViewSurfaceChanged;
                 UseNativeVideoOverlay(true);
+                _video.Margin = new Thickness(PictureInset);
                 _viewport.Children.Add(_video);
             }
             else UseNativeVideoOverlay(true);

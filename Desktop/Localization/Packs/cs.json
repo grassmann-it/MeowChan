@@ -583,6 +583,7 @@
     "settings.reader.mediaSidebarInfo.off": "Vypnuto",
     "command.media.sidebar.info": "Zobrazit údaje o médiu",
     "command.media.post.toggle": "Příspěvek a odpovědi",
+    "media.post.thread": "Vlákno",
     "media.post.read": "Číst ve vlákně",
     "command.reader.close.toMedia": "Média",
     "media.post.unavailable": "Příspěvek není k dispozici.",

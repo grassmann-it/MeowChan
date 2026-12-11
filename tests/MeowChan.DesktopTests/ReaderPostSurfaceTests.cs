@@ -244,8 +244,11 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal("{Binding AccessibleLabel}", (string?)card.Attribute("ToolTip.Tip"));
         Assert.Equal("{Binding AccessibleLabel}", (string?)card.Attribute("AutomationProperties.Name"));
         Assert.Equal("reader.open-quote", Assert.Single(card.Attributes().Where(attribute => attribute.Name.LocalName == "CommandPresentation.Id")).Value);
-        Assert.Contains(card.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding ReplyCardHeader}");
-        Assert.Contains(card.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding ReplyExcerpt}");
+        Assert.Contains(card.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding ReplyNumber}");
+        Assert.Contains(card.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding ReplyByline}");
+        XElement excerpt = Assert.Single(card.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding ReplyExcerpt}");
+        Assert.Equal("2", (string?)excerpt.Attribute("MaxLines"));
+        Assert.Equal("CharacterEllipsis", (string?)excerpt.Attribute("TextTrimming"));
         foreach (XElement button in quoteButtons.Where(button => button != card))
         {
             Assert.Equal("{Binding Label}", (string?)button.Attribute("Content"));

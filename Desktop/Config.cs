@@ -1900,7 +1900,7 @@ namespace MeowChan
         // Mouse wheel over the gallery's picture or video: "Zoom" (default, the wheel zooms at the pointer) or "Browse" (the wheel moves to the
         // next or previous medium). Ctrl+wheel does the other one. Any other stored value reads as "Zoom". The filmstrip, the video controls
         // and the panels keep their own wheel (see GalleryWheel).
-        private string _galleryBackground = GalleryBackgroundBlack;
+        private string _galleryBackground = GalleryBackgroundTheme;
         internal const string GalleryBackgroundBlack = "Black", GalleryBackgroundTheme = "Theme",
             GalleryBackgroundWhite = "White", GalleryBackgroundCheckerboard = "Checkerboard";
         internal static readonly IReadOnlyList<string> GalleryBackgroundModes =
@@ -1917,7 +1917,7 @@ namespace MeowChan
         {
             string? name = value?.Trim();
             return GalleryBackgroundModes.FirstOrDefault(mode => string.Equals(mode, name, StringComparison.OrdinalIgnoreCase))
-                ?? GalleryBackgroundBlack;
+                ?? GalleryBackgroundTheme;
         }
 
         private string _galleryWheelMode = GalleryWheelModeZoom;

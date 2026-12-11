@@ -271,7 +271,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 ReturnFocusToOwner();
                 return;
             }
-            OpenActions.Start(() => PlayAsync(muted: false, pointer: pointer.HasValue), "reader.video.play");
+            if (pointer.HasValue && PictureActivated is { } activate && StageTransportOverlay) activate();
+            else OpenActions.Start(() => PlayAsync(muted: false, pointer: pointer.HasValue), "reader.video.play");
         };
         area.Children.Add(Activator);
         Activator.AttachedToVisualTree += (_, _) =>
@@ -480,6 +481,11 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Action? PictureActivated { get; init; }
     internal bool ContainVideoFrame { get; init; }
     internal bool ForceSoftwareVideo { get; init; }
+    internal bool StageTransportOverlay
+    {
+        get => _transportHost.Classes.Contains("dock-stage-transport");
+        init => _transportHost.Classes.Set("dock-stage-transport", value);
+    }
     internal Func<bool>? DeferViewportRetirement { get; init; }
     internal ReaderHoverVideoInfo? HoverPreviewInfo { get; set; }
 
@@ -706,11 +712,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             GalleryInlineVideoPlayer player = new(_area, Activator, _transportHost, entry, options,
                 _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
                     : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
-                _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery,
+                _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), StageTransportOverlay ? null : _openGallery,
                 viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache, shortcutContext: ShortcutContext,
                 videoDecoding: controller.PlaybackGate?.VideoDecoding, fixedFrame: _trackViewport || _silentPreview,
                 silentPreview: _silentPreview, hover: hover, hoverPixels: pixels, forceSoftwareVideo: ForceSoftwareVideo);
-            if (ContainVideoFrame) player.Player.FitInlineFrame(crop: false);
+            if (StageTransportOverlay) player.Player.FitBooruPicture();
+            else if (ContainVideoFrame) player.Player.FitInlineFrame(crop: false);
             if (PictureActivated != null) player.Player.Focusable = false;
             return player;
         }

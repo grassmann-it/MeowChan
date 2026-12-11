@@ -275,6 +275,8 @@ public partial class MainWindow
             StampOmittedEntries = stampOmittedEntries,
             StampScopeTotal = stampScopeTotal,
             ProtectWatcherPreviews = protectWatcherPreviews,
+            SuppressBackdropForMedia = entry => _session.LocalMediaContent.PreviewPrivacyEnabled
+                && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread),
             GalleryPostReader = new(_session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, AllowsInspectorThread),
             GalleryPostReadingOptions = CurrentMediaPostReadingOptions,
             GalleryPostPrivacy = LocalMediaPreviewPrivacy.For(LocalPreviewArea.GalleryFilmstrip),

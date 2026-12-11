@@ -760,7 +760,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     {
         if (CompactReplies && post.Id != _openingPostId)
         {
-            TogglePost(post, item);
+            OpenPost(post, item);
             return;
         }
         bool split = SplitMode && post.Id != _openingPostId;
@@ -977,7 +977,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         };
         private readonly TextBlock _replyHeading = new()
         {
-            Classes = { "workspace-meta" }, Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0), IsVisible = false
+            Classes = { "workspace-meta" }, Margin = new Thickness(0, WorkspaceMetrics.Space12, 0, 0), IsVisible = false
         };
         private readonly TextBlock _excerpt = new() { TextWrapping = TextWrapping.Wrap, MaxLines = Config.InspectorExcerptLinesDefault, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Border _thumbnailFrame = new()
@@ -1039,13 +1039,18 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 _metadata.Classes.Add("media-post-small");
                 _excerpt.Classes.Add("workspace-body-text");
+                _body.Classes.Add("workspace-body-text");
                 _media.AutoplayOnSwap = false;
                 Grid meta = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
                     Children = { _number, _metadata } };
                 SetColumn(_metadata, 1);
                 summaryMeta = meta;
             }
-            var summaryText = new StackPanel { Children = { summaryMeta, _excerpt } };
+            var summaryText = new StackPanel
+            {
+                Spacing = owner.CompactReplies ? WorkspaceMetrics.Space4 : 0,
+                Children = { summaryMeta, _excerpt }
+            };
             _disclosure.Children.Add(_chevron);
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
@@ -1296,7 +1301,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _replyHeading.IsVisible = _owner.CompactReplies && opening && !string.IsNullOrEmpty(_owner.ReplyHeading);
             _summary.Cursor = opening ? null : PointerCursors.Hand;
             _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
-            _disclosure.IsVisible = !opening && !_owner.SplitMode;
+            _disclosure.IsVisible = !_owner.CompactReplies && !opening && !_owner.SplitMode;
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
             if (expanded || wasExpanded)
@@ -1399,11 +1404,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             if (DataContext is not InspectorRecentPost post || Item is not { } item) return;
             e.Handled = true;
-            _owner.TogglePost(post, item);
+            if (_owner.CompactReplies) _owner.OpenPost(post, item);
+            else _owner.TogglePost(post, item);
         }
 
         private void OnSummaryDoubleTapped(object? sender, TappedEventArgs e)
         {
+            if (_owner.CompactReplies) return;
             if (DataContext is not InspectorRecentPost post || Item is not { } item) return;
             e.Handled = true;
             _owner.OpenPost(post, item);

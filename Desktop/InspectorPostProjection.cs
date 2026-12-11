@@ -149,6 +149,19 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         return images;
     }
 
+    internal static string FirstSentence(CapturedPost post, ReaderSpoilerMode spoilers)
+    {
+        string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is '\r' or '\n') return text[..i].TrimEnd();
+            if (text[i] is '。' or '！' or '？' || (text[i] is '.' or '!' or '?'
+                && (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1]))))
+                return text[..(i + 1)];
+        }
+        return text;
+    }
+
     internal static InspectorRecentPost ReplyRow(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts,
         CapturedPost post, string key, ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers)
     {

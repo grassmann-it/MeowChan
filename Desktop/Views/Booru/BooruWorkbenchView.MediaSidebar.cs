@@ -132,6 +132,9 @@ internal sealed partial class BooruWorkbenchView
     }
 
 
+    internal void ConfigureMediaStageBackdrop(Config config) =>
+        _mediaSidebar.ConfigureStageBackdrop(config, () => _previewContent?.PreviewPrivacyEnabled == true);
+
     private void InstallMediaSidebar(Grid layout, Grid hits)
     {
         _mediaLayout = layout;

@@ -577,6 +577,7 @@
     "settings.reader.mediaSidebarInfo.off": "Desactivada",
     "command.media.sidebar.info": "Mostrar datos del medio",
     "command.media.post.toggle": "Publicación y respuestas",
+    "media.post.thread": "Hilo",
     "media.post.read": "Leer en el hilo",
     "command.reader.close.toMedia": "Medios",
     "media.post.unavailable": "La publicación no está disponible.",

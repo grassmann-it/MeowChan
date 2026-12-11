@@ -499,12 +499,12 @@ public sealed class GalleryFilmstripTests : IDisposable
         GalleryFilmstrip strip = new() { ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(null) };
         Window window = new() { Width = 400, Height = 160, Content = strip };
         IBrush lightAccent = new SolidColorBrush(Color.FromRgb(0x80, 0x3B, 0x06));
-        IBrush lightControlBorder = new SolidColorBrush(Color.FromRgb(0x72, 0x68, 0x58));
-        IBrush lightBackground = new SolidColorBrush(Color.FromRgb(0xF6, 0xF5, 0xF2));
-        window.Resources["Workspace.Accent"] = lightAccent;
-        window.Resources["Workspace.ControlBorder"] = lightControlBorder;
-        window.Resources["Workspace.Background"] = lightBackground;
-
+        IBrush lightMuted = new SolidColorBrush(Color.FromRgb(0x72, 0x68, 0x58));
+        IBrush lightCanvas = new SolidColorBrush(Color.FromRgb(0xF6, 0xF5, 0xF2));
+        window.Resources["Workspace.SelectionBorder"] = lightAccent;
+        window.Resources["Workspace.FocusRing"] = lightAccent;
+        window.Resources["Workspace.Muted"] = lightMuted;
+        window.Resources["Workspace.Elevation.E0"] = lightCanvas;
         GalleryEntry[] entries = Enumerable.Range(0, 20).Select(i =>
         {
             string id = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -529,10 +529,14 @@ public sealed class GalleryFilmstripTests : IDisposable
             Size initialSize = tile1.Bounds.Size;
             Assert.True(initialSize.Width > 0 && initialSize.Height > 0);
 
-            // At rest: current tile has 2 dip accent + control border; non-current tile has no frame.
+            // The current tile keeps the inside frame and the canvas gap when focus is elsewhere.
             Assert.Equal(new Thickness(2), frame0.BorderThickness);
-            Assert.Same(lightAccent, frame0.BorderBrush);
-            Assert.Same(lightControlBorder, inner0.BorderBrush);
+            Assert.Same(lightMuted, frame0.BorderBrush);
+            Assert.Same(lightCanvas, inner0.BorderBrush);
+            Assert.Equal(new Thickness(1), inner0.BorderThickness);
+            Assert.Equal(1, PixelOpacity(tile0));
+            Assert.Equal(0.55, PixelOpacity(tile1), 2);
+            Assert.Null(strip.FocusAdorner);
             Assert.Equal(new Thickness(0), frame1.BorderThickness);
             Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
             Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
@@ -543,18 +547,17 @@ public sealed class GalleryFilmstripTests : IDisposable
             window.UpdateLayout();
             Assert.Equal(new Thickness(2), frame1.BorderThickness);
             Assert.Same(lightAccent, frame1.BorderBrush);
-            Assert.Same(lightBackground, inner1.BorderBrush);
+            Assert.Same(lightCanvas, inner1.BorderBrush);
             Assert.Equal(initialSize, tile1.Bounds.Size);
 
             IBrush darkAccent = new SolidColorBrush(Color.FromRgb(0x82, 0xB3, 0xFF));
-            IBrush darkControlBorder = new SolidColorBrush(Color.FromRgb(0x85, 0x85, 0x96));
-            IBrush darkBackground = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1D));
-            window.Resources["Workspace.Accent"] = darkAccent;
-            window.Resources["Workspace.ControlBorder"] = darkControlBorder;
-            window.Resources["Workspace.Background"] = darkBackground;
+            IBrush darkCanvas = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1D));
+            window.Resources["Workspace.SelectionBorder"] = darkAccent;
+            window.Resources["Workspace.FocusRing"] = darkAccent;
+            window.Resources["Workspace.Elevation.E0"] = darkCanvas;
             Dispatcher.UIThread.RunJobs();
             Assert.Same(darkAccent, frame1.BorderBrush);
-            Assert.Same(darkBackground, inner1.BorderBrush);
+            Assert.Same(darkCanvas, inner1.BorderBrush);
 
             // LostFocus clears the focus frame completely.
             Assert.True(strip.Focus(NavigationMethod.Tab));
@@ -568,7 +571,7 @@ public sealed class GalleryFilmstripTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new Thickness(2), frame1.BorderThickness);
             Assert.Same(darkAccent, frame1.BorderBrush);
-            Assert.Same(darkBackground, inner1.BorderBrush);
+            Assert.Same(darkCanvas, inner1.BorderBrush);
 
             Assert.True(strip.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
@@ -578,20 +581,20 @@ public sealed class GalleryFilmstripTests : IDisposable
             Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
             Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
 
-            // Current + focused tile reinforces the frame (3 dip accent + background contrast ring) and restores on LostFocus.
+            // Focus uses its own token while keeping the 2 DIP selection geometry.
             Assert.True(tile0.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.Equal(new Thickness(3), frame0.BorderThickness);
+            Assert.Equal(new Thickness(2), frame0.BorderThickness);
             Assert.Same(darkAccent, frame0.BorderBrush);
-            Assert.Same(darkBackground, inner0.BorderBrush);
+            Assert.Same(darkCanvas, inner0.BorderBrush);
             Assert.Equal(initialSize, tile0.Bounds.Size);
 
             Assert.True(strip.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new Thickness(2), frame0.BorderThickness);
             Assert.Same(darkAccent, frame0.BorderBrush);
-            Assert.Same(darkControlBorder, inner0.BorderBrush);
+            Assert.Same(darkCanvas, inner0.BorderBrush);
 
             // Recycling a focused tile via scroll/pool leaves no focus frame on the recycled or newly bound tiles.
             Assert.True(tile1.Focus(NavigationMethod.Tab));
@@ -626,6 +629,9 @@ public sealed class GalleryFilmstripTests : IDisposable
             window.Close();
             strip.Retire();
         }
+
+        static double PixelOpacity(Control tile) =>
+            Assert.IsType<Grid>(Assert.IsType<Grid>(Assert.IsType<Border>(((Border)tile).Child).Child).Children[0]).Opacity;
 
         static (Border Frame, Border Inner) FramesOf(Control? control)
         {

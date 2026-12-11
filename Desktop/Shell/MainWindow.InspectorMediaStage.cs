@@ -345,6 +345,7 @@ public partial class MainWindow
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
         ConfigureInspectorMediaFacts(view);
+        ConfigureInspectorStageBackdrop(view);
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
         AutomationProperties.SetAutomationId(view, view.Name);
@@ -355,7 +356,7 @@ public partial class MainWindow
         ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false)
         {
             // A native Windows drawable receives pointer input outside the stage's Avalonia route.
-            ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true,
+            ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
             PictureActivated = () => OpenInspectorStageGallery(view), PointerPlayFocus = () => view.Focus(NavigationMethod.Pointer)
         };
         view.VideoRow.Children.Add(video.Below);
@@ -365,7 +366,12 @@ public partial class MainWindow
             if (view.IsLocalPictureExposed) PlayInspectorStageVideo();
         };
 
-        PanelCloseButton close = new("InspectorMediaStageClose") { VerticalAlignment = VerticalAlignment.Center };
+        PanelCloseButton close = view.Close;
+        close.Name = "InspectorMediaStageClose";
+        view.CloseKey = "detail.stageClose";
+        view.ToggleCommandId = null;
+        view.UseDockStageHeader(view.InfoToggle);
+        view.SettingsButton.IsVisible = false;
         AutomationProperties.SetAutomationId(close, close.Name);
         close.LocalizeWithEscape(Texts.T("detail.stageClose"));
         close.Click += (_, e) =>
@@ -379,7 +385,7 @@ public partial class MainWindow
             ShowGroupIcon = false, IsVisible = false
         };
         position.Step += StepInspectorStage;
-        InspectorStageBar navigation = new(position, close, InvokeInspectorStageAction,
+        InspectorStageBar navigation = new(position, InvokeInspectorStageAction,
             () => BuildInspectorStageMenu(view, overflow: true));
         navigation.RateAndTag.Click += (_, _) =>
         {
@@ -392,16 +398,13 @@ public partial class MainWindow
             () => _inspectorStagedEntry is { } entry && EffectiveArchiveFavorite(entry),
             () => _inspectorStagedEntry is { } entry ? WriteInspectorStageFavoriteAsync(entry, FavoriteKeyAction.Toggle) : Task.CompletedTask,
             hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
-        view.InfoToggle.HorizontalAlignment = HorizontalAlignment.Right;
-        view.InfoToggle.VerticalAlignment = VerticalAlignment.Top;
-        view.InfoToggle.Margin = new Thickness(WorkspaceMetrics.Space12);
-        var picture = new Panel { ClipToBounds = true, Children = { view, view.Open, view.InfoToggle } };
+        var picture = new Panel { ClipToBounds = true, Children = { view } };
         DeferredLayoutUpdate fitPicture = new(SizeInspectorMediaStagePicture);
         picture.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fitPicture.Request(); };
         Grid.SetRow(navigation, 1);
         Grid content = new()
         {
-            RowDefinitions = new("*,Auto"), RowSpacing = WorkspaceMetrics.Space4, Children = { picture, navigation }
+            RowDefinitions = new("*,Auto"), Children = { picture, navigation }
         };
         bool InStage(object? source) => !view.IsInlineTagSource(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
@@ -422,10 +425,15 @@ public partial class MainWindow
         InspectorMediaStageHost.Children.Add(content);
     }
 
+    private void ConfigureInspectorStageBackdrop(ReaderMediaSidebar view) =>
+        view.ConfigureStageBackdrop(Desktop.Effects.ViewerBackdropSettings.FromConfig(_config),
+            () => _session.LocalMediaContent.PreviewPrivacyEnabled && _inspectorStagedEntry is { } entry
+                && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread));
+
     private void SizeInspectorMediaStagePicture()
     {
         if (InspectorMediaStage is { } view && _inspectorMediaStagePictureHost is { } picture)
-            view.SetDockPictureHeight(picture.Bounds.Height, _config.InspectorMediaHeightPercent);
+            view.SetDockPictureHeight(Math.Max(0, picture.Bounds.Height - DockStageMetrics.HeaderHeight), _config.InspectorMediaHeightPercent);
     }
 
     private bool CanPresentInspectorMedia(GalleryEntry entry) => InspectorMediaBody.IsEffectivelyVisible
@@ -462,6 +470,8 @@ public partial class MainWindow
             string dimensions = entry.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
                 ? MediaFactGrid.FormatDimensions(width, height) : string.Empty;
             view.Describe(string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
+            view.DescribeMediaHeader(string.IsNullOrEmpty(entry.Post?.PostId) ? $"/{entry.Key.Thread.Board}/"
+                : $"/{entry.Key.Thread.Board}/ · #{entry.Post.PostId}");
             view.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
             view.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
                 () => ReferenceEquals(_inspectorStagedEntry, entry) && CanPresentInspectorStage(entry)), video);

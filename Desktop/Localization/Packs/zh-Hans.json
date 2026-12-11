@@ -569,6 +569,7 @@
     "settings.reader.mediaSidebarInfo.off": "关闭",
     "command.media.sidebar.info": "显示媒体信息",
     "command.media.post.toggle": "帖子和回复",
+    "media.post.thread": "主题",
     "media.post.read": "在主题中阅读",
     "command.reader.close.toMedia": "媒体",
     "media.post.unavailable": "帖子不可用。",

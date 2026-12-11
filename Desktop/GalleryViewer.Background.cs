@@ -26,7 +26,7 @@ internal sealed partial class GalleryViewer
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
     };
     private readonly ToggleButton _flipHorizontal = new();
-    private string _galleryBackground = Config.GalleryBackgroundBlack;
+    private string _galleryBackground = Config.GalleryBackgroundTheme;
     private bool _viewportBackgroundProvided;
 
     internal event Action<string>? BackgroundChanged;

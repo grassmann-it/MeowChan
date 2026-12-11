@@ -25,6 +25,7 @@ public partial class MainWindow
     private void OnInspectorStageWheel(object? sender, PointerWheelEventArgs e)
     {
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || e.Delta.Y == 0
+            || InspectorMediaStage?.InStageChrome(e.Source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)
             || _inspectorStageMenu?.OpenMenu != null || _inspectorStageBar?.Actions.More?.ContextMenu is { IsOpen: true }) return;
         e.Handled = true;
@@ -34,7 +35,7 @@ public partial class MainWindow
     private void OnInspectorStageMiddlePressed(object? sender, PointerPressedEventArgs e)
     {
         _inspectorStageMiddleClick.Pressed(sender is Control frame && !e.Handled
-            && MiddleClickTracker.IsPress(e, frame) && _inspectorStagedEntry is { } entry
+            && InspectorMediaStage?.InStageChrome(e.Source) != true && MiddleClickTracker.IsPress(e, frame) && _inspectorStagedEntry is { } entry
             && InspectorStageIsCurrent(entry) ? entry : null);
     }
 
@@ -106,7 +107,7 @@ public partial class MainWindow
         }
     }
 
-    private Task OpenInspectorMediaRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current)
+    private async Task OpenInspectorMediaRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current)
     {
         bool Current() => current() && CanPresentInspectorMedia(entry) && MediaFileActions.IsPresent(entry)
             && _session.AllowsLocalMediaThread(entry.Key.Thread);
@@ -120,14 +121,22 @@ public partial class MainWindow
         }
         bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
             && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
-        Control target = fromStage ? InspectorMediaStage! : anchor;
+        Control target = fromStage && ReferenceEquals(anchor, InspectorMediaStage) && _inspectorStageBar is { } bar
+            ? bar.RateAndTag : anchor;
         PlacementMode? placement = !_downloadsDetailsAtBottom
             ? PlacementMode.LeftEdgeAlignedTop
             : fromStage ? PlacementMode.RightEdgeAlignedTop : null;
-        return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
-            Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
-                || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
-                Placement: placement, Step: Step, DockHeader: InspectorHeader));
+        try
+        {
+            target.Classes.Set("dock-stage-active", fromStage);
+            await OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
+                Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
+                    || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
+                    Placement: placement, Step: Step, DockHeader: InspectorHeader));
+            if (fromStage && QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, target))
+                await popover.Result;
+        }
+        finally { target.Classes.Remove("dock-stage-active"); }
     }
 
     private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>
