@@ -253,16 +253,13 @@ internal static partial class DialogGalleryChecks
         finally { host.Close(); }
     }
 
-    private static readonly byte[] SmallPng = Convert.FromBase64String(
-        "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
-
     private static async Task ManualImportAsync(MainWindow owner)
     {
         string source = TemporaryWorkspacePaths.CreateDirectory("meowchan-gallery-import-");
         try
         {
-            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-01.png"), SmallPng);
-            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-02.png"), [.. SmallPng, 0x42]);
+            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-01.png"), ReviewFixtureData.Image(11, 3));
+            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-02.png"), ReviewFixtureData.Image(12, 4));
             await File.WriteAllTextAsync(Path.Combine(source, "notes.txt"), "not media");
             owner.OpenManualImportDialog([source]);
             await Program.WaitUntilAsync(() => owner.ManualImportWindow is { IsVisible: true } dialog && dialog.Session.Stage == ManualImportStage.Ready,

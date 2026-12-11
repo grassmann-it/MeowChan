@@ -35,9 +35,13 @@ internal sealed class ArchiveCleanupDialog : Window
     private readonly WrapPanel _selectionBar = new() { ItemSpacing = 8, LineSpacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _errorReason = new() { Classes = { "workspace-error" }, IsVisible = false };
+    private readonly TextBlock _errorReason = new() { Classes = { "workspace-error" }, IsVisible = false, TextWrapping = TextWrapping.Wrap };
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new();
-    private readonly ComboBox _filter = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _filter = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Center
+    };
     private readonly ListBox _list = new();
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("ArchiveCleanupEmpty", string.Empty, sentenceName: "ArchiveCleanupEmptyText");
     private readonly Button _resetFilters = new() { HorizontalAlignment = HorizontalAlignment.Center };

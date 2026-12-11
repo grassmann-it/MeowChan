@@ -21,14 +21,13 @@ namespace MeowChan.DesktopSmoke;
 // surface is closed again with its own cancel path; no network, no real profile.
 //   MEOWCHAN_UI_CATALOG_OUTPUT   output directory (the registry run needs it)
 //   MEOWCHAN_UI_CATALOG_SCENES   comma separated scene names (or prefixes ending in *) to run, default all
+//   MEOWCHAN_UI_CATALOG_CELLS    optional language:theme cells, e.g. en:Dark,de:Dark
 //   MEOWCHAN_UI_CATALOG_DIALOGS  output directory of a dialog-gallery run to merge into the index
 //   MEOWCHAN_UI_CATALOG_ENTRIES  entries.json of the catalog (ids, areas, names, capture keys)
 internal static partial class UiCatalogChecks
 {
     internal const double StandardWidth = 1380, StandardHeight = 850, NarrowWidth = 760, NarrowHeight = 500;
     internal const string Standard = "standard 1380x850", Narrow = "narrow 760x500";
-
-    private static readonly (string Language, string Theme)[] Cells = [("en", "Light"), ("en", "Dark"), ("de", "Light"), ("de", "Dark")];
 
     // A scene: a name, an optional cell restriction ("tier" scenes run in two cells only) and the run.
     private sealed record Scene(string Name, Func<MainWindow, Task> Run, bool TiersOnly = false, bool Once = false);
@@ -44,6 +43,8 @@ internal static partial class UiCatalogChecks
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         bool Wanted(string name) => filter.Length == 0 || filter.Any(f => f.EndsWith('*') ? name.StartsWith(f[..^1], StringComparison.OrdinalIgnoreCase) : string.Equals(f, name, StringComparison.OrdinalIgnoreCase));
         Scene[] scenes = [.. BuildScenes().Where(scene => Wanted(scene.Name))];
+        string? configuredCells = Environment.GetEnvironmentVariable("MEOWCHAN_UI_CATALOG_CELLS");
+        var cells = DialogGalleryCells.Parse(configuredCells);
         Console.WriteLine("SMOKE ui catalog scenes: " + string.Join(", ", scenes.Select(scene => scene.Name)));
         string languageBefore = window.SessionHost.Config.Language, themeBefore = window.SessionHost.Config.Theme;
         string modeBefore = window.SessionHost.Config.WorkspaceMode;
@@ -60,9 +61,9 @@ internal static partial class UiCatalogChecks
                 _booru = new WorkViewBooruChecks(window);
                 await _booru.InitializeAsync();
             }
-            for (int cell = 0; cell < Cells.Length; cell++)
+            for (int cell = 0; cell < cells.Length; cell++)
             {
-                (string language, string theme) = Cells[cell];
+                (string language, string theme) = cells[cell];
                 if (Texts.Language != language) await FooterNavigationChecks.PersistLanguageAsync(window, language);
                 await WorkViewCaptures.SetThemeAsync(window, theme);
                 UiCatalog.Theme = theme;
@@ -71,7 +72,8 @@ internal static partial class UiCatalogChecks
                 {
                     // Tier scenes show the layout, not colour or language: two cells (EN Light, DE Dark) cover both.
                     if (scene.Once && cell != 0) continue;
-                    if (scene.TiersOnly && !(language == "en" && theme == "Light") && !(language == "de" && theme == "Dark")) continue;
+                    if (scene.TiersOnly && string.IsNullOrWhiteSpace(configuredCells)
+                        && !(language == "en" && theme == "Light") && !(language == "de" && theme == "Dark")) continue;
                     try
                     {
                         await scene.Run(window);

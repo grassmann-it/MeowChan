@@ -125,7 +125,7 @@ internal static class ReviewFixtureData
             generated_ms = timer.Elapsed.TotalMilliseconds, privacy = "entirely synthetic; no source profile read", video = includeVideo }));
     }
 
-    private static byte[] Image(int seed, int variant)
+    internal static byte[] Image(int seed, int variant)
     {
         (int w, int h) = variant switch { 0 => (3840, 2160), 1 => (120, 800), 2 => (900, 100), _ => (240, 160) };
         using SKSurface surface = SKSurface.Create(new SKImageInfo(w, h));

@@ -12,6 +12,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
+using MeowChan.Storage;
 using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
@@ -35,7 +36,7 @@ internal static partial class DialogFrameChecks
                 host.Show(owner);
                 await Program.WaitUntilAsync(() => host.IsVisible && page.Bounds.Height > 0);
                 await ExportOverlayFrameAsync(owner, host, page);
-                await FavoritesFrameAsync(host, page);
+                await FavoritesFrameAsync(host, page, root);
                 await OriginalExportFrameAsync(host, page, root);
                 await MetadataFrameAsync(host, page);
             }
@@ -151,16 +152,27 @@ internal static partial class DialogFrameChecks
         await ResizeAsync(host, 1000, 750);
     }
 
-    private static async Task FavoritesFrameAsync(Window host, ArchivePage page)
+    private static async Task FavoritesFrameAsync(Window host, ArchivePage page, string root)
     {
-        FavoriteEntry[] entries = Enumerable.Range(0, 40).Select(index => new FavoriteEntry(
-            new FavoriteAssetKey(new ResourceId("4chan", "g", "123"), "asset" + index, "original", new string('a', 64)),
-            1024 + index, "dialog-frame-" + index + ".png")).ToArray();
+        List<MediaAssetReference> assets = new();
+        for (int index = 0; index < 40; index++)
+        {
+            string name = $"dialog-frame-{index}.png";
+            string path = Path.Combine(root, name);
+            byte[] png = ReviewFixtureData.Image(index, 3);
+            await File.WriteAllBytesAsync(path, png);
+            string id = "asset" + index;
+            assets.Add(new(id, id, "original", name, path, png.Length, ReviewFixtureData.Hex(png), "", name, true));
+        }
+        ResourceId thread = new("4chan", "g", "123");
+        MediaAssetSnapshot manifest = new(root, MediaManifestStatus.Available, null, null, assets);
+        FavoriteExportAsset[] available = assets.Select(asset => FavoriteExportAsset.From(thread, manifest, asset)).ToArray();
+        FavoriteEntry[] entries = available.Select(asset => new FavoriteEntry(asset.Key, asset.Length, asset.OriginalFileName)).ToArray();
         bool fail = true;
         page.GetFavorites = () => entries;
         page.ResolveFavoriteAssets = (requested, _) => fail
             ? Task.FromException<FavoriteResolutionSnapshot>(new IOException("fixture favorite resolution failure"))
-            : Task.FromResult(new FavoriteResolutionSnapshot(Array.Empty<FavoriteExportAsset>(), Array.Empty<FavoriteEntry>()));
+            : Task.FromResult(new FavoriteResolutionSnapshot(available, Array.Empty<FavoriteEntry>()));
         Task shown = page.OpenFavoritesOverviewAsync();
         await Program.WaitUntilAsync(() => host.OwnedWindows.Any(window => window.Name == "FavoritesOverviewDialog"));
         Window dialog = host.OwnedWindows.Single(window => window.Name == "FavoritesOverviewDialog");
@@ -179,6 +191,11 @@ internal static partial class DialogFrameChecks
             && AutomationProperties.GetName(tile) == "dialog-frame-0.png",
             "favorites overview: tile did not expose only the filename in its tooltip and accessible name.");
         list.SelectedIndex = 0;
+        var stage = Part<DialogMediaStage>(dialog, "FavoritesStage", "favorites overview");
+        await Program.WaitUntilAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null));
+        if (DialogGallery.Active)
+            DialogGallery.Record(dialog, "favorites-overview-stage", "default size", "Selected local favorite above the preview grid");
+        stage.Dismiss();
         await Settle();
         var firstDetails = Part<SelectableTextBlock>(dialog, "FavoriteRowDetails", "favorites overview");
         var firstToggle = Part<Expander>(dialog, "FavoriteRowDetailsToggle", "favorites overview");

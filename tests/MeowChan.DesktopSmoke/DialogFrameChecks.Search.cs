@@ -8,6 +8,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Testing;
 
@@ -40,7 +41,23 @@ internal static partial class DialogFrameChecks
         MethodInfo seed = typeof(FilenameSearchChecks).GetMethod("SeedAsync", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("FilenameSearchChecks.SeedAsync fixture missing.");
         await (Task)seed.Invoke(null, [profile])!;
-        var dialog = new FilenameSearchDialog(token => ArchiveReader.OpenAsync(profile, token));
+        List<MediaAssetReference> assets = new();
+        for (int index = 0; index < 8; index++)
+        {
+            byte[] png = ReviewFixtureData.Image(index, 3);
+            string name = $"filename-preview-{index}.png";
+            string path = Path.Combine(profile, name);
+            await File.WriteAllBytesAsync(path, png);
+            assets.Add(new(name, name, "original", name, path, png.Length, ReviewFixtureData.Hex(png), "", name, true));
+        }
+        MediaAssetSnapshot manifest = new(profile, MediaManifestStatus.Available, null, null, assets);
+        var dialog = new FilenameSearchDialog(token => ArchiveReader.OpenAsync(profile, token), readPreviews: (hits, _) =>
+            Task.FromResult(hits.Select((hit, index) =>
+            {
+                if (hit.PostIsDeleted || hit.AttachmentIsDeleted) return null;
+                MediaAssetReference asset = assets[index % assets.Count];
+                return (GalleryEntry?)new GalleryEntry(new(hit.Thread, profile, asset.AssetId), manifest, asset, null, null, false, true);
+            }).ToArray()));
         Task<ArchiveFilenameHit?> shown = dialog.ShowDialog<ArchiveFilenameHit?>(owner);
         try
         {
@@ -56,6 +73,16 @@ internal static partial class DialogFrameChecks
             Require(results.GetVisualAncestors().Contains(Part<ScrollViewer>(dialog, DialogFrame.BodyName, "filename")),
                 "filename: results must live in the scrolling body.");
             Require(Find<Control>(dialog, DialogFrame.ErrorStripName) == null, "filename: unexpected error strip.");
+            if (DialogGallery.Active)
+            {
+                var stage = Part<DialogMediaStage>(dialog, "FilenameSearchStage", "filename");
+                await SearchWaitAsync(() => results.Items.OfType<InspectorDialogMediaItem>().Any(item => item.Preview != null));
+                results.SelectedItem = results.Items.OfType<InspectorDialogMediaItem>().First(item => item.Preview != null);
+                await SearchWaitAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null));
+                DialogGallery.Record(dialog, "search-filename-stage", "default size", "Selected local filename match above the preview grid");
+                stage.Dismiss();
+                results.SelectedIndex = -1;
+            }
             await VerifyFrameAsync(dialog, "search/filename results normal", "search-filename-normal");
             RequireDraftInHeader(dialog, query, "w19filename", "filename results");
             RequireInsideClient(dialog, results, "filename results normal");
