@@ -218,7 +218,7 @@ public sealed class TaggingRowStructureTests
                 .Single(p => p.Name == "PART_ContentPresenter" && ReferenceEquals(p.TemplatedParent, item));
             Assert.Equal(item.Padding, presenter.Padding);
             Assert.Equal(item.BorderThickness, presenter.BorderThickness);
-            Color border = Assert.IsAssignableFrom<ISolidColorBrush>(item.BorderBrush).Color;
+            Color border = Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color;
             Assert.Equal(selected ? Assert.IsAssignableFrom<ISolidColorBrush>(item.FindResource("Workspace.Accent")).Color : Colors.Transparent, border);
             Assert.Equal(expected, presenter.Bounds.Height);
             // Semi stretches the presenter and centers the natural row inside its padding and selection border.
