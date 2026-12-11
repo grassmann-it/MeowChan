@@ -423,6 +423,40 @@ public sealed class ToolbarGapPatternTests
     });
 
     [Fact]
+    public void HidingTheFocusedOverflowActionMovesFocusToARemainingAction() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button departing = new() { Content = "Departing", Width = 90, Height = 32 };
+        Button remaining = new() { Content = "Remaining", Width = 90, Height = 32 };
+        ToolBar.SetOverflowMode(departing, OverflowMode.Always);
+        ToolBar.SetOverflowMode(remaining, OverflowMode.Always);
+        departing.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        remaining.SetValue(ActionToolBar.KeepInOverflowProperty, true);
+        ActionToolBar bar = new() { Items = { departing, remaining } };
+        Window window = new() { Width = 600, Height = 200, Content = bar };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            ToggleButton more = Assert.IsType<ToggleButton>(bar.More);
+            Panel overflow = Assert.IsAssignableFrom<Panel>(bar.OverflowHost);
+            ContextGestures.KeyStroke(more, Key.Space, PhysicalKey.Space);
+            ContextGestures.Settle(window);
+            Assert.True(departing.Focus(NavigationMethod.Tab));
+            Assert.Same(departing, window.FocusManager?.GetFocusedElement());
+
+            departing.IsVisible = false;
+            ContextGestures.Settle(window);
+
+            Assert.True(more.IsChecked);
+            Assert.Same(remaining, Assert.Single(overflow.Children));
+            Assert.Same(remaining, window.FocusManager?.GetFocusedElement());
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void SharedAlignmentStylesCenterToolbarCheckboxesAndGridCellsAndKeepTextFromScrollingSideways()
     {
         string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
