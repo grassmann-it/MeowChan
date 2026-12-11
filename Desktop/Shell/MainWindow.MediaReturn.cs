@@ -25,6 +25,7 @@ public partial class MainWindow
     {
         internal Func<bool, Task<bool>>? RestoreArchiveSearch { get; set; }
         internal FeedbackToastContent? ArchiveSearchToast { get; set; }
+        internal ResourceId? Thread { get; set; }
         internal Action? ResumePlayback { get; init; }
     }
     private sealed record MediaPageReturn(MediaLibraryReturnPoint Point) : PageReturn;
@@ -98,27 +99,18 @@ public partial class MainWindow
     }
 
     // "Show in thread" from the Media and the Tagging page (16.11.2026), like the gallery's: the large reader on the post. First the archive is
-    // made to agree with it (the thread selected in the list, ArchivePage.ThreadReveal.cs) and the thread loaded there, then the large reader
-    // opens over that archive. Escape and the origin button return to Media or Tagging. The footer offers an explicit visit to the archive.
+    // prepared with the thread, then the large reader opens. Revealing the thread in the list waits until the list is shown
+    // or the footer opens the archive. Escape and the origin button return to Media or Tagging.
     // A later jump, a return or leaving the archive meanwhile owns the page (_mediaJumpRequest): this one stops before its next step.
     private async Task ShowThreadPostInLargeReaderAsync(ResourceId thread, string postId, int request)
     {
         bool Current() => request == _mediaJumpRequest && !_isClosing && _selectedPage == WorkspacePage.Archive;
         ArchivePage archive = ArchivePage;
-        ArchivePage.ThreadReveal reveal = await archive.RevealThreadInListAsync(thread);
         if (!Current() || _mediaReturn is not { } target) return;
-        if (reveal.RestoreSearch is { } restore)
-        {
-            target.RestoreArchiveSearch = restore;
-            target.ArchiveSearchToast = ShowTransientActionNotification(
-                () => (Texts.T("nav.archive"), Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(thread))),
-                TimeSpan.FromSeconds(_config.GetFeedbackLimitOptions().Clamped().ToastActionSeconds),
-                [new FeedbackToastAction(() => Texts.T("archive.reveal.restoreSearch"), () => restore(false), "rotate-ccw")],
-                () => target.ArchiveSearchToast = null, "archive.reveal");
-        }
+        target.Thread = thread;
         await archive.LoadThreadAsync(thread);
         if (!Current() || _gallery != null) return;
-        if (!_largeReaderOpen) OpenLargeReader(archive.ThreadListFocusTarget);
+        if (!_largeReaderOpen) OpenLargeReader(archive.ThreadListFocusTarget, null, includeInScope: thread);
         if (!_largeReaderOpen) return; // a dialog of the reader keeps it inline
         _largeReaderMediaReturn = target;
         Grid.SetRowSpan(ReaderHost, 1); // The footer remains reachable during this reader visit.
@@ -131,10 +123,18 @@ public partial class MainWindow
         archive.ShowReadingPositionMessage(postHeld ? string.Empty : Texts.T("archive.showInThread.postMissing"));
     }
 
+    private void OnLargeReaderListRevealed(ResourceId thread, ArchivePage.ThreadReveal reveal)
+    {
+        if (_isClosing || !LargeReaderHasMediaOrigin || _largeReaderMediaReturn is not { } target
+            || reveal.RestoreSearch is not { } restore) return;
+        target.RestoreArchiveSearch ??= restore;
+        ShowRevealedSearchToast(thread, restore);
+    }
+
     // Only a thread the archive's search did not find replaces that search (by its board); the toast says so and puts the previous search back.
-    private void ShowRevealedSearchToast(ResourceId thread, Func<Task<bool>> restore) => ShowActionNotification(Texts.T("nav.archive"),
+    private void ShowRevealedSearchToast(ResourceId thread, Func<bool, Task<bool>> restore) => ShowActionNotification(Texts.T("nav.archive"),
         Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(thread)), NotificationType.Information,
-        new[] { new FeedbackToastAction(Texts.T("archive.reveal.restoreSearch"), restore, "rotate-ccw") },
+        new[] { new FeedbackToastAction(Texts.T("archive.reveal.restoreSearch"), () => restore(false), "rotate-ccw") },
         context: thread.Source + "/" + thread.Board + "/" + thread.Thread, operation: "archive.reveal");
 
     private void ForgetMediaReturn()

@@ -224,6 +224,8 @@ internal sealed record ArchivePostRow(string Id, string Subject, string Body,
     public string QuoteReference => ">>" + Id;
     public string CopyNumberLabel => Texts.T("reader.copyPostNumber", Id);
     public bool HasAttachments => Attachments.Count > 0;
+    public bool HasBody => !string.IsNullOrWhiteSpace(Body);
+    public bool HasBodyOrQuotes => HasBody || Quotes.Count > 0;
     // Hidden media read as a text-only post: the body takes the whole width and no thumbnail is loaded.
     public bool IsTextOnly => !HasAttachments || MediaHidden;
     /// <summary>

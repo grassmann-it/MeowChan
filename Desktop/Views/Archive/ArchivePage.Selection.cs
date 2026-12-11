@@ -315,7 +315,7 @@ public partial class ArchivePage
     {
         if (IsFilenameSearchOpen) return;
         if (sender is not Control list || e.Handled || !MainWindow.IsListCommandSource(e.Source, list)
-            || _ended || !_available || _largeReader || ArchiveExportDialog.IsVisible) return;
+            || _ended || !_available || !IsThreadListVisible || ArchiveExportDialog.IsVisible) return;
         if (ContextClick.IsKey(e))
         {
             if (ItemActivation.ItemAt<ArchiveThreadRow>(e.Source, list) is { } row)
@@ -357,13 +357,15 @@ public partial class ArchivePage
             e.Handled = true;
             return;
         }
-        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        // In the strip the cards run sideways: Left and Right step like Up and Down in the list.
+        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
+            || (_threadStripApplied && e.Key is Key.Left or Key.Right))
         {
             Dispatcher.UIThread.Post(async () =>
             {
-                if (IsFilenameSearchOpen) return;
+                if (!IsThreadListVisible || IsFilenameSearchOpen) return;
                 ArchiveThreadRow? row = list is DataGrid table ? table.CollectionView?.CurrentItem as ArchiveThreadRow
-                    : (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()?.DataContext as ArchiveThreadRow;
+                    : (TopLevel.GetTopLevel(list)?.FocusManager?.GetFocusedElement() as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()?.DataContext as ArchiveThreadRow;
                 if (row != null && _archiveSelectionIds.Contains(row.Summary.Id))
                 {
                     _archiveLeadId = row.Summary.Id; _contextThread = row;

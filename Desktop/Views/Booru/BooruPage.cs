@@ -129,13 +129,12 @@ internal sealed class BooruPage : UserControl, IDisposable
         Grid layout = new()
         {
             Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            // The content ends 12 DIP above the page's edge (booru-design-final 3); the chrome rows start 4 DIP under its top.
-            Margin = new Thickness(WorkspaceTokens.Space(12), WorkspaceTokens.Space(4), WorkspaceTokens.Space(12), WorkspaceTokens.Space(12))
+            [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage)
         };
         Border heading = new()
         {
             Name = "BooruPageHeader", Child = header,
-            Margin = new Thickness(0, 0, 0, WorkspaceTokens.Space(8))
+            Margin = new Thickness(0, 0, 0, WorkspacePageGrid.Gap)
         };
         ScrollViewer scroll = new()
         {

@@ -137,6 +137,7 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         Classes = { "reader-favorite" },
         TintToken = "Reader.Favorite",
+        Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2),
         HorizontalAlignment = HorizontalAlignment.Right,
         VerticalAlignment = VerticalAlignment.Center
     };

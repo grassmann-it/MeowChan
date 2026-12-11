@@ -95,7 +95,10 @@ public partial class MainWindow
 
     private void OpenLargeReader(Control? origin = null) => OpenLargeReader(origin, null);
 
-    private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads)
+    private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads) =>
+        OpenLargeReader(origin, frozenThreads, null);
+
+    private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads, ResourceId? includeInScope)
     {
         if (_largeReaderOpen || _readerSettingsVisit != null || _isClosing || _archivePage?.IsReaderDialogOpen == true) return;
         try
@@ -123,7 +126,7 @@ public partial class MainWindow
                 scope: () =>
                 {
                     if (frozenThreads != null) ArchivePage.SetReaderScope(frozenThreads);
-                    else OpenActions.Start(ArchivePage.FreezeReaderScopeAsync, "reader.open.scope");
+                    else OpenActions.Start(() => ArchivePage.FreezeReaderScopeAsync(includeInScope), "reader.open.scope");
                 });
         }
         catch (Exception error)

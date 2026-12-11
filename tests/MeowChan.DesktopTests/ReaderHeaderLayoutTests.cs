@@ -132,6 +132,11 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             Assert.Equal(PageHeaderRole.TrailingTabs, PageHeader.GetRole(tabs));
             Assert.True(header.BackSlotIsFirst && header.EndSlotIsLast);
             Assert.Equal(new Control[] { threads, sidebar }, panels.Children);
+            TextBlock dot = status.Children.OfType<TextBlock>().Single(child => child.Classes.Contains("thread-status-separator"));
+            Assert.Equal(WorkspaceMetrics.Space4, dot.Margin.Left);
+            Assert.Equal(dot.Margin.Left, status.MenuButton.Padding.Left);
+            Assert.Equal(dot.Margin.Left, status.Children.OfType<Border>().Single().Padding.Left);
+            Assert.Equal(dot.Margin.Left, Find<DockPanel>("ReaderHeaderMetadataLine").Margin.Left);
             int previousStep = 0;
             double? panelWidth = null;
             foreach (double width in new[] { 400d, 500d, 760d, 776d, 800d, 906d, 940d, 1280d, 1920d })
@@ -143,7 +148,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Rect tabsBox = Within(tabs, header);
                 if (width >= 776) Assert.False(tabRow.IsStacked);
                 if (!tabRow.IsStacked)
-                    Assert.True(header.Bounds.Height == 48,
+                    Assert.True(header.Bounds.Height == WorkspaceMetrics.InputHeight,
                         $"{language}, {width} DIP: header {header.Bounds.Height}, back {back.Bounds.Height}, title {titleBox.Height}, status {statusBox.Height}, tabs {tabsBox.Height}");
                 Assert.Single(title.TextLayout.TextLines);
                 Assert.Single(status.LabelControl.TextLayout.TextLines);

@@ -64,7 +64,7 @@ public sealed class PageHeader : Grid
     /// The built-in title offset at standard density. Views use the live <c>Workspace.Inset.Page</c>
     /// or the corresponding heading inset when the title has its own margin.
     /// </summary>
-    public const double PageTopOffset = 12;
+    public const double PageTopOffset = WorkspacePageGrid.TopInset;
 
     /// <summary>Style class for the shared single-row page toolbar.</summary>
     public const string ToolbarHeaderClass = "page-header-toolbar";

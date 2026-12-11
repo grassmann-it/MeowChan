@@ -143,7 +143,6 @@ public partial class ArchivePage
         Grid frame = _largeReaderFrame ??= CreateLargeReaderFrame();
         ReleaseLargeReaderPreviewRoot();
         _largeReaderPreviewRoot = _readerLocalPreview?.AttachTo(frame);
-        _largeReaderListPreviewRoot = _archiveLocalPreview?.AttachTo(ArchiveListPane);
         if (_largeReader) ReaderHostingStep("wrap.01");
         // From the archive view's pane (hidden first); the pane's columns give the posts card its whole width back.
         MoveMediaSidebarTo(frame);
@@ -639,6 +638,7 @@ public partial class ArchivePage
                     columns[i].Width = i == 0 ? GridLength.Star : new GridLength(0);
                 }
                 Grid.SetColumn(pane, 0);
+                Grid.SetColumnSpan(pane, 1);
                 Grid.SetRowSpan(pane, 1);
                 CollapseArchiveViewBottomRows();
             }
@@ -653,6 +653,7 @@ public partial class ArchivePage
             }
             if (large)
             {
+                pane.Margin = new Thickness(pane.Margin.Left, 0, pane.Margin.Right, atTop ? WorkspacePageGrid.TopInset : 0);
                 Grid.SetRow(pane, tracks.Content);
             }
             else
@@ -692,6 +693,7 @@ public partial class ArchivePage
             if (large)
             {
                 if (host.RowDefinitions.Count > 0) host.RowDefinitions.Clear();
+                pane.Margin = new Thickness(pane.Margin.Left, 0, pane.Margin.Right, WorkspacePageGrid.TopInset);
                 Grid.SetRow(pane, 0);
                 Grid.SetRowSpan(pane, 1);
             }
@@ -711,6 +713,8 @@ public partial class ArchivePage
             {
                 // The posts: the whole pane in the large reader's frame, the posts card in the archive view.
                 Control posts = large ? pane : ArchiveReaderContent;
+                // The archive view's strip lets the pane span its host; inside the reader frame it keeps its own column.
+                Grid.SetColumnSpan(posts, 1);
                 Grid.SetColumn(sidebar, sidebarColumn);
                 Grid.SetColumn(splitter, 1);
                 Grid.SetColumn(posts, postsColumn);

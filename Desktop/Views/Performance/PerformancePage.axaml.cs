@@ -121,9 +121,7 @@ public partial class PerformancePage : UserControl, IDisposable
             PerformanceContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage);
             return;
         }
-        Thickness inset = this.TryFindResource(WorkspaceTokens.InsetPage, out object? raw) && raw is Thickness value
-            ? value : new Thickness(WorkspaceMetrics.Space12);
-        PerformanceContent.Margin = new Thickness(inset.Left, WorkspaceMetrics.Space8, inset.Right, inset.Bottom);
+        PerformanceContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetHostedPage);
     }
 
     /// <summary>Connects the session's <see cref="PerformanceMonitorHub"/> for TSV export and history clearing.</summary>

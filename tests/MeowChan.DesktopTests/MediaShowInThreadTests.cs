@@ -116,11 +116,12 @@ public sealed class MediaShowInThreadTests
     // ---- C and D: the large reader on the post, the way back, the guards ----
 
     [Fact]
-    public void ShowInThreadFromMediaAndTaggingOpensTheLargeReaderOnThePostOverTheRevealedArchive()
+    public void ShowInThreadFromMediaAndTaggingOpensTheLargeReaderOnThePostWithoutReadingTheList()
     {
         const string file = "Desktop/Shell/MainWindow.MediaReturn.cs";
         string jump = Body(file, "private async Task ShowThreadPostInLargeReaderAsync");
-        string[] steps = ["RevealThreadInListAsync(thread)", "LoadThreadAsync(thread)", "OpenLargeReader(archive.ThreadListFocusTarget)",
+        Assert.DoesNotContain("RevealThreadInListAsync", jump);
+        string[] steps = ["target.Thread = thread", "LoadThreadAsync(thread)", "OpenLargeReader(archive.ThreadListFocusTarget, null, includeInScope: thread)",
             "FocusPostAsync(postId)", "EnsureLargeReaderFocus()"];
         int at = -1;
         foreach (string step in steps)

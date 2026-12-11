@@ -39,6 +39,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TaggingHeader _header;
     private readonly StackPanel _listPresentation = HeaderGroup("TaggingListPresentation");
     private readonly Grid _listColumn = new() { Name = "TaggingListColumn" };
+    private readonly Border _listInset = new() { ClipToBounds = true };
     private readonly WorkspaceBanner _error = new() { Name = "TaggingError", ShowSeverityIcon = true, IsVisible = false };
     private readonly WorkspaceEmptyState _queueWait =
         WorkspaceEmptyState.Create("TaggingQueueWait", string.Empty, iconRole: "clock");
@@ -260,7 +261,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         listArea.Children.Add(surface);
         listArea.Children.Add(_queueWait);
 
-        Border list = new() { Child = listArea, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), ClipToBounds = true };
+        Border list = _listInset;
+        list.Child = listArea;
         bool dockSizeChanged = false;
         DeferredLayoutUpdate resizeBody = new(() =>
         {

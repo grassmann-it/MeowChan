@@ -117,17 +117,21 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto" AutomationProperties.Name="{Binding SettingsTitle}">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center">
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center"
+                    Spacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
-            <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">
+            <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header" MinHeight="{DynamicResource Workspace.Size.Input}">
                 <TextBlock Text="{Binding SettingsTitle}" Classes="page-title workspace-plain-page-title"
-                           AutomationProperties.HeadingLevel="1"
+                           AutomationProperties.HeadingLevel="1" Padding="0,4"
                            ToolTip.Tip="{Binding SettingsSaveHint}" AutomationProperties.HelpText="{Binding SettingsSaveHint}" />
             </StackPanel>
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="SettingsResetStatus" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" HorizontalAlignment="Right" Margin="{x:Static local:SettingsHeaderLayout.ResetStatusMargin}" />
         </StackPanel>
+        <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False"
+                   Focusable="False" AutomationProperties.LiveSetting="Polite" />
         <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}" Margin="{DynamicResource Workspace.Inset.DialogBody}" MaxWidth="1088" HorizontalAlignment="Center">
             <desktop:SectionNavigationControl x:Name="SettingsSections" Grid.ColumnSpan="2" Margin="0,0,0,12" />
             <ScrollViewer x:Name="SettingsCategories" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="False">

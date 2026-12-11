@@ -503,7 +503,7 @@ public partial class ArchivePage
             ReaderHostingStep("detach.12");
             WireReaderSurface(pane);
             ReaderHostingStep("detach.13");
-            pane.Margin = new Thickness(16);
+            pane.Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, WorkspaceMetrics.Space16);
             ReaderHostingStep("detach.14");
             UpdateReaderOriginChrome();
             ReaderHostingStep("detach.15");
@@ -767,7 +767,7 @@ public partial class ArchivePage
         UpdateReaderNavigation();
     }
 
-    internal async Task FreezeReaderScopeAsync()
+    internal async Task FreezeReaderScopeAsync(ResourceId? includeThread = null)
     {
         int request = ++_readerScopeRequest;
         ArchiveSearchRequest query = _appliedSearch ?? ArchiveSearchRequest.Create(_query);
@@ -780,7 +780,10 @@ public partial class ArchivePage
             IReadOnlyList<ResourceId> ids = await Task.Run(async () =>
             {
                 await using ArchiveReader reader = await _openReader(_lifetime.Token);
-                return (IReadOnlyList<ResourceId>)await ResolveExportResultIdsAsync(reader, query, eligibleUrls, _lifetime.Token);
+                ResourceId[] found = await ResolveExportResultIdsAsync(reader, query, eligibleUrls, _lifetime.Token);
+                if (includeThread is not { } target || found.Contains(target)) return found;
+                var board = ArchiveSearchRequest.Create(BoardSearch(target, query.Spec.Sort));
+                return await ResolveExportResultIdsAsync(reader, board, null, _lifetime.Token);
             }, _lifetime.Token);
             if (_largeReader && request == _readerScopeRequest) { _readerThreads = ids; UpdateReaderNavigation(); }
         }

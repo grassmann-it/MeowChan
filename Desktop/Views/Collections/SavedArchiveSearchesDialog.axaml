@@ -21,11 +21,20 @@
                         <Button x:Name="SavedSearchDelete" Classes="danger stretch-action wrap-action-text" />
                     </controls:EqualWidthWrapPanel>
                     <Grid x:Name="SavedSearchSplit" Grid.Row="1" ColumnDefinitions="1.1*,*" ColumnSpacing="{StaticResource Workspace.Space.16}" RowSpacing="{StaticResource Workspace.Space.12}">
-                        <ListBox x:Name="SavedSearchList" Focusable="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                        <Border x:Name="SavedSearchSelectionCard" Grid.Column="1" Classes="dialog-section-card">
+                        <ListBox x:Name="SavedSearchList" Focusable="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Comfortable}" />
+                                    <Setter Property="Padding" Value="0" />
+                                </Style>
+                            </ListBox.Styles>
+                        </ListBox>
+                        <Border x:Name="SavedSearchSelectionCard" Grid.Column="1" Classes="dialog-section-card" Padding="12,0,12,12">
                             <ScrollViewer x:Name="SavedSearchSelection" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                    <TextBlock x:Name="SavedSearchSelectionName" Classes="section-title" TextWrapping="Wrap" />
+                                    <Border x:Name="SavedSearchSelectionHeading" MinHeight="{DynamicResource Workspace.Layout.RowHeight.Comfortable}">
+                                        <TextBlock x:Name="SavedSearchSelectionName" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    </Border>
                                     <TextBlock x:Name="SavedSearchSelectionDefinition" Classes="workspace-meta" TextWrapping="Wrap" />
                                 </StackPanel>
                             </ScrollViewer>

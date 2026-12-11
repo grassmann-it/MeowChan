@@ -391,25 +391,25 @@
                 </archive:ArchiveFilterListLayout>
             </Grid>
             <GridSplitter x:Name="ArchiveSplitter" Grid.Column="1" Width="6" ResizeDirection="Columns" PointerReleased="OnArchiveSplitReleased" KeyUp="OnArchiveSplitKeyUp" />
-            <Grid x:Name="ArchiveReaderPane" Grid.Column="2" RowSpacing="{StaticResource Workspace.Space.8}">
+            <Grid x:Name="ArchiveReaderPane" Grid.Column="2" RowSpacing="{StaticResource Workspace.Layout.Space.ControlGap}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
+                <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Layout.Space.ControlGap}">
                     <controls:HeaderBar x:Name="ReaderHeaderBar" Classes="reader-thread-header">
                         <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Classes="reader-origin-button" Content="Media" IsVisible="False" Click="OnMediaReturnClick" />
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized reader-origin-button" IsVisible="False" Click="OnCloseReaderClick" />
-                        <controls:PageHeader ToolbarContextMinWidth="160">
+                        <controls:PageHeader>
                             <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
                                 <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveReaderTitleFavorite"
                                             AutomationProperties.AutomationId="ArchiveReaderTitleFavorite" UseTitlePresentation="True"
                                             IsVisible="False" Margin="0,0,4,0" />
                                 <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center"
                                                            MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Subtitle.LineHeight}" />
-                                <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
+                                <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="4,0,0,0">
                                     <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
                                                Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                MaxLines="1" LineHeight="{DynamicResource Workspace.Type.Small.LineHeight}" />
@@ -666,7 +666,7 @@
                                                             </WrapPanel>
                                                             <!-- One header line: Subject · Name · Date · No.; the number copies ">>No.".
                                                                  The reply counter at the right opens the nested reply cards below the text. -->
-                                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
+                                                            <Grid x:Name="ReaderPostMetadata" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
                                                                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Center">
                                                                     <TextBlock Text="{Binding Subject}" Foreground="{DynamicResource Reader.Text}" IsVisible="{Binding HasSubject}" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                                     <TextBlock Text="{Binding Author}" IsVisible="{Binding HasAuthor}" Classes="reader-author" VerticalAlignment="Center" />
@@ -699,17 +699,17 @@
                                                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><desktop:ReaderMediaPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                                                     <ItemsControl.ItemTemplate>
                                                                         <DataTemplate x:DataType="desktop:ArchiveAttachmentRow">
-                                                                            <desktop:ArchiveAttachmentView Margin="0,2,0,8" />
+                                                                            <desktop:ArchiveAttachmentView />
                                                                         </DataTemplate>
                                                                     </ItemsControl.ItemTemplate>
                                                                 </ItemsControl>
                                                                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                                                     <!-- "Hide media": the slot gives way to one short line; the hidden thumbnails never load. -->
                                                                     <TextBlock Text="{Binding MediaHiddenLabel}" IsVisible="{Binding HasMediaHiddenLine}" Classes="reader-meta" />
-                                                                    <StackPanel>
+                                                                    <StackPanel IsVisible="{Binding HasBodyOrQuotes}">
                                                                         <!-- The Semi text theme sets FontSize locally; explicitly honor the reader preference.
                                                                              Greentext and >>No. are runs over the plain text; a click on >>No. opens it like the buttons. -->
-                                                                        <desktop:ReaderBodyTextBlock x:Name="PostBody" Classes="reader-body" Document="{Binding BodyDocument}" SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}" Expanded="{Binding Expanded, Mode=TwoWay}" IsTextOnly="{Binding IsTextOnly}" FontSize="{Binding $parent[ListBox].FontSize}"
+                                                                        <desktop:ReaderBodyTextBlock x:Name="PostBody" Classes="reader-body" IsVisible="{Binding HasBody}" Document="{Binding BodyDocument}" SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}" Expanded="{Binding Expanded, Mode=TwoWay}" IsTextOnly="{Binding IsTextOnly}" FontSize="{Binding $parent[ListBox].FontSize}"
                                                                                                      TextWrapping="Wrap" QuoteInvoked="OnInlineQuoteInvoked" LinkInvoked="OnInlineLinkInvoked" QuoteHover="OnInlineQuoteHover" />
                                                                         <!-- A body over 24 lines shows 18 and a fade; this button unfolds it (and folds it again). -->
                                                                         <Button Classes="reader-quote reader-fold" IsVisible="{Binding #PostBody.IsFoldable}" Content="{Binding #PostBody.FoldLabel}"

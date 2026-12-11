@@ -14,7 +14,7 @@ internal static class ReaderMediaFit
     /// <summary>Air kept above and below a medium that is scrolled into view (fixed layout value, shrinks to fit a tight viewport).</summary>
     internal const double ScrollMargin = 8;
     /// <summary>What the card keeps under its media row: the bottom margin of the card's stack (12) and the card border (1).</summary>
-    internal const double CardBottomPadding = 13;
+    internal const double CardBottomPadding = WorkspaceMetrics.Space12 + 1;
     /// <summary>The post header block above the media row (card margin, header line, spacing) when the visual tree cannot measure it yet.</summary>
     internal const double HeaderEstimate = 44;
     /// <summary>Where a reader jump puts the focused card's top edge: this far below the top of the viewport.</summary>

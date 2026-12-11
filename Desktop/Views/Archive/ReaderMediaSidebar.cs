@@ -436,7 +436,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The card: the medium, the strip and the video's controls inside one edge (smoke seam for flush layouts).</summary>
     internal Control Card => _card;
     /// <summary>The header line above the card (post, file, size and its buttons).</summary>
-    internal Control HeaderRow => _header;
+    internal MediaCompactHeader HeaderRow => _header;
     internal void InsertLayoutLock(Control indicator) => _header.InsertLayoutLock(indicator);
 
     internal MediaPositionPill PositionPill => _positionPill;

@@ -568,7 +568,7 @@ internal sealed partial class GalleryViewer
             + WorkspaceMetrics.GalleryChromeGap);
         if (Bounds.Width <= 0 || !double.IsFinite(width)) return below;
         double left = Bounds.Width - rightMargin - width;
-        return left < TopRowPairWidth + StarGap ? below : top;
+        return left < TopRowPairWidth + StarGap ? below - MediaSidebarHeader.TopInset : top;
     }
 
     private void LayoutContextPlacement()

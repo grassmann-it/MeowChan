@@ -2128,8 +2128,22 @@ namespace MeowChan
         /// keeps its own list-or-reader choice.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveThreadListHidden { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        public bool ArchiveThreadListRight { get; set; }
+        public bool ReaderLargeThreadListShown { get; set; }
+        /// <summary>The thread list's place: left (default), right, or as a strip at the top or bottom. Stored in the existing
+        /// <c>ArchiveThreadListRight</c> value (false/true for the sides, "Top"/"Bottom" for a strip).</summary>
+        [JsonPropertyName("ArchiveThreadListRight")]
+        [JsonConverter(typeof(ThreadListEdgeJsonConverter))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ThreadListEdge ArchiveThreadListEdge { get; set; }
+        /// <summary>The side the list takes beside the reader (also the side a strip returns to).</summary>
+        [JsonIgnore]
+        public bool ArchiveThreadListRight
+        {
+            get => ArchiveThreadListEdge == ThreadListEdge.Right;
+            set => ArchiveThreadListEdge = value ? ThreadListEdge.Right : ThreadListEdge.Left;
+        }
         internal const string StatusPageSegmentStatistics = "statistics";
         internal const string StatusPageSegmentDiagnostics = "diagnostics";
         internal const string StatusPageSegmentPerformance = "performance";
@@ -3593,7 +3607,8 @@ namespace MeowChan
                 GalleryFrameDirectory = GalleryFrameDirectory,
                 ArchiveBridgeHintSeen = ArchiveBridgeHintSeen,
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
-                ArchiveThreadListRight = ArchiveThreadListRight,
+                ReaderLargeThreadListShown = ReaderLargeThreadListShown,
+                ArchiveThreadListEdge = ArchiveThreadListEdge,
                 StatusPageSegment = StatusPageSegment,
                 LastWorkspacePage = LastWorkspacePage,
                 LoadWarning = LoadWarning,
@@ -4095,7 +4110,8 @@ namespace MeowChan
             GalleryFrameDirectory = source.GalleryFrameDirectory;
             ArchiveBridgeHintSeen = source.ArchiveBridgeHintSeen;
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
-            ArchiveThreadListRight = source.ArchiveThreadListRight;
+            ReaderLargeThreadListShown = source.ReaderLargeThreadListShown;
+            ArchiveThreadListEdge = source.ArchiveThreadListEdge;
             StatusPageSegment = source.StatusPageSegment;
             LastWorkspacePage = source.LastWorkspacePage;
             PluginEditorExecutable = source.PluginEditorExecutable;

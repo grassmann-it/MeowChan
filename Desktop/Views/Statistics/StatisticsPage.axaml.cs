@@ -98,9 +98,7 @@ public partial class StatisticsPage : UserControl, IDisposable
             StatisticsContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage);
             return;
         }
-        Thickness inset = this.TryFindResource(WorkspaceTokens.InsetPage, out object? raw) && raw is Thickness value
-            ? value : new Thickness(WorkspaceMetrics.Space12);
-        StatisticsContent.Margin = new Thickness(inset.Left, WorkspaceMetrics.Space8, inset.Right, inset.Bottom);
+        StatisticsContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetHostedPage);
     }
 
     /// <summary>Raised when an error count of the table is chosen: the source id the diagnostics should show the problems of,

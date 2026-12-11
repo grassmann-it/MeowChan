@@ -113,8 +113,8 @@ internal static partial class MediaPageChecks
             HeaderBar originHeader = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
             Require(origin.IsEffectivelyVisible && originHeader.BackChildren.First(control => control.IsVisible) == origin
                 && Avalonia.Automation.AutomationProperties.GetName(origin) == Texts.T("nav.media")
-                && Math.Abs(origin.Bounds.Height - 28) < 1 && Math.Abs(originHeader.Bounds.Height - 48) < 1,
-                "The enlarged reader must put the 28 DIP Media origin at the left of its 48 DIP header.");
+                && Math.Abs(origin.Bounds.Height - 28) < 1 && Math.Abs(originHeader.Bounds.Height - WorkspaceMetrics.CompactRowHeight) < 1,
+                "The enlarged reader must put the Media origin at the left of its input-height header.");
             Require(!archiveHost.IsVisible && archiveSearch.Text == "preserved archive query",
                 "The post reader changed the Archive search or selected Archive.");
             Control returnPost = posts.ContainerFromItem(posts.SelectedItem!) as Control

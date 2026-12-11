@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -75,6 +76,9 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     private readonly SplitMemory _bottomSplit = new(BottomSplitSpec);
     private bool? _sideBySide;
     private double _diagnosticScrollViewport;
+
+    internal void SetHosted(bool hosted) =>
+        DiagnosticsLayout[!MarginProperty] = new DynamicResourceExtension(hosted ? WorkspaceTokens.InsetHostedPage : WorkspaceTokens.InsetPage);
 
     public DiagnosticsPage()
     {

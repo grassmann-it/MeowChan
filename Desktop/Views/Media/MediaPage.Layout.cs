@@ -470,6 +470,13 @@ public sealed partial class MediaPage
         bool panelOnSide = dockPlan.IsSide && panelShown;
         bool panelHorizontal = dockPlan.IsHorizontal && panelShown;
         bool panelAtTop = dockPlan.IsTop && panelShown;
+        if (panelAtTop != _panelAtTop)
+        {
+            _pageHeader[!MarginProperty] = new DynamicResourceExtension(panelAtTop
+                ? WorkspaceTokens.InsetPageHeadingBelowDock : WorkspaceTokens.InsetPageHeading);
+            _tagSidebar.SetBelowTopDock(panelAtTop);
+        }
+                    != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0))
         bool placementChanged = panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
             || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
                 != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0);
@@ -591,7 +598,7 @@ public sealed partial class MediaPage
         double leftInset = leftBlock ? 0 : density.SpaceControlGap;
         double rightInset = rightBlock ? 0 : density.SpaceControlGap;
         Thickness dockMargin = panelAtTop
-            ? new(SidebarMargin, 0, SidebarMargin, 0)
+            ? new(SidebarMargin, density.SpacePageInset, SidebarMargin, 0)
             : new(leftInset, 0, rightInset, density.SpaceControlGap);
         surface.Margin = new Thickness(leftInset, 0, rightInset, panelHorizontal && !panelAtTop ? 0 : density.SpaceControlGap);
         _panelAtBottom = panelHorizontal;

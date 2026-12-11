@@ -91,8 +91,8 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.True(page.IsPanelShown);
                 panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(host.Bounds.Height - WorkspaceMetrics.Space8, panel.Bounds.Height);
-                Assert.Equal(0, panel.Bounds.Y);
+                Assert.Equal(host.Bounds.Height - WorkspacePageGrid.TopInset - WorkspacePageGrid.Gap, panel.Bounds.Height);
+                Assert.Equal(pageHeader.Bounds.Top, panel.Bounds.Top);
                 Assert.Equal(host.Bounds.Height, page.PanelHandle.Bounds.Height);
                 Assert.Equal(2, Grid.GetRowSpan(panel));
                 Assert.Equal(2, Grid.GetRowSpan(page.PanelHandle));
@@ -103,12 +103,12 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.NotEqual(Grid.GetColumn(surface), Grid.GetColumn(panel));
                 Assert.Equal(default, panel.BorderThickness);
                 Assert.Equal(default, panel.Padding);
-                Assert.Equal(0, panel.Margin.Top);
-                Assert.Equal(WorkspaceMetrics.Space8, panel.Margin.Bottom);
+                Assert.Equal(WorkspacePageGrid.TopInset, panel.Margin.Top);
+                Assert.Equal(WorkspacePageGrid.Gap, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(48, header.Bounds.Height);
-                Assert.Equal(24, header.RowDefinitions[0].ActualHeight);
-                Assert.Equal(24, header.RowDefinitions[1].ActualHeight);
+                Assert.Equal(DockStageMetrics.HeaderHeight, header.Bounds.Height);
+                Assert.Equal(WorkspacePageGrid.RowHeight, header.RowDefinitions[0].ActualHeight);
+                Assert.Equal(DockStageMetrics.HeaderHeight - WorkspacePageGrid.RowHeight, header.RowDefinitions[1].ActualHeight);
                 double headerTop = header.TranslatePoint(default, panel)!.Value.Y;
                 Assert.Equal(0, headerTop);
                 Assert.Equal(headerTop + header.Bounds.Height,

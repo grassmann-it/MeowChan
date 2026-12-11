@@ -338,10 +338,11 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     internal bool IsMediaLoading => _mediaLoading;
     internal Task MediaLoadTask { get; private set; } = Task.CompletedTask;
     internal ArchivedThreadView? CurrentThread => _thread;
+    private CancellationTokenSource? _archiveListCancellation;
 
     internal async Task ActivateAsync()
     {
-        if (_ended || IsFilenameSearchOpen || _openReader == null || _busy || _runningList != null) return;
+        if (_ended || LargeReaderListBlocked || IsFilenameSearchOpen || _openReader == null || _busy || _runningList != null) return;
         _activationPending = !CanRead;
         if (_activationPending) { UpdateFeedbackVisuals(); return; }
         InvalidateSuggestions();
@@ -358,17 +359,17 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
 
     private void RefreshListWithRuntime()
     {
-        if (!_available || !_listReadWithoutRuntime || _runningList != null || _busy || _ended
+        if (!_available || !_listReadWithoutRuntime || _runningList != null || _busy || _ended || LargeReaderListBlocked
             || IsFilenameSearchOpen) return;
         _listReadWithoutRuntime = false;
         OpenActions.Start(() => LoadListAsync(), "archive.list.refresh");
     }
 
     private async Task<bool> LoadListAsync(ListLoad? pending = null, CancellationToken applicationToken = default,
-        bool indexRefresh = false)
+        bool indexRefresh = false, bool preserveReader = false)
     {
+        if (_ended || LargeReaderListBlocked || !CanRead || _openReader == null || _busy || applicationToken.IsCancellationRequested) return false;
         InvalidateFilenameSearch();
-        if (_ended || !CanRead || _openReader == null || _busy || applicationToken.IsCancellationRequested) return false;
         if (pending == null)
         {
             // A plain refresh re-reads tag membership, as it re-reads work status. If a filtered tag is
@@ -387,29 +388,31 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         bool readWithRuntime = _available;
         bool seedFromIndex = ArchiveIndex != null && !_listLoaded && pending.Offset == 0 && pending.AfterCommit == null
             && pending.Request.Spec.Equals(DefaultIndexSearch);
-        bool passive = indexRefresh || seedFromIndex;
+        bool passive = indexRefresh || seedFromIndex || preserveReader;
         // Everything needed for membership and SQL is captured before opening the reader.
         _runningList = pending;
         CancelArchiveMediaCounts();
         _retryList = null;
-        if (!indexRefresh) CancelReferences();
-        int generation = ++_contentRequest;
-        _contentCancellation?.Cancel();
+        if (!indexRefresh && !preserveReader) CancelReferences();
+        int generation = preserveReader ? _contentRequest : ++_contentRequest;
+        _archiveListCancellation?.Cancel();
+        if (!preserveReader) _contentCancellation?.Cancel();
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, applicationToken);
-        _contentCancellation = loading;
+        _archiveListCancellation = loading;
+        if (!preserveReader) _contentCancellation = loading;
         CancellationToken token = loading.Token;
         // The shown thread still owns its media scan until a replacement thread is committed.
-        if (!indexRefresh) { CancelReaderMediaActivation(); ClosePreview(); }
+        if (!indexRefresh && !preserveReader) { CancelReaderMediaActivation(); ClosePreview(); }
         ResourceId? selected = _selectedThread;
         int pageSize = _archivePageSize;
         bool committed = false;
-        _busy = !passive;
+        if (!preserveReader) _busy = !passive;
         if (passive) SetArchiveIndexUpdating(true);
         // Everything after _busy is set runs inside the try: a failure here must reach the finally that clears it,
         // or every reader and list action would stay disabled.
         try
         {
-            if (!indexRefresh)
+            if (!indexRefresh && !preserveReader)
             {
                 BeginContentFeedback();
                 Message(string.Empty);
@@ -428,6 +431,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 return MeowChan.Archive.ArchiveThreadPage.FromRanked(matches, target, pageSize, pending.Request.Spec.RanksByMatchTier);
             }
             ArchiveThreadPage result = await ReadPage(offset);
+            token.ThrowIfCancellationRequested();
             if (offset > 0 && (result.TotalCount <= offset || result.Items.Count == 0))
             {
                 offset = 0; // Exactly one fallback, using the SAME request and work membership.
@@ -438,7 +442,11 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
             foreach (ResourceId[] ids in result.Items.Where(summary => retained?.ContainsKey(summary) != true)
                 .Select(summary => summary.Id).Chunk(ArchiveReader.MaximumPreviewCount))
+            {
+                token.ThrowIfCancellationRequested();
                 foreach (var pair in await reader.ReadThreadPreviewsAsync(ids, token)) previews.Add(pair.Key, pair.Value);
+            }
+            token.ThrowIfCancellationRequested();
             ArchiveThreadRow[] rows = result.Items.Select(summary =>
             {
                 if (retained?.TryGetValue(summary, out var old) == true)
@@ -459,7 +467,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             if (_ended || !CanRead || token.IsCancellationRequested || generation != _contentRequest) return false;
             if (passive) selected = _selectedThread;
             ApplyRows(rows, result, reader.DatabasePath);
-            if (!indexRefresh) Message(string.Empty);
+            if (!indexRefresh && !preserveReader) Message(string.Empty);
             AppliedSearchChanged?.Invoke();
             BeginArchiveMediaCounts(rows);
         }
@@ -471,6 +479,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         }
         finally
         {
+            if (ReferenceEquals(_archiveListCancellation, loading)) _archiveListCancellation = null;
             if (ReferenceEquals(_contentCancellation, loading)) _contentCancellation = null;
             if (ReferenceEquals(_runningList, pending))
             {
@@ -478,16 +487,21 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 ClearArchiveIndexPreview();
             }
             if (passive && _archiveIndexListRequest == generation) SetArchiveIndexUpdating(false);
-            if (!_ended && generation == _contentRequest)
-            { _busy = false; UpdateActions(); }
+            if (!_ended && generation == _contentRequest && _runningList == null)
+            {
+                if (!preserveReader) _busy = false;
+                UpdateActions();
+            }
+            QueueLargeReaderListReveal();
         }
-        if (committed && pending.ReloadShownThread && _showReader && selected != null && !_ended && generation == _contentRequest)
+        if (committed && !preserveReader && pending.ReloadShownThread && _showReader && selected != null && !_ended && generation == _contentRequest)
             await LoadThreadAsync(selected, resetPage: false);
         if (committed && !_ended && generation == _contentRequest && pageSize != _archivePageSize && CanRead && !_busy && !IsFilenameSearchOpen && _appliedSearch != null)
         {
             int aligned = AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize);
             var work = _available && !readWithRuntime ? FreezeWork() : _appliedWork;
-            return await LoadListAsync(new ListLoad(_appliedSearch, aligned, work, ReloadShownThread: false), applicationToken);
+            return await LoadListAsync(new ListLoad(_appliedSearch, aligned, work, ReloadShownThread: false), applicationToken,
+                preserveReader: preserveReader);
         }
         if (committed && generation == _contentRequest) RefreshListWithRuntime();
         return committed;
@@ -587,6 +601,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         CancelReferences();
         int request = ++_contentRequest;
         focusIntent?.BeginContent(request);
+        _archiveListCancellation?.Cancel();
         _contentCancellation?.Cancel();
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _contentCancellation = loading;
@@ -713,6 +728,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                     ++_mediaPositionRequest;
                 }
                 UpdateActions();
+                QueueLargeReaderListReveal();
             }
         }
     }
@@ -1634,7 +1650,9 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             UpdateSavedMediaTabHeader();
         })).Request();
     }
-    private bool CanShowArchivePreviewBesideList => ThreadListViewportWidth >= (_archiveLayout == "Table" ? 1450 : 1000);
+    // A strip needs only the reader's width; the side list needs room for list and reader side by side.
+    private bool CanShowArchivePreviewBesideList => ThreadStripWanted ? ThreadListViewportWidth >= ThreadStripMinimumPageWidth
+        : ThreadListViewportWidth >= (_archiveLayout == "Table" ? 1450 : 1000);
     private void OnArchiveFavoritesFilterChanged(object? sender, RoutedEventArgs e)
     {
         bool favoritesOnly = ArchiveFavoritesFilter.IsChecked == true;
@@ -1654,10 +1672,11 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     private async Task SaveArchiveSplitAsync()
     {
         ColumnDefinition list = ThreadListHost.ColumnDefinitions[ThreadListColumn];
-        if (ReaderMedia.SidebarLayoutLocked || !ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth, list.MaxWidth)) return;
-        double width = Config.NormalizeArchiveSplitWidth(list.Width.Value);
+        double inset = LargeReaderSideListInset;
+        if (ReaderMedia.SidebarLayoutLocked || !ArchiveSplitter.IsVisible || !list.Width.IsAbsolute || list.Width.Value == Math.Min(ArchiveListPaneWidth + inset, list.MaxWidth)) return;
+        double width = Config.NormalizeArchiveSplitWidth(list.Width.Value - inset);
         _archiveSplitWidth = width;
-        list.Width = new GridLength(width);
+        list.Width = new GridLength(width + inset);
         await PersistArchiveViewAsync();
     }
     private async Task PersistArchiveViewAsync()
@@ -1678,17 +1697,21 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             CloseReaderBookmarks(restoreFocus: false);
         }
         bool narrow = !CanShowArchivePreviewBesideList;
-        bool compact = Bounds.Height > 0 && Bounds.Height < 500;
-        ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
+        double height = _largeReader ? _largeReaderLayout?.Bounds.Height ?? Bounds.Height : Bounds.Height;
+        bool compact = height is > 0 and < 500;
+        ArchiveRoot.Margin = new Thickness(compact ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12);
         // Keep the wide split stable before the first selection. Reflowing the list
         // after a click moves rows under the pointer and breaks rapid Ctrl selection.
         // Retain both tracks across size changes; replacing the definitions
         // during layout can invalidate Avalonia's in-progress measure ranges.
         // The thread list switch (21.11.): side by side with the list hidden, the list column and the splitter collapse like the narrow path's;
         // the saved width stays in _archiveSplitWidth.
-        bool listOff = IsThreadListHiddenBySwitch;
-        if (!_largeReader || ReferenceEquals(ArchiveListPane.Parent, _largeReaderLayout))
-            LayoutThreadList(beside: !narrow, listOff);
+        if (!_largeReader) ArchiveListPane.ClearValue(ArchiveAttachmentView.LoadingSuspendedProperty);
+        bool largeLayoutReady = _largeReader && ReferenceEquals(_largeReaderFrame?.Parent, _largeReaderLayout) && _largeReaderLayout != null;
+        bool listMounted = largeLayoutReady && UpdateLargeReaderThreadList();
+        if (!_largeReader || largeLayoutReady)
+            LayoutThreadList(beside: !narrow, listOff: IsThreadListHiddenBySwitch);
+        if (listMounted) RequestLargeReaderListReveal();
         UpdateLargeReaderTabScope(_mediaSidebarShown);
         ArchiveReaderPane.IsVisible = _largeReader || !narrow || _showReader;
         ArchiveReaderPageMenu.IsVisible = !ArchiveListPane.IsVisible;
@@ -1849,6 +1872,8 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         _archivePreviewRoot?.Dispose();
         _readerPreviewRoot?.Dispose();
         ReleaseLargeReaderPreviewRoot();
+        ReleaseLargeReaderListRoots();
+        CancelLargeReaderListReveal();
         _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();

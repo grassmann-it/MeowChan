@@ -42,7 +42,7 @@ public partial class ArchivePage
             ++_archiveIndexPreviewRevision;
             if (ClearArchiveIndexPreview()) UpdateActions();
         }
-        if (!visible || _busy || _runningList != null || _showReader || _obscuredByGallery || !CanRead
+        if (!visible || LargeReaderListBlocked || _busy || _runningList != null || _showReader || _obscuredByGallery || !CanRead
             || IsFilenameSearchOpen || !_listLoaded || _appliedSearch?.Spec.Equals(DefaultIndexSearch) != true) return;
         if (snapshot != null && _listTotal == snapshot.ArchiveThreads.Count
             && ArchiveVisibleRows.Select(row => row.Summary).SequenceEqual(snapshot.ArchiveThreads.Skip(_listOffset).Take(_archivePageSize))) return;

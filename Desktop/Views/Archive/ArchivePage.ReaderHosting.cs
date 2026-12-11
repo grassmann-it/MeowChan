@@ -11,14 +11,21 @@ public partial class ArchivePage
     internal Action<string>? ReaderHostingStepCompletedForTests { get; set; }
     private void ReaderHostingStep(string step) => ReaderHostingStepCompletedForTests?.Invoke(step);
     private IDisposable? _largeReaderPreviewRoot;
-    private IDisposable? _largeReaderListPreviewRoot;
+    private IDisposable? _largeListPreviewRoot;
+    private IDisposable? _largeListKeyContext;
+
+    private void ReleaseLargeReaderListRoots()
+    {
+        _largeListPreviewRoot?.Dispose();
+        _largeListPreviewRoot = null;
+        _largeListKeyContext?.Dispose();
+        _largeListKeyContext = null;
+    }
 
     private void ReleaseLargeReaderPreviewRoot()
     {
         _largeReaderPreviewRoot?.Dispose();
         _largeReaderPreviewRoot = null;
-        _largeReaderListPreviewRoot?.Dispose();
-        _largeReaderListPreviewRoot = null;
     }
 
     // Includes shell attachment: a frame returned by DetachReader is not yet

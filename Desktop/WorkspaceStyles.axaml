@@ -1434,7 +1434,11 @@
         <Thickness x:Key="Workspace.Inset.Page">12</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeader">12,12,12,0</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeading">12,12,12,8</Thickness>
-        <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageTop">0,12,0,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageHeadingBelowDock">12,0,12,8</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageColumn">12,0,12,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.HostedPage">12,8,12,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,8</Thickness>
         <Thickness x:Key="Workspace.Inset.SettingsRow">0,8</Thickness>
         <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists); the start-edge selection bar comes from Workspace.Accent.SelectionBar.LeftThickness. -->
         <Thickness x:Key="Workspace.Inset.ListCard">12</Thickness>
@@ -4660,7 +4664,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <Style Selector="controls|HeaderBar.reader-thread-header">
-        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Card}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
     </Style>
     <Style Selector="controls|HeaderBar.reader-origin-header">
         <Setter Property="Margin" Value="{DynamicResource Workspace.Inset.ReaderOriginHeader}" />
@@ -4688,6 +4692,9 @@
         <Setter Property="Padding" Value="6,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <Style Selector="controls|HeaderBar.reader-thread-header TextBlock.thread-status-separator">
+        <Setter Property="Margin" Value="4,0,0,0" />
+    </Style>
     <Style Selector="Button.thread-status">
         <Setter Property="Padding" Value="6,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -4711,6 +4718,12 @@
                 </Grid>
             </ControlTemplate>
         </Setter>
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-thread-header Border.thread-status-passive">
+        <Setter Property="Padding" Value="4,0,6,0" />
+    </Style>
+    <Style Selector="controls|HeaderBar.reader-thread-header Button.thread-status">
+        <Setter Property="Padding" Value="4,0,6,0" />
     </Style>
     <Style Selector="controls|ThreadStatus.caption Button.thread-status">
         <Setter Property="Padding" Value="4,0" />

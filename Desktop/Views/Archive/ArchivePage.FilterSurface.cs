@@ -98,7 +98,7 @@ public partial class ArchivePage
     /// <summary>The filters shortcut: opens the surface and moves into it, or closes it and returns to results.</summary>
     internal void ToggleFilterSurfaceByShortcut()
     {
-        if (_ended) return;
+        if (_ended || _largeReader && !IsThreadListVisible) return;
         if (IsFilterSurfaceOpen) { _filterSurface.Close(restoreFocus: true, NavigationMethod.Tab); return; }
         ShowThreadListForListCommand();
         ArchiveFilters.IsChecked = true;
@@ -136,9 +136,38 @@ internal sealed class ArchiveFilterListLayout : Panel
 
     internal Func<double, double> ReserveResultsHeight { get; set; } = _ => 0;
 
+    /// <summary>In the thread strip the surface floats over the page with this height (0: inline or over the results as usual).</summary>
+    internal double FloatingHeight
+    {
+        get => _floatingHeight;
+        set { if (_floatingHeight != value) { _floatingHeight = value; InvalidateMeasure(); } }
+    }
+
+    /// <summary>A strip at the bottom opens the floating surface upwards.</summary>
+    internal bool FloatUp
+    {
+        get => _floatUp;
+        set { if (_floatUp != value) { _floatUp = value; InvalidateArrange(); } }
+    }
+
+    private double _floatingHeight;
+    private bool _floatUp;
+
     protected override Size MeasureOverride(Size availableSize)
     {
         Control filter = Children[0], results = Children[1], empty = Children[2];
+        if (_floatingHeight > 0)
+        {
+            _inline = false;
+            _resultsTop = 0;
+            _reservedResultsHeight = 0;
+            _measuredHeight = availableSize.Height;
+            filter.Measure(new Size(availableSize.Width, _floatingHeight));
+            results.Measure(availableSize);
+            empty.Measure(availableSize);
+            return new Size(Math.Max(results.DesiredSize.Width, empty.DesiredSize.Width),
+                Math.Max(results.DesiredSize.Height, empty.DesiredSize.Height));
+        }
         _reservedResultsHeight = filter.IsVisible && !empty.IsVisible ? ReserveResultsHeight(availableSize.Width) : 0;
         double inlineHeight = availableSize.Height - _reservedResultsHeight - WorkspaceMetrics.Space8;
         bool inline = _reservedResultsHeight > 0 && inlineHeight >= MinimumInlineFilterHeight;
@@ -161,6 +190,15 @@ internal sealed class ArchiveFilterListLayout : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         Control filter = Children[0];
+        if (_floatingHeight > 0)
+        {
+            Rect all = new(finalSize);
+            Children[1].Arrange(all);
+            Children[2].Arrange(all);
+            double height = Math.Min(filter.DesiredSize.Height, _floatingHeight);
+            filter.Arrange(new Rect(0, _floatUp ? finalSize.Height - height : 0, finalSize.Width, height));
+            return finalSize;
+        }
         double filterHeight = Math.Min(filter.DesiredSize.Height, finalSize.Height);
         bool keepInline = _inline && _resultsTop <= finalSize.Height
             && (finalSize.Height >= _measuredHeight - InlineHeightTolerance

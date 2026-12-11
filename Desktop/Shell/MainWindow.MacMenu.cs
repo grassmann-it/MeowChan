@@ -227,7 +227,9 @@ public partial class MainWindow
         object? focused = FocusManager?.GetFocusedElement();
         if (_largeReaderOpen || (_selectedPage == WorkspacePage.Archive && _archivePage?.IsReaderFindContext(focused) == true))
         {
-            _archivePage?.ToggleThreadFindFromMenu(focused);
+            if (_largeReaderOpen && _archivePage?.IsThreadListVisible == true && !_archivePage.IsReaderFindContext(focused))
+                _archivePage.FocusArchiveTextSearch();
+            else _archivePage?.ToggleThreadFindFromMenu(focused);
             return;
         }
         if (MeowChan.ArchivePage.ReaderInputIsComposing(focused)) return;

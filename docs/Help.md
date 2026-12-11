@@ -3902,6 +3902,19 @@ pages, without wrapping. A single thread opened without that scope has no global
 thread sequence. The Posts tab scrolls continuously from the opening post to the
 final reply. Input fields keep their native arrow-key behavior.
 
+The large reader starts with the thread list hidden. Use **Thread list** in the reader
+toolbar or page menu, or assign a shortcut to **Thread list** in Settings. The large
+reader remembers its own choice. The Archive defaults to showing its list, and both
+views share its dock position and width. In the large reader, **F6** visits the list
+only while it is shown. Previous and next thread work with the list hidden.
+
+**Deutsch:** Im großen Reader ist die **Threadliste** anfangs ausgeblendet. Über
+den Schalter in der Werkzeugleiste, das Seitenmenü oder ein in den Einstellungen
+zugewiesenes Kürzel lässt sie sich ein- und ausblenden. Der große Reader merkt sich
+die Wahl getrennt vom Archiv. Dort ist die Liste standardmäßig sichtbar. Kante und
+Breite gelten für beide Ansichten. **F6** wechselt im großen Reader nur zur Liste,
+wenn sie sichtbar ist. Vorheriger und nächster Thread funktionieren auch ohne Liste.
+
 The lower-right navigation cross is an **auto-hiding overlay**. It reserves no
 side lane, does not shorten the viewport and adds no extra scrollable tail after
 the final post. It fades out while the pointer is idle, and reappears on pointer

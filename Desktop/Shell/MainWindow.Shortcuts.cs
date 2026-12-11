@@ -112,6 +112,12 @@ public partial class MainWindow
         {
             bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()
                 && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);
+            _shortcutRouter.RegisterOwned(new CommandRegistration("archive.thread-list.toggle", readerPane,
+                () => ReaderShown() && _largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
+                archive.ToggleThreadListByShortcut, Priority: 100));
+            _shortcutRouter.RegisterOwned(new CommandRegistration("archive.filters-toggle", archive.ThreadListFocusScope,
+                () => ReaderShown() && _largeReaderOpen && archive.IsThreadListVisible, () => !archive.IsReaderDialogOpen,
+                archive.ToggleFilterSurfaceByShortcut, Priority: 100, AllowInTextInput: true));
             // The thread's tags (Primary+T) in the large reader: it can be open over any page (Downloads, Media, the gallery's thread), where the archive's
             // own registration above has an invisible owner and an inactive page; the pane is the owner that is always on the screen with it.
             _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", readerPane, () => ReaderShown() && _largeReaderOpen,

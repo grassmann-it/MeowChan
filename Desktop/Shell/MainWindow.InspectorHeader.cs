@@ -41,13 +41,23 @@ public partial class MainWindow
         InspectorSelection.Margin = singleLine ? default : new Thickness(0, 0, InspectorHeadEndInset, WorkspaceMetrics.Space4);
         InspectorTitleRow.Margin = singleLine ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
             : new Thickness(0, 0, Math.Max(0, buttonsWidth - InspectorHeadEndInset) + WorkspaceMetrics.Space4, 0);
-        // The title and metadata share the head; status changes do not resize the action row.
-        InspectorSelectionHeader.RowDefinitions[0].Height = GridLength.Auto;
+        // A side dock shares the intake and tabs' two rows. The metadata follows them below
+        // so a source or status label cannot move the action row.
+        bool side = !_downloadsDetailsAtBottom;
+        MoveInspectorControl(InspectorMetadata, side ? InspectorSelectionHeader : InspectorTitleRow);
+        Grid.SetRow(InspectorMetadata, side ? 2 : 1);
+        Grid.SetColumnSpan(InspectorMetadata, side ? 3 : 1);
+        InspectorMetadata.Margin = new Thickness(0, side ? WorkspacePageGrid.Gap : 0, 0, 0);
+        InspectorTitleRow.MinHeight = side ? WorkspacePageGrid.RowHeight : DetailsDockRules.Head;
+        InspectorTitleRow.RowDefinitions[0].Height = side ? GridLength.Star : GridLength.Auto;
         Grid.SetColumnSpan(InspectorTitleRow, singleLine ? 1 : 3);
         Grid.SetRow(InspectorActionRow, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorActionRow, singleLine ? 2 : 0);
         Grid.SetColumnSpan(InspectorActionRow, singleLine ? 1 : 2);
-        InspectorSelectionHeader.RowSpacing = singleLine ? 0 : WorkspaceMetrics.Space4;
+        InspectorSelectionHeader.RowSpacing = 0;
+        double actionTop = singleLine ? 0 : side ? WorkspacePageGrid.Gap : WorkspaceMetrics.Space4;
+        InspectorActionRow.Margin = new Thickness(0, actionTop, 0, 0);
+        InspectorBarStatistics.Margin = new Thickness(WorkspaceMetrics.Space4, actionTop, 0, 0);
         Grid.SetRow(InspectorBarStatistics, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorBarStatistics, singleLine ? 1 : 2);
         double chrome = Math.Max(buttonsWidth, _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32);
