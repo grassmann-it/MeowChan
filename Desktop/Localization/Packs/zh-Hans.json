@@ -399,6 +399,7 @@
     "booru.accounts.uaInvalid": "请输入 1 至 12 位数字，首位不能为零。",
     "booru.accounts.uaSaveFailed": "无法保存 User-Agent 设置。",
     "booru.accounts.title": "来源 / 账号",
+    "booru.accounts.resetQuestion": "清除尚未保存的账户信息和 User-Agent ID 吗？",
     "booru.accounts.source": "来源",
     "booru.accounts.help": "在服务商处管理 API 密钥",
     "booru.accounts.save": "保存账号",

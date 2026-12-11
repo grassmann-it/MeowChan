@@ -404,6 +404,7 @@
     "booru.accounts.uaInvalid": "Inserisci da 1 a 12 cifre senza uno zero iniziale.",
     "booru.accounts.uaSaveFailed": "Impossibile salvare l’impostazione dello User-Agent.",
     "booru.accounts.title": "Fonti / Account",
+    "booru.accounts.resetQuestion": "Cancellare i dati dell’account e l’ID per lo User-Agent non salvati?",
     "booru.accounts.source": "Fonte",
     "booru.accounts.help": "Gestisci la chiave API presso il fornitore",
     "booru.accounts.save": "Salva account",

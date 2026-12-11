@@ -62,6 +62,7 @@
              under the row it depends on (a second level once more), it is not greyed out. -->
         <Style Selector="Grid.settings-section-header">
             <Setter Property="Margin" Value="{StaticResource Workspace.Inset.SettingsRow}" />
+            <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
         </Style>
         <Style Selector="Grid.settings-group-header">
             <Setter Property="Margin" Value="0,16,0,4" />
@@ -161,6 +162,10 @@
                         </controls:LabelHelpPanel>
                         <Button x:Name="ResetWorkerBudgetsButton" Tag="settings.worker-budgets" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetWorkerBudgetsLabel}" ToolTip.Tip="{Binding ResetWorkerBudgetsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.booru-accounts" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsBooruAccountsHeading" Text="{Binding BooruAccountsLabel}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetBooruAccountsButton" Tag="settings.booru-accounts" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetBooruAccountsLabel}" ToolTip.Tip="{Binding ResetBooruAccountsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
                     <Grid Classes="settings-section-header" Tag="settings.updates" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="SettingsUpdatesHeading" Text="{Binding UpdatesTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="ResetUpdatesButton" Tag="settings.updates" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetUpdatesLabel}" ToolTip.Tip="{Binding ResetUpdatesLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
@@ -173,15 +178,16 @@
                         <TextBlock x:Name="SettingsBehaviorHeading" Text="{Binding BehaviorTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="ResetBehaviorButton" Tag="settings.behavior" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetBehaviorLabel}" ToolTip.Tip="{Binding ResetBehaviorLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.workviews" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsWorkViewsHeading" Text="{Binding WorkViewsTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </Grid>
                 </StackPanel>
         <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" Background="{DynamicResource Workspace.Background}"
                       HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
             <Grid x:Name="SettingsContentLayout" MaxWidth="880" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
                   RowDefinitions="Auto,Auto">
-            <Grid x:Name="SettingsWorkViewsPage" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
-                  IsVisible="False" IsEnabled="{Binding IsEditable}">
-                <TextBlock x:Name="SettingsWorkViewsHeading" Text="{Binding WorkViewsTitle}" Classes="section-title" TextWrapping="Wrap" />
-                <ContentControl x:Name="SettingsWorkViewOverviewHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            <Grid x:Name="SettingsWorkViewsPage" IsVisible="False" IsEnabled="{Binding IsEditable}">
+                <ContentControl x:Name="SettingsWorkViewOverviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </Grid>
             <StackPanel x:Name="SettingsContent" Grid.Row="1" Spacing="{StaticResource Workspace.Space.16}">
                 <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
@@ -3980,8 +3986,6 @@
                     </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsBooruAccountsPage" Spacing="12" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <TextBlock x:Name="SettingsBooruAccountsHeading" Text="{Binding BooruAccountsLabel}"
-                               Classes="section-title" TextWrapping="Wrap" />
                     <ContentControl x:Name="BooruAccountsHost" />
                     <ContentControl x:Name="DanbooruUserAgentHost" />
                 </StackPanel>

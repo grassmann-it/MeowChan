@@ -2,12 +2,14 @@ using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Http;
 using MeowChan.Persistence;
@@ -71,16 +73,21 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
         var danbooruServices = new BooruHostServices(new UnusedServices(), http, accounts, _ => danbooruScope);
         var gelbooruServices = new BooruHostServices(new UnusedServices(), http, accounts, _ => gelbooruScope);
 
-        using BooruAccountsPanel panel = new();
-        Window window = new() { Content = panel, Width = 760, Height = 560 };
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        editor.DanbooruUserAgent = new DanbooruUserAgentPreference(lease, new object());
+        BooruAccountManagement[] entries =
+        [
+            new(danbooruSource, danbooruDescriptor, danbooruScope, accounts, danbooruServices),
+            new(gelbooruSource, gelbooruDescriptor, gelbooruScope, accounts, gelbooruServices)
+        ];
+        editor.SetBooruAccountsSource(() => entries, null);
+        Window window = new() { Content = editor, Width = 1380, Height = 850 };
         window.Show();
         try
         {
-            panel.ShowSources([
-                new(danbooruSource, danbooruDescriptor, danbooruScope, accounts, danbooruServices),
-                new(gelbooruSource, gelbooruDescriptor, gelbooruScope, accounts, gelbooruServices)
-            ]);
-            window.UpdateLayout();
+            editor.SelectCategory("settings.booru-accounts");
+            ContextGestures.Settle(window);
+            BooruAccountsPanel panel = Assert.Single(editor.GetVisualDescendants().OfType<BooruAccountsPanel>());
 
             TextBox login = ById<TextBox>(panel, "BooruAccountField-login");
             TextBox key = ById<TextBox>(panel, "BooruAccountField-key");
@@ -96,12 +103,33 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             Button revoke = ById<Button>(panel, "BooruAccountRevoke");
             Button help = ById<Button>(panel, "BooruAccountHelp");
 
-            Assert.Contains("primary", save.Classes);
+            Assert.Same(editor.FindControl<Button>("SaveSettingsButton"),
+                Assert.Single(editor.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && button.Classes.Contains("primary")));
             Assert.Contains("subtle", revoke.Classes);
             Assert.Equal(helpUri.AbsoluteUri, ToolTip.GetTip(help));
-            WrapPanel actions = Assert.Single(panel.Children.OfType<WrapPanel>());
-            Assert.Contains("workspace-toolbar", actions.Classes);
-            Assert.All(actions.Children.OfType<Button>(), button => Assert.Equal(default, button.Margin));
+            Assert.Contains("link", help.Classes);
+            Assert.Same(Assert.IsType<TextBlock>(AutomationProperties.GetLabeledBy(key)).Parent, help.Parent);
+            Rect keyBounds = Box(key);
+            Assert.True(Box(help).Bottom <= keyBounds.Top);
+            Assert.True(Box(help).Left > keyBounds.Left);
+            AssertRow(test, save);
+            AssertRow(grant, grantWatcher, revoke);
+            Assert.True(Box(test).Left > keyBounds.Left);
+            Assert.InRange(Box(save).Right - keyBounds.Right, -1, 1);
+            Assert.InRange(Box(grant).Left - keyBounds.Left, -1, 1);
+            Assert.InRange(Box(revoke).Right - keyBounds.Right, -1, 1);
+            BooruReviewTestPlatform.Resize(window, 500);
+            ContextGestures.Settle(window);
+            Rect narrowField = Box(key);
+            foreach (Button button in new[] { grant, grantWatcher, revoke })
+            {
+                Assert.InRange(Box(button).Left - narrowField.Left, -1, 1);
+                Assert.InRange(Box(button).Right - narrowField.Right, -1, 1);
+                Assert.InRange(Box(button).Height - Box(grant).Height, -1, 1);
+            }
+            Assert.True(Box(grant).Bottom < Box(grantWatcher).Top && Box(grantWatcher).Bottom < Box(revoke).Top);
+            BooruReviewTestPlatform.Resize(window, 1380);
+            ContextGestures.Settle(window);
 
             Assert.True(ToolTip.GetShowOnDisabled(test));
             Assert.True(ToolTip.GetShowOnDisabled(grant));
@@ -162,8 +190,28 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             // Switching language refreshes disabled tooltips cleanly.
             Texts.SetLanguage("de");
             panel.RefreshText();
+            ContextGestures.Settle(window);
+            AssertRow(test, save);
+            AssertRow(grant, grantWatcher, revoke);
             Assert.Equal(Texts.T("booru.accounts.foregroundOn"), ToolTip.GetTip(grant));
             Assert.Equal(Texts.T("booru.accounts.watcherOn"), ToolTip.GetTip(grantWatcher));
+
+            TextBox userAgent = ById<TextBox>(editor, "DanbooruUserAgentId");
+            userAgent.Text = "42";
+            login.Text = "unsaved-user";
+            key.Text = "unsaved-key";
+            Button reset = editor.FindControl<Button>("ResetBooruAccountsButton")!;
+            Click(reset);
+            ContextGestures.Settle(window);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsEffectivelyVisible && block.Text == Texts.T("booru.accounts.resetQuestion"));
+            Click(ById<Button>(window, "settings.reset.confirm"));
+            Assert.True(string.IsNullOrEmpty(userAgent.Text));
+            Assert.True(string.IsNullOrEmpty(login.Text));
+            Assert.True(string.IsNullOrEmpty(key.Text));
+            Assert.True(test.IsEnabled);
+            Assert.False(grant.IsEnabled);
+            Assert.False(grantWatcher.IsEnabled);
 
             // Switching to a Gelbooru-style source keeps User ID in plaintext with undo enabled and masks only API key.
             panel.FocusSource(gelbooruScope);
@@ -175,8 +223,28 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             Assert.Equal('\0', gelbooruUserId.PasswordChar);
             Assert.True(gelbooruUserId.IsUndoEnabled);
             Assert.Equal("https://gelbooru.com/index.php?page=account&s=options", ToolTip.GetTip(help));
+            Assert.Same(Assert.IsType<TextBlock>(AutomationProperties.GetLabeledBy(gelbooruKey)).Parent, help.Parent);
         }
         finally { window.Close(); }
+
+        Rect Box(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+
+        void AssertRow(params Button[] buttons)
+        {
+            UniformGrid row = Assert.IsType<UniformGrid>(buttons[0].Parent);
+            Rect first = Box(buttons[0]);
+            Assert.True(first.Width > 0 && first.Height > 0);
+            foreach (Button button in buttons)
+            {
+                Assert.Same(row, button.Parent);
+                Rect bounds = Box(button);
+                Assert.InRange(bounds.Width - first.Width, -1, 1);
+                Assert.InRange(bounds.Top - first.Top, -1, 1);
+                Assert.InRange(bounds.Height - first.Height, -1, 1);
+                IconLabel label = Assert.Single(button.GetVisualDescendants().OfType<IconLabel>());
+                Assert.DoesNotContain(label.Label.TextLayout.TextLines, line => line.HasCollapsed);
+            }
+        }
     });
 
     [Fact]
@@ -199,11 +267,18 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             window.UpdateLayout();
             TextBox input = ById<TextBox>(panel, "DanbooruUserAgentId");
             TextBlock status = ById<TextBlock>(panel, "DanbooruUserAgentStatus");
+            Button enable = ById<Button>(panel, "DanbooruUserAgentEnable");
             Button disable = ById<Button>(panel, "DanbooruUserAgentDisable");
             TextBlock feedback = Assert.Single(panel.GetLogicalDescendants().OfType<TextBlock>(),
                 block => block.Classes.Contains("workspace-error"));
             Assert.False(feedback.IsVisible);
             Assert.Equal(Texts.T("booru.accounts.uaOff"), status.Text);
+            Assert.InRange(enable.Bounds.Width - input.Bounds.Width, -1, 1);
+            IconLabel enableLabel = Assert.Single(enable.GetVisualDescendants().OfType<IconLabel>());
+            double left = enableLabel.IconSlot.TranslatePoint(default, enable)!.Value.X;
+            double right = enableLabel.Label.TranslatePoint(default, enable)!.Value.X + enableLabel.Label.Bounds.Width;
+            double contentCenter = (left + right) / 2;
+            Assert.InRange(contentCenter - enable.Bounds.Width / 2, -1, 1);
 
             // Invalid input via Enter shows workspace-error feedback without opening consent.
             input.Text = " 00 ";
@@ -254,7 +329,8 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             "booru.accounts.uaOn",
             "booru.accounts.uaOff",
             "booru.accounts.uaInvalid",
-            "booru.accounts.userId"
+            "booru.accounts.userId",
+            "booru.accounts.resetQuestion"
         ];
         string[] languages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).ToArray();
         Assert.Equal(12, languages.Length);

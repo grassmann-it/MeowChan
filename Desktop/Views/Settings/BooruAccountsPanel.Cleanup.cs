@@ -13,7 +13,7 @@ internal sealed partial class BooruAccountsPanel
     private readonly BooruAccountBinding? _localAccounts;
     private readonly StackPanel _cleanup = new() { Spacing = 8, IsVisible = false };
     private readonly TextBlock _cleanupStatus = Paragraph();
-    private readonly Button _retryCleanup = new();
+    private readonly Button _retryCleanup = new() { Classes = { "stretch-action" } };
     private BooruAccountCleanupStatus _pendingCleanup;
     private int _cleanupRequest;
     private bool _cleanupCompleted;

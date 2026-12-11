@@ -408,6 +408,7 @@
     "booru.accounts.uaInvalid": "Wpisz od 1 do 12 cyfr bez zera na początku.",
     "booru.accounts.uaSaveFailed": "Nie udało się zapisać ustawienia nagłówka User-Agent.",
     "booru.accounts.title": "Źródła / Konta",
+    "booru.accounts.resetQuestion": "Wyczyścić niezapisane dane konta i identyfikator User-Agent?",
     "booru.accounts.source": "Źródło",
     "booru.accounts.help": "Zarządzaj kluczem API u dostawcy",
     "booru.accounts.save": "Zapisz konto",

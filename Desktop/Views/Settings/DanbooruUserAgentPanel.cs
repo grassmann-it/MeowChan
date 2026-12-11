@@ -4,11 +4,11 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Http;
@@ -23,8 +23,8 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
     private readonly TextBlock _status = Paragraph();
     private readonly TextBlock _feedback = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-error" }, IsVisible = false };
     private readonly TextBox _input = new() { MaxLength = 64, IsUndoEnabled = false };
-    private readonly Button _enable = new();
-    private readonly Button _disable = new();
+    private readonly Button _enable = new() { Classes = { "stretch-action" } };
+    private readonly Button _disable = new() { Classes = { "stretch-action" } };
     private string? _feedbackKey;
     private bool _confirming;
     private bool _closed;
@@ -49,17 +49,12 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
         };
         _enable.Click += (_, _) => OpenActions.Start(EnableAsync, "booru.accounts.danbooru-ua-enable");
         _disable.Click += (_, _) => SetUserId(null);
-        StackPanel actions = new()
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Spacing = WorkspaceMetrics.Space8,
-            Children = { _enable, _disable }
-        };
+        CommandBindings.EnsureIconBeforeText(_enable, "check", wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(_disable, "x", wrapLabel: true);
         Child = new StackPanel
         {
             Spacing = WorkspaceMetrics.Space8,
-            Children = { _title, _hint, _status, _input, actions, _feedback }
+            Children = { _title, _hint, _status, _input, _enable, _disable, _feedback }
         };
         RefreshText();
     }
@@ -139,6 +134,13 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
     private static TextBlock Paragraph() => new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-body-text" } };
 
     private static string T(string key, params object?[] values) => Texts.T("booru.accounts." + key, values);
+
+    internal void ResetDraft()
+    {
+        if (_closed || _confirming) return;
+        _input.Text = null;
+        if (_feedbackKey is "uaInvalid") SetFeedback(null);
+    }
 
     public void Dispose()
     {

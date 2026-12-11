@@ -44,6 +44,7 @@ public partial class SettingsEditor
         LimitsBackgroundPolicy,
         LimitsWorkerBudgets,
         LimitsMascot,
+        BooruAccounts,
         Updates,
         Notifications,
         Behavior,
@@ -67,7 +68,7 @@ public partial class SettingsEditor
     internal static readonly string[] SectionResetButtonNames =
     [
         "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton",
-        "ResetUpdatesButton", "ResetNotificationsButton", "ResetBehaviorButton"
+        "ResetBooruAccountsButton", "ResetUpdatesButton", "ResetNotificationsButton", "ResetBehaviorButton"
     ];
 
     /// <summary>The names of the per-group "Reset group…" buttons inside Downloads and Storage &amp; limits.</summary>
@@ -257,6 +258,7 @@ public partial class SettingsEditor
     public string ResetDownloadsLabel => Texts.T("settings.reset.section", DownloadsTitle);
     public string ResetDownloadsPerformanceGroupLabel => Texts.T("settings.reset.section", DownloadsPerformanceTitle);
     public string ResetWorkerBudgetsLabel => Texts.T("settings.reset.section", StorageLimitsLabel);
+    public string ResetBooruAccountsLabel => Texts.T("settings.reset.section", BooruAccountsLabel);
     public string ResetCatalogsGroupLabel => Texts.T("settings.reset.section", CatalogsGroupLabel);
     public string ResetListsGroupLabel => Texts.T("settings.reset.section", ListsGroupLabel);
     public string ResetPreviewsGroupLabel => Texts.T("settings.reset.section", PreviewsGroupLabel);
@@ -276,9 +278,12 @@ public partial class SettingsEditor
         ? ResetAllLabel
         : Texts.T("settings.reset.section", ResetScopeTitle(scope));
 
-    private string ResetQuestion(SettingsResetScope scope) => scope == SettingsResetScope.All
-        ? Texts.T("settings.reset.allQuestion")
-        : Texts.T("settings.reset.question", ResetScopeTitle(scope));
+    private string ResetQuestion(SettingsResetScope scope) => scope switch
+    {
+        SettingsResetScope.All => Texts.T("settings.reset.allQuestion"),
+        SettingsResetScope.BooruAccounts => Texts.T("booru.accounts.resetQuestion"),
+        _ => Texts.T("settings.reset.question", ResetScopeTitle(scope)),
+    };
 
     private string ResetScopeTitle(SettingsResetScope scope) => scope switch
     {
@@ -287,6 +292,7 @@ public partial class SettingsEditor
         SettingsResetScope.Downloads => DownloadsTitle,
         SettingsResetScope.DownloadsPerformance => DownloadsPerformanceTitle,
         SettingsResetScope.WorkerBudgets => StorageLimitsLabel,
+        SettingsResetScope.BooruAccounts => BooruAccountsLabel,
         SettingsResetScope.LimitsCatalogs => CatalogsGroupLabel,
         SettingsResetScope.LimitsLists => ListsGroupLabel,
         SettingsResetScope.LimitsPreviews => PreviewsGroupLabel,
@@ -312,7 +318,7 @@ public partial class SettingsEditor
             nameof(ResetLabel), nameof(ResetGroupLabel), nameof(ResetAllLabel),
             nameof(ResetInterfaceLabel), nameof(ResetReadingMediaLabel),
             nameof(ResetDownloadsLabel), nameof(ResetDownloadsPerformanceGroupLabel),
-            nameof(ResetWorkerBudgetsLabel), nameof(ResetCatalogsGroupLabel), nameof(ResetListsGroupLabel),
+            nameof(ResetWorkerBudgetsLabel), nameof(ResetBooruAccountsLabel), nameof(ResetCatalogsGroupLabel), nameof(ResetListsGroupLabel),
             nameof(ResetPreviewsGroupLabel), nameof(ResetImportGroupLabel), nameof(ResetFolderSourcesGroupLabel),
             nameof(ResetArchiveIndexGroupLabel), nameof(ResetLocalTaggerGroupLabel), nameof(ResetQuickTagGroupLabel),
             nameof(ResetBackgroundPolicyGroupLabel), nameof(ResetWorkerBudgetsGroupLabel),
@@ -344,6 +350,7 @@ public partial class SettingsEditor
             "settings.downloads" => SettingsResetScope.Downloads,
             "settings.group-reset.downloads-performance" => SettingsResetScope.DownloadsPerformance,
             "settings.worker-budgets" => SettingsResetScope.WorkerBudgets,
+            "settings.booru-accounts" => SettingsResetScope.BooruAccounts,
             "settings.group-reset.limits-catalogs" => SettingsResetScope.LimitsCatalogs,
             "settings.group-reset.limits-lists" => SettingsResetScope.LimitsLists,
             "settings.group-reset.limits-previews" => SettingsResetScope.LimitsPreviews,
@@ -416,6 +423,12 @@ public partial class SettingsEditor
     internal void ResetDraft(SettingsResetScope scope)
     {
         if (_isClosed || IsBusy || !CanEditDraft) return;
+        if (scope == SettingsResetScope.BooruAccounts)
+        {
+            _booruAccountsPanel?.ResetDraft();
+            _danbooruUserAgentPanel?.ResetDraft();
+            return;
+        }
         using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         bool sectionOrAll = true;
         switch (scope)

@@ -399,6 +399,7 @@
     "booru.accounts.uaInvalid": "先頭にゼロを付けずに、1～12 桁の数字を入力してください。",
     "booru.accounts.uaSaveFailed": "User-Agent の設定を保存できませんでした。",
     "booru.accounts.title": "ソース / アカウント",
+    "booru.accounts.resetQuestion": "未保存のアカウント情報と User-Agent 用の ID を消去しますか？",
     "booru.accounts.source": "ソース",
     "booru.accounts.help": "提供元のサイトで API キーを管理",
     "booru.accounts.save": "アカウントを保存",

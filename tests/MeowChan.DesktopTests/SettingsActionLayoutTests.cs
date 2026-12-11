@@ -16,6 +16,63 @@ namespace MeowChan.DesktopTests;
 public sealed class SettingsActionLayoutTests
 {
     [Theory]
+    [InlineData(1380, "de")]
+    [InlineData(1920, "en")]
+    public void AccountAndWorkViewSectionsKeepTheSameNavigationAndHeaderGeometry(double width, string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        editor.SetBooruAccountsSource(() => [], null);
+        Window window = new() { Width = width, Height = 850, Content = editor };
+        string previousLanguage = Texts.Language;
+        try
+        {
+            Texts.SetLanguage(language);
+            window.Show();
+            ContextGestures.Settle(window);
+            Rect search = Box("SettingsSearchHost");
+            Rect navigation = Box("SettingsCategories");
+            Rect heading = Box("SettingsInterfaceHeading");
+            Rect scroll = Box("SettingsScrollViewer");
+            Rect reset = Box("ResetInterfaceButton");
+            Panel links = editor.FindControl<Panel>("SettingsCategoryLinks")!;
+
+            Verify("settings.booru-accounts", "SettingsBooruAccountsHeading");
+            Rect accountReset = Box("ResetBooruAccountsButton");
+            AssertAligned(reset.Right, accountReset.Right);
+            AssertAligned(reset.Center.Y, accountReset.Center.Y);
+            Verify("settings.workviews", "SettingsWorkViewsHeading");
+            Verify("settings.interface", "SettingsInterfaceHeading");
+
+            void Verify(string id, string headingName)
+            {
+                ContextGestures.Click(Assert.Single(links.Children.OfType<ToggleButton>(), button => Equals(button.Tag, id)));
+                ContextGestures.Settle(window);
+                Assert.Equal(search, Box("SettingsSearchHost"));
+                Assert.Equal(navigation, Box("SettingsCategories"));
+                AssertAligned(heading.Left, Box(headingName).Left);
+                AssertAligned(heading.Center.Y, Box(headingName).Center.Y);
+                AssertAligned(scroll.Top, Box("SettingsScrollViewer").Top);
+            }
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        Rect Box(string name)
+        {
+            Control control = editor.FindControl<Control>(name)!;
+            Assert.True(control.IsEffectivelyVisible, name);
+            return new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        }
+
+        static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
+    [Theory]
     [InlineData(800, false)]
     [InlineData(1380, true)]
     public void FolderPickersShareTheSamePathAndActionLayout(double width, bool inline) => BooruComponentDispatcher.Run(() =>

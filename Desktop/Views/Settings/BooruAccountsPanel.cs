@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -28,13 +30,13 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     private readonly TextBlock _result = Paragraph();
     private readonly TextBlock _feedback = Paragraph();
     private readonly StackPanel _fields = new() { Spacing = WorkspaceMetrics.Space8 };
-    private readonly Button _help = new();
+    private readonly Button _help = new() { Classes = { "link", "wrap-action-text" }, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Button _save = new();
     private readonly Button _test = new();
     private readonly Button _foreground = new();
     private readonly Button _watcher = new();
     private readonly Button _revoke = new();
-    private readonly WrapPanel _actions = new() { Classes = { "workspace-toolbar" } };
+    private readonly StackPanel _actions = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Dictionary<string, (BooruAccountTestResult Result, DateTimeOffset When)> _tests = new(StringComparer.Ordinal);
     private readonly Dictionary<BooruAccountField, (TextBlock Label, TextBox Input)> _inputs = new();
     private BooruAccountManagement? _selected;
@@ -50,14 +52,36 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     {
         _localAccounts = accounts;
         Spacing = WorkspaceMetrics.Space12;
-        _save.Classes.Add("primary");
         _revoke.Classes.Add("subtle");
-        AddAction(_save, "Save", "save");
-        AddAction(_test, "Test", "check-square");
-        AddAction(_foreground, "Grant", "check");
-        AddAction(_watcher, "GrantWatcher", "check");
-        AddAction(_revoke, "Revoke", "x");
-        AddAction(_help, "Help", "help");
+        ConfigureAction(_test, "Test", "check-square");
+        ConfigureAction(_save, "Save", "save");
+        ConfigureAction(_foreground, "Grant", "check");
+        ConfigureAction(_watcher, "GrantWatcher", "check");
+        ConfigureAction(_revoke, "Revoke", "x");
+        AutomationProperties.SetAutomationId(_help, "BooruAccountHelp");
+        _actions.Children.Add(new UniformGrid
+        {
+            Columns = 2,
+            MaxWidth = 340,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _test, _save }
+        });
+        var permissions = new UniformGrid
+        {
+            Rows = 1,
+            ColumnSpacing = WorkspaceMetrics.Space8,
+            RowSpacing = WorkspaceMetrics.Space8,
+            Children = { _foreground, _watcher, _revoke }
+        };
+        permissions.SizeChanged += (_, e) =>
+        {
+            double columnWidth = WorkspaceMetrics.FormFieldMinWidth + WorkspaceMetrics.Space16;
+            bool stack = e.NewSize.Width < 3 * columnWidth + 2 * permissions.ColumnSpacing;
+            permissions.Rows = stack ? 0 : 1;
+            permissions.Columns = stack ? 1 : 0;
+        };
+        _actions.Children.Add(permissions);
         ToolTip.SetShowOnDisabled(_test, true);
         ToolTip.SetShowOnDisabled(_foreground, true);
         ToolTip.SetShowOnDisabled(_watcher, true);
@@ -81,12 +105,11 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         UpdateActions();
     }
 
-    private void AddAction(Button button, string id, string icon)
+    private static void ConfigureAction(Button button, string id, string icon)
     {
-        button.MaxWidth = 320;
+        button.Classes.Add("stretch-action");
         CommandBindings.EnsureIconBeforeText(button, icon, wrapLabel: true);
         AutomationProperties.SetAutomationId(button, "BooruAccount" + id);
-        _actions.Children.Add(button);
     }
 
     private static void Label(Button button, string key)
@@ -153,6 +176,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         if (_closed) return;
         ClearInputs();
         _inputs.Clear();
+        if (_help.Parent is Panel helpHost) helpHost.Children.Remove(_help);
         _fields.Children.Clear();
         _current = null;
         _selected = entry;
@@ -162,6 +186,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
             foreach (BooruAccountField field in entry.Descriptor.Fields)
             {
                 var label = Paragraph();
+                label.VerticalAlignment = VerticalAlignment.Center;
                 bool secret = field.Kind == BooruAccountFieldKind.ApiKey;
                 var input = new TextBox
                 {
@@ -179,9 +204,17 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
                 AutomationProperties.SetLabeledBy(input, label);
                 AutomationProperties.SetIsRequiredForForm(input, field.Required);
                 _inputs.Add(field, (label, input));
-                _fields.Children.Add(label);
+                if (secret && entry.Descriptor.HelpUri is not null && _help.Parent is null)
+                    _fields.Children.Add(new WrapPanel
+                    {
+                        ItemSpacing = WorkspaceMetrics.Space8,
+                        Children = { label, _help }
+                    });
+                else
+                    _fields.Children.Add(label);
                 _fields.Children.Add(input);
             }
+            if (entry.Descriptor.HelpUri is not null && _help.Parent is null) _fields.Children.Add(_help);
         }
         RefreshText();
         UpdateActions();
@@ -341,7 +374,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         var ops = _selected?.Descriptor.Operations ?? BooruAccountOperations.None;
         _sources.IsVisible = _sources.ItemCount != 0;
         _sources.IsEnabled = idle;
-        _fields.IsEnabled = idle;
+        foreach (var controls in _inputs.Values) controls.Input.IsEnabled = idle;
         _actions.IsVisible = available;
         _help.IsVisible = _selected?.Descriptor.HelpUri is not null;
         _save.IsEnabled = available && idle;
@@ -448,6 +481,13 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     private void ClearInputs()
     {
         foreach (var controls in _inputs.Values) controls.Input.Text = null;
+    }
+
+    internal void ResetDraft()
+    {
+        if (_closed || _busy || _testing) return;
+        ClearInputs();
+        if (_feedbackKey is "invalidFields") SetFeedback(null);
     }
 
     private static TextBlock Paragraph() => new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-body-text" } };

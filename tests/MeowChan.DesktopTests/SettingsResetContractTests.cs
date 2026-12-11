@@ -16,6 +16,7 @@ public sealed class SettingsResetContractTests
         ("ResetReadingMediaButton", "settings.reading-media"),
         ("ResetDownloadsButton", "settings.downloads"),
         ("ResetWorkerBudgetsButton", "settings.worker-budgets"),
+        ("ResetBooruAccountsButton", "settings.booru-accounts"),
         ("ResetUpdatesButton", "settings.updates"),
         ("ResetNotificationsButton", "settings.notifications"),
         ("ResetBehaviorButton", "settings.behavior")

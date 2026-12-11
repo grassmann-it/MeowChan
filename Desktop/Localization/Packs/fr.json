@@ -404,6 +404,7 @@
     "booru.accounts.uaInvalid": "Saisissez de 1 à 12 chiffres sans zéro initial.",
     "booru.accounts.uaSaveFailed": "Impossible d’enregistrer le réglage du User-Agent.",
     "booru.accounts.title": "Sources / Comptes",
+    "booru.accounts.resetQuestion": "Effacer les données de compte et l’identifiant User-Agent non enregistrés ?",
     "booru.accounts.source": "Source d’images",
     "booru.accounts.help": "Gérer la clé API chez le fournisseur",
     "booru.accounts.save": "Enregistrer le compte",

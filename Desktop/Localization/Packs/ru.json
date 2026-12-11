@@ -409,6 +409,7 @@
     "booru.accounts.uaInvalid": "Введите от 1 до 12 цифр без начального нуля.",
     "booru.accounts.uaSaveFailed": "Не удалось сохранить настройку заголовка User-Agent.",
     "booru.accounts.title": "Источники / Учётные записи",
+    "booru.accounts.resetQuestion": "Очистить несохранённые данные учётной записи и ID для User-Agent?",
     "booru.accounts.source": "Источник",
     "booru.accounts.help": "Управлять ключом API у поставщика",
     "booru.accounts.save": "Сохранить учётную запись",

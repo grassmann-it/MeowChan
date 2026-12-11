@@ -404,6 +404,7 @@
     "booru.accounts.uaInvalid": "Digite de 1 a 12 dígitos sem zero à esquerda.",
     "booru.accounts.uaSaveFailed": "Não foi possível salvar a configuração do User-Agent.",
     "booru.accounts.title": "Fontes / Contas",
+    "booru.accounts.resetQuestion": "Limpar os dados da conta e o ID do User-Agent que ainda não foram salvos?",
     "booru.accounts.source": "Fonte",
     "booru.accounts.help": "Gerenciar chave de API no provedor",
     "booru.accounts.save": "Salvar conta",
