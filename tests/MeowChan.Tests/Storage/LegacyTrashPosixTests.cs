@@ -188,6 +188,23 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
         Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(conflict.Payload).Kind);
     }
 
+    [Theory]
+    [InlineData("41 21 8:1 / /media rw - ext4 /dev/sda1 rw", true)]
+    [InlineData("41 21 0:44 / /temp rw - tmpfs tmpfs rw", true)]
+    [InlineData("41 21 8:1 /protected/subtree /media rw - ext4 /dev/sda1 rw", false)]
+    [InlineData("41 21 0:44 / /media rw - nfs4 host:/volume rw", false)]
+    [InlineData("41 21 0:44 / /media rw - fuse.sshfs host:/volume rw", false)]
+    [InlineData("41 21 0:44 / /media rw - overlay overlay rw", false)]
+    [InlineData("41 21 8:1 / /media ro - ext4 /dev/sda1 rw", false)]
+    [InlineData("41 21 8:1 / /media rw - ext4 /dev/sda1 ro", false)]
+    [InlineData("42 21 8:1 / /media rw - ext4 /dev/sda1 rw", false)]
+    [InlineData("41 21 8:1", false)]
+    public void PurgeRequiresAKnownWritableLinuxMountRoot(string record, bool allowed)
+    {
+        Assert.Equal(allowed, LegacyMediaPosixFile.IsLocalLinuxPurgeMount([record], 41));
+        Assert.False(LegacyMediaPosixFile.IsLocalLinuxPurgeMount([record, record], 41));
+    }
+
     [LegacyTrashPosixFact]
     public void DeletesOnlyTheJournaledPayloadAndRetainsItsTombstone()
     {
