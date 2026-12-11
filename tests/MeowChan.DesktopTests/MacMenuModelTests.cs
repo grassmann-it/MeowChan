@@ -21,6 +21,19 @@ public sealed class MacMenuModelTests
     private static IEnumerable<MacMenuNode> AllEntries() => Entries(MacMenuModel.Build().SelectMany(menu => menu.Items));
 
     [Fact]
+    public void SourceMenuCannotSendTheExternalOpenGestureIntoTheGallery() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            MacMenuNode source = AllEntries().Single(node => node.CommandId == "location.open-source");
+            Assert.True(window.CanRunMacMenuNode(source));
+            await page.OpenSelectedAsync();
+            Assert.False(window.CanRunMacMenuNode(source));
+            Assert.Equal("⇧⌘O", Mac.For("media.open-external").Single().Display(ShortcutPlatform.MacOS));
+            RateAndTagWindowFixture.Escape(window);
+            Assert.True(window.CanRunMacMenuNode(source));
+        });
+
+    [Fact]
     public void TheBarHasTheSevenMenusInTheMacOrder()
     {
         Assert.Equal(new[] { "app", "file", "edit", "view", "go", "window", "help" }, MacMenuModel.Build().Select(menu => menu.Id));
