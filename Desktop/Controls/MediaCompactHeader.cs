@@ -119,10 +119,10 @@ internal sealed class MediaCompactHeader : Grid
         _title.Classes.Add("media-post-file-title");
         _title.TextWrapping = TextWrapping.NoWrap;
         _title.TextTrimming = TextTrimming.CharacterEllipsis;
-        _title.VerticalAlignment = VerticalAlignment.Bottom;
         Meta.TextTrimming = TextTrimming.CharacterEllipsis;
         _metadata.VerticalAlignment = VerticalAlignment.Top;
         Position.IsVisible = false;
+        UpdateStageMetadata();
         ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
         ColumnDefinitions[1].Width = new GridLength(0);
         _title.MinWidth = 0;
@@ -143,8 +143,8 @@ internal sealed class MediaCompactHeader : Grid
         if (!_mediaStage || _mediaLocation == location) return;
         _mediaLocation = location;
         Meta.Text = location;
-        Meta.IsVisible = _stageStatus?.IsVisible != true && !string.IsNullOrEmpty(location);
         ToolTip.SetTip(Meta, location);
+        UpdateStageMetadata();
     }
 
     internal void ShowStageStatus(string text)
@@ -160,7 +160,16 @@ internal sealed class MediaCompactHeader : Grid
         }
         _stageStatus.Text = text;
         _stageStatus.IsVisible = text.Length > 0;
-        Meta.IsVisible = !_stageStatus.IsVisible && !string.IsNullOrEmpty(_mediaLocation);
+        UpdateStageMetadata();
+    }
+
+    private void UpdateStageMetadata()
+    {
+        bool hasStatus = _stageStatus?.IsVisible == true;
+        Meta.IsVisible = !hasStatus && !string.IsNullOrEmpty(_mediaLocation);
+        bool hasSecondLine = hasStatus || Meta.IsVisible;
+        SetRowSpan(_title, hasSecondLine ? 1 : 2);
+        _title.VerticalAlignment = hasSecondLine ? VerticalAlignment.Bottom : VerticalAlignment.Center;
     }
 
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)
