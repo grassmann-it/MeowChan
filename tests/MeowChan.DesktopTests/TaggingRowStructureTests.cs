@@ -195,7 +195,7 @@ public sealed class TaggingRowStructureTests
         var resources = new ResourceDictionary();
         var theme = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens);
         DesignTokenRuntime.WriteResources(resources, theme.Tokens!);
-        Color accent = theme.Palette!.Colors["Workspace.Accent"];
+        Color accent = ThemePaletteTests.Base(ThemeTokenTheme.Dark).Colors["Workspace.Accent"];
         resources["Workspace.Accent"] = new SolidColorBrush(accent);
         page.Resources.MergedDictionaries.Add(resources);
         Window window = new() { Width = 1280, Height = 640, Content = page };
