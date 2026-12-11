@@ -855,46 +855,48 @@ internal static class MediaInteractionChecks
             }
             if (expected == "Playing") await SeekClickAsync(.05);
             Checkpoint("open the playback submenu in More while " + expected);
-            await OpenOverflowForNativeTargetAsync("GalleryPlaybackModeSelector");
-            // On macOS Avalonia's PopupRoot can expose the current submenu row with
-            // valid native geometry one dispatcher turn before its hit-test cache
-            // includes the freshly reparented row. Keep current-target resolution
-            // and real CGEvent delivery, but do not reject that live target on the
-            // stale framework hit-test probe. Other platforms retain the strict probe.
+            // Freshly reparented macOS popup rows can have valid geometry before
+            // the framework hit-test cache includes them. Input still uses CGEvent.
             bool requirePopupHitTest = !OperatingSystem.IsMacOS();
-            MenuItem? modeRow = null;
-            object ObserveMode() => new
+            async Task<MenuItem> OpenPlaybackModeAsync()
             {
-                expected, parentOpen = viewer!.IsOverflowOpen, window.IsActive,
-                row = modeRow == null ? null : MediaInteractionSmokeHelpers.DescribeTarget(modeRow),
-                submenuOpen = modeRow?.IsSubMenuOpen,
-                focus = Target(window.FocusManager?.GetFocusedElement()),
-                choices = modeRow?.Items.OfType<MenuItem>().Select(item => new
+                if (!viewer!.IsOverflowOpen) await OpenOverflowForNativeTargetAsync("GalleryPlaybackModeSelector");
+                MenuItem? modeRow = null;
+                object ObserveMode() => new
                 {
-                    visible = item.IsAttachedToVisualTree() && item.IsEffectivelyVisible,
-                    root = Target(TopLevel.GetTopLevel(item)),
-                    host = Target(item.FindAncestorOfType<OverlayPopupHost>())
-                }).ToArray()
-            };
-            try
-            {
-                await native.ClickAsync(async () =>
+                    expected, parentOpen = viewer!.IsOverflowOpen, window.IsActive,
+                    row = modeRow == null ? null : MediaInteractionSmokeHelpers.DescribeTarget(modeRow),
+                    submenuOpen = modeRow?.IsSubMenuOpen,
+                    focus = Target(window.FocusManager?.GetFocusedElement()),
+                    choices = modeRow?.Items.OfType<MenuItem>().Select(item => new
+                    {
+                        visible = item.IsAttachedToVisualTree() && item.IsEffectivelyVisible,
+                        root = Target(TopLevel.GetTopLevel(item)),
+                        host = Target(item.FindAncestorOfType<OverlayPopupHost>())
+                    }).ToArray()
+                };
+                try
                 {
-                    MenuItem target = await NativeOverflowTargetAsync<MenuItem>("GalleryPlaybackModeSelector", requirePopupHitTest);
-                    modeRow = target;
-                    Record("playback-submenu-target", ObserveMode());
-                    return target;
-                }, requireHitTest: requirePopupHitTest);
-                await Program.WaitUntilAsync(() => modeRow is { IsSubMenuOpen: true }
-                    && modeRow.Items.OfType<MenuItem>().Any(item => item.IsAttachedToVisualTree()
-                        && item.IsEffectivelyVisible && (TopLevel.GetTopLevel(item) is PopupRoot
-                            || item.FindAncestorOfType<OverlayPopupHost>() != null)),
-                    () => "Native mode click failed to open a live submenu: " + JsonSerializer.Serialize(ObserveMode()));
+                    await native!.ClickAsync(async () =>
+                    {
+                        MenuItem target = await NativeOverflowTargetAsync<MenuItem>("GalleryPlaybackModeSelector", requirePopupHitTest);
+                        modeRow = target;
+                        Record("playback-submenu-target", ObserveMode());
+                        return target;
+                    }, requireHitTest: requirePopupHitTest);
+                    await Program.WaitUntilAsync(() => modeRow is { IsSubMenuOpen: true }
+                        && modeRow.Items.OfType<MenuItem>().Any(item => item.IsAttachedToVisualTree()
+                            && item.IsEffectivelyVisible && (TopLevel.GetTopLevel(item) is PopupRoot
+                                || item.FindAncestorOfType<OverlayPopupHost>() != null)),
+                        () => "Native mode click failed to open a live submenu: " + JsonSerializer.Serialize(ObserveMode()));
+                    return modeRow!;
+                }
+                finally
+                {
+                    Record("playback-submenu-after-click", ObserveMode());
+                }
             }
-            finally
-            {
-                Record("playback-submenu-after-click", ObserveMode());
-            }
+            await OpenPlaybackModeAsync();
             await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, "Playback menu open");
             Checkpoint("dismiss the playback submenu while " + expected);
             await native.KeyAsync(MediaNativeInput.Escape);
@@ -910,6 +912,46 @@ internal static class MediaInteractionChecks
             }
             await Program.WaitUntilAsync(() => !viewer.IsOverflowOpen && !IsOverflowPopupRootVisible(),
                 () => "The parent More popup still covers the gallery after Escape.");
+            if (OperatingSystem.IsMacOS())
+            {
+                if (expected == "Playing") await SeekClickAsync(.05);
+                GalleryViewer activeViewer = viewer;
+                GalleryVideoPlayer player = Player();
+                GalleryPlaybackMode? changedMode = null;
+                void Changed(GalleryPlaybackPreferences preferences) => changedMode = preferences.Mode;
+                activeViewer.PlaybackPreferencesChanged += Changed;
+                try
+                {
+                    foreach (GalleryPlaybackMode mode in new[] { GalleryPlaybackMode.Slideshow, GalleryPlaybackMode.Manual })
+                    {
+                        Checkpoint($"select {mode} from the live playback submenu while {expected}");
+                        MenuItem row = await OpenPlaybackModeAsync();
+                        await native.ClickAsync(async () =>
+                        {
+                            MenuItem? choice = null;
+                            await Program.WaitUntilAsync(() =>
+                            {
+                                choice = row.Items.OfType<MenuItem>().ElementAtOrDefault((int)mode);
+                                return row.IsSubMenuOpen && choice != null
+                                    && ReferenceEquals(TopLevel.GetTopLevel(choice), TopLevel.GetTopLevel(row))
+                                    && choice.FindAncestorOfType<OverlayPopupHost>() is { } host
+                                    && !ReferenceEquals(host, row.FindAncestorOfType<OverlayPopupHost>())
+                                    && MediaInteractionSmokeHelpers.IsNativeGeometryReady(choice);
+                            }, () => $"{mode} was not reachable in the live overlay submenu.");
+                            Record("playback-choice-target", new { expected, mode, choice = MediaInteractionSmokeHelpers.DescribeTarget(choice!) });
+                            return choice!;
+                        }, requireHitTest: requirePopupHitTest);
+                        await Program.WaitUntilAsync(() => changedMode == mode && !row.IsSubMenuOpen,
+                            () => $"Native click did not apply {mode} and close the submenu. Mode event: {changedMode}.");
+                        Require(ReferenceEquals(player, Player()), "Changing playback mode replaced the live player.");
+                        await MediaInteractionSmokeHelpers.HoldStateAsync(player, expected, $"Selecting {mode}");
+                    }
+                }
+                finally { activeViewer.PlaybackPreferencesChanged -= Changed; }
+                if (viewer.IsOverflowOpen) await native.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => !viewer.IsOverflowOpen && !IsOverflowPopupRootVisible(),
+                    () => "The parent More popup still covers the gallery after selecting the playback mode.");
+            }
             Require(window.FindControl<ContentControl>("GalleryHost")!.IsVisible && viewer.CaptureState().PostId == "2000",
                 "Dismissing More closed or navigated the gallery.");
             // Keep real-input navigation coverage even when the disabled volume cannot take focus.

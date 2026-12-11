@@ -269,6 +269,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     private void OnActionPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (MeasuringActions) return;
+        if (sender is Control control && ReferenceEquals(control, _lastOverflowFocus) && More?.IsChecked == true
+            && (e.Property == IsVisibleProperty && !control.IsVisible
+                || e.Property == IsEffectivelyEnabledProperty && !control.IsEffectivelyEnabled))
+            QueueAvailableActionFocus(control, WorkspaceFocusInput.Current);
         if (e.Property == ContentControl.ContentProperty || e.Property == ContentControl.ContentTemplateProperty)
             InvalidateLabelItems();
         else if (e.Property == IsVisibleProperty)
@@ -284,10 +288,6 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
                 InvalidateLabelWidths();
             else InvalidateActionMetrics();
         }
-        if (e.Property == IsEffectivelyEnabledProperty && sender is Control control
-            && !control.IsEffectivelyEnabled && ReferenceEquals(control, _lastOverflowFocus)
-            && More?.IsChecked == true)
-            QueueAvailableActionFocus(control, WorkspaceFocusInput.Current);
     }
 
     internal static bool IsActionSizeProperty(AvaloniaProperty property) =>
