@@ -808,7 +808,8 @@ public sealed class ReaderMediaSidebarLayoutTests
             // Tom 20:05 / Fable §12: the gear also reflects whether its menu is open.
             Assert.Equal(new[] { sidebar.FavoriteButton, sidebar.InfoToggle, sidebar.SettingsButton },
                 sidebar.HeaderRow.GetVisualDescendants().OfType<ToggleButton>().ToArray());
-            Assert.Equal("No. 123", sidebar.Title.Text);
+            Assert.Equal(width == 280 ? "123" : "No. 123", sidebar.Title.Text);
+            Assert.Equal("No. 123", AutomationProperties.GetName(sidebar.Title));
             // 19:55: position in the filename line, without a pill or an opening action.
             Assert.Empty(sidebar.HeaderRow.GetVisualDescendants().OfType<MediaPositionPill>());
             Assert.Equal("16 / 23", SidePanelDesignTests.ById<TextBlock>(sidebar, "ReaderMediaSidebarPosition").Text);
