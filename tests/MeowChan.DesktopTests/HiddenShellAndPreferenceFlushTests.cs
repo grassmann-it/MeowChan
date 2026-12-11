@@ -5,6 +5,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Updates;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
 
@@ -484,7 +485,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     // ---- shared fixture ----
 
     internal static void RunWithShell(Func<DesktopSessionHost, MainWindow, Task> body, Action<Config>? configure = null,
-        Action<string>? afterShutdown = null, IoStatsHub? ioStats = null, bool useBundledProviders = false)
+        Action<string>? afterShutdown = null, IoStatsHub? ioStats = null, IEnumerable<IImageBoard>? providers = null)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -500,8 +501,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
             configure?.Invoke(config);
             config.SaveConfig(profile);
 
-            await using (DesktopSessionHost host = new(profile, useBundledProviders ? null : [], ioStats: ioStats,
-                acceptBundledPlugins: useBundledProviders,
+            await using (DesktopSessionHost host = new(profile, providers ?? [], ioStats: ioStats,
                 updateSessionFactory: (path, settings) => new UpdateSession(path, settings, disableEnvironment: () => "1")))
             await using (var main = new MainWindow(host)
             {

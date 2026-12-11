@@ -10,6 +10,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 
@@ -240,6 +241,12 @@ public sealed class ClipboardOfferPanelLayoutTests
     [Fact]
     public void ClipboardOfferPanelShowsSpacedUrlRowsWithLinkIconsAndEqualHeightButtons()
     {
+        using var transport = new SocketsHttpHandler
+        {
+            ConnectCallback = (_, _) => throw new InvalidOperationException("Clipboard layout checks must not connect to the network.")
+        };
+        using var client = new HttpClient(transport, disposeHandler: false);
+
         HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
         {
             await BooruTestSupport.WaitAsync(() => host.State == DesktopSessionState.Ready, "the shell session to be ready");
@@ -251,8 +258,7 @@ public sealed class ClipboardOfferPanelLayoutTests
             Button accept = main.FindControl<Button>("ClipboardSuggestionAccept")!;
             Button dismiss = main.FindControl<Button>("ClipboardSuggestionDismiss")!;
             string[] offered = ["https://boards.4chan.org/g/thread/7400", "https://boards.4chan.org/g/thread/7401"];
-            await BooruTestSupport.WaitAsync(() => offered.All(url => host.ClassifyAdmission(url) != null),
-                "the bundled provider to classify the clipboard URLs");
+            Assert.All(offered, url => Assert.NotNull(host.ClassifyAdmission(url)));
 
             var clipboard = main.Clipboard!;
             await clipboard.SetTextAsync(string.Empty);
@@ -308,6 +314,6 @@ public sealed class ClipboardOfferPanelLayoutTests
         {
             config.MonitorClipboardUrls = true;
             config.ClipboardPollIntervalSeconds = Config.ClipboardPollIntervalSecondsMaximum;
-        }, useBundledProviders: true);
+        }, providers: [new FourChanImageBoard(client)]);
     }
 }
