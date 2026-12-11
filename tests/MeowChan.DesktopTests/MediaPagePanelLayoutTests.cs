@@ -107,8 +107,8 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(0, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
                 Assert.Equal(48, header.Bounds.Height);
-                Assert.Equal(28, header.RowDefinitions[0].ActualHeight);
-                Assert.Equal(20, header.RowDefinitions[1].ActualHeight);
+                Assert.Equal(24, header.RowDefinitions[0].ActualHeight);
+                Assert.Equal(24, header.RowDefinitions[1].ActualHeight);
                 double headerTop = header.TranslatePoint(default, panel)!.Value.Y;
                 Assert.Equal(0, headerTop);
                 Assert.Equal(headerTop + header.Bounds.Height,

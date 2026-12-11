@@ -33,7 +33,7 @@ public sealed partial class MediaPage
     private (ArchivePostId Id, long Revision)? _postTarget;
     private CancellationTokenSource? _postCountRead;
     private int? _postCount;
-    private Button? _stageOccurrences, _stageMore;
+    private Button? _stageOccurrences;
     private Flyout? _postOccurrenceMenu;
 
     internal MediaPostDock? PostDock => _postDock;
@@ -71,17 +71,10 @@ public sealed partial class MediaPage
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
         _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(_stageOccurrences!));
-        _stageMore = MediaStageBar.MoreButton("MediaStageMore", origin =>
-        {
-            if (_panelRow is { } row && _panel is { IsShowingStalePicture: false })
-                OpenSharedMediaMenu(row, origin, _panelVideo);
-            return null;
-        });
         bar.Attach(MediaStageSlot.Rate, tags);
         bar.Attach(MediaStageSlot.Favorite, favorite);
         bar.Attach(MediaStageSlot.Post, post.Toggle);
         bar.Attach(MediaStageSlot.Occurrences, _stageOccurrences);
-        bar.Attach(MediaStageSlot.More, _stageMore);
         bar.Attach(MediaStageSlot.Enlarge, enlarge);
         LocalizePanelPost();
         return post;

@@ -117,12 +117,14 @@ public sealed class MediaStageContractTests
     });
 
     [Theory]
-    [InlineData(500, 640, 360)]
-    [InlineData(500, 360, 640)]
-    [InlineData(320, 640, 360)]
-    [InlineData(320, 360, 640)]
-    public void TheMediaPanelStageStartsUnderTheHeaderAndKeepsTheBarBelowThePicture(int panelWidth, int pictureWidth, int pictureHeight) =>
-        BooruComponentDispatcher.Run(async () =>
+    [InlineData(320, 640, 360, "quer")]
+    [InlineData(320, 360, 640, "hoch")]
+    [InlineData(320, 640, 360, "video")]
+    [InlineData(500, 640, 360, "quer")]
+    [InlineData(500, 360, 640, "hoch")]
+    [InlineData(500, 640, 360, "video")]
+    public void TheMediaPanelKeepsTheStageAndPostSeparateDuringRedocking(
+        int panelSize, int pictureWidth, int pictureHeight, string media) => BooruComponentDispatcher.Run(async () =>
     {
         Texts.Initialize();
         Texts.SetLanguage("en");
@@ -144,8 +146,8 @@ public sealed class MediaStageContractTests
             OpenGallery = (_, _) => Task.CompletedTask
         };
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
-        page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = panelWidth, TagList = false }, save: false);
-        Window window = new() { Content = page, Width = 1600, Height = 850, Classes = { MotionPolicy.OffClass } };
+        page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = panelSize, TagList = false }, save: false);
+        Window window = new() { Content = page, Width = 1916, Height = 1035, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show();
@@ -159,33 +161,78 @@ public sealed class MediaStageContractTests
                 return page.PanelTask.IsCompleted && panel.Picture.Source != null && panel.Picture.Bounds.Width > 0;
             }, "the Media panel picture");
             await page.PanelTask;
-            window.UpdateLayout();
 
             MediaPostDock dock = Assert.IsType<MediaPostDock>(page.PostDock);
             MediaStageBar bar = dock.StageBar;
-            AssertBarContract(bar, $"Media panel {panelWidth}");
-            Assert.Same(bar[MediaStageSlot.Post], dock.Toggle);
-            Assert.NotNull(bar.More);
-            Assert.Equal("1 / 2", bar.Position.Text);
+            dock.Describe("877", "/g/", "Synthetic thread", "2h", 1);
+            dock.SetSummary(1, "Synthetic post with an attachment");
+            // Exercise the video fitting decorator with a known poster and aspect. The native run exercises playback.
+            bool video = media == "video";
+            if (video) panel.SetVideoFrameAspect((double)pictureWidth / pictureHeight);
 
-            Rect card = Bounds(panel.Card, panel);
-            Rect barRect = Bounds(bar, panel);
-            Rect picture = Bounds(panel.Picture, panel);
-            Assert.True(card.Height > 0 && card.Bottom <= barRect.Top + 0.5, $"stage {card} overlaps the bar {barRect}");
-            Assert.True(barRect.Top - card.Bottom < 1, $"a gap {barRect.Top - card.Bottom} stays between stage and bar");
-            Assert.True(card.Top <= DockStageMetrics.HeaderHeight + 1, $"the stage starts at {card.Top}, not under the 48 DIP header");
-            Assert.True(card.Inflate(0.5).Contains(picture), $"picture {picture} is cut by the stage {card}");
-            double fitted = Math.Min(card.Width / pictureWidth, card.Height / pictureHeight);
-            Assert.True(Math.Abs(picture.Width - pictureWidth * fitted) < 2 || Math.Abs(picture.Height - pictureHeight * fitted) < 2,
-                $"the picture {picture} does not fill one axis of {card}");
-            Assert.True(Math.Abs(picture.Center.X - card.Center.X) < 1.5 && Math.Abs(picture.Center.Y - card.Center.Y) < 1.5,
-                $"the picture {picture} is not centred in {card}");
-            Capture(window, $"media-{panelWidth}-{(pictureWidth > pictureHeight ? "quer" : "hoch")}");
-            // No coloured frame around the picture (R50 finding 7): no visible own border inside the stage card.
-            Assert.DoesNotContain(panel.Card.GetVisualDescendants().OfType<Border>(), border => border.IsEffectivelyVisible
-                && border.TemplatedParent == null && border.BorderThickness != default);
+            foreach ((string edge, MediaPanelSide side, bool bottom) in new[]
+            {
+                ("rechts", MediaPanelSide.Right, false), ("unten", MediaPanelSide.Right, true),
+                ("links", MediaPanelSide.Left, false), ("rechts", MediaPanelSide.Right, false)
+            })
+            {
+                page.ApplyLayout(page.PageLayout with { PanelSide = side }, save: false);
+                page.RestorePanelDock(bottom ? MediaSidebarPlacement.Bottom : MediaSidebarPlacement.Right, panelSize);
+                foreach (bool expanded in new[] { false, true })
+                {
+                    dock.SetExpanded(expanded);
+                    ContextGestures.Settle(window);
+                    Assert.Same(panel, page.Panel);
+                    Assert.Same(dock, page.PostDock);
+                    Assert.Equal(bottom, page.IsPanelAtBottom);
+                    if (!bottom)
+                    {
+                        Assert.Equal(panelSize, panel.Bounds.Width, 0);
+                        Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
+                    }
+                    else Assert.Equal(panelSize, panel.Bounds.Height, 0);
+
+                    string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
+                    AssertBarContract(bar, state);
+                    Assert.Same(bar[MediaStageSlot.Post], dock.Toggle);
+                    Assert.Contains(bar.Occurrences, bar.VisibleControls());
+                    Assert.Equal("1 / 2", bar.Position.Text);
+                    Rect header = Bounds(panel.HeaderRow, panel);
+                    Rect card = Bounds(panel.Card, panel);
+                    Rect barRect = Bounds(bar, panel);
+                    Rect picture = Bounds(video ? panel.Frame : panel.Picture, panel);
+                    Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
+                    Assert.InRange(card.Top - header.Bottom, -0.5, 0.5);
+                    Assert.True(card.Height > 0 && Math.Abs(card.Bottom - barRect.Top) <= 0.5,
+                        $"{state}: stage {card} must end at bar {barRect}");
+                    if (expanded && bottom)
+                        Assert.InRange(post.Left - barRect.Right, WorkspaceMetrics.Space8 - 0.5, WorkspaceMetrics.Space8 + 0.5);
+                    else
+                        Assert.InRange(post.Top - barRect.Bottom, -0.5, 0.5);
+                    Assert.True(picture.Width > 0 && picture.Height > 0 && card.Inflate(0.5).Contains(picture),
+                        $"{state}: picture {picture} must be inside stage {card}");
+                    double fitted = Math.Min(card.Width / pictureWidth, card.Height / pictureHeight);
+                    Assert.InRange(picture.Width, pictureWidth * fitted - 2, pictureWidth * fitted + 2);
+                    Assert.InRange(picture.Height, pictureHeight * fitted - 2, pictureHeight * fitted + 2);
+                    Assert.InRange(picture.Center.X, card.Center.X - 1.5, card.Center.X + 1.5);
+                    Assert.InRange(picture.Center.Y, card.Center.Y - 1.5, card.Center.Y + 1.5);
+                    Assert.DoesNotContain(panel.Card.GetVisualDescendants().OfType<Border>(), border => border.IsEffectivelyVisible
+                        && border.TemplatedParent == null && border.BorderThickness != default);
+                    if (expanded)
+                    {
+                        Assert.Equal(dock.Read.Bounds.Width, dock.Occurrences.Bounds.Width, 1);
+                        Assert.InRange(dock.Read.Bounds.Height, 31.5, 32.5);
+                        Assert.InRange(dock.Occurrences.Bounds.Height, 31.5, 32.5);
+                    }
+                    if (!video) Capture(window, $"media-{state}");
+                }
+            }
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
     });
 
     internal static void Capture(Window window, string name)

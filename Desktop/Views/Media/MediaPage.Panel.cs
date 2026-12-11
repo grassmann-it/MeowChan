@@ -245,7 +245,7 @@ public sealed partial class MediaPage
         panel.AttachMediaPostDock(CreatePanelPostDock);
         panel.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
         panel.ConfigurePostOccurrenceOverflow(
-            () => _stageOccurrences?.IsVisible == false && _panelRow?.Tile.IsGroup == true,
+            () => _stageOccurrences?.IsHitTestVisible == false && _panelRow?.Tile.IsGroup == true,
             () => ShowPostOccurrences(panel.SettingsButton));
         // Media sidebar placement lives solely in MediaLayoutMenu (unified Left / Right / Bottom / Automatic group).
         panel.ConfigureInfo(_panelPreferences);

@@ -743,6 +743,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void PositionBars()
     {
+        if (_mediaPostDock != null) Grid.SetRow(_bottomColumns, 0);
         bool overlay = UseOverlayBars;
         Panel head = overlay ? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
