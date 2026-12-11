@@ -91,7 +91,7 @@ internal static class PerformanceCatalog
 
         ("perf.disk.title", "Disk I/O per minute", "Datenträger-I/O pro Minute"),
         ("perf.disk.read", "App reads / min", "Lesen (App) / Min."),
-        ("perf.disk.process", "Total disk read (process): {0}", "Disk-Read gesamt (Prozess): {0}"),
+        ("perf.disk.process", "Total disk read (process): {0}", "Lesen gesamt (Prozess): {0}"),
         ("perf.disk.sqliteEstimate", "SQLite reads (estimate, including cached pages). Archive index {0}, journal {1}, catalog {2}.", "SQLite-Lesezugriffe (Schätzung, einschließlich Cache-Treffern des Betriebssystems). Archivindex {0}, Journal {1}, Katalog {2}."),
         ("perf.disk.unattributedEstimate", "Unattributed after SQLite estimate: {0}", "Nach SQLite-Schätzung ohne Zuordnung: {0}"),
         ("perf.disk.unattributed", "Unattributed: {0}", "Davon nicht zugeordnet: {0}"),
