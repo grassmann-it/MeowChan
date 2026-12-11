@@ -220,18 +220,20 @@ public sealed class QuickTagStripFitTests : IDisposable
             int Row(string suffix) => Grid.GetRow(Child(suffix));
             Assert.True(Row("Field") < Row("Body"), "the assigned block follows the field");
             Assert.True(Row("Body") < Row("SuggestionArea"), "assigned tags come before the suggestions");
-            Assert.True(Row("SuggestionArea") < Row("Status") && Row("Status") < Row("Actions"));
+            Assert.True(Row("SuggestionArea") < Row("StatusRow") && Row("StatusRow") < Row("Actions"));
             Assert.Equal(new GridLength(32), layout.RowDefinitions[0].Height);
             Assert.All(layout.RowDefinitions.Skip(1), row => Assert.Equal(GridUnitType.Auto, row.Height.GridUnitType));
             Assert.Equal(GridUnitType.Auto, layout.RowDefinitions[Row("Body")].Height.GridUnitType);
             Grid area = Assert.IsType<Grid>(Child("SuggestionArea"));
-            Assert.Equal(2, Grid.GetRow(surface.MoreButton));
+            // r92: "More…" sits in the heading row of the suggestions (column 2), the stamp in row 2 under the chips.
+            Assert.Equal(2, Grid.GetColumn(surface.MoreButton));
+            Assert.Equal(2, Grid.GetRow(surface.StampButton));
             Assert.All(area.RowDefinitions, row => Assert.Equal(GridUnitType.Auto, row.Height.GridUnitType));
             Assert.IsType<Border>(Child("Body"));
             Assert.IsType<Border>(area.Children.Single(child => Grid.GetRow(child) == 1));
             Assert.Equal(Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
             Assert.Equal(Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, scroll.HorizontalScrollBarVisibility);
-            Assert.Equal(Avalonia.Layout.VerticalAlignment.Bottom, surface.MoreButton.VerticalAlignment);
+            Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, surface.MoreButton.VerticalAlignment);
         }
     }
 }

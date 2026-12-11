@@ -839,9 +839,12 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.Equal("Close", AutomationProperties.GetName(surface.CloseButton));
             Assert.Equal("Close · Esc", ToolTip.GetTip(surface.CloseButton));
             Assert.Equal(HorizontalAlignment.Stretch, surface.Footer.HorizontalAlignment); // the tag editor sits at the right edge of the row
-            Assert.Equal(new Control[] { surface.UndoButton, surface.StampButton, surface.AdvancedButton }, surface.Footer.Children.ToArray());
+            // r92: the footer keeps the command that leaves the editor; Undo sits in the status row, the stamp under the suggestions.
+            Assert.Equal(new Control[] { surface.AdvancedButton }, surface.Footer.Children.ToArray());
+            Assert.Same(surface.StatusRow, surface.UndoButton.Parent);
             Assert.DoesNotContain(surface.CloseButton, surface.Footer.Children);
             Assert.False(surface.UndoButton.IsEnabled); // nothing to undo yet
+            Assert.False(surface.UndoButton.IsVisible);
             Assert.Equal("Tags · 1699999999123.jpg", surface.Title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, surface.Title.TextTrimming);
 
@@ -871,9 +874,11 @@ public sealed class QuickTagSurfaceTests : IDisposable
         using (session)
         using (surface)
         {
-            Button[] buttons = { surface.UndoButton, surface.StampButton, surface.AdvancedButton };
-            string[] icons = { "corner-up-left", "check-square", "external-link" };
-            string[] texts = { Texts.T("tags.quick.undo"), Texts.T("tags.quick.stamp.button"), Texts.T("tags.quick.advanced") };
+            // r92: only the editor command stays in the footer; Undo and the stamp live in the flow (QuickTagFieldActionsTests).
+            Button[] buttons = { surface.AdvancedButton };
+            string[] icons = { "external-link" };
+            string[] texts = { Texts.T("tags.quick.advanced") };
+            Assert.Equal(("corner-up-left", Texts.T("tags.quick.undo")), surface.FooterLabelOf(surface.UndoButton));
             void AssertLabels()
             {
                 for (int index = 0; index < buttons.Length; index++)
@@ -899,10 +904,10 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.False(surface.FooterStacked);
             Assert.Equal(HorizontalAlignment.Stretch, surface.Footer.HorizontalAlignment);
             Assert.Single(surface.Footer.RowDefinitions);
-            Assert.Equal(3, surface.Footer.ColumnDefinitions.Count);
-            Assert.Equal(new[] { 0, 1, 2 }, buttons.Select(Grid.GetColumn));
+            Assert.Single(surface.Footer.ColumnDefinitions);
+            Assert.Equal(new[] { 0 }, buttons.Select(Grid.GetColumn));
             Assert.All(buttons, button => Assert.Equal(0, Grid.GetRow(button)));
-            Assert.Equal(new[] { HorizontalAlignment.Left, HorizontalAlignment.Left, HorizontalAlignment.Right }, buttons.Select(button => button.HorizontalAlignment));
+            Assert.Equal(new[] { HorizontalAlignment.Right }, buttons.Select(button => button.HorizontalAlignment));
             AssertLabels();
 
             // Side panel width (the default panel is 320 dip wide): one column, one button per line, each at full width, 8 dip apart.
@@ -910,13 +915,13 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.True(surface.FooterStacked);
             Assert.Equal(HorizontalAlignment.Stretch, surface.Footer.HorizontalAlignment);
             Assert.Single(surface.Footer.ColumnDefinitions);
-            Assert.Equal(3, surface.Footer.RowDefinitions.Count);
-            Assert.Equal(new[] { 0, 1, 2 }, buttons.Select(Grid.GetRow));
+            Assert.Single(surface.Footer.RowDefinitions);
+            Assert.Equal(new[] { 0 }, buttons.Select(Grid.GetRow));
             Assert.All(buttons, button => Assert.Equal(0, Grid.GetColumn(button)));
             Assert.All(buttons, button => Assert.Equal(HorizontalAlignment.Stretch, button.HorizontalAlignment));
             Assert.Equal(8, surface.Footer.RowSpacing);
             Assert.Equal(0, surface.Footer.ColumnSpacing);
-            Assert.Equal(buttons, surface.Footer.Children.ToArray()); // the tab order stays undo, stamp, editor
+            Assert.Equal(buttons, surface.Footer.Children.ToArray());
             AssertLabels();
 
             // Back to the row from the compact width on; a width of 0 (not laid out yet) changes nothing.
@@ -1060,7 +1065,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         using (surface)
         {
             Assert.Equal(("corner-up-left", "Rückgängig"), surface.FooterLabelOf(surface.UndoButton));
-            Assert.Equal(("check-square", "Stempel"), surface.FooterLabelOf(surface.StampButton));
+            Assert.False(surface.StampButton.IsVisible); // r92: an empty stamp takes no room in the flyout
             Assert.Equal(("external-link", "Tags bearbeiten…"), surface.FooterLabelOf(surface.AdvancedButton));
             Assert.Equal("Letzte Tagänderung rückgängig machen · Strg+Z", ToolTip.GetTip(surface.UndoButton));
             Assert.Equal("Den vollständigen Tagdialog öffnen, um Fundstellen zu wählen, zu sortieren und lange Listen zu durchsuchen", ToolTip.GetTip(surface.AdvancedButton));
@@ -1245,7 +1250,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
             "a size change caused by the refresh's own layout starts no debounce timer");
         // The fit asks for the configured count as its minimum, and a measured size is kept per width.
         string fit = Between(source, "private void ApplyFit()", "private StripItem EnsureItem(");
-        Assert.Contains("new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows)", fit);
+        Assert.Contains("new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows)", fit);
         Assert.Contains("QuickTagStripFit.NeedsMeasure(item.Measured, item.MeasuredWidth, width)", fit);
         Assert.Contains("item.MeasuredWidth = width;", fit);
         Assert.DoesNotContain("QuickTagOptions.NumberedSuggestions", fit);

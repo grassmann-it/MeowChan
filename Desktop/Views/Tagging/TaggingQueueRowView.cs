@@ -210,12 +210,12 @@ internal sealed class TaggingQueueRowView : Grid
         string? icon = row?.StateIcon;
         if (icon != _shownIcon) { _shownIcon = icon; _stateIcon.Content = icon == null ? null : CommandBindings.IconFromKey(icon, 14); }
         _state.Text = row?.StateText;
-        (bool favorite, int? rating, string? decisions) = row != null && _decisionOf != null ? _decisionOf(row.Item) : default;
+        (bool favorite, int? rating, _) = row != null && _decisionOf != null ? _decisionOf(row.Item) : default;
         _favoriteMark.IsVisible = favorite;
         _ratingMark.IsVisible = _ratingValue.IsVisible = rating.HasValue;
         if (favorite) _favoriteMark.Content ??= CommandBindings.TintedIcon("heart-filled", 12, FavoriteStar.Token);
         if (rating.HasValue) _ratingMark.Content ??= CommandBindings.TintedIcon("star-half", 12, RatingStar.Token);
         _ratingValue.Text = rating?.ToString(Localization.Texts.Culture);
-        ToolTip.SetTip(_name, decisions == null ? row?.Name : row?.Name + " · " + decisions);
+        // r92: no tip of its own: the name cell (TrimTipTextBlock) shows the full name only while it is shortened; the decisions are in the row's help text.
     }
 }

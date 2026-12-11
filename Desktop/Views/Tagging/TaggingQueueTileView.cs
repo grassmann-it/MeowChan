@@ -23,7 +23,8 @@ internal sealed class TaggingQueueTileView : Border
     private readonly TaggingTileBadges _badges = new(fixedSlot: true);
     private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected", keepLayout: true);
     private readonly TranslateTransform _checkOffset = new();
-    private readonly TextBlock _name = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+    // r92: the name shows its full text as a tip only while it is shortened; the tile itself has no tip (the long row sentence is its accessible name).
+    private readonly TextBlock _name = new TrimTipTextBlock { MaxLines = 1 };
     // The number is a caption (MB1b): "#3", semibold and marked where "continue" starts.
     private readonly TextBlock _number = new() { MaxLines = 1, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } };
     private readonly TaggingQueueNextMarker _next = new();
@@ -115,7 +116,6 @@ internal sealed class TaggingQueueTileView : Border
         // The row's sentence plus the badges' sentence (kept by the badges until the state or the language changes).
         string description = _badges.Description;
         string? name = row == null ? null : description.Length == 0 ? row.AccessibleName : row.AccessibleName + ", " + description;
-        ToolTip.SetTip(this, name);
         AutomationProperties.SetName(this, name);
     }
 

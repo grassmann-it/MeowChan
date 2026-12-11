@@ -195,7 +195,8 @@ public sealed class DockedMediaFlyoutTests
         if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
         {
             AssertDockPopup(popup.Frame, star, sidebar, sidebar.PopupHeader, 320);
-            Assert.InRange(Math.Abs(surface.UndoButton.Bounds.Width - surface.StampButton.Bounds.Width), 0, 1);
+            // r92: nothing to undo and an empty stamp take no room in the flyout (no grey boxes).
+            Assert.False(surface.UndoButton.IsVisible || surface.StampButton.IsVisible);
         }
         surface.Suggestions = new DelegateQuickTagSuggestions(request =>
             [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Recent, 4)]);
