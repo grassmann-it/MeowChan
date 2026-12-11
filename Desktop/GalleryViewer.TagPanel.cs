@@ -625,6 +625,12 @@ internal sealed partial class GalleryViewer
             case TagKeyAction.FocusField:
                 _tagSurface!.FocusFieldWithoutScrolling();
                 break;
+            case TagKeyAction.TypeIntoField:
+                if (TextEntryKeys.TextOf(e, ShortcutService.Current.Platform) is { } text)
+                    e.Handled = _tagSurface!.TypeIntoField(text);
+                else
+                    _tagSurface!.FocusFieldWithoutScrolling(); // Leave IME and keys without a symbol to native input.
+                return true;
             case TagKeyAction.Blocked:
                 if (!_announcedBlockedTagKey)
                 {

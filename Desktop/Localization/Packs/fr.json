@@ -6809,6 +6809,7 @@
     "tagging.status.undoGone": "Rien n’a été annulé : cette entrée n’est plus dans la file d’étiquetage.",
     "tagging.status.group": "Groupe « {0} ».",
     "tagging.status.missing": "« {0} » n’est plus dans la file d’étiquetage ; rien n’a été modifié.",
+    "tagging.status.finishDraft": "Terminez la saisie et ajoutez le tag avant de marquer cet élément comme terminé.",
     "tagging.status.failed": "La décision n’a pas été enregistrée : {0}",
     "tagging.help.heading": "Mode étiquetage",
     "tagging.help.note": "{0} et {1} font défiler sans décider. Échap ferme d’abord le panneau des étiquettes, puis le mode étiquetage ; le parcours suivant reprend au dernier média affiché. {2} annule étiquettes, favori, note et décisions, de la plus récente à la plus ancienne.",

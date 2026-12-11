@@ -190,6 +190,7 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
         if (_editor != null) _editor.PropertyChanged += OnEditorProperty;
     }
     private TextBox? Editor() => _editor ?? this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+    internal string? DraftText => Editor() is { } editor ? editor.Text : Text;
     private bool _placingCaret;
     private void PlaceCaret(int start, int end)
     {

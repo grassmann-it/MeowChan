@@ -1685,15 +1685,15 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// write only the text that was written is cleared: what the user typed meanwhile for the next tag stays in the field.
     /// False when the draft stays in the field (a write is running or the name was refused).
     /// </summary>
-    internal async Task<bool> AddTypedAsync(bool thenNext = false)
+    internal async Task<bool> AddTypedAsync(bool thenNext = false, bool deferWhenBusy = true)
     {
         if (!MayEditTarget) return false;
-        string name = _input.Text ?? string.Empty;
+        string name = _input.DraftText ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(name))
         {
             if (!_session.Ready)
             {
-                if (_session.Snapshot != null) _deferredAdd = (name, thenNext);
+                if (deferWhenBusy && _session.Snapshot != null) _deferredAdd = (name, thenNext);
                 return false;
             }
             CancellationToken token = WriteToken;
@@ -1701,7 +1701,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             if (!await Guard(() => _session.AddAsync(name, token), "tags.quick.add")
                 || _disposed || token.IsCancellationRequested || _session.Status.IsError
                 || !ReferenceEquals(target, _session.Target)) return false;
-            if (string.Equals(_input.Text, name, StringComparison.Ordinal)) _input.Text = string.Empty;
+            if (string.Equals(_input.DraftText, name, StringComparison.Ordinal)) _input.Text = string.Empty;
         }
         if (thenNext) NavigationRequested?.Invoke(QuickTagNavigation.Next);
         return true;
@@ -1722,7 +1722,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// Takes over the typed name like Enter, without moving on (the tagging mode's Ctrl+Enter then finishes the medium itself). False when
     /// the draft stays in the field: a write is running or the name was refused.
     /// </summary>
-    internal Task<bool> CommitTypedAsync() => AddTypedAsync();
+    internal Task<bool> CommitTypedAsync(bool deferWhenBusy = true) => AddTypedAsync(deferWhenBusy: deferWhenBusy);
 
     private async void OnSuggestionClick(object? sender, RoutedEventArgs e)
     {

@@ -6815,6 +6815,7 @@
     "tagging.status.undoGone": "Nulla annullato: quella voce non è più nella coda di tagging.",
     "tagging.status.group": "Gruppo «{0}».",
     "tagging.status.missing": "«{0}» non è più nella coda di tagging; non è stato cambiato nulla.",
+    "tagging.status.finishDraft": "Completa l’inserimento e aggiungi il tag prima di contrassegnare questo elemento come completato.",
     "tagging.status.failed": "La decisione non è stata salvata: {0}",
     "tagging.help.heading": "Modalità tagging",
     "tagging.help.note": "{0} e {1} scorrono senza decidere. Esc chiude prima il pannello dei tag, poi la modalità tagging; il giro successivo riprende dall’ultimo media mostrato. {2} annulla tag, preferito, valutazione e decisioni, dal più recente.",

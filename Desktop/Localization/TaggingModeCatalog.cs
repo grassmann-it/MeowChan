@@ -40,6 +40,7 @@ internal static class TaggingModeCatalog
         ("tagging.status.undone.skipped", "Taken back: “{0}” is skipped again.", "Zurückgenommen: „{0}“ ist wieder übersprungen."),
         ("tagging.status.undoGone", "Nothing taken back: that entry is no longer in the tagging queue.", "Nichts zurückgenommen: Dieser Eintrag ist nicht mehr in der Tagging-Warteschlange."),
         ("tagging.status.missing", "“{0}” is no longer in the tagging queue; nothing was changed.", "„{0}“ ist nicht mehr in der Tagging-Warteschlange; es wurde nichts geändert."),
+        ("tagging.status.finishDraft", "Finish entering and adding the tag before marking this item done.", "Schließe die Tag-Eingabe ab und füge den Tag hinzu, bevor du dieses Medium als erledigt markierst."),
         ("tagging.status.failed", "The decision was not saved: {0}", "Die Entscheidung wurde nicht gespeichert: {0}"),
         ("tagging.help.heading", "Tagging mode", "Tagging-Modus"),
         ("tagging.help.note", "{0} and {1} move without deciding. Esc closes the tag panel first, then the tagging mode; the next walk continues at the medium shown last. {2} takes back tags, favorite, rating and decisions, newest first.", "{0} und {1} blättern, ohne zu entscheiden. Esc schließt zuerst das Tag-Panel, dann den Tagging-Modus; der nächste Durchgang setzt beim zuletzt gezeigten Medium fort. {2} nimmt Tags, Favorit, Bewertung und Entscheidungen zurück, die neueste zuerst.")

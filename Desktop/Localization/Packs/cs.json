@@ -6877,6 +6877,7 @@
     "tagging.status.undoGone": "Nic nebylo vráceno: tato položka už ve frontě štítkování není.",
     "tagging.status.group": "Skupina „{0}“.",
     "tagging.status.missing": "„{0}“ už ve frontě štítkování není; nic se nezměnilo.",
+    "tagging.status.finishDraft": "Než položku označíte jako hotovou, dokončete zadávání štítku a přidejte ho.",
     "tagging.status.failed": "Rozhodnutí nebylo uloženo: {0}",
     "tagging.help.heading": "Režim štítkování",
     "tagging.help.note": "{0} a {1} listují bez rozhodnutí. Esc nejprve zavře panel štítků, potom režim štítkování; další průchod pokračuje u naposledy zobrazeného média. {2} vrací štítky, oblíbené, hodnocení a rozhodnutí od nejnovějšího.",

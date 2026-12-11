@@ -6688,6 +6688,7 @@
     "tagging.status.undoGone": "취소한 것이 없습니다: 해당 항목이 더 이상 태그 지정 대기열에 없습니다.",
     "tagging.status.group": "그룹 “{0}”.",
     "tagging.status.missing": "“{0}”은(는) 더 이상 태그 지정 대기열에 없습니다. 아무것도 변경하지 않았습니다.",
+    "tagging.status.finishDraft": "이 항목을 완료로 표시하기 전에 태그 입력을 마치고 추가하세요.",
     "tagging.status.failed": "결정을 저장하지 못했습니다: {0}",
     "tagging.help.heading": "태그 지정 모드",
     "tagging.help.note": "{0}와(과) {1}은(는) 결정 없이 이동합니다. Esc는 먼저 태그 패널을 닫고, 그다음 태그 지정 모드를 끝냅니다. 다음 둘러보기는 마지막으로 표시한 미디어부터 이어집니다. {2}은(는) 태그, 즐겨찾기, 평가, 결정을 최신 순으로 실행 취소합니다.",

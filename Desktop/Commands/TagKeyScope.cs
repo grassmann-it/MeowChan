@@ -7,7 +7,7 @@ using MeowChan.Desktop.Controls;
 namespace MeowChan.Desktop.Commands;
 
 internal enum TagKeyLayer { Field, Chip, Strip, Picture }
-internal enum TagKeyAction { Text, Surface, QuickTag, Walk, Rating, Playback, FocusField, Blocked, PassToGallery }
+internal enum TagKeyAction { Text, Surface, QuickTag, Walk, Rating, Playback, FocusField, TypeIntoField, Blocked, PassToGallery }
 
 internal readonly record struct TagKeyDecision(TagKeyAction Action, string? CommandId = null, QuickTagKeyRoute Route = default, int Stars = 0);
 
@@ -43,7 +43,8 @@ internal static class TagKeyScope
         QuickTagKeys.FieldOwnsCharacter(key, platform);
 
     internal static TagKeyDecision Classify(bool scopeActive, TagKeyLayer layer, bool fieldEmpty, bool composing, bool listOpen,
-        KeyEventArgs key, EffectiveShortcutBindings bindings, string context = "gallery", bool walkActive = false, bool navigation = true)
+        KeyEventArgs key, EffectiveShortcutBindings bindings, string context = "gallery", bool walkActive = false, bool navigation = true,
+        bool video = false)
     {
         if (!scopeActive) return new(TagKeyAction.PassToGallery);
         bool inField = layer == TagKeyLayer.Field;
@@ -82,6 +83,13 @@ internal static class TagKeyScope
             return new(TagKeyAction.FocusField, QuickTagCommands.FocusField);
         if (navigation && key.Key == Key.Tab && key.KeyModifiers == KeyModifiers.None)
             return new(TagKeyAction.FocusField);
+        if (navigation && walkActive && TextEntryKeys.TypesText(key, bindings.Platform)
+            && !CommandCatalog.All.Any(command =>
+                (UsesGalleryPicture(command.Id) && (video || !command.Id.StartsWith("video.", StringComparison.Ordinal))
+                    && bindings.Matches(key, command.Id, context))
+                || EffectiveShortcutBindings.ExecutionContexts(command.Id).Contains(WalkContext, StringComparer.Ordinal)
+                    && bindings.Matches(key, command.Id, WalkContext)))
+            return new(TagKeyAction.TypeIntoField);
         if (navigation)
             foreach (string command in BlockedInScope)
                 if (bindings.Matches(key, command, context)) return new(TagKeyAction.Blocked, command);

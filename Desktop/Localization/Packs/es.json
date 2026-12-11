@@ -6809,6 +6809,7 @@
     "tagging.status.undoGone": "No se deshizo nada: esa entrada ya no está en la cola de etiquetado.",
     "tagging.status.group": "Grupo «{0}».",
     "tagging.status.missing": "«{0}» ya no está en la cola de etiquetado; no se cambió nada.",
+    "tagging.status.finishDraft": "Termina de escribir y añade la etiqueta antes de marcar este elemento como hecho.",
     "tagging.status.failed": "La decisión no se guardó: {0}",
     "tagging.help.heading": "Modo de etiquetado",
     "tagging.help.note": "{0} y {1} avanzan sin decidir. Esc cierra primero el panel de etiquetas y después el modo de etiquetado; el siguiente recorrido continúa en el último medio mostrado. {2} deshace etiquetas, favorito, valoración y decisiones, empezando por la más reciente.",

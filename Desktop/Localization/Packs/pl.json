@@ -6877,6 +6877,7 @@
     "tagging.status.undoGone": "Nic nie cofnięto: tego wpisu nie ma już w kolejce tagowania.",
     "tagging.status.group": "Grupa „{0}”.",
     "tagging.status.missing": "„{0}” nie ma już w kolejce tagowania; nic nie zmieniono.",
+    "tagging.status.finishDraft": "Dokończ wpisywanie i dodaj tag, zanim oznaczysz ten element jako ukończony.",
     "tagging.status.failed": "Decyzja nie została zapisana: {0}",
     "tagging.help.heading": "Tryb tagowania",
     "tagging.help.note": "{0} i {1} przewijają bez decyzji. Esc najpierw zamyka panel tagów, potem tryb tagowania; następne przejście zaczyna od ostatnio pokazanego medium. {2} cofa tagi, ulubione, ocenę i decyzje, od najnowszych.",
