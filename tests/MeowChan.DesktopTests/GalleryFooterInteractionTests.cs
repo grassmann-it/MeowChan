@@ -202,14 +202,21 @@ public sealed class GalleryFooterInteractionTests
                 }
                 if (width >= 1280)
                 {
-                    AssertBefore(viewer.OverflowButton, viewer.LayoutButton);
-                    AssertBefore(viewer.LayoutButton, panel);
+                    AssertBefore(album, viewer.LayoutButton);
+                    if (collectionFits) AssertBefore(collection, viewer.LayoutButton);
+                    AssertBefore(viewer.LayoutButton, viewer.OverflowButton);
                 }
 
                 Assert.True(album.Focus(NavigationMethod.Tab));
-                host.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-                host.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-                Assert.Same(collectionFits ? collection : viewer.OverflowButton, host.FocusManager!.GetFocusedElement());
+                if (collectionFits) TabTo(collection);
+                // Zoom, view and layout tools can sit between Collection and More.
+                Button[] trailing = toolbar.Children[2].GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable && button.IsTabStop
+                        && Bounds(button).Left > Bounds(collectionFits ? collection : album).Left)
+                    .OrderBy(button => Bounds(button).Left).ToArray();
+                Assert.Same(viewer.OverflowButton, trailing[^2]);
+                Assert.Same(panel, trailing[^1]);
+                foreach (Button button in trailing) TabTo(button);
                 CheckCollection();
                 BooruResultActionsTests.Click(album);
                 Assert.Same(owner.Entries[0], albumEntry);
@@ -241,6 +248,13 @@ public sealed class GalleryFooterInteractionTests
                 Assert.All(collectionEntries, item => Assert.Same(owner.Entries[0], item));
                 Assert.Same(owner.Entries[0], viewer.CurrentEntry);
                 Assert.True(viewer.IsEffectivelyVisible);
+
+                void TabTo(Button expected)
+                {
+                    host.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                    host.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                    Assert.Same(expected, host.FocusManager!.GetFocusedElement());
+                }
 
                 void CheckCollectionOnBar()
                 {
@@ -457,9 +471,16 @@ public sealed class GalleryFooterInteractionTests
         Assert.Equal(name, AutomationProperties.GetName(context));
         Assert.Equal(tip, ToolTip.GetTip(context));
 
-        // With enough room for some labels, a long label farther along the row must not suppress Info.
         BooruReviewTestPlatform.Resize(host, 2000);
-        Assert.Equal(info, Label(context));
+        Assert.Same(content, context.Content);
+        if (Label(context) is { } interimLabel) Assert.Equal(info, interimLabel);
+        else
+        {
+            // Recovering the label must fit beside the centred pager and leave the return reserve.
+            double sideRoom = toolbar.Bounds.Width - toolbar.Children[1].Bounds.Right - WorkspaceMetrics.Space8;
+            double unused = sideRoom - toolbar.Children[2].Bounds.Width;
+            Assert.True(unused < content.LabelWidth + ToolbarLabelTiers.LabelReturnRoom);
+        }
 
         BooruReviewTestPlatform.Resize(host, 2304);
         Assert.Same(content, context.Content);
