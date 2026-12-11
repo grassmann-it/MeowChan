@@ -75,7 +75,8 @@ internal sealed class ProfileRegistry
     private static string? Rooted(string root, params string[] parts) =>
         string.IsNullOrWhiteSpace(root) || !System.IO.Path.IsPathFullyQualified(root) ? null : System.IO.Path.Combine([root, .. parts]);
 
-    internal static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    internal static StringComparison PathComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     internal static bool SamePath(string left, string right) =>
         string.Equals(ProfileLease.NormalizeDirectory(left), ProfileLease.NormalizeDirectory(right), PathComparison);

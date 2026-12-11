@@ -13,6 +13,14 @@ public sealed class ProfileRegistryTests
 
     private static string Folder(TempDirectory temp, string name) => Path.Combine(temp.Path, name);
 
+    [Fact]
+    public void PathComparisonTreatsCaseVariantsAsTheSameOnWindowsAndMac()
+    {
+        using TempDirectory temp = new();
+        Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(),
+            ProfileRegistry.SamePath(Folder(temp, "Downloads"), Folder(temp, "downloads")));
+    }
+
     [Theory]
     [InlineData("""{"name":"Other"}""")]
     [InlineData("""{"path":"/other"}""")]
