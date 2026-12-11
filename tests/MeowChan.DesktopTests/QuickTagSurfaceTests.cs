@@ -59,7 +59,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
 
     [Theory]
     [InlineData(TagKeyLayer.Picture)]
-    [InlineData(TagKeyLayer.Writing)]
+    [InlineData(TagKeyLayer.Field)]
     public void LayerHelpWrapsAtSidebarWidth(TagKeyLayer layer) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -78,7 +78,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
             var labels = surface.GetVisualDescendants().OfType<TextBlock>().ToArray();
             TextBlock actions = Assert.Single(labels, label => label.Name == "QuickTagLayerActions");
             TextBlock escape = Assert.Single(labels, label => label.Name == "QuickTagLayerEscape");
-            Assert.Contains(layer == TagKeyLayer.Writing ? "Shift+1" : "1", actions.Text);
+            Assert.Contains(layer == TagKeyLayer.Field ? "Shift+1" : "1", actions.Text);
             Assert.Equal(Avalonia.Media.TextWrapping.Wrap, actions.TextWrapping);
             Assert.Equal(Avalonia.Media.TextWrapping.Wrap, escape.TextWrapping);
             Assert.All(actions.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
