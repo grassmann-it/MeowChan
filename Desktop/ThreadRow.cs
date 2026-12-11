@@ -348,6 +348,13 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public string NextCheckText { get; private set; } = string.Empty;
 
     /// <summary>The status cell's tooltip: the status details and, while waiting, the time to the next automatic check.</summary>
+    public bool StatusDotError => !IsHistorical && !_isPaused && (HasBlockingError || WorkSeverity == WorkStatusSeverity.Error);
+    public bool StatusDotWarning => !IsHistorical && !_isPaused && !StatusDotError
+        && (HasProblem || IsWaitingStatus);
+    public bool StatusDotSuccess => !IsHistorical && !_isPaused && !StatusDotError && !StatusDotWarning
+        && Activity is not (ThreadActivity.Stopped or ThreadActivity.SourceUnavailable)
+        && Snapshot.Work?.Intent != MeowChan.Persistence.WorkIntent.Suppressed;
+
     public string StatusTip => (Warmstart?.ConfirmedAtUtc ?? _legacyCapturedAt) is { } capturedAt
         ? DownloadsEarlyCatalog.T("snapshotStatus", TimestampText.Detail(capturedAt))
         : NextCheckText.Length == 0 ? StatusDetails : StatusDetails + Environment.NewLine + NextCheckText;

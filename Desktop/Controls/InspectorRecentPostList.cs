@@ -967,8 +967,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
     private sealed class Row : Grid, IDisposable
     {
-        private const int ThumbnailSize = 44;
-        private const double Space2 = 2;
+        private const int CompactThumbnailSize = 44;
+        private int ThumbnailSize => _owner.CompactReplies ? CompactThumbnailSize : WorkspaceMetrics.PostThumbnailEdge;
+        private const double Space2 = WorkspaceMetrics.Space2;
         private readonly InspectorRecentPostList _owner;
         private readonly TextBlock _metadata = new() { Classes = { "workspace-meta", "inspector-recent-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _number = new()
@@ -982,7 +983,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly TextBlock _excerpt = new() { TextWrapping = TextWrapping.Wrap, MaxLines = Config.InspectorExcerptLinesDefault, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Border _thumbnailFrame = new()
         {
-            Width = ThumbnailSize, Height = ThumbnailSize, Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0),
             ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, IsVisible = false
         };
         private readonly ImageBrush _thumbnail = new() { Stretch = Stretch.UniformToFill };
@@ -1011,10 +1011,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly ActionLabelRow _actions;
         private readonly ContextMenuHost _moreMenu;
         // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
-        private readonly WrapPanel _replies = new()
+        private readonly StackPanel _replies = new()
         {
-            Name = "RecentPostReplies", IsVisible = false,
-            ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4
+            Name = "RecentPostReplies", IsVisible = false, Spacing = WorkspaceMetrics.Space8
         };
         private InspectorReplyList? _shownReplies;
         private readonly Border _nested = new() { Name = "RecentPostNested", IsVisible = false };
@@ -1035,17 +1034,19 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _owner = owner;
             RowDefinitions = new RowDefinitions("Auto,Auto");
             Control summaryMeta = _metadata;
-            if (owner.CompactReplies)
+            _thumbnailFrame.Width = _thumbnailFrame.Height = ThumbnailSize;
+            if (owner.CompactReplies) _thumbnailFrame.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
+            if (owner.CompactReplies || owner.Classes.Contains("downloads-posts"))
             {
                 _metadata.Classes.Add("media-post-small");
                 _excerpt.Classes.Add("workspace-body-text");
-                _media.AutoplayOnSwap = false;
+                if (owner.CompactReplies) _media.AutoplayOnSwap = false;
                 Grid meta = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
                     Children = { _number, _metadata } };
                 SetColumn(_metadata, 1);
                 summaryMeta = meta;
             }
-            var summaryText = new StackPanel { Children = { summaryMeta, _excerpt } };
+            var summaryText = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { summaryMeta, _excerpt } };
             _disclosure.Children.Add(_chevron);
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
@@ -1053,8 +1054,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _thumbnailFrame.Child = _thumbnailPicture;
             _summary = new Grid
             {
-                Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
-                ColumnSpacing = WorkspaceMetrics.IconTextGap, Cursor = PointerCursors.Hand,
+                Name = "RecentPostSummary",
+                ColumnDefinitions = owner.CompactReplies ? new("Auto,*,Auto") :
+                    new ColumnDefinitions { new ColumnDefinition(new GridLength(ThumbnailSize)), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+                Background = Brushes.Transparent,
+                ColumnSpacing = owner.CompactReplies ? WorkspaceMetrics.IconTextGap : WorkspaceMetrics.Space12, Cursor = PointerCursors.Hand,
                 Children = { _thumbnailFrame, summaryText, _disclosure }
             };
             SetColumn(summaryText, 1);
@@ -1163,10 +1167,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     item.Focus();
                 }
             };
-            _nested.Classes.Add("inspector-nested-post");
-            _nested.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
-            _nested[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
-            _nested[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevated");
+            _nested.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
+            _nested.BorderThickness = new Thickness(WorkspaceMetrics.Space2, 0, 0, 0);
             _nested[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
             _nestedMeta.Classes.Add("tnum");
             var nestedHeader = new Grid
@@ -1208,6 +1210,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 Spacing = WorkspaceMetrics.Space8, IsVisible = false,
                 Children = { _subject, _media, _body, _nested, _replies, _actions, _replyHeading }
             };
+            if (owner.Classes.Contains("downloads-posts"))
+            {
+                Thickness inset = new(ThumbnailSize + WorkspaceMetrics.Space12, 0, 0, 0);
+                _subject.Margin = _body.Margin = _nested.Margin = _replies.Margin = inset;
+            }
             SetRow(_details, 1);
             Children.Add(_summary);
             Children.Add(_details);
@@ -1274,8 +1281,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private void RefreshPost()
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
-            _number.Text = post?.ReplyNumber;
-            _metadata.Text = _owner.CompactReplies || post == null ? post?.Metadata : post.Metadata + " · " + post.MediaCount;
+            bool separateSummaryNumber = _owner.Classes.Contains("downloads-posts");
+            _number.Text = separateSummaryNumber ? post?.SummaryNumber : post?.ReplyNumber;
+            _metadata.Text = separateSummaryNumber && post?.SummaryMeta != null ? post.SummaryMeta
+                : _owner.CompactReplies || post == null ? post?.Metadata : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
             _excerpt.MaxLines = _owner._excerptLines;
             _subject.Text = post?.Subject;
@@ -1332,7 +1341,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             AutomationProperties.SetName(NestedClose, Texts.T("detail.nestedClose"));
             ToolTip.SetTip(NestedOpen, Texts.T("detail.nestedOpen"));
             ToolTip.SetTip(NestedClose, Texts.T("detail.nestedClose"));
-            _nestedBody.MaxLines = _owner._quoteLines;
+            _nestedBody.MaxLines = Math.Min(2, _owner._quoteLines);
             ReaderBodyTextBlock.SetSpoilerMode(_nestedBody, _owner._spoilers);
             _nestedBody.IsVisible = post.Body.Text.Length > 0;
             _nestedBody.Document = post.Body;
@@ -1353,9 +1362,41 @@ internal sealed class InspectorRecentPostList : MountedListBox
             });
             foreach (InspectorReplyRef reply in list.Shown)
             {
-                Button button = new() { Classes = { "ghost", "tnum" }, Content = reply.Label, Tag = reply.Id };
+                TextBlock number = new()
+                {
+                    Text = "#" + reply.Id, Classes = { "media-post-small", "tnum" }, FontWeight = FontWeight.SemiBold,
+                    [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent")
+                };
+                TextBlock meta = new()
+                {
+                    Text = reply.Metadata, Classes = { "media-post-small", "workspace-meta" },
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                Grid.SetColumn(meta, 1);
+                Grid header = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { number, meta } };
+                TextBlock excerpt = new()
+                {
+                    Text = reply.Excerpt, IsVisible = reply.Excerpt.Length > 0, Classes = { "workspace-body-text" },
+                    TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                Button button = new()
+                {
+                    Classes = { "ghost", "inspector-reply-row" }, Tag = reply.Id,
+                    Content = new StackPanel { Children = { header, excerpt } },
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2),
+                    BorderThickness = new Thickness(WorkspaceMetrics.Space2, 0, 0, 0),
+                    CornerRadius = default, MinHeight = 0
+                };
                 AutomationProperties.SetName(button, Texts.T("detail.replyShow", reply.Id));
                 button.Click += OnReplyClicked;
+                MenuItem inline = new() { Header = Texts.T("detail.replyShow", reply.Id) };
+                inline.Click += (_, _) =>
+                {
+                    if (DataContext is InspectorRecentPost post && Item is { } item)
+                        _owner.NestedRequested?.Invoke(post.Id, reply.Id, item);
+                };
+                button.ContextMenu = new ContextMenu { Items = { inline } };
                 button.PointerEntered += (_, _) => _owner.ReplyHovered?.Invoke(reply.Id, button);
                 button.PointerExited += (_, _) => _owner.ReplyHovered?.Invoke(null, button);
                 _replies.Children.Add(button);
@@ -1371,8 +1412,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private void OnReplyClicked(object? sender, RoutedEventArgs e)
         {
             e.Handled = true;
-            if (sender is Button { Tag: string target } && DataContext is InspectorRecentPost post && Item is { } item)
-                _owner.NestedRequested?.Invoke(post.Id, target, item);
+            if (sender is Button { Tag: string target } && Item is { } item)
+                _owner.NestedReaderRequested?.Invoke(target, item);
         }
 
         /// <summary>The keyboard stops inside an opened reply, in order: the quoted post's buttons, the reply buttons, the reader button.</summary>

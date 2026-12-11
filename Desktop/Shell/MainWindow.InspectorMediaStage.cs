@@ -158,7 +158,7 @@ public partial class MainWindow
         var rows = InspectorMediaContent.RowDefinitions;
         bool beside = showStage && (bottom || slotSize.Width >= Config.InspectorStageRightSideBySideMinimumWidth);
         bool above = showStage && !beside;
-        bool stageOnRight = beside && !bottom;
+        bool stageOnRight = beside;
         _inspectorStageBeside = beside;
         _inspectorStageOnRight = stageOnRight;
         columns[0].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
@@ -183,12 +183,8 @@ public partial class MainWindow
 
         Grid.SetRow(InspectorMediaGrid, above ? 2 : 0);
         Grid.SetColumn(InspectorMediaGrid, beside && !stageOnRight ? 2 : 0);
-        InspectorMediaStageHost.Margin = stageOnRight ? new Thickness(WorkspaceMetrics.Space4, 0, 0, 0)
-            : beside ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
-            : above ? new Thickness(0, 0, 0, WorkspaceMetrics.Space4) : default;
-        InspectorMediaGrid.Margin = stageOnRight ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
-            : beside ? new Thickness(WorkspaceMetrics.Space4, 0, 0, 0)
-            : above ? new Thickness(0, WorkspaceMetrics.Space4, 0, 0) : default;
+        InspectorMediaStageHost.Margin = default;
+        InspectorMediaGrid.Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4);
         InspectorMediaGrid.Height = double.NaN;
         InspectorMediaGrid.VerticalAlignment = VerticalAlignment.Stretch;
 

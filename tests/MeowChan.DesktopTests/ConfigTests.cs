@@ -1052,8 +1052,8 @@ public sealed class ConfigTests
         Assert.Equal(1200, config.DownloadsInspectorDockWidth);
         config.DownloadsInspectorDockWidth = 0;
         Assert.Equal(288, config.DownloadsInspectorDockWidth);
-        Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
-        Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
+        Assert.Null(new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
+        Assert.Null(new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
     }
 
     [Theory]
@@ -1125,6 +1125,20 @@ public sealed class ConfigTests
     }
 
     [Fact]
+    public void TheAutomaticDockWidthAndAnExplicitLegacyDefaultRoundTripSeparately()
+    {
+        using TempDirectory directory = new();
+        Config config = new();
+        Assert.Null(config.DownloadsInspectorDockWidth);
+        config.SaveConfig(directory.Path);
+        Assert.Null(Config.LoadConfig(directory.Path).DownloadsInspectorDockWidth);
+
+        config.DownloadsInspectorDockWidth = 320;
+        config.SaveConfig(directory.Path);
+        Assert.Equal(320, Config.LoadConfig(directory.Path).DownloadsInspectorDockWidth);
+    }
+
+    [Fact]
     public void TheInspectorDockWidthSurvivesSaveReloadAndPortableExportAtTheNewMaximum()
     {
         using TempDirectory directory = new();
@@ -1145,8 +1159,8 @@ public sealed class ConfigTests
     [InlineData(720, 1920, 560)]
     [InlineData(288, 1920, 560)]
     [InlineData(559.8, 1920, 880)]
-    [InlineData(560, 1280, 794)]
-    [InlineData(794, 1280, 320)]
+    [InlineData(560, 1280, 792)]
+    [InlineData(792, 1280, 320)]
     public void TheSplitterDoubleClickCyclesThreeSizesWithinTheAvailableWidth(double current, double width, double expected) =>
         Assert.Equal(expected, MainWindow.NextInspectorDockWidth(current, width));
 

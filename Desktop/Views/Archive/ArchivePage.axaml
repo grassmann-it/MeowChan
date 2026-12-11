@@ -32,36 +32,47 @@
                 <ItemsControl ItemsSource="{Binding Replies}">
                     <ItemsControl.Styles>
                         <Style Selector="Button.reader-reply-card">
-                            <Setter Property="Background" Value="{DynamicResource Reader.Code}" />
+                            <Setter Property="Background" Value="Transparent" />
                             <Setter Property="BorderThickness" Value="0" />
-                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-                            <Setter Property="Padding" Value="8,4" />
+                            <Setter Property="Padding" Value="0" />
                             <Setter Property="MinHeight" Value="0" />
-                            <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+                            <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
                         </Style>
-                        <Style Selector="Button.reader-reply-card:pointerover /template/ ContentPresenter">
-                            <Setter Property="Background" Value="{DynamicResource Reader.Hover}" />
+                        <Style Selector="Rectangle.reader-reply-bar">
+                            <Setter Property="Fill" Value="{DynamicResource Workspace.Line.Strong}" />
                         </Style>
-                        <Style Selector="Button.reader-reply-card:pressed /template/ ContentPresenter">
-                            <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
+                        <Style Selector="Button.reader-reply-card:pointerover Rectangle.reader-reply-bar, ListBoxItem:selected Button.reader-reply-card Rectangle.reader-reply-bar">
+                            <Setter Property="Fill" Value="{DynamicResource Workspace.Accent}" />
                         </Style>
-                        <Style Selector="Button.reader-reply-card:focus-visible /template/ ContentPresenter">
-                            <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
-                            <Setter Property="BorderThickness" Value="2" />
+                        <Style Selector="Button.reader-reply-card:pointerover /template/ ContentPresenter, Button.reader-reply-card:pressed /template/ ContentPresenter">
+                            <Setter Property="Background" Value="Transparent" />
                         </Style>
                     </ItemsControl.Styles>
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Workspace.Space.8}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="desktop:ArchiveQuoteRow">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <Rectangle Width="4" RadiusX="2" RadiusY="2" Fill="{DynamicResource Reader.Link}" />
-                                <Button Grid.Column="1" Classes="reader-reply-card" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}"
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MaxWidth="{x:Static desktop:WorkspaceMetrics.PostReplyMaxWidth}" />
+                                </Grid.ColumnDefinitions>
+                                <Button Classes="reader-reply-card" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}"
                                         commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited"
-                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                        <TextBlock Text="{Binding ReplyCardHeader}" Classes="reader-meta" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding ReplyExcerpt}" Foreground="{DynamicResource Reader.Text}" IsVisible="{Binding HasReplyExcerpt}" TextWrapping="Wrap" />
-                                    </StackPanel>
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <Rectangle Classes="reader-reply-bar" Width="{StaticResource Workspace.Space.2}"
+                                                   IsHitTestVisible="False" />
+                                        <StackPanel Grid.Column="1" Margin="12,2,0,2" Spacing="{StaticResource Workspace.Space.2}">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                                <TextBlock Text="{Binding Label}" Foreground="{DynamicResource Workspace.Accent}"
+                                                           FontWeight="SemiBold" FontSize="{DynamicResource Workspace.Type.Small.Size}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding ReplyHeader}" Foreground="{DynamicResource Workspace.Muted}"
+                                                           FontSize="{DynamicResource Workspace.Type.Small.Size}" TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding ReplyExcerpt}" Foreground="{DynamicResource Workspace.Text}" IsVisible="{Binding HasReplyExcerpt}"
+                                                       FontSize="{DynamicResource Workspace.Type.Body.Size}" LineHeight="{DynamicResource Workspace.Type.Body.LineHeight}"
+                                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
                                 </Button>
                             </Grid>
                         </DataTemplate>

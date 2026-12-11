@@ -31,7 +31,7 @@ public partial class MainWindow
     private bool _workspaceInspectorOverlayStyle;
     private CoalescedUiUpdate? _workspaceRefresh;
     private string? _appliedWorkspaceMode;
-    private double _workspaceInspectorWidth;
+    private double? _workspaceInspectorWidth;
     private readonly BarebonesWindowGeometry _barebonesGeometry = new();
 
     private void InitializeWorkspace()
@@ -773,7 +773,6 @@ public partial class MainWindow
             WorkspaceNavigationButtons.IsVisible = true;
             // Keep the shared footer's height and padding from XAML in every view.
             Grid body = WorkspaceBody;
-            DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap);
             body.Margin = retainedErrorLayout
                 ? new Thickness(barebones ? density.SpaceControlGap : density.SpacePageInset, density.SpaceControlGap)
                 : density.PageInset;
@@ -784,7 +783,8 @@ public partial class MainWindow
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
             bool watchTab = IsDownloadsWatcherTab;
-            bool open = watchTab ? _downloadsWatcherDetailsOpen : _workspaceInspectorVisible;
+            bool anyRows = DownloadsTabs.SelectedIndex == 1 ? BoardsList.Count > 0 : UrlList.Count > 0;
+            bool open = watchTab ? _downloadsWatcherDetailsOpen : _workspaceInspectorVisible && (anyRows || !DownloadResultsCurrent);
             ThreadPreviewPlacement placement = _config.ThreadPreviewPlacement;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(placement, Bounds.Width, open, _downloadsAutoOnSide);
             bool bottom = slot == ThreadPreviewSlot.Bottom;
@@ -841,15 +841,30 @@ public partial class MainWindow
             double keepWidth = _keepDownloadsDockContent ? DownloadsActivePreviewMinimumWidth(bottom: false) : 0;
             inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
                 Math.Max(Config.DownloadsInspectorDockWidthDefault, keepWidth)) : double.NaN;
-            inspector.Margin = overlay && watchTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
+            if (!overlay) inspector.Margin = default;
+            ArrangeDownloadsIntake(bottom, overlay, watchTab, density.SpaceControlGap,
+                retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap);
             ArrangeDownloadsInspectorInset();
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
-            inspectorColumn.Width = new GridLength(docked ? Math.Max(_workspaceInspectorWidth, keepWidth) : 0);
+            inspectorColumn.Width = new GridLength(docked ? Math.Max(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width), keepWidth) : 0);
             RefreshDetailsToggleIcon();
         }
         finally { _updatingWorkspaceLayout = false; }
+    }
+
+    private void ArrangeDownloadsIntake(bool bottom, bool overlay, bool watchTab, double inset, double gap)
+    {
+        DownloadsIntakeSection.Classes.Set("joined-list", !bottom);
+        DownloadsIntakeSection.Padding = bottom ? default : new Thickness(inset, inset, inset, 0);
+        DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, bottom ? gap : 0);
+        if (!overlay) return;
+
+        // The narrow right overlay begins below the existing intake field, including its inline notices.
+        double top = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
+        if (watchTab) top += DownloadsListHeader.Bounds.Height;
+        WorkspaceInspector.Margin = new Thickness(0, top, 0, 0);
     }
 
     internal static double NextInspectorDockWidth(double current, double contentWidth)
@@ -866,7 +881,8 @@ public partial class MainWindow
     {
         if (_config.DownloadsLayoutLocked || !WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
         e.Handled = true;
-        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth, WorkspaceContentGrid.Bounds.Width));
+        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width),
+            WorkspaceContentGrid.Bounds.Width));
     }
 
     private void OpenWorkspaceDetails()

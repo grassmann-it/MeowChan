@@ -239,7 +239,8 @@ internal static class DownloadsInspectorChecks
             && window.SessionHost.Config.LastInspectorTab == InspectorDetailTab.Media, Details);
         ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
         string profile = window.SessionHost.Config.ProfileDirectory!;
-        double initialDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
+        double initialDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth
+            ?? ThreadPreviewRules.DefaultDockWidth(window.Bounds.Width);
         Require(Math.Abs(detailsColumn.ActualWidth - initialDockWidth) < 1,
             "The inspector did not apply the dock width from the profile.");
         GridLength originalWidth = detailsColumn.Width;
@@ -466,7 +467,7 @@ internal static class DownloadsInspectorChecks
         Control grip = window.FindControl<Control>("InspectorMediaStageGrip")!;
         ThreadPreviewPlacement originalPlacement = window.SessionHost.Config.ThreadPreviewPlacement;
         DetailsDockSize originalSize = window.SessionHost.Config.DownloadsDetailsDockSize;
-        double originalDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
+        double? originalDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
         try
         {
             foreach (var (bottom, wide, width, height) in new[]
@@ -487,7 +488,7 @@ internal static class DownloadsInspectorChecks
                 if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
                 await Program.WaitUntilAsync(() => tiles.IsEffectivelyVisible && tiles.SelectedIndex < 0
                     && tiles.ContainerFromIndex(0) is ListBoxItem { IsEffectivelyVisible: true }
-                    && Grid.GetRow(inspector) == (bottom ? 3 : 0),
+                    && Grid.GetRow(inspector) == (bottom ? 2 : 0),
                     () => $"Expected {(bottom ? "bottom" : "right")} dock, window={window.ClientSize}, row={Grid.GetRow(inspector)}, "
                         + $"mediaVisible={tiles.IsEffectivelyVisible}, selected={tiles.SelectedIndex}, items={tiles.ItemCount}.");
                 Require(!stage.IsEffectivelyVisible && !grip.IsEffectivelyVisible
@@ -498,7 +499,8 @@ internal static class DownloadsInspectorChecks
                 await Program.WaitUntilAsync(() => tiles.SelectedIndex == 0
                     && stage.IsEffectivelyVisible == wide && grip.IsEffectivelyVisible == wide
                     && Grid.GetRow(tiles) == (wide && !bottom ? 2 : 0)
-                    && Grid.GetColumn(tiles) == (wide && bottom ? 2 : 0));
+                    && Grid.GetColumn(tiles) == 0
+                    && Grid.GetColumn(stage) == (wide && bottom ? 2 : 0));
                 Require(tiles.ItemsPanelRoot is MediaTilePanel panel && panel.Columns < tiles.ItemCount,
                     "The Media tab lost its virtualized, multi-row grid.");
                 string layout = (bottom ? "bottom" : "right") + (wide ? "-wide" : "-narrow");

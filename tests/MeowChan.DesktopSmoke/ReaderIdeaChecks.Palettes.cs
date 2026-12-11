@@ -91,15 +91,15 @@ internal static partial class ReaderIdeaChecks
                 "A quote did not resolve to the selected reader link color.");
 
         Rectangle rail = card.GetVisualDescendants().OfType<Rectangle>()
-            .Single(rect => rect.IsEffectivelyVisible && rect.Width == 4);
-        Require(rail.Bounds is { Width: > 0, Height: > 0 } && rail.Opacity == 0.8
-            && ThemePresetChecks.Solid(rail.Fill) == Token(rail, "Reader.Link"), "The visible reply rail lost its 80% accent.");
+            .Single(rect => rect.IsEffectivelyVisible && rect.Classes.Contains("reader-reply-bar"));
+        Require(rail.Bounds is { Width: 2, Height: > 0 } && rail.Opacity == 1
+            && ThemePresetChecks.Solid(rail.Fill) == Token(rail, "Workspace.Accent"), "The selected reply lost its 2 DIP accent.");
         IBrush railBackdrop = ThemePresetChecks.Backdrop(rail);
         ThemePresetChecks.Readable(ThemePresetChecks.Composite(rail.Fill, railBackdrop, rail.Opacity), railBackdrop, $"{capture} reply rail", 3);
         ArchiveQuoteRow reply = row.Replies.Single();
         TextBlock replyHeader = card.GetVisualDescendants().OfType<TextBlock>()
-            .Single(text => text.Text == reply.ReplyCardHeader && text.IsEffectivelyVisible);
-        CheckText(replyHeader, ThemePresetChecks.Backdrop(replyHeader), "Reader.Muted", "reply card header");
+            .Single(text => text.Text == reply.ReplyHeader && text.IsEffectivelyVisible);
+        CheckText(replyHeader, ThemePresetChecks.Backdrop(replyHeader), "Workspace.Muted", "reply card header");
 
         Run spoiler = GetRun("sample spoiler");
         Require(body.HasHiddenSpoilers && body.SpoilerOutlineAreas.Count > 0

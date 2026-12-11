@@ -601,6 +601,22 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }, extraQuoteCases: true);
 
     [Fact]
+    public void ReplyRowOpensItsPostInTheReader() => RunAsync(async (window, downloads, recent) =>
+    {
+        await OpenByKeyboardAsync(window, downloads, recent, downloads.Find<Border>("WorkspaceInspector"));
+        Assert.True(recent.TryRevealPost("102"));
+        downloads.Layout();
+        StackPanel replies = Part<StackPanel>(Row(recent, "102"), "RecentPostReplies");
+        await UntilAsync(downloads, () => replies.IsVisible, "the reply rows of post 102");
+        Button reply = Assert.Single(replies.Children.OfType<Button>());
+        Assert.Equal("103", reply.Tag);
+        reply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(downloads, () => downloads.Find<ContentControl>("ReaderHost").IsVisible
+            && window.ArchivePage.FindControl<ListBox>("ArchivePosts")!.SelectedItem is ArchivePostRow { Id: "103" },
+            "the reader at the selected reply");
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+
+    [Fact]
     public void ReplyLinksOpenCompactPostsAndKeepTheirKeyboardStops() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
@@ -608,11 +624,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(recent.TryRevealPost("102"));
         downloads.Layout();
         ListBoxItem answered = Row(recent, "102");
-        WrapPanel replies = Part<WrapPanel>(answered, "RecentPostReplies");
+        StackPanel replies = Part<StackPanel>(answered, "RecentPostReplies");
         await UntilAsync(downloads, () => replies.IsVisible, "the replies of the opened post");
         Button entry = replies.Children.OfType<Button>().Single();
-        Assert.Equal(">>103", entry.Content);
-        entry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("103", entry.Tag);
+        Assert.Contains(entry.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("Third reply") == true);
+        Assert.IsType<MenuItem>(Assert.Single(entry.ContextMenu!.Items)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Border shown = Part<Border>(answered, "RecentPostNested");
         await UntilAsync(downloads, () => shown.IsVisible, "the answer inside the post");
         Assert.Contains("Third reply", Part<ReaderBodyTextBlock>(answered, "RecentPostNestedText").Document!.Text);
@@ -1439,16 +1456,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             downloads.CallWindow("UpdateWorkspaceLayout");
             Border dock = downloads.Find<Border>("WorkspaceInspector");
             await UntilAsync(downloads, () => Grid.GetRow(dock) == 2 && stageHost.IsEffectivelyVisible
-                && grip.IsEffectivelyVisible && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 2,
-                "the bottom dock showing stage on the left and grid on the right");
-            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+                && grip.IsEffectivelyVisible && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 0,
+                "the bottom dock showing the grid at left and stage at right");
+            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             double bottomWidth = stageHost.Bounds.Width;
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
             int expectedBottom = Config.InspectorStageBottomPercentDefault - 4;
-            Assert.Equal(expectedBottom, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            Assert.Equal(expectedBottom, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width < bottomWidth, "the reduced bottom stage width");
             await UntilAsync(downloads, () =>
             {
@@ -1458,7 +1475,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             }, "independent right and bottom divider shares persisted in profile");
 
             grip.ResetRequested!();
-            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
@@ -2163,7 +2180,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             });
             window.PlatformImpl!.Resize(new Size(800, 800), WindowResizeReason.User);
             downloads.CallWindow("UpdateWorkspaceLayout");
-            await UntilAsync(downloads, () => Grid.GetColumn(media) == 2 && stage.IsEffectivelyVisible && stage.Picture.Source is Bitmap
+            await UntilAsync(downloads, () => Grid.GetColumn(media) == 0 && stage.IsEffectivelyVisible && stage.Picture.Source is Bitmap
                 && media.ContainerFromIndex(0) is ListBoxItem tile && TilePicture(tile) != null, "the same stage and tile in the bottom dock");
             Assert.Same(stage, window.InspectorMediaStage);
             CheckRevealFromStage();
@@ -2597,7 +2614,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         downloads.CallWindow("UpdateWorkspaceLayout");
                         await UntilAsync(downloads, () => Grid.GetRow(inspector) == 2
                             && stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
-                            && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 2,
+                            && grip.Orientation == Orientation.Vertical && Grid.GetColumn(media) == 0,
                             "minimum-width bottom dock stage");
                     }
 
@@ -2921,18 +2938,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             media.DetachedFromVisualTree += (_, _) => gridDetaches++;
             Assert.True(stage.Focus(NavigationMethod.Tab));
 
-            // Switch to bottom dock: stage returns to the left (X < grid X), keeping video, selection, scroll and focus.
+            // The stage stays on the right as the dock moves below the list.
             window.PlatformImpl!.Resize(new Size(950, 920), WindowResizeReason.User);
             await UntilAsync(downloads, () => Grid.GetRow(dock) == 2 && stageHost.IsEffectivelyVisible
-                && Grid.GetColumn(stageHost) == 0 && Grid.GetColumn(media) == 2,
-                "the bottom dock showing stage on the left and grid on the right");
-            Rect stageBottomBounds = BoundsIn(stageHost, mediaContent);
-            Rect mediaBottomBounds = BoundsIn(media, mediaContent);
-            Assert.True(stageBottomBounds.X < mediaBottomBounds.X,
-                $"Expected stage to the left of grid in bottom dock: stage={stageBottomBounds}, grid={mediaBottomBounds}");
-            Assert.Equal(new Control[] { stageHost, grip, media }, mediaContent.Children.ToArray());
-            Assert.Equal(new[] { stageHostPeer, gripPeer, mediaPeer }, contentPeer.GetChildren().ToArray());
-            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+                && Grid.GetColumn(stageHost) == 2 && Grid.GetColumn(media) == 0,
+                "the bottom dock showing the grid on the left and stage on the right");
+            Assert.True(BoundsIn(stageHost, mediaContent).X > BoundsIn(media, mediaContent).X);
+            Assert.Equal(new Control[] { media, grip, stageHost }, mediaContent.Children.ToArray());
+            Assert.Equal(new[] { mediaPeer, gripPeer, stageHostPeer }, contentPeer.GetChildren().ToArray());
+            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             Assert.Same(stage, window.InspectorMediaStage);
             Assert.Same(player, window.InspectorMediaStageVideo.Player);
             Assert.True(player.IsPlaybackRequested);
@@ -2943,25 +2957,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(0, gridDetaches);
             cycles.AssertNoCycles("Downloads media stage right -> bottom");
 
-            // Bottom dock Tab order and divider direction stay stage-on-left.
             Assert.True(grip.Focus(NavigationMethod.Tab));
             Press(window, Key.Tab);
-            Assert.True(media.IsKeyboardFocusWithin, "Tab from the bottom-dock divider did not enter the right-side grid.");
+            Assert.True(stageHost.IsKeyboardFocusWithin, "Tab from the bottom-dock divider did not enter the stage.");
             Assert.True(grip.Focus(NavigationMethod.Tab));
             Press(window, Key.Tab, KeyModifiers.Shift);
-            Assert.True(stageHost.IsKeyboardFocusWithin, "Shift+Tab from the bottom-dock divider did not enter the left-side stage.");
+            Assert.True(media.IsKeyboardFocusWithin, "Shift+Tab from the bottom-dock divider did not enter the grid.");
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             double initialBottomStageWidth = stageHost.Bounds.Width;
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
-            Assert.Equal(Config.InspectorStageBottomPercentDefault - 2, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            Assert.Equal(Config.InspectorStageBottomPercentDefault - 2, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width < initialBottomStageWidth,
-                "the narrowed bottom-dock stage after Left arrow");
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
-            Assert.Equal(Config.InspectorStageBottomPercentDefault + 2, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+                "the narrowed bottom-dock stage after Right arrow");
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            Assert.Equal(Config.InspectorStageBottomPercentDefault + 2, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width > initialBottomStageWidth,
-                "the widened bottom-dock stage after Right arrow");
+                "the widened bottom-dock stage after Left arrow");
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             downloads.Layout();
 
@@ -3282,14 +3295,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             await AssertPostRevealedAndFocusedAsync();
             ListBoxItem postRow = Row(recent, "102");
-            WrapPanel replies = Part<WrapPanel>(postRow, "RecentPostReplies");
+            StackPanel replies = Part<StackPanel>(postRow, "RecentPostReplies");
             await UntilAsync(downloads, () => replies.IsVisible && replies.Children.OfType<Button>().Any(),
                 "the expanded incoming replies on post 102");
             Button replyButton = Assert.Single(replies.Children.OfType<Button>());
-            Assert.Equal(">>103", replyButton.Content);
+            Assert.Equal("103", replyButton.Tag);
 
             // Opening an inline answer folds on the first Escape before the next Escape returns to the stage.
-            replyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.IsType<MenuItem>(Assert.Single(replyButton.ContextMenu!.Items)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Border nested = Part<Border>(postRow, "RecentPostNested");
             await UntilAsync(downloads, () => nested.IsVisible, "the inline quoted answer >>103");
             Press(window, Key.Escape);
