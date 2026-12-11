@@ -128,6 +128,9 @@ public sealed class ViewportFrameClipTests
         using BooruWorkbenchModel model = new(ports.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         view.SetResultView(mode, save: false);
+        // A 1920-DIP viewport fits the default page into two medium rows. Large tiles give the tooltip test an offscreen row.
+        if (decoration == BooruDecoration.RatingTip && viewportWidth == 1920)
+            Assert.True(view.ChooseTileSize(MediaTileSize.Large));
         InWindow(view, window =>
         {
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
@@ -462,10 +465,8 @@ public sealed class ViewportFrameClipTests
 
     private static void CheckInsetFocusEdges(Window window, SKBitmap before, SKBitmap after, Rect item, Rect viewport, Edge? clipped = Edge.Top)
     {
-        bool highContrast = window.Classes.Contains(ThemeRuntime.HighContrastClass);
-        string focusToken = highContrast ? WorkspaceTokens.FocusRing : "Workspace.Accent";
-        Assert.True(window.TryFindResource(focusToken, window.ActualThemeVariant, out object? accent), focusToken);
-        SKColor stroke = BrushColor(accent);
+        Assert.True(window.TryFindResource(WorkspaceTokens.FocusRing, window.ActualThemeVariant, out object? brush), WorkspaceTokens.FocusRing);
+        SKColor stroke = BrushColor(brush);
         double scale = window.RenderScaling;
         foreach (Edge edge in new[] { Edge.Top, Edge.Bottom, Edge.Left, Edge.Right })
         {
@@ -487,9 +488,9 @@ public sealed class ViewportFrameClipTests
             }
 
             double minimum = Math.Max(visible.Width, visible.Height) * scale / 2;
-            int accentPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == stroke && before.GetPixel(x, y) != stroke);
-            Assert.True(accentPixels >= minimum,
-                $"The {edge} focus stroke needs at least {minimum} new accent pixels in {visible} at {scale:P0}. Found {accentPixels}.");
+            int focusPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == stroke && before.GetPixel(x, y) != stroke);
+            Assert.True(focusPixels >= minimum,
+                $"The {edge} focus stroke needs at least {minimum} new focus-ring pixels in {visible} at {scale:P0}. Found {focusPixels}.");
         }
     }
 
@@ -513,7 +514,9 @@ public sealed class ViewportFrameClipTests
         WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
             adorner => adorner.Classes.Contains("workspace-inset-focus-ring") && adorner.IsEffectivelyVisible);
         Assert.Equal(1d, ring.Opacity);
-        Assert.Equal(new Thickness(window.Classes.Contains(ThemeRuntime.HighContrastClass) ? 2 : 1), ring.BorderThickness);
+        Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+        Assert.Equal(new Thickness(2), focusThickness);
+        Assert.Equal(focusThickness, ring.BorderThickness);
         Rect start = Bounds(second, window);
         Assert.True(area.Contains(start), $"The tile {start} must begin inside {area}.");
         CheckInsetFocusEdges(window, idle, full, start, area, clipped: null);

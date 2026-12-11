@@ -83,7 +83,9 @@ public sealed class TitleBarStatusTests : IDisposable
             {
                 Rect slot = Bounds(icon);
                 Assert.Equal(slot.Width, slot.Height);
-                AssertNear(blockCenter, Ink(icon).Centroid.Y, icon.Name!);
+                IconInkProbe.Ink ink = Ink(icon);
+                AssertNear(blockCenter, ink.Centroid.Y,
+                    $"{icon.Name}, {scale:P0} DPI, {textPercent}% text, slot {slot}, ink {ink.Bounds}, rate face {download.FontFamily}");
             }
             AssertNear(blockCenter, Ink(downloadCount).Bounds.Center.Y, downloadCount.Name!);
             AssertNear(blockCenter, Ink(problemCount).Bounds.Center.Y, problemCount.Name!);
@@ -293,6 +295,9 @@ public sealed class TitleBarStatusTests : IDisposable
                     + rates.BorderThickness.Left + rates.BorderThickness.Right;
                 double narrowWidth = Math.Max(window.MinWidth, Math.Ceiling(chromeWidth + compactWidth + 8));
                 Assert.True(narrowWidth < MainWindow.HeaderMonitorMinimumWidth);
+                // Give the compact rate action the measured slot without competing with the status badges.
+                config.ShowTitleBarStatus = false;
+                window.ApplyFooterDisplayPreferences();
                 BooruReviewTestPlatform.Resize(window, narrowWidth);
                 fixture.Layout();
                 Assert.Equal(narrowWidth, window.ClientSize.Width);
@@ -318,6 +323,8 @@ public sealed class TitleBarStatusTests : IDisposable
                 Assert.Equal(2, footer.ColumnDefinitions.Count);
                 if (compactIcon.IsEffectivelyVisible)
                     Assert.True(new Rect(header.Bounds.Size).Contains(BoundsIn(rates, header)));
+                config.ShowTitleBarStatus = true;
+                window.ApplyFooterDisplayPreferences();
                 BooruReviewTestPlatform.Resize(window, 1920);
                 fixture.Layout();
                 Assert.True(status.IsEffectivelyVisible);

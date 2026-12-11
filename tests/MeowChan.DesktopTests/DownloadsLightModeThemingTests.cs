@@ -284,7 +284,13 @@ public sealed class DownloadsLightModeThemingTests
         Assert.Contains("Workspace.LoadingPlaceholder", postMedia, StringComparison.Ordinal);
         string filmstrip = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/PostMediaFilmstrip.cs"));
         Assert.Contains("Workspace.LoadingPlaceholder", filmstrip, StringComparison.Ordinal);
-        Assert.Contains("Workspace.FocusRing", filmstrip, StringComparison.Ordinal);
+        Assert.Contains("WorkspaceChips.CreateTileFrame()", filmstrip, StringComparison.Ordinal);
+        string chips = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/WorkspaceChips.cs"));
+        Assert.Contains("Classes = { \"tile-selection-ring\" }", chips, StringComparison.Ordinal);
+        XElement tileFocus = Assert.Single(XDocument.Load(ThemePaletteTests.Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements()
+            .Where(style => (string?)style.Attribute("Selector") == "ListBoxItem:focus-visible Border.tile-selection-ring, Border.tile-selection-ring.tile-keyboard-focus"));
+        Assert.Contains(tileFocus.Elements(), setter => (string?)setter.Attribute("Property") == "BorderBrush"
+            && (string?)setter.Attribute("Value") == "{DynamicResource Workspace.FocusRing}");
         Assert.Contains("VideoPlayMarkView", filmstrip, StringComparison.Ordinal);
         string playMark = File.ReadAllText(ThemePaletteTests.Root("Desktop/VideoPlayMark.cs"));
         Assert.Contains("Workspace.MediaOverlayScrim", playMark, StringComparison.Ordinal);

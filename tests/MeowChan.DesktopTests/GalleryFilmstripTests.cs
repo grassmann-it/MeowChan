@@ -436,9 +436,10 @@ public sealed class GalleryFilmstripTests : IDisposable
     public void TheStripHasNoRestingFrameArrowsOnlyWhenNeededAndFadedEnds()
     {
         string strip = Source("Desktop/Controls/GalleryFilmstrip.cs");
-        // A tile has no border of its own: the frame is an overlay, 3 dip accent when both shown and focused, 2 dip when shown or focused, 1 dip when hovered, nothing at rest.
+        // Separate overlays draw selection and hover without changing the tile's bounds.
         Assert.DoesNotContain("BorderThickness = new Thickness(2);", strip);
-        Assert.Contains("_frame.BorderThickness = new Thickness(_current && _focused ? 3 : accent ? 2 : _hover ? 1 : 0);", strip);
+        Assert.Contains("_frame.Classes.Set(\"tile-frame-visible\", _current || _focused);", strip);
+        Assert.Contains("_hoverFrame.Classes.Set(\"tile-hover-visible\", _hover);", strip);
         // 32 dip arrows (WorkspaceMetrics.InputHeight) over the strip's ends, shown only where there is somewhere to scroll and the pointer or keyboard is in the band.
         Assert.Contains("button.Width = WorkspaceMetrics.InputHeight; button.Height = WorkspaceMetrics.InputHeight;", strip);
         Assert.Contains("_backShown = active && _back.IsEnabled;", strip);
@@ -482,7 +483,7 @@ public sealed class GalleryFilmstripTests : IDisposable
                 Assert.Equal(expected, strip.CornerRadius);
                 Assert.Equal(expected, tile.CornerRadius);
                 Assert.Equal(expected, clip.CornerRadius);
-                Assert.Equal(expected, outline.CornerRadius);
+                Assert.Equal(new CornerRadius(0), outline.CornerRadius);
             }
         }
         finally
@@ -499,10 +500,11 @@ public sealed class GalleryFilmstripTests : IDisposable
         GalleryFilmstrip strip = new() { ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(null) };
         Window window = new() { Width = 400, Height = 160, Content = strip };
         IBrush lightAccent = new SolidColorBrush(Color.FromRgb(0x80, 0x3B, 0x06));
+        IBrush lightFocus = new SolidColorBrush(Color.FromRgb(0x20, 0x40, 0x80));
         IBrush lightMuted = new SolidColorBrush(Color.FromRgb(0x72, 0x68, 0x58));
         IBrush lightCanvas = new SolidColorBrush(Color.FromRgb(0xF6, 0xF5, 0xF2));
         window.Resources["Workspace.SelectionBorder"] = lightAccent;
-        window.Resources["Workspace.FocusRing"] = lightAccent;
+        window.Resources["Workspace.FocusRing"] = lightFocus;
         window.Resources["Workspace.Muted"] = lightMuted;
         window.Resources["Workspace.Elevation.E0"] = lightCanvas;
         GalleryEntry[] entries = Enumerable.Range(0, 20).Select(i =>
@@ -530,6 +532,7 @@ public sealed class GalleryFilmstripTests : IDisposable
             Assert.True(initialSize.Width > 0 && initialSize.Height > 0);
 
             // The current tile keeps the inside frame and the canvas gap when focus is elsewhere.
+            Assert.Equal(1d, frame0.Opacity);
             Assert.Equal(new Thickness(2), frame0.BorderThickness);
             Assert.Same(lightMuted, frame0.BorderBrush);
             Assert.Same(lightCanvas, inner0.BorderBrush);
@@ -537,56 +540,52 @@ public sealed class GalleryFilmstripTests : IDisposable
             Assert.Equal(1, PixelOpacity(tile0));
             Assert.Equal(0.55, PixelOpacity(tile1), 2);
             Assert.Null(strip.FocusAdorner);
-            Assert.Equal(new Thickness(0), frame1.BorderThickness);
-            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
-            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+            AssertHidden(frame1);
 
             // Tab focus on non-current tile shows 2 dip accent + contrast ring in Light and Dark without changing tile size.
             Assert.True(tile1.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+            Assert.Equal(1d, frame1.Opacity);
             Assert.Equal(new Thickness(2), frame1.BorderThickness);
-            Assert.Same(lightAccent, frame1.BorderBrush);
+            Assert.Same(lightFocus, frame1.BorderBrush);
             Assert.Same(lightCanvas, inner1.BorderBrush);
             Assert.Equal(initialSize, tile1.Bounds.Size);
 
             IBrush darkAccent = new SolidColorBrush(Color.FromRgb(0x82, 0xB3, 0xFF));
+            IBrush darkFocus = new SolidColorBrush(Color.FromRgb(0xDD, 0xAA, 0xFF));
             IBrush darkCanvas = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1D));
             window.Resources["Workspace.SelectionBorder"] = darkAccent;
-            window.Resources["Workspace.FocusRing"] = darkAccent;
+            window.Resources["Workspace.FocusRing"] = darkFocus;
             window.Resources["Workspace.Elevation.E0"] = darkCanvas;
             Dispatcher.UIThread.RunJobs();
-            Assert.Same(darkAccent, frame1.BorderBrush);
+            Assert.Same(darkFocus, frame1.BorderBrush);
             Assert.Same(darkCanvas, inner1.BorderBrush);
 
             // LostFocus clears the focus frame completely.
             Assert.True(strip.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(new Thickness(0), frame1.BorderThickness);
-            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
-            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+            AssertHidden(frame1);
 
             // Directional focus also shows the focus frame; pointer focus does not.
             Assert.True(tile1.Focus(NavigationMethod.Directional));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new Thickness(2), frame1.BorderThickness);
-            Assert.Same(darkAccent, frame1.BorderBrush);
+            Assert.Same(darkFocus, frame1.BorderBrush);
             Assert.Same(darkCanvas, inner1.BorderBrush);
 
             Assert.True(strip.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
             Assert.True(tile1.Focus(NavigationMethod.Pointer));
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(new Thickness(0), frame1.BorderThickness);
-            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
-            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+            AssertHidden(frame1);
 
             // Focus uses its own token while keeping the 2 DIP selection geometry.
             Assert.True(tile0.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.Equal(new Thickness(2), frame0.BorderThickness);
-            Assert.Same(darkAccent, frame0.BorderBrush);
+            Assert.Same(darkFocus, frame0.BorderBrush);
             Assert.Same(darkCanvas, inner0.BorderBrush);
             Assert.Equal(initialSize, tile0.Bounds.Size);
 
@@ -602,27 +601,21 @@ public sealed class GalleryFilmstripTests : IDisposable
             Assert.Equal(new Thickness(2), frame1.BorderThickness);
             strip.ScrollTo(10_000);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(new Thickness(0), frame1.BorderThickness);
-            Assert.Equal(Brushes.Transparent, frame1.BorderBrush);
-            Assert.Equal(Brushes.Transparent, inner1.BorderBrush);
+            AssertHidden(frame1);
             Assert.All(strip.LiveTileIndices, index =>
             {
-                var (frame, inner) = FramesOf(strip.TileControl(index));
-                Assert.Equal(new Thickness(0), frame.BorderThickness);
-                Assert.Equal(Brushes.Transparent, frame.BorderBrush);
-                Assert.Equal(Brushes.Transparent, inner.BorderBrush);
+                var (frame, _) = FramesOf(strip.TileControl(index));
+                AssertHidden(frame);
             });
 
             // Retiring while a tile is focused resets _focused via Unbind() directly.
             Control lastTile = Assert.IsAssignableFrom<Border>(strip.TileControl(strip.VisibleRange.Last));
-            var (lastFrame, lastInner) = FramesOf(lastTile);
+            var (lastFrame, _) = FramesOf(lastTile);
             Assert.True(lastTile.Focus(NavigationMethod.Directional));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new Thickness(2), lastFrame.BorderThickness);
             strip.Retire();
-            Assert.Equal(new Thickness(0), lastFrame.BorderThickness);
-            Assert.Equal(Brushes.Transparent, lastFrame.BorderBrush);
-            Assert.Equal(Brushes.Transparent, lastInner.BorderBrush);
+            AssertHidden(lastFrame);
         }
         finally
         {
@@ -630,8 +623,15 @@ public sealed class GalleryFilmstripTests : IDisposable
             strip.Retire();
         }
 
+        static void AssertHidden(Border frame)
+        {
+            Assert.DoesNotContain("tile-frame-visible", frame.Classes);
+            Assert.DoesNotContain("tile-keyboard-focus", frame.Classes);
+            if (frame.IsAttachedToVisualTree()) Assert.Equal(0d, frame.Opacity);
+        }
+
         static double PixelOpacity(Control tile) =>
-            Assert.IsType<Grid>(Assert.IsType<Grid>(Assert.IsType<Border>(((Border)tile).Child).Child).Children[0]).Opacity;
+            Assert.IsType<Panel>(Assert.IsType<Grid>(Assert.IsType<Border>(((Border)tile).Child).Child).Children[0]).Opacity;
 
         static (Border Frame, Border Inner) FramesOf(Control? control)
         {
@@ -644,7 +644,7 @@ public sealed class GalleryFilmstripTests : IDisposable
     });
 
     private static Border TileOutline(Border clip) =>
-        Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>(), border => border.Child is Border);
+        Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>(), border => border.Classes.Contains("tile-selection-ring"));
 
     [Fact]
     public void GalleryFilmstripPositionUsesTabularFigures() => BooruComponentDispatcher.Run(() =>

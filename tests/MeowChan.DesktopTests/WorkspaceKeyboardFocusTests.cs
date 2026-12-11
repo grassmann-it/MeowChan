@@ -139,7 +139,9 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
             WorkspaceFocusRing ring = Assert.Single(VisibleRings(window));
             Visual target = Assert.IsAssignableFrom<Visual>(AdornerLayer.GetAdornedElement(ring));
             Assert.Contains(star, target.GetSelfAndVisualAncestors());
-            Assert.Equal(new Thickness(1), ring.BorderThickness);
+            Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+            Assert.Equal(new Thickness(2), focusThickness);
+            Assert.Equal(focusThickness, ring.BorderThickness);
             Assert.Equal(star.CornerRadius, ring.CornerRadius);
             Assert.False(ring.IsHitTestVisible);
 
@@ -186,7 +188,9 @@ public sealed class WorkspaceKeyboardFocusTests(ITestOutputHelper output)
             output.WriteLine($"Visible focus rings after Tab={rings.Length}; adorned elements=" +
                 string.Join(", ", rings.Select(ring => DescribeElement(AdornerLayer.GetAdornedElement(ring)))));
             Assert.True(tabs.Post.IsFocused, afterTab);
-            Assert.Single(rings);
+            WorkspaceFocusRing ring = Assert.Single(rings);
+            Assert.Same(tabs.Post, AdornerLayer.GetAdornedElement(ring));
+            Assert.Equal(ColorOf(Token("Workspace.FocusRing")), ColorOf(ring.BorderBrush));
             Assert.Equal(ColorOf(Token("Workspace.AccentSurface")), ColorOf(presenter.Background));
         }
         finally { window.Close(); }

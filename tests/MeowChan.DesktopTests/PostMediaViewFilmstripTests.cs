@@ -422,9 +422,16 @@ public sealed class PostMediaViewFilmstripTests : IDisposable
         {
             ListBoxItem item = strip.ItemAt(i)!;
             Border frame = Assert.IsType<Border>(item.Content);
+            Panel layers = Assert.IsType<Panel>(frame.Child);
+            Border ring = Assert.Single(layers.Children.OfType<Border>(), edge => edge.Classes.Contains("tile-selection-ring"));
+            Border gap = Assert.IsType<Border>(ring.Child);
+            Grid pixels = Assert.Single(layers.Children.OfType<Grid>());
             bool expected = i == markedIndex;
-            Assert.Equal(new Thickness(expected ? 2 : 1), frame.BorderThickness);
-            Assert.Equal(expected ? 1d : 0.8d, item.Opacity, 3);
+            Assert.Equal(expected, item.IsSelected);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+            Assert.Equal(new Thickness(1), gap.BorderThickness);
+            Assert.Equal(expected || item.Classes.Contains(":focus-visible") ? 1d : 0d, ring.Opacity);
+            Assert.Equal(expected ? 1d : 0.55d, pixels.Opacity, 3);
         }
     }
 

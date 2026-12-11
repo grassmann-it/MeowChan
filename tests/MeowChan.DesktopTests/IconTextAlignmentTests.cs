@@ -31,10 +31,8 @@ public sealed class IconTextAlignmentTests
         Desktop/GalleryViewer.InfoLine.cs|1|Rating value displayed as a link in the status row
         Desktop/MediaLibraryTileView.cs|2|Text links inside media tiles
         Desktop/Shell/ReadingHistoryFlyout.cs|1|Flyout menu row
-        Desktop/Views/Archive/ArchivePage.axaml|1|Reply preview card
         Desktop/Views/Archive/MediaHashSearchDialog.cs|1|Search result row
         Desktop/Views/Booru/BooruGalleryHitsDock.cs|1|Disclosure header
-        Desktop/Views/Booru/BooruMediaSidebar.cs|1|Disclosure header
         Desktop/Views/Diagnostics/DiagnosticsPage.axaml|1|Disclosure header
         Desktop/Views/Settings/SettingsEditor.Sections.cs|1|Settings category navigation
         """;
@@ -173,12 +171,13 @@ public sealed class IconTextAlignmentTests
     [Theory]
     [InlineData(1, false), InlineData(1.25, false), InlineData(1.5, false)]
     [InlineData(1, true), InlineData(1.25, true), InlineData(1.5, true)]
-    public void QuickTagFooterActionsFollowTheSlotThenCenterRule(double scaling, bool light) => BooruComponentDispatcher.Run(() =>
+    public void QuickTagFooterActionsFollowTheSlotThenCenterRule(double scaling, bool light) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         PrivateTagStore store = new(temp.Path, lease);
+        TagId changedTag = store.Define("fixture").Tag;
         using QuickTagSession session = new(QuickTagTarget.For(QuickTagSurfaceTests.Single(store, QuickTagSurfaceTests.Entry("a", 'a'))));
         using QuickTagSurface stacked = new(session) { Width = 240, FocusOnAttach = false };
         using QuickTagSurface sidebar = new(session) { Width = 280, FocusOnAttach = false };
@@ -201,6 +200,12 @@ public sealed class IconTextAlignmentTests
         try
         {
             Show(window, scaling);
+            Assert.False(wrapping.UndoButton.IsEffectivelyVisible);
+            await session.ToggleAsync(changedTag);
+            ContextGestures.Settle(window);
+            Assert.Contains(changedTag, session.Carried());
+            Assert.True(wrapping.UndoButton.IsEffectivelyVisible);
+            Assert.Contains(wrapping.UndoButton, wrapping.StatusRow.Children);
             Assert.True(stacked.FooterStacked);
             Assert.Equal(2, Assert.IsType<PanelActionStack>(Assert.Single(sidebar.Footer.Children)).FixedColumns);
             Rect undoCell = Bounds(sidebar.UndoButton, sidebar.Footer);
@@ -222,10 +227,17 @@ public sealed class IconTextAlignmentTests
             Texts.SetLanguage("en");
             ContextGestures.Settle(window);
             // r92: Undo left the footer (status row, shown only with a step); the footer's own button keeps the slot-then-center rule.
-            Button undo = wrapping.AdvancedButton;
-            IconLabel content = Content(undo);
+            Button advanced = wrapping.AdvancedButton;
+            IconLabel content = Content(advanced);
             Assert.False(content.SlotThenCenter);
-            AssertGroupCentered(undo, content, content.Label, window);
+            AssertGroupCentered(advanced, content, content.Label, window);
+
+            await wrapping.UndoAsync();
+            ContextGestures.Settle(window);
+            Assert.DoesNotContain(changedTag, session.Carried());
+            Assert.False(wrapping.UndoButton.IsEffectivelyVisible);
+            Assert.True(sidebar.UndoButton.IsEffectivelyVisible);
+            Assert.False(sidebar.UndoButton.IsEnabled);
         }
         finally
         {
@@ -396,7 +408,11 @@ public sealed class IconTextAlignmentTests
                 IconInkProbe.Ink iconInk = CaptureInk(window, content.Icon, slot.Inflate(0.25));
                 IconInkProbe.Ink capitalInk = CaptureInk(window, label, text);
                 Near(capitalInk.Bounds.Center.Y, iconInk.OpticalCenter.Y);
-                Assert.InRange(iconInk.Bounds.Height / capitalInk.Bounds.Height, 1.25, 1.6);
+                double heightRatio = iconInk.Bounds.Height / capitalInk.Bounds.Height;
+                Assert.True(heightRatio is >= 1.25 and <= 1.6,
+                    $"{label.FontFamily} {label.FontWeight} {label.FontSize} DIP at {window.RenderScaling:P0}, " +
+                    $"{content.Icon.GetType().Name} in {slot}: ink ratio {heightRatio:F4}, capital {capitalInk.Bounds}, icon {iconInk.Bounds}, " +
+                    $"optical center {iconInk.OpticalCenter}.");
                 Assert.True(slot.Inflate(0.25).Contains(iconInk.Bounds), $"Icon ink {iconInk.Bounds} exceeds {slot}.");
             }
         }

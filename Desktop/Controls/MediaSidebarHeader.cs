@@ -23,6 +23,7 @@ internal class MediaSidebarHeader : Grid
         _close = close ?? throw new ArgumentNullException(nameof(close));
         RowDefinitions = new RowDefinitions("Auto,Auto");
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
+        position.ReserveMarkSlot();
         position.Margin = new Thickness(HeaderGap, 0, HeaderGap, 0);
         close[!Layoutable.WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
         close[!Layoutable.HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
@@ -46,7 +47,7 @@ internal class MediaSidebarHeader : Grid
         Size rowSize = new(double.PositiveInfinity, double.PositiveInfinity);
         _close.Measure(rowSize);
         double free = Math.Max(0, availableSize.Width - _close.DesiredSize.Width);
-        double reserve = WorkspaceMetrics.MediaPanelPositionMinWidth + 2 * HeaderGap;
+        double reserve = WorkspaceMetrics.MediaPanelPositionMinWidth + MediaPositionPill.MarkSlotWidth + 2 * HeaderGap;
         _position.IsVisible = _position.HasPosition && free >= reserve + Math.Max(64, _leading.MinWidth);
         ColumnDefinitions[0].MaxWidth = _position.IsVisible ? free - reserve : free;
         _leading.MaxWidth = ColumnDefinitions[0].MaxWidth;
