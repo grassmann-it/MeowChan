@@ -261,9 +261,12 @@ public sealed class ClipboardOfferPanelLayoutTests
             urls.ItemsSource = offered;
             urls.IsVisible = true;
             panel.IsVisible = true;
+            main.PlatformImpl?.Activated?.Invoke();
             main.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             main.UpdateLayout();
+            await BooruTestSupport.WaitAsync(() => urls.GetVisualDescendants().OfType<ListBoxItem>().Count() == offered.Length,
+                "the two clipboard URL rows to be realized");
 
             Assert.Same(title, AutomationProperties.GetLabeledBy(urls));
             Rect acceptRect = new(accept.TranslatePoint(default, panel)!.Value, accept.Bounds.Size);
