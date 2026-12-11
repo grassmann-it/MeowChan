@@ -251,6 +251,8 @@ public sealed class ClipboardOfferPanelLayoutTests
             Button accept = main.FindControl<Button>("ClipboardSuggestionAccept")!;
             Button dismiss = main.FindControl<Button>("ClipboardSuggestionDismiss")!;
             string[] offered = ["https://boards.4chan.org/g/thread/7400", "https://boards.4chan.org/g/thread/7401"];
+            await BooruTestSupport.WaitAsync(() => offered.All(url => host.ClassifyAdmission(url) != null),
+                "the bundled provider to classify the clipboard URLs");
 
             var clipboard = main.Clipboard!;
             await clipboard.SetTextAsync(string.Empty);
@@ -306,6 +308,6 @@ public sealed class ClipboardOfferPanelLayoutTests
         {
             config.MonitorClipboardUrls = true;
             config.ClipboardPollIntervalSeconds = Config.ClipboardPollIntervalSecondsMaximum;
-        });
+        }, useBundledProviders: true);
     }
 }

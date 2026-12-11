@@ -484,7 +484,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     // ---- shared fixture ----
 
     internal static void RunWithShell(Func<DesktopSessionHost, MainWindow, Task> body, Action<Config>? configure = null,
-        Action<string>? afterShutdown = null, IoStatsHub? ioStats = null)
+        Action<string>? afterShutdown = null, IoStatsHub? ioStats = null, bool useBundledProviders = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -500,7 +500,8 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
             configure?.Invoke(config);
             config.SaveConfig(profile);
 
-            await using (DesktopSessionHost host = new(profile, [], ioStats: ioStats,
+            await using (DesktopSessionHost host = new(profile, useBundledProviders ? null : [], ioStats: ioStats,
+                acceptBundledPlugins: useBundledProviders,
                 updateSessionFactory: (path, settings) => new UpdateSession(path, settings, disableEnvironment: () => "1")))
             await using (var main = new MainWindow(host)
             {
