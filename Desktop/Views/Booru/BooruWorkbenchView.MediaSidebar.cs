@@ -706,9 +706,9 @@ internal sealed partial class BooruWorkbenchView
         {
             // An unfinished query word usually changes no post tag. Keep the buttons,
             // their menus and keyboard focus until an included/excluded state changes.
-            bool reuse = _mediaSidebar.Tags.Content != null && _sidebarTagContent is { } previous
-                && (previous.Target, previous.Language, previous.Mode) == (target, Texts.Language, view.Mode)
-                && SameSidebarTagStates(row, view, previous.Input);
+            bool reuse = _mediaSidebar.Tags.Content != null && _sidebarTagContent is { } previousTags
+                && (previousTags.Target, previousTags.Language, previousTags.Mode) == (target, Texts.Language, view.Mode)
+                && SameSidebarTagStates(row, view, previousTags.Input);
             if (!reuse)
             {
                 ReleaseSidebarTags();
