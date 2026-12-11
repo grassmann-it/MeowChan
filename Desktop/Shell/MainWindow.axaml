@@ -822,6 +822,8 @@
                                 <Button x:Name="DownloadsDetailsCollapse" Classes="ghost icon-square" Click="OnDownloadsDetailsCollapse" />
                                 <Button x:Name="DownloadsDetailsFull" Classes="ghost icon-square" Click="OnDownloadsDetailsFull" />
                             </StackPanel>
+                                <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
+                                        Classes="ghost detail-action media-header-action" IsVisible="False" Click="OnInspectorReadPosts" />
                                 <Button x:Name="DownloadsDockLayoutButton" Classes="ghost icon-square" />
                                 <Button x:Name="InspectorCloseButton" Classes="ghost icon-square" Click="OnDetailsToggleClick" />
                             </StackPanel>
@@ -839,9 +841,15 @@
                                                                  FontWeight="{DynamicResource Workspace.Type.BodyStrong.Weight}"
                                                                  LineHeight="{DynamicResource Workspace.Type.BodyStrong.LineHeight}"
                                                                  VerticalAlignment="Center" />
+                                            <controls:InlineLinkText x:Name="InspectorThreadTitleLink" Grid.Column="1" Classes="card-title"
+                                                                     IsVisible="False" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                                     FontSize="{DynamicResource Workspace.Type.BodyStrong.Size}"
+                                                                     FontWeight="{DynamicResource Workspace.Type.BodyStrong.Weight}"
+                                                                     LineHeight="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
                                         </Grid>
                                         <DockPanel x:Name="InspectorMetadata" Grid.Row="1" HorizontalAlignment="Left">
                                             <controls:ThreadStatus x:Name="InspectorThreadStatus" Classes="caption" DockPanel.Dock="Right" />
+                                            <controls:InlineLinkRow x:Name="InspectorOriginLinks" Margin="0,0,4,0" IsVisible="False" />
                                             <TextBlock x:Name="InspectorSource" Classes="workspace-meta" Margin="0,0,4,0"
                                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1"
                                                        FontSize="{DynamicResource Workspace.Type.Caption.Size}"
@@ -858,8 +866,6 @@
                                     </Panel>
                             <controls:ActionLabelRow x:Name="InspectorActionRow"
                                                      AutomationProperties.AutomationId="InspectorActionRow" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
-                                <Button x:Name="InspectorReadPosts" wv:WorkViewElement.Id="downloads.inspector.local-actions"
-                                        Classes="ghost detail-action" controls:ActionLabelRow.Optional="True" Click="OnInspectorReadPosts" />
                                 <Button x:Name="InspectorPauseButton" Classes="ghost detail-action"
                                         controls:ActionLabelRow.Optional="True" Click="OnPauseClick" />
                                 <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"

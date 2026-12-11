@@ -48,6 +48,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     private bool _followSelection;
     private bool _splitMode;
     private bool _settingPosts;
+    private bool _postNumbersExposed = true;
     private int _excerptLines = Config.InspectorExcerptLinesDefault;
     // Each open row has its own reply links. The list shows one compact quoted post at a time.
     private readonly Dictionary<string, InspectorReplyList> _replies = new(StringComparer.Ordinal);
@@ -69,7 +70,18 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal event Action<GalleryEntry, ListBoxItem>? MediaOpenRequested;
     internal event Action<InspectorPreviewAction, string, GalleryEntry?, ListBoxItem>? ActionRequested;
     internal Func<string, bool>? CanCopyPostLink { get; set; }
+    internal Func<InspectorRecentPost, Func<bool>, InlineLinkTarget?>? PostNumberLink { get; set; }
+
+    internal void SetPostNumbersExposed(bool exposed)
+    {
+        if (_postNumbersExposed == exposed) return;
+        _postNumbersExposed = exposed;
+        foreach (ListBoxItem item in GetRealizedContainers().OfType<ListBoxItem>())
+            RowOf(item)?.PresentPostNumber();
+    }
     internal InspectorMediaMenuFactory? MediaMenuFactory { get; set; }
+    internal Action<MediaStageBar, GalleryEntry?, Func<bool>>? PresentStageDecisions { get; set; }
+    internal Func<GalleryEntry, Control, Func<bool>, Task>? OpenStageTagsAsync { get; set; }
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
     internal InspectorVideoPosters VideoPosters { get; set; }
@@ -907,7 +919,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
     private void OnRecentKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled) return;
+        if (e.Handled || MediaStageBar.IsPositionEditor(e.Source) && e.Key != Key.Tab) return;
         _revealedTarget = null;
         HideQuotePreview();
         // The follow flag belongs to one key (it is cleared again when this key's route ends).
@@ -931,7 +943,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     OpenPost(post, item);
                     return;
                 // Esc folds the opened reply (MR-04); the shell closes the details panel only when no reply is open.
-                case (Key.Escape, KeyModifiers.None) when _nested?.HostId == post.Id || (open && !opening && !SplitMode):
+                case (Key.Escape, KeyModifiers.None) when _nested?.HostId == post.Id || open && !opening && !SplitMode:
                     e.Handled = true;
                     if (_nested?.HostId == post.Id) SetNested(post.Id, null);
                     else Expand(null);
@@ -948,9 +960,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 case (Key.Tab, KeyModifiers.None):
                     // MR-04/05: Tab steps through the opened reply's own stops (quoted post's close button, "Replies", the reader button) and
                     // leaves the list from the last one toward the tabs of the panel. A closed row offers its thumbnail before leaving.
-                    if (!open && onRow && RowOf(item)?.ThumbnailFocusTarget is { } thumbnail)
-                        e.Handled = FocusStop(thumbnail, KeyModifiers.None);
-                    else if (!open) e.Handled = TabOut?.Invoke() == true;
+                    if (!open && RowOf(item) is { } closed)
+                        e.Handled = onRow && closed.NumberFocusTarget is { } number && FocusStop(number, KeyModifiers.None)
+                            || !ReferenceEquals(e.Source, closed.ThumbnailFocusTarget)
+                            && closed.ThumbnailFocusTarget is { } thumbnail && FocusStop(thumbnail, KeyModifiers.None)
+                            || TabOut?.Invoke() == true;
                     else if (RowOf(item) is { } opened) e.Handled = StepStop(opened, item, e.Source, 1);
                     return;
                 case (Key.Tab, KeyModifiers.Shift) when !onRow && RowOf(item) is { } back:
@@ -1004,9 +1018,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private const double Space2 = WorkspaceMetrics.Space2;
         private readonly InspectorRecentPostList _owner;
         private readonly TextBlock _metadata = new() { Classes = { "workspace-meta", "inspector-recent-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly TextBlock _number = new()
+        private readonly InlineLinkText _number = new()
         {
-            Classes = { "workspace-status-active", "media-post-small" }, FontWeight = FontWeight.SemiBold
+            Name = "RecentPostNumber", Classes = { "workspace-status-active", "media-post-small" }, FontWeight = FontWeight.SemiBold
         };
         private readonly TextBlock _replyHeading = new()
         {
@@ -1072,7 +1086,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
         internal Row(InspectorRecentPostList owner)
         {
             _owner = owner;
-            if (owner.Classes.Contains("downloads-posts")) _media.UseStageBar();
+            if (owner.Classes.Contains("downloads-posts"))
+            {
+                _media.PresentStageDecisions = owner.PresentStageDecisions;
+                _media.OpenStageTagsAsync = owner.OpenStageTagsAsync;
+                _media.UseStageBar();
+            }
             Control summaryMeta = _metadata;
             _thumbnailFrame.Width = _thumbnailFrame.Height = ThumbnailSize;
             if (owner.CompactReplies) _thumbnailFrame.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
@@ -1444,13 +1463,24 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool separateSummaryNumber = _owner.Classes.Contains("downloads-posts");
-            _number.Text = separateSummaryNumber ? post?.SummaryNumber : post?.ReplyNumber;
+            PresentPostNumber();
             _metadata.Text = separateSummaryNumber && post?.SummaryMeta != null ? post.SummaryMeta
                 : _owner.CompactReplies || post == null ? post?.Metadata : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
             _excerpt.MaxLines = _owner._excerptLines;
             _subject.Text = post?.Subject;
             RefreshExpansion(updateAutomation: false);
+        }
+
+        internal void PresentPostNumber()
+        {
+            InspectorRecentPost? post = DataContext as InspectorRecentPost;
+            string? number = !_owner._postNumbersExposed ? null
+                : _owner.Classes.Contains("downloads-posts") ? post?.SummaryNumber : post?.ReplyNumber;
+            InlineLinkTarget? link = post == null || string.IsNullOrEmpty(number) ? null
+                : _owner.PostNumberLink?.Invoke(post, () => ReferenceEquals(DataContext, post) && _number.IsEffectivelyVisible);
+            _number.Present(link, number);
+            _number.Classes.Set("workspace-status-active", !_number.IsLink);
         }
 
         internal void RefreshExpansion(bool updateAutomation = true)
@@ -1583,10 +1613,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         /// <summary>The keyboard stops inside an opened reply, in order: the quoted post's buttons, the reply buttons, the reader button.</summary>
         internal Control? ThumbnailFocusTarget => _thumbnailFrame.IsEffectivelyVisible ? _thumbnailFrame : null;
+        internal Control? NumberFocusTarget => _number.IsLink && _number.IsEffectivelyVisible ? _number : null;
 
         internal IReadOnlyList<Control> TabStops()
         {
             List<Control> stops = new(4);
+            if (NumberFocusTarget is { } number) stops.Add(number);
             if (_thumbnailFrame.IsEffectivelyVisible) stops.Add(_thumbnailFrame);
             stops.AddRange(_media.MediaTabStops());
             if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
@@ -1603,6 +1635,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         private void OnSummaryTapped(object? sender, TappedEventArgs e)
         {
+            if (InlineLinkText.Owns(e.Source)) return;
             if (DataContext is not InspectorRecentPost post || Item is not { } item) return;
             e.Handled = true;
             if (_owner.CompactReplies) _owner.OpenPost(post, item);
@@ -1611,7 +1644,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         private void OnSummaryDoubleTapped(object? sender, TappedEventArgs e)
         {
-            if (_owner.CompactReplies) return;
+            if (_owner.CompactReplies || InlineLinkText.Owns(e.Source)) return;
             if (DataContext is not InspectorRecentPost post || Item is not { } item) return;
             e.Handled = true;
             _owner.OpenPost(post, item);

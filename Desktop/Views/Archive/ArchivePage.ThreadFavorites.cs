@@ -63,7 +63,7 @@ public partial class ArchivePage
         bool posts = ReferenceEquals(surface, ArchivePosts);
         if (!ShortcutService.Current.Matches(e, "thread.favorite-toggle", posts ? "reader" : "archive")) return;
         ResourceId? id = posts ? ReaderShowsPosts ? _thread?.Summary.Id : null
-            : _largeReader ? null : ArchiveLead?.Summary.Id;
+            : ThreadListAcceptsInput ? ArchiveLead?.Summary.Id : null;
         if (id == null || !(posts ? CanRequestThreadFavorite() : CanToggleThreadFavorite(id))) return;
         e.Handled = true;
         if (posts) await RequestReaderThreadFavoriteAsync(id);

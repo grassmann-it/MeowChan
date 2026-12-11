@@ -21,10 +21,10 @@ public partial class MainWindow
         await window.ShowOwnedAsync(this);
     }
 
-    private async Task OpenBoardArchiveAsync(BoardArchiveLocation archive, Control origin)
+    private async Task OpenBoardArchiveAsync(BoardArchiveLocation archive, Control origin, Action? restoreOrigin = null)
     {
         if (!_restoreCompleted || _isClosing || _importing || _applyingPreferences) return;
-        Action restore = CaptureDownloadSelectionOrigin(origin);
+        Action restore = restoreOrigin ?? CaptureDownloadSelectionOrigin(origin);
         _importing = true;
         try
         {

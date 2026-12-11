@@ -29,9 +29,9 @@ internal sealed class MediaPostDock : Panel
         Name = "MediaPostDisclosure", Height = HeaderHeight, Classes = { "ghost", "media-post-disclosure" },
         Padding = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space4, 0), HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    private readonly TextBlock _number = SingleLine("media-post-small", "workspace-status-active");
-    private readonly TextBlock _board = SingleLine("workspace-meta", "media-post-small");
-    private readonly TextBlock _title = SingleLine("workspace-body-text");
+    private readonly InlineLinkText _number = new() { Classes = { "media-post-small", "workspace-status-active" } };
+    private readonly InlineLinkText _board = new() { Classes = { "workspace-meta", "media-post-small" } };
+    private readonly InlineLinkText _title = new() { Classes = { "workspace-body-text" } };
     private readonly TextBlock _age = SingleLine("workspace-meta", "media-post-small");
     private readonly TextBlock _count = SingleLine("workspace-meta");
     private readonly Border _chip;
@@ -41,6 +41,8 @@ internal sealed class MediaPostDock : Panel
     private int? _replyCount;
     private string? _excerpt;
     private bool _expanded, _bottom;
+    private bool _exposed = true;
+    private InlineLinkTarget? _numberLink, _boardLink, _titleLink;
 
     internal MediaPostDock(Control stage, MediaPostRepliesView replies)
     {
@@ -125,15 +127,26 @@ internal sealed class MediaPostDock : Panel
         InvalidateMeasure();
     }
 
+    internal void PresentLinks(InlineLinkTarget? number, InlineLinkTarget? board, InlineLinkTarget? title)
+    {
+        (_numberLink, _boardLink, _titleLink) = (number, board, title);
+        UpdateDisclosure();
+    }
+
+    internal void SetContentExposed(bool exposed)
+    {
+        if (_exposed == exposed) return;
+        _exposed = exposed;
+        Replies.SetPostNumbersExposed(exposed);
+        UpdateDisclosure();
+    }
+
     internal void Describe(string? postId, string board, string title, string age, int occurrences)
     {
         var description = (postId, board, title, age, occurrences);
         if (_description == description) return;
         bool hadPost = HasPost;
         _description = description;
-        _number.Text = postId == null ? string.Empty : "#" + postId;
-        _board.Text = board;
-        _age.Text = age;
         Occurrences.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
             Children = { CommandBindings.NamedIcon("copy"), SingleLine("workspace-body-text", text: occurrences.ToString("N0")) } };
         Localize();
@@ -162,25 +175,29 @@ internal sealed class MediaPostDock : Panel
 
     private void UpdateDisclosure()
     {
-        _post.IsVisible = Toggle.IsVisible = HasPost;
+        _post.IsVisible = Toggle.IsVisible = HasPost && _exposed;
         bool expanded = IsExpanded;
         Replies.IsVisible = _foot.IsVisible = expanded;
         _number.Classes.Set("media-post-small", !expanded);
         _number.Classes.Set("media-post-number-open", expanded);
-        _title.Text = expanded ? _description?.Title : CollapsedText(_excerpt, _description?.Title);
-        ToolTip.SetTip(_title, _title.Text);
+        string? title = expanded ? _description?.Title : CollapsedText(_excerpt, _description?.Title);
+        _title.Present(_exposed && expanded ? _titleLink : null, _exposed ? title : null);
+        _number.Present(_exposed ? _numberLink : null, _exposed && _description?.Id is { } id ? "#" + id : null);
+        _number.Classes.Set("workspace-status-active", !_number.IsLink);
+        _board.Present(_exposed && expanded ? _boardLink : null, _exposed ? _description?.Board : null);
+        _age.Text = _exposed ? _description?.Age : null;
         _board.IsVisible = expanded;
         _age.IsVisible = expanded && !string.IsNullOrEmpty(_age.Text);
         _message.IsVisible = !expanded;
         _chip.IsVisible = !expanded && _replyCount.HasValue;
-        _count.Text = _replyCount?.ToString("N0");
+        _count.Text = _exposed ? _replyCount?.ToString("N0") : null;
         _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
         Toggle.IsChecked = expanded;
         string label = string.Join(" · ", new[] { _number.Text, expanded ? _board.Text : null, _title.Text,
             _replyCount is { } count ? Texts.Count("media.post.replyCount", count) : null }
             .Where(text => !string.IsNullOrWhiteSpace(text)));
-        AutomationProperties.SetName(_summary, label);
-        ToolTip.SetTip(_summary, label);
+        AutomationProperties.SetName(_summary, _exposed ? label : null);
+        ToolTip.SetTip(_summary, _exposed ? label : null);
     }
 
     internal static string? CollapsedText(string? excerpt, string? title) =>

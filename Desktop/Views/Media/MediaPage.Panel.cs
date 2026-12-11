@@ -255,9 +255,6 @@ public sealed partial class MediaPage
             });
         });
         panel.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
-        panel.ConfigurePostOccurrenceOverflow(
-            () => _stageOccurrences?.IsHitTestVisible == false && _panelRow?.Tile.IsGroup == true,
-            () => ShowPostOccurrences(panel.SettingsButton));
         // Media sidebar placement lives solely in MediaLayoutMenu (unified Left / Right / Bottom / Automatic group).
         panel.ConfigureInfo(_panelPreferences);
         panel.SidebarVideoSettings = SidebarVideoSettings;
@@ -376,6 +373,11 @@ public sealed partial class MediaPage
         {
             ResetPanelThreadTitle();
             ClearPanelPostReads();
+            _panel?.DescribeMediaHeader(null);
+            _postDock?.SetContentExposed(false);
+            _panel?.StageBar?.SetPositionExposed(false);
+            _panel?.StageBar?.PresentRating(null, null);
+            _panel?.SetStageHeaderCommands();
             _panelDirty |= _panelShown;
             CancelPanelDrag();
             _tileHoverPreview.Clear();
@@ -409,6 +411,9 @@ public sealed partial class MediaPage
     {
         ResetPanelThreadTitle();
         ClearPanelPostReads();
+        _panel?.DescribeMediaHeader(null);
+        _postDock?.SetContentExposed(false);
+        _panel?.StageBar?.SetPositionExposed(false);
         CancelPanelDrag();
         _tileHoverPreview.Clear();
         ResetPanelLocalPreview();
@@ -647,16 +652,20 @@ public sealed partial class MediaPage
 
     // The rows were replaced (a new presentation: filter, order, new own state) or the selection restored (coming back from the gallery): the panel keeps
     // its medium when its tile is still among the results (found by its key), else follows the selection; its star and header are made anew.
-    private void SyncPanelToRows()
+    private void SyncPanelToRows(bool keepReply = false)
     {
         MediaLibraryTileRow? pending = PendingPanelSelection;
         _pendingPanelSelection = null;
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
         bool canRun = CanRunPanel && !_panelObscured;
-        MediaLibraryTileRow? previous = pending ?? (canRun ? _panelRow ?? _panelWanted : _panelWanted);
-        MediaLibraryTileRow? rebound = previous == null ? null : RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index);
-        MediaLibraryTileRow? pick = rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
+        MediaLibraryTileRow? previous = pending ?? (_panelWanted is { Index: < 0 } ? _panelWanted
+            : canRun ? _panelRow ?? _panelWanted : _panelWanted);
+        MediaLibraryTileRow? rebound = previous is { Index: >= 0 } ? RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index) : null;
+        // A data refresh can update the reply's decisions without replacing it with the selection in the raster.
+        MediaLibraryTileRow? pick = keepReply && previous is { Index: < 0 } && AllowsPanelPostThread(previous.Entry.Thread)
+            ? ReplyStageRow(previous.Entry)
+            : rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
         if (!canRun)
         {
             // Rebind against the new rows even while hidden or obscured. A null target (e.g. filtered out)
@@ -844,6 +853,7 @@ public sealed partial class MediaPage
             && ReferenceEquals(_panelRow, row) && ReferenceEquals(_panelWanted, row) && entry == PanelEntry(row);
         panel.SetSavedVersion(_panelSavedVersion, version => SelectPanelSavedVersion(row, version), entry.IsDifferentSavedVersion);
         long query = _queryVersion, boundary = _stampBoundaryVersion;
+        PresentPanelHeaderCommands(panel, row, entry);
         MediaLibraryEntryState? rowState = alternate ? null : row.State;
         bool labelKnown = rowState?.LabelKnown == true;
         bool LabelCurrent() => Current() && PanelOccurrenceIsCurrent(row) && SingleTagScopeIsCurrent(query, boundary)
@@ -904,6 +914,32 @@ public sealed partial class MediaPage
             panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null,
                 provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         }, _lifetime);
+    }
+
+    private void PresentPanelHeaderCommands(ReaderMediaSidebar panel, MediaLibraryTileRow row, MediaLibraryEntry entry)
+    {
+        if (!panel.IsLocalPictureExposed || _panelObscured)
+        {
+            panel.DescribeMediaHeader(null);
+            panel.SetStageHeaderCommands();
+            return;
+        }
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        bool Current() => CanRunPanel && !_panelObscured && ReferenceEquals(_panelRow, row)
+            && ReferenceEquals(_panelWanted, row) && entry == PanelEntry(row) && SingleTagScopeIsCurrent(query, boundary)
+            && !panel.IsShowingStalePicture && panel.IsLocalPictureExposed;
+        Action? read = entry.SourceKind == MediaSourceKind.Imageboard && entry.Thread.Thread != null && ShowInThread is { } showThread
+            ? OriginLinkMenus.Guard(Current, () => OpenActions.Start(() => showThread(entry), "gallery.show-in-thread")) : null;
+        Action? filter = entry.SourceKind == MediaSourceKind.Imageboard && entry.Thread.Thread != null
+            ? OriginLinkMenus.Guard(Current, () => ShowOnlyThread(entry.Thread, ThreadTitlePresentation.ForEntry(entry, _panelThreadTitle))) : null;
+        panel.SetStageHeaderCommands(read, filter);
+        string title = ThreadTitlePresentation.ForEntry(entry, _panelThreadTitle);
+        if (entry.SourceKind != MediaSourceKind.Imageboard)
+        {
+            panel.DescribeMediaHeader(title);
+            return;
+        }
+        panel.DescribeMediaHeader(null, PanelBoardLink(entry.Thread, Current), PanelThreadLink(entry, title, Current, read, filter), title);
     }
 
     private sealed record PanelMetadata(MediaLibraryEntryState? State);
@@ -1160,12 +1196,21 @@ public sealed partial class MediaPage
 
     private void OnLocalPanelExposureChanged()
     {
-        if (_panel?.IsLocalPictureExposed == false)
+        if (_panel is { IsLocalPictureExposed: false } masked)
         {
+            masked.DescribeMediaHeader(null);
+            masked.SetStageHeaderCommands();
+            masked.StageBar?.SetPosition(0, 0, null);
             _panelVideo?.Player?.DismissScrubPreview();
             _panelAutoplay?.Stop();
         }
-        else if (_panelRow is { } row && !_panelObscured) OfferPanelVideo(row);
+        else if (_panel is { } panel && _panelRow is { } row && !_panelObscured)
+        {
+            MediaLibraryEntry entry = PanelEntry(row);
+            PresentPanelHeaderCommands(panel, row, entry);
+            PresentPanelStagePosition(row);
+            OfferPanelVideo(row);
+        }
     }
 
     // The panel is a viewer like the reader's sidebar: its video starts by itself (the shared "Autoplay videos in the media sidebar", default on)
@@ -1286,6 +1331,8 @@ public sealed partial class MediaPage
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
+        if (InlineLinkText.Owns(e.Source) && (e.Key == Key.Enter || ContextClick.IsKey(e))) return;
+        if (_postDock?.OwnsPostSource(e.Source) != true && _panel?.StageBar?.RoutePositionKey(e) == true) return;
         if (_panel?.IsInlineTagSource(e.Source) == true) return;
         _panelPointerContext.Reset(); // a key ends a pointer gesture whose release never came
         if (TryDismissPanelTagEditor(e) || TryRoutePanelPostKey(e)) return;
@@ -1298,11 +1345,13 @@ public sealed partial class MediaPage
             ContextClick.ConsumeOpeningKeyRelease(_mediaMenuPresenter.Menu, e.Key);
             return;
         }
+        if (!e.Handled && _panel?.StageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
         if (!TryRoutePanelKey(e, fromPanel: true)) TryRoutePanelPageKey(e); // the page's own keys (R, T, Q, I, Ctrl+E ...): MediaPage.PanelKeys.cs
     }
 
     private bool OwnsPanelMenu(object? source, ReaderMediaSidebar panel) =>
-        (_panelRow == null || !PanelShowsAlternateVersion(_panelRow)) && !IsNativeContextSource(source) && !panel.IsInfoMenuSource(source)
+        (_panelRow == null || !PanelShowsAlternateVersion(_panelRow)) && !InlineLinkText.Owns(source)
+        && !IsNativeContextSource(source) && !panel.IsInfoMenuSource(source)
         && _postDock?.OwnsPostSource(source) != true
         && (!ItemActivation.IsOwnedByInteractivePart(source, panel) || panel.IsMediaSurfaceSource(source, _panelVideo));
 

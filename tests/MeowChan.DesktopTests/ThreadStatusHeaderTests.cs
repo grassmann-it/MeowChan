@@ -75,7 +75,7 @@ public sealed class ThreadStatusHeaderTests
             Assert.Equal(ThreadStatusKind.Paused, reader.Presentation?.Kind);
             Assert.Equal(reader.Presentation, inspector.Presentation);
             Assert.EndsWith(" · " + reader.Label, Assert.Single(window.VisibleThreads).Status);
-            var origin = fixture.Find<TextBlock>("InspectorSource");
+            var origin = fixture.Find<InlineLinkRow>("InspectorOriginLinks").Children.OfType<InlineLinkText>().First(link => link.IsVisible);
             Color originColor = Assert.IsAssignableFrom<ISolidColorBrush>(origin.Foreground).Color;
             foreach (ThreadStatus status in new[] { inspector, reader })
             {

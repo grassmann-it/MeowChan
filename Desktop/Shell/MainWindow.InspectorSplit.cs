@@ -100,6 +100,11 @@ public partial class MainWindow
         InspectorSplitMedia.TitleKey = "detail.mediaPane";
         InspectorSplitMedia.EmptyKey = "detail.mediaPaneEmpty";
         InspectorSplitMedia.UseQuietEmptyState();
+        InspectorSplitMedia.LocalPictureExposureChanged = () =>
+        {
+            RefreshInspectorSplitRateAndTag();
+            _inspectorSplitFavorite?.Refresh();
+        };
         InspectorSplitMedia.UseGalleryCursor = true;
         InspectorSplitMedia.DecisionKeyContext = "downloads";
         InspectorSplitMedia.SingleClickActs = true;
@@ -499,31 +504,60 @@ public partial class MainWindow
     private void RefreshInspectorSplitRateAndTag()
     {
         if (InspectorSplitMedia == null) return;
-        PresentInspectorRateAndTag(_inspectorSplitRateAndTag,
-            InspectorSplitCurrent is { } entry && InspectorSplitIsCurrent(entry) ? entry : null);
+        _inspectorSplitBar.SetPositionExposed(InspectorSplitMedia.IsLocalPictureExposed && !InspectorSplitMedia.IsShowingStalePicture);
+        GalleryEntry? entry = InspectorSplitCurrent;
+        PresentInspectorRateAndTag(_inspectorSplitBar, _inspectorSplitRateAndTag, entry,
+            () => entry != null && InspectorSplitIsCurrent(entry) && InspectorSplitMedia.IsEffectivelyVisible, InspectorSplitMedia);
     }
 
-    private void PresentInspectorRateAndTag(Button button, GalleryEntry? entry)
+    private void PresentInspectorRateAndTag(MediaStageBar bar, Button button, GalleryEntry? entry, Func<bool> current, ReaderMediaSidebar picture)
     {
-        button.IsVisible = entry != null && MediaFileActions.IsPresent(entry);
-        if (!button.IsVisible || entry == null) return;
-        button.Content ??= CommandBindings.Icon("media.rating.edit");
-        List<string> summary = [CommandCatalog.Label("media.rating.edit")];
+        bool present = entry != null && current() && MediaFileActions.IsPresent(entry);
+        button.IsVisible = present;
+        bool exposed = present && !picture.IsShowingStalePicture && picture.IsLocalPictureExposed;
+        if (!exposed || entry == null)
+        {
+            ToolTip.SetTip(button, null);
+            AutomationProperties.SetName(button, null);
+            AutomationProperties.SetHelpText(button, null);
+            bar.PresentRating(null, null, visible: present);
+            return;
+        }
+
+        MediaStageBar.LabelTags(button, "media");
+        List<string> summary = [Texts.T("media.stage.tagsAndLabel")];
         if (!_session.FavoritesUnreadable && EffectiveArchiveFavorite(entry))
             summary.Add(Texts.T("gallery.decision.favorite"));
+
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        int? rating = null;
+        bool known = false;
         try
         {
-            if (_session.GetMediaRating(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset)) is int rating)
-                summary.Add(Texts.T("media.rating.label") + " " + Texts.T("media.rating.value", rating));
+            rating = _session.GetMediaRating(key);
+            known = true;
         }
         catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException) { }
+        if (rating is int stars)
+            summary.Add(Texts.T("media.rating.label") + " " + Texts.T("media.rating.value", stars));
+
+        int revision = picture.DecisionTargetRevision;
+        bool CanWrite() => current() && picture.DecisionTargetRevision == revision
+            && picture.CanUseMediaActions && picture.IsLocalPictureExposed && !picture.IsShowingStalePicture
+            && !_ratingChanges.Contains(key);
+        bar.PresentRating(rating, known && !entry.Asset.PreviewOnly && CanWrite()
+            ? async value =>
+            {
+                if (!CanWrite() || !await picture.VerifyImageActionAsync() || !CanWrite()) return;
+                await RateMediaPageEntryAsync(entry, value);
+            }
+            : null, (entry.EntryKey, revision));
+
         if (MediaTagSubjects.Of(entry) is { } subject
             && _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Count is int count && count > 0)
             summary.Add(Texts.T("tags.media.buttonCount", count));
-
         string name = string.Join(" · ", summary);
-        string tip = string.Join(" · ", new[] { name, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "media"),
-            CommandCatalog.ShortcutTooltipDisplay("media.tags.edit", "media") }.OfType<string>());
+        string tip = ShortcutHelp.Append(name, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "media") ?? string.Empty);
         AutomationProperties.SetName(button, name);
         AutomationProperties.SetHelpText(button, tip);
         ToolTip.SetTip(button, tip);
@@ -532,9 +566,13 @@ public partial class MainWindow
     private Task OpenInspectorSplitRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current,
         QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput)
     {
-        bool Current() => current() && InspectorSplitMedia.IsEffectivelyVisible && MediaFileActions.IsPresent(entry)
-            && _session.AllowsLocalMediaThread(entry.Key.Thread);
-        return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
+        bool Current() => current() && InspectorSplitMedia is
+            { IsEffectivelyVisible: true, IsLocalPictureExposed: true, IsShowingStalePicture: false }
+            && MediaFileActions.IsPresent(entry) && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        Control target = ReferenceEquals(anchor, InspectorSplitMedia) || ReferenceEquals(anchor, InspectorSplitMedia.FrameArea)
+            || ReferenceEquals(anchor, _inspectorSplitRateAndTag)
+            ? _inspectorSplitBar.ActionAnchor(MediaStageSlot.Rate, _inspectorSplitRateAndTag) : anchor;
+        return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
             Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
                 DockHeader: InspectorHeader, DockArea: InspectorSplitPane));
     }
@@ -571,6 +609,11 @@ public partial class MainWindow
             {
                 await LoadInspectorPictureAsync(InspectorSplitMedia, entry, key, box, scale, ticket, _inspectorSplitFit,
                     Current, token, usePostPreload: true);
+                if (Current() && !token.IsCancellationRequested)
+                {
+                    RefreshInspectorSplitRateAndTag();
+                    InspectorSplitVideo.RetryPlaybackHandoff();
+                }
             }
             finally
             {
@@ -778,12 +821,15 @@ public partial class MainWindow
                 || sidebar.IsMediaSurfaceSource(source, InspectorSplitVideo));
     }
 
-    private ContextMenu InspectorSplitMediaMenu(GalleryEntry entry, Control origin, Func<bool> current) =>
-        BuildInspectorMediaMenu(entry, origin, current,
+    private ContextMenu InspectorSplitMediaMenu(GalleryEntry entry, Control origin, Func<bool> current)
+    {
+        ContextMenu menu = BuildInspectorMediaMenu(entry, origin, current,
             () => OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery"),
             entry.Post is { } post
                 ? () => OpenActions.Start(() => RunInspectorPostActionAsync(InspectorPreviewAction.Reader, post.PostId, entry, origin), "inspector.split-action")
                 : null, rateAndTag: () => OpenInspectorSplitRateAndTagAsync(entry, origin, current));
+        return AddInspectorStageMenuItems(_inspectorSplitBar, menu, InspectorSplitVideo, current);
+    }
 
     private void OpenCurrentInspectorSplitGallery()
     {
@@ -840,6 +886,7 @@ public partial class MainWindow
             || !(InspectorSplitPane.IsVisualAncestorOf(source) || source == InspectorRecentList || InspectorRecentList.IsVisualAncestorOf(source))
             || InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry)) return;
         bool Current() => InspectorSplitIsCurrent(entry);
+        if (_inspectorSplitBar.RouteRatingKey(e)) { e.Handled = true; return; }
         TryRouteInspectorMediaCommand(e, entry, source, Current,
             rateAndTag: focus => OpenInspectorSplitRateAndTagAsync(entry, InspectorSplitMedia.FrameArea, Current, focus));
     }

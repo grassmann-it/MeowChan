@@ -1275,7 +1275,7 @@ public sealed partial class MediaPage : UserControl
         RefreshTagSidebar(); // MP4: the tag list counts the tiles now shown
         // A search with no matches keeps an open panel available for the next selection.
         if (_panelHasItems != ShowPanelEmptyState) ApplyLayoutPlan();
-        SyncPanelToRows(); // the media panel keeps its medium (by its key) or follows the restored selection
+        SyncPanelToRows(keepReply: input.KeepView);
         // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
@@ -1714,8 +1714,9 @@ public sealed partial class MediaPage : UserControl
         }
         long labelQuery = _queryVersion, labelBoundary = _stampBoundaryVersion, labelSelection = _selectionStamp;
         bool LabelCurrent() => current() && SingleTagScopeIsCurrent(labelQuery, labelBoundary)
-            && labelSelection == _selectionStamp && RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is { } presented
-            && SamePanelTagTarget(entry, presented.Entry);
+            && (row.Index < 0 && sidebarToken.CanBeCanceled ? PanelOccurrenceIsCurrent(row)
+                : labelSelection == _selectionStamp && RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is { } presented
+                    && SamePanelTagTarget(entry, presented.Entry));
         if (TagServices is { } services && (row.Tile.IsGroup || entry.FolderItemId != null && entry.Sha256 == null
                 || TagPopoverAsync == null && EditTagsForMenuAsync == null && ExecuteMediaMenuActionAsync == null))
         {
@@ -2068,7 +2069,8 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryEntry? panelEntry = panel && row != null ? PanelEntry(row) : null;
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible
             && revision == _mediaMenuRevision && serial == _mediaMenuSerial
-            && (panel ? _panelShown && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
+            && (panel ? _panelShown && !_panelObscured && menuSidebar is { IsLocalPictureExposed: true, IsShowingStalePicture: false }
+                && _panelRow != null && SamePanelTagTarget(panelEntry, PanelEntry(_panelRow))
                 : selection == _selectionStamp && ReferenceEquals(rows, _grid.ItemsSource))
             && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
             && ReferenceEquals(originData, origin.DataContext);
@@ -2099,7 +2101,8 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryEntry entry = panelEntry ?? row.Entry;
         MediaLibraryTile tile = row.Tile;
         // The page replaces its lists, never changes them in place: no copy, and the saved positions were found once per presentation.
-        (IReadOnlyList<MediaLibraryEntry> galleryWindow, int galleryStart) = MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
+        (IReadOnlyList<MediaLibraryEntry> galleryWindow, int galleryStart) = panel && row.Index < 0
+            ? ([entry], 0) : MediaLibraryView.GalleryWindow(_shown, PresentPositions, row.Index);
         if (galleryStart >= 0 && panelEntry != null && galleryWindow[galleryStart] != panelEntry)
         {
             MediaLibraryEntry[] versions = galleryWindow.ToArray();
@@ -2270,7 +2273,13 @@ public sealed partial class MediaPage : UserControl
         if (panel) AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
-        List<Control>? leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
+        List<Control>? leading;
+        if (menuSidebar?.StageBar is { } stageBar)
+        {
+            leading = stageBar.OverflowItems(() => session.IsCurrent);
+            ReaderPlaybackMenu.AddStageVideoMenu(leading, playback, SidebarVideoSettings, () => session.IsCurrent);
+        }
+        else leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
         if (IndexActionsBlocked) (leading ??= new()).Insert(0, MediaMenuBuilder.Note(Texts.T("media.selection.reason.building")));
         bool checkExternal = hostActions && !several && entry.Presence == MediaLibraryPresence.Present && entry.Directory != null;
         string? externalReason = Texts.T("reader.sidebar.loading");

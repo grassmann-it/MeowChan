@@ -30,11 +30,11 @@ public sealed partial class MediaPage
         }
         if (e.Key is Key.Enter or Key.Space or Key.Escape or Key.Tab) return false;
         MediaLibraryEntry entry = PanelEntry(row);
-        if (Matches("gallery.show-in-thread"))
+        bool onlyThread = Matches("thread.show-in-media");
+        if (onlyThread || Matches("gallery.show-in-thread"))
         {
-            e.Handled = true;
-            if (entry.PostId != null && ShowInThread is { } show) OpenActions.Start(() => show(entry), "media.panel.thread");
-            return true;
+            e.Handled = panel.TryRunStageHeaderCommand(onlyThread);
+            return e.Handled;
         }
         if (Matches("rules.edit-scope"))
         {
@@ -95,7 +95,8 @@ public sealed partial class MediaPage
         if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
-        if (RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is not { } shown || !SamePanelTagTarget(shown.Entry, row.Entry))
+        MediaLibraryTileRow? shown = row.Index < 0 ? row : RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index);
+        if (shown == null || !SamePanelTagTarget(shown.Entry, row.Entry))
             return Task.CompletedTask;
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)

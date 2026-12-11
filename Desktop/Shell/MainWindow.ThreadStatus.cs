@@ -88,6 +88,6 @@ public partial class MainWindow
             _ => null
         } : null;
         InspectorThreadStatus.Present(selection, status, announce: !_largeReaderOpen);
-        InspectorThreadStatus.Fit(compact: false, countOnly: false, separated: !string.IsNullOrEmpty(InspectorSource.Text));
+        InspectorThreadStatus.Fit(compact: false, countOnly: false, separated: InspectorOriginLinks.IsVisible || !string.IsNullOrEmpty(InspectorSource.Text));
     }
 }

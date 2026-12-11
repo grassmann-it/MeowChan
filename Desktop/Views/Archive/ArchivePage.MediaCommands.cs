@@ -965,7 +965,14 @@ public partial class ArchivePage
         string? original = MediaSourceMenu.Original(sourceAsset) ?? MediaSourceMenu.Original(sourceAttachment);
         MediaSourceMenuData source = new(original, MediaSourceMenu.OwnTags(_privateTags, tagEntry == null ? null : MediaTagSubjects.Of(tagEntry)),
             MediaSourceMenu.Md5(sourceAsset, sourceAttachment));
-        ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, text => Message(text), PlaybackMenuItems(playback, session, Run),
+        List<Control>? leading;
+        if (_mediaSidebar?.StageBar is { } stageBar && IsMediaSidebarSource(origin))
+        {
+            leading = stageBar.OverflowItems(() => session.IsCurrent);
+            ReaderPlaybackMenu.AddStageVideoMenu(leading, playback, _mediaSidebar.SidebarVideoSettings, () => session.IsCurrent);
+        }
+        else leading = PlaybackMenuItems(playback, session, Run);
+        ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, text => Message(text), leading,
             sourceItems: MediaSourceMenu.Build(source, () => session.IsCurrent, origin, reportError,
                 blocked: selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : null));
         return (menu, session);

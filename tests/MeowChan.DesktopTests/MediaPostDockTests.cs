@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -86,12 +87,44 @@ public sealed class MediaPostDockTests
     }
 
     [Fact]
+    public void MaskingClearsPostLinksAndKeepsTheStageMounted() => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+    {
+        Grid picture = new();
+        var dock = new MediaPostDock(picture, new MediaPostRepliesView(includeOpening: true));
+        dock.Describe("700102", "/wg/", "Thread title", "30m", 2);
+        dock.SetExpanded(true);
+        const string hint = "Open";
+        dock.PresentLinks(new("#700102", hint, 1, (_, _) => { }),
+            new("/wg/", hint, 2, (_, _) => { }), new("Thread title", hint, 3, (_, _) => { }));
+        Grid header = Assert.IsType<Grid>(dock.Disclosure.Content);
+        InlineLinkText[] links = header.Children.OfType<InlineLinkText>().ToArray();
+        ReaderMediaSidebarLayoutTests.Layout(dock, new Size(420, 480));
+        var stage = picture.Parent;
+        Assert.All(links, link => Assert.True(link.IsTabStop));
+        dock.SetContentExposed(false);
+        Assert.All(links, link =>
+        {
+            Assert.False(link.IsTabStop);
+            Assert.Null(link.Text);
+            Assert.Null(ToolTip.GetTip(link));
+            Assert.Null(AutomationProperties.GetName(link));
+            Assert.Null(AutomationProperties.GetHelpText(link));
+        });
+        Assert.Same(stage, picture.Parent);
+        dock.SetContentExposed(true);
+        Assert.All(links, link => Assert.True(link.IsTabStop));
+        Assert.Same(stage, picture.Parent);
+    });
+
+    [Fact]
     public void DisclosureSwapsTheExcerptForTheThreadAndKeepsTheStageMounted() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             Grid stage = new();
             var replies = new MediaPostRepliesView(includeOpening: true);
             MediaPostDock dock = new(stage, replies);
+            MediaStageBar bar = dock.StageBar;
+            bar.EnableRating();
             dock.Describe("700102", "/wg/", "Thread title", "30m", 2);
             dock.SetSummary(3, "The first sentence.");
             ReaderMediaSidebarLayoutTests.Layout(dock, new Size(320, 420));
@@ -103,6 +136,8 @@ public sealed class MediaPostDockTests
             Assert.Equal(40, dock.Disclosure.Bounds.Height);
             Assert.False(replies.IsVisible);
             Assert.False(dock.Toggle.IsChecked);
+            Assert.Null(bar[MediaStageSlot.Post]);
+            Assert.True(dock.Disclosure.IsVisible);
 
             dock.SetExpanded(true);
             ReaderMediaSidebarLayoutTests.Layout(dock, new Size(320, 420));
@@ -114,6 +149,8 @@ public sealed class MediaPostDockTests
             Assert.True(dock.Toggle.IsChecked);
             Assert.True(replies.IsVisible);
             Assert.Same(parent, stage.Parent);
+            Assert.Same(bar, dock.StageBar);
+            Assert.Null(bar[MediaStageSlot.Post]);
 
             dock.SetBottom(true);
             ReaderMediaSidebarLayoutTests.Layout(dock, new Size(900, 320));

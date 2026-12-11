@@ -2004,6 +2004,19 @@
     <Style Selector="Button.link:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter :is(TextBlock), Button.link:pointerover:not(:disabled) :is(TextBlock)">
         <Setter Property="TextDecorations" Value="Underline" />
     </Style>
+    <Style Selector="TextBlock.workspace-inline-link">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
+    </Style>
+    <Style Selector="TextBlock.workspace-inline-link:pointerover, TextBlock.workspace-inline-link:focus-visible">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="TextDecorations">
+            <TextDecorationCollection>
+                <TextDecoration Location="Underline" PenOffset="2" PenOffsetUnit="Pixel" />
+            </TextDecorationCollection>
+        </Setter>
+    </Style>
     <Style Selector="Button.danger">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
     </Style>
@@ -2372,6 +2385,14 @@
     <Style Selector="Button.dock-stage-button /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.dock-stage-button /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.dock-stage-star /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.dock-stage-star:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
     <Style Selector="Button.dock-stage-navigation:disabled">
         <Setter Property="Opacity" Value="0.4" />

@@ -279,6 +279,7 @@ internal sealed partial class ReaderMediaSidebar
             });
             _settingsMenu.Opening += (_, _) =>
             {
+                if (_dockStageHeader) return;
                 Config? config = SidebarVideoSettings?.CurrentConfig();
                 item.IsVisible = config != null;
                 if (config == null) return;
@@ -311,7 +312,7 @@ internal sealed partial class ReaderMediaSidebar
             layoutItems.AddRange(ContextMenuBuilder.BuildItems(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel()));
             if (readerPlacementNames)
                 foreach (MenuItem item in layoutItems.OfType<MenuItem>()) SetPlacementName(item);
-            layoutItems.Add(new Separator());
+            if (!_dockStageHeader) layoutItems.Add(new Separator());
             for (int index = 0; index < layoutItems.Count; index++)
                 _settingsMenu.Items.Insert(index, layoutItems[index]);
         }
@@ -340,16 +341,14 @@ internal sealed partial class ReaderMediaSidebar
         ConfigureMediaDockMenu(dock.Menu, dock.Apply, dock.TryCancel, readerPlacementNames: true);
     }
 
-    internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
+    private void UseLayoutOnlySettingsMenu()
     {
-        MenuItem item = new() { Icon = CommandBindings.NamedIcon("copy"), IsVisible = false };
-        _settingsMenu.Items.Add(item);
-        _settingsMenu.Opening += (_, _) =>
-        {
-            item.Header = Texts.T("media.occurrences");
-            item.IsVisible = visible();
-        };
-        item.Click += (_, _) => Dispatcher.UIThread.Post(open, DispatcherPriority.Background);
+        foreach (MenuItem item in _settingsMenu.Items.OfType<MenuItem>().Where(item =>
+            item.Tag is "autoHide" or "videoAutoplay" or "videoLoop" or "videoMuted").ToArray())
+            _settingsMenu.Items.Remove(item);
+        string label = Texts.T("media.layout.name");
+        ToolTip.SetTip(SettingsButton, label);
+        AutomationProperties.SetName(SettingsButton, label);
     }
 
     private bool AllowsGearPlacementMenu => _decision.KeyContext != "media";
@@ -570,9 +569,11 @@ internal sealed partial class ReaderMediaSidebar
         PropertyChanged += (_, change) =>
         {
             if (change.Property != IsVisibleProperty) return;
-            if (IsVisible) RevealBars();
+            RefreshStageHeaderExposure();
+            if (IsVisible) { RevealBars(); RefreshDecisions(); }
             else
             {
+                StageBar?.PresentRating(null, null);
                 _hideOverlay.Stop();
                 _showFactsWhenReady = false;
                 FactsFlyout.Hide();
@@ -939,6 +940,7 @@ internal sealed partial class ReaderMediaSidebar
             foreach (MediaInfoSection section in _sections.Sections) section.Localize();
         CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
         string menu = Texts.T(_mediaPostDock == null && _sectionLayout == null ? "media.sidebar.settings" : "media.layout.name");
+        if (StageBar?.RateAndTag == _rateAndTagButton) MediaStageBar.LabelTags(_rateAndTagButton, _decision.KeyContext ?? "media");
         ToolTip.SetTip(SettingsButton, menu);
         AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);

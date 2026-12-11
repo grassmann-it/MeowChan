@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 
@@ -49,6 +51,63 @@ internal static class ReaderPlaybackMenu
             if (offersPostBookmark) ids.Add(PostBookmarkCommandId);
             return ids;
         }
+    }
+
+    internal static void AddStageVideoMenu(List<Control> items, ReaderInlineVideoSlot? slot, QuickSettingsHost? host, Func<bool> current)
+    {
+        if (host == null && slot?.IsOffered != true) return;
+        MenuItem video = new() { Tag = "media.stage.video", Header = Texts.T("media.stage.video"), Icon = CommandBindings.NamedIcon("video") };
+        if (slot is { IsOffered: true })
+        {
+            foreach (Entry entry in Entries(slot.IsLive, slot.IsPlaying, slot.Player?.Muted == true, slot.Player?.LoopEnabled == true))
+            {
+                MenuItem action = new()
+                {
+                    Tag = entry.CommandId, Header = entry.Label, Icon = CommandBindings.Icon(entry.CommandId),
+                    InputGesture = CommandBindings.Gesture(entry.CommandId), IsEnabled = entry.Available
+                };
+                action.Click += (_, _) =>
+                {
+                    if (current()) OpenActions.Start(() => slot.ExecuteAsync(entry.Action), entry.CommandId);
+                };
+                video.Items.Add(action);
+            }
+        }
+
+        if (host != null)
+        {
+            Config config = host.CurrentConfig();
+            if (video.Items.Count > 0) video.Items.Add(new Separator());
+            AddSetting(SettingsFieldId.ReaderSidebarVideoAutoplay, "settings.reader.sidebarVideoAutoplay", "play",
+                config.ReaderSidebarVideoAutoplay, (target, value) => target.ReaderSidebarVideoAutoplay = value);
+            AddSetting(SettingsFieldId.ReaderSidebarVideoLoop, "settings.reader.sidebarVideoLoop", "repeat",
+                config.ReaderSidebarVideoLoop, (target, value) => target.ReaderSidebarVideoLoop = value);
+            AddSetting(SettingsFieldId.ReaderSidebarVideoStartMuted, "settings.reader.sidebarVideoMuted", "volume-x",
+                config.ReaderSidebarVideoStartMuted, (target, value) => target.ReaderSidebarVideoStartMuted = value);
+
+            void AddSetting(string field, string key, string icon, bool value, Action<Config, bool> write)
+            {
+                MenuItem item = new()
+                {
+                    Tag = field, Header = Texts.T(key), Icon = CommandBindings.NamedIcon(icon),
+                    ToggleType = MenuItemToggleType.CheckBox, IsChecked = value
+                };
+                AutomationProperties.SetAutomationId(item, "ReaderMediaSidebarSettings" + field);
+                ToolTip.SetTip(item, Texts.T(key + ".hint"));
+                item.Click += (_, _) =>
+                {
+                    if (!current()) return;
+                    OpenActions.Start(async () =>
+                    {
+                        await host.SaveAsync(target => write(target, !value));
+                        host.Applied?.Invoke([field]);
+                    }, "media.sidebar.video");
+                };
+                video.Items.Add(item);
+            }
+        }
+        if (items.Count > 0) items.Add(new Separator());
+        items.Add(video);
     }
 
     /// <summary>The playback group as menu items for a reader or Media-page video slot.</summary>

@@ -50,7 +50,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.SelectInspectorTab("InspectorPostTab");
 
-        SelectableTextBlock titleBlock = fixture.Find<SelectableTextBlock>("InspectorTitle");
+        InlineLinkText titleBlock = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
         Assert.Equal("Thread 1", titleBlock.Text);
 
         InvokeApplyInspectorPosts(window, "  thread 1  ");

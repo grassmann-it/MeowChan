@@ -211,6 +211,7 @@ internal sealed class FilenameSearchDialog : Window
     private readonly Button _close = new() { Name = "FilenameSearchClose" };
     private bool _terminated;
     internal FilenameSearchSession Session => _session;
+    internal DialogMediaStage Stage => _stage;
     // Await ShowDialog<ArchiveFilenameHit?>(owner). Explicit selection returns the SAME metadata hit.
     private readonly bool _searchOnOpen;
     // initialQuery: the draft of the scoped search field (AP2). A non-empty draft is searched once when the

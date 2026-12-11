@@ -1,76 +1,104 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>The slots of the stage bar, in their fixed order (workplace design 2.4).</summary>
-internal enum MediaStageSlot { Rate, Favorite, Post, Occurrences, More, Enlarge }
+internal enum MediaStageSlot { Favorite, Rating, Rate, Post, CopyLink, OpenSource, Occurrences, More, Enlarge, View, Save }
 
-/// <summary>
-/// The one bar under every stage (Downloads › Posts, Downloads › Media, Media, Reader, Tagging, Booru, dialogs):
-/// ‹ position › · 12 · ★ ♡ 💬 ⧉ · free space · … ⤢. 40 high, inset 0 4, every control 32 × 32. A slot a stage does not
-/// offer stays empty; nothing moves into another slot. Below 300 DIP the ⧉ slot steps back (the stage menu still has it).
-/// </summary>
+/// <summary>The fixed-height media action row shared by the docked stages.</summary>
 internal sealed class MediaStageBar : Panel
 {
     internal const double Height40 = DockStageMetrics.BandHeight;
     internal const double Control = WorkspaceMetrics.InputHeight;
     internal const double Inset = WorkspaceMetrics.Space4;
     internal const double GroupGap = WorkspaceMetrics.Space12;
-    private const int NavigationParts = 3;
-    private const int LeftActionSlots = 4;
-    internal static readonly MediaStageSlot[] Order =
-        [MediaStageSlot.Rate, MediaStageSlot.Favorite, MediaStageSlot.Post, MediaStageSlot.Occurrences, MediaStageSlot.More, MediaStageSlot.Enlarge];
+    private const int NavigationParts = 4;
+    private static readonly MediaStageSlot[] Order = Enum.GetValues<MediaStageSlot>();
+    private static readonly MediaStageSlot[] OverflowOrder =
+        [MediaStageSlot.CopyLink, MediaStageSlot.OpenSource, MediaStageSlot.Occurrences, MediaStageSlot.Enlarge, MediaStageSlot.Rate, MediaStageSlot.Post];
 
     private readonly Dictionary<MediaStageSlot, Control> _slots = new();
-    private bool _narrow;
+    private readonly HashSet<MediaStageSlot> _overflow = new();
+    private readonly string _part;
+    private readonly bool _localDecisions;
+    private Grid? _ratingGroup;
+    private ToggleButton[] _stars = [];
+    private Func<int?, Task>? _writeRating;
+    private int? _rating, _hoverRating;
+    private object? _ratingTarget;
+    private readonly TextBox _number;
+    private Func<int, bool>? _jump;
+    private int _index, _count;
+    private object? _positionTarget;
+    private bool _positionExposed = true;
+    private string? _positionDescription;
+    private double _lastPositionWidth;
 
     internal Button Previous { get; }
     internal Button Next { get; }
-    internal TextBlock Position { get; } = new()
+    internal InlineLinkText Position { get; } = new()
     {
-        MaxLines = 1, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        MaxLines = 1, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
         Classes = { "media-post-small", "tnum", "media-stage-position" }
     };
     internal Action<int>? Step { get; set; }
     internal bool NavigationOnly { get; init; }
     private bool _compactNavigation;
-    private double NavigationWidth => _compactNavigation ? 22 : Control;
+    private double NavigationButtonWidth => _compactNavigation ? 22 : Control;
     internal bool CompactNavigation
     {
         set
         {
             if (_compactNavigation == value) return;
             _compactNavigation = value;
-            Previous.Width = Next.Width = NavigationWidth;
+            Previous.Width = Next.Width = NavigationButtonWidth;
             Position.MinWidth = value ? 42 : DockStageMetrics.PositionWidth;
             InvalidateMeasure();
         }
     }
 
-    internal MediaStageBar(string name, string? partPrefix = null)
+    internal MediaStageBar(string name, string? partPrefix = null, bool localDecisions = true)
     {
         Name = name;
-        string part = partPrefix ?? name;
+        _part = partPrefix ?? name;
+        // The Booru caller currently uses the legacy constructor. Its stage represents provider posts.
+        _localDecisions = localDecisions && name != "BooruMediaStageBar";
         Classes.Add("media-stage-bar");
         Height = Height40;
         ClipToBounds = true;
-        Previous = NavButton(part + "Previous", "chevron-left", -1);
-        Next = NavButton(part + "Next", "chevron-right", 1);
-        Position.Name = part + "Position";
-        Position.MinWidth = DockStageMetrics.PositionWidth;
+        Previous = NavButton(_part + "Previous", "chevron-left", -1);
+        Next = NavButton(_part + "Next", "chevron-right", 1);
+        Position.Name = _part + "Position";
+        _number = new TextBox
+        {
+            Name = _part + "GoToNumber", Classes = { "nav-stepper-field", "tnum", "media-stage-goto" }, TextAlignment = TextAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch, MinWidth = 0, MinHeight = 0, Padding = new Thickness(2, 0),
+            MaxLength = int.MaxValue.ToString(CultureInfo.InvariantCulture).Length, IsVisible = false
+        };
+        AutomationProperties.SetAutomationId(_number, _number.Name);
+        _number.LostFocus += (_, _) => EndPositionEdit();
+        _number.TextChanging += (_, _) => SetPositionError(null);
+        _number.AddHandler(KeyDownEvent, (_, e) => RoutePositionKey(e), RoutingStrategies.Tunnel);
+        DetachedFromVisualTree += (_, _) => EndPositionEdit();
         AutomationProperties.SetAutomationId(this, name);
         AutomationProperties.SetAutomationId(Position, Position.Name);
-        Children.AddRange([Previous, Position, Next]);
+        Children.AddRange([Previous, Position, _number, Next]);
         SetPosition(0, 0, null);
     }
 
@@ -90,11 +118,16 @@ internal sealed class MediaStageBar : Panel
     /// <summary>Puts a control into its slot (or empties the slot with null). The control gets the stage size and style.</summary>
     internal void Attach(MediaStageSlot slot, Control? control)
     {
+        if (!_localDecisions && slot is (MediaStageSlot.Favorite or MediaStageSlot.Rating)) return;
         if (_slots.TryGetValue(slot, out Control? old))
         {
             if (ReferenceEquals(old, control)) return;
             Children.Remove(old);
             _slots.Remove(slot);
+            _overflow.Remove(slot);
+            old.Opacity = 1;
+            old.IsHitTestVisible = true;
+            if (old is Button oldButton) oldButton.IsTabStop = true;
         }
         if (control == null) { InvalidateMeasure(); return; }
         (control.Parent as Panel)?.Children.Remove(control);
@@ -105,7 +138,23 @@ internal sealed class MediaStageBar : Panel
             button.Classes.Remove("panel-action");
             if (!button.Classes.Contains("ghost")) button.Classes.Add("ghost");
             if (!button.Classes.Contains("dock-stage-button")) button.Classes.Add("dock-stage-button");
-            if (button.Content is IconLabel label) label.Label.IsVisible = false;
+            if (slot is MediaStageSlot.View or MediaStageSlot.Save)
+            {
+                button.Width = double.NaN;
+                button.MinWidth = DockStageMetrics.StagePrimaryActionMinimumWidth;
+                button.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
+                button.Classes.Remove("icon-only");
+                button.Classes.Remove(WorkspaceIcons.SquareClass);
+                button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                if (slot == MediaStageSlot.Save)
+                {
+                    button.Classes.Remove("ghost");
+                    button.Classes.Add("primary");
+                }
+            }
+            else if (button.Content is IconLabel label) label.Label.IsVisible = false;
+            if (slot == MediaStageSlot.Rate)
+                button.Content = CommandBindings.NamedIcon("tag");
         }
         _slots[slot] = control;
         Children.Insert(NavigationParts + Order.TakeWhile(candidate => candidate != slot).Count(_slots.ContainsKey), control);
@@ -115,7 +164,6 @@ internal sealed class MediaStageBar : Panel
     internal Control? this[MediaStageSlot slot] => _slots.TryGetValue(slot, out Control? control) ? control : null;
     internal Button? RateAndTag => this[MediaStageSlot.Rate] as Button;
     internal ToggleButton? Favorite => this[MediaStageSlot.Favorite] as ToggleButton;
-    internal ToggleButton? PostToggle => this[MediaStageSlot.Post] as ToggleButton;
     internal Button? Occurrences => this[MediaStageSlot.Occurrences] as Button;
     internal Button? More => this[MediaStageSlot.More] as Button;
     internal Button? Gallery => this[MediaStageSlot.Enlarge] as Button;
@@ -123,19 +171,23 @@ internal sealed class MediaStageBar : Panel
     /// <summary>The slots that are shown, in bar order (contract seam).</summary>
     internal IReadOnlyList<Control> VisibleControls()
     {
-        List<Control> shown = [Previous, Position, Next];
+        List<Control> shown = [Previous, _number.IsVisible ? _number : Position, Next];
         foreach (MediaStageSlot slot in Order)
-            if (_slots.TryGetValue(slot, out Control? control) && control.IsVisible && control.IsHitTestVisible
-                && !(slot == MediaStageSlot.Occurrences && _narrow))
-                shown.Add(control);
+            if (_slots.TryGetValue(slot, out Control? control) && control.IsVisible && !_overflow.Contains(slot))
+            {
+                if (slot == MediaStageSlot.Rating) shown.AddRange(_stars);
+                else shown.Add(control);
+            }
         return shown;
     }
 
-    /// <summary>"6 / 29": always complete, the slot grows with the digits (never "No. 12…").</summary>
-    internal void SetPosition(int index, int count, string? description)
+    /// <summary>Shows the position and keeps its full text available to assistive technology.</summary>
+    internal void SetPosition(int index, int count, string? description, object? target = null)
     {
         bool known = index > 0 && count > 0;
-        Position.Text = known ? string.Format(Texts.Culture, "{0} / {1}", index, count) : string.Empty;
+        if ((_index, _count) != (index, count) || !Equals(_positionTarget, target)) EndPositionEdit();
+        (_index, _count, _positionTarget) = (index, count, target);
+        _positionDescription = known ? description : null;
         Previous.IsEnabled = known && index > 1;
         Next.IsEnabled = known && index < count;
         string previous = CommandCatalog.Label("gallery.previous"), next = CommandCatalog.Label("gallery.next");
@@ -143,62 +195,372 @@ internal sealed class MediaStageBar : Panel
         AutomationProperties.SetName(Previous, previous);
         ToolTip.SetTip(Next, next);
         AutomationProperties.SetName(Next, next);
-        ToolTip.SetTip(Position, description);
-        AutomationProperties.SetName(Position, description ?? Position.Text);
+        PresentPosition();
+    }
+
+    internal void SetPositionExposed(bool exposed)
+    {
+        if (_positionExposed == exposed) return;
+        if (!exposed) EndPositionEdit();
+        _positionExposed = exposed;
+        PresentPosition();
+    }
+
+    private void PresentPosition()
+    {
+        bool known = _positionExposed && _index > 0 && _count > 0;
+        string text = known ? string.Format(Texts.Culture, "{0} / {1}", _index, _count) : string.Empty;
+        if (known && _jump != null)
+        {
+            string hint = CommandBindings.Tooltip("media.stage.goto", keyContext: CommandCatalog.MediaStageContext);
+            Position.Present(new(text, hint, (_index, _count, _positionTarget), (_, _) => BeginPositionEdit()),
+                tooltip: _positionDescription == null ? hint : _positionDescription + Environment.NewLine + hint);
+        }
+        else
+            Position.Present(null, text, known ? _positionDescription : null);
+        AutomationProperties.SetName(Position, known ? _positionDescription ?? text : null);
+        if (_number.IsVisible) Position.IsTabStop = false;
         InvalidateMeasure();
     }
 
-    internal bool IsNarrow => _narrow;
+    internal void BindPositionJump(Control stage, Action<int> jump, Func<object?, bool>? accepts = null) =>
+        BindPositionJump(stage, number =>
+        {
+            jump(number);
+            return true;
+        }, accepts);
+
+    internal void BindPositionJump(Control stage, Func<int, bool> jump, Func<object?, bool>? accepts = null)
+    {
+        _jump = jump;
+        PresentPosition();
+        stage.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (accepts?.Invoke(e.Source) != false
+                && e.Source is Visual source && (ReferenceEquals(stage, source) || stage.IsVisualAncestorOf(source)))
+                RoutePositionKey(e);
+        }, RoutingStrategies.Tunnel);
+    }
+
+    internal bool RoutePositionKey(KeyEventArgs e)
+    {
+        if (e.Handled || ShortcutService.IsCapturing || _jump == null || !IsEffectivelyVisible) return false;
+        if (_number.IsFocused && IsPositionEditor(e.Source) && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Escape)
+        {
+            if (ItemActivation.IsComposing(_number)) return false;
+            e.Handled = true;
+            if (e.Key == Key.Escape) EndPositionEdit(restoreFocus: true);
+            else if (ParsePosition(_number.Text, _count) is { } target)
+            {
+                if (_jump(target)) EndPositionEdit(restoreFocus: true);
+                else SetPositionError(Texts.T("media.stage.goToUnavailable", target));
+            }
+            else SetPositionError(Texts.T("media.stage.goToRange", _count));
+            return true;
+        }
+        bool matches = !CommandRouter.IsNativeInput(e.Source, e.Key)
+            && (e.Source as Visual)?.FindAncestorOfType<Slider>(includeSelf: true) == null
+            && CommandRouter.IsRoutingContextActive(this, e.Source)
+            && ShortcutService.Current.Matches(e, "media.stage.goto", CommandCatalog.MediaStageContext);
+        if (!matches || !BeginPositionEdit()) return false;
+        e.Handled = true;
+        return true;
+    }
+
+    internal static bool IsPositionEditor(object? source) => source is Visual visual
+        && visual.GetSelfAndVisualAncestors().Any(node => node is TextBox field && field.Classes.Contains("media-stage-goto"));
+
+    internal static int? ParsePosition(string? text, int count) =>
+        int.TryParse(text, NumberStyles.Integer, Texts.Culture, out int target) && target >= 1 && target <= count ? target : null;
+
+    private bool BeginPositionEdit()
+    {
+        if (!Position.IsLink || _jump == null || !IsEffectivelyVisible || !IsEffectivelyEnabled) return false;
+        _number.Watermark = CommandCatalog.Label("media.stage.goto");
+        AutomationProperties.SetName(_number, _number.Watermark);
+        _number.Text = _index.ToString(Texts.Culture);
+        _number.IsVisible = true;
+        Position.Opacity = 0;
+        Position.IsHitTestVisible = Position.IsTabStop = false;
+        AutomationProperties.SetAccessibilityView(Position, AccessibilityView.Raw);
+        if (!_number.Focus(WorkspaceFocusInput.Current))
+        {
+            EndPositionEdit();
+            return false;
+        }
+        _number.SelectAll();
+        return true;
+    }
+
+    private void EndPositionEdit(bool restoreFocus = false)
+    {
+        if (!_number.IsVisible) return;
+        Position.Opacity = 1;
+        Position.IsHitTestVisible = true;
+        Position.IsTabStop = Position.IsLink;
+        AutomationProperties.SetAccessibilityView(Position, AccessibilityView.Content);
+        _number.IsVisible = false;
+        _number.Text = null;
+        SetPositionError(null);
+        if (restoreFocus) Position.Focus(NavigationMethod.Tab);
+    }
+
+    private void SetPositionError(string? error)
+    {
+        _number.Classes.Set("workspace-invalid", error != null);
+        ToolTip.SetTip(_number, error);
+        AutomationProperties.SetHelpText(_number, error);
+    }
+
+    internal void EnableRating()
+    {
+        if (!_localDecisions || _ratingGroup != null) return;
+        _ratingGroup = new Grid { ColumnDefinitions = new("*,*,*,*,*") };
+        _stars = new ToggleButton[5];
+        for (int i = 0; i < _stars.Length; i++)
+        {
+            int value = i + 1;
+            ToggleButton star = new()
+            {
+                Name = _part + "Rating" + value,
+                Classes = { "ghost", "icon-only", "dock-stage-star", WorkspaceIcons.SquareClass }
+            };
+            DockStageMetrics.SizeAction(star);
+            star.Width = double.NaN;
+            star.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Grid.SetColumn(star, i);
+            AutomationProperties.SetAutomationId(star, star.Name);
+            object? pressedTarget = null;
+            bool pointerPressed = false;
+            star.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (!e.GetCurrentPoint(star).Properties.IsLeftButtonPressed) return;
+                pointerPressed = true;
+                pressedTarget = _ratingTarget;
+            }, RoutingStrategies.Tunnel);
+            star.AddHandler(InputElement.KeyDownEvent, (_, _) => pointerPressed = false, RoutingStrategies.Tunnel);
+            star.Click += (_, _) =>
+            {
+                bool current = !pointerPressed || Equals(pressedTarget, _ratingTarget);
+                pointerPressed = false;
+                DrawRating();
+                if (current) RequestRating(_rating == value ? null : value);
+            };
+            TransientHover.Attach(star, over =>
+            {
+                if (over && _writeRating != null) _hoverRating = value;
+                else if (_hoverRating == value) _hoverRating = null;
+                DrawRating();
+            });
+            _stars[i] = star;
+            _ratingGroup.Children.Add(star);
+        }
+        Attach(MediaStageSlot.Rating, _ratingGroup);
+        _ratingGroup.KeyDown += (_, e) => { if (!e.Handled && RouteRatingKey(e)) e.Handled = true; };
+        PresentRating(null, null);
+    }
+
+    private static string RatingCommand(int? value) => value is int stars ? "media.rating.set-" + stars : "media.rating.clear";
+
+    internal void PresentRating(int? value, Func<int?, Task>? write, object? target = null, bool visible = true)
+    {
+        if (_ratingGroup == null) return;
+        _ratingGroup.IsVisible = visible;
+        _rating = value;
+        if (!Equals(_ratingTarget, target) || write == null) _hoverRating = null;
+        _ratingTarget = target;
+        _writeRating = write;
+        DrawRating();
+    }
+
+    private void DrawRating()
+    {
+        for (int i = 0; i < _stars.Length; i++)
+        {
+            ToggleButton star = _stars[i];
+            int value = i + 1;
+            bool filled = value <= (_hoverRating ?? _rating ?? 0);
+            if (RatingStar.FilledOf(star.Content) != filled) star.Content = RatingStar.Create(filled);
+            star.IsChecked = _rating == value;
+            star.IsEnabled = _writeRating != null;
+            string label = CommandCatalog.Label(RatingCommand(_rating == value ? null : value));
+            AutomationProperties.SetName(star, label);
+            ToolTip.SetTip(star, _writeRating == null ? null : Texts.T("media.stage.ratingHint"));
+        }
+    }
+
+    internal bool RequestRating(int? value)
+    {
+        if (_writeRating is not { } write || _ratingGroup is not { IsEffectivelyVisible: true }) return false;
+        OpenActions.Start(() => write(value), RatingCommand(value));
+        return true;
+    }
+
+    internal bool RouteRatingKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Home or Key.End)) return false;
+        int focused = Array.FindIndex(_stars, star => star.IsFocused);
+        if (focused == -1) return false;
+        int target = e.Key switch
+        {
+            Key.Left => Math.Max(0, focused - 1),
+            Key.Right => Math.Min(_stars.Length - 1, focused + 1),
+            Key.Home => 0,
+            _ => _stars.Length - 1
+        };
+        if (target != focused) _stars[target].Focus(NavigationMethod.Directional);
+        return true;
+    }
+
+    internal bool IsOverflowed(MediaStageSlot slot) => _overflow.Contains(slot);
+    internal Control ActionAnchor(MediaStageSlot slot, Control fallback) =>
+        IsOverflowed(slot) && More is { } menu ? menu : fallback;
+
+    internal List<Control> OverflowItems(Func<bool> current)
+    {
+        List<Control> items = [];
+        foreach (MediaStageSlot slot in OverflowOrder)
+        {
+            if (!_overflow.Contains(slot) || this[slot] is not Button { IsVisible: true, IsEnabled: true } button) continue;
+            string? command = slot switch
+            {
+                MediaStageSlot.Enlarge => "gallery.open",
+                MediaStageSlot.Rate => "media.rating.edit",
+                MediaStageSlot.Post => "media.post.toggle",
+                _ => null
+            };
+            string icon = slot switch
+            {
+                MediaStageSlot.Enlarge => "maximize-2",
+                MediaStageSlot.Rate => "tag",
+                MediaStageSlot.Occurrences => "copy",
+                MediaStageSlot.OpenSource => "globe",
+                MediaStageSlot.CopyLink => "link",
+                _ => "message-square"
+            };
+            string? label = slot == MediaStageSlot.Rate ? Texts.T("media.stage.tagsAndLabel") : AutomationProperties.GetName(button);
+            MenuItem item = new()
+            {
+                Tag = "media.stage.overflow." + (command ?? slot.ToString()),
+                Header = label ?? (command == null ? Texts.T("media.occurrences") : CommandCatalog.Label(command)),
+                Icon = CommandBindings.NamedIcon(icon),
+                InputGesture = command == null ? null : CommandBindings.Gesture(command)
+            };
+            item.Click += (_, _) =>
+            {
+                if (current() && button.IsEffectivelyEnabled && button.IsEffectivelyVisible && ReferenceEquals(this[slot], button))
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            };
+            items.Add(item);
+        }
+        return items;
+    }
+
+    internal ContextMenu PrependOverflow(ContextMenu menu, Func<bool> current) =>
+        PrependMenuItems(menu, OverflowItems(current));
+
+    internal static ContextMenu PrependMenuItems(ContextMenu menu, List<Control> items)
+    {
+        if (items.Count == 0) return menu;
+        items.Add(new Separator());
+        if (menu.ItemsSource != null)
+            menu.ItemsSource = items.Cast<object>().Concat(menu.Items.Cast<object>()).ToArray();
+        else
+            for (int i = 0; i < items.Count; i++) menu.Items.Insert(i, items[i]);
+        return menu;
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
-        double width = NavigationOnly ? 2 * Inset + 2 * NavigationWidth + PositionWidth()
+        if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
+        double width = NavigationOnly ? 2 * Inset + NavigationWidth + PositionWidth()
             : double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
         return new Size(Math.Max(0, width), Height40);
     }
 
-    internal double DesiredStageWidth
+    internal double DesiredStageWidth => 2 * Inset + NavigationWidth + PositionWidth()
+        + Order.Where(IsOffered).Sum(slot => SlotWidth(slot, DockStageMetrics.StarHitWidth))
+        + (Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot)) ? GroupGap : 0);
+
+    private bool IsOffered(MediaStageSlot slot) => this[slot]?.IsVisible == true;
+    private double PositionWidth() => Math.Max(_compactNavigation ? 42 : DockStageMetrics.PositionWidth, _lastPositionWidth);
+    private double NavigationWidth => 2 * NavigationButtonWidth;
+    private double LeftGroupGap(double gap) => Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot) && !_overflow.Contains(slot)) ? gap : 0;
+
+    private double SlotWidth(MediaStageSlot slot, double starWidth) => slot switch
     {
-        get
-        {
-            int leftSlots = Array.FindLastIndex(Order, LeftActionSlots - 1, LeftActionSlots, _slots.ContainsKey) + 1;
-            return 2 * Inset + (4 + leftSlots) * Control + PositionWidth() + (leftSlots > 0 ? GroupGap : 0);
-        }
-    }
-
-    private double PositionWidth() => Math.Max(Position.MinWidth, Math.Ceiling(Position.DesiredSize.Width));
-
-    internal double ActionGap(double width) => Math.Clamp(width - 2 * Inset - (2 + Order.Length) * Control - PositionWidth(),
-        WorkspaceMetrics.Space4, GroupGap);
+        MediaStageSlot.Rating => _stars.Length * starWidth,
+        MediaStageSlot.View or MediaStageSlot.Save => Math.Max(DockStageMetrics.StagePrimaryActionMinimumWidth,
+            Math.Max(this[MediaStageSlot.View]?.DesiredSize.Width ?? 0, this[MediaStageSlot.Save]?.DesiredSize.Width ?? 0)),
+        _ => Control
+    };
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        _narrow = finalSize.Width < DockStageMetrics.OccurrenceOverflowWidth;
+        _overflow.Clear();
+        double width = Math.Max(0, finalSize.Width - 2 * Inset);
         double top = (finalSize.Height - Control) / 2;
-        double x = Inset;
-        Previous.Arrange(new Rect(x, top, NavigationWidth, Control));
-        x += NavigationWidth;
         double positionWidth = PositionWidth();
-        Position.Arrange(new Rect(x, top, positionWidth, Control));
-        x += positionWidth;
-        Next.Arrange(new Rect(x, top, NavigationWidth, Control));
-        x += NavigationWidth + ActionGap(finalSize.Width);
-        double right = finalSize.Width - Inset - 2 * Control;
-        for (int index = 0; index < Order.Length; index++)
+        double starWidth = finalSize.Width < DockStageMetrics.CompactStageWidth ? WorkspaceMetrics.IconNormal : DockStageMetrics.StarHitWidth;
+        double actions = Order.Where(IsOffered).Sum(slot => SlotWidth(slot, starWidth));
+        double gap = GroupGap;
+        const double minGap = WorkspaceMetrics.Space4;
+        if (NavigationWidth + positionWidth + actions + LeftGroupGap(gap) > width) gap = minGap;
+        foreach (MediaStageSlot slot in OverflowOrder)
         {
-            MediaStageSlot slot = Order[index];
-            if (!_slots.TryGetValue(slot, out Control? control)) continue;
-            bool leftAction = index < LeftActionSlots;
-            double left = leftAction ? x + index * Control : right + (index - LeftActionSlots) * Control;
-            bool fits = control.IsVisible && (!leftAction || left + Control <= right)
-                && !(slot == MediaStageSlot.Occurrences && _narrow);
-            control.Opacity = fits ? 1 : 0;
-            control.IsHitTestVisible = fits;
-            if (control is Button button) button.IsTabStop = fits;
-            control.Arrange(fits ? new Rect(left, top, Control, Control) : default);
+            if (!IsOffered(slot)) continue;
+            bool compactOccurrences = slot == MediaStageSlot.Occurrences && finalSize.Width < DockStageMetrics.StageFullActionsWidth
+                && (IsOffered(MediaStageSlot.Rating) && IsOffered(MediaStageSlot.Rate) && IsOffered(MediaStageSlot.Enlarge)
+                    || IsOffered(MediaStageSlot.View) && IsOffered(MediaStageSlot.Save));
+            if (NavigationWidth + positionWidth + actions + LeftGroupGap(gap) <= width && !compactOccurrences) break;
+            _overflow.Add(slot);
+            actions -= SlotWidth(slot, starWidth);
+        }
+        positionWidth = Math.Min(positionWidth, Math.Max(0, width - NavigationWidth - actions - LeftGroupGap(gap)));
+        double x = Inset;
+        Previous.Arrange(new Rect(x, top, NavigationButtonWidth, Control));
+        x += NavigationButtonWidth;
+        Position.Arrange(new Rect(x, top, positionWidth, Control));
+        if (_number.IsVisible) _number.Arrange(new Rect(x, top, positionWidth, Control));
+        x += positionWidth;
+        Next.Arrange(new Rect(x, top, NavigationButtonWidth, Control));
+        x += NavigationButtonWidth + LeftGroupGap(gap);
+        double right = finalSize.Width - Inset - Order.Where(slot => slot >= MediaStageSlot.More
+            && IsOffered(slot) && !_overflow.Contains(slot)).Sum(slot => SlotWidth(slot, starWidth));
+        foreach (MediaStageSlot slot in Order)
+        {
+            if (this[slot] is not { } control) continue;
+            bool shown = IsOffered(slot) && !_overflow.Contains(slot);
+            control.Opacity = shown ? 1 : 0;
+            control.IsHitTestVisible = shown;
+            if (control is Button button) button.IsTabStop = shown;
+            if (!shown) { control.Arrange(default); continue; }
+            double length = SlotWidth(slot, starWidth);
+            if (slot < MediaStageSlot.More)
+            {
+                control.Arrange(new Rect(x, top, length, Control));
+                x += length;
+            }
+            else
+            {
+                control.Arrange(new Rect(right, top, length, Control));
+                right += length;
+            }
         }
         return finalSize;
+    }
+
+    internal static void LabelTags(Button button, string keyContext)
+    {
+        string label = Texts.T("media.stage.tagsAndLabel");
+        string? shortcut = CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", keyContext);
+        AutomationProperties.SetName(button, label);
+        string tip = shortcut == null ? label : label + " (" + shortcut + ")";
+        AutomationProperties.SetHelpText(button, tip);
+        ToolTip.SetTip(button, tip);
+        if (!button.Classes.Contains("dock-stage-button")) return;
+        if (MenuIcons.KeyOf(button.Content as Control) != "tag") button.Content = CommandBindings.NamedIcon("tag");
     }
 
     /// <summary>A plain 32 DIP stage action with an icon and its command label.</summary>
@@ -221,9 +583,14 @@ internal sealed class MediaStageBar : Panel
     internal static Button MoreButton(string name, Func<Control, ContextMenu?> build)
     {
         Button more = Action(name, "more-horizontal", null, () => { });
-        string label = Texts.T("detail.moreActions");
-        ToolTip.SetTip(more, label);
-        AutomationProperties.SetName(more, label);
+        void Localize()
+        {
+            string label = Texts.T("media.stage.moreActions");
+            ToolTip.SetTip(more, label);
+            AutomationProperties.SetName(more, label);
+        }
+        Localize();
+        CommandBindings.ObservePresentation(more, Localize);
         more.Click += (_, e) =>
         {
             e.Handled = true;

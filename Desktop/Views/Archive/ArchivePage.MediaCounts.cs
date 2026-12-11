@@ -40,6 +40,10 @@ public partial class ArchivePage
         if (obscured)
         {
             _mediaSidebar?.InvalidateTagEditor();
+            _mediaSidebar?.StageBar?.PresentRating(null, null);
+            _mediaSidebar?.DescribeMediaHeader(null);
+            _mediaSidebar?.SetStageHeaderCommands();
+            PresentSidebarStagePosition();
             _ = PauseInlineVideos(); // R10: the gallery's video is the one that plays
         }
         ReaderCoverageChanged();

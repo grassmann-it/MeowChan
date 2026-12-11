@@ -171,6 +171,8 @@ public partial class MainWindow
             if (NavigateWorkspace(WorkspacePage.Media)) _mediaPage?.ShowArtistInMedia(term);
         };
         ArchivePage.ShowThreadInMediaRequested = ShowThreadInMedia; // QW-A #7: the archive list's and the reader's thread menus
+        ArchivePage.ShowBoardInMediaRequested = ShowBoardInMedia;
+        ArchivePage.BoardMediaMenu = BuildBoardMediaMenu;
         ArchivePage.ShowThreadsInMediaRequested = ShowThreadsInMedia; // several threads at once: a selection, or all results of the search
         ArchivePage.SelectionDetailsRequested = id =>
         {

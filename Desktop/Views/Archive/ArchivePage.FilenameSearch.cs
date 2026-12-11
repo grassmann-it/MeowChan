@@ -117,6 +117,18 @@ public partial class ArchivePage
                 ReadFilenamePreviewsAsync, _ => CanShowArchiveDialogMedia,
                 _thumbnailGate, ArchiveDialogFit?.Invoke(), ArchiveDialogVideo,
                 (hit, token) => ReadArchiveDialogTitleAsync(hit.Thread, hit.CatalogThreadRevision, token));
+            dialog.Stage.IsFavorite = IsArchiveFavorite;
+            dialog.Stage.ToggleFavoriteAsync = ToggleArchiveFavoriteAsync;
+            if (GetMediaRating is { } readRating)
+                dialog.Stage.ReadRating = entry => readRating(MeowChan.Favorites.FavoriteAssetKey.From(entry.Key.Thread, entry.Asset));
+            if (SetMediaRatingAsync is { } writeRating)
+                dialog.Stage.WriteRatingAsync = (entry, rating) =>
+                {
+                    var key = MeowChan.Favorites.FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+                    return CanChangeMediaRating?.Invoke(key) == true && FilenameSearchMayReturn(operation)
+                        ? writeRating(key, rating) : Task.CompletedTask;
+                };
+            dialog.Stage.EnableDecisions();
             using IDisposable? privacy = _archiveLocalPreview?.AttachTo(dialog);
             _postFilter.Changed += OnPreviewRulesChanged;
             _readerView.Changed += OnPreviewRulesChanged;

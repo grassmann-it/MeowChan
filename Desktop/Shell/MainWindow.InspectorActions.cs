@@ -107,7 +107,7 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         string? reason = InspectorLocalActionReason(SingleSelectedThread());
-        PresentInspectorAction(InspectorReadPosts, "thread.read", CommandCatalog.Label("thread.read"),
+        PresentInspectorAction(InspectorReadPosts, "thread.read", Texts.T("media.stage.read"),
             tip: CommandBindings.Tooltip("thread.read", reason));
         ToolTip.SetShowOnDisabled(InspectorReadPosts, true);
         CommandBindings.ObservePresentation(InspectorReadPosts, LocalizeInspectorRead);
@@ -296,7 +296,7 @@ public partial class MainWindow
         InspectorMoreActions.IsVisible = single || threads.Length > 0;
         if (InspectorMoreActions.IsVisible)
         {
-            string name = Texts.T("detail.moreActions") + " · " + InspectorTitle.Text;
+            string name = Texts.T("detail.moreActions") + " · " + PresentedInspectorTitle;
             SetInspectorControlText(InspectorMoreActions, name, name);
         }
         PresentInspectorPause();

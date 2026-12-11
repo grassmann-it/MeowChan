@@ -561,7 +561,7 @@ internal static class PresentationChecks
         if (!inspector.IsVisible)
             Click(window.FindControl<Button>("DetailsToggleButton")!);
         await Program.WaitUntilAsync(() => inspector.IsVisible
-            && window.FindControl<SelectableTextBlock>("InspectorTitle")!.Text == thread.Title);
+            && window.FindControl<TextBlock>("InspectorThreadTitleLink")!.Text == thread.Title);
         Require(window.FindControl<SelectableTextBlock>("InspectorUrl")!.Text == thread.Url
             && window.FindControl<SelectableTextBlock>("InspectorDirectory")!.Text == thread.DownloadDirectory
             && window.FindControl<TabItem>("InspectorProblemsTab")!.IsEffectivelyVisible == (thread.IssueDetails.Length > 0)

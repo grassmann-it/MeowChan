@@ -450,15 +450,16 @@ public sealed partial class TaggingPage
         if (_taggingPanel is { } existing) return existing;
         ReaderMediaSidebar panel = _taggingPanel = new(keyboardActions: true, bottomColorLabel: true, keepInlineEditor: true)
         {
-            Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
+            Name = "TaggingPanel", IsVisible = false, Focusable = true, IsTabStop = false,
+            TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
         panel.UseQuietEmptyState();
-        // r93: the shared stage and bar (no compact head in the picture, no card edge, no row of text buttons). ★ stays empty: the tag editor
-        // beside or under the stage is this page's own. Gallery = ⤢; Go to post, folder and copy link are in "…" (the picture's menu).
+        // The Tagging editor owns the rating and tag controls.
         MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false);
         stageBar.Step = StepTaggingStage;
+        stageBar.BindPositionJump(panel, number => SelectTaggingStagePosition(number - 1));
         panel.SingleClickActs = true;
         // r98: the stage beside the editor keeps its own (dragged, remembered) width instead of following each picture's aspect.
         panel.ConfigureBottomStageWidth(() => _host.Config.TaggingPanelStageWidth,
@@ -594,11 +595,15 @@ public sealed partial class TaggingPage
     /// <summary>‹ ›: the previous or next row of the queue; the list and the stage stay in step.</summary>
     private void StepTaggingStage(int delta)
     {
-        if (_queueWork.Ended || _tagBusy || !IsPanelShown || _rows.Count == 0) return;
         int index = _panelRow is { } current ? PanelIndex(current.Key) : -1;
-        int target = Math.Clamp(index < 0 ? 0 : index + Math.Sign(delta), 0, _rows.Count - 1);
-        if (target == index) return;
+        SelectTaggingStagePosition(index < 0 ? 0 : index + Math.Sign(delta));
+    }
+
+    private void SelectTaggingStagePosition(int target)
+    {
+        if (_queueWork.Ended || _tagBusy || !IsPanelShown || target < 0 || target >= _rows.Count) return;
         TaggingQueueRow row = _rows[target];
+        if (_panelRow?.Key == row.Key) return;
         ListBox list = ActiveList;
         list.SelectedItems?.Clear();
         list.SelectedItem = row;
@@ -612,7 +617,7 @@ public sealed partial class TaggingPage
     {
         if (_taggingPanel?.StageBar is not { } bar) return;
         if (position is not { } at) { bar.SetPosition(0, 0, null); return; }
-        bar.SetPosition(at.Number, at.Count, MediaPositionText.Long(at));
+        bar.SetPosition(at.Number, at.Count, MediaPositionText.Long(at), _panelRow?.Key);
     }
 
     private int PanelIndex(TagQueueKey key)

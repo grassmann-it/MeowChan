@@ -86,6 +86,8 @@ public partial class ArchivePage
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
             PresentSidebarSectionTags(sidebar, result?.Subject, row, thread.Summary.Id, Current);
             ConfigureArchiveBottomMedia(sidebar, thread, result?.PostId, row.Asset, Current);
+            _savedStagePost = (row, result?.PostId);
+            PresentSidebarOriginLinks(sidebar);
         }, _lifetime.Token);
     }
 

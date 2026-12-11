@@ -109,8 +109,11 @@ public partial class MainWindow
 
     private async Task OpenInspectorMediaRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current)
     {
+        bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
+            && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
         bool Current() => current() && CanPresentInspectorMedia(entry) && MediaFileActions.IsPresent(entry)
-            && _session.AllowsLocalMediaThread(entry.Key.Thread);
+            && _session.AllowsLocalMediaThread(entry.Key.Thread)
+            && (!fromStage || InspectorMediaStage is { IsLocalPictureExposed: true, IsShowingStalePicture: false });
         void Step(int delta)
         {
             if (!Current()) return;
@@ -119,10 +122,10 @@ public partial class MainWindow
             if (index >= 0 && (uint)next < (uint)_inspectorMediaEntries.Length)
                 InspectorMediaGrid.SelectAndReveal(next);
         }
-        bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
-            && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
         Control target = fromStage && ReferenceEquals(anchor, InspectorMediaStage) && _inspectorStageRate is { } stageRate
             ? stageRate : anchor;
+        if (fromStage && ReferenceEquals(target, _inspectorStageRate))
+            target = _inspectorStageBar?.ActionAnchor(MediaStageSlot.Rate, target) ?? target;
         try
         {
             target.Classes.Set("dock-stage-active", fromStage);
@@ -137,7 +140,8 @@ public partial class MainWindow
     }
 
     private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>
-        WriteInspectorMediaFavoriteAsync(entry, action, () => InspectorStageIsCurrent(entry));
+        WriteInspectorMediaFavoriteAsync(entry, action, () => InspectorStageIsCurrent(entry)
+            && InspectorMediaStage is { IsLocalPictureExposed: true, IsShowingStalePicture: false });
 
     private async Task WriteInspectorMediaFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action, Func<bool> current)
     {

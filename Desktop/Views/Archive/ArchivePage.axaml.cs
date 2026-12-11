@@ -263,6 +263,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         // including when the reader is embedded (the detached pane has its own host).
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, e => e.Source is Visual source && ArchiveReaderPane is { } pane
             && (ReferenceEquals(source, pane) || pane.IsVisualAncestorOf(source)) ? "reader" : "archive");
+        _threadListKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(ArchiveListPane, _ => "archive");
         InitializeArchiveIndexDiagnostics();
     }
     internal ArchivePage(Func<CancellationToken, Task<ArchiveReader>> openReader,
@@ -1871,6 +1872,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     private void Message(string text, bool error = false) => OperationMessage("action", text, error);
     private T Control<T>(string name) where T : Control => this.FindControl<T>(name)!;
     private readonly IDisposable _pageKeyContext;
+    private readonly IDisposable _threadListKeyContext;
     private IDisposable? _sidebarKeyContext;
 
     internal void EndLifetime()
@@ -1895,6 +1897,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         ClearReplyDrafts();
         ClearReaderReference();
         _pageKeyContext.Dispose();
+        _threadListKeyContext.Dispose();
         _sidebarKeyContext?.Dispose();
         _sidebarKeyContext = null;
         _ = ReleaseInlineVideos();

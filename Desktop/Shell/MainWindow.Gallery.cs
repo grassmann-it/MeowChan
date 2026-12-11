@@ -908,6 +908,7 @@ public partial class MainWindow
         UpdateMediaPerformancePhase();
         if (covers)
         {
+            if (!IsDownloadsWatcherTab) PresentDownloadsHeaderLinks(null);
             PauseInspectorPreviews();
             if (IsDownloadsWatcherTab)
             {

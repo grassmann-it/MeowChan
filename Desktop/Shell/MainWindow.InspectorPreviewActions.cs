@@ -34,13 +34,17 @@ public partial class MainWindow
     private void InitializeInspectorSplitActions()
     {
         _inspectorSplitBar = new MediaStageBar("InspectorSplitBar") { Step = delta => StepInspectorSplitStage(delta) };
+        _inspectorSplitBar.BindPositionJump(InspectorSplitPane, number => { SelectInspectorSplitMedia(number - 1); });
         _inspectorSplitFavorite = new ArchiveFavoriteButton { Name = "InspectorSplitFavorite", KeyContext = "media" };
         AutomationProperties.SetAutomationId(_inspectorSplitFavorite, _inspectorSplitFavorite.Name);
         _inspectorSplitFavorite.Configure(
-            () => InspectorSplitCurrent is { } entry && InspectorSplitIsCurrent(entry) && !_session.FavoritesUnreadable,
-            () => InspectorSplitCurrent is { } entry && EffectiveArchiveFavorite(entry),
+            () => InspectorSplitCurrent is { } entry && InspectorSplitIsCurrent(entry)
+                && InspectorSplitMedia.IsLocalPictureExposed && !InspectorSplitMedia.IsShowingStalePicture && !_session.FavoritesUnreadable,
+            () => InspectorSplitCurrent is { } entry && InspectorSplitMedia.IsLocalPictureExposed
+                && !InspectorSplitMedia.IsShowingStalePicture && EffectiveArchiveFavorite(entry),
             () => InspectorSplitCurrent is { } entry
-                ? WriteInspectorMediaFavoriteAsync(entry, FavoriteKeyAction.Toggle, () => InspectorSplitIsCurrent(entry)) : Task.CompletedTask,
+                ? WriteInspectorMediaFavoriteAsync(entry, FavoriteKeyAction.Toggle, () => InspectorSplitIsCurrent(entry)
+                    && InspectorSplitMedia.IsLocalPictureExposed && !InspectorSplitMedia.IsShowingStalePicture) : Task.CompletedTask,
             hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
         _inspectorSplitGallery = InspectorPreviewActions.Button("InspectorSplitGallery", InspectorPreviewAction.Gallery,
             _ => OpenCurrentInspectorSplitGallery(), toolbar: true);
@@ -52,6 +56,7 @@ public partial class MainWindow
         });
         _inspectorSplitBar.Attach(MediaStageSlot.Rate, _inspectorSplitRateAndTag);
         _inspectorSplitBar.Attach(MediaStageSlot.Favorite, _inspectorSplitFavorite);
+        _inspectorSplitBar.EnableRating();
         _inspectorSplitBar.Attach(MediaStageSlot.More, _inspectorSplitMore);
         _inspectorSplitBar.Attach(MediaStageSlot.Enlarge, _inspectorSplitGallery);
         _inspectorSplitBar.KeyDown += (_, e) =>
@@ -66,6 +71,50 @@ public partial class MainWindow
         ConfigureInspectorSections(InspectorSplitMedia, posts: true);
     }
 
+    private void PresentInspectorInlineStageDecisions(MediaStageBar bar, GalleryEntry? entry, Func<bool> current)
+    {
+        bool Current() => !_isClosing && entry != null && current() && AllowsInspectorPixels(entry.Key.Thread);
+        if (bar.Favorite is ArchiveFavoriteButton favorite)
+            favorite.Configure(() => Current() && !_session.FavoritesUnreadable,
+                () => Current() && EffectiveArchiveFavorite(entry!),
+                () => Current() ? WriteInspectorMediaFavoriteAsync(entry!, FavoriteKeyAction.Toggle, Current) : Task.CompletedTask);
+        if (entry == null || !Current())
+        {
+            bar.PresentRating(null, null);
+            return;
+        }
+
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        try
+        {
+            int? rating = _session.GetMediaRating(key);
+            bar.PresentRating(rating, _ratingChanges.Contains(key) || entry.Asset.PreviewOnly ? null : WriteRating, entry.EntryKey);
+        }
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException)
+        {
+            bar.PresentRating(null, null);
+        }
+
+        async Task WriteRating(int? value)
+        {
+            if (!Current()) return;
+            try
+            {
+                await using var original = await GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None);
+                if (Current()) await RateMediaPageEntryAsync(entry, value);
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                if (Current()) ShowNotification(Texts.T("notification.error"), error.Message,
+                    NotificationType.Error, operation: "media.rating");
+            }
+            finally
+            {
+                if (Current()) PresentInspectorInlineStageDecisions(bar, entry, current);
+            }
+        }
+    }
+
     private void DescribeInspectorSplitActions(GalleryEntry? entry)
     {
         // r86: a reply without media still gets its actions on the stage (the row height stays put); r87: through the shared bar.
@@ -78,6 +127,7 @@ public partial class MainWindow
         InspectorPreviewActions.Localize(_inspectorSplitGallery, InspectorPreviewAction.Gallery);
         if (_inspectorSplitGallery.Content is IconLabel label) label.Label.IsVisible = false;
         _inspectorSplitFavorite.Refresh();
+        RefreshInspectorSplitRateAndTag();
         PresentInspectorSplitPosition();
     }
 
@@ -85,7 +135,7 @@ public partial class MainWindow
     private void PresentInspectorSplitPosition()
     {
         int index = InspectorSplitPosition, count = InspectorSplitMediaCount;
-        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null);
+        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null, InspectorSplitCurrent);
         if (count > 0)
         {
             _inspectorSplitBar.Previous.IsEnabled = index > 1 || InspectorRecentList.HasMediaPost(-1);

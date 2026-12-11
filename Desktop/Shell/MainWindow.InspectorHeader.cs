@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using MeowChan.Desktop;
@@ -15,6 +16,97 @@ public partial class MainWindow
 {
     private bool _inspectorSingleLineHead;
     private DeferredLayoutUpdate? _inspectorHeaderLayoutUpdate;
+    private Button? _inspectorHeaderInMedia;
+    private string? PresentedInspectorTitle => InspectorThreadTitleLink.Text ?? InspectorTitle.Text;
+
+    private void PresentDownloadsHeaderLinks(ThreadRow? row, string? title = null)
+    {
+        InspectorTitle.IsVisible = row == null;
+        InspectorThreadTitleLink.IsVisible = row != null && AllowsInspectorThread(row.Snapshot.Id);
+        InspectorSource.IsVisible = row == null;
+        if (row == null || !InspectorThreadTitleLink.IsVisible)
+        {
+            InspectorOriginLinks.Present(null, null);
+            ToolTip.SetTip(InspectorOriginLinks, null);
+            InspectorThreadTitleLink.Present(null);
+            SetInspectorText(InspectorTitle, row == null ? title : null);
+            SetInspectorTip(InspectorTitle, null);
+            return;
+        }
+
+        SetInspectorText(InspectorTitle, null);
+        SetInspectorTip(InspectorTitle, null);
+        ResourceId thread = row.Snapshot.Id;
+        bool Current() => !_isClosing && _restoreCompleted && !_sessionRowsApplying && !WorkspaceCommandBusy
+            && _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen && !_galleryCoversWorkspace
+            && DownloadsDetailsVisible && SingleSelectedThread() is { } selected && selected.WatchId == row.WatchId
+            && selected.Snapshot.Id == thread && AllowsInspectorThread(thread);
+        void Read(Control origin) => OpenActions.Start(() => OpenDownloadReaderAsync(thread, origin), "thread.read");
+        Action filter = OriginLinkMenus.Guard(Current, () => ShowThreadInMedia(thread, title));
+        InspectorThreadTitleLink.Present(new(title ?? DownloadThreadTitle(row.Snapshot), Texts.T("media.link.downloadThread"), (row.WatchId, thread),
+            (origin, alternate) => { if (!Current()) return; if (alternate) filter(); else Read(origin); },
+            origin => Current() ? ComposeDownloadHeaderMenu(row, title ?? string.Empty, origin, Current) : null));
+        InlineLinkTarget board = OriginLinkMenus.Board(thread, Current, () => ShowBoardInMedia(thread),
+            (origin, current) => BuildBoardMediaMenu(thread, origin, current));
+        InlineLinkTarget? post = thread.Thread is { } number
+            ? OriginLinkMenus.PostNumber(number, (row.WatchId, thread), Texts.T("media.link.post"), Current,
+                origin => OpenActions.Start(async () =>
+                {
+                    if (!await OpenInspectorPostAsync(number, origin) && Current()) await OpenDownloadReaderAsync(thread, origin);
+                }, "inspector.read-post"),
+                () => PostMenuText.Link(thread, row.Url, number))
+            : null;
+        InspectorOriginLinks.Present(board, post);
+    }
+
+    private ContextMenuBuilder? ComposeDownloadHeaderMenu(ThreadRow row, string title, Control origin, Func<bool> current)
+    {
+        DownloadMenuTarget? target = CaptureDownloadMenu(false);
+        if (target == null || target.LeadWatch != row.WatchId || target.Threads.Length != 1) return null;
+        var menu = new ContextMenuBuilder().Named(Texts.T("nav.downloads"));
+        void Add(string id, Action action, bool available = true) =>
+            menu.Command(id, OriginLinkMenus.Guard(current, action), available, keyContext: "downloads");
+
+        Add("thread.read", () => OpenActions.Start(() => OpenFrozenReaderAsync(target, origin), "thread.read"), !NothingCaptured(row));
+        Add("gallery.open", () => OpenActions.Start(() => OpenGalleryAsync(target.Lead, origin: origin), "gallery.open"));
+        Add("thread.show-in-media", () => ShowThreadInMedia(target.Lead, title));
+        menu.Section();
+        menu.Item("media.link.copyTitle", Texts.T("media.link.copyTitle"), OriginLinkMenus.Guard(current, () => OriginLinkMenus.Copy(origin, title)));
+        Add("selection.copy-links", () => OpenActions.Start(() => CopyUrlsAsync(target.Urls), "selection.copy-links"), target.Urls.Length > 0);
+        Add("location.open-folder", () => OpenWatchFolders(target.Lead, target.Folder), !string.IsNullOrEmpty(target.Folder));
+        Add("location.open-source", () => OpenTarget(target.Url), OriginLinkMenus.WebAddress(target.Url) != null);
+        ThirdPartyThreadArchiveMenu.Add(menu, target.Lead, address => { if (current()) OpenThirdPartyArchive(address); }, current);
+        return menu;
+    }
+
+    private void PresentDownloadsHeaderActions(double width)
+    {
+        if (_inspectorHeaderInMedia == null)
+        {
+            _inspectorHeaderInMedia = MediaCompactHeader.CreateStageCommand("DownloadsHeaderInMedia", "grid", () =>
+            {
+                if (SingleSelectedThread() is { } thread && !WorkspaceCommandBusy)
+                    ShowThreadInMedia(thread.Snapshot.Id, DownloadThreadTitle(thread.Snapshot));
+            });
+            InspectorHeaderButtons.Children.Insert(InspectorHeaderButtons.Children.IndexOf(InspectorReadPosts), _inspectorHeaderInMedia);
+            DockStageMetrics.SizeAction(InspectorReadPosts, DockStageMetrics.CompactControl);
+        }
+
+        _inspectorHeaderInMedia.IsVisible = InspectorSelection.IsVisible && SingleSelectedThread() != null;
+        _inspectorHeaderInMedia.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
+        bool wide = width >= DockStageMetrics.HeaderLabelWidth;
+        MediaCompactHeader.PresentStageCommand(_inspectorHeaderInMedia, "media.stage.inMedia", "thread.show-in-media", "downloads", wide);
+        if (InspectorReadPosts.Content is IconLabel read)
+        {
+            read.Label.IsVisible = wide;
+            read.ShowLabel = wide;
+            InspectorReadPosts.Width = wide
+                ? Math.Ceiling(read.WidthForLabel(true)) + 2 * WorkspaceMetrics.Space8 : DockStageMetrics.CompactControl;
+        }
+        string layoutLabel = Texts.T("media.layout.name");
+        AutomationProperties.SetName(DownloadsDockLayoutButton, layoutLabel);
+        ToolTip.SetTip(DownloadsDockLayoutButton, layoutLabel);
+    }
 
     private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e)
     {
@@ -30,6 +122,7 @@ public partial class MainWindow
     {
         if (InspectorMoreActions.Flyout?.IsOpen == true) return;
         double width = InspectorLayout.Bounds.Width;
+        PresentDownloadsHeaderActions(width);
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
         bool formChanged = _inspectorSingleLineHead != singleLine;
         _inspectorSingleLineHead = singleLine;
@@ -68,9 +161,9 @@ public partial class MainWindow
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
         bool coreActionsOptional = !singleLine || _downloadsDetailsBar;
         InspectorActionRow.PreferOptionalLabels = !coreActionsOptional;
-        if (ActionLabelRow.GetOptional(InspectorReadPosts) != coreActionsOptional)
+        if (ActionLabelRow.GetOptional(InspectorPauseButton) != coreActionsOptional)
         {
-            foreach (Button action in new[] { InspectorReadPosts, InspectorPauseButton, InspectorCheckButton })
+            foreach (Button action in new[] { InspectorPauseButton, InspectorCheckButton })
             {
                 ActionLabelRow.SetOptional(action, coreActionsOptional);
                 action.IsVisible = ActionLabelRow.GetOffered(action);

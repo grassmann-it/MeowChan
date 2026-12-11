@@ -60,7 +60,7 @@ public partial class MainWindow
 
     private async Task ShowMediaLibraryEntryInThreadAsync(MediaLibraryEntry entry)
     {
-        if (_isClosing || entry.PostId == null || _mediaPage == null) return;
+        if (_isClosing || entry.Thread.Thread == null || entry.SourceKind != MediaSourceKind.Imageboard || _mediaPage == null) return;
         MediaLibraryReturnPoint point = _mediaPage.CaptureReturnPoint(entry);
         int request = ++_mediaJumpRequest;
         // F1: a thread the archive does not hold leaves the page and the archive's loaded thread as they are.
@@ -102,7 +102,7 @@ public partial class MainWindow
     // prepared with the thread, then the large reader opens. Revealing the thread in the list waits until the list is shown
     // or the footer opens the archive. Escape and the origin button return to Media or Tagging.
     // A later jump, a return or leaving the archive meanwhile owns the page (_mediaJumpRequest): this one stops before its next step.
-    private async Task ShowThreadPostInLargeReaderAsync(ResourceId thread, string postId, int request)
+    private async Task ShowThreadPostInLargeReaderAsync(ResourceId thread, string? postId, int request)
     {
         bool Current() => request == _mediaJumpRequest && !_isClosing && _selectedPage == WorkspacePage.Archive;
         ArchivePage archive = ArchivePage;
@@ -115,11 +115,11 @@ public partial class MainWindow
         _largeReaderMediaReturn = target;
         Grid.SetRowSpan(ReaderHost, 1); // The footer remains reachable during this reader visit.
         UpdateReaderOriginFooter(target);
-        await archive.FocusPostAsync(postId);
+        if (postId != null) await archive.FocusPostAsync(postId);
         if (!Current() || !_largeReaderOpen) return;
         archive.EnsureLargeReaderFocus();
         // F6: a post the archived copy does not hold opens the thread at its start, and the reader says why (one note, cleared by the next jump).
-        bool postHeld = archive.CurrentThread is not { } shown || shown.Summary.Id != thread || shown.FindPostIndex(postId) >= 0;
+        bool postHeld = postId == null || archive.CurrentThread is not { } shown || shown.Summary.Id != thread || shown.FindPostIndex(postId) >= 0;
         archive.ShowReadingPositionMessage(postHeld ? string.Empty : Texts.T("archive.showInThread.postMissing"));
     }
 

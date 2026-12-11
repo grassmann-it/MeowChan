@@ -93,6 +93,11 @@ public sealed class InspectorMiniReaderHeaderTests
         return Task.CompletedTask;
     });
 
+    private static InlineLinkText[] OriginLinks(InlineLinkRow source) =>
+        source.Children.OfType<InlineLinkText>().Where(link => link.IsVisible).ToArray();
+
+    private static string?[] OriginWords(InlineLinkRow source) => OriginLinks(source).Select(link => link.Text).ToArray();
+
     [Fact]
     public void CompactHeadKeepsTitleStatusProgressAndActionsAboveEqualTabs() => RunWithGrid(fixture =>
     {
@@ -112,7 +117,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Rect In(Control control) => new(control.TranslatePoint(default, layout)!.Value, control.Bounds.Size);
 
         // Line 1 keeps the title, thread reference, status and close button together.
-        SelectableTextBlock title = fixture.Find<SelectableTextBlock>("InspectorTitle");
+        InlineLinkText title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
         Button close = fixture.Find<Button>("InspectorCloseButton");
         Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
         Assert.Equal(1, title.MaxLines);
@@ -121,7 +126,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(In(title).Right <= In(close).Left, $"{In(title)} / {In(close)}");
         Assert.Contains("Long thread title", ToolTip.GetTip(title) as string);
 
-        Control source = fixture.Find<Control>("InspectorSource");
+        Control source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
         ThreadStatus statusControl = fixture.Find<ThreadStatus>("InspectorThreadStatus");
         Button statusButton = statusControl.MenuButton;
         TextBlock status = statusControl.LabelControl;
@@ -149,7 +154,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Control bar = fixture.Find<Control>("InspectorProgressBar");
         Control tabsRow = fixture.Find<Control>("InspectorPreviewHeader");
         Assert.True(In(actions).Top >= In(statusButton).Bottom);
-        Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("InspectorMoreActions")).Center.Y, 1);
+        Assert.Equal(In(fixture.Find<Button>("InspectorReadPosts")).Center.Y, In(fixture.Find<Button>("DownloadsDockLayoutButton")).Center.Y, 2);
         Assert.InRange(In(bar).Top - In(actions).Bottom, 0, 8);
         Assert.Equal(In(bar).Bottom, In(tabsRow).Top, 0);
         Assert.True(In(tabsRow).Top <= 94, In(tabsRow).ToString());
@@ -336,8 +341,8 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.Layout();
         Assert.Equal(width, layout.Bounds.Width, 0);
 
-        var title = fixture.Find<SelectableTextBlock>("InspectorTitle");
-        var source = fixture.Find<TextBlock>("InspectorSource");
+        var title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
+        var source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
         var status = fixture.Find<ThreadStatus>("InspectorThreadStatus").LabelControl;
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
         Button badge = fixture.Find<ThreadStatus>("InspectorThreadStatus").MenuButton;
@@ -365,7 +370,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.InRange(In(badge).Left - In(source).Right, 3, 10);
             Assert.True(In(badge).Right <= In(anchor).Left);
             Assert.True(badge.Bounds.Height >= 28);
-            Assert.Equal("/hc/ · #2578256", source.Text);
+            Assert.Equal(new[] { "/hc/", "#2578256" }, OriginWords(source));
             Assert.Equal(Texts.T("reader.status.watching"), status.Text);
             Assert.Equal(trimmed, Assert.Single(title.TextLayout.TextLines).HasCollapsed);
             Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
@@ -409,8 +414,8 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.Layout();
         Assert.Equal(width, layout.Bounds.Width, 0);
 
-        SelectableTextBlock title = fixture.Find<SelectableTextBlock>("InspectorTitle");
-        TextBlock source = fixture.Find<TextBlock>("InspectorSource");
+        InlineLinkText title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
+        TextBlock source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
         ThreadStatus statusControl = fixture.Find<ThreadStatus>("InspectorThreadStatus");
         Button statusButton = statusControl.MenuButton;
         TextBlock status = statusControl.LabelControl;
@@ -422,7 +427,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(fullTitle, title.Text);
         Assert.StartsWith(fullTitle, Assert.IsType<string>(ToolTip.GetTip(title)));
         Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-        Assert.Equal("/a/ · #22487243", source.Text);
+        Assert.Equal(new[] { "/a/", "#22487243" }, OriginWords(source));
         Assert.Equal("Offline fixture · /a/ · #22487243", ToolTip.GetTip(source));
         Assert.Equal(Texts.T("reader.status.watching"), status.Text);
         Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
@@ -435,7 +440,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(new Rect(layout.Bounds.Size).Inflate(0.5).Contains(In(control)));
         });
         Assert.True(source.IsEffectivelyVisible);
-        Assert.False(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
+        Assert.All(OriginLinks(source), link => Assert.False(link.IsTrimmed));
         Assert.True(source.Bounds.Width > 0);
         Assert.InRange(Math.Abs(In(source).Center.Y - In(statusButton).Center.Y), 0, 2);
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
@@ -540,12 +545,13 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(statusButton.Bounds.Width > NaturalWidth(status));
             Assert.True(statusButton.Bounds.Height >= 28);
             Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
-            var title = fixture.Find<SelectableTextBlock>("InspectorTitle");
-            var source = fixture.Find<TextBlock>("InspectorSource");
+            var title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
+            var source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
             Assert.True(favorite.IsEffectivelyVisible);
             Assert.True(source.IsEffectivelyVisible);
             Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-            Assert.True(Assert.Single(source.TextLayout.TextLines).HasCollapsed);
+            Assert.Contains(OriginLinks(source), link => link.IsTrimmed);
+            Assert.All(OriginLinks(source), link => Assert.True(link.Bounds.Right <= source.Bounds.Width + 0.5));
             Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y && In(source).Right <= In(statusButton).Left);
         }
 
@@ -634,7 +640,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(slot.Bounds.Height, info.Bounds.Height, 1);
         info.Offset = new Vector(0, 100);
         Assert.Equal(100, info.Offset.Y);
-        Assert.Equal(1, fixture.Find<SelectableTextBlock>("InspectorTitle").MaxLines);
+        Assert.Equal(1, fixture.Find<InlineLinkText>("InspectorThreadTitleLink").MaxLines);
         return Task.CompletedTask;
     });
 

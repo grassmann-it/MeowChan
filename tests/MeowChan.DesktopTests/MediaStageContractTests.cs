@@ -2,6 +2,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using MeowChan.Desktop.Commands;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -17,12 +21,7 @@ using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
-/// <summary>
-/// r87 · one stage for the whole app. Every stage bar is the same <see cref="MediaStageBar"/>: ‹ position › · ★ ♡ 💬 ⧉ · … ⤢ in this order,
-/// 40 DIP high, 4 DIP inset, 32 × 32 controls and 12 DIP after the navigation group; a slot a stage does not offer is empty and nothing moves
-/// into it. The Media page geometry checks Tom's R50 finding: the stage begins directly under the header, the bar is its own row under the
-/// picture, nothing overlaps and the picture lies completely inside the stage.
-/// </summary>
+/// <summary>Geometry, decision actions and overflow of the shared dock stage bar.</summary>
 [Collection("Localization")]
 public sealed class MediaStageContractTests
 {
@@ -35,95 +34,82 @@ public sealed class MediaStageContractTests
         Assert.Same(bar.Previous, shown[0]);
         Assert.Same(bar.Position, shown[1]);
         Assert.Same(bar.Next, shown[2]);
-        Rect[] rects = shown.Select(control => control.Bounds).ToArray();
+        Rect[] rects = shown.Select(control => Bounds(control, bar)).ToArray();
         Assert.Equal(MediaStageBar.Inset, rects[0].X, 0);
         for (int i = 0; i < shown.Count; i++)
         {
             Control control = shown[i];
+            Rect bounds = rects[i];
             if (control is Button)
             {
-                Assert.Equal(MediaStageBar.Control, control.Bounds.Width, 0);
-                Assert.Equal(MediaStageBar.Control, control.Bounds.Height, 0);
+                Assert.Equal(MediaStageBar.Control, bounds.Height, 0);
+                Assert.True(bounds.Width > 0, control.Name);
             }
-            Assert.True(control.Bounds.Center.Y is > 19 and < 21, $"{where}: {control.Name} is not centred in the bar");
-            if (i > 0) Assert.True(rects[i].X >= rects[i - 1].Right - 0.5, $"{where}: {control.Name} overlaps or precedes {shown[i - 1].Name}");
+            Assert.InRange(bounds.Center.Y, 19, 21);
+            Assert.True(new Rect(bar.Bounds.Size).Inflate(0.5).Contains(bounds), $"{where}: {control.Name} lies outside the bar");
+            if (i > 0) Assert.True(bounds.X >= rects[i - 1].Right - 0.5, $"{where}: {control.Name} overlaps {shown[i - 1].Name}");
         }
-        Assert.True(bar.Position.Bounds.Width >= DockStageMetrics.PositionWidth - 0.5, $"{where}: the position is narrower than 52");
-        Assert.True(bar.Position.Bounds.Width + 0.5 >= bar.Position.DesiredSize.Width, $"{where}: the position text is cut");
-        Assert.True(bar.Position.TextTrimming == Avalonia.Media.TextTrimming.None, $"{where}: the position may not trim");
-        Control? firstAction = shown.Skip(3).FirstOrDefault(control => control != bar.More && control != bar.Gallery);
-        if (firstAction != null)
+        if (bar.Bounds.Width >= 320)
         {
-            int slot = Array.FindIndex(MediaStageBar.Order, candidate => ReferenceEquals(bar[candidate], firstAction));
-            Assert.Equal(bar.Next.Bounds.Right + bar.ActionGap(bar.Bounds.Width) + slot * MediaStageBar.Control, firstAction.Bounds.X, 0);
+            Assert.True(bar.Position.Bounds.Width >= DockStageMetrics.PositionWidth - 0.5, $"{where}: the position is narrower than 52");
+            Assert.True(bar.Position.Bounds.Width + 0.5 >= bar.Position.DesiredSize.Width, $"{where}: the position text is cut");
         }
-        if (bar.Gallery is { IsVisible: true } enlarge)
-            Assert.Equal(bar.Bounds.Width - MediaStageBar.Inset, enlarge.Bounds.Right, 0);
-        if (bar.More is { IsVisible: true } more)
-            Assert.Equal(bar.Bounds.Width - MediaStageBar.Inset - MediaStageBar.Control, more.Bounds.Right, 0);
-        int[] order = shown.Skip(3).Select(control => Array.FindIndex(MediaStageBar.Order, slot => ReferenceEquals(bar[slot], control))).ToArray();
-        Assert.Equal(order.OrderBy(value => value), order);
     }
 
     [Fact]
-    public void TheBarKeepsOneOrderSizeAndCompletePositionAtEveryWidth() => BooruComponentDispatcher.Run(async () =>
+    public void TheBarKeepsDecisionsAndMovesOptionalActionsInPriorityOrder() => BooruComponentDispatcher.Run(async () =>
     {
         Texts.Initialize();
         Texts.SetLanguage("en");
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        MediaStageBar bar = new("ContractBar");
-        Button rate = MediaStageBar.Action("ContractRate", "star", null, () => { });
+        MediaStageBar bar = new("ContractBar") { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+        Button tags = MediaStageBar.Action("ContractTags", "tag", "media.rating.edit", () => { });
         ToggleButton favorite = new() { Name = "ContractFavorite" };
-        ToggleButton post = new() { Name = "ContractPost" };
         Button occurrences = MediaStageBar.Action("ContractOccurrences", "copy", null, () => { });
         Button more = MediaStageBar.MoreButton("ContractMore", _ => null);
-        Button enlarge = MediaStageBar.Action("ContractEnlarge", "maximize-2", null, () => { });
-        // Attached out of order on purpose: the bar arranges by slot, not by insertion.
+        Button enlarge = MediaStageBar.Action("ContractEnlarge", "maximize-2", "gallery.open", () => { });
         bar.Attach(MediaStageSlot.Enlarge, enlarge);
         bar.Attach(MediaStageSlot.Occurrences, occurrences);
-        bar.Attach(MediaStageSlot.Rate, rate);
+        bar.Attach(MediaStageSlot.Rate, tags);
         bar.Attach(MediaStageSlot.More, more);
-        bar.Attach(MediaStageSlot.Post, post);
+        bar.EnableRating();
         bar.Attach(MediaStageSlot.Favorite, favorite);
-        // The bar gets its width directly: a headless window keeps a minimum width above 300 DIP.
-        bar.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        Window window = new() { Content = bar, Width = 600, Height = 120, Classes = { MotionPolicy.OffClass } };
+        bar.SetPosition(814, 55063, "814 / 55063");
+        bar.PresentRating(2, _ => Task.CompletedTask);
+
+        Window window = new() { Content = bar, Width = 950, Height = 120, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show();
-            foreach ((int index, int count) in new[] { (6, 29), (1234, 1234) })
+            foreach (int width in new[] { 320, 360, 420, 460, 560, 900 })
             {
-                bar.SetPosition(index, count, Texts.T("reader.sidebar.position", index, count));
-                foreach (double width in new[] { 500d, 360, 320, 299 })
+                bar.Width = width;
+                window.UpdateLayout();
+                AssertBarContract(bar, $"{width} DIP");
+                IReadOnlyList<Control> shown = bar.VisibleControls();
+                Assert.Equal("814 / 55063", bar.Position.Text);
+                Assert.Same(favorite, shown[3]);
+                ToggleButton[] stars = shown.Skip(4).Take(5).Cast<ToggleButton>().ToArray();
+                Assert.Equal(5, stars.Length);
+                Assert.All(stars, star => Assert.Equal(DockStageMetrics.StarHitWidth, star.Bounds.Width, 0));
+                Assert.Contains(more, shown);
+                string[] expectedOverflow = ["Occurrences", "gallery.open", "media.rating.edit"];
+                string[] overflow = bar.OverflowItems(() => true).OfType<MenuItem>()
+                    .Select(item => Assert.IsType<string>(item.Tag).Replace("media.stage.overflow.", "")).ToArray();
+                Assert.Equal(expectedOverflow.Take(overflow.Length), overflow);
+                if (width == 320) Assert.Equal(expectedOverflow, overflow);
+                if (width == 420) Assert.Equal(new[] { "Occurrences" }, overflow);
+                if (width >= 460) Assert.Empty(overflow);
+                Assert.All(new[] { tags, occurrences, enlarge }, control => Assert.Equal(shown.Contains(control), control.IsTabStop));
+
+                Assert.True(bar.Previous.Focus(NavigationMethod.Tab));
+                foreach (Button next in shown.Skip(2).OfType<Button>())
                 {
-                    bar.Width = width;
-                    window.UpdateLayout();
-                    Assert.Equal($"{index} / {count}", bar.Position.Text);
-                    AssertBarContract(bar, $"{width} DIP, {index}/{count}");
-                    // Under 300 DIP ⧉ steps back (the stage menu keeps it); at full width every slot is on the bar.
-                    if (width < DockStageMetrics.OccurrenceOverflowWidth)
-                    {
-                        Assert.DoesNotContain(occurrences, bar.VisibleControls());
-                        Assert.False(occurrences.IsTabStop);
-                    }
-                    else if (width >= 360 || index == 6) Assert.Equal(9, bar.VisibleControls().Count);
+                    window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    Assert.Same(next, window.FocusManager?.GetFocusedElement());
                 }
             }
-            bar.SetPosition(1, 3, null);
-            Assert.False(bar.Previous.IsEnabled);
-            Assert.True(bar.Next.IsEnabled);
-            // A stage without ♡ (Booru) or 💬 (Downloads › Posts): the slot stays empty, the others keep their order.
-            bar.Width = 500;
-            window.UpdateLayout();
-            Rect occurrencesBefore = occurrences.Bounds, moreBefore = more.Bounds;
-            bar.Attach(MediaStageSlot.Favorite, null);
-            post.IsVisible = false;
-            enlarge.IsVisible = false;
-            window.UpdateLayout();
-            AssertBarContract(bar, "without ♡ and 💬");
-            Assert.Equal(bar.Next.Bounds.Right + MediaStageBar.GroupGap, rate.Bounds.X, 0);
-            Assert.Equal(occurrencesBefore, occurrences.Bounds);
-            Assert.Equal(moreBefore, more.Bounds);
         }
         finally { window.Close(); }
         await Task.CompletedTask;
@@ -173,6 +159,90 @@ public sealed class MediaStageContractTests
                 Assert.Equal(0, detached);
             }
             finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ClickingEachStarSetsItsRatingAndClickingItAgainClears() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("RatingBar");
+            bar.EnableRating();
+            ToggleButton[] stars = bar.VisibleControls().OfType<ToggleButton>().ToArray();
+            Assert.Equal(5, stars.Length);
+            int? saved = null;
+            List<int?> writes = [];
+            Task Write(int? value)
+            {
+                writes.Add(value);
+                saved = value;
+                bar.PresentRating(saved, Write);
+                return Task.CompletedTask;
+            }
+            bar.PresentRating(saved, Write);
+            for (int value = 1; value <= stars.Length; value++)
+            {
+                ToggleButton star = stars[value - 1];
+                star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(value, saved);
+                Assert.True(star.IsChecked);
+                Assert.All(stars.Take(value), button => Assert.Equal(true, RatingStar.FilledOf(button.Content)));
+                star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Null(saved);
+                Assert.All(stars, button => Assert.Equal(false, RatingStar.FilledOf(button.Content)));
+            }
+            Assert.Equal(new int?[] { 1, null, 2, null, 3, null, 4, null, 5, null }, writes);
+        });
+
+    [Fact]
+    public void DockHeadKeepsLayoutAndTheMediaMenuCarriesVideoPreferences() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            ReaderMediaSidebar sidebar = new();
+            sidebar.AttachStageBar("ReaderMediaStageBar", _ => true);
+            MenuFlyout layout = Assert.IsType<MenuFlyout>(sidebar.SettingsButton.Flyout);
+            Assert.DoesNotContain(layout.Items.OfType<MenuItem>(), item => item.Tag is "videoAutoplay" or "videoLoop" or "videoMuted");
+            Config config = new();
+            QuickSettingsHost settings = new()
+            {
+                CurrentConfig = () => config,
+                SaveAsync = apply => { apply(config); return Task.CompletedTask; }
+            };
+            List<Control> leading = [];
+            ReaderPlaybackMenu.AddStageVideoMenu(leading, null, settings, () => true);
+            ContextMenu media = new() { ItemsSource = new[] { new MenuItem { Tag = "gallery.open" } } };
+            MediaStageBar.PrependMenuItems(media, leading);
+            MenuItem video = Assert.IsType<MenuItem>(media.Items[0]);
+            Assert.Equal("media.stage.video", video.Tag);
+            Assert.Equal(new[]
+            {
+                SettingsFieldId.ReaderSidebarVideoAutoplay, SettingsFieldId.ReaderSidebarVideoLoop, SettingsFieldId.ReaderSidebarVideoStartMuted
+            }, video.Items.OfType<MenuItem>().Select(item => Assert.IsType<string>(item.Tag)));
+            Assert.Equal("gallery.open", Assert.IsType<MenuItem>(media.Items[2]).Tag);
+        });
+
+    [Fact]
+    public void ProviderStageKeepsItsTwoPrimaryActionsAndMovesLinksIntoMore() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("BooruMediaStageBar");
+            bar.SetPosition(814, 55063, "814 / 55063");
+            Button view = new() { Content = "View" };
+            Button save = new() { Content = "Save" };
+            bar.Attach(MediaStageSlot.View, view);
+            bar.Attach(MediaStageSlot.Save, save);
+            bar.Attach(MediaStageSlot.More, MediaStageBar.MoreButton("ProviderMore", _ => null));
+            bar.Attach(MediaStageSlot.Enlarge, MediaStageBar.Action("ProviderEnlarge", "maximize-2", "gallery.open", () => { }));
+            bar.Attach(MediaStageSlot.CopyLink, MediaStageBar.Action("ProviderCopyLink", "link", null, () => { }));
+            bar.Attach(MediaStageSlot.OpenSource, MediaStageBar.Action("ProviderOpenSource", "globe", null, () => { }));
+            bar.Attach(MediaStageSlot.Occurrences, MediaStageBar.Action("ProviderOccurrences", "copy", null, () => { }));
+            ReaderMediaSidebarLayoutTests.Layout(bar, new Size(420, MediaStageBar.Height40));
+            AssertBarContract(bar, "Booru with View and Save in the shared bar");
+            Assert.Equal(view.Bounds.Width, save.Bounds.Width);
+            Assert.True(view.Bounds.Width >= DockStageMetrics.StagePrimaryActionMinimumWidth);
+            Assert.True(save.Classes.Contains("primary"));
+            Assert.Same(save, bar.VisibleControls()[^1]);
+            Assert.Equal(new[] { "CopyLink", "OpenSource", "Occurrences" }, bar.OverflowItems(() => true).OfType<MenuItem>()
+                .Select(item => Assert.IsType<string>(item.Tag).Replace("media.stage.overflow.", "")));
         });
 
     [Theory]
@@ -263,7 +333,8 @@ public sealed class MediaStageContractTests
                 ("rechts", MediaPanelSide.Right, MediaSidebarPlacement.Right),
                 ("unten", MediaPanelSide.Right, MediaSidebarPlacement.Bottom),
                 ("links", MediaPanelSide.Left, MediaSidebarPlacement.Left),
-                ("oben", MediaPanelSide.Right, MediaSidebarPlacement.Top)
+                ("oben", MediaPanelSide.Right, MediaSidebarPlacement.Top),
+                ("wieder rechts", MediaPanelSide.Right, MediaSidebarPlacement.Right)
             })
             {
                 page.ApplyLayout(page.PageLayout with { PanelSide = side }, save: false);
@@ -277,6 +348,7 @@ public sealed class MediaStageContractTests
                     Assert.Same(panel, page.Panel);
                     Assert.Same(dock, page.PostDock);
                     Assert.Equal(bottom, panel.IsBottomDock);
+                    Assert.Equal(edge == "unten", page.IsPanelAtBottom);
                     Assert.True(dock.HasPost);
                     bool expanded = preference ?? true;
                     Assert.Equal(expanded, dock.IsExpanded);
@@ -295,6 +367,7 @@ public sealed class MediaStageContractTests
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Null(bar[MediaStageSlot.Post]);
+                    Assert.True(dock.Disclosure.IsEffectivelyVisible);
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
@@ -370,8 +443,16 @@ public sealed class MediaStageContractTests
             Assert.Same(stage.Open, bar.Gallery);
             Assert.NotNull(bar.More);
             Assert.NotNull(bar.Favorite);
-            if (tagging) Assert.Null(bar.RateAndTag);
-            else Assert.NotNull(bar.RateAndTag);
+            if (tagging)
+            {
+                Assert.Null(bar.RateAndTag);
+                Assert.Null(bar[MediaStageSlot.Rating]);
+            }
+            else
+            {
+                Assert.NotNull(bar.RateAndTag);
+                Assert.NotNull(bar[MediaStageSlot.Rating]);
+            }
             Assert.Null(bar[MediaStageSlot.Post]);
             Assert.Equal(default, stage.BorderThickness);
             Assert.Equal(default, stage.Padding);
@@ -409,6 +490,7 @@ public sealed class MediaStageContractTests
             Assert.Null(bar.RateAndTag);
             Assert.Null(bar.Gallery);
             Assert.Null(bar.Favorite);
+            Assert.Null(bar[MediaStageSlot.Rating]);
             Rect preview = Bounds(sidebar.PreviewFrameForTests, sidebar);
             Rect barRect = Bounds(bar, sidebar);
             Rect actions = Bounds(sidebar.Actions, sidebar);
@@ -427,12 +509,15 @@ public sealed class MediaStageContractTests
         {
             InspectorMediaGrid results = new();
             using DialogMediaStage stage = new(name, results, new ThumbnailDecodeGate(1), new(), "archive", openPicture: openPicture);
+            if (openPicture) stage.EnableDecisions();
             stage.IsVisible = true;
             ReaderMediaSidebarLayoutTests.Layout(stage, new Size(420, 360));
             MediaStageBar bar = Assert.Single(stage.Children.OfType<MediaStageBar>());
             AssertBarContract(bar, name);
             Assert.NotNull(bar.More);
             Assert.Equal(openPicture, bar.Gallery!.IsVisible);
+            Assert.Equal(openPicture, bar.Favorite != null);
+            Assert.Equal(openPicture, bar[MediaStageSlot.Rating] != null);
             // The old footer (stepper + ✕) is gone: the stage holds the picture and the bar only, closing is in "…" (and Esc).
             Assert.Equal(2, stage.Children.Count);
             Assert.DoesNotContain(bar.Children, child => child is PanelCloseButton);

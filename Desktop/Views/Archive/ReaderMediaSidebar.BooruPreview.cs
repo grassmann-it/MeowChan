@@ -73,7 +73,11 @@ internal sealed partial class ReaderMediaSidebar
             _frame, _image, _frame, _frameOnly ? this : _frame, mediaName: string.IsNullOrEmpty(_fileName) ? null : _fileName);
         if (_localPicture is not null) _localPicture.PictureExposureChanged += OnLocalPictureExposureChanged;
         SyncLocalPictureExposure();
-        if (wasExposed != IsLocalPictureExposed) LocalPictureExposureChanged?.Invoke();
+        if (wasExposed != IsLocalPictureExposed)
+        {
+            RefreshDecisions();
+            LocalPictureExposureChanged?.Invoke();
+        }
     }
 
     private void SyncLocalPictureExposure()
@@ -87,6 +91,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         SyncLocalPictureExposure();
         RefreshStageSections();
+        RefreshDecisions();
         LocalPictureExposureChanged?.Invoke();
     }
 

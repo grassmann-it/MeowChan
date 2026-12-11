@@ -14,7 +14,10 @@ internal static class DockStageMetrics
     internal const double FilmstripDimOpacity = 0.55;
     internal const double TileHoverTintOpacity = 0.05;
     public const double ReplyReaderWidth = 416;
-    internal const double OccurrenceOverflowWidth = 300;
+    internal const double StarHitWidth = 20;
+    internal const double CompactStageWidth = 280;
+    internal const double StagePrimaryActionMinimumWidth = 88;
+    internal const double StageFullActionsWidth = 460;
     internal const double PostMinimumHeight = 180;
     internal const double BottomPostMinimumWidth = 340;
     internal const double BottomPostWidthShare = 0.36;

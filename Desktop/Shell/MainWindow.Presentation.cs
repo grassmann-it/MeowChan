@@ -516,6 +516,7 @@ public partial class MainWindow
         if (!_workspaceInitialized || _galleryCoversWorkspace) return;
         if (IsDownloadsWatcherTab)
         {
+            PresentDownloadsHeaderLinks(null);
             RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
             RefreshInspectorInfoNotice(null, []);
@@ -536,6 +537,7 @@ public partial class MainWindow
         RefreshDownloadsDetailsNavigation();
         if (_selectedPage != WorkspacePage.Downloads)
         {
+            PresentDownloadsHeaderLinks(null);
             RefreshInspectorThreadFavorite(null);
             ShowInspectorProblems([]);
             ClearInspectorPreviews();
@@ -557,6 +559,7 @@ public partial class MainWindow
         ShowInspectorProblems(problems, problemThread?.ActionGuidance, problemThread?.CanRetryMedia == true);
         if (!DownloadsDetailsVisible)
         {
+            PresentDownloadsHeaderLinks(null);
             RefreshInspectorThreadFavorite(null);
             RefreshInspectorThreadInfo(null);
             RefreshInspectorInfoNotice(null, []);
@@ -580,6 +583,9 @@ public partial class MainWindow
         if (single && selected is BoardRow infoBoard) RefreshInspectorBoardInfo(infoBoard);
         if (selected == null)
         {
+            PresentDownloadsHeaderLinks(null);
+            SetInspectorText(InspectorSource, null);
+            SetInspectorTip(InspectorSource, null);
             InspectorThreadStatus.Present(null, null);
             InspectorMediaSection.IsVisible = false;
             InspectorActionRow.IsVisible = false;
@@ -628,10 +634,11 @@ public partial class MainWindow
             title = Texts.Count(isThread ? "detail.threadSelection" : "detail.boardSelection", count);
             source = sourceDetail = string.Empty;
         }
-        SetInspectorText(InspectorTitle, title);
-        SetInspectorTip(InspectorTitle, sourceDetail.Length == 0 ? title : title + Environment.NewLine + sourceDetail);
-        SetInspectorText(InspectorSource, source);
-        SetInspectorTip(InspectorSource, sourceDetail.Length == 0 ? null : sourceDetail);
+        PresentDownloadsHeaderLinks(single ? selected as ThreadRow : null, title);
+        if (InspectorTitle.IsVisible) SetInspectorTip(InspectorTitle, sourceDetail.Length == 0 ? title : title + Environment.NewLine + sourceDetail);
+        SetInspectorText(InspectorSource, InspectorSource.IsVisible ? source : null);
+        SetInspectorTip(InspectorSource, !InspectorSource.IsVisible || sourceDetail.Length == 0 ? null : sourceDetail);
+        ToolTip.SetTip(InspectorOriginLinks, InspectorOriginLinks.IsVisible ? sourceDetail : null);
         PresentInspectorThreadStatus(selected, single);
         ArrangeInspectorHeader();
         BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);

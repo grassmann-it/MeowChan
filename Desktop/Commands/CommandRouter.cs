@@ -241,7 +241,8 @@ public sealed class CommandRouter : IDisposable
             if (v is Slider && (key is Key.Left or Key.Right or Key.Up or Key.Down
                 or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Enter or Key.Escape)) return true;
             if (textSelection && v is SelectableTextBlock text && text.SelectionStart != text.SelectionEnd) return true;
-            if ((key is Key.Enter or Key.Space) && (v is Button or Ursa.Controls.ClosableTag or Ursa.Controls.Rating or Expander)) return true;
+            if ((key is Key.Enter or Key.Space) && (v is Button or Ursa.Controls.ClosableTag or Ursa.Controls.Rating or Expander
+                or InlineLinkText { IsLink: true })) return true;
             if ((key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown) && (v is SelectingItemsControl or DataGrid)) return true;
         }
         return false;

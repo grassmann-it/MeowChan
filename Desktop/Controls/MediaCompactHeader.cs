@@ -30,7 +30,13 @@ internal sealed class MediaCompactHeader : Grid
     private bool _keepLayout;
     private bool _mediaStage;
     private string? _mediaLocation;
+    private InlineLinkTarget? _firstOrigin, _secondOrigin, _originPrefix;
+    private string? _plainOrigin;
+    private readonly InlineLinkRow _origin = new() { Name = "ReaderMediaSidebarOriginLinks", IsVisible = false };
+    private bool _stageContentExposed = true;
     private TrimTipTextBlock? _stageStatus;
+    private Button? _stageThread, _stageOnlyThread;
+    private Action? _openStageThread, _showOnlyStageThread;
 
     private readonly Grid _metadata = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
     internal SavedMediaIntegrityBadge Integrity { get; } = new("MediaSidebarSavedMediaIntegrity")
@@ -97,6 +103,9 @@ internal sealed class MediaCompactHeader : Grid
         AutomationProperties.SetAutomationId(Position, "ReaderMediaSidebarPosition");
         _metadata.Children.Add(Position);
         _metadata.Children.Add(Meta);
+        SetColumn(_origin, 1);
+        AutomationProperties.SetAutomationId(_origin, _origin.Name);
+        _metadata.Children.Add(_origin);
         SetColumn(Integrity, 2);
         _metadata.Children.Add(Integrity);
         Children.Add(_metadata);
@@ -138,14 +147,100 @@ internal sealed class MediaCompactHeader : Grid
         }
     }
 
-    internal void DescribeMediaLocation(string? location)
+    internal void SetStageCommands(Action? openThread, Action? showOnlyThread)
     {
-        if (!_mediaStage || _mediaLocation == location) return;
+        if (!_mediaStage) return;
+        _openStageThread = openThread;
+        _showOnlyStageThread = showOnlyThread;
+        if (openThread != null && _stageThread == null)
+        {
+            _stageThread = CreateStageCommand("MediaHeaderThread", "eye", () => _openStageThread?.Invoke());
+            int index = _stageOnlyThread != null ? _actions.Children.IndexOf(_stageOnlyThread) : _actions.Children.Count - 2;
+            _actions.Children.Insert(Math.Max(0, index), _stageThread);
+        }
+        if (showOnlyThread != null && _stageOnlyThread == null)
+        {
+            _stageOnlyThread = CreateStageCommand("MediaHeaderOnlyThread", "grid", () => _showOnlyStageThread?.Invoke());
+            _actions.Children.Insert(Math.Max(0, _actions.Children.Count - 2), _stageOnlyThread);
+        }
+        UpdateStageCommands();
+    }
+
+    private void UpdateStageCommands()
+    {
+        if (_stageThread != null) _stageThread.IsVisible = _stageContentExposed && _openStageThread != null;
+        if (_stageOnlyThread != null) _stageOnlyThread.IsVisible = _stageContentExposed && _showOnlyStageThread != null;
+    }
+
+    internal void SetStageContentExposed(bool exposed)
+    {
+        if (!_mediaStage || _stageContentExposed == exposed) return;
+        _stageContentExposed = exposed;
+        UpdateStageCommands();
+        UpdateStageTitle();
+        UpdateStageLocation();
+    }
+
+    private void UpdateStageTitle()
+    {
+        _title.Text = _stageContentExposed ? _fullTitle : null;
+        ToolTip.SetTip(_title, _title.Text);
+        AutomationProperties.SetName(_title, _title.Text);
+    }
+
+    internal bool TryRunStageCommand(bool onlyThread)
+    {
+        Button? button = onlyThread ? _stageOnlyThread : _stageThread;
+        Action? action = onlyThread ? _showOnlyStageThread : _openStageThread;
+        if (button is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } || action == null) return false;
+        action();
+        return true;
+    }
+
+    internal static Button CreateStageCommand(string name, string icon, Action click)
+    {
+        Button button = new()
+        {
+            Name = name, Classes = { "ghost", "media-header-action" },
+            Content = new IconLabel(CommandBindings.NamedIcon(icon), new TextBlock()) { LabelGap = WorkspaceMetrics.Space4 }
+        };
+        DockStageMetrics.SizeAction(button, DockStageMetrics.CompactControl);
+        AutomationProperties.SetAutomationId(button, name);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    internal static void PresentStageCommand(Button button, string textKey, string command, string context, bool wide)
+    {
+        var label = (IconLabel)button.Content!;
+        string text = Texts.T(textKey);
+        label.Text = text;
+        label.Label.IsVisible = wide;
+        label.ShowLabel = wide;
+        button.Width = wide ? Math.Ceiling(label.WidthForLabel(true)) + 2 * WorkspaceMetrics.Space8 : DockStageMetrics.CompactControl;
+        string? shortcut = CommandCatalog.ShortcutTooltipDisplay(command, context);
+        AutomationProperties.SetName(button, text);
+        ToolTip.SetTip(button, shortcut == null ? text : text + " (" + shortcut + ")");
+    }
+
+    internal void DescribeMediaLocation(string? location, InlineLinkTarget? first = null, InlineLinkTarget? second = null,
+        string? plainOrigin = null, InlineLinkTarget? prefix = null)
+    {
+        if (!_mediaStage) return;
         _mediaLocation = location;
-        Meta.Text = location;
-        Meta.IsVisible = _stageStatus?.IsVisible != true && !string.IsNullOrEmpty(location);
-        ToolTip.SetTip(Meta, location);
-        AutomationProperties.SetName(Meta, location);
+        (_firstOrigin, _secondOrigin, _plainOrigin, _originPrefix) = (first, second, plainOrigin, prefix);
+        UpdateStageLocation();
+    }
+
+    private void UpdateStageLocation()
+    {
+        bool exposed = _stageContentExposed && _stageStatus?.IsVisible != true;
+        _origin.Present(exposed ? _firstOrigin : null, exposed ? _secondOrigin : null, exposed ? _plainOrigin : null,
+            exposed ? _originPrefix : null);
+        Meta.Text = exposed && !_origin.IsVisible ? _mediaLocation : null;
+        Meta.IsVisible = !string.IsNullOrEmpty(Meta.Text);
+        ToolTip.SetTip(Meta, Meta.Text);
+        AutomationProperties.SetName(Meta, Meta.Text);
     }
 
     internal void ShowStageStatus(string text)
@@ -161,7 +256,7 @@ internal sealed class MediaCompactHeader : Grid
         }
         _stageStatus.Text = text;
         _stageStatus.IsVisible = text.Length > 0;
-        Meta.IsVisible = !_stageStatus.IsVisible && !string.IsNullOrEmpty(_mediaLocation);
+        UpdateStageLocation();
     }
 
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)
@@ -211,8 +306,8 @@ internal sealed class MediaCompactHeader : Grid
     {
         _fullTitle = _title.Text ?? "";
         _hasPostTitle = hasPostTitle;
-        AutomationProperties.SetName(_title, _fullTitle);
-        if (_mediaStage) ToolTip.SetTip(_title, _fullTitle);
+        if (_mediaStage) UpdateStageTitle();
+        else AutomationProperties.SetName(_title, _fullTitle);
         _file = file;
         _detail = detail;
 
@@ -223,6 +318,11 @@ internal sealed class MediaCompactHeader : Grid
     {
         if (_mediaStage)
         {
+            bool wide = availableSize.Width >= DockStageMetrics.HeaderLabelWidth;
+            if (_stageThread is { IsVisible: true } thread)
+                PresentStageCommand(thread, "media.stage.thread", "gallery.show-in-thread", "media", wide);
+            if (_stageOnlyThread is { IsVisible: true } onlyThread)
+                PresentStageCommand(onlyThread, "media.stage.onlyThread", "thread.show-in-media", "reader", wide);
             return base.MeasureOverride(availableSize);
         }
         double width = availableSize.Width;

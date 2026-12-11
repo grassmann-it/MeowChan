@@ -162,7 +162,7 @@ internal static class DownloadsBottomDockScaleChecks
             Require(BoundsIn(header, inspector).Top - BoundsIn(progress, inspector).Bottom <= 9
                 && Math.Abs(BoundsIn(slot, inspector).Bottom - inspector.Bounds.Height) <= 1,
                 $"Details left extra space at {width} DIP.");
-            var title = window.FindControl<Control>("InspectorTitle")!;
+            var title = window.FindControl<Control>("InspectorThreadTitleLink")!;
             var close = window.FindControl<Control>("InspectorCloseButton")!;
             Require(grip.Bounds.Height >= 7.5 && Math.Abs(BoundsIn(title, inspector).Center.Y - BoundsIn(close, inspector).Center.Y) <= 3,
                 $"The bottom grip or single-line header is missing at {width} DIP.");

@@ -294,9 +294,11 @@ public partial class ArchivePage
         MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu, sections: true);
         ConfigureReaderStageSections(sidebar);
         stageBar.Step = StepMediaSidebarStage;
+        stageBar.BindPositionJump(sidebar, JumpMediaSidebarStage);
         sidebar.SingleClickActs = true;
         sidebar.LocalPictureExposureChanged = () =>
         {
+            PresentSidebarStagePosition();
             if (sidebar.IsLocalPictureExposed) ScheduleSidebarVideoAutoplay();
             else
             {
@@ -1070,6 +1072,14 @@ public partial class ArchivePage
             || !_mediaSidebarShown || sender is not Control owner || e.Source is not Visual source
             || !source.GetSelfAndVisualAncestors().Contains(owner)
             || !CommandRouter.IsRoutingContextActive(owner, source)) return;
+        if (IsMediaSidebarSource(source) && !CommandRouter.IsNativeInput(source, e.Key)
+            && ShortcutService.Current.Matches(e, "thread.show-in-media", "reader")
+            && _mediaSidebar?.TryRunStageHeaderCommand(onlyThread: true) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (SidebarStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
         if (CanToggleMediaSidebar && _mediaSidebar?.RouteInfoKey(e) == true) return;
         if (ArchiveMediaTab.IsSelected) return;
         int direction = ReaderSidebarStepKeys.Direction(e, ArchivePosts, _mediaSidebar?.Strip,

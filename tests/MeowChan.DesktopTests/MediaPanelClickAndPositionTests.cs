@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
@@ -22,6 +23,9 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPanelClickAndPositionTests
 {
     private static readonly ResourceId ThreadId = new("4chan", "g", "310");
+
+    private static string PositionTip(string description) => description + Environment.NewLine
+        + CommandBindings.Tooltip("media.stage.goto", keyContext: CommandCatalog.MediaStageContext);
 
     [Fact]
     public void MediaPanelPositionCounterTracksSelectionFiltersAndObscuredFilterUpdates() => BooruComponentDispatcher.Run(async () =>
@@ -38,12 +42,14 @@ public sealed class MediaPanelClickAndPositionTests
             new("media-3", "original", "gamma.png", "gamma.png", PngBytes(320, 180, SKColors.Gold)));
         await ArchiveCleanupFixtures.RegisterAsync(profile.Path, downloads, ThreadId);
         PrivateTagStoreSnapshot tags = ReadEmptyTags(profile.Path);
+        MediaLibraryEntry? readerTarget = null;
 
         MediaPage page = new(token => ArchiveReader.OpenAsync(profile.Path, token))
         {
             IsAvailable = true,
             ReadUserData = () => new MediaLibraryUserData(tags, [], []),
-            OpenGallery = (_, _) => Task.CompletedTask
+            OpenGallery = (_, _) => Task.CompletedTask,
+            ShowInThread = entry => { readerTarget = entry; return Task.CompletedTask; }
         };
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 480, TagList = false }, save: false);
@@ -51,6 +57,7 @@ public sealed class MediaPanelClickAndPositionTests
         try
         {
             window.Show();
+            window.Activate();
             await page.ActivateAsync();
             ContextGestures.Settle(window);
             Assert.Equal(3, page.Tiles.Count);
@@ -76,7 +83,7 @@ public sealed class MediaPanelClickAndPositionTests
                 Assert.True(position.IsEffectivelyVisible);
                 Assert.False(panel.PositionPill.IsVisible);
                 Assert.Equal(expectedShort, position.Text);
-                Assert.Equal(expectedLong, ToolTip.GetTip(position));
+                Assert.Equal(PositionTip(expectedLong), ToolTip.GetTip(position));
                 Assert.Equal(expectedLong, AutomationProperties.GetName(position));
                 Assert.True(panel.Card.Bounds.Height > page.PostDock!.StageBar.Bounds.Height);
                 Point picture = panel.Card.TranslatePoint(new Point(0, panel.Card.Bounds.Height), window)!.Value;
@@ -88,7 +95,7 @@ public sealed class MediaPanelClickAndPositionTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return Equals(ToolTip.GetTip(position), Texts.T("tags.quick.gallery.position", 3, 3));
+                return Equals(ToolTip.GetTip(position), PositionTip(Texts.T("tags.quick.gallery.position", 3, 3)));
             }, "German Media panel position tooltip");
             Assert.Equal("3 / 3", position.Text);
             Assert.Equal(Texts.T("tags.quick.gallery.position", 3, 3), AutomationProperties.GetName(position));
@@ -97,7 +104,7 @@ public sealed class MediaPanelClickAndPositionTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return Equals(ToolTip.GetTip(position), Texts.T("tags.quick.gallery.position", 3, 3));
+                return Equals(ToolTip.GetTip(position), PositionTip(Texts.T("tags.quick.gallery.position", 3, 3)));
             }, "English Media panel position tooltip");
 
             // Filtering to the currently shown third tile renumbers it to 1 / 1 on the same-medium path.
@@ -110,7 +117,7 @@ public sealed class MediaPanelClickAndPositionTests
                 window.UpdateLayout();
                 return page.Tiles.Count == 1 && page.PanelTask.IsCompleted && position.Text == "1 / 1";
             }, "Media panel counter after narrowing filter");
-            Assert.Equal(Texts.T("tags.quick.gallery.position", 1, 1), ToolTip.GetTip(position));
+            Assert.Equal(PositionTip(Texts.T("tags.quick.gallery.position", 1, 1)), ToolTip.GetTip(position));
             Assert.Equal(Texts.T("tags.quick.gallery.position", 1, 1), AutomationProperties.GetName(position));
 
             // Clearing the filter restores 3 / 3.
@@ -136,8 +143,32 @@ public sealed class MediaPanelClickAndPositionTests
                 window.UpdateLayout();
                 return page.PanelTask.IsCompleted && position.Text == "1 / 1";
             }, "Media panel counter after uncovering from gallery");
-            Assert.Equal(Texts.T("tags.quick.gallery.position", 1, 1), ToolTip.GetTip(position));
+            Assert.Equal(PositionTip(Texts.T("tags.quick.gallery.position", 1, 1)), ToolTip.GetTip(position));
             Assert.Equal(Texts.T("tags.quick.gallery.position", 1, 1), AutomationProperties.GetName(position));
+
+            InlineLinkRow origins = SidePanelDesignTests.ById<InlineLinkRow>(panel, "ReaderMediaSidebarOriginLinks");
+            InlineLinkText board = Assert.Single(origins.Children.OfType<InlineLinkText>(), link => link.IsLink && link.Text == "/g/");
+            InlineLinkText thread = Assert.Single(origins.Children.OfType<InlineLinkText>(), link => link.IsLink && link.Text == "Thread 310");
+            ContextGestures.Click(board);
+            await page.PresentTask;
+            Assert.Contains(MediaFilterTerm.Board("4chan", "g"), page.FilterTerms);
+            Assert.Contains(MediaFilterTerm.Name(thirdName), page.FilterTerms);
+            await BooruTestSupport.WaitAsync(() => page.PanelTask.IsCompleted && thread.IsEffectivelyVisible && thread.IsLink,
+                "the current thread link after board filtering");
+            ContextGestures.Click(thread);
+            Assert.Equal(ThreadId, readerTarget?.Thread);
+            Assert.Equal(thirdName, readerTarget?.Name);
+            ContextGestures.MiddleClick(thread);
+            await page.PresentTask;
+            Assert.Equal(new[] { MediaFilterTerm.InThread(ThreadId) }, page.FilterTerms);
+            await BooruTestSupport.WaitAsync(() => page.Tiles.Count == 3 && page.PanelTask.IsCompleted && !string.IsNullOrEmpty(position.Text),
+                "the three thread media after middle-click");
+            var editor = SidePanelDesignTests.ById<TextBox>(panel, "MediaStageGoToNumber");
+            ContextGestures.Click(position);
+            editor.Text = "2";
+            ContextGestures.KeyStroke(editor, Key.Enter, PhysicalKey.Enter);
+            Assert.Equal(1, page.Grid.SelectedIndex);
+            Assert.False(editor.IsVisible);
 
             // Filtering everything out hides the position counter in the empty panel state.
             page.NameFilter.Text = "does-not-match-any-file";
