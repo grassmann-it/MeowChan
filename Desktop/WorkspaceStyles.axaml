@@ -2685,13 +2685,13 @@
         <Setter Property="MaxWidth" Value="{DynamicResource MenuFlyoutMaxWidth}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
     </Style>
     <Style Selector="FlyoutPresenter.admission-results">
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
     </Style>
     <Style Selector="Button.intake-status">
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.ChipCompact}" />
@@ -2704,19 +2704,19 @@
     <Style Selector="FlyoutPresenter.reading-history">
         <Setter Property="Padding" Value="4" /><Setter Property="MinWidth" Value="320" /><Setter Property="MaxWidth" Value="520" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
     </Style>
     <!-- Right-click tag popover (QuickTagPopover): the flyout frame in the overlay tokens. Width (440 by default, narrowed in a narrow window: QuickTagPopover.WidthFor) and padding are set by the popover itself; MaxWidth only has to stay above the widest. -->
     <Style Selector="FlyoutPresenter.quick-tag-popover">
         <Setter Property="Padding" Value="0" /><Setter Property="MinWidth" Value="0" /><Setter Property="MaxWidth" Value="480" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
     </Style>
     <!-- Quick settings popover (R7): the in-window overlay look; the surface brings its own 16 dip inset and its width (360). -->
     <Style Selector="FlyoutPresenter.quick-settings, FlyoutPresenter.reader-thread-info">
         <Setter Property="Padding" Value="0" /><Setter Property="MinWidth" Value="0" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
     </Style>
     <Style Selector="FlyoutPresenter.quick-settings"><Setter Property="MaxWidth" Value="400" /></Style>
     <Style Selector="FlyoutPresenter.reader-thread-info"><Setter Property="MaxWidth" Value="440" /></Style>
@@ -2724,7 +2724,7 @@
     <Style Selector="FlyoutPresenter.theme-color-picker">
         <Setter Property="Padding" Value="12" /><Setter Property="MinWidth" Value="0" /><Setter Property="MaxWidth" Value="400" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
     </Style>
     <!-- Reserve the disabled outline's one DIP on both sides of Apply in every state. -->
@@ -3724,11 +3724,11 @@
     <Style Selector="Border.thread-dock-rule">
         <Setter Property="Background" Value="{DynamicResource Workspace.Border}" />
     </Style>
-    <!-- HB1 HelpPopover: a flyout with the popover inset (16), the control outline and the overlay radius; the column inside is
+    <!-- HB1 HelpPopover: a flyout with the popover inset (16), the overlay contour and the overlay radius; the column inside is
          Workspace.Size.ReadingWidth (400) at most, so MaxWidth here is 400 + 2 x 16 inset + 2 x 1 border. -->
     <Style Selector="FlyoutPresenter.help-popover">
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Popover}" /><Setter Property="MaxWidth" Value="434" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
         <!-- UX-LEDGER-02: the flyout frame scrolls its content (the theme template has a ScrollViewer). A help text only ever wraps: never a horizontal scroll bar. -->
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
@@ -4483,12 +4483,10 @@
     </Style>
     <Style Selector="Border.workspace-scrim"><Setter Property="Background" Value="{DynamicResource Workspace.Scrim}" /></Style>
     <Style Selector="Border.workspace-modal-card"><Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Overlay}" /><Setter Property="Padding" Value="0" /></Style>
-    <!-- R15 popovers (E4): one frame for a popover of free content (workspace-popover) and one for a short confirmation (confirm-popover).
-         Only existing tokens. The shadow is Semi's own FlyoutBorderBoxShadow, which carries the overlay shadow (see the theme dictionaries);
-         a FlyoutPresenter has no BoxShadow property of its own to set. -->
+    <!-- R15 popovers (E4): one frame for a popover of free content (workspace-popover) and one for a short confirmation (confirm-popover). -->
     <Style Selector="FlyoutPresenter.workspace-popover, FlyoutPresenter.confirm-popover">
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
     </Style>
@@ -4601,7 +4599,17 @@
         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Dock.OutlineThickness}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
     </Style>
-    <Style Selector="FlyoutPresenter.dock-layout-menu /template/ Border">
+    <Style Selector="FlyoutPresenter.dock-layout-menu /template/ Border,
+                     FlyoutPresenter.gallery-overflow /template/ Border,
+                     FlyoutPresenter.admission-results /template/ Border,
+                     FlyoutPresenter.reading-history /template/ Border,
+                     FlyoutPresenter.quick-tag-popover /template/ Border,
+                     FlyoutPresenter.quick-settings /template/ Border,
+                     FlyoutPresenter.reader-thread-info /template/ Border,
+                     FlyoutPresenter.theme-color-picker /template/ Border,
+                     FlyoutPresenter.help-popover /template/ Border,
+                     FlyoutPresenter.workspace-popover /template/ Border,
+                     FlyoutPresenter.confirm-popover /template/ Border">
         <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
     </Style>
     <Style Selector="MenuFlyoutPresenter.dock-layout-menu /template/ Border">
