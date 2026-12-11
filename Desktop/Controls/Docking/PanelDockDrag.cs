@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -28,14 +29,15 @@ internal sealed class PanelDockDrag
 
             long revision = ++_revision;
             Size windowSize = root.ClientSize;
-            var focused = root.FocusManager?.GetFocusedElement();
+            Control? focused = root.FocusManager?.GetFocusedElement() as Control;
+            NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
             return new(panel, () => ready() && revision == _revision && root.ClientSize == windowSize, show =>
             {
                 if (show && focused is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } focus
                     && !ReferenceEquals(root.FocusManager?.GetFocusedElement(), focus))
                     focus.Focus(WorkspaceFocusInput.ForTransfer(focus));
                 Show(show);
-            }, FindDrop);
+            }, (visual, point) => FindDrop(visual, point, focused, focusMethod));
         });
 
         void Show(bool show)
@@ -62,7 +64,7 @@ internal sealed class PanelDockDrag
             _zones.Show(room.SideFits, room.BottomFits, shortLabels: !_includeLeft);
         }
 
-        WorkspaceDrag.Drop? FindDrop(Visual root, Point point)
+        WorkspaceDrag.Drop? FindDrop(Visual root, Point point, Control? focused, NavigationMethod focusMethod)
         {
             if (_zones is not { IsVisible: true } zones || overlayHost() is not { } host
                 || root.TranslatePoint(point, host) is not { } local) return null;
@@ -78,7 +80,18 @@ internal sealed class PanelDockDrag
                 PanelDragEdge.Right => MediaPanelKeys.PlacementRightCommandId,
                 _ => MediaPanelKeys.PlacementBottomCommandId
             };
-            return new(zones.Zone(edge), () => place(command));
+            return new(zones.Zone(edge), () =>
+            {
+                place(command);
+                if (panel is not Visual dock || focused == null || !dock.IsVisualAncestorOf(focused)) return;
+                // The pointer release and the new dock geometry can both unset focus.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (TopLevel.GetTopLevel(focused) is { } top && focused.IsEffectivelyVisible && focused.IsEffectivelyEnabled
+                        && top.FocusManager?.GetFocusedElement() is null or TopLevel)
+                        focused.Focus(focusMethod);
+                }, DispatcherPriority.Loaded);
+            });
         }
     }
 
