@@ -224,10 +224,10 @@ public sealed class FilterSurfaceControllerTests
             using DockLayoutCycleProbe cycles = new();
             const double layoutWidth = 400;
             const double layoutHeight = 600;
-            // inlineHeight = 600 - 392.4 - 8 = 199.6. At both 1.25x (249.5 -> 250 px) and 1.5x (299.4 -> 300 px),
-            // Avalonia rounds DesiredSize.Height up to 200 DIP, so _resultsTop + reserve = 600.4 DIP (+0.4 DIP).
+            // The archive gives the filter 199.6 DIP. Exercise a child that reports an upward-rounded
+            // desire of 200 DIP, so the inline calculation has to handle the 0.4 DIP overshoot.
             const double reserve = 392.4;
-            FillingFilter filter = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 10, IsVisible = false };
+            RoundingFilter filter = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 10, IsVisible = false };
             Border results = new();
             ArchiveFilterListLayout layout = new()
             {
@@ -302,5 +302,11 @@ public sealed class FilterSurfaceControllerTests
         protected override Size MeasureOverride(Size availableSize) =>
             new(double.IsFinite(availableSize.Width) ? availableSize.Width : 300,
                 double.IsFinite(availableSize.Height) ? availableSize.Height : 560);
+    }
+
+    private sealed class RoundingFilter : Control
+    {
+        protected override Size MeasureCore(Size availableSize) => new(availableSize.Width,
+            LayoutHelper.RoundLayoutValueUp(availableSize.Height, LayoutHelper.GetLayoutScale(this)));
     }
 }
