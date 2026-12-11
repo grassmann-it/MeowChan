@@ -2478,6 +2478,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 "the open stage and decoded tile for keyboard preview");
 
             ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1));
+            var tilePicture = Assert.Single(tile.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+            MediaPictureHoverTests.AssertPictureSurvivesHover(window, tilePicture);
+            media.DismissLargePreview();
             Assert.True(tile.Focus());
             Press(window, Key.P);
             Canvas? PreviewOverlay() => OverlayLayer.GetOverlayLayer(tile)?.Children.OfType<Canvas>()
@@ -3954,6 +3957,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         string[] postsActions = postsBar.VisibleControls().Skip(3).Select(Slot).ToArray();
         Assert.True(postsCard.Inflate(0.5).Contains(postsPicture), $"Posts picture {postsPicture} cut by {postsCard}");
         Assert.True(postsCard.Bottom <= StageBoundsIn(postsBar, window).Top + 0.5, "the Posts bar overlaps the picture");
+        MediaPictureHoverTests.AssertPictureSurvivesHover(window, window.InspectorSplitMedia.Picture);
         Capture(window, $"downloads-posts-{windowWidth}");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -3980,6 +3984,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(SameBounds(postsStage, mediaStage), $"the stage moved: Posts {postsStage}, Media {mediaStage}");
         Assert.True(SameBounds(postsPicture, mediaPicture), $"the picture moved or changed size: Posts {postsPicture}, Media {mediaPicture}");
         Assert.Equal(postsActions, mediaBar.VisibleControls().Skip(3).Select(Slot));
+        MediaPictureHoverTests.AssertPictureSurvivesHover(window, window.InspectorMediaStage.Picture);
         Capture(window, $"downloads-media-{windowWidth}");
 
         downloads.SelectInspectorTab("InspectorPostTab");

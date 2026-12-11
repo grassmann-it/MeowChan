@@ -73,6 +73,24 @@ public sealed class BooruMediaSidebarTests
         sidebar.PresentSelection(true, "101");
         AssertPicture();
 
+        foreach (BooruResultView mode in new[] { BooruResultView.List, BooruResultView.Grid })
+        {
+            view.SetResultView(mode, save: false);
+            Image? resultImage = null;
+            BooruComponentDispatcher.WaitUntil(() =>
+            {
+                Settle(window);
+                resultImage = view.GetVisualDescendants().OfType<Image>().FirstOrDefault(candidate =>
+                    candidate.IsEffectivelyVisible && candidate.Source is Bitmap
+                    && AutomationProperties.GetAutomationId(candidate) == "BooruPreview:101");
+                return resultImage != null;
+            }, $"the Booru {mode} thumbnail");
+            MediaPictureHoverTests.AssertPictureSurvivesHover(window, resultImage!, SKColors.Cyan);
+        }
+        Assert.True(view.OpenGallery("101"));
+        BooruComponentDispatcher.WaitUntil(() => view.Gallery.HasDecodedPictureForTests, "the Booru gallery picture");
+        MediaPictureHoverTests.AssertPictureSurvivesHover(window, ById<Image>(view.Gallery, BooruGalleryPanel.ImageName), SKColors.Cyan);
+
         void AssertPicture()
         {
             Settle(window);

@@ -188,6 +188,7 @@ public sealed class MediaStageContractTests
                     && page.PostDock is { HasPost: true };
             }, "the Media panel picture");
             await page.PanelTask;
+            MediaPictureHoverTests.AssertPictureSurvivesHover(window, panel.Picture);
 
             MediaPostDock dock = Assert.IsType<MediaPostDock>(page.PostDock);
             MediaStageBar bar = dock.StageBar;

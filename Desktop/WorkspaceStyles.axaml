@@ -4357,10 +4357,6 @@
     <Style Selector="ListBoxItem:pointerover Border.tile-hover-edge, Border.tile-hover-edge.tile-hover-visible">
         <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Border.tile-hover-tint">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="Opacity" Value="{DynamicResource Workspace.Media.TileHoverTint}" />
-    </Style>
     <Style Selector="Ellipse.tile-new-dot">
         <Setter Property="Width" Value="{DynamicResource Workspace.Layout.Space.ControlGap}" />
         <Setter Property="Height" Value="{DynamicResource Workspace.Layout.Space.ControlGap}" />

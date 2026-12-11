@@ -149,7 +149,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                     [new(first, 1, 1), new(second, 2, 1)], 2, 2)),
                 ReadContentGeneration: () => 7,
                 SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
-                DecodeThumbnailAsync: null, ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                DecodeThumbnailAsync: (_, _, _) => Task.FromResult<Bitmap?>(MediaPictureHoverTests.SolidPicture()),
+                ReleaseThumbnail: thumbnail => thumbnail.Dispose(), OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
                 CompareEntryAsync: (entry, generation, _) =>
                 {
                     compared.Add((entry, generation));
@@ -189,6 +190,12 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 BooruReviewTestPlatform.Resize(window, 640);
                 Assert.True(stage.TranslatePoint(default, window)!.Value.X > list.TranslatePoint(default, window)!.Value.X);
                 Assert.Equal(1, list.SelectedIndex);
+                await BooruTestSupport.WaitAsync(() => stage.Shown != null, "the selected similar photo preview");
+                MediaPictureHoverTests.AssertPictureSurvivesHover(window, stage.Picture, SKColors.Cyan);
+                await window.ActiveThumbnailTasks.WaitAsync(BooruComponentDispatcher.Cancellation);
+                var row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+                var thumbnail = Assert.Single(row.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+                MediaPictureHoverTests.AssertPictureSurvivesHover(window, thumbnail, SKColors.Cyan);
             }
             finally { window.Close(); }
         });
