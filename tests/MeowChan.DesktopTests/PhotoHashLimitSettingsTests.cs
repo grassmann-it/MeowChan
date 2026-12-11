@@ -143,9 +143,11 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         Assert.Equal(21, parses);
         Assert.Equal(16, views.Count);
 
-        views.Configure(maxViews: 1, maxBytes: 1);
+        views.Configure(maxViews: 1, maxBytes: -1);
         Assert.Equal(Config.PhotoHashManifestCacheViewsMinimum, views.MaxViews);
         Assert.Equal(Config.PhotoHashManifestCacheMiBMinimum * 1048576L, views.MaxBytes);
+        Assert.Equal(0, views.Count);
+        Assert.Equal(0L, views.TotalBytes);
 
         views.Configure(maxViews: 99_999, maxBytes: long.MaxValue);
         Assert.Equal(Config.PhotoHashManifestCacheViewsMaximum, views.MaxViews);
