@@ -356,15 +356,13 @@ public sealed class SidebarContextGestureTests
         window.OpenFileForTests = path => { opened.Add(path); return Task.CompletedTask; };
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.SidebarInlineVideo);
         await page.InlineVideo.ConfigureAsync(page.InlineVideo.Options with { Enabled = true, SidebarAutoplay = false });
-        sidebar.LimitPicture(120, 120);
         slot.Offer(page.InlineVideo, "idle-video", _ => Task.FromResult<GalleryEntry?>(null), "Video with narrow poster");
         ContextGestures.Settle(window);
         Button activator = slot.Activator;
         Assert.True(activator.IsEffectivelyVisible);
         Image poster = Picture(sidebar);
         Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, activator));
-        Point margin = new(8, posterCenter.Y);
-        Assert.True(posterCenter.X - poster.Bounds.Width / 2 > margin.X);
+        Point margin = PointOutsidePicture(activator, poster);
 
         ContextGestures.MiddleClick(activator, margin);
         ContextGestures.Press(activator, MouseButton.Middle, posterCenter);
@@ -553,7 +551,6 @@ public sealed class SidebarContextGestureTests
         Image picture = Picture(sidebar);
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
         frame.Focusable = true;
-        sidebar.LimitPicture(120, 120);
         ContextGestures.Settle(window);
         object? previous = picture.Source;
         if (host != "saved")
@@ -614,15 +611,7 @@ public sealed class SidebarContextGestureTests
             resumeDecode.TrySetResult();
         }
 
-        Point MarginPoint()
-        {
-            sidebar.LimitPicture(120, 120);
-            ContextGestures.Settle(window);
-            Point middle = Assert.IsType<Point>(picture.TranslatePoint(new Rect(picture.Bounds.Size).Center, frame));
-            Point margin = new(8, middle.Y);
-            Assert.True(middle.X - picture.Bounds.Width / 2 > margin.X);
-            return margin;
-        }
+        Point MarginPoint() => PointOutsidePicture(frame, picture);
 
         (string Name, Action Run)[] ContextActions() =>
         [
@@ -641,6 +630,29 @@ public sealed class SidebarContextGestureTests
             finally { ContextClick.MacOSForTests = null; }
         }
     });
+
+    private static Point PointOutsidePicture(Control frame, Image picture)
+    {
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(frame));
+        ContextGestures.Settle(root);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Point imageOrigin = Assert.IsType<Point>(picture.TranslatePoint(default, root));
+        Rect image = new(imageOrigin, picture.Bounds.Size);
+        Point frameOrigin = Assert.IsType<Point>(frame.TranslatePoint(default, root));
+        Rect bounds = new(frameOrigin, frame.Bounds.Size);
+        Point[] candidates =
+        [
+            new((bounds.X + image.X) / 2, image.Center.Y),
+            new((bounds.Right + image.Right) / 2, image.Center.Y),
+            new(image.Center.X, (bounds.Y + image.Y) / 2),
+            new(image.Center.X, (bounds.Bottom + image.Bottom) / 2)
+        ];
+        foreach (Point point in candidates)
+            if (bounds.Contains(point) && !image.Contains(point) && root.InputHitTest(point) is Visual hit
+                && hit.GetSelfAndVisualAncestors().Contains(frame))
+                return Assert.IsType<Point>(root.TranslatePoint(point, frame));
+        throw new InvalidOperationException($"No visible point of {frame.Name} outside the picture {image} in {bounds}.");
+    }
 
     [Theory]
     [InlineData(false)]
