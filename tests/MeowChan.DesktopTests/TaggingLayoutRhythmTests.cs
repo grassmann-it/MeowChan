@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using Avalonia.LogicalTree;

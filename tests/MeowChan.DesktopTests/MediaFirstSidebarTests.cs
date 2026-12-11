@@ -24,6 +24,7 @@ using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
+using MeowChan.Tests.Shared;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
