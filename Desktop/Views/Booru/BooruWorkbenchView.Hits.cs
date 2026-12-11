@@ -257,6 +257,10 @@ internal sealed partial class BooruWorkbenchView
         next.Focus(NavigationMethod.Directional);
     }
 
+    internal Control? ResultsPaneFocusTarget => _gallery.IsEffectivelyVisible && ReferenceEquals(_gallery.Parent, _results)
+        ? _gallery.Stage
+        : ResultCards.FirstOrDefault(card => card.Name == "BooruResult:" + _cursorPostId) ?? ResultCards.FirstOrDefault();
+
     /// <summary>Scrolls to the same hit and restores focus after its card has been rebuilt.</summary>
     private void FocusHit(string postId)
     {

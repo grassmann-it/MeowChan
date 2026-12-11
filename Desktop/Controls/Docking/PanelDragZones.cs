@@ -110,12 +110,16 @@ internal sealed class PanelDragZones : Panel
     {
         foreach (PanelDragEdge edge in Edges)
         {
-            if (edge == PanelDragEdge.Left && !includeLeft || !(edge == PanelDragEdge.Bottom ? bottomFits : sideFits)) continue;
+            if (!CanShow(edge, sideFits, bottomFits, includeLeft)) continue;
             Rect bounds = ZoneBounds(area, edge, bottomFits);
             if (bounds.Width > 0 && bounds.Height > 0 && bounds.Contains(point)) return edge;
         }
         return null;
     }
+
+    private static bool CanShow(PanelDragEdge edge, bool sideFits, bool bottomFits, bool includeLeft) =>
+        PanelDockAvailability.Allows(edge) && (edge == PanelDragEdge.Bottom ? bottomFits
+            : sideFits && (edge != PanelDragEdge.Left || includeLeft));
 
     internal Border Zone(PanelDragEdge edge) => _targets[(int)edge];
 
@@ -128,7 +132,7 @@ internal sealed class PanelDragZones : Panel
         foreach (PanelDragEdge edge in Edges)
         {
             Border zone = Zone(edge);
-            zone.IsVisible = edge == PanelDragEdge.Bottom ? bottomFits : sideFits && (edge != PanelDragEdge.Left || _includeLeft);
+            zone.IsVisible = CanShow(edge, sideFits, bottomFits, _includeLeft);
             ((TextBlock)((StackPanel)zone.Child!).Children[1]).Text = Texts.T(LabelKey(edge));
         }
         IsVisible = true;

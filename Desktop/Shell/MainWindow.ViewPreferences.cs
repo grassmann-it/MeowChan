@@ -59,6 +59,7 @@ public partial class MainWindow
                 column.PropertyChanged += OnDownloadColumnWidthChanged;
             }
         }
+        WorkspaceContentGrid.ColumnDefinitions[0].PropertyChanged += OnInspectorDockWidthChanged;
         WorkspaceContentGrid.ColumnDefinitions[2].PropertyChanged += OnInspectorDockWidthChanged;
         PropertyChanged += OnWindowPreferenceChanged;
     }
@@ -108,6 +109,7 @@ public partial class MainWindow
         // change it when hiding the dock, so ignore changes made by UpdateWorkspaceLayout.
         if (e.Property != ColumnDefinition.WidthProperty || _updatingWorkspaceLayout || _config.DownloadsLayoutLocked
             || !WorkspaceInspectorSplitter.IsEffectivelyVisible || sender is not ColumnDefinition column
+            || !ReferenceEquals(column, WorkspaceContentGrid.ColumnDefinitions[Grid.GetColumn(WorkspaceInspector)])
             || !column.Width.IsAbsolute || !double.IsFinite(column.Width.Value) || column.Width.Value <= 0) return;
         _keepDownloadsDockContent = false;
         _workspaceInspectorWidth = Math.Clamp(column.Width.Value, Config.DownloadsInspectorDockWidthMinimum,
@@ -252,6 +254,7 @@ public partial class MainWindow
     {
         _windowPreferenceTimer?.Stop();
         PropertyChanged -= OnWindowPreferenceChanged;
+        WorkspaceContentGrid.ColumnDefinitions[0].PropertyChanged -= OnInspectorDockWidthChanged;
         WorkspaceContentGrid.ColumnDefinitions[2].PropertyChanged -= OnInspectorDockWidthChanged;
         foreach (string name in new[] { "ThreadsDataGrid", "BoardsDataGrid" })
             foreach (DataGridColumn column in WorkspaceControl<DataGrid>(name).Columns)

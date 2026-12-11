@@ -160,7 +160,7 @@ public partial class MainWindow
         var rows = InspectorMediaContent.RowDefinitions;
         bool beside = showStage && (bottom || slotSize.Width >= Config.InspectorStageRightSideBySideMinimumWidth);
         bool above = showStage && !beside;
-        bool stageOnRight = beside;
+        bool stageOnRight = beside && !_downloadsDetailsOnLeft;
         _inspectorStageBeside = beside;
         _inspectorStageOnRight = stageOnRight;
         columns[0].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;

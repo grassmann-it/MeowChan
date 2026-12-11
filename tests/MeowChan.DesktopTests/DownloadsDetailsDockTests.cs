@@ -90,8 +90,13 @@ public sealed class DownloadsDetailsDockTests
         Drag(PanelDragEdge.Bottom);
         Assert.Equal(2, Grid.GetRow(panel));
         Assert.True(close.IsFocused);
+        Drag(PanelDragEdge.Left);
+        Assert.Equal(0, Grid.GetRow(panel));
+        Assert.Equal(0, Grid.GetColumn(panel));
+        Assert.True(close.IsFocused);
         Drag(PanelDragEdge.Right);
         Assert.Equal(0, Grid.GetRow(panel));
+        Assert.Equal(2, Grid.GetColumn(panel));
         Assert.True(close.IsFocused);
         Assert.Equal(0, detachments);
         Assert.Same(host, panel.GetVisualParent());
@@ -125,7 +130,7 @@ public sealed class DownloadsDetailsDockTests
             PanelDragZones zones = Assert.Single(workspace.Children.OfType<PanelDragZones>());
             Assert.True(zones.IsVisible);
             Assert.NotNull(ToolTip.GetTip(header));
-            Assert.False(zones.Zone(PanelDragEdge.Left).IsVisible);
+            Assert.True(zones.Zone(PanelDragEdge.Left).IsVisible);
             Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
             if (cancel) Press(close, Key.Escape);
             window.MouseUp(target, MouseButton.Left);
@@ -147,11 +152,18 @@ public sealed class DownloadsDetailsDockTests
         flyout.ShowAt(button);
         fixture.Layout();
         var menu = Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(flyout.Content).Content);
-        Assert.Equal(new[] { MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementAutoCommandId },
+        Assert.Equal(new[] { MediaPanelKeys.PlacementLeftCommandId, MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementAutoCommandId },
             menu.Model!.Interactive.Where(row => row.CommandId != null).Select(row => row.CommandId));
         Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!.Focus(NavigationMethod.Tab));
         Press(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!, Key.Down);
         Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId)!.IsFocused);
+
+        Click(menu.ButtonOf(MediaLayoutMenu.PanelSideLeftId)!);
+        fixture.Layout();
+        Assert.Equal(0, Grid.GetColumn(panel));
+        Assert.Equal(2, Grid.GetColumn(fixture.Find<Grid>("DownloadsListColumn")));
+        await window.SessionHost.FlushPreferencesAsync();
+        Assert.Equal(ThreadPreviewPlacement.Left, Config.LoadConfig(config.ProfileDirectory!).ThreadPreviewPlacement);
 
         Click(menu.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId)!);
         fixture.Layout();

@@ -2126,6 +2126,8 @@ namespace MeowChan
         /// keeps its own list-or-reader choice.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveThreadListHidden { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ArchiveThreadListRight { get; set; }
         internal const string StatusPageSegmentStatistics = "statistics";
         internal const string StatusPageSegmentDiagnostics = "diagnostics";
         internal const string StatusPageSegmentPerformance = "performance";
@@ -3587,6 +3589,7 @@ namespace MeowChan
                 GalleryFrameDirectory = GalleryFrameDirectory,
                 ArchiveBridgeHintSeen = ArchiveBridgeHintSeen,
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
+                ArchiveThreadListRight = ArchiveThreadListRight,
                 StatusPageSegment = StatusPageSegment,
                 LastWorkspacePage = LastWorkspacePage,
                 LoadWarning = LoadWarning,
@@ -4087,6 +4090,7 @@ namespace MeowChan
             GalleryFrameDirectory = source.GalleryFrameDirectory;
             ArchiveBridgeHintSeen = source.ArchiveBridgeHintSeen;
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
+            ArchiveThreadListRight = source.ArchiveThreadListRight;
             StatusPageSegment = source.StatusPageSegment;
             LastWorkspacePage = source.LastWorkspacePage;
             PluginEditorExecutable = source.PluginEditorExecutable;

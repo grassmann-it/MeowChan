@@ -54,7 +54,8 @@ public partial class ArchivePage
             ? ReaderDisplayPreferences.FocusedScalePercent(media) : 100;
         ArchivePosts.SetValue(ReaderPostLayout.FocusScalePercentProperty, scale);
         _hoverEnlarge?.Configure(media);
-        _sidebarDock?.RefreshGrip();
+        _sidebarDock?.RefreshHeader();
+        DescribeThreadListHeader();
         LayoutMediaSidebar();
         ApplyInlineVideoLive(media); // R10: inline video settings act live too // R8: the sidebar switch, side and width act live too
     }

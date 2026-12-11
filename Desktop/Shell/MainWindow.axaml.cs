@@ -840,7 +840,12 @@ public partial class MainWindow : Window
     {
         if (_archivePage?.IsInlineMediaTagSource(e.Source) == true) return;
         if (RouteWorkspaceShortcut(e)) return;
-        if (e.Handled || HasBlockingPageDecision() || !IsEnabled || _largeReaderOpen || (_gallery != null && !_gallerySuspended)) return;
+        if (e.Handled || HasBlockingPageDecision() || !IsEnabled || (_gallery != null && !_gallerySuspended)) return;
+        if (_largeReaderOpen)
+        {
+            RoutePaneCycle(e);
+            return;
+        }
         if (!IsNativeShortcutSource(e.Source))
         {
             if (CommandBindings.Matches(e, "input.focus-url"))

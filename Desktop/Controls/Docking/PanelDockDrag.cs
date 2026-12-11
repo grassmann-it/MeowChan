@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -25,6 +26,8 @@ internal sealed class PanelDockDrag
     {
         _includeLeft = includeLeft;
         _namePrefix = namePrefix;
+        if (header is Panel background && background.Background == null)
+            background.Background = Brushes.Transparent;
         header.DetachedFromVisualTree += (_, _) => Cancel();
         _cancel = WorkspaceDrag.Source(header, (e, hit) =>
         {
@@ -146,6 +149,14 @@ internal sealed class PanelDockDrag
     }
 
     internal event Action<bool>? DraggingChanged;
+
+    internal static void DescribeHeader(Control header, bool enabled, string hintKey)
+    {
+        header.Cursor = enabled && header.IsAttachedToVisualTree() ? PointerCursors.Hand : null;
+        string? hint = enabled ? Texts.T(hintKey) : null;
+        ToolTip.SetTip(header, hint);
+        AutomationProperties.SetHelpText(header, hint);
+    }
 
     internal static Control CreateLockIndicator(string name)
     {

@@ -73,6 +73,7 @@ public partial class ArchivePage
             _largeReader = false;
             _movingMediaSidebar = true;
             Restore(ReleaseLargeReaderPreviewRoot);
+            Restore(ReturnThreadListToArchive);
             Restore(() => Reparent(pane, ArchiveSplit, paneIndex));
             Restore(() => Grid.SetColumn(pane, column));
             Restore(() => Reparent(export, ArchiveRoot, exportIndex));
@@ -102,7 +103,7 @@ public partial class ArchivePage
             _readerTabScope = null;
             Restore(() => _frameTabScope?.Dispose());
             _frameTabScope = null;
-            _tabScopeOnFrame = false;
+            _largeReaderTabScope = null;
             Restore(() => pane.ClearValue(ReaderPostLayout.LargeReaderProperty));
             Restore(() => UnwireReaderSurface(pane));
             Restore(() => pane.Margin = margin);

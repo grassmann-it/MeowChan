@@ -34,6 +34,9 @@ public partial class Config
     internal static MediaSidebarPlacement NormalizeMediaSidebarPlacement(MediaSidebarPlacement value) =>
         value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom ? value : MediaSidebarPlacement.Auto;
 
+    internal static MediaSidebarPlacement NormalizeBooruMediaSidebarPlacement(MediaSidebarPlacement value) =>
+        value == MediaSidebarPlacement.Left ? value : NormalizeMediaSidebarPlacement(value);
+
     public MediaSidebarPlacement MediaPanelPlacement
     {
         get => _mediaPanelPlacement;
@@ -64,7 +67,7 @@ public partial class Config
     public MediaSidebarPlacement BooruMediaSidebarPlacement
     {
         get => _booruMediaSidebarPlacement;
-        set => _booruMediaSidebarPlacement = NormalizeMediaSidebarPlacement(value);
+        set => _booruMediaSidebarPlacement = NormalizeBooruMediaSidebarPlacement(value);
     }
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]

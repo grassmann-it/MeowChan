@@ -2210,10 +2210,11 @@ work view. The first opening starts collapsed. Choose **Collapsed** or
 The panel's edge cycles through 320, 560 and 880 DIP on double-click, within a
 range of 288–1200 DIP as space permits.
 
-In **Preview settings → Preview placement**, **Automatic** puts the preview
-below the Downloads list when the window is narrower than 1120 DIP. Choose
-**Right** for the side panel, which opens as a 320 DIP overlay in narrow windows,
-or **Bottom** to keep the full details and preview below the list at every width.
+Drag the details header or open its **⋯** menu to dock it on the left,
+on the right, or below the list. **Automatic** puts it below the Downloads list
+in narrow windows. A fixed side opens as an overlay in narrow windows. On the
+left, the media stage sits at the outer edge, beside the posts or media grid.
+The Booru results details use the same placement menu and header drag.
 Drag the bottom dock’s top grip to resize
 it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
 the height. MeowChan remembers the height, starting at 300 DIP, with a minimum
@@ -2221,9 +2222,8 @@ pinned height of 160 DIP and a maximum of 70% of the available content height.
 The dock leaves at least 240 DIP for the list when pinned and opens as an overlay
 when the window is too short. Watcher details use their own panel.
 
-With **Read + media**, the selected post opens in the list on the left and its
-current medium appears large on the right, with a thumbnail strip for additional
-media. Use the play button to watch a saved video here, and **Info** to see
+With **Read + media**, the current medium appears large beside the post list,
+with a thumbnail strip for additional media. Use the play button to watch a saved video here, and **Info** to see
 file details and tags. **Automatic** uses this layout from 600 DIP of preview width. Choose
 **Posts beside media** to use it from 546 DIP, or **Media inside the post** for the
 stacked layout. Drag the divider to set **Post list width (%)** (default 42%,
@@ -2264,11 +2264,13 @@ fest. In den Einstellungen
 findest du auch **Zeilen je Post** (Standard 3, Bereich 1–8) und **Leseaufbau**. Ein Doppelklick auf den Rand wechselt durch 320, 560 und
 880 DIP im verfügbaren Bereich von 288–1200 DIP.
 
-Unter **Vorschau-Einstellungen → Position der Vorschau** platziert
-**Automatisch** die Vorschau bei weniger als 1120 DIP Fensterbreite unter der
-Downloadliste. **Rechts** behält den seitlichen Bereich bei, bei schmalen
-Fenstern als 320 DIP breite Überlagerung. **Unten** platziert Details und Vorschau
-bei jeder Breite unter der Liste. Ziehe für die Höhe des gesamten Docks am
+Ziehe am Detailkopf oder öffne dort **⋯**, um die Leiste links, rechts oder
+unter der Liste anzudocken. **Automatisch** platziert sie in schmalen Fenstern
+unter der Downloadliste. Bei einer festen Seitenposition öffnet sie sich in
+schmalen Fenstern als Überlagerung. Links steht die Medienbühne außen, neben
+den Posts oder dem Medienraster. Die Details der Booru-Suchergebnisse lassen
+sich genauso über das Menü oder durch Ziehen am Kopf verschieben.
+Ziehe für die Höhe des gesamten Docks am
 oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
 **Enter** oder Doppelklick stellt die Standardhöhe wieder her. MeowChan
 speichert die Höhe. Der Standard beträgt 300 DIP, angeheftet sind mindestens
@@ -2276,8 +2278,8 @@ speichert die Höhe. Der Standard beträgt 300 DIP, angeheftet sind mindestens
 behält dabei mindestens 240 DIP. Bei zu geringer Fensterhöhe öffnet das Dock
 als Überlagerung. Details für Suchbeobachtungen haben ihren eigenen Bereich.
 
-In **Lesen + Medien** öffnet sich der gewählte Post links in der Liste. Das
-aktuelle Medium erscheint groß rechts, weitere Medien stehen im Vorschaustreifen.
+In **Lesen + Medien** erscheint das aktuelle Medium groß neben der Postliste.
+Weitere Medien stehen im Vorschaustreifen.
 Über die Wiedergabetaste spielst du gespeicherte Videos direkt ab. **Info**
 zeigt Dateidaten und Tags. **Automatisch** verwendet diesen Aufbau ab 600 DIP Vorschaubreite. **Posts neben
 Medien** ist ab 546 DIP möglich. **Medien im Post** verwendet den gestapelten

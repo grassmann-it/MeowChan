@@ -72,13 +72,12 @@ public sealed class BooruVideoPlaybackTests
             ContextGestures.Settle(window);
             BooruMediaSidebar sidebar = view.MediaSidebarForTests;
             Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent()!.GetVisualParent());
-            Border dockGrip = Assert.Single(sidebar.GetVisualDescendants().OfType<Border>(),
-                control => control.Name == "BooruMediaSidebarDragGrip");
+            Control dockGrip = sidebar.HeaderRow;
             int playerDetaches = 0;
             player.DetachedFromVisualTree += (_, _) => playerDetaches++;
             foreach (PanelDragEdge edge in new[] { PanelDragEdge.Bottom, PanelDragEdge.Right })
             {
-                AdaptiveMediaPanelDockTests.DragDock(window, dockHost, dockGrip, edge, includeLeft: false);
+                AdaptiveMediaPanelDockTests.DragDock(window, dockHost, dockGrip, edge);
                 Assert.Equal(edge == PanelDragEdge.Bottom, view.IsMediaSidebarAtBottom);
                 Assert.Same(player, Assert.Single(window.GetVisualDescendants().OfType<GalleryVideoPlayer>()));
                 Assert.Equal(0, playerDetaches);

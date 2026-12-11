@@ -77,6 +77,7 @@ internal sealed class MediaTagSidebar : UserControl
     internal Func<int> Top { get; set; } = () => MeowChan.Config.MediaTagListTopDefault;
 
     internal ListBox List => _list;
+    internal Control HeaderRow => _head;
     internal SearchBox Search => _search;
     internal TwoWayToggle SortSwitch => _sort;
     internal TextBlock Status => _status;

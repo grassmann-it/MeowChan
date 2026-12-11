@@ -118,8 +118,8 @@ internal static class ReaderToolbarChecks
             Console.WriteLine("SMOKE reader-toolbar-right-edge: Full screen precedes Media with the thread list shown, hidden or unavailable, including the detached reader and a wide media sidebar.");
             await SizeAsync(page, window, "Advanced", 1380);
             ActionToolBar bar = Bar(page);
-            Require(!Named(page, "ArchiveThreadListToggle").IsVisible && !Named(page, "ArchiveReadPosts").IsVisible,
-                "The detached reader shows an embedded-only action.");
+            Require(Named(page, "ArchiveThreadListToggle").IsVisible && !Named(page, "ArchiveReadPosts").IsVisible,
+                "The wide large reader did not offer the Threads switch or retained the expand action.");
             CheckSeparators(bar, Named(page, "ArchiveOpenGallery"), () => "detached Reader at 1380");
             string headerState = "sidebar hidden";
             await Program.WaitUntilAsync(() => page.MediaSidebar is { IsEffectivelyVisible: true } sidebar
@@ -594,7 +594,8 @@ internal static class ReaderToolbarChecks
             foreach (double width in new[] { 1920d, 760d, 1920d })
             {
                 await SizeAsync(page, window, "Advanced", width);
-                Require(!Named(page, "ArchiveThreadListToggle").IsVisible
+                Require(Named(page, "ArchiveThreadListToggle").IsVisible == (width == 1920d)
+                    && list.IsEffectivelyVisible == (width == 1920d)
                     && page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom == (width != 1920d),
                     $"Unexpected sidebar placement or Threads switch visibility in the detached Reader at {width} DIP.");
                 CheckRightEdge(page, $"detached Reader at {width} DIP");

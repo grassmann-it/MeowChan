@@ -45,7 +45,7 @@ public partial class MainWindow
         ? bottom ? Config.InspectorStageBottomMinimumWidth : Config.InspectorStageRightMinimumWidth
         : DownloadsSplitInUse ? ThreadPreviewRules.SplitAutoWidth + DownloadsDockChromeWidth : 0;
 
-    private double DownloadsRightDockAvailableHeight => WorkspaceBody.Bounds.Height;
+    private double DownloadsSideDockAvailableHeight => WorkspaceBody.Bounds.Height;
 
     private double DownloadsDockAvailableHeight => Math.Max(0, WorkspaceBody.Bounds.Height - DownloadsIntakeSection.Bounds.Height
         - DownloadsIntakeSection.Margin.Bottom);
@@ -62,7 +62,7 @@ public partial class MainWindow
         InspectorHeader.AttachedToVisualTree += (_, _) => UpdateDownloadsDockDragAffordance();
         _downloadsDockDrag = new PanelDockDrag(InspectorHeader, WorkspaceInspector, () => WorkspaceBody,
             () => CanDragDownloadsDock, DownloadsPlacementRoom, id => TryRunDownloadsDockPlacement(id),
-            includeLeft: false, namePrefix: "DownloadsPanelDrag",
+            includeLeft: true, namePrefix: "DownloadsPanelDrag",
             locked: () => CanUseDownloadsDockLayout && _config.DownloadsLayoutLocked,
             title: () => InspectorTitle.Text ?? Texts.T("detail.title"),
             exclude: hit => WorkspaceDrag.Part<SelectableTextBlock>(hit, InspectorHeader) is { } text
@@ -110,14 +110,14 @@ public partial class MainWindow
 
     private MediaPanelPlacementRoom DownloadsPlacementRoom()
     {
-        var (sideFits, minimumWidth) = DownloadsRightPlacementRoom(overlay: Bounds.Width < ThreadPreviewRules.NarrowWidth);
+        var (sideFits, minimumWidth) = DownloadsSidePlacementRoom(overlay: Bounds.Width < ThreadPreviewRules.NarrowWidth);
         double bottomHeight = _downloadsDetailsListMinimum + Math.Max(DetailsDockRules.CompactHeight, DownloadsActivePreviewMinimumHeight(bottom: true));
-        return new MediaPanelPlacementRoom(sideFits && DownloadsRightDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false),
+        return new MediaPanelPlacementRoom(sideFits && DownloadsSideDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false),
             minimumWidth, (DownloadsDockAvailableHeight <= 0 || DownloadsDockAvailableHeight >= bottomHeight)
                 && WorkspaceContentGrid.Bounds.Width >= DownloadsActivePreviewMinimumWidth(bottom: true), Math.Ceiling(bottomHeight));
     }
 
-    private (bool Fits, double MinimumWidth) DownloadsRightPlacementRoom(bool overlay)
+    private (bool Fits, double MinimumWidth) DownloadsSidePlacementRoom(bool overlay)
     {
         double needed = DownloadsActivePreviewMinimumWidth(bottom: false);
         double minimumWidth = needed + (overlay ? 0 : ThreadPreviewRules.ListMinimumWidth + ThreadPreviewRules.SplitGrip);
@@ -128,8 +128,8 @@ public partial class MainWindow
     {
         if (bottom)
             return DownloadsPlacementRoom().BottomFits;
-        return DownloadsRightPlacementRoom(overlay: false).Fits
-            && DownloadsRightDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false);
+        return DownloadsSidePlacementRoom(overlay: false).Fits
+            && DownloadsSideDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false);
     }
 
     internal bool TryCancelDownloadsDockDrag() => _downloadsDockDrag?.TryCancel() == true;
@@ -167,7 +167,7 @@ public partial class MainWindow
         if (_config.DownloadsLayoutLocked) return Texts.T("media.layout.lockedReason");
         string row = MediaLayoutMenu.RowIdForCommand(id) ?? id;
         double height = DownloadsActivePreviewMinimumHeight(bottom: false);
-        if (row == MediaLayoutMenu.PanelSideRightId && height > DownloadsRightDockAvailableHeight)
+        if (row is MediaLayoutMenu.PanelSideLeftId or MediaLayoutMenu.PanelSideRightId && height > DownloadsSideDockAvailableHeight)
             return Texts.T("media.layout.panelPlacement.needsHeight", Math.Ceiling(height));
         double width = DownloadsActivePreviewMinimumWidth(bottom: true);
         if (row == MediaLayoutMenu.PanelPlacementBottomId && width > WorkspaceContentGrid.Bounds.Width)
@@ -177,6 +177,7 @@ public partial class MainWindow
 
     private static ThreadPreviewPlacement? DownloadsPlacementFor(string command) => command switch
     {
+        MediaPanelKeys.PlacementLeftCommandId => ThreadPreviewPlacement.Left,
         MediaPanelKeys.PlacementRightCommandId => ThreadPreviewPlacement.Right,
         MediaPanelKeys.PlacementBottomCommandId => ThreadPreviewPlacement.Bottom,
         MediaPanelKeys.PlacementAutoCommandId => ThreadPreviewPlacement.Auto,
@@ -208,12 +209,12 @@ public partial class MainWindow
     {
         MediaSidebarPlacement placement = _config.ThreadPreviewPlacement switch
         {
-            ThreadPreviewPlacement.Right => MediaSidebarPlacement.Right,
+            ThreadPreviewPlacement.Left or ThreadPreviewPlacement.Right => MediaSidebarPlacement.Right,
             ThreadPreviewPlacement.Bottom => MediaSidebarPlacement.Bottom,
             _ => MediaSidebarPlacement.Auto
         };
-        List<LayoutMenuRow> rows = new(MediaLayoutMenu.PlacementRows(placement, MediaPanelSide.Right,
-            DownloadsDockPlacementDisabledReason, includeLeft: false));
+        MediaPanelSide side = _config.ThreadPreviewPlacement == ThreadPreviewPlacement.Left ? MediaPanelSide.Left : MediaPanelSide.Right;
+        List<LayoutMenuRow> rows = new(MediaLayoutMenu.PlacementRows(placement, side, DownloadsDockPlacementDisabledReason));
         rows.Add(new(LayoutMenuRowKind.Separator, "detail.dock.layout.separator", string.Empty));
         rows.Add(MediaLayoutMenu.LockRow(_config.DownloadsLayoutLocked));
         rows.Add(new(LayoutMenuRowKind.Toggle, DownloadsPanelDragRow, Texts.T(DownloadsPanelDragRow))

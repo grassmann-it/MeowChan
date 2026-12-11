@@ -17,6 +17,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _downloadsDetailsAtBottom;
+    private bool _downloadsDetailsOnLeft;
     private bool _downloadsDetailsBar;
     private bool _downloadsDetailsFullHeight;
     private bool _downloadsDetailsKeepSelectionQueued;
@@ -52,17 +53,18 @@ public partial class MainWindow
         DownloadsDetailsGrip.ResetRequested = CycleDownloadsDetailsSize;
     }
 
-    private void ApplyDownloadsDetailsPlacement(bool bottom, bool visible, double tableHeaderHeight, double feedbackListMinimum)
+    private void ApplyDownloadsDetailsPlacement(bool bottom, bool left, bool visible, double tableHeaderHeight, double feedbackListMinimum)
     {
         if (!visible) ClearInspectorMediaPostOrigin();
         bool returnGripFocus = !bottom && (DownloadsDetailsGrip.IsFocused || DownloadsDetailsControls.IsKeyboardFocusWithin)
             || bottom && WorkspaceInspectorSplitter.IsFocused;
         bool contentOpen = visible && (DownloadsStageOpen || DownloadsSplitInUse);
         if (!contentOpen) _keepDownloadsDockContent = false;
-        if (bottom != _downloadsDetailsAtBottom)
+        if (bottom != _downloadsDetailsAtBottom || left != _downloadsDetailsOnLeft)
         {
             if (visible && WorkspaceInspector.IsVisible) BeginDownloadsDockMove();
             _downloadsDetailsAtBottom = bottom;
+            _downloadsDetailsOnLeft = left;
             if (!bottom)
             {
                 _downloadsDetailsFullHeight = false;

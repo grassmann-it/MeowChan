@@ -666,6 +666,7 @@ public static class SettingsTransfer
             ReaderHoverVideoIntervalMode = source.ReaderHoverVideoIntervalMode,
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize,
             ArchiveThreadListHidden = source.ArchiveThreadListHidden,
+            ArchiveThreadListRight = source.ArchiveThreadListRight,
             ReaderMediaSidebar = source.ReaderMediaSidebar,
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth,
             ReaderContentMinimumWidth = source.ReaderContentMinimumWidth,
@@ -1008,6 +1009,8 @@ public static class SettingsTransfer
             string text = value.GetString()!;
             if (!Enum.TryParse(text, ignoreCase: true, out MediaSidebarPlacement placement) || !Enum.IsDefined(placement))
                 return SettingsImportError.OutOfRange;
+            if (property.Name == nameof(Config.BooruMediaSidebarPlacement))
+                return Config.NormalizeBooruMediaSidebarPlacement(placement) == placement ? SettingsImportError.None : SettingsImportError.OutOfRange;
             return property.Name == nameof(Config.TaggingPanelPlacement) || Config.NormalizeMediaSidebarPlacement(placement) == placement
                 ? SettingsImportError.None
                 : SettingsImportError.OutOfRange;

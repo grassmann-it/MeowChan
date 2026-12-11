@@ -1,25 +1,16 @@
 using System;
 using System.Collections.Generic;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
-using Avalonia.Input;
-using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
-/// <summary>Header grip and placement menu for an adaptive media sidebar.</summary>
+/// <summary>Header drag and placement menu for an adaptive media sidebar.</summary>
 internal sealed class AdaptivePanelDock
 {
     private readonly PanelDockDrag _drag;
     private readonly Control _header;
-    private readonly Control _handle = CommandBindings.IconFromKey("columns", deferMask: true);
     private readonly Control _lockIndicator;
     private readonly Func<MediaPanelPlacementRoom> _room;
     private readonly Func<(MediaSidebarPlacement Placement, MediaPanelSide Side)> _read;
@@ -27,7 +18,6 @@ internal sealed class AdaptivePanelDock
     private readonly Func<bool> _locked;
     private readonly Action<bool> _setLocked;
     private readonly bool _includeLeft;
-    private Cursor? _cursor;
     private bool? _wasLocked;
 
     internal AdaptivePanelDock(Control panel, Control header, Func<Panel?> overlayHost, Func<bool> ready,
@@ -43,51 +33,37 @@ internal sealed class AdaptivePanelDock
         _setLocked = setLocked;
         _includeLeft = includeLeft;
         _lockIndicator = PanelDockDrag.CreateLockIndicator(namePrefix + "Lock");
-        _handle.IsHitTestVisible = false;
-        _handle[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-        Grip = new Border
-        {
-            Name = namePrefix + "Grip", Background = Brushes.Transparent,
-            Width = WorkspaceMetrics.Space24, Height = WorkspaceMetrics.Space24,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = new Panel { Children = { _handle, _lockIndicator } }
-        };
-        AutomationProperties.SetAutomationId(Grip, Grip.Name);
         _drag = new PanelDockDrag(header, panel, overlayHost, () => ready() && !locked(), room,
             id => Apply(MediaLayoutMenu.RowIdForCommand(id)!), includeLeft, namePrefix,
             () => ready() && locked(), title);
-        Grip.AttachedToVisualTree += (_, _) =>
+        header.AttachedToVisualTree += (_, _) =>
         {
             Texts.Changed += OnLanguageChanged;
-            RefreshGrip();
+            RefreshHeader();
         };
-        Grip.DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
-        RefreshGrip();
+        header.DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
+        RefreshHeader();
     }
 
-    internal Border Grip { get; }
+    internal Control LockIndicator => _lockIndicator;
 
     internal bool TryCancel() => _drag.TryCancel();
     internal void ReleaseOverlay() => _drag.ReleaseOverlay();
 
-    internal void RefreshGrip()
+    internal void RefreshHeader()
     {
         bool locked = _locked();
         if (_wasLocked != locked) _drag.Cancel();
         _wasLocked = locked;
         _lockIndicator.IsVisible = locked;
-        _handle.IsVisible = !locked;
-        _header.Cursor = !locked && _header.IsAttachedToVisualTree() ? _cursor ??= new Cursor(StandardCursorType.Hand) : null;
-        string hint = Texts.T(locked ? "media.layout.lockedDrag" : "media.layout.panelDrag.hint");
-        ToolTip.SetTip(Grip, hint);
-        AutomationProperties.SetName(Grip, hint);
+        PanelDockDrag.DescribeHeader(_header, !locked, "media.layout.panelDrag.hint");
         PanelDockDrag.LocalizeLockIndicator(_lockIndicator);
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        if (Dispatcher.UIThread.CheckAccess()) RefreshGrip();
-        else Dispatcher.UIThread.Post(RefreshGrip);
+        if (Dispatcher.UIThread.CheckAccess()) RefreshHeader();
+        else Dispatcher.UIThread.Post(RefreshHeader);
     }
 
     internal LayoutMenuModel Menu()

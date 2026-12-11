@@ -72,6 +72,7 @@ public sealed partial class MediaPage
     {
         _booruMode.Content ??= _tagsLabelContent;
         _tagSidebar.Localize();
+        UpdateTagListDragHeader();
         ReapplyToolbarLabels();
     }
 

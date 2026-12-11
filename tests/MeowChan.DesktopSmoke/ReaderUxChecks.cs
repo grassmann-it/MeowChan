@@ -1480,9 +1480,11 @@ internal static class ReaderUxChecks
     private static Button GalleryButton(GalleryViewer viewer, string name) => viewer.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == name);
     private static void PressKey(Control control, Key key) { control.Focus(); control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }); }
     private static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(control is MenuItem ? MenuItem.ClickEvent : Button.ClickEvent));
-    // R8: the large reader's host holds the frame (ReaderLargeFrame) with the media sidebar beside the pane, not the pane itself.
+    // The large reader layout hosts the thread list beside the frame that owns the pane and media sidebar.
     internal static bool HostsLargeReader(ContentControl reader, ArchivePage page) =>
-        page.FindControl<Grid>("ArchiveReaderPane")!.Parent is Grid { Name: "ReaderLargeFrame" } frame && ReferenceEquals(reader.Content, frame);
+        page.FindControl<Grid>("ArchiveReaderPane")!.Parent is Grid { Name: "ReaderLargeFrame", Parent: Grid { Name: "ReaderLargeLayout" } layout }
+        && ReferenceEquals(reader.Content, layout)
+        && ReferenceEquals(page.FindControl<Grid>("ArchiveListPane")!.Parent, layout);
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

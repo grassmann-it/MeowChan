@@ -213,6 +213,7 @@ public partial class ArchivePage
                 _archiveLayout == "List", () => ChangeArchiveView("List"), icon: "list", showChoiceIcon: true)
             .Radio("archive.view", "archive.view.table", Texts.T("gallery.table"),
                 _archiveLayout == "Table", () => ChangeArchiveView("Table"), icon: "grid", showChoiceIcon: true);
+        AddThreadListSideMenu(builder);
         AddArchiveResultsActions(builder);
         if (_archiveLocalPreview is { } privacy && privacy.Scope.IsConfigured(privacy.Area))
             builder.Section().Check("mediaPrivacy.session", Texts.T("mediaPrivacy.session"), privacy.IsActive,

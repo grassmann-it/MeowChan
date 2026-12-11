@@ -13,6 +13,8 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
@@ -742,7 +744,6 @@ public partial class MainWindow
             ArrangeDownloadsTabsHeader();
             double headerHeight = density.TableHeaderHeight(tokens.Typography);
             double feedbackListMinimum = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
-            ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
             bool watchTab = IsDownloadsWatcherTab;
             bool anyRows = DownloadsTabs.SelectedIndex == 1 ? BoardsList.Count > 0 : UrlList.Count > 0;
@@ -750,26 +751,29 @@ public partial class MainWindow
             ThreadPreviewPlacement placement = _config.ThreadPreviewPlacement;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(placement, Bounds.Width, open, _downloadsAutoOnSide);
             bool bottom = slot == ThreadPreviewSlot.Bottom;
+            bool left = slot == ThreadPreviewSlot.Left;
             bool visible = slot != ThreadPreviewSlot.None;
             if (placement == ThreadPreviewPlacement.Auto && visible)
             {
-                if (bottom != _downloadsDetailsAtBottom && (DownloadsStageOpen || DownloadsSplitInUse)
+                if (PanelDockAvailability.Allows(PanelDragEdge.Right) && PanelDockAvailability.Allows(PanelDragEdge.Bottom)
+                    && !_downloadsDetailsOnLeft && bottom != _downloadsDetailsAtBottom && (DownloadsStageOpen || DownloadsSplitInUse)
                     && !DownloadsActivePreviewFits(bottom) && DownloadsActivePreviewFits(_downloadsDetailsAtBottom))
                     bottom = _downloadsDetailsAtBottom;
                 if (Bounds.Width > 0) _downloadsAutoOnSide = !bottom;
             }
             else if (placement != ThreadPreviewPlacement.Auto) _downloadsAutoOnSide = null;
-            bool overlay = visible && !bottom && narrow && placement == ThreadPreviewPlacement.Right;
+            bool overlay = visible && !bottom && narrow && placement is ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left;
             if (visible && inspector.IsVisible && !bottom && !_downloadsDetailsAtBottom && overlay != _workspaceInspectorOverlayStyle)
                 BeginDownloadsDockMove();
-            ApplyDownloadsDetailsPlacement(bottom, visible, headerHeight, feedbackListMinimum);
+            ApplyDownloadsDetailsPlacement(bottom, left, visible, headerHeight, feedbackListMinimum);
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
                 if (visible)
                 {
                     UpdateInspectorPreviewVisibility();
-                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, bottom ? MeowChan.Desktop.Motion.DockEdge.Bottom : MeowChan.Desktop.Motion.DockEdge.Right);
+                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, bottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
+                        : left ? MeowChan.Desktop.Motion.DockEdge.Left : MeowChan.Desktop.Motion.DockEdge.Right);
                 }
                 else
                 {
@@ -797,9 +801,16 @@ public partial class MainWindow
                 }
             }
             splitter.IsVisible = docked;
-            Grid.SetColumn(inspector, bottom || overlay ? 0 : 2);
+            bool dockedLeft = docked && left;
+            int listColumnIndex = dockedLeft ? 2 : 0;
+            int inspectorColumnIndex = dockedLeft ? 0 : 2;
+            Grid.SetColumn(DownloadsListColumn, listColumnIndex);
+            Grid.SetColumn(inspector, bottom || overlay ? 0 : inspectorColumnIndex);
             Grid.SetColumnSpan(inspector, bottom || overlay ? 3 : 1);
-            inspector.HorizontalAlignment = overlay ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+            inspector.Classes.Set(ToastHost.RightPaneClass, visible && !bottom && !left);
+            inspector.Classes.Set(ToastHost.BottomBarClass, visible && bottom);
+            inspector.HorizontalAlignment = !overlay ? HorizontalAlignment.Stretch
+                : left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             double keepWidth = _keepDownloadsDockContent ? DownloadsActivePreviewMinimumWidth(bottom: false) : 0;
             inspector.Width = overlay ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0,
                 Math.Max(Config.DownloadsInspectorDockWidthDefault, keepWidth)) : double.NaN;
@@ -807,7 +818,12 @@ public partial class MainWindow
             ArrangeDownloadsIntake(bottom, overlay, watchTab, density.SpaceControlGap,
                 retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap);
             ArrangeDownloadsInspectorInset();
+            ColumnDefinition listColumn = content.ColumnDefinitions[listColumnIndex];
+            listColumn.MinWidth = 0;
+            listColumn.MaxWidth = double.PositiveInfinity;
+            listColumn.Width = GridLength.Star;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
+            ColumnDefinition inspectorColumn = content.ColumnDefinitions[inspectorColumnIndex];
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
             inspectorColumn.Width = new GridLength(docked ? Math.Max(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width), keepWidth) : 0);
@@ -823,7 +839,7 @@ public partial class MainWindow
         DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, bottom ? gap : 0);
         if (!overlay) return;
 
-        // The narrow right overlay begins below the existing intake field, including its inline notices.
+        // The narrow side overlay begins below the existing intake field, including its inline notices.
         double top = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
         if (watchTab) top += DownloadsListHeader.Bounds.Height;
         WorkspaceInspector.Margin = new Thickness(0, top, 0, 0);
@@ -843,7 +859,7 @@ public partial class MainWindow
     {
         if (_config.DownloadsLayoutLocked || !WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
         e.Handled = true;
-        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width),
+        WorkspaceContentGrid.ColumnDefinitions[Grid.GetColumn(WorkspaceInspector)].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width),
             WorkspaceContentGrid.Bounds.Width));
     }
 

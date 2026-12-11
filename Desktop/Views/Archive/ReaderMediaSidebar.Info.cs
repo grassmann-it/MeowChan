@@ -123,7 +123,7 @@ internal sealed partial class ReaderMediaSidebar
     private bool? _horizontalContentFit;
     private AdaptivePanelDock? _adaptiveDock;
 
-    internal Control? DockDragGrip => _adaptiveDock?.Grip;
+    internal Control? DockDragHeader => _adaptiveDock == null ? null : _header;
     internal bool TryCancelDockDrag() => _adaptiveDock?.TryCancel() == true;
 
     internal bool IsBottomDock => _isBottomDock;
@@ -332,7 +332,7 @@ internal sealed partial class ReaderMediaSidebar
     internal void ConfigureAdaptiveDock(AdaptivePanelDock dock)
     {
         _adaptiveDock = dock;
-        _header.InsertDockGrip(dock.Grip);
+        InsertLayoutLock(dock.LockIndicator);
         ConfigureMediaDockMenu(dock.Menu, dock.Apply, readerPlacementNames: true);
     }
 

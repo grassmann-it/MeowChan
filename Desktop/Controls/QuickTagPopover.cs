@@ -224,8 +224,8 @@ internal sealed class QuickTagPopover
         _decisionRow = decisionRow;
         _options = options;
         if (options.Placement is { } placement) _flyout.Placement = placement;
-        if ((options.DockHeader ?? sidebar?.DockDragGrip) is { } grip)
-            _flyout.OverlayInputPassThroughElement = grip;
+        if ((options.DockHeader ?? sidebar?.DockDragHeader) is { } header)
+            _flyout.OverlayInputPassThroughElement = header;
         Surface = surface;
         if (surface != null) surface.VerifyBeforeWriteAsync = _verifySidebarImage;
         _session = session;
