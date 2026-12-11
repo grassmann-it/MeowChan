@@ -1781,8 +1781,8 @@ public sealed class HelpDocumentationTests
         Assert.Equal(1234, saved.WindowWidth);
         Assert.True(saved.DownloadsPaused);
         Assert.Equal("not-exported", saved.LastExportDirectory);
-        Assert.Equal("meowchan-settings-2026-11-14.json", SettingsExportUi.SaveOptions(new DateTime(2026, 11, 14)).SuggestedFileName);
-        Assert.Contains("meowchan-settings-yyyy-MM-dd.json", text, StringComparison.Ordinal);
+        Assert.Equal("meowchan-settings-2026-11-14_00-00-00-000.json", SettingsExportUi.SaveOptions(new DateTime(2026, 11, 14)).SuggestedFileName);
+        Assert.Contains("meowchan-settings-yyyy-MM-dd_HH-mm-ss-fff.json", text, StringComparison.Ordinal);
     }
 
     [Fact]

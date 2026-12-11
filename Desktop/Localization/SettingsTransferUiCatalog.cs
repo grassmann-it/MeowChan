@@ -11,6 +11,7 @@ internal static class SettingsTransferUiCatalog
         ("settings.transfer.exportTitle", "Export saved settings (unsaved changes are not included)", "Gespeicherte Einstellungen exportieren (ohne ungespeicherte Änderungen)"),
         ("settings.transfer.exportFileType", "Settings JSON", "Einstellungen als JSON"),
         ("settings.transfer.exportFailed", "Settings could not be exported. Check the destination and try again. Your settings draft has not been saved or changed.", "Die Einstellungen konnten nicht exportiert werden. Prüfe das Ziel und versuche es erneut. Dein Einstellungsentwurf wurde weder gespeichert noch verändert."),
+        ("settings.transfer.exportNeedsSafeTarget", "Choose a new file or a local folder that allows safe replacement.", "Wähle eine neue Datei oder einen lokalen Ordner, in dem vorhandene Dateien sicher ersetzt werden können."),
         ("settings.transfer.import", "Import settings into draft…", "Einstellungen in Entwurf importieren…"),
         ("settings.transfer.importTitle", "Import settings into draft (Save is still required)", "Einstellungen in den Entwurf importieren (Speichern ist weiterhin nötig)"),
         ("settings.transfer.imported", "Settings loaded into the draft. Review paths and shortcuts, then Save to apply them.", "Einstellungen in den Entwurf geladen. Prüfe Pfade und Tastenkürzel und speichere zum Übernehmen."),

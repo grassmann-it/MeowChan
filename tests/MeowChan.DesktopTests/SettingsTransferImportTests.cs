@@ -338,6 +338,7 @@ public sealed class SettingsTransferImportTests : IDisposable
     {
         string[] keys =
         [
+            "settings.transfer.exportNeedsSafeTarget",
             "settings.transfer.import",
             "settings.transfer.importTitle",
             "settings.transfer.imported",

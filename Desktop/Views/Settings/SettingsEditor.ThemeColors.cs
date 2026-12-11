@@ -716,7 +716,7 @@ public partial class SettingsEditor
             }
         }
         catch (OperationCanceledException) { }
-        catch (ThemeExportUnsafeTargetException) { ReportThemeError(UserThemeText + "exportNeedsSafeTarget"); }
+        catch (UnsafeFilePickerExportTargetException) { ReportThemeError(UserThemeText + "exportNeedsSafeTarget"); }
         catch (ThemeFileException error) when (error.Reason == ThemeFileError.TooLarge) { ReportThemeError(UserThemeText + "exportPackSize"); }
         catch (ThemeFileException error) when (error.Diagnostic is { } diagnostic) { ReportThemeDiagnostic(diagnostic); }
         catch (Exception) { ReportThemeError(UserThemeText + "exportFailed"); }

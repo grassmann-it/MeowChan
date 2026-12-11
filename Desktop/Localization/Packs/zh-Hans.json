@@ -1061,6 +1061,7 @@
     "settings.transfer.exportTitle": "导出已保存的设置（不包含未保存的更改）",
     "settings.transfer.exportFileType": "设置 JSON",
     "settings.transfer.exportFailed": "无法导出设置。请检查目标位置后重试。你的设置草稿未被保存或更改。",
+    "settings.transfer.exportNeedsSafeTarget": "请选择一个新文件，或选择可以安全替换现有文件的本地文件夹。",
     "settings.transfer.import": "将设置导入草稿…",
     "settings.transfer.importTitle": "将设置导入草稿（仍需保存才能生效）",
     "settings.transfer.imported": "设置已载入草稿。请检查路径和快捷键，然后点击“保存”以应用。",

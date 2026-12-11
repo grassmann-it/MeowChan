@@ -1095,6 +1095,7 @@
     "settings.transfer.exportTitle": "Export uloženého nastavení (bez neuložených změn)",
     "settings.transfer.exportFileType": "Nastavení ve formátu JSON",
     "settings.transfer.exportFailed": "Nastavení se nepodařilo exportovat. Zkontrolujte cíl a zkuste to znovu. Koncept nastavení nebyl uložen ani změněn.",
+    "settings.transfer.exportNeedsSafeTarget": "Vyberte nový soubor nebo místní složku, ve které lze bezpečně nahradit stávající soubory.",
     "settings.transfer.import": "Importovat nastavení do konceptu…",
     "settings.transfer.importTitle": "Importovat nastavení do konceptu (stále je nutné kliknout na Uložit)",
     "settings.transfer.imported": "Nastavení bylo načteno do konceptu. Zkontrolujte cesty a klávesové zkratky a poté nastavení uložte.",
