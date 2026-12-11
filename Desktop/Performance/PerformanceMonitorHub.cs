@@ -7,6 +7,7 @@ using System.Threading;
 using Avalonia.Controls;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop.Performance;
 
@@ -622,10 +623,12 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 double procCpuPct = PerformanceCpu.OneCorePercent(procCpuDeltaMs, elapsedMs);
 
                 long rawRecheckBytes;
+                SqliteReadBytes rawSqliteReads = default;
                 if (current.Minute.MediaReads is { } actual && previous.Minute.MediaReads is { } baseline)
                 {
                     var reads = actual.Since(baseline);
                     rawRecheckBytes = reads.Receipt + reads.Legacy;
+                    rawSqliteReads = reads.Sqlite;
                 }
                 else
                 {
@@ -643,9 +646,9 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     _highUnattributedMinutes = 0;
                 }
 
-                (double diskReadPerMin, double diskWritePerMin, double recheckPerMin, double? processReadPerMin) =
+                var (diskReadPerMin, diskWritePerMin, recheckPerMin, processReadPerMin, sqliteReadPerMin) =
                     _ring!.ComputeRollingPerMinuteRates(elapsedSeconds, transferDelta.DiskRead, transferDelta.DiskWritten,
-                        rawRecheckBytes, processRead, recordingGeneration);
+                        rawRecheckBytes, processRead, rawSqliteReads, recordingGeneration);
 
                 _peakRssBytes = Math.Max(_peakRssBytes, Math.Max(current.PeakRssBytes, current.Minute.Runtime.WorkingSetBytes));
                 _peakCpuPct = Math.Max(_peakCpuPct, procCpuPct);
@@ -686,6 +689,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     Phases: default)
                 {
                     RawProcessDiskRead = processRead,
+                    RawSqliteReadEstimate = rawSqliteReads,
+                    SqliteReadEstimatePerMinute = sqliteReadPerMin,
                     ProcessDiskReadBytesPerMinute = processReadPerMin,
                     UptimeExactSeconds = current.Minute.Uptime.TotalSeconds,
                     RecordingGeneration = recordingGeneration,
@@ -706,7 +711,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 {
                     PerformanceMinuteDelta minuteDelta = BuildMinuteDelta(minuteStart, current, isFinal: false);
                     double thresholdBytesPerMinute = _options.UnattributedReadThresholdMiB * 1048576.0;
-                    _highUnattributedMinutes = minuteDelta.UnattributedDiskReadBytes is long bytes
+                    _highUnattributedMinutes = minuteDelta.EstimatedUnattributedDiskReadBytes is long bytes
                         && bytes * 60.0 / minuteDelta.ElapsedSeconds >= thresholdBytesPerMinute
                         ? Math.Min(_options.UnattributedReadMinutes, _highUnattributedMinutes + 1) : 0;
                     AddExportRowLocked(_minuteHistory!, minuteDelta);

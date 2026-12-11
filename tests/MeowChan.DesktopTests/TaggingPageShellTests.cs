@@ -8,6 +8,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -19,6 +21,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -29,6 +32,103 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class TaggingPageShellTests
 {
+    [Fact]
+    public void TheSelectedTaggingSurfaceFollowsLiveThemeResources() => WithTaggingPage(false, (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        Border bar = page.SelectionBar;
+        Border header = Assert.Single(page.GetVisualDescendants().OfType<Border>(), border => border.Name == "TaggingColumnHeaderSurface");
+        ThemeRuntimeHost theme = new(window.Resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        Assert.False(bar.IsVisible);
+        page.ShownList.SelectedIndex = 0;
+        Assert.True(bar.IsVisible);
+        Apply(null, PersonalDesignOverrides.Empty, SystemDesignSignals.None);
+        window.RequestedThemeVariant = ThemeVariant.Dark;
+        Check(ThemeVariant.Dark);
+        window.RequestedThemeVariant = ThemeVariant.Light;
+        Check(ThemeVariant.Light);
+
+        ThemeTokenParseResult parsed = ThemeTokenDocumentFile.Parse("""
+            {"format":"meowchan-theme","version":2,"tokens":1,"base":"Light",
+             "meta":{"id":"example.tagging","name":"Tagging","version":"1.0.0"},"density":{"preset":"comfortable"}}
+            """u8.ToArray());
+        Assert.True(parsed.Success, string.Join(", ", parsed.Diagnostics));
+        PersonalDesignOverrides larger = new(TypePersonalScale: 1.25, ShapeScale: 1.5);
+        CornerRadius before = bar.CornerRadius;
+        double beforeHeaderHeight = header.MinHeight;
+        Apply(parsed.Document, larger, SystemDesignSignals.None);
+        Check(ThemeVariant.Light);
+        Assert.NotEqual(before, bar.CornerRadius);
+        Assert.True(header.MinHeight > beforeHeaderHeight);
+
+        Apply(parsed.Document, larger, new(HighContrast: true));
+        Check(ThemeVariant.Light);
+        page.ClearSelection();
+        Assert.False(bar.IsVisible);
+        return Task.CompletedTask;
+
+        void Apply(ThemeTokenDocument? document, PersonalDesignOverrides personal, SystemDesignSignals system) =>
+            Assert.True(theme.TryApplyConfiguration(document, ThemeColorOverrides.Empty, personal, system, out _));
+
+        void Check(ThemeVariant variant)
+        {
+            ContextGestures.Settle(window);
+            ThemePalette palette = Assert.IsType<ThemePalette>(theme.Current(variant));
+            Assert.Equal(palette.Colors["Workspace.Panel"], Assert.IsAssignableFrom<ISolidColorBrush>(bar.Background).Color);
+            Assert.Equal(palette.Colors["Workspace.Accent"], Assert.IsAssignableFrom<ISolidColorBrush>(bar.BorderBrush).Color);
+            Assert.True(bar.TryFindResource("Workspace.Accent.SelectionBar.LeftThickness", out object? thickness));
+            Assert.Equal(Assert.IsType<Thickness>(thickness), bar.BorderThickness);
+            Assert.True(bar.TryFindResource("Workspace.Shape.Radius.Control", out object? radius));
+            Assert.Equal(Assert.IsType<CornerRadius>(radius), bar.CornerRadius);
+            Assert.Equal(new Thickness(12, 4), bar.Padding);
+            Assert.Equal(palette.Colors["Workspace.Raised"], Assert.IsAssignableFrom<ISolidColorBrush>(header.Background).Color);
+            Assert.Equal(palette.Colors["Workspace.Border"], Assert.IsAssignableFrom<ISolidColorBrush>(header.BorderBrush).Color);
+            Assert.True(header.TryFindResource("Workspace.Size.TableHeader", out object? height));
+            Assert.Equal(Assert.IsType<double>(height), header.MinHeight);
+            Assert.Equal(new Thickness(0, 0, 0, 1), header.BorderThickness);
+        }
+    });
+
+    [Fact]
+    public void LeavingTaggingClosesTheStampAndReleasesLegacyKeysUntilNeededAgain() => WithTaggingPage(false, async (window, session, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        TagQueueItem item = Assert.Single(page.Queue.Items);
+        TagQueueItem legacy = item with { AttachmentRevisionKey = null, PostId = "1", Position = 1 };
+        MediaLibraryEntry bound = legacy.ToLibraryEntry() with { AttachmentRevisionKey = "fixture-revision" };
+        TagQueueItem missing = legacy with { Position = legacy.Position + 1 };
+        IReadOnlyList<MediaLibraryEntry> index = [bound];
+        page.ReadIndexEntries = () => index;
+        Assert.Equal(bound.AttachmentRevisionKey, page.Effective(legacy).AttachmentRevisionKey);
+
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo resolver = typeof(TaggingPage).GetField("_keyResolver", members)!;
+        FieldInfo source = typeof(TaggingPage).GetField("_resolverSource", members)!;
+        Assert.NotNull(resolver.GetValue(page));
+        Assert.Same(index, source.GetValue(page));
+
+        Assert.IsType<Flyout>(page.StampButton.Flyout).ShowAt(page.StampButton);
+        Assert.True(page.StampOpen);
+        Find<Button>(window, "DownloadsNavigationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(page.StampOpen);
+        Assert.Null(resolver.GetValue(page));
+        Assert.Null(source.GetValue(page));
+        await session.SetTagQueueStatesAsync([new(item.Key, TagQueueState.Done)]);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Null(resolver.GetValue(page));
+
+        Assert.True(window.ShowTaggingPage());
+        await WaitAsync(window, () => !page.IsBusy && page.Queue.Items[0].State == TagQueueState.Done, "the refreshed tagging queue");
+        Assert.Same(missing, page.Effective(missing));
+        Assert.Equal(bound.AttachmentRevisionKey, page.Effective(legacy).AttachmentRevisionKey);
+        index = [bound, bound with { AttachmentRevisionKey = "another-revision" }];
+        Assert.Same(legacy, page.Effective(legacy));
+
+        page.ReleaseHiddenState();
+        Assert.Null(resolver.GetValue(page));
+        Assert.Null(source.GetValue(page));
+    });
+
     [Fact]
     public void LoweringTheCeilingRevokesQueuedFileHandoffsAndPreservesTheRow() => WithTaggingPage(false, async (window, session, _) =>
     {

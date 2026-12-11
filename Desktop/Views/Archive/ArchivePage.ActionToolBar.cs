@@ -45,7 +45,7 @@ public partial class ArchivePage
             () => !_ended && IsEffectivelyVisible, () => CanOpenTransferPreview,
             () => OpenActions.Start(OpenTransferPreviewAsync, "archive.transferPreview.open"), Priority: 100));
         _archiveHeaderRouter.RegisterOwned(new("archive.refresh", this, () => !_ended && !_largeReader,
-            () => CanRefreshArchive, () => OpenActions.Start(() => ActivateAsync(), "archive.refresh"),
+            () => CanRefreshArchive, () => OpenActions.Start(RefreshArchiveAsync, "archive.refresh"),
             Priority: 100, AllowInTextInput: true));
         _archiveHeaderRouter.RegisterOwned(new("archive.post-link", this, () => !_ended && !_largeReader,
             () => CanOpenPostLink, () => OnArchivePostLinkClick(ArchivePostLinkOpen, new RoutedEventArgs()),
@@ -203,7 +203,7 @@ public partial class ArchivePage
         builder.Section();
         if (InMenu("refresh"))
             AddPageCommand(builder, "archive.refresh", () => CanRefreshArchive,
-                () => OpenActions.Start(() => ActivateAsync(), "archive.activate"));
+                () => OpenActions.Start(RefreshArchiveAsync, "archive.activate"));
         if (InMenu("cleanup"))
             AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
                 () => OpenActions.Start(() => OpenArchiveCleanupAsync(), "archive.cleanup.open"));

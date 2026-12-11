@@ -297,6 +297,18 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private IReadOnlyList<MediaLibraryEntry>? _resolverSource;
     private TagQueueKeyResolver? _keyResolver;
 
+    private void ReleaseKeyResolver()
+    {
+        _keyResolver = null;
+        _resolverSource = null;
+    }
+
+    internal void LeaveWorkspace()
+    {
+        CloseStamp();
+        ReleaseKeyResolver();
+    }
+
     /// <summary>The entry with the attachment revision key of its bound version: the stored one, else the media index's (never guessed).</summary>
     internal TagQueueItem Effective(TagQueueItem item)
     {
@@ -761,7 +773,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     public void Dispose()
     {
         if (_queueWork.Ended) return;
-        CloseStamp();
+        LeaveWorkspace();
         _pendingStartReturn = null;
         _queueWork.End();
         if (_suggestionAvailability != null) _suggestionAvailability.Changed -= OnSuggestionAvailabilityChanged;

@@ -47,6 +47,7 @@ public sealed class SoftwareVideoSurfaceTests
             Image image = new();
             var constructor = typeof(SoftwareVideoSurface).GetConstructor(PrivateInstance, null, [typeof(Image)], null)!;
             using var surface = (SoftwareVideoSurface)constructor.Invoke([image]);
+            surface.ResumeCapture();
             var format = Callback<MediaPlayer.LibVLCVideoFormatCb>(surface, "_format");
             var videoLock = Callback<MediaPlayer.LibVLCVideoLockCb>(surface, "_lock");
             var display = Callback<MediaPlayer.LibVLCVideoDisplayCb>(surface, "_display");
@@ -90,6 +91,89 @@ public sealed class SoftwareVideoSurfaceTests
                 Marshal.FreeHGlobal(scratch);
             }
         });
+    }
+
+    [Fact]
+    public void PausedRedisplaysDoNotCopyOrInvalidateAndCommandsCanPublishAnotherFrame() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Image image = new();
+            var constructor = typeof(SoftwareVideoSurface).GetConstructor(PrivateInstance, null, [typeof(Image)], null)!;
+            using var surface = (SoftwareVideoSurface)constructor.Invoke([image]);
+            var format = Callback<MediaPlayer.LibVLCVideoFormatCb>(surface, "_format");
+            var videoLock = Callback<MediaPlayer.LibVLCVideoLockCb>(surface, "_lock");
+            var display = Callback<MediaPlayer.LibVLCVideoDisplayCb>(surface, "_display");
+            var cleanup = Callback<NativeVideoRuntime.VideoCleanup>(surface, "_cleanup");
+            IntPtr scratch = Marshal.AllocHGlobal(IntPtr.Size);
+            try
+            {
+                IntPtr opaque = IntPtr.Zero;
+                uint width = 2, height = 1, pitch = 0, lines = 0;
+                Assert.Equal(1u, format(ref opaque, scratch, ref width, ref height, ref pitch, ref lines));
+                IntPtr picture = videoLock(opaque, scratch);
+                IntPtr pixels = Marshal.ReadIntPtr(scratch);
+                Marshal.Copy(new byte[checked((int)(pitch * height))], 0, pixels, checked((int)(pitch * height)));
+
+                void Display(byte value)
+                {
+                    Marshal.WriteByte(pixels, value);
+                    display(opaque, picture);
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                Display(0x10);
+                Assert.Null(image.Source);
+                Assert.Equal(0, surface.FrameInvalidations);
+
+                surface.ResumeCapture();
+                // Queue the last picture just before VLC acknowledges pause.
+                Marshal.WriteByte(pixels, 0x11);
+                display(opaque, picture);
+                surface.PauseCapture();
+                Dispatcher.UIThread.RunJobs();
+                var bitmap = Assert.IsType<WriteableBitmap>(image.Source);
+                AssertPixel(bitmap, 0x11);
+                int captured = surface.CapturedFrames, invalidated = surface.FrameInvalidations;
+                for (int i = 0; i < 30; i++) Display(0x22);
+                Assert.Equal(0, surface.CapturedFrames - captured);
+                Assert.Equal(0, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x11);
+
+                // A step or seek can be preceded and followed by redisplays of the same pixels.
+                surface.RequestPausedRefresh(TimeSpan.FromMinutes(1));
+                Display(0x11);
+                Display(0x33);
+                for (int i = 0; i < 30; i++) Display(0x33);
+                Assert.Equal(1, surface.CapturedFrames - captured);
+                Assert.Equal(1, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x33);
+
+                surface.RequestPausedRefresh(TimeSpan.Zero);
+                Display(0x44);
+                Assert.Equal(1, surface.FrameInvalidations - invalidated);
+                surface.ResumeCapture();
+                Display(0x44);
+                Assert.Equal(2, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x44);
+
+                // EOF can tear down the native format before the queued final frame paints.
+                Marshal.WriteByte(pixels, 0x55);
+                display(opaque, picture);
+                surface.StopCapture();
+                cleanup(opaque);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(bitmap, image.Source);
+                Assert.Equal(3, surface.FrameInvalidations - invalidated);
+                AssertPixel(bitmap, 0x55);
+            }
+            finally { Marshal.FreeHGlobal(scratch); }
+        });
+
+    private static void AssertPixel(WriteableBitmap bitmap, byte expected)
+    {
+        using var frame = bitmap.Lock();
+        Assert.Equal(expected, Marshal.ReadByte(frame.Address));
     }
 
     private static T Callback<T>(SoftwareVideoSurface surface, string name) where T : Delegate =>

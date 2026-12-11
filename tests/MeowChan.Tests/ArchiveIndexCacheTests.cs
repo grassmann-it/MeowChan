@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 using Xunit.Abstractions;
 using static MeowChan.Tests.MediaLibraryIndexTests;
@@ -135,6 +137,73 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
         for (int i = 0; i < 4; i++) await index.ReconcileAsync();
         Assert.Same(snapshot, index.Current);
         Assert.Equal(new ArchiveIndexWork(0, 0, 0, 8, 0, 0), index.Work.Since(settled));
+    }
+
+    [Theory]
+    [InlineData("poll")]
+    [InlineData("dirty")]
+    [InlineData("refresh")]
+    public async Task UnchangedUnconfirmedBlocksBackOffAndRecover(string trigger)
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        string manifest = Path.Combine(temp.Path, "media", "a", MediaStore.ManifestFileName);
+        string parked = manifest + ".parked";
+        File.Move(manifest, parked);
+        await File.WriteAllTextAsync(manifest, "{ invalid");
+        BudgetTime clock = new();
+        ArchiveIndexSession index = new(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token), () => temp.Path,
+            () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
+                MediaLibraryIndexCache.DefaultThreadLimit), CancellationToken.None, retryClock: clock);
+
+        MediaLibrarySnapshot broken = await index.RefreshAsync();
+        Assert.False(broken.Complete);
+        Assert.DoesNotContain(broken.Entries, entry => entry.Thread == A && entry.Presence == MediaLibraryPresence.Present);
+        MediaLibraryEntry healthy = broken.Entries.Single(entry => entry.Thread == B);
+        await AssertDeltaAsync(1);
+        for (int delay = 2; delay <= 1800; delay *= 2)
+        {
+            clock.Advance(TimeSpan.FromSeconds(delay - 1));
+            await AssertDeltaAsync(0);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await AssertDeltaAsync(1);
+        }
+        // The next failure waits 1800 seconds, and so does the one after it.
+        clock.Advance(TimeSpan.FromSeconds(1799));
+        await AssertDeltaAsync(0);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await AssertDeltaAsync(1);
+
+        File.Move(parked, manifest, overwrite: true);
+        await AssertDeltaAsync(0);
+        MediaLibrarySnapshot repaired;
+        if (trigger == "dirty")
+        {
+            index.MarkDirty([A]);
+            repaired = await index.ReconcileAsync(checkExternal: false);
+        }
+        else if (trigger == "refresh") repaired = await index.RefreshAsync(force: true);
+        else
+        {
+            clock.Advance(TimeSpan.FromSeconds(1799));
+            await AssertDeltaAsync(0);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            repaired = await index.ReconcileAsync();
+        }
+        Assert.True(repaired.Complete);
+        Assert.Contains(repaired.Entries, entry => entry.Thread == A && entry.Presence == MediaLibraryPresence.Present);
+        Assert.Same(healthy, repaired.Entries.Single(entry => entry.Thread == B));
+        await AssertDeltaAsync(0);
+
+        async Task AssertDeltaAsync(long expected)
+        {
+            ArchiveIndexWork before = index.Work;
+            await index.ReconcileAsync();
+            ArchiveIndexWork work = index.Work.Since(before);
+            Assert.Equal(expected, work.DeltaThreads);
+            Assert.Equal(expected, work.PointThreads);
+        }
     }
 
     [Fact]
@@ -274,6 +343,37 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
 
         Assert.Null(await Start(temp.Path, mediaRoot: Path.Combine(temp.Path, "moved")).ReadAsync(CancellationToken.None));
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task PagerReadsAreEstimatedSeparatelyForIndexJournalAndArchiveCatalog()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        await Start(temp.Path).RefreshAsync();
+
+        using IDisposable recording = PerformanceWorkCounters.ActivateShared();
+        MediaReadTotals before = MediaReadAttribution.Capture();
+        ArchiveIndexSession restarted = Start(temp.Path);
+        Assert.NotNull(await restarted.ReadCachePreviewAsync(default));
+        MediaReadTotals preview = MediaReadAttribution.Capture().Since(before);
+        Assert.True(preview.ArchiveIndexPagerEstimate > 0);
+        Assert.NotNull(await restarted.ReadAsync(default));
+        Assert.True(MediaReadAttribution.Capture().Since(before).ArchiveIndexPagerEstimate > preview.ArchiveIndexPagerEstimate);
+
+        before = MediaReadAttribution.Capture();
+        await using (ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path))
+            Assert.Equal(2, (await reader.ListThreadsAsync()).Items.Count);
+        Assert.True(MediaReadAttribution.Capture().Since(before).ArchivePagerEstimate > 0);
+
+        before = MediaReadAttribution.Capture();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore journal = new(temp.Path, lease);
+        journal.CommitIntent(new WorkResource { Url = "https://offline.invalid/100", OutputRoot = temp.Path,
+            Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
+        Assert.Single(journal.LoadResources());
+        Assert.True(MediaReadAttribution.Capture().Since(before).JournalPagerEstimate > 0);
     }
 
     [Fact]

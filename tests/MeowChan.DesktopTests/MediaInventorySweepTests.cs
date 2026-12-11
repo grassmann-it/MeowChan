@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -47,6 +48,86 @@ public sealed class MediaInventorySweepTests
         Assert.Null(next.FindById(item.AssetId));
         Assert.Null(next.FindById(legacyReplacement.AssetId));
         Assert.NotNull(next.FindById(replaced.AssetId));
+    }
+
+    [Fact]
+    public async Task ArchiveCursorReadsThreeSlicesOnceAndRejectsAnExchangedManifest()
+    {
+        using TempDirectory temp = new();
+        string directory = temp.Path;
+        var item = await SeedAsync(directory);
+        string manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(manifest))!;
+        JsonObject entries = document["Entries"]!.AsObject();
+        for (int i = 0; i < 32; i++)
+        {
+            string name = $"extra-{i:D2}.png";
+            JsonNode entry = entries[item.Name!]!.DeepClone();
+            entry["FileName"] = name;
+            entries[name] = entry;
+        }
+        string json = document.ToJsonString();
+        await File.WriteAllTextAsync(manifest, json);
+
+        var cursor = new MediaInventorySweep.ArchiveDirectoryCursor();
+        var (first, _) = await ReadAsync();
+        Assert.Equal(16, first.Manifest.GetPage(0, 16).Count);
+        var (second, changed) = await ReadAsync();
+        Assert.False(changed);
+        Assert.Same(first, second);
+        Assert.Equal(16, second.Manifest.GetPage(16, 16).Count);
+        var (third, _) = await ReadAsync();
+        Assert.Same(first, third);
+        Assert.Single(third.Manifest.GetPage(32, 16));
+        Assert.Equal(1L, cursor.Reads);
+
+        string replacement = manifest + ".replacement";
+        await File.WriteAllTextAsync(replacement, json.Replace("\"123\"", "\"456\"", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(manifest));
+        File.Move(replacement, manifest, overwrite: true);
+        var (updated, replaced) = await ReadAsync();
+        Assert.True(replaced);
+        Assert.NotSame(first, updated);
+        Assert.Null(updated.Manifest.FindById(item.AssetId));
+        Assert.All(updated.Manifest.GetPage(), entry => Assert.Equal("456", entry.MediaIdentifier));
+        Assert.Equal(2L, cursor.Reads);
+
+        var (uncached, _) = await ReadAsync(limitKiB: 1);
+        Assert.NotSame(updated, uncached);
+        Assert.NotSame(uncached, (await ReadAsync(limitKiB: 1)).View);
+        Assert.Equal(4L, cursor.Reads);
+        var (retained, _) = await ReadAsync();
+        cursor.Clear();
+        Assert.NotSame(retained, (await ReadAsync()).View);
+
+        Task<(MediaInventorySweep.ArchiveDirectoryView View, bool Changed)> ReadAsync(int limitKiB = 4096) =>
+            cursor.ReadAsync(directory, ProfileDirectoryIdentity.Capture(directory), limitKiB, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ArchiveCursorStillChecksAnExchangedOriginalAgainstTheFreshManifest()
+    {
+        using TempDirectory temp = new();
+        var item = await SeedAsync(temp.Path);
+        var identity = ProfileDirectoryIdentity.Capture(temp.Path);
+        var cursor = new MediaInventorySweep.ArchiveDirectoryCursor();
+        var (view, _) = await cursor.ReadAsync(temp.Path, identity, 4096, CancellationToken.None);
+        List<string> warnings = [];
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => warnings.Add(reason));
+        Assert.False(await ObserveAsync(Now));
+
+        string replaced = item.Path! + ".replacement";
+        await File.WriteAllBytesAsync(replaced, [4, 3, 2, 1]);
+        File.SetLastWriteTimeUtc(replaced, File.GetLastWriteTimeUtc(item.Path!));
+        File.Move(replaced, item.Path!, overwrite: true);
+        Assert.Same(view, (await cursor.ReadAsync(temp.Path, identity, 4096, CancellationToken.None)).View);
+        Assert.True(await ObserveAsync(Now + Period));
+        Assert.Contains("checksum", Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Equal(1L, sweep.ManifestReads);
+        Assert.Equal(1L, cursor.Reads);
+
+        Task<bool> ObserveAsync(DateTimeOffset now) => sweep.ObserveAsync(item, () => true, () => false,
+            true, Period, now, CancellationToken.None, view);
     }
 
     [Theory]

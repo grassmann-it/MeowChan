@@ -217,7 +217,8 @@ public sealed class PerformanceMinuteReportTests
             Assert.Equal("60.0", row1Cols[3]);
             Assert.Equal("12", row1Cols[4]);
             Assert.Equal("64", row1Cols[5]); // 64.0 MiB formatted as invariant "64"
-            Assert.Equal(new[] { "", "", "" }, row1Cols[^3..]);
+            Assert.Equal(new[] { "", "", "" }, row1Cols[^6..^3]);
+            Assert.Equal(new[] { "0", "0", "" }, row1Cols[^3..]);
 
             Assert.False(PerformanceMinuteFileWriter.TryAppendTsvRow("relative/minutes.tsv", row1, out Exception? relError));
             Assert.NotNull(relError);
@@ -230,24 +231,32 @@ public sealed class PerformanceMinuteReportTests
     }
 
     [Theory]
-    [InlineData("\n", false)]
-    [InlineData("\r\n", false)]
-    [InlineData("\n", true)]
-    [InlineData("\r\n", true)]
-    public void TsvUpgradePreservesLegacyBytesAndContinuesInOneSchemaFile(string newline, bool withProcessRead)
+    [InlineData("\n", 63)]
+    [InlineData("\r\n", 63)]
+    [InlineData("\n", 66)]
+    [InlineData("\r\n", 66)]
+    [InlineData("\n", 78)]
+    [InlineData("\r\n", 78)]
+    public void TsvUpgradePreservesLegacyBytesAndContinuesInOneSchemaFile(string newline, int oldColumns)
     {
         string root = TemporaryWorkspacePaths.CreateDirectory("meowchan-perf-minute-upgrade-");
         try
         {
             string path = Path.Combine(root, "minutes.tsv");
-            string nextPath = Path.Combine(root, "minutes.schema-78.tsv");
-            string legacyHeader = withProcessRead ? PerformanceMinuteFormatter.PreviousTsvHeader : PerformanceMinuteFormatter.LegacyTsvHeader;
+            string nextPath = Path.Combine(root, $"minutes.schema-{PerformanceMinuteFormatter.TsvColumns}.tsv");
+            string legacyHeader = oldColumns switch
+            {
+                63 => PerformanceMinuteFormatter.LegacyTsvHeader,
+                66 => PerformanceMinuteFormatter.PreviousTsvHeader,
+                _ => PerformanceMinuteFormatter.MediaReadTsvHeader
+            };
             PerformanceMinuteDelta minute = BuildSampleDelta(isFinal: false);
             PerformanceMinuteDelta final = BuildSampleDelta(isFinal: true);
             string row1 = PerformanceMinuteFormatter.FormatTsvRow(in minute);
             string row2 = PerformanceMinuteFormatter.FormatTsvRow(in final);
             string[] columns = row1.Split('\t');
-            string legacyRow = string.Join('\t', withProcessRead ? columns[..63].Concat(columns[^3..]) : columns[..63]);
+            string legacyRow = string.Join('\t', oldColumns == 66
+                ? columns[..63].Concat(columns[^6..^3]) : columns[..oldColumns]);
             byte[] legacy = System.Text.Encoding.UTF8.GetBytes(legacyHeader + newline + legacyRow + newline);
             File.WriteAllBytes(path, legacy);
 
@@ -269,7 +278,7 @@ public sealed class PerformanceMinuteReportTests
         try
         {
             string path = Path.Combine(root, "minutes.tsv");
-            string nextPath = Path.Combine(root, "minutes.schema-78.tsv");
+            string nextPath = Path.Combine(root, $"minutes.schema-{PerformanceMinuteFormatter.TsvColumns}.tsv");
             string legacyHeader = string.Join('\t', PerformanceMinuteFormatter.TsvHeader.Split('\t')[..63]);
             // Same column count as the legacy file, but not the exact supported legacy schema.
             string unknown = "time" + legacyHeader["zeit".Length..] + "\n";

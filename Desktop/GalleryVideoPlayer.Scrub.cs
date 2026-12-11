@@ -347,7 +347,16 @@ internal sealed partial class GalleryVideoPlayer
         _scrubTime.Text = FormatVideoTime((long)Math.Clamp(frame.Fraction * _length, 0, _length));
         previous?.Dispose();
         _scrubPopup.IsOpen = true;
-        _scrubWatchdog.Start();
+        UpdateScrubWatchdog();
+    }
+
+    private void UpdateScrubWatchdog()
+    {
+        // The paused preview follows pointer, focus and window events.
+        // Keep the missed-pointer-event fallback for active playback.
+        if (_scrubPopup.IsOpen && _isPlaying && _intent.Current.Mode == VideoPlaybackMode.Playing)
+            _scrubWatchdog.Start();
+        else _scrubWatchdog.Stop();
     }
 
     private Bitmap? DecodeScrubBitmap(byte[] pngBytes)

@@ -24,7 +24,6 @@ internal sealed partial class DesktopSessionHost
     private readonly object _favoritesSync = new();
     private FavoriteStore? _favoritesStore;
     private IReadOnlyList<FavoriteEntry>? _favoriteEntries;
-    private HashSet<FavoriteAssetKey>? _favoriteKeys;
 
     private Exception? _favoriteReadError;
     private int _favoritesUnreadableNoticed;
@@ -235,8 +234,6 @@ internal sealed partial class DesktopSessionHost
                         ? _favoriteEntries!.Append(candidate).ToArray()
                         : _favoriteEntries!.Where(item => item.Key != candidate.Key).ToArray();
                     _favoriteEntries = Array.AsReadOnly(next);
-                    if (favorite) _favoriteKeys!.Add(candidate.Key);
-                    else _favoriteKeys!.Remove(candidate.Key);
                     PublishFavoriteIndex();
                 }
             }
@@ -424,8 +421,7 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    // Called only while holding _favoritesSync. The profile lease is the sole writer for this
-    // session, so a loaded identity set remains valid until SetFavoriteAsync publishes a change.
+    // Called only while holding _favoritesSync. The profile lease is the sole writer for this session.
     private void LoadFavoritesIfNeeded()
     {
         if (_favoriteEntries != null) return;
@@ -433,7 +429,6 @@ internal sealed partial class DesktopSessionHost
         FavoriteEntry[] entries = store.List().ToArray();
         _favoritesStore = store;
         _favoriteEntries = Array.AsReadOnly(entries);
-        _favoriteKeys = entries.Select(item => item.Key).ToHashSet();
         PublishFavoriteIndex();
     }
 }

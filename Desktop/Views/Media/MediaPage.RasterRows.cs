@@ -98,7 +98,11 @@ public sealed partial class MediaPage
 
     private void NoteTagDelta(PresentInputs input, PresentResult result)
     {
-        _lastPresent = new PresentBase(input with { OldTiles = Array.Empty<MediaLibraryTile>(), SelectedPositions = Array.Empty<int>(), TagBase = null, PreviousRows = null }, result);
+        _lastPresent = new PresentBase(input with
+        {
+            OldTiles = Array.Empty<MediaLibraryTile>(), SelectedPositions = Array.Empty<int>(), TagBase = null, PreviousRows = null,
+            Untagged = result.Untagged
+        }, result);
         if (result.PatchedTagDelta) TagDeltaPatches++;
         else if (input.TagBase != null) TagDeltaFallbacks++;
     }

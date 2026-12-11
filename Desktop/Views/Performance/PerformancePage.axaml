@@ -149,6 +149,7 @@
                                 </Grid>
                                 <TextBlock x:Name="DiskPeakDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                                 <TextBlock x:Name="ProcessDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
+                                <TextBlock x:Name="SqliteReadEstimateText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" IsVisible="False" />
                                 <TextBlock x:Name="UnattributedDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                                 <TextBlock x:Name="ProcessDiskReadSourceText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
                             </StackPanel>

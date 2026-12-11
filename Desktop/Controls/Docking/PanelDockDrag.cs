@@ -139,7 +139,8 @@ internal sealed class PanelDockDrag
                 PanelDragEdge.Right => MediaPanelKeys.PlacementRightCommandId,
                 _ => MediaPanelKeys.PlacementBottomCommandId
             };
-            return new(zones.Zone(edge), () => place(command));
+            // Dock zones keep their own highlighted and disabled opacity styles.
+            return new(zones.Zone(edge), () => place(command), Dim: false);
         }
     }
 

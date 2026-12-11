@@ -7916,6 +7916,8 @@
     "perf.disk.title": "ディスク I/O（毎分）",
     "perf.disk.read": "読み込み（アプリ）/ 分",
     "perf.disk.process": "ディスク読み込み合計（プロセス）：{0}",
+    "perf.disk.sqliteEstimate": "SQLite の読み込み（キャッシュ済みページを含む推定値）。アーカイブ索引 {0}、ジャーナル {1}、カタログ {2}。",
+    "perf.disk.unattributedEstimate": "SQLite の推定値を差し引いた内訳不明分：{0}",
     "perf.disk.unattributed": "うち内訳不明：{0}",
     "perf.disk.unavailable": "取得不可",
     "perf.disk.source.storage": "OS のディスクカウンター。キャッシュからの読み込みは含まれない場合があります。",

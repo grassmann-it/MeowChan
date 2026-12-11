@@ -65,15 +65,21 @@ SAMPLE_LOG_LINES = [
 class PerfMinutesParserTests(unittest.TestCase):
     def test_tsv_columns_match_csharp_formatter_header_exactly(self) -> None:
         source = CSHARP_REPORT_PATH.read_text(encoding="utf-8")
-        legacy = re.search(r"internal const string LegacyTsvHeader\s*=\s*(.*?);", source, re.DOTALL)
-        match = re.search(r"internal const string TsvHeader\s*=\s*LegacyTsvHeader\s*\+\s*(.*?);", source, re.DOTALL)
-        self.assertIsNotNone(legacy, "Could not locate PerformanceMinuteFormatter.LegacyTsvHeader in C# source")
-        self.assertIsNotNone(match, "Could not locate PerformanceMinuteFormatter.TsvHeader in C# source")
-        legacy_header = "".join(re.findall(r'"([^"]*)"', legacy.group(1))).replace("\\t", "\t")
-        self.assertEqual(tuple(legacy_header.split("\t")), parser_mod.TSV_COLUMNS[:-3])
-        csharp_header = legacy_header + "".join(re.findall(r'"([^"]*)"', match.group(1))).replace("\\t", "\t")
-        csharp_columns = tuple(csharp_header.split("\t"))
-        self.assertEqual(csharp_columns, parser_mod.TSV_COLUMNS)
+        def columns(name: str) -> tuple[str, ...]:
+            def header(constant: str) -> str:
+                match = re.search(rf"(?:internal|private) const string {constant}\s*=\s*(.*?);", source, re.DOTALL)
+                self.assertIsNotNone(match, f"Could not locate PerformanceMinuteFormatter.{constant}")
+                parts = re.findall(r'"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*)', match.group(1))
+                return "".join(text.replace(r"\t", "\t") if not reference else header(reference)
+                               for text, reference in parts)
+
+            return tuple(header(name).split("\t"))
+
+        self.assertEqual(columns("TsvHeader"), parser_mod.TSV_COLUMNS)
+        previous = columns("MediaReadTsvHeader")
+        self.assertEqual(previous, parser_mod.TSV_COLUMNS[:len(previous)])
+        legacy = columns("LegacyTsvHeader")
+        self.assertEqual(legacy, parser_mod.TSV_COLUMNS[:len(legacy)])
 
     def test_all_csharp_minute_line_keys_are_parsed_by_python(self) -> None:
         source = CSHARP_REPORT_PATH.read_text(encoding="utf-8")
@@ -86,6 +92,8 @@ class PerfMinutesParserTests(unittest.TestCase):
         fn_match = re.search(r"def parse_minute_log_line.*?\n\ndef ", parser_source, re.DOTALL)
         self.assertIsNotNone(fn_match)
         python_keys = set(re.findall(r'kv\.get\("([a-z][a-z0-9_]*)"', fn_match.group(0)))
+        python_keys.update(parser_mod.MEDIA_READ_TOKENS)
+        python_keys.update(parser_mod.SQLITE_READ_TOKENS)
         self.assertEqual(csharp_keys, python_keys)
 
     def test_binary_size_conversion_uses_exact_binary_units(self) -> None:
@@ -113,6 +121,19 @@ class PerfMinutesParserTests(unittest.TestCase):
                 self.assertEqual(recovered[1]["proc_disk_read_source"], "")
                 if columns == parser_mod.TSV_COLUMNS:
                     self.assertEqual(recovered[0], rows[0])
+
+    def test_sqlite_estimates_and_original_remainder_are_independent(self) -> None:
+        rows, _ = parser_mod.load_perf_minutes([
+            SAMPLE_LOG_LINES[1] + " proc_disk_read=128MiB disk_read_unattributed=20MiB"
+            " archive_index_pager_est=4MiB journal_pager_est=6MiB archive_pager_est=8MiB disk_read_unattributed_est=2MiB",
+            SAMPLE_LOG_LINES[2],
+        ])
+        for column, value in {
+            "archive_index_pager_est_mib": 4.0, "journal_pager_est_mib": 6.0, "archive_pager_est_mib": 8.0,
+            "disk_read_unattributed_mib": 20.0, "disk_read_unattributed_est_mib": 2.0,
+        }.items():
+            self.assertEqual(rows[0][column], value)
+            self.assertEqual(rows[1][column], "")
 
     def test_parse_log_lines_and_roundtrip_through_tsv(self) -> None:
         rows, sessions = parser_mod.load_perf_minutes(SAMPLE_LOG_LINES)

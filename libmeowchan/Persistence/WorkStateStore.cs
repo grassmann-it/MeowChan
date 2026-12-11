@@ -173,6 +173,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 _lease.QuiesceDatabaseForBootstrap(_databasePath);
                 ProfileSqliteMaintenance.CheckInheritedWal(_databasePath);
                 using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
+                using SqlitePagerReads reads = new(db, MediaReadLane.JournalPagerEstimate, includeOpenReads: true);
                 Initialize(db);
             }
             // Apply the runtime journal policy on open, including when a local store was left in DELETE.
@@ -809,6 +810,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             {
                 File.Delete(partial);
                 using (SqliteConnection source = OpenTransient(SqliteOpenMode.ReadOnly))
+                using (var reads = new SqlitePagerReads(source, MediaReadLane.JournalPagerEstimate, includeOpenReads: true))
                 using (SqliteCommand copy = source.CreateCommand())
                 {
                     copy.CommandText = "VACUUM INTO $path";
@@ -822,6 +824,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                     { DataSource = partial, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
                 {
                     copied.Open();
+                    using SqlitePagerReads reads = new(copied, MediaReadLane.JournalPagerEstimate, includeOpenReads: true);
                     using SqliteCommand check = copied.CreateCommand();
                     check.CommandText = "PRAGMA quick_check";
                     if (check.ExecuteScalar() as string != "ok" || CountRows(copied, null) != expected)
@@ -1410,11 +1413,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         T value = JsonSerializer.Deserialize<T>(payload, Json) ?? throw new InvalidDataException("A work state row contains null.");
         if (value is WorkResource resource) Validate(resource);
-        if (value is MediaWork media)
-        {
-            Validate(media, mediaDerivations);
-            return (T)(object)JournalText.Share(media);
-        }
+        if (value is MediaWork media) Validate(media, mediaDerivations);
         return value;
     }
     internal static void Validate(WorkResource resource)

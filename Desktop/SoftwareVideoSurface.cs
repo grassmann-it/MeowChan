@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
@@ -32,22 +33,73 @@ internal sealed class SoftwareVideoSurface : IDisposable
     private readonly Action? _sourceTooLarge;
     // The allocation lock also serializes display callbacks and ownership of the pending copy.
     private (byte[] Bytes, FrameBuffer Buffer)? _pending;
-    private int _disposed, _presented, _nonUniform, _captured, _blackProbe;
+    private byte[]? _presenting;
+    private bool _presentationQueued, _playing, _awaitingFirstPausedFrame;
+    private volatile bool _captureEnabled;
+    private long _pausedRefreshUntil;
+    private int _disposed, _presented, _invalidated, _nonUniform, _captured, _blackProbe;
     private WriteableBitmap? _bitmap;
 
     private sealed record FrameBuffer(IntPtr Allocation, IntPtr Pixels, int Width, int Height, int Pitch)
     {
         internal GCHandle Root;
         internal int Retired;
-        internal byte[]? Spare; // Owned by this format; only touched under _allocations.
+        // The latest copy is the comparison baseline for a paused seek or step.
+        // Latest and Spare are touched only under _allocations.
+        internal byte[]? Latest, Spare;
     }
 
     internal int PresentedFrames => Volatile.Read(ref _presented);
+    internal int FrameInvalidations => Volatile.Read(ref _invalidated);
     internal bool NonUniform => Volatile.Read(ref _nonUniform) != 0;
     internal int CapturedFrames => Volatile.Read(ref _captured);
     internal bool HasNonBlackFrame => Volatile.Read(ref _blackProbe) == 2;
     internal void ResetBlackProbe() => Volatile.Write(ref _blackProbe, 1);
     internal Size? DisplaySize { get; private set; }
+
+    internal void ResumeCapture()
+    {
+        lock (_allocations)
+        {
+            _playing = true;
+            _awaitingFirstPausedFrame = false;
+            _pausedRefreshUntil = 0;
+            _captureEnabled = true;
+        }
+    }
+
+    internal void PauseCapture()
+    {
+        lock (_allocations)
+        {
+            if (!_playing) return;
+            _playing = false;
+            _awaitingFirstPausedFrame = _captured == 0;
+            _captureEnabled = _awaitingFirstPausedFrame || _pausedRefreshUntil != 0;
+        }
+    }
+
+    internal void StopCapture()
+    {
+        lock (_allocations)
+        {
+            _playing = _awaitingFirstPausedFrame = false;
+            _pausedRefreshUntil = 0;
+            _captureEnabled = false;
+        }
+    }
+
+    // VLC queues Time and NextFrame internally. Its display callback has no timestamp
+    // and may redisplay the old picture before the command arrives at the decoder.
+    // Check this deadline only on callbacks. There is no timer to wake a paused player.
+    internal void RequestPausedRefresh(TimeSpan duration)
+    {
+        lock (_allocations)
+        {
+            _pausedRefreshUntil = Stopwatch.GetTimestamp() + (long)(duration.TotalSeconds * Stopwatch.Frequency);
+            _captureEnabled = true;
+        }
+    }
 
     // LibVLC's memory output can rescale the visible picture to an aligned buffer.
     // Keep that buffer for painting and use the video track's dimensions for layout.
@@ -176,57 +228,68 @@ internal sealed class SoftwareVideoSurface : IDisposable
             lock (_allocations)
             {
                 // VLC's vmem Close calls cleanup after this vout's final display.
-                // UI work owns a byte copy; it never reads the native allocation.
+                // The pending copy and displayed bitmap outlive the native format.
+                // EOF and format changes must leave the last frame on the stage.
                 Volatile.Write(ref buffer.Retired, 1);
-                buffer.Spare = null;
-                if (ReferenceEquals(_pending?.Buffer, buffer)) _pending = null;
+                buffer.Latest = buffer.Spare = null;
                 if (_allocations.Remove(buffer))
                 {
                     Marshal.FreeHGlobal(buffer.Allocation);
                     buffer.Root.Free();
                 }
             }
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!ReferenceEquals(_visibleBuffer, buffer)) return;
-                DisposeBitmap();
-            });
         }
         catch { } // The callback ABI cannot carry managed exceptions.
     }
-
-    private FrameBuffer? _visibleBuffer;
 
     private static FrameBuffer Resolve(IntPtr opaque) => (FrameBuffer)GCHandle.FromIntPtr(opaque).Target!;
 
     private void Capture(IntPtr opaque)
     {
+        // VLC 3 redisplays its current picture while paused. The idle callback
+        // returns before taking a lock, touching pixels or waking the UI.
+        if (!_captureEnabled) return;
         lock (_allocations)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
+            if (!_playing && !_awaitingFirstPausedFrame
+                && (_pausedRefreshUntil == 0 || Stopwatch.GetTimestamp() >= _pausedRefreshUntil))
+            {
+                _pausedRefreshUntil = 0;
+                _captureEnabled = false;
+                return;
+            }
             try
             {
                 FrameBuffer buffer = Resolve(opaque);
                 if (Volatile.Read(ref buffer.Retired) != 0) return;
                 int length = checked(buffer.Pitch * buffer.Height);
-                // The UI takes its copy under the same lock. While it is stalled, overwrite
-                // the pending copy in place. A presented copy goes back only to its live format.
-                var pending = _pending;
-                _pending = null;
-                byte[] bytes;
-                if (pending is { } queued && queued.Bytes.Length == length) bytes = queued.Bytes;
-                else
-                {
-                    bytes = buffer.Spare ?? GC.AllocateUninitializedArray<byte>(length);
-                    buffer.Spare = null;
-                }
+                byte[]? latest = buffer.Latest;
+                // During playback reuse the latest copy unless the UI is painting it.
+                // An explicit paused update needs both the candidate and the baseline.
+                byte[] bytes = _playing && latest != null && !ReferenceEquals(latest, _presenting)
+                    ? latest : buffer.Spare ?? GC.AllocateUninitializedArray<byte>(length);
+                if (ReferenceEquals(bytes, buffer.Spare)) buffer.Spare = null;
                 Marshal.Copy(buffer.Pixels, bytes, 0, length);
+                if (!_playing && latest != null && bytes.AsSpan().SequenceEqual(latest))
+                {
+                    buffer.Spare = bytes;
+                    return;
+                }
+                if (latest != null && !ReferenceEquals(latest, bytes) && !ReferenceEquals(latest, _presenting))
+                    buffer.Spare = latest;
+                buffer.Latest = bytes;
+                _awaitingFirstPausedFrame = false;
+                if (!_playing && _pausedRefreshUntil == 0) _captureEnabled = false;
                 if (Volatile.Read(ref _blackProbe) == 1 && HasVisiblePixels(bytes, buffer))
                     Volatile.Write(ref _blackProbe, 2);
                 Interlocked.Increment(ref _captured);
-                // A populated slot already has a dispatcher job waiting to take it.
-                if (pending == null) Dispatcher.UIThread.Post(PresentPending, DispatcherPriority.Render);
                 _pending = (bytes, buffer);
+                if (!_presentationQueued)
+                {
+                    _presentationQueued = true;
+                    Dispatcher.UIThread.Post(PresentPending, DispatcherPriority.Render);
+                }
             }
             catch { } // No exception crosses the unmanaged ABI.
         }
@@ -251,6 +314,8 @@ internal sealed class SoftwareVideoSurface : IDisposable
         {
             pending = _pending;
             _pending = null;
+            _presentationQueued = false;
+            _presenting = pending?.Bytes;
         }
         if (pending is { } frame) Present(frame.Bytes, frame.Buffer);
     }
@@ -259,7 +324,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
     {
         try
         {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref buffer.Retired) != 0) return;
+            if (Volatile.Read(ref _disposed) != 0) return;
             int width = buffer.Width, height = buffer.Height, pitch = buffer.Pitch;
             if (_bitmap == null || _bitmap.PixelSize != new PixelSize(width, height))
             {
@@ -276,9 +341,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
                     for (int row = 0; row < height; row++)
                         Marshal.Copy(bytes, row * pitch, IntPtr.Add(frame.Address, row * frame.RowBytes), width * 4);
             }
-            _visibleBuffer = buffer;
             PublishBitmap();
             _image.InvalidateVisual();
+            Interlocked.Increment(ref _invalidated);
             // Evidence counts only bytes actually copied into the visible Avalonia
             // surface, independently of VLC's native displayed-picture statistics.
             if (_image.IsEffectivelyVisible && _image.Bounds.Width > 0 && _image.Bounds.Height > 0)
@@ -296,7 +361,11 @@ internal sealed class SoftwareVideoSurface : IDisposable
         finally
         {
             lock (_allocations)
-                if (_disposed == 0 && buffer.Retired == 0) buffer.Spare = bytes;
+            {
+                _presenting = null;
+                if (_disposed == 0 && buffer.Retired == 0 && !ReferenceEquals(bytes, buffer.Latest))
+                    buffer.Spare = bytes;
+            }
         }
     }
 
@@ -306,7 +375,6 @@ internal sealed class SoftwareVideoSurface : IDisposable
         if (_bitmap is not null && ReferenceEquals(GetBitmap(_image.Source), _bitmap)) _image.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
-        _visibleBuffer = null;
     }
 
     // Only after the native player was successfully released. If release fails
@@ -316,10 +384,11 @@ internal sealed class SoftwareVideoSurface : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         lock (_allocations)
         {
+            _captureEnabled = false;
             _pending = null;
             foreach (FrameBuffer buffer in _allocations)
             {
-                buffer.Spare = null;
+                buffer.Latest = buffer.Spare = null;
                 Marshal.FreeHGlobal(buffer.Allocation);
                 buffer.Root.Free();
             }

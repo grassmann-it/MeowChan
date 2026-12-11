@@ -315,7 +315,8 @@ internal sealed partial class GalleryVideoPlayer
     // return at the moment playback reaches it, so the loop does not overshoot by a whole time report.
     private void CheckAbLoop(long position)
     {
-        if (!_abLoop.IsActive || !_isPlaying || _timeline.HasGesture || _timeline.HasPendingSeek) return;
+        if (!_abLoop.IsActive || !_isPlaying || _intent.Current.Mode != VideoPlaybackMode.Playing
+            || _timeline.HasGesture || _timeline.HasPendingSeek) return;
         if (_abLoop.ShouldReturn(position)) { _loopJumpTimer.Stop(); JumpToLoopStart(); return; }
         if (_abLoop.JumpDelay(position, _rate) is not long delay) return;
         _loopJumpTimer.Stop();
@@ -329,6 +330,12 @@ internal sealed partial class GalleryVideoPlayer
         if (!_abLoop.IsActive || !_isPlaying || _intent.Current.Mode != VideoPlaybackMode.Playing
             || _timeline.HasGesture || _timeline.HasPendingSeek) return;
         JumpToLoopStart();
+    }
+
+    private void StopPlaybackTimers()
+    {
+        _loopJumpTimer.Stop();
+        _scrubWatchdog.Stop();
     }
 
     // The same latest-seek path as the timeline and the seek keys: never a second native seek route.
@@ -396,7 +403,12 @@ internal sealed partial class GalleryVideoPlayer
         _loopJumpTimer.Stop();
         if (VideoFrameStepPolicy.PausesFirst(_intent.Current.Mode)) await SetPlaybackModeAsync(VideoPlaybackMode.Paused);
         if (!IsCurrent(generation) || _intent.Current.Mode != VideoPlaybackMode.Paused) return;
-        await CommandAsync(playback => playback.Player.NextFrame());
+        await CommandAsync(playback =>
+        {
+            if (_intent.Current.Mode != VideoPlaybackMode.Paused) return;
+            playback.Surface?.RequestPausedRefresh(PausedPictureRefresh);
+            playback.Player.NextFrame();
+        });
         await Task.Delay(FrameReadbackDelayMs);
         if (!IsCurrent(generation)) return;
         long revision = _timeline.Revision;

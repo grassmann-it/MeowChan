@@ -8133,6 +8133,8 @@
     "perf.disk.title": "Diskové I/O za minutu",
     "perf.disk.read": "Čtení (aplikace) / min",
     "perf.disk.process": "Celkové čtení z disku (proces): {0}",
+    "perf.disk.sqliteEstimate": "Čtení SQLite (odhad, včetně stránek z mezipaměti). Archivní index {0}, žurnál {1}, katalog {2}.",
+    "perf.disk.unattributedEstimate": "Nepřiřazené po započtení odhadu SQLite: {0}",
     "perf.disk.unattributed": "Z toho nepřiřazeno: {0}",
     "perf.disk.unavailable": "Není k dispozici",
     "perf.disk.source.storage": "Čítač disku operačního systému; čtení z mezipaměti může chybět.",

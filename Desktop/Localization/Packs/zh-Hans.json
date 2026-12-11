@@ -7916,6 +7916,8 @@
     "perf.disk.title": "每分钟磁盘 I/O",
     "perf.disk.read": "读取（应用）/ 分钟",
     "perf.disk.process": "磁盘读取总量（进程）：{0}",
+    "perf.disk.sqliteEstimate": "SQLite 读取量（估算值，含缓存页面）。归档索引 {0}，日志 {1}，目录 {2}。",
+    "perf.disk.unattributedEstimate": "扣除 SQLite 估算值后未归因的读取量：{0}",
     "perf.disk.unattributed": "其中未归属：{0}",
     "perf.disk.unavailable": "不可用",
     "perf.disk.source.storage": "操作系统的磁盘计数器；可能不含从缓存读取的数据。",

@@ -815,7 +815,7 @@ public partial class MainWindow
             if (_selectedPage == WorkspacePage.Tagging)
             {
                 ++_taggingPageVisit;
-                _taggingPage?.CloseStamp();
+                _taggingPage?.LeaveWorkspace();
             }
         }
         ++_readingResumeNavigationRevision;

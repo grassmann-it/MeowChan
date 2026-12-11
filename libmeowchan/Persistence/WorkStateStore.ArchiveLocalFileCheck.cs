@@ -47,7 +47,7 @@ public sealed partial class WorkStateStore
                 || media.MediaIdentifier != reader.GetString(1) || media.Variant != reader.GetString(2)
                 || media.DestinationPath != reader.GetString(3))
                 throw new InvalidDataException("Media work key differs from its payload.");
-            yield return media;
+            yield return JournalText.Share(media, url);
         }
     }
 }

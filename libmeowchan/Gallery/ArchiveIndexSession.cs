@@ -27,10 +27,13 @@ internal sealed partial class ArchiveIndexSession
     private readonly MediaManifestCache _manifests;
     private readonly ArchiveIndexPreviewLimits _previewLimits;
     private ProfileDatabaseGate? _databaseGate;
+    private readonly Action<CancellationToken>? _beforeCacheBody;
+    private readonly Func<int> _retryLimitSeconds;
+    private readonly TimeProvider _retryClock;
     private IndexContext? _context;
     private volatile MediaLibrarySnapshot? _firstTiles;
     private volatile ArchiveIndexProjection? _projection;
-    private readonly TaskCompletionSource _cachePreviewReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _cacheBodyTried;
     private volatile ArchiveIndexPreview? _cachePreview;
     private Task<MediaLibrarySnapshot>? _refresh;
     private Request _refreshRequest;
@@ -43,7 +46,7 @@ internal sealed partial class ArchiveIndexSession
     private long _savedGeneration;
     private (long Bytes, int Entries, int Threads) _savedLimits;
 
-    private enum Request { Dirty, External, Ensure, Force }
+    private enum Request { Dirty, External, Cache, Ensure, Force }
 
     private sealed record IndexContext(string Root, ArchiveIndexScope? Scope, long Epoch, bool DatabaseExists);
     private readonly record struct CatalogVersion(RegularProfileFileIdentity? Database, RegularProfileFileIdentity? Wal, bool WalExists)
@@ -54,7 +57,7 @@ internal sealed partial class ArchiveIndexSession
     internal ArchiveIndexSession(string profile, Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<string> mediaRoot, Func<(long Bytes, int Entries, int Threads)> limits, CancellationToken lifetime,
         MediaManifestCache? manifests = null, ArchiveIndexPreviewLimits? previewLimits = null,
-        Action<CancellationToken>? beforeCacheBody = null)
+        Action<CancellationToken>? beforeCacheBody = null, Func<int>? retryLimitSeconds = null, TimeProvider? retryClock = null)
     {
         _previewLimits = previewLimits ?? ArchiveIndexPreviewLimits.Default;
         _cache = new(profile, _previewLimits);
@@ -65,7 +68,10 @@ internal sealed partial class ArchiveIndexSession
         _limits = limits;
         _lifetime = lifetime;
         _manifests = manifests ?? new(profileDirectory: profile, lifetime: lifetime);
-        Initial = Task.Run(() => Load(beforeCacheBody), CancellationToken.None);
+        _beforeCacheBody = beforeCacheBody;
+        _retryLimitSeconds = retryLimitSeconds ?? (static () => RetryDefaultSeconds);
+        _retryClock = retryClock ?? TimeProvider.System;
+        Initial = Task.Run(LoadPreview, CancellationToken.None);
     }
 
     internal string DatabasePath => _database;
@@ -82,7 +88,7 @@ internal sealed partial class ArchiveIndexSession
 
     internal async Task<MediaLibrarySnapshot?> ReadAsync(CancellationToken token)
     {
-        await Initial.WaitAsync(token).ConfigureAwait(false);
+        if (_projection == null) await Schedule(Request.Cache).WaitAsync(token).ConfigureAwait(false);
         if (_projection == null) return null;
         IndexContext? context = Volatile.Read(ref _context);
         return await Task.Run(() => context == ReadContext(out _) && ReferenceEquals(context, Volatile.Read(ref _context))
@@ -91,7 +97,7 @@ internal sealed partial class ArchiveIndexSession
 
     internal async Task<ArchiveIndexPreview?> ReadCachePreviewAsync(CancellationToken token)
     {
-        await _cachePreviewReady.Task.WaitAsync(token).ConfigureAwait(false);
+        await Initial.WaitAsync(token).ConfigureAwait(false);
         if (_cachePreview == null) return null;
         return await Task.Run(() =>
         {
@@ -109,10 +115,9 @@ internal sealed partial class ArchiveIndexSession
     internal bool IsPublishedCachePreview(ArchiveIndexPreview preview) =>
         !_lifetime.IsCancellationRequested && ReferenceEquals(preview, _cachePreview);
 
-    private void Load(Action<CancellationToken>? beforeCacheBody)
+    private void LoadPreview()
     {
-        long measurement = PerformanceDiagnostics.Enabled ? PerformanceDiagnostics.NextId() : 0;
-        using var phase = PerformanceDiagnostics.Measure("archive.index.cache.load", request: measurement);
+        using var phase = PerformanceDiagnostics.Measure("archive.index.cache.load-preview");
         try
         {
             _lifetime.ThrowIfCancellationRequested();
@@ -120,34 +125,38 @@ internal sealed partial class ArchiveIndexSession
             _cache.RetireLegacy();
             IndexContext context = _context = ReadContext(out _);
             if (context.Scope is not { } scope) return;
-            var limits = _limits();
-            var result = _cache.Load(scope, limits.Bytes, _lifetime, preview =>
-            {
-                if (context != ReadContext(out _)) return;
-                _cachePreview = preview;
-                PerformanceDiagnostics.Record("archive.index.cache.preview", request: measurement,
-                    revision: preview.Snapshot.Entries.Count, value: preview.DecodedBytes);
-                _cachePreviewReady.TrySetResult();
-            }, beforeCacheBody);
-            if (result is not { } loaded || context != ReadContext(out _)) return;
-            ArchiveIndexProjection cached = loaded.Projection;
-            _generation = PerformanceDiagnostics.NextId();
-            _projection = cached;
-            _indexRequested = true;
-            _write = _cache.LoadedWrite(limits.Bytes);
-            if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
-                (_savedGeneration, _savedLimits) = (_generation, limits);
-            PerformanceDiagnostics.Record("archive.index.cache.complete", request: measurement,
-                revision: cached.Snapshot.Entries.Count, value: loaded.DecodedBytes);
+            ArchiveIndexPreview? preview = _cache.LoadPreview(scope, _limits().Bytes, _lifetime);
+            if (preview == null || context != ReadContext(out _)) return;
+            _cachePreview = preview;
+            PerformanceDiagnostics.Record("archive.index.cache.preview",
+                revision: preview.Snapshot.Entries.Count, value: preview.DecodedBytes);
         }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
-        finally
+    }
+
+    private void LoadBody(IndexContext context)
+    {
+        using var phase = PerformanceDiagnostics.Measure("archive.index.cache.load");
+        _cacheBodyTried = true;
+        if (context.Scope is not { } scope) return;
+        var limits = _limits();
+        bool hadPreview = _cachePreview != null;
+        var loaded = _cache.LoadBody(scope, limits.Bytes, _lifetime, _cachePreview, _beforeCacheBody);
+        if (loaded?.Projection is not { } cached || context != ReadContext(out _))
         {
-            bool revoked = _projection == null && _cachePreview != null;
-            if (revoked) _cachePreview = null;
-            _cachePreviewReady.TrySetResult();
-            if (revoked) Changed?.Invoke();
+            _cachePreview = null;
+            if (hadPreview) Changed?.Invoke();
+            return;
         }
+        _cachePreview = loaded.Value.Preview;
+        _generation = PerformanceDiagnostics.NextId();
+        _projection = cached;
+        _indexRequested = true;
+        _write = _cache.LoadedWrite(limits.Bytes);
+        if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
+            (_savedGeneration, _savedLimits) = (_generation, limits);
+        PerformanceDiagnostics.Record("archive.index.cache.complete",
+            revision: cached.Snapshot.Entries.Count, value: loaded.Value.DecodedBytes);
     }
 
     /// <summary>A caller can end its wait while the window continues to warm the shared projection.</summary>
@@ -204,6 +213,10 @@ internal sealed partial class ArchiveIndexSession
         IndexContext context = ReadContext(out CatalogVersion version);
         if (_context != context) Reset(context);
 
+        if ((request is Request.Cache or Request.Ensure) && _projection == null && !_cacheBodyTried)
+            LoadBody(context);
+        if (request == Request.Cache) return;
+
         if (request == Request.Force || _projection == null && (request == Request.Ensure || _indexRequested))
         {
             _indexRequested = true;
@@ -225,6 +238,7 @@ internal sealed partial class ArchiveIndexSession
 
             built ??= new(ImmutableDictionary<ResourceId, ArchiveThreadBlock>.Empty);
             _catalogSweep = null;
+            _blockRetries.Clear();
             _checkedVersion = built.Snapshot.Complete && version.CanVerify && version == afterVersion ? version : null;
             _lastCatalogCheck = Stopwatch.GetTimestamp();
             Publish(built, context);
@@ -332,11 +346,13 @@ internal sealed partial class ArchiveIndexSession
     private void Reset(IndexContext context)
     {
         _cachePreview = null;
+        _cacheBodyTried = false;
         _cache.Discard();
         Volatile.Write(ref _context, context);
         _catalogSweep = null;
         _checkedVersion = null;
         _manifestOffset = 0;
+        _blockRetries.Clear();
         _firstTiles = null;
         _refusedGeneration = 0;
         _savedGeneration = 0;

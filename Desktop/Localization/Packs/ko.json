@@ -7916,6 +7916,8 @@
     "perf.disk.title": "분당 디스크 I/O",
     "perf.disk.read": "읽기(앱) / 분",
     "perf.disk.process": "총 디스크 읽기(프로세스): {0}",
+    "perf.disk.sqliteEstimate": "SQLite 읽기(캐시된 페이지를 포함한 추정치). 아카이브 색인 {0}, 저널 {1}, 카탈로그 {2}.",
+    "perf.disk.unattributedEstimate": "SQLite 추정치를 제외한 출처 미확인 읽기: {0}",
     "perf.disk.unattributed": "그중 출처 미확인: {0}",
     "perf.disk.unavailable": "사용할 수 없음",
     "perf.disk.source.storage": "운영 체제의 디스크 카운터이며 캐시 읽기가 빠질 수 있습니다.",

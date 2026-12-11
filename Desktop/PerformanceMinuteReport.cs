@@ -357,6 +357,8 @@ internal readonly record struct PerformanceMinuteDelta(
     ProcessDiskReadDelta? ProcessDiskRead)
 {
     internal long? UnattributedDiskReadBytes => ProcessDiskRead?.UnattributedBytes(Transfer.DiskRead);
+    internal long? EstimatedUnattributedDiskReadBytes => UnattributedDiskReadBytes is long bytes
+        ? Math.Max(0L, bytes - Math.Max(0L, MediaReads.Sqlite.Total)) : null;
     internal MediaReadTotals MediaReads { get; init; }
     internal long? ProcessLogicalReadBytes { get; init; }
     internal string? Phase { get; init; }
@@ -443,11 +445,13 @@ internal static class PerformanceMinuteFormatter
 
     private const string ProcessReadTsvFields = "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
     internal const string PreviousTsvHeader = LegacyTsvHeader + ProcessReadTsvFields;
-    internal const string TsvHeader = LegacyTsvHeader
+    internal const string MediaReadTsvHeader = LegacyTsvHeader
         + "\tphase\treceipt_read_mib\tlegacy_block_read_mib\tfolder_phash_read_mib\toriginal_sha_read_mib"
         + "\timage_read_mib\tposter_read_mib\tnative_input_read_mib\tnative_staged_mib\tcatalog_read_mib\tarchive_pager_est_mib\tproc_rchar_mib"
         + ProcessReadTsvFields;
-    internal const int TsvColumns = 78;
+    internal const string TsvHeader = MediaReadTsvHeader
+        + "\tarchive_index_pager_est_mib\tjournal_pager_est_mib\tdisk_read_unattributed_est_mib";
+    internal const int TsvColumns = 81;
 
     internal const string ExportTsvHeader = TsvHeader + "\tproc_cpu_display_pct\tproc_cpu_display_basis\tlogical_cores";
 
@@ -468,6 +472,7 @@ internal static class PerformanceMinuteFormatter
 
     private static string ProcessDiskReadTokens(in PerformanceMinuteDelta d) => d.ProcessDiskRead is { } read
         ? $" proc_disk_read={FormatSize(read.Bytes)} disk_read_unattributed={FormatSize(read.UnattributedBytes(d.Transfer.DiskRead))} proc_disk_read_source={read.SourceId}"
+            + $" disk_read_unattributed_est={FormatSize(d.EstimatedUnattributedDiskReadBytes.GetValueOrDefault())}"
         : "";
 
     private static string MediaReadTokens(in PerformanceMinuteDelta d)
@@ -477,6 +482,7 @@ internal static class PerformanceMinuteFormatter
             + $" folder_phash_read={FormatSize(r.FolderAndPhotoHash)} original_sha_read={FormatSize(r.OriginalSha)}"
             + $" image_read={FormatSize(r.Image)} poster_read={FormatSize(r.Poster)} native_input_read={FormatSize(r.NativeInput)}"
             + $" native_staged={FormatSize(r.NativeStaging)} catalog_read={FormatSize(r.Catalog)} archive_pager_est={FormatSize(r.ArchivePagerEstimate)}"
+            + $" archive_index_pager_est={FormatSize(r.ArchiveIndexPagerEstimate)} journal_pager_est={FormatSize(r.JournalPagerEstimate)}"
             + (d.ProcessLogicalReadBytes is long logical ? $" proc_rchar={FormatSize(logical)}" : "");
     }
 
@@ -558,7 +564,9 @@ internal static class PerformanceMinuteFormatter
             + $"\t{FormatMiB(r.Image)}\t{FormatMiB(r.Poster)}\t{FormatMiB(r.NativeInput)}\t{FormatMiB(r.NativeStaging)}"
             + $"\t{FormatMiB(r.Catalog)}\t{FormatMiB(r.ArchivePagerEstimate)}\t{(d.ProcessLogicalReadBytes is long logical ? FormatMiB(logical) : "")}"
             + $"\t{(d.ProcessDiskRead is { } read ? FormatMiB(read.Bytes) : "")}"
-            + $"\t{(d.UnattributedDiskReadBytes is long bytes ? FormatMiB(bytes) : "")}\t{d.ProcessDiskRead?.SourceId}");
+            + $"\t{(d.UnattributedDiskReadBytes is long bytes ? FormatMiB(bytes) : "")}\t{d.ProcessDiskRead?.SourceId}"
+            + $"\t{FormatMiB(r.ArchiveIndexPagerEstimate)}\t{FormatMiB(r.JournalPagerEstimate)}"
+            + $"\t{(d.EstimatedUnattributedDiskReadBytes is long estimated ? FormatMiB(estimated) : "")}");
     }
 }
 
@@ -614,7 +622,8 @@ internal static class PerformanceMinuteFileWriter
             Span<char> header = stackalloc char[PerformanceMinuteFormatter.TsvHeader.Length];
             int count = reader.ReadBlock(header);
             if (allowLegacy && (HasHeader(header[..count], PerformanceMinuteFormatter.LegacyTsvHeader)
-                || HasHeader(header[..count], PerformanceMinuteFormatter.PreviousTsvHeader)))
+                || HasHeader(header[..count], PerformanceMinuteFormatter.PreviousTsvHeader)
+                || HasHeader(header[..count], PerformanceMinuteFormatter.MediaReadTsvHeader)))
                 return false;
             if (count != header.Length || !header.SequenceEqual(PerformanceMinuteFormatter.TsvHeader.AsSpan())
                 || reader.Read() is not ('\n' or '\r'))

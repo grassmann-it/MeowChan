@@ -14,6 +14,7 @@ using Avalonia.Automation;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
@@ -209,14 +210,19 @@ public partial class MainWindow
             checks.Add("native-output-snapshot");
             ClickMediaSmoke(viewer, "GalleryVideoPlayPause");
             await WaitMediaSmokeAsync(async () => (await player.InspectPlaybackAsync()).State == "Paused", "pause state");
+            await WaitMediaSmokeAsync(() => Task.FromResult(AutomationProperties.GetName(MediaSmokeControl<Button>(viewer, "GalleryVideoPlayPause"))
+                == MeowChan.Desktop.Localization.Texts.T("viewer.video.play")), "paused accessible Play action");
+            // Let the final picture queued before the native pause acknowledgement paint.
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
             var paused = await player.InspectPlaybackAsync();
             await Task.Delay(350);
             var stillPaused = await player.InspectPlaybackAsync();
             RequireMediaSmoke(stillPaused.State == "Paused" && Math.Abs(stillPaused.Time - paused.Time) <= 100,
                 "Pause did not hold the native playback clock.");
+            RequireMediaSmoke(stillPaused.SurfaceFrames == paused.SurfaceFrames,
+                "The paused software surface kept presenting frames.");
             samples.Add(stillPaused); checks.Add("pause-clock-held");
-            await WaitMediaSmokeAsync(() => Task.FromResult(AutomationProperties.GetName(MediaSmokeControl<Button>(viewer, "GalleryVideoPlayPause"))
-                == MeowChan.Desktop.Localization.Texts.T("viewer.video.play")), "paused accessible Play action");
+            if (paused.SurfaceFrames > 0) checks.Add("paused-software-surface-idle");
             ClickMediaSmoke(viewer, "GalleryVideoPlayPause");
             await PlayingSampleAsync();
             await WaitMediaSmokeAsync(async () => (await player.InspectPlaybackAsync()).Time > stillPaused.Time + 200,

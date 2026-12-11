@@ -564,6 +564,8 @@ namespace MeowChan
         /// page says so; lowering the limit deletes nothing and a larger saved index stays readable up to the fixed ceiling.
         /// </summary>
         public int MediaIndexCacheLimitMiB { get; set; } = MediaIndexCacheDefaultLimitMiB;
+        public int ArchiveIndexRetryMaxSeconds { get; set; } = Gallery.ArchiveIndexSession.RetryDefaultSeconds;
+        public int ArchiveInventoryCacheKiB { get; set; } = MediaInventorySweep.ArchiveDirectoryCursor.LimitDefaultKiB;
         internal const int MediaIndexCacheDefaultLimitMiB = (int)(Gallery.MediaLibraryIndexCache.DefaultLimitBytes / (1024 * 1024));
         internal const int MediaIndexCacheMinimumLimitMiB = (int)(Gallery.MediaLibraryIndexCache.MinimumLimitBytes / (1024 * 1024));
         internal const int MediaIndexCacheMaximumLimitMiB = (int)(Gallery.MediaLibraryIndexCache.MaximumBytes / (1024 * 1024));
@@ -2643,6 +2645,11 @@ namespace MeowChan
             if (WarmstartMemoryLimitMiB is < WarmstartMemoryLimitMiBMinimum or > WarmstartMemoryLimitMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WarmstartMemoryLimitMiB),
                     $"The warmstart memory limit must be between {WarmstartMemoryLimitMiBMinimum} and {WarmstartMemoryLimitMiBMaximum} MiB.");
+            if (ArchiveInventoryCacheKiB is < MediaInventorySweep.ArchiveDirectoryCursor.LimitMinimumKiB
+                or > MediaInventorySweep.ArchiveDirectoryCursor.LimitMaximumKiB)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveInventoryCacheKiB));
+            if (ArchiveIndexRetryMaxSeconds is < Gallery.ArchiveIndexSession.RetryMinSeconds or > Gallery.ArchiveIndexSession.RetryMaxSeconds)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveIndexRetryMaxSeconds));
             if (MediaIndexCacheLimitMiB is < MediaIndexCacheMinimumLimitMiB or > MediaIndexCacheMaximumLimitMiB)
                 throw new ArgumentOutOfRangeException(nameof(MediaIndexCacheLimitMiB), "The media index cache limit must be between 16 and 1024 MiB.");
             if (FavoriteEntryLimit is < FavoriteEntryLimitMinimum or > FavoriteEntryLimitMaximum)
@@ -3149,6 +3156,8 @@ namespace MeowChan
                 PrivateTagParentLimit = PrivateTagParentLimit,
                 SavedMediaFilterLimit = SavedMediaFilterLimit,
                 MediaIndexCacheLimitMiB = MediaIndexCacheLimitMiB,
+                ArchiveIndexRetryMaxSeconds = ArchiveIndexRetryMaxSeconds,
+                ArchiveInventoryCacheKiB = ArchiveInventoryCacheKiB,
                 WriterManifestCacheMiB = WriterManifestCacheMiB,
                 JournalStartupCacheMiB = JournalStartupCacheMiB,
                 WarmstartCacheLimitMiB = WarmstartCacheLimitMiB,
@@ -3745,6 +3754,8 @@ namespace MeowChan
             PrivateTagParentLimit = source.PrivateTagParentLimit;
             SavedMediaFilterLimit = source.SavedMediaFilterLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
+            ArchiveIndexRetryMaxSeconds = source.ArchiveIndexRetryMaxSeconds;
+            ArchiveInventoryCacheKiB = source.ArchiveInventoryCacheKiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;
             WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB;
@@ -4214,6 +4225,8 @@ namespace MeowChan
             PrivateTagParentLimit = source.PrivateTagParentLimit;
             SavedMediaFilterLimit = source.SavedMediaFilterLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
+            ArchiveIndexRetryMaxSeconds = source.ArchiveIndexRetryMaxSeconds;
+            ArchiveInventoryCacheKiB = source.ArchiveInventoryCacheKiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;
             WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB;

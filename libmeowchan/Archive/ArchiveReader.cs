@@ -4,12 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.Win32.SafeHandles;
-using SQLitePCL;
 
 namespace MeowChan.Archive;
 
@@ -56,8 +54,8 @@ public sealed partial class ArchiveReader : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (!File.Exists(path)) throw new FileNotFoundException("The profile has no archive catalog.", path);
             using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
+            using SqlitePagerReads reads = new(connection, MediaReadLane.ArchivePagerEstimate, includeOpenReads: true);
             using SqliteTransaction validation = connection.BeginTransaction(deferred: true);
-            using ArchivePagerReads reads = new(connection, validation);
             ArchiveSql.ValidateSchema(connection, validation);
             bool hasIndexedBacklinks = ArchiveSql.GetPragma(connection, "user_version", validation) >= 2
                 && ArchiveSql.HasCurrentQuoteIndex(connection, validation);
@@ -455,8 +453,8 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         using IDisposable pin = (gate ?? ProfileDatabaseGate.ForDatabase(databasePath)).Pin(epoch);
         cancellationToken.ThrowIfCancellationRequested();
         using SqliteConnection connection = ArchiveSql.OpenConnection(databasePath, SqliteOpenMode.ReadOnly);
+        using SqlitePagerReads reads = new(connection, MediaReadLane.ArchivePagerEstimate, includeOpenReads: true);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
-        using ArchivePagerReads reads = new(connection, transaction);
         ArchiveSql.ValidateSchema(connection, transaction);
         T value;
         try { value = read(connection, transaction); }
@@ -464,26 +462,6 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
         transaction.Commit();
         return value;
-    }
-
-    // Archive connections are private and non-pooled. Report logical page misses, which may be served by the OS page cache.
-    private readonly struct ArchivePagerReads : IDisposable
-    {
-        private readonly sqlite3? _handle;
-        private readonly int _pageSize;
-
-        internal ArchivePagerReads(SqliteConnection connection, SqliteTransaction transaction)
-        {
-            if (!PerformanceWorkCounters.IsSharedActive) return;
-            _handle = connection.Handle;
-            _pageSize = ArchiveSql.GetPragma(connection, "page_size", transaction);
-        }
-
-        public void Dispose()
-        {
-            if (_handle != null && raw.sqlite3_db_status(_handle, raw.SQLITE_DBSTATUS_CACHE_MISS, out int pages, out _, 0) == raw.SQLITE_OK)
-                MediaReadAttribution.Record(MediaReadLane.ArchivePagerEstimate, (long)_pageSize * pages);
-        }
     }
 
     /// <summary>Closes admission and waits for admitted catalog and manifest reads to complete.</summary>

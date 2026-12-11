@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -26,7 +27,16 @@ public sealed partial class TaggingPage
     internal const string SelectionBarKey = "TaggingSelectionBar";
     internal const string SelectionStampPolicyId = "tagging.selection.stamp";
 
-    private readonly Border _selectionBar = new() { Name = "TaggingSelectionBar", Classes = { "tagging-selection" }, IsVisible = false };
+    private readonly Border _selectionBar = new()
+    {
+        Name = SelectionBarKey,
+        IsVisible = false,
+        Padding = new Thickness(12, 4),
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
+        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent"),
+        [!Border.BorderThicknessProperty] = new DynamicResourceExtension("Workspace.Accent.SelectionBar.LeftThickness"),
+        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
+    };
     private readonly TaggingHeaderCounter _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _selTag = new TaggingActivationButton() { Name = "TaggingSelectionTag", Classes = { "bar-button" } };
     private readonly Button _selDone = new TaggingActivationButton() { Name = "TaggingSelectionDone", Classes = { "bar-button" } };

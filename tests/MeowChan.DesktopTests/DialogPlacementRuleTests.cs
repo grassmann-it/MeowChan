@@ -72,10 +72,11 @@ public sealed class DialogPlacementRuleTests
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 window.UpdateLayout();
-                Assert.Same(ViewportToolTip.PlaceAbove, ToolTip.GetCustomPopupPlacementCallback(discard));
-                Assert.Same(ViewportToolTip.PlaceAbove, ToolTip.GetCustomPopupPlacementCallback(save));
-                Assert.Same(ViewportToolTip.PlaceAbove, ToolTip.GetCustomPopupPlacementCallback(elsewhere));
+                Assert.True(ViewportToolTip.PrefersAbove(discard));
+                Assert.True(ViewportToolTip.PrefersAbove(save));
+                Assert.True(ViewportToolTip.PrefersAbove(elsewhere));
                 Assert.Contains(ViewportToolTip.AboveClass, elsewhere.Classes);
+                Assert.False(ViewportToolTip.PrefersAbove(plain));
                 Assert.Same(ViewportToolTip.Place, ToolTip.GetCustomPopupPlacementCallback(plain));
 
                 WorkspaceToolTipTests.CheckHover(window, discard, bounds =>

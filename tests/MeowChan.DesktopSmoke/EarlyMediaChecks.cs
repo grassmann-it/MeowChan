@@ -63,7 +63,7 @@ internal static partial class MediaPageChecks
             MediaLibraryTileRow live = page.Grid.ItemsSource!.Cast<MediaLibraryTileRow>().First();
             await page.OpenTileAsync(live);
             Require(opened.Count == 1 && opened[0] == live.Entry, "The verified tile did not open its own gallery target.");
-            Console.WriteLine(FormattableString.Invariant($"SMOKE early-media: activation to first visible tile\t{tileMs:F1}\tms\tsmall fixture"));
+            Console.WriteLine(FormattableString.Invariant($"SMOKE early-media: activation to first visible tile\t{tileMs:F1}\tms\tsmall fixture, 600 ms target met: {tileMs <= 600}"));
         }
         finally
         {
@@ -71,6 +71,61 @@ internal static partial class MediaPageChecks
             window.Close();
             body.Release.TrySetResult();
             await index.DrainAsync().WaitAsync(Deadline);
+        }
+    }
+
+    internal static async Task RunWarmDownloadsToMediaAsync(MainWindow owner, string profile)
+    {
+        Directory.CreateDirectory(profile);
+        Config config = new()
+        {
+            DownloadPath = profile, DownloadsPaused = true, CloseToTray = false,
+            FirstRunSetupPending = false, FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        };
+        config.SaveConfig(profile);
+        await SeedAsync(profile);
+        ArchiveIndexSession seed = new(profile, token => ArchiveReader.OpenAsync(profile, token),
+            () => config.CanonicalDownloadPath,
+            () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
+                MediaLibraryIndexCache.DefaultThreadLimit), CancellationToken.None);
+        MediaLibrarySnapshot expected = await seed.RefreshAsync().WaitAsync(Deadline);
+        Require(expected.Complete && expected.Entries.Count > 0, "The warm Downloads fixture is empty.");
+
+        StartupPreviewBarrier startup = new();
+        StartupPreviewSmokeApp app = (StartupPreviewSmokeApp)Avalonia.Application.Current!;
+        await using DesktopSessionHost host = app.CreateHost(profile, startup, false, out _);
+        await using MainWindow window = new(host);
+        try
+        {
+            window.Show(owner);
+            await startup.Entered.Task.WaitAsync(Deadline);
+            ArchiveIndexSession index = window.ArchiveIndexForTests!;
+            Require(window.SelectedPage == MainWindow.WorkspacePage.Downloads
+                && await index.ReadCachePreviewAsync(default).WaitAsync(Deadline) != null && index.Current == null,
+                "Downloads startup loaded the cache body or lost the verified prefix.");
+            startup.Release.TrySetResult();
+            await window.StartupTimingRestoreTask.WaitAsync(Deadline);
+            // Exercise both background entry points explicitly, independent of timer cadence.
+            await index.ReconcileAsync().WaitAsync(Deadline);
+            index.MarkDirty([expected.ArchiveThreads[0].Id]);
+            await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+            await index.ReconcileAsync().WaitAsync(Deadline);
+            Require(host.State == DesktopSessionState.Ready && index.Current == null
+                && index.CacheWrite == null && index.Work == default,
+                "Ready, idle polling or a local wake loaded the cache body on Downloads.");
+
+            Button media = window.FindControl<Button>("MediaNavigationButton")!;
+            media.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MediaPage page = window.MediaPageForTests!;
+            await page.BuildTask.WaitAsync(Deadline);
+            await page.PresentTask.WaitAsync(Deadline);
+            Require(window.SelectedPage == MainWindow.WorkspacePage.Media && page.Snapshot is { Complete: true } actual
+                && MediaLibrarySnapshot.SameContent(expected, actual) && index.Work.FullBuilds == 0,
+                "The first Media visit did not get the complete, correct warm index.");
+        }
+        finally
+        {
+            startup.Release.TrySetResult();
         }
     }
 

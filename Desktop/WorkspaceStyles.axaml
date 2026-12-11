@@ -1810,7 +1810,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
     </Style>
     <!-- Custom queue tables share the DataGrid header's Input height, Raised fill and lower rule. -->
-    <Style Selector="Border.workspace-table-header">
+    <Style Selector="Border#TaggingColumnHeaderSurface.workspace-table-header">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TableHeader}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
@@ -2088,17 +2088,10 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
     </Style>
-    <!-- DS-P3: information and success complete the message surface (WorkspaceBanner maps a severity to one of the four). -->
-    <Style Selector="Border.tagging-selection">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="Padding" Value="12,4" />
-    </Style>
     <Style Selector="MenuItem.danger">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
     </Style>
+    <!-- DS-P3: information and success complete the message surface (WorkspaceBanner maps a severity to one of the four). -->
     <Style Selector="Border.workspace-info">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
@@ -3386,9 +3379,6 @@
         <Setter Property="ToolTip.Placement" Value="Custom" />
         <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.Place}" />
     </Style>
-    <Style Selector="Border.footer-band :is(Control), Border.workspace-dialog-footer :is(Control), StackPanel.gallery-footer-tips :is(Control), :is(Control).tip-above">
-        <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.PlaceAbove}" />
-    </Style>
     <!-- A disabled menu entry's reason prefers the side so adjacent entries stay readable. -->
     <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem">
         <Setter Property="ToolTip.CustomPopupPlacementCallback" Value="{x:Static controls:ViewportToolTip.PlaceBeside}" />
@@ -4523,7 +4513,6 @@
     <Style Selector="Border.workspace-card.booru-cursor, Border.booru-tile.booru-cursor">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector=":is(Control).workspace-drop-target"><Setter Property="Opacity" Value="0.65" /></Style>
     <Style Selector="Button.workspace-drop-target /template/ ContentPresenter, ListBoxItem.workspace-drop-target /template/ ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />

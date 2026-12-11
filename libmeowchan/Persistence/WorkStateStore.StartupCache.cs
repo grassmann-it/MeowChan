@@ -84,6 +84,12 @@ public sealed partial class WorkStateStore
         T value = Read<T>(payload, _mediaDerivations);
         Interlocked.Increment(ref _payloadParses);
         ValidateKey(value);
+        if (value is MediaWork media) value = (T)(object)JournalText.Share(media, url);
+        else if (value is WorkResource resource)
+        {
+            string sharedUrl = JournalText.Pool(url);
+            if (!ReferenceEquals(resource.Url, sharedUrl)) value = (T)(object)(resource with { Url = sharedUrl });
+        }
         if (identity != null && payload.Length <= SharedPayloadTextLimit)
         {
             long bytes = PayloadCharge(payload, value);
