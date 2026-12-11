@@ -281,7 +281,6 @@ public partial class ArchivePage
         CreateSidebarVideo(sidebar);
         // r93: the shared stage (no compact head in the picture, no frame, no filmstrip) with the shared bar under it.
         MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu);
-        sidebar.HeaderRow.AlignTitleWithInputRow();
         stageBar.Step = StepMediaSidebarStage;
         sidebar.SingleClickActs = true;
         sidebar.LocalPictureExposureChanged = () =>
@@ -652,6 +651,7 @@ public partial class ArchivePage
             }
             if (large)
             {
+                pane.Margin = new Thickness(pane.Margin.Left, 0, pane.Margin.Right, atTop ? WorkspacePageGrid.TopInset : 0);
                 Grid.SetRow(pane, tracks.Content);
             }
             else
@@ -691,6 +691,7 @@ public partial class ArchivePage
             if (large)
             {
                 if (host.RowDefinitions.Count > 0) host.RowDefinitions.Clear();
+                pane.Margin = new Thickness(pane.Margin.Left, 0, pane.Margin.Right, WorkspacePageGrid.TopInset);
                 Grid.SetRow(pane, 0);
                 Grid.SetRowSpan(pane, 1);
             }

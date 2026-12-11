@@ -31,7 +31,7 @@ public sealed partial class TaggingPage
     {
         Name = SelectionBarKey,
         IsVisible = false,
-        Padding = new Thickness(12, 4),
+        Padding = new Thickness(WorkspacePageGrid.TopInset, 0),
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
         [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent"),
         [!Border.BorderThicknessProperty] = new DynamicResourceExtension("Workspace.Accent.SelectionBar.LeftThickness"),

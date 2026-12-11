@@ -1435,7 +1435,11 @@
         <Thickness x:Key="Workspace.Inset.Page">12</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeader">12,12,12,0</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeading">12,12,12,8</Thickness>
-        <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageTop">0,12,0,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageHeadingBelowDock">12,0,12,8</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageColumn">12,0,12,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.HostedPage">12,8,12,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,8</Thickness>
         <Thickness x:Key="Workspace.Inset.SettingsRow">0,8</Thickness>
         <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists); the start-edge selection bar comes from Workspace.Accent.SelectionBar.LeftThickness. -->
         <Thickness x:Key="Workspace.Inset.ListCard">12</Thickness>

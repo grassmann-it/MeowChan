@@ -372,8 +372,12 @@ public sealed partial class TaggingPage
             columns[pane].Width = new GridLength(onSide ? Math.Min(layout.PanelWidth, room) : 0);
             columns[1].Width = new GridLength(onSide ? MediaPage.HandleWidth : 0);
         }
+        _listInset.Margin = new Thickness(WorkspacePageGrid.TopInset, 0, WorkspacePageGrid.TopInset, atBottom && !atTop ? 0 : WorkspacePageGrid.Gap);
         if (_sectionsHeader is { } header)
         {
+            if (atTop != _panelAtTop)
+                header[!MarginProperty] = new DynamicResourceExtension(atTop
+                    ? WorkspaceTokens.InsetPageHeadingBelowDock : WorkspaceTokens.InsetPageHeading);
             Grid.SetColumn(header, list);
             Grid.SetRow(header, atTop ? HorizontalDockRows.FirstHeaderRowBelowDock : 0);
         }
@@ -392,6 +396,7 @@ public sealed partial class TaggingPage
             panel.SetDockPlacement(atBottom, Bounds.Width);
             // r93: the shared stage has no inset (as on the Media page): header, picture and bar reach the pane's edges.
             panel.Padding = default;
+            panel.Margin = new Thickness(0, onSide || atTop ? WorkspacePageGrid.TopInset : 0, 0, 0);
             panel.BorderThickness = default;
             panel.Classes.Set(ToastHost.RightPaneClass, onSide && right);
             panel.Classes.Set(ToastHost.BottomBarClass, atBottom && !atTop);

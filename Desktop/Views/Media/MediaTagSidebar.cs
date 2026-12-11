@@ -184,6 +184,9 @@ internal sealed class MediaTagSidebar : UserControl
         return base.MeasureOverride(availableSize);
     }
 
+    internal void SetBelowTopDock(bool below) =>
+        _body[!Border.PaddingProperty] = new DynamicResourceExtension(below ? WorkspaceTokens.InsetPageColumn : WorkspaceTokens.InsetPage);
+
     private static Border ToolbarGap() => new()
     {
         IsHitTestVisible = false,

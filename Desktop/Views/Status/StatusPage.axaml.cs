@@ -118,6 +118,7 @@ public partial class StatusPage : UserControl
         if (_diagnosticsPage != null)
             _diagnosticsPage.PrimaryProblemCountChanged -= OnDiagnosticsPrimaryProblemCountChanged;
         _diagnosticsPage = page;
+        page.SetHosted(true);
         _diagnosticsPage.PrimaryProblemCountChanged += OnDiagnosticsPrimaryProblemCountChanged;
         DiagnosticsPageHost.Content = page;
         OnDiagnosticsPrimaryProblemCountChanged(page.PrimaryProblemCount);

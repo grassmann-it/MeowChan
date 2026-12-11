@@ -9,7 +9,7 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>A control-height row for the tabs, the centred position pill and the close button.</summary>
 internal class MediaSidebarHeader : Grid
 {
-    internal const double TopInset = WorkspaceMetrics.SectionInset;
+    internal const double TopInset = WorkspacePageGrid.TopInset - WorkspaceMetrics.GalleryChromeGap;
     internal const double HeaderGap = 8;
 
     private readonly MediaPositionPill _position;

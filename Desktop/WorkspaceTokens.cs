@@ -29,6 +29,10 @@ internal static class WorkspaceTokens
     internal const string InsetPage = "Workspace.Inset.Page";
     internal const string InsetPageHeader = "Workspace.Inset.PageHeader";
     internal const string InsetPageHeading = "Workspace.Inset.PageHeading";
+    internal const string InsetPageTop = "Workspace.Inset.PageTop";
+    internal const string InsetPageHeadingBelowDock = "Workspace.Inset.PageHeadingBelowDock";
+    internal const string InsetPageColumn = "Workspace.Inset.PageColumn";
+    internal const string InsetHostedPage = "Workspace.Inset.HostedPage";
     internal const string IconTextGap = DesignTokenKeys.LayoutSpaceIconText;
     internal const string IconTextGapCompact = "Workspace.Layout.Space.IconText.Compact";
 
@@ -139,4 +143,15 @@ internal static class WorkspaceTokens
         control[!Avalonia.Controls.Primitives.TemplatedControl.CornerRadiusProperty] = new DynamicResourceExtension(RadiusControl);
         return control;
     }
+}
+
+/// <summary>Standard-density values for the shared page inset, input row and content gap.</summary>
+internal static class WorkspacePageGrid
+{
+    internal const double TopInset = WorkspaceMetrics.Space12;
+    internal const double RowHeight = WorkspaceMetrics.InputHeight;
+    internal const double Gap = WorkspaceMetrics.Space8;
+
+    internal static Thickness WithTop(Thickness inset, double top) =>
+        new(inset.Left, top, inset.Right, inset.Bottom);
 }

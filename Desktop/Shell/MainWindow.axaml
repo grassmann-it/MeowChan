@@ -314,6 +314,9 @@
                     <Setter Property="CornerRadius" Value="0" />
                     <Setter Property="MinHeight" Value="{StaticResource Workspace.Layout.Band.TitleBar}" />
                 </Style>
+                <Style Selector="TabControl#DownloadsTabs TabItem">
+                    <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
+                </Style>
                 <Style Selector="TabControl.downloads-line-tabs TabItem:selected, TabControl.downloads-line-tabs TabItem:selected:pointerover">
                     <Setter Property="Background" Value="Transparent" />
                 </Style>
@@ -413,7 +416,7 @@
                 <Border x:Name="DownloadsPanel" Grid.Row="1" Classes="downloads-pane workspace-pane" ClipToBounds="True">
                     <Grid x:Name="DownloadsResultsLayout" RowDefinitions="Auto,0,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
-                        <Border x:Name="DownloadsListHeader" Padding="4,0">
+                        <Border x:Name="DownloadsListHeader" Padding="4,0" MinHeight="{DynamicResource Workspace.Size.Input}">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*,Auto">
                                 <!-- The tabs and the action row measure in separate slots, including in compact mode. -->
                                 <Border>
@@ -810,7 +813,7 @@
                                 <Button x:Name="InspectorCloseButton" Classes="ghost icon-square" Click="OnDetailsToggleClick" />
                             </StackPanel>
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
-                                <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
+                                <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto"
                                       VerticalAlignment="Top">
                                     <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto" MinHeight="48">
                                         <Grid ColumnDefinitions="Auto,*">

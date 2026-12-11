@@ -399,7 +399,7 @@
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />
                         <Button x:Name="ArchiveBackButton" AutomationProperties.AutomationId="ArchiveBackButton" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.header.back" Tag="archive.back" Classes="localized" Click="OnBackClick" />
                         <Button x:Name="ArchiveCloseReader" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.close" Tag="reader.close" Classes="localized reader-origin-button" IsVisible="False" Click="OnCloseReaderClick" />
-                        <controls:PageHeader ToolbarContextMinWidth="160">
+                        <controls:PageHeader>
                             <controls:ReaderHeaderDetails controls:PageHeader.Role="Context" ClipToBounds="True">
                                 <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveReaderTitleFavorite"
                                             AutomationProperties.AutomationId="ArchiveReaderTitleFavorite" UseTitlePresentation="True"

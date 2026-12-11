@@ -737,9 +737,9 @@ public partial class MainWindow
             WorkspaceNavigationButtons.IsVisible = true;
             // Keep the shared footer's height and padding from XAML in every view.
             Grid body = WorkspaceBody;
-            body.Margin = retainedErrorLayout
-                ? new Thickness(barebones ? density.SpaceControlGap : density.SpacePageInset, density.SpaceControlGap)
-                : density.PageInset;
+            double sideInset = retainedErrorLayout && barebones ? density.SpaceControlGap : density.SpacePageInset;
+            body.Margin = new Thickness(sideInset, density.SpacePageInset, sideInset,
+                retainedErrorLayout ? density.SpaceControlGap : density.SpacePageInset);
             UpdateDownloadsIntakeLayout();
             ArrangeDownloadsTabsHeader();
             double headerHeight = density.TableHeaderHeight(tokens.Typography);
@@ -837,8 +837,8 @@ public partial class MainWindow
     private void ArrangeDownloadsIntake(bool bottom, bool overlay, bool watchTab, double inset, double gap)
     {
         DownloadsIntakeSection.Classes.Set("joined-list", !bottom);
-        DownloadsIntakeSection.Padding = bottom ? default : new Thickness(inset, inset, inset, 0);
-        DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, bottom ? gap : 0);
+        DownloadsIntakeSection.Padding = bottom ? default : new Thickness(inset, 0, inset, 0);
+        DownloadsIntakeSection.Margin = new Thickness(0, 0, 0, gap);
         if (!overlay) return;
 
         // The narrow side overlay begins below the existing intake field, including its inline notices.

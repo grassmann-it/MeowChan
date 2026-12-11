@@ -86,7 +86,13 @@ public partial class SavedArchiveSearchesDialog : Window
         {
             string detail = entry == null ? "" : entry.Definition is { } spec ? SavedArchiveSearchDescription.Describe(spec, TagName) : Texts.T("savedSearch.unsupported");
             var label = new TextBlock { Text = entry?.Name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-            var panel = new StackPanel { Margin = new Avalonia.Thickness(4, 8), Children = { label } };
+            label.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            var panel = new Border
+            {
+                Padding = new Avalonia.Thickness(WorkspaceMetrics.Space4, 0),
+                Child = label
+            };
+            panel[!MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeInput);
             AutomationProperties.SetName(panel, entry?.Name + ". " + detail);
             ToolTip.SetTip(panel, entry?.Name + "\n" + detail);
             return panel;

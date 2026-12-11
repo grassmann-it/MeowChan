@@ -228,7 +228,11 @@ public partial class ArchivePage
     {
         if (_largeReaderLayout == null)
         {
-            Grid layout = new() { Name = "ReaderLargeLayout", ColumnDefinitions = new("0,0,*") };
+            Grid layout = new()
+            {
+                Name = "ReaderLargeLayout", ColumnDefinitions = new("0,0,*"),
+                [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.InsetPageTop)
+            };
             DeferredLayoutUpdate fit = new(() =>
             {
                 if (_largeReader && !_ended) UpdateLayoutMode();

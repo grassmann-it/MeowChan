@@ -112,13 +112,13 @@ internal sealed class MediaCompactHeader : Grid
         _mediaStage = true;
         Height = DockStageMetrics.HeaderHeight;
         Background = Brushes.Transparent;
-        RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+        RowDefinitions[0].Height = new GridLength(WorkspacePageGrid.RowHeight);
         RowDefinitions[0].MinHeight = 0;
         RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
         _title.Classes.Add("media-post-file-title");
         _title.TextWrapping = TextWrapping.NoWrap;
         _title.TextTrimming = TextTrimming.CharacterEllipsis;
-        _title.VerticalAlignment = VerticalAlignment.Bottom;
+        _title.VerticalAlignment = VerticalAlignment.Center;
         Meta.TextTrimming = TextTrimming.CharacterEllipsis;
         _metadata.VerticalAlignment = VerticalAlignment.Top;
         Position.IsVisible = false;
@@ -127,7 +127,7 @@ internal sealed class MediaCompactHeader : Grid
         _title.MinWidth = 0;
         _title.MaxWidth = double.PositiveInfinity;
         SetColumnSpan(_metadata, 2);
-        SetRowSpan(_actions, 2);
+        SetRowSpan(_actions, 1);
         _actions.VerticalAlignment = VerticalAlignment.Center;
         foreach (Button action in stageActions) _actions.Children.Remove(action);
         foreach (Control action in _actions.Children)
@@ -144,12 +144,6 @@ internal sealed class MediaCompactHeader : Grid
         Meta.Text = location;
         Meta.IsVisible = !string.IsNullOrEmpty(location);
         ToolTip.SetTip(Meta, location);
-    }
-
-    internal void AlignTitleWithInputRow()
-    {
-        RowDefinitions[0].Height = new GridLength(WorkspaceMetrics.InputHeight);
-        _title.VerticalAlignment = VerticalAlignment.Center;
     }
 
     internal void TakeDecisionActions(ArchiveFavoriteButton favorite, Button open)
