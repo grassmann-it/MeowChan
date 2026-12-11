@@ -110,6 +110,7 @@ public partial class MainWindow
         LegacyTrashPreview? unfinished = null;
         LegacyTrashEntry? directParked = null;
         bool deleted = false, directFileBusy = false;
+        LegacyTrashRefusal? directRefusal = null;
         try
         {
             await ReleaseTrashOriginalReadersAsync();
@@ -126,8 +127,10 @@ public partial class MainWindow
             if (permanently)
             {
                 LegacyTrashPreview preview = previews[0];
+                TrashProtection consent = await _session.ReadDirectTrashProtectionAsync(preview, ct);
+                if (!Current()) return false;
                 var prompt = MediaTrashPrompt.Build("ExistingMediaTrashDeleteConfirm", title,
-                    preview.Snapshot.Original.Name, 1, preview.Snapshot.Evidence.Length);
+                    preview.Snapshot.Original.Name, [(preview.Snapshot.Evidence.Length, consent)]);
                 _trashMoveConfirmation = prompt.Window;
                 using CancellationTokenRegistration close = ct.Register(() =>
                     Dispatcher.UIThread.Post(() => { if (prompt.Window.IsVisible) prompt.Window.Close(); }));
@@ -135,11 +138,11 @@ public partial class MainWindow
                 await ReleaseTrashOriginalReadersAsync();
                 if (!Current()) return false;
                 unfinished = preview;
-                directParked = await _session.ParkLegacyTrashAsync(preview, ct, stillAllowed: BoundaryCurrent, forPurge: true);
+                directParked = await _session.ParkLegacyTrashAsync(preview, ct, stillAllowed: BoundaryCurrent, purgeConsent: consent);
                 unfinished = null;
                 if (Current())
                 {
-                    await _session.PurgeLegacyTrashAsync(directParked, ct, BoundaryCurrent);
+                    await _session.PurgeLegacyTrashAsync(directParked, ct, BoundaryCurrent, consent);
                     deleted = true;
                 }
             }
@@ -158,6 +161,7 @@ public partial class MainWindow
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error))
         {
+            directRefusal = error as LegacyTrashRefusal;
             directFileBusy = directParked != null && DesktopSessionHost.IsMediaTrashFileBusy(error);
             if (Current() && directParked == null)
             {
@@ -168,7 +172,7 @@ public partial class MainWindow
                     _ when permanently => "mediaTrash.directInterrupted",
                     _ => "mediaTrash.moveFailed"
                 };
-                ShowNotification(title, Texts.T(key), NotificationType.Warning, operation: "media.trash.move");
+                ShowNotification(title, directRefusal?.LocalizedMessage ?? Texts.T(key), NotificationType.Warning, operation: "media.trash.move");
             }
         }
         finally
@@ -189,7 +193,7 @@ public partial class MainWindow
                 if (!_isClosing && directParked != null)
                 {
                     RefreshTrashMediaViews([directParked]);
-                    await ReportDirectTrashResultAsync(directParked, deleted, directFileBusy, BoundaryCurrent);
+                    await ReportDirectTrashResultAsync(directParked, deleted, directFileBusy, directRefusal, BoundaryCurrent);
                 }
             }
             finally
@@ -201,7 +205,8 @@ public partial class MainWindow
         return moved.Count > 0 || directParked != null;
     }
 
-    private async Task ReportDirectTrashResultAsync(LegacyTrashEntry parked, bool deleted, bool fileBusy, Func<bool> boundaryCurrent)
+    private async Task ReportDirectTrashResultAsync(LegacyTrashEntry parked, bool deleted, bool fileBusy,
+        LegacyTrashRefusal? refusal, Func<bool> boundaryCurrent)
     {
         if (!boundaryCurrent()) return;
         LegacyTrashPhase? phase = null;
@@ -211,6 +216,7 @@ public partial class MainWindow
         bool confirmed = deleted && phase == LegacyTrashPhase.Purged;
         string message = confirmed ? Texts.T("mediaTrash.purged", 1) : Texts.T(phase == LegacyTrashPhase.Parked
             ? "mediaTrash.directParked" : "mediaTrash.directInterrupted");
+        if (refusal != null) message += Environment.NewLine + refusal.LocalizedMessage;
         if (fileBusy) message += Environment.NewLine + Texts.T("mediaTrash.fileBusy");
         ShowNotification(Texts.T("legacyTrash.title"), message, confirmed ? NotificationType.Success : NotificationType.Warning,
             operation: "media.trash.delete");
@@ -275,7 +281,8 @@ public partial class MainWindow
 
     private void StartMediaTrashRetention()
     {
-        // Scheduling does not read the journal or profile data on the startup path.
+        // Run metadata recovery after handoff. This path never removes a staged file.
+        OpenActions.Start(() => _session.RetryLegacyTrashMetadataAsync(CancellationToken.None), "media-trash.metadata-recovery");
         if (!LegacyTrashService.SupportsAutomaticRetention || !_session.CanPurgeLegacyTrash) return;
         _mediaTrashTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(15), DispatcherPriority.Background, (_, _) =>
             OpenActions.Start(RunMediaTrashRetentionAsync, "media-trash.retention"));

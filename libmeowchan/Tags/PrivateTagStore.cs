@@ -893,6 +893,18 @@ internal sealed partial class PrivateTagStore
         });
     }
 
+    internal PrivateTagCommit RemoveTrashAssignmentsAdmitted(IReadOnlyCollection<PrivateMediaTagAssignment> bound,
+        IReadOnlyCollection<PrivateLocalMediaTagAssignment> local, ProfileAdmissionToken admission)
+    {
+        var boundSet = bound.ToHashSet();
+        var localSet = local.ToHashSet();
+        return Mutate(admission, null, CancellationToken.None, model =>
+        {
+            int removed = model.Media.RemoveAll(boundSet.Contains) + model.Local.RemoveAll(localSet.Contains);
+            return (removed > 0, default);
+        });
+    }
+
     private static MediaTagSubject[] RequireSubjects(IReadOnlyCollection<MediaTagSubject> subjects)
     {
         ArgumentNullException.ThrowIfNull(subjects);

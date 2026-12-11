@@ -34,7 +34,7 @@ public sealed class MediaTrashPresentationContractTests
                 Texts.SetLanguage(code);
                 foreach (var (key, _, _) in MediaTrashCatalog.Entries)
                 {
-                    if (key == "mediaTrash.purgeMany.one" && code is "ja" or "ko" or "zh-Hans")
+                    if (key.EndsWith(".one", StringComparison.Ordinal) && code is "ja" or "ko" or "zh-Hans")
                     {
                         Assert.False(strings.TryGetProperty(key, out _));
                         continue;

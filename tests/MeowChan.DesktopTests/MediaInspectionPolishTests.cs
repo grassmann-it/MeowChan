@@ -455,7 +455,7 @@ public sealed class MediaInspectionPolishTests : IDisposable
         _ => Task.FromResult(read()),
         _ => throw new Xunit.Sdk.XunitException("Unexpected recovery."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected restore."),
-        (_, _) => throw new Xunit.Sdk.XunitException("Unexpected purge."),
+        (_, _, _) => throw new Xunit.Sdk.XunitException("Unexpected purge."),
         (_, _, _) => throw new Xunit.Sdk.XunitException("Unexpected return preview."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected return."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release preview."),

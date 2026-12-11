@@ -348,9 +348,10 @@ public sealed class LegacyTrashWindowTests
             VerifyParked = (entries, _) =>
             {
                 Assert.DoesNotContain(conflict, entries);
-                return Task.FromResult<IReadOnlyList<LegacyTrashEntry>>(entries.Where(entry => entry != missing).ToArray());
+                return Task.FromResult(new TrashPurgeReview(entries.Where(entry => entry != missing)
+                    .Select(entry => new TrashPurgeCandidate(entry, TrashProtection.None)).ToArray()));
             },
-            Purge = (entry, _) =>
+            Purge = (entry, _, _) =>
             {
                 purged.Add(entry);
                 rows.Remove(entry);
@@ -395,7 +396,7 @@ public sealed class LegacyTrashWindowTests
         var rows = new List<LegacyTrashEntry> { first, second, third };
         var actions = ReadOnly(() => rows.ToArray()) with
         {
-            Purge = (entry, _) =>
+            Purge = (entry, _, _) =>
             {
                 if (entry == second) throw new LegacyTrashRecoveryRequiredException();
                 Assert.Same(first, entry);
@@ -416,7 +417,7 @@ public sealed class LegacyTrashWindowTests
                 Find<TextBlock>(prompt, "LegacyTrashPurgeConfirm.message").Text);
             Click(Find<Button>(prompt, "LegacyTrashPurgeConfirm.accept"));
             await BooruTestSupport.WaitAsync(() => empty.IsEffectivelyEnabled, "bulk deletion refreshes after the refusal");
-            Assert.Equal(Texts.T("mediaTrash.purged", 1), Find<TextBlock>(dialog, "LegacyTrashStatus").Text);
+            Assert.Equal(Texts.T("mediaTrash.purgePartial", 1, 3), Find<TextBlock>(dialog, "LegacyTrashStatus").Text);
             Assert.Equal(new[] { second, third }, rows);
             await AssertDialogErrorAsync(dialog, "legacyTrash.recoveryRequired");
             Assert.DoesNotContain(dialog.OwnedWindows, child => child.IsVisible);
@@ -881,7 +882,7 @@ public sealed class LegacyTrashWindowTests
 
         var actions = ReadOnly(() => rows.ToArray()) with
         {
-            Purge = (entry, _) =>
+            Purge = (entry, _, _) =>
             {
                 purged.Add(entry);
                 rows.Remove(entry);
@@ -989,7 +990,7 @@ public sealed class LegacyTrashWindowTests
         _ => Task.FromResult(read()),
         _ => throw new Xunit.Sdk.XunitException("Unexpected recovery."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected restore."),
-        (_, _) => throw new Xunit.Sdk.XunitException("Unexpected purge."),
+        (_, _, _) => throw new Xunit.Sdk.XunitException("Unexpected purge."),
         (_, _, _) => throw new Xunit.Sdk.XunitException("Unexpected return preview."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected return."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release preview."),
@@ -1004,7 +1005,7 @@ public sealed class LegacyTrashWindowTests
         var first = Entry("first.bin", LegacyTrashPhase.Parked);
         var second = Entry("second.bin", LegacyTrashPhase.Parked);
         var rows = new List<LegacyTrashEntry> { first, second };
-        var actions = ReadOnly(() => rows.ToArray()) with { Purge = (entry, _) =>
+        var actions = ReadOnly(() => rows.ToArray()) with { Purge = (entry, _, _) =>
         {
             Assert.Same(second, entry);
             Assert.True(rows.Remove(entry));

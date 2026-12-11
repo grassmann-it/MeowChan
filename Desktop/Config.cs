@@ -4755,9 +4755,10 @@ namespace MeowChan
         internal const int SettingsFileCeilingBytes = 4 * 1024 * 1024;
 
         /// <summary>Reads at most <see cref="SettingsFileCeilingBytes"/>, decoded as <see cref="File.ReadAllText(string)"/> decodes.</summary>
-        private static string ReadSettingsText(string filePath)
+        private static string ReadSettingsText(string filePath, bool foreignRead = false)
         {
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using FileStream stream = foreignRead ? RegularProfileFile.OpenForeignProfileRead(filePath)
+                : new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             long length = stream.Length;
             if (length > SettingsFileCeilingBytes)
                 throw new InvalidDataException($"The settings file is larger than its fixed {SettingsFileCeilingBytes / (1024 * 1024)} MiB ceiling.");
@@ -4823,6 +4824,7 @@ namespace MeowChan
                     if (!document.RootElement.TryGetProperty(nameof(DownloadPath), out _))
                         config.DownloadPath = GetDefaultDownloadPath("oChan");
                     config.MigrateMissingBandwidthLimiter(document.RootElement);
+                    config.MigrateMediaTrashDays(document.RootElement);
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;

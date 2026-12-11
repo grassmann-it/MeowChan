@@ -29,7 +29,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Read,
         Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Recover,
         Func<LegacyTrashEntry, CancellationToken, Task> Restore,
-        Func<LegacyTrashEntry, CancellationToken, Task> Purge,
+        Func<LegacyTrashEntry, TrashProtection, CancellationToken, Task> Purge,
         Func<LegacyTrashEntry, string, CancellationToken, Task<LegacyTrashReturnPreview>> PrepareReturn,
         Func<LegacyTrashReturnPreview, CancellationToken, Task> Return,
         Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashReleasePreview>> PrepareReleaseOriginal,
@@ -39,7 +39,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)>>? FilterVisible = null,
         MigrationActions? Migration = null, Func<MediaTrashPolicy>? ReadPolicy = null, string? PosterCacheDirectory = null,
         LocalPreviewPolicy? LocalPreview = null, Func<LegacyTrashEntry, CancellationToken, bool>? AllowsPreview = null,
-        Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>>? VerifyParked = null);
+        Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<TrashPurgeReview>>? VerifyParked = null);
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
@@ -104,8 +104,9 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         _return.Click += (_, _) => OpenActions.Start(() => RunAsync(ReturnConflictAsync), "legacy-trash.return");
         _release.Click += (_, _) => OpenActions.Start(() => RunAsync(ReleaseOriginalAsync), "legacy-trash.release-original");
         _restore.Click += (_, _) => OpenActions.Start(() => RunAsync(RestoreAsync), "legacy-trash.restore");
-        _emptyBin.Click += (_, _) => OpenActions.Start(() => RunAsync(ct => PurgeAsync(all: true, ct)), "legacy-trash.empty");
-        _purgeSelected.Click += (_, _) => OpenActions.Start(() => RunAsync(ct => PurgeAsync(all: false, ct)), "legacy-trash.purge");
+        _entries.SelectionMode = SelectionMode.Multiple;
+        _emptyBin.Click += (_, _) => StartPurge(all: true);
+        _purgeSelected.Click += (_, _) => StartPurge(all: false);
         _close.Click += (_, _) => Close();
         _emptyBin.Classes.Add("danger");
         _purgeSelected.Classes.Add("danger");
@@ -239,18 +240,20 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         _refresh.IsEnabled = !_busy;
         _close.IsEnabled = !_busy;
         _recoveryDetails.IsEnabled = !_busy && _loaded;
-        _restore.IsVisible = entry?.Phase == LegacyTrashPhase.Parked;
+        int selectedCount = _entries.SelectedItems?.Count ?? 0;
+        _restore.IsVisible = selectedCount == 1 && entry?.Phase == LegacyTrashPhase.Parked;
         _restore.IsEnabled = !_busy && _loaded && _restore.IsVisible;
         _recheck.IsVisible = entry is { Phase: LegacyTrashPhase.Preparing or LegacyTrashPhase.Parking
             or LegacyTrashPhase.Restoring or LegacyTrashPhase.Purging or LegacyTrashPhase.Returning }
             or { Phase: LegacyTrashPhase.RecoveryRequired,
                 RecoveryReason: LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict };
-        _recheck.IsEnabled = !_busy && _loaded && _recheck.IsVisible;
+        _recheck.IsEnabled = selectedCount == 1 && !_busy && _loaded && _recheck.IsVisible;
         _return.IsVisible = entry is { CanReturn: true };
-        _return.IsEnabled = !_busy && _loaded && _return.IsVisible;
+        _return.IsEnabled = selectedCount == 1 && !_busy && _loaded && _return.IsVisible;
         _release.IsVisible = entry is { CanReleaseOriginal: true };
-        _release.IsEnabled = !_busy && _loaded && _release.IsVisible;
-        _purgeSelected.IsVisible = _actions.CanPurge && entry?.Phase == LegacyTrashPhase.Parked;
+        _release.IsEnabled = selectedCount == 1 && !_busy && _loaded && _release.IsVisible;
+        _purgeSelected.IsVisible = _actions.CanPurge && !_showPending
+            && _entries.SelectedItems?.OfType<LegacyTrashEntry>().Any(row => row.Phase == LegacyTrashPhase.Parked) == true;
         _purgeSelected.IsEnabled = !_busy && _loaded && _purgeSelected.IsVisible;
         UpdateMigrationActions();
         _emptyBin.IsVisible = !_showPending && _actions.CanPurge;
@@ -522,59 +525,75 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         await MutateAndRefreshAsync(ct => _actions.ReleaseOriginal(preview, ct), token, errorKey);
     }
 
-    private async Task PurgeAsync(bool all, CancellationToken token)
+    private void StartPurge(bool all)
     {
-        if (!_loaded || _showPending || !_actions.CanPurge) return;
-        long revision = _boundaryRevision;
-        LegacyTrashEntry[] approved = all ? _shown.Where(entry => entry.Phase == LegacyTrashPhase.Parked).ToArray()
-            : Selected is { Phase: LegacyTrashPhase.Parked } selected ? [selected] : [];
-        if (approved.Length == 0) return;
+        if (!_loaded || _busy || _showPending || !_actions.CanPurge) return;
+        var selection = all ? _shown : _entries.SelectedItems?.OfType<LegacyTrashEntry>() ?? [];
+        LegacyTrashEntry[] approved = selection.Where(entry => entry.Phase == LegacyTrashPhase.Parked).ToArray();
+        if (approved.Length > 0)
+            OpenActions.Start(() => RunAsync(ct => PurgeAsync(all, approved, ct)), all ? "legacy-trash.empty" : "legacy-trash.purge");
+    }
 
+    private async Task PurgeAsync(bool all, LegacyTrashEntry[] approved, CancellationToken token)
+    {
+        long revision = _boundaryRevision;
         if (_actions.FilterVisible is { } filter)
         {
             var visible = (await filter(approved, token)).Visible.Select(row => row.Id).ToHashSet();
             approved = approved.Where(row => visible.Contains(row.Id)).ToArray();
         }
-        if (_actions.VerifyParked is { } verify && approved.Length > 0)
-        {
-            var verified = await ReadWithStatusAsync("mediaTrash.checkingEntry", ct => verify(approved, ct), token);
-            var ids = verified.Select(row => row.Id).ToHashSet();
-            approved = approved.Where(row => ids.Contains(row.Id)).ToArray();
-        }
+        if (revision != _boundaryRevision || approved.Length == 0) return;
+
+        TrashPurgeReview review = _actions.VerifyParked is { } verify
+            ? await ReadWithStatusAsync("mediaTrash.checkingEntry", ct => verify(approved, ct), token)
+            : new(approved.Select(entry => new TrashPurgeCandidate(entry, TrashProtection.None)).ToArray());
         if (revision != _boundaryRevision) return;
-        if (approved.Length == 0)
+        if (review.Failure != null) ReportError(review.Failure);
+        if (review.Candidates.Count == 0)
         {
             await RefreshAsync(token);
             return;
         }
+
         var prompt = MediaTrashPrompt.Build("LegacyTrashPurgeConfirm",
             Texts.T(all ? "legacyTrash.emptyBin" : "legacyTrash.purge"),
-            all ? null : approved[0].Snapshot.Original.Name, approved.Length, MediaTrashPolicy.Size(approved));
+            !all && review.Candidates.Count == 1 ? review.Candidates[0].Entry.Snapshot.Original.Name : null,
+            review.Candidates.Select(candidate => (candidate.Entry.Snapshot.Evidence.Length, candidate.Protection)).ToArray(),
+            emptyBin: all);
         if (!await ShowConfirmationAsync<bool>(prompt.Window) || revision != _boundaryRevision) return;
+        bool includeProtected = !all || prompt.Remember?.IsChecked == true;
+        var targets = review.Candidates.Where(candidate => includeProtected || candidate.Protection == TrashProtection.None).ToArray();
 
         int purged = 0;
+        Exception? failure = review.Failure;
         await MutateAndRefreshAsync(async ct =>
         {
-            foreach (LegacyTrashEntry entry in approved)
+            foreach (var candidate in targets)
             {
                 ct.ThrowIfCancellationRequested();
                 if (revision != _boundaryRevision) break;
-                if (_actions.FilterVisible is { } recheck && (await recheck([entry], ct)).Visible.All(row => row.Id != entry.Id))
+                if (_actions.FilterVisible is { } recheck
+                    && (await recheck([candidate.Entry], ct)).Visible.All(row => row.Id != candidate.Entry.Id))
                     continue;
                 if (revision != _boundaryRevision) break;
                 try
                 {
-                    await _actions.Purge(entry, ct);
+                    await _actions.Purge(candidate.Entry, candidate.Protection, ct);
                     purged++;
                 }
                 catch (Exception error) when (IsOperationError(error))
                 {
-                    if (revision == _boundaryRevision) ReportError(error);
+                    if (failure == null || error is LegacyTrashRefusal && failure is not LegacyTrashRefusal)
+                        failure = error;
                     break;
                 }
             }
         }, token);
-        if (purged > 0 && revision == _boundaryRevision)
+        if (revision != _boundaryRevision) return;
+        if (failure != null) ReportError(failure);
+        if (purged != targets.Length || review.Candidates.Count != approved.Length)
+            SetMessage(_status, Texts.T("mediaTrash.purgePartial", purged, targets.Length + approved.Length - review.Candidates.Count));
+        else if (purged > 0)
             SetMessage(_status, Texts.T("mediaTrash.purged", purged));
     }
 
@@ -683,7 +702,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     {
         if (_closed) return;
         Log.Warning("Legacy recycle bin command failed ({FailureType})", error.GetType().Name);
-        SetMessage(_error, Texts.T(error switch
+        SetMessage(_error, error is LegacyTrashRefusal refusal ? refusal.LocalizedMessage : Texts.T(error switch
         {
             LegacyTrashReturnNameException => "legacyTrash.returnInvalidName",
             LegacyTrashNameConflictException => "legacyTrash.nameConflict",

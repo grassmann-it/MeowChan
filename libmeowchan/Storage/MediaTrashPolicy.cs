@@ -6,7 +6,7 @@ namespace MeowChan.Storage;
 
 internal readonly record struct MediaTrashPolicy(int Days, int GiB, int WarningPercent)
 {
-    internal const int DefaultDays = 30, MinDays = 0, MaxDays = 365;
+    internal const int DefaultDays = 0, MinDays = 0, MaxDays = 365;
     internal const int DefaultGiB = 20, MinGiB = 1, MaxGiB = 1024;
     internal const int DefaultWarning = 80, MinWarning = 1, MaxWarning = 100;
 

@@ -205,6 +205,8 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
 
         commitIntent();
         VerifyNames();
+        if (ReadEvidence(payload._file, token).Evidence != snapshot.Evidence)
+            throw new LegacyTrashRecoveryRequiredException();
         payload.Purge(token);
         if (!HasOnlyEntries(stage)) throw new LegacyTrashRecoveryRequiredException();
 

@@ -133,6 +133,17 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
             return true;
         }, token);
 
+    internal void RemoveMemberAdmitted(MediaAlbumMemberKey member, ProfileAdmissionToken admission) =>
+        lease.RunStoreWrite(admission, () =>
+        {
+            MediaAlbumSnapshot current = Read();
+            if (current.Albums.Any(album => album.Members.Contains(member)))
+                Commit(current, current.Albums.Select(album =>
+                    album with { Members = album.Members.Where(item => item != member).ToArray() }).ToArray(),
+                    CancellationToken.None);
+            return true;
+        });
+
     private Task<MediaAlbumSnapshot> ChangeAsync(MediaAlbumSnapshot expected, Func<List<SavedMediaAlbum>, bool> change,
         CancellationToken token)
     {
@@ -150,16 +161,21 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
                         throw new MediaAlbumRevisionException(current);
                     List<SavedMediaAlbum> albums = current.Albums.ToList();
                     if (!change(albums)) return current;
-                    Document next = new(Version, checked(current.Revision + 1), albums);
-                    Validate(next);
-                    byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-                    if (bytes.Length > MaximumFileBytes) throw new InvalidDataException("Saved media albums are too large.");
-                    MediaAlbumSnapshot committed = Snapshot(next, bytes);
-                    AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
-                    return committed;
+                    return Commit(current, albums, token);
                 });
             }
         }, CancellationToken.None);
+    }
+
+    private MediaAlbumSnapshot Commit(MediaAlbumSnapshot current, IReadOnlyList<SavedMediaAlbum> albums, CancellationToken token)
+    {
+        Document next = new(Version, checked(current.Revision + 1), albums);
+        Validate(next);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
+        if (bytes.Length > MaximumFileBytes) throw new InvalidDataException("Saved media albums are too large.");
+        MediaAlbumSnapshot committed = Snapshot(next, bytes);
+        AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
+        return committed;
     }
 
     private MediaAlbumSnapshot Read()
