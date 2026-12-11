@@ -21,6 +21,7 @@ public partial class ArchivePage
     private DesktopSessionHost? _readerDownloadSession;
     private Button? _readerDownloadButton;
     private TextBlock? _readerDownloadLabel;
+    private Border? _readerWatchDot;
     private MenuItem? _readerDownloadNote;
     private long? _readerDownloadMenuWatchId;
 
@@ -31,12 +32,27 @@ public partial class ArchivePage
     internal void ShowMediaReturn(bool visible, string labelKey = "nav.media")
     {
         ArchiveMediaReturn.IsVisible = visible;
+        UpdateReaderOriginChrome();
         if (_mediaReturnLabelKey == labelKey) return;
         _mediaReturnLabelKey = labelKey;
         ApplyMediaReturnLabel();
     }
 
-    private void ApplyMediaReturnLabel() => CommandBindings.ApplyLabeled(ArchiveMediaReturn, "media.return", MediaReturnLabel);
+    private void ApplyMediaReturnLabel()
+    {
+        CommandBindings.ApplyLabeled(ArchiveMediaReturn, "media.return", MediaReturnLabel);
+        if (ArchiveMediaReturn.Content is IconLabel label) label.LabelGap = WorkspaceMetrics.IconTextGapCompact;
+    }
+
+    private Button ReaderOriginButton => ArchiveGalleryReturn.IsVisible ? ArchiveGalleryReturn
+        : ArchiveMediaReturn.IsVisible ? ArchiveMediaReturn : ArchiveCloseReader;
+
+    private void UpdateReaderOriginChrome()
+    {
+        ReaderHeaderBar.UseOriginLayout = _largeReader;
+        ReaderHeaderBar.Classes.Set("reader-origin-header", _largeReader);
+        ArchiveCloseReader.IsVisible = _largeReader && !ArchiveMediaReturn.IsVisible && !ArchiveGalleryReturn.IsVisible;
+    }
     private void OnMediaReturnClick(object? sender, RoutedEventArgs e) => MediaReturn?.Invoke();
 
     internal static string ReaderHeaderMetadata(int postCount, DateTimeOffset? captured, DateTimeOffset now) =>
@@ -51,17 +67,13 @@ public partial class ArchivePage
         {
             int count = thread.PostCount;
             DateTimeOffset? captured = thread.Summary.LastCapturedAt;
-            string source = Texts.T(thread.Summary.SourceState switch
-            {
-                ThreadSourceState.Archived => "archive.sourceArchived",
-                ThreadSourceState.NotFound => "archive.sourceMissing",
-                _ => "archive.sourceActive"
-            });
+            string source = ReaderSourceLabel(thread.Summary.SourceState);
             string exact = captured is { } timestamp
                 ? Texts.Count("archive.captured", count, TimestampText.Detail(timestamp), count)
                 : Texts.T("archive.mediaOnly");
             detail = exact + " · " + source + viewStatus;
-            ArchiveReaderStatus.Text = "· " + ReaderHeaderMetadata(count, captured, now) + viewStatus;
+            if (_largeReader) RefreshLargeReaderPosition();
+            else ArchiveReaderStatus.Text = "· " + ReaderHeaderMetadata(count, captured, now) + viewStatus;
         }
         else
         {
@@ -74,13 +86,29 @@ public partial class ArchivePage
         RefreshReaderWindowThreadTitle();
     }
 
+    private static string ReaderSourceLabel(ThreadSourceState state) => Texts.T(state switch
+    {
+        ThreadSourceState.Archived => "archive.sourceArchived",
+        ThreadSourceState.NotFound => "archive.sourceMissing",
+        _ => "archive.sourceActive"
+    });
+
+    private void RefreshLargeReaderPosition()
+    {
+        if (_largeReader) ArchiveReaderStatus.Text = _readerPostId is { } id ? "#" + id : string.Empty;
+    }
+
     private void InitializeReaderDownloadStatus()
     {
         TextBlock label = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
         label.Classes.Add("tnum");
+        Border dot = new() { Classes = { "reader-origin-watch-dot" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        _readerWatchDot = dot;
+        StackPanel status = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { dot, label } };
         Button button = new()
         {
-            Content = WorkspaceIcons.WithFlyoutChevron(label, compact: true),
+            Content = WorkspaceIcons.WithFlyoutChevron(status, compact: true),
+            Classes = { "reader-origin-watch" },
             Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             IsVisible = false
@@ -88,9 +116,8 @@ public partial class ArchivePage
         PopupToggle.Prepare(button, "ReaderDownloadStatus");
         button.Focusable = true;
         button.Click += OnReaderDownloadStatusClick;
-        DockPanel.SetDock(button, Dock.Right);
-        // Measure the menu button before the passive text so it remains reachable in a narrow header.
         ReaderHeaderMetadataLine.Children.Insert(0, button);
+        DockPanel.SetDock(button, Dock.Right);
         _readerDownloadButton = button;
         _readerDownloadLabel = label;
 
@@ -128,19 +155,36 @@ public partial class ArchivePage
     {
         if (_readerDownloadButton is not { } button || _readerDownloadLabel is not { } label) return;
         DesktopThreadEntry? watch = ReadReaderDownloadWatch(out bool paused);
-        button.IsVisible = watch != null;
+        bool hasSource = _largeReader && _thread != null;
+        button.IsVisible = watch != null || hasSource;
+        button.IsHitTestVisible = button.Focusable = watch != null;
+        if (_readerWatchDot is { } dot)
+        {
+            dot.IsVisible = _largeReader;
+            dot.Classes.Set("paused", paused);
+            dot.Classes.Set("neutral", watch == null);
+        }
         if (_readerDownloadMenuWatchId != null && _readerDownloadMenuWatchId != watch?.WatchId) CloseReaderDownloadMenu();
-        if (watch == null) return;
+        if (watch == null)
+        {
+            if (hasSource && _thread is { } thread)
+            {
+                label.Text = ReaderSourceLabel(thread.Summary.SourceState);
+                AutomationProperties.SetName(button, label.Text);
+                ToolTip.SetTip(button, null);
+            }
+            return;
+        }
 
         ThreadSnapshot snapshot = watch.Snapshot;
         string progress = Texts.T("reader.download.progress", snapshot.Work?.SavedMedia ?? snapshot.CompletedMedia,
             snapshot.Work?.ActiveMediaCount ?? snapshot.SelectedMedia);
-        if (label.Text != progress)
-        {
-            label.Text = progress;
-            AutomationProperties.SetName(button, progress);
-            ToolTip.SetTip(button, progress);
-        }
+        string status = Texts.T(paused ? "downloads.early.paused" : "work.watching");
+        string visible = _largeReader ? status : progress;
+        if (label.Text != visible) label.Text = visible;
+        string name = _largeReader ? status + " · " + progress : progress;
+        if (AutomationProperties.GetName(button) != name) AutomationProperties.SetName(button, name);
+        if (!Equals(ToolTip.GetTip(button), progress)) ToolTip.SetTip(button, progress);
         if (_readerDownloadNote is not { Header: TextBlock note } item) return;
         string last = TimestampText.Detail(snapshot.LastCheckAtUtc) ?? Texts.T("readerThreadInfo.fact.never");
         string? next = ThreadRow.FormatNextCheck(snapshot, paused, DateTimeOffset.UtcNow).Length > 0

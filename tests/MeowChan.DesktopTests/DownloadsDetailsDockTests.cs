@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Localization;
 using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
@@ -76,6 +77,7 @@ public sealed class DownloadsDetailsDockTests
         var window = fixture.Window;
         var panel = fixture.Find<Border>("WorkspaceInspector");
         var host = fixture.Find<Grid>("WorkspaceContentGrid");
+        var workspace = fixture.Find<Grid>("WorkspaceBody");
         var header = fixture.Find<Grid>("InspectorHeader");
         var close = fixture.Find<Button>("InspectorCloseButton");
         int detachments = 0;
@@ -113,19 +115,23 @@ public sealed class DownloadsDetailsDockTests
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             fixture.Layout();
             Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(2, 2), window));
-            Point target = Assert.IsType<Point>(host.TranslatePoint(PanelDragZones.ZoneBounds(host.Bounds.Size, edge).Center, window));
+            Point target = Assert.IsType<Point>(workspace.TranslatePoint(PanelDragZones.ZoneBounds(workspace.Bounds.Size, edge).Center, window));
             Assert.Contains(header, Assert.IsAssignableFrom<Visual>(window.InputHitTest(start)).GetSelfAndVisualAncestors());
+            window.MouseMove(start);
+            Assert.Null(ToolTip.GetTip(header));
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(target, RawInputModifiers.LeftMouseButton);
             fixture.Layout();
-            PanelDragZones zones = Assert.Single(host.Children.OfType<PanelDragZones>());
+            PanelDragZones zones = Assert.Single(workspace.Children.OfType<PanelDragZones>());
             Assert.True(zones.IsVisible);
+            Assert.NotNull(ToolTip.GetTip(header));
             Assert.False(zones.Zone(PanelDragEdge.Left).IsVisible);
             Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
             if (cancel) Press(close, Key.Escape);
             window.MouseUp(target, MouseButton.Left);
             fixture.Layout();
             Assert.False(zones.IsVisible);
+            Assert.Null(ToolTip.GetTip(header));
         }
     });
 
@@ -156,7 +162,12 @@ public sealed class DownloadsDetailsDockTests
         Click(menu.ButtonOf(MediaLayoutMenu.LockId)!);
         fixture.Layout();
 
-        Assert.False(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!.IsEnabled);
+        Button dockRight = menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!;
+        Assert.False(dockRight.IsEnabled);
+        Assert.Equal(32, dockRight.Bounds.Height, 0.5);
+        Assert.Equal(Texts.T("media.layout.dockRight"), AutomationProperties.GetName(dockRight));
+        Assert.True(window.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "DownloadsDockLayoutLock").IsVisible);
+        Assert.True(Assert.IsType<ToggleButton>(menu.ButtonOf(MediaLayoutMenu.LockId)).IsChecked);
         Assert.False(menu.ButtonOf(MediaLayoutMenu.ResetId)!.IsEnabled);
         Assert.False(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementRightCommandId));
         Assert.False(fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip").IsEnabled);
@@ -306,7 +317,7 @@ public sealed class DownloadsDetailsDockTests
         Assert.True(grip.Focus());
         Press(grip, Key.Down);
         fixture.Layout();
-        Assert.Equal(initial - 16, dock.Bounds.Height, 1);
+        Assert.Equal(initial - 8, dock.Bounds.Height, 1);
         Assert.Equal(DetailsDockSize.Custom, window.SessionHost.Config.DownloadsDetailsDockSize);
         double custom = dock.Bounds.Height;
 

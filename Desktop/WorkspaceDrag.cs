@@ -20,7 +20,7 @@ internal static class WorkspaceDrag
     private static readonly ConditionalWeakTable<Control, Func<object, Visual, Drop?>> Targets = new();
 
     internal sealed record Offer(object Value, Func<bool> Current, Action<bool>? State = null,
-        Func<Visual, Point, Drop?>? ResolveDrop = null);
+        Func<Visual, Point, Drop?>? ResolveDrop = null, Action? Reject = null);
     internal sealed record Drop(Control Highlight, Action Commit);
 
     internal static void Target(Control control, Func<object, Visual, Drop?> resolve) => Targets.Add(control, resolve);
@@ -91,8 +91,15 @@ internal static class WorkspaceDrag
             if (!active)
             {
                 Vector distance = point - press.Start;
-                if (Math.Abs(distance.X) < 6 && Math.Abs(distance.Y) < 6) return;
+                if (distance.Length < WorkspaceMetrics.DragStartDistance) return;
                 if (drag.IsDragging) { Finish(); return; }
+                if (press.Offer.Reject is { } reject)
+                {
+                    Finish();
+                    reject();
+                    e.Handled = true;
+                    return;
+                }
                 press.Pointer.Capture(control);
                 active = true;
                 drag.Begin(root, press.Offer.Value, Format, DragDropEffects.Move, point);

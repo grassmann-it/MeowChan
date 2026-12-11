@@ -145,7 +145,7 @@ internal static partial class SmokeScenarios
         ["media-panel-selection"] = new(SmokeStage.Ready, mainWindow => MediaPageChecks.RunPanelSelectionAsync(mainWindow)),
         ["media-workspace-focus"] = new(SmokeStage.Ready, MediaPageChecks.RunWorkspaceKeyboardFocusAsync)
         {
-            Seed = MediaPageChecks.SeedAsync,
+            Seed = profile => MediaPageChecks.SeedAsync(profile),
             Configure = config => { config.WorkspaceMode = "Simple"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; },
             Precondition = () => OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
                 ? null : "Media workspace focus requires private Linux Xvfb for XTest input."

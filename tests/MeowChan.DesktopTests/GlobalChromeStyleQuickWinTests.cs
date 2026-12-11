@@ -53,17 +53,19 @@ public sealed class GlobalChromeStyleQuickWinTests
             ScrollBar horizontal = Assert.Single(viewer.GetVisualDescendants().OfType<ScrollBar>(),
                 bar => bar.Orientation == Orientation.Horizontal);
 
-            // Semi arranges an eight-DIP track inside the scroll surface.
-            Assert.Equal(8d, vertical.Bounds.Width, 0.5);
-            Assert.Equal(8d, horizontal.Bounds.Height, 0.5);
+            Assert.Equal(10d, vertical.Bounds.Width, 0.5);
+            Assert.Equal(10d, horizontal.Bounds.Height, 0.5);
 
-            Color rest = ResourceColor(window, "Workspace.ControlBorder");
-            Color hover = ResourceColor(window, "Workspace.Muted");
-            Color pressed = ResourceColor(window, "Workspace.Text");
+            Color rest = ResourceColor(window, "ScrollBarThumbForeground");
+            Color hover = ResourceColor(window, "ScrollBarThumbPointeroverForeground");
 
             foreach (ScrollBar bar in new[] { vertical, horizontal })
             {
                 Assert.Equal(Colors.Transparent, ColorOf(bar.Background));
+                Border track = Assert.Single(bar.GetVisualChildren().OfType<Border>());
+                Assert.Equal(Colors.Transparent, ColorOf(track.Background));
+                foreach (string name in new[] { "PART_LineUpButton", "PART_LineDownButton" })
+                    Assert.False(Assert.Single(bar.GetVisualDescendants().OfType<RepeatButton>(), arrow => arrow.Name == name).IsVisible);
                 Thumb thumb = Assert.Single(bar.GetVisualDescendants().OfType<Thumb>());
                 double thickness = bar.Orientation == Orientation.Vertical ? thumb.Bounds.Width : thumb.Bounds.Height;
                 Assert.True(Math.Abs(thickness - 6d) <= 0.5,
@@ -83,8 +85,8 @@ public sealed class GlobalChromeStyleQuickWinTests
 
                 state.Set(":pressed", true);
                 Settle(window);
-                Assert.Equal(pressed, ColorOf(thumb.Background));
-                Assert.Equal(pressed, ColorOf(thumbFace.Background));
+                Assert.Equal(hover, ColorOf(thumb.Background));
+                Assert.Equal(hover, ColorOf(thumbFace.Background));
             }
         }
         finally { window.Close(); }
@@ -99,7 +101,7 @@ public sealed class GlobalChromeStyleQuickWinTests
         IReadOnlyDictionary<string, string> colors = ThemePalette.Build(ThemePaletteTests.Base(theme)).ToContrastPalette().Values;
         foreach (string surface in new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Card", "Workspace.Overlay" })
         {
-            foreach (string stateToken in new[] { "Workspace.ControlBorder", "Workspace.Muted", "Workspace.Text" })
+            foreach (string stateToken in new[] { "ScrollBarThumbForeground", "ScrollBarThumbPointeroverForeground" })
             {
                 double ratio = ContrastRules.Contrast(colors[stateToken], colors[surface]);
                 Assert.True(ratio >= 3.0, $"{themeName}: {stateToken} on {surface} is {ratio:0.00}:1");
@@ -345,7 +347,7 @@ public sealed class GlobalChromeStyleQuickWinTests
     }
 
     [Fact]
-    public void ThemeDictionariesContainNoNewOrChangedKeysAndScrollBarTokensStayThemeNeutral()
+    public void ScrollBarGeometryTokensStayThemeNeutral()
     {
         XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         XElement resources = styles.Element(A + "Styles.Resources")!;

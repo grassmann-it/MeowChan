@@ -15,7 +15,13 @@ namespace MeowChan.Desktop.Controls.Docking;
 // GridSplitter supplies the Thumb input surface. The owner defines how movement changes its layout.
 internal class PanelResizeGrip : GridSplitter
 {
+    internal const double DockGap = WorkspaceMetrics.Space8;
+    internal const double KeyboardStep = WorkspaceMetrics.Space8;
+    private const double GripLength = WorkspaceMetrics.InputHeight, GripThickness = WorkspaceMetrics.Space2;
+
     private double? _dragOrigin;
+    private bool _dragging;
+    private bool _drawHandleOnly;
     private Orientation _orientation = Orientation.Horizontal;
 
     public PanelResizeGrip()
@@ -30,6 +36,7 @@ internal class PanelResizeGrip : GridSplitter
         AttachedToVisualTree += (_, _) => ApplyCursor();
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
         ThemeRuntime.FollowApplied(this, InvalidateVisual);
+        PointerCaptureLost += (_, _) => SetDragging(false);
     }
 
     public Orientation Orientation
@@ -63,7 +70,31 @@ internal class PanelResizeGrip : GridSplitter
     internal bool? AdaptiveDockBottomMode { get; set; }
     internal bool AllowShiftDrag { get; set; }
     internal bool ShiftDown { get; private set; }
-    public bool DrawHandleOnly { get; set; }
+    public bool DrawHandleOnly
+    {
+        get => _drawHandleOnly;
+        set
+        {
+            _drawHandleOnly = value;
+            Classes.Set("handle-only", value);
+            InvalidateVisual();
+        }
+    }
+
+    private void SetDragging(bool dragging)
+    {
+        if (_dragging == dragging) return;
+        _dragging = dragging;
+        if (DrawHandleOnly) InvalidateVisual();
+    }
+
+    internal static Rect HandleBounds(Size size, Orientation orientation)
+    {
+        bool horizontal = orientation == Orientation.Horizontal;
+        double length = Math.Min(GripLength, horizontal ? size.Width : size.Height);
+        Size handle = horizontal ? new Size(length, GripThickness) : new Size(GripThickness, length);
+        return new Rect(new Point((size.Width - handle.Width) / 2, (size.Height - handle.Height) / 2), handle);
+    }
     internal Action? ResizeStarted { get; set; }
     internal Action<double>? ResizeMoved { get; set; }
     internal Action? ResizeCompleted { get; set; }
@@ -88,21 +119,26 @@ internal class PanelResizeGrip : GridSplitter
             : IsPointerOver ? "Workspace.DividerStrong"
             : "Workspace.Divider";
         if (DrawHandleOnly)
-            token = IsPointerOver || _dragOrigin.HasValue ? "Workspace.Accent" : "Workspace.Line.Strong";
+            token = IsPointerOver || _dragging ? "Workspace.Accent" : "Workspace.Line.Strong";
         if (!this.TryFindResource(token, ActualThemeVariant, out object? value) || value is not IBrush brush) return;
+
+        if (DrawHandleOnly)
+        {
+            Rect handle = HandleBounds(Bounds.Size, Orientation);
+            if (handle.Width > 0 && handle.Height > 0)
+                context.DrawRectangle(brush, null, new RoundedRect(handle, GripThickness / 2));
+            return;
+        }
 
         bool horizontal = Orientation == Orientation.Horizontal;
         double length = horizontal ? Bounds.Width : Bounds.Height;
         double thickness = horizontal ? Bounds.Height : Bounds.Width;
-        if (!DrawHandleOnly)
-        {
-            double line = IsFocused ? 2 : 1;
-            context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
-        }
+        double line = IsFocused ? 2 : 1;
+        context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
 
         double pillLength = Math.Min(WorkspaceMetrics.InputHeight, Math.Max(0, length - WorkspaceMetrics.Space16));
         if (pillLength <= 0) return;
-        double pillThickness = IsFocused && !DrawHandleOnly ? 3 : 2;
+        double pillThickness = IsFocused ? 3 : 2;
         double along = (length - pillLength) / 2;
         double across = (thickness - pillThickness) / 2;
         Rect pill = horizontal ? new Rect(along, across, pillLength, pillThickness) : new Rect(across, along, pillThickness, pillLength);
@@ -114,7 +150,11 @@ internal class PanelResizeGrip : GridSplitter
         base.OnPropertyChanged(change);
         if (change.Property == IsEnabledProperty)
         {
-            if (!IsEnabled) _dragOrigin = null;
+            if (!IsEnabled)
+            {
+                _dragOrigin = null;
+                SetDragging(false);
+            }
             if (this.IsAttachedToVisualTree()) ApplyCursor(force: true);
             else Cursor = null;
             InvalidateVisual();
@@ -156,9 +196,9 @@ internal class PanelResizeGrip : GridSplitter
     protected override void OnDragStarted(VectorEventArgs e)
     {
         if (!IsEffectivelyEnabled) return;
+        SetDragging(true);
         if (ResizeMoved == null) { base.OnDragStarted(e); return; }
         _dragOrigin = Offset();
-        if (DrawHandleOnly) InvalidateVisual();
         if (_dragOrigin.HasValue) ResizeStarted?.Invoke();
     }
 
@@ -173,11 +213,11 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnDragCompleted(VectorEventArgs e)
     {
+        SetDragging(false);
         if (!IsEffectivelyEnabled) { _dragOrigin = null; return; }
         if (ResizeMoved == null) { base.OnDragCompleted(e); return; }
         if (!_dragOrigin.HasValue) return;
         _dragOrigin = null;
-        if (DrawHandleOnly) InvalidateVisual();
         ResizeCompleted?.Invoke();
     }
 

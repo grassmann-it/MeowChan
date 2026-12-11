@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 
@@ -321,8 +322,7 @@ public partial class ArchivePage
         Message(string.Empty);
         MediaLoadTask = LoadMediaAsync(view);
     }
-    // The large reader names where Close goes ("Back to Archive", "Back to Downloads"); without a known target it stays "Close".
-    // Presentation only: the command, Escape and the way back are those of reader.close.
+    // The visible origin is the page name. The tooltip keeps the localized return action and its shortcut.
     private string? _readerCloseTargetKey;
 
     internal string ReaderCloseLabel => _readerCloseTargetKey is { } key ? Texts.T(key) : CommandCatalog.Label("reader.close");
@@ -336,7 +336,11 @@ public partial class ArchivePage
 
     private void ApplyReaderCloseLabel()
     {
-        if (_readerCloseTargetKey is { } key) CommandBindings.ApplyLabeled(ArchiveCloseReader, "reader.close", Texts.T(key));
+        if (_readerCloseTargetKey is { } key)
+        {
+            CommandBindings.ApplyLabeled(ArchiveCloseReader, "reader.close", Texts.T(key));
+            if (ArchiveCloseReader.Content is IconLabel label) label.LabelGap = WorkspaceMetrics.IconTextGapCompact;
+        }
         else CommandBindings.Apply(ArchiveCloseReader, "reader.close", iconWithLabel: true);
     }
 

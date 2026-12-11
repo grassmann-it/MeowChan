@@ -207,21 +207,25 @@ internal static class DownloadsInspectorScaleChecks
                                 ? stageBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= gridBounds.Left + 1
                                 : stageBounds.Bottom <= gripBounds.Top + 1 && gripBounds.Bottom <= gridBounds.Top + 1,
                             "The stage, divider and grid overlap.");
-                        InspectorStageBar bar = stageHost.GetVisualDescendants().OfType<InspectorStageBar>().Single();
-                        Require(Within(bar, stageHost) && Math.Abs(bar.Bounds.Height - WorkspaceMetrics.InputHeight) <= 1,
-                            "The stage bar is outside the stage or taller than one row.");
-                        Control position = bar.Children.OfType<ItemStepper>().Single();
-                        Control closeStage = bar.Children.OfType<PanelCloseButton>().Single();
-                        Control more = bar.Actions.More!;
-                        Control[] actions = new Control[] { bar.Favorite, bar.Reader, bar.Gallery, bar.Queue }
-                            .Where(bar.OnRow).Append(more).ToArray();
-                        Control[] navigation = actions.Prepend(position).Append(closeStage).ToArray();
-                        Require(navigation.All(control => control.IsEffectivelyVisible && Within(control, bar)),
+                        // r87: the one shared stage bar: 40 DIP, inset 4, ‹ position › · ★ ♡ · … ⤢ (Reader and Queue only in "…").
+                        MediaStageBar bar = stageHost.GetVisualDescendants().OfType<MediaStageBar>().Single();
+                        Require(bar.Name == "InspectorStageBar" && Within(bar, stageHost)
+                            && Math.Abs(bar.Bounds.Height - MediaStageBar.Height40) <= 1,
+                            "The stage bar is outside the stage or not one 40 DIP band.");
+                        Require(!bar.GetVisualDescendants().OfType<Control>().Any(control => control.Name is "InspectorStageRead" or "InspectorStageQueue"),
+                            $"The stage bar still shows Reader or Queue buttons in {language}/{theme}.");
+                        Control[] navigation = bar.VisibleControls().Where(control => control.IsHitTestVisible && control.Opacity > 0).ToArray();
+                        Require(navigation.Contains(bar.More!) && navigation.Contains(bar.Gallery!)
+                            && navigation.All(control => control.IsEffectivelyVisible && Within(control, bar)),
                             $"The stage navigation controls overflowed the stage in {language}/{theme} (bottom={bottom}).");
                         Rect[] bounds = navigation.Select(control => BoundsIn(control, bar)).ToArray();
-                        Require(Math.Abs(bounds[0].Left) <= 1 && Math.Abs(bounds[^1].Right - bar.Bounds.Width) <= 1
+                        Require(Math.Abs(bounds[0].Left - MediaStageBar.Inset) <= 1
+                            && Math.Abs(bounds[^1].Right - (bar.Bounds.Width - MediaStageBar.Inset)) <= 1
                             && bounds.Zip(bounds.Skip(1), (left, right) => left.Right <= right.Left + 1).All(fits => fits),
                             $"The stage navigation controls overlapped in {language}/{theme} (bottom={bottom}).");
+                        Require(bar.Position.Text is { Length: > 0 } positionText && !positionText.StartsWith("No.", StringComparison.Ordinal)
+                            && bar.Position.Bounds.Width + 1 >= bar.Position.DesiredSize.Width,
+                            $"The stage position is empty or cut in {language}/{theme} (bottom={bottom}).");
                         if (language == "en")
                             Program.CaptureWindow(window, $"downloads-inspector-stage-{(bottom ? "bottom" : "right")}-{theme.ToLowerInvariant()}.png");
                     }
@@ -299,6 +303,15 @@ internal static class DownloadsInspectorScaleChecks
                 Require(listBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= mediaBounds.Left + 1
                     && mediaBounds.Right <= workspace.Bounds.Width + 1 && mediaBounds.Bottom <= workspace.Bounds.Height + 1,
                     $"The post list and media overlap or overflow at {width} × {height}.");
+                // r87: Downloads › Posts shows the shared stage bar (attachment i / n) under a stage without filmstrip.
+                MediaStageBar splitBar = window.FindControl<Grid>("InspectorSplitPane")!.Children.OfType<MediaStageBar>().Single();
+                Rect splitBarBounds = BoundsIn(splitBar, workspace);
+                Require(splitBar.Name == "InspectorSplitBar" && splitBar.IsEffectivelyVisible
+                    && Math.Abs(splitBarBounds.Height - MediaStageBar.Height40) <= 1
+                    && splitBarBounds.Top >= mediaBounds.Bottom - 1 && splitBarBounds.Bottom <= workspace.Bounds.Height + 1
+                    && splitBar.Position.Text == $"{window.InspectorSplitPosition} / 3",
+                    $"The Posts stage bar is missing, misplaced or miscounted at {width} × {height}.");
+                Require(!pane.StripVisible, $"The Posts stage still shows a filmstrip at {width} × {height}.");
                 Program.CaptureWindow(window, $"downloads-inspector-{width}x{height}-reading.png");
             }
         }

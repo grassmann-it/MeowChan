@@ -268,6 +268,214 @@ public sealed class InspectorRecentPostPolishTests
     });
 
     [Fact]
+    public void SwitchingBetweenSplitAndInlineKeepsAnExistingAllowedThumbnail() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        ResourceId thread = new("fixture", "g", "1");
+        CapturedPost captured = new("2", 1, PostFieldPresence.All);
+        GalleryEntry entry = new(new(thread, fixture.Directory, fixture.Asset.AssetId), fixture.Snapshot,
+            fixture.Asset, captured, fixture.Attachment, false, false);
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" }, SplitMode = true };
+        Window window = new() { Width = 480, Height = 520, Content = list };
+        InspectorRecentPost first = new("1", "Earlier post", "", "Short reply", "Short reply", "");
+        InspectorRecentPost second = new("2", "Post with an image", "", "Short reply", "Short reply", "");
+        Dictionary<string, IReadOnlyList<GalleryEntry>> entries = new() { [second.Id] = [entry] };
+        try
+        {
+            Publish(window, 100);
+            list.SetPosts([first, second]);
+            list.SetThumbnails(entries);
+            list.SetDecodePaused(false);
+            window.Show();
+            ContextGestures.Settle(window);
+            ListBoxItem row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(1));
+            PostMediaView media = row.GetVisualDescendants().OfType<PostMediaView>().Single();
+            Border picture = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostThumbnail");
+            ImageBrush brush = Assert.IsType<ImageBrush>(picture.Background);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return brush.Source is Bitmap;
+            }, "the row thumbnail");
+            Bitmap bitmap = Assert.IsType<Bitmap>(brush.Source);
+            using ScrollWorkProbe work = new();
+            list.SelectedIndex = 1;
+            ContextGestures.Settle(window);
+            Assert.True(picture.IsEffectivelyVisible);
+            Assert.False(media.IsVisible);
+
+            list.SplitMode = false;
+            ContextGestures.Settle(window);
+            Assert.False(picture.IsEffectivelyVisible);
+            Assert.True(media.IsEffectivelyVisible);
+
+            list.SplitMode = true;
+            ContextGestures.Settle(window);
+            Assert.True(picture.IsEffectivelyVisible);
+            Assert.False(media.IsVisible);
+            Assert.Same(bitmap, brush.Source);
+            Assert.Equal(0, work[ScrollWorkProbe.Phase.ThumbnailRequest].Calls);
+
+            list.SetReplies(second.Id, new InspectorReplyList([new(first.Id, "#" + first.Id) { Metadata = first.Metadata, Excerpt = first.Excerpt }], 0));
+            double heightWithReplies = RowHeight();
+            list.SetReplies(second.Id, new InspectorReplyList([], 0));
+            double shortHeight = RowHeight();
+            Assert.True(heightWithReplies > shortHeight);
+
+            list.PreviewAllowed = _ => false;
+            list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>>(entries));
+            Assert.False(picture.IsEffectivelyVisible);
+            Assert.Null(brush.Source);
+
+            var earlier = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(0));
+            Point earlierTop = earlier.TranslatePoint(default, list)!.Value;
+            list.SetPosts([first, second with { ExpandedText = string.Join('\n', Enumerable.Repeat("Longer reply", 12)) }]);
+            Assert.True(RowHeight() > shortHeight);
+            Assert.Equal(earlierTop, earlier.TranslatePoint(default, list)!.Value);
+
+            double RowHeight()
+            {
+                ContextGestures.Settle(window);
+                return Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(1)).Bounds.Height;
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ExpandedPostFitsTheViewportAndWrapsBesideItsMedia() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var image = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        using var clip = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "clip.webm");
+        ResourceId thread = new("fixture", "g", "1");
+        CapturedPost captured = new("1", 0, PostFieldPresence.All);
+        GalleryEntry Medium(ArchiveAttachmentMatchingTests.Fixture fixture, int width, int height, int position = 1) =>
+            new(new(thread, fixture.Directory, fixture.Asset.AssetId), fixture.Snapshot, fixture.Asset, captured,
+                fixture.Attachment with { Width = width, Height = height, Position = position }, false, false);
+
+        GalleryEntry portrait = Medium(image, 540, 960);
+        GalleryEntry landscape = Medium(image, 960, 540);
+        GalleryEntry video = Medium(clip, 540, 960);
+        string longText = string.Join('\n', Enumerable.Repeat("Long text wraps inside the reading column even when the dock is very wide.", 48));
+        (string Text, GalleryEntry[] Media)[] cases =
+        [
+            ("Portrait", [portrait]), ("Landscape", [landscape]), ("Video with another attachment", [video, Medium(image, 960, 540, 2)]),
+            ("Text only", []), (longText, [portrait])
+        ];
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" } };
+        list.VideoController = new ReaderInlineVideoController();
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
+        Window window = new() { Width = 1920, Height = 650, Content = list };
+        TaskCompletionSource<bool> allowDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool>[] held = Enumerable.Range(0, ThumbnailDecodeGate.InspectorPostMediaSlots).Select(_ =>
+            list.PreviewGate.RunAsync(ThumbnailDecodePriority.Image, () => allowDecode.Task, CancellationToken.None)).ToArray();
+        using DockLayoutCycleProbe cycles = new();
+        try
+        {
+            Publish(window, 100);
+            list.SetDecodePaused(false);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            foreach ((string text, GalleryEntry[] entries) in cases)
+            {
+                InspectorRecentPost post = new("1", "Author · 1 minute ago", "", text, text, "") { SummaryNumber = "#1" };
+                list.SetPosts([post], openingPostId: post.Id);
+                list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { [post.Id] = entries });
+                list.SetReplies(post.Id, new InspectorReplyList([new("2", "#2") { Metadata = "Author · just now", Excerpt = "One reply" }], 0));
+                foreach (int width in new[] { 360, 700, 1100, 1880 })
+                foreach (int height in new[] { 300, 600 })
+                {
+                    list.Width = width;
+                    list.Height = height;
+                    ContextGestures.Settle(window);
+                    var row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(0));
+                    var scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+                    var viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+                    Rect InViewport(Control control) => new(control.TranslatePoint(default, viewport)!.Value, control.Bounds.Size);
+                    T Part<T>(string name) where T : Control => row.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+                    Rect header = InViewport(Part<Grid>("RecentPostSummary"));
+                    ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>("RecentPostText");
+                    Rect bodyBounds = InViewport(body);
+                    Rect replies = InViewport(Part<StackPanel>("RecentPostReplies"));
+                    ActionLabelRow actions = Part<ActionLabelRow>("RecentPostActions");
+                    Rect actionBounds = InViewport(actions);
+                    PostMediaView media = Part<PostMediaView>("RecentPostMedia");
+                    Assert.True(replies.Top >= bodyBounds.Bottom - 1 && actionBounds.Top >= replies.Bottom - 1);
+                    if (entries.Length == 0)
+                    {
+                        Assert.False(media.IsVisible);
+                        Assert.InRange(header.Width, row.Bounds.Width - 24, row.Bounds.Width);
+                        Assert.True(bodyBounds.Top >= header.Bottom - 1);
+                    }
+                    else
+                    {
+                        Rect picture = InViewport(Part<Border>("PostMediaPicture"));
+                        Rect cell = media.Cells[0].Bounds;
+                        double aspect = (double)entries[0].Attachment!.Width!.Value / entries[0].Attachment!.Height!.Value;
+                        Assert.Equal(aspect, cell.Width / cell.Height, 6);
+                        Assert.InRange(picture.Height, 1, scroll.Viewport.Height - header.Height + 1);
+                        if (aspect > 1) Assert.True(picture.Width <= .6 * row.Bounds.Width + 1);
+                        if (width >= 700)
+                        {
+                            Assert.InRange(header.Top, picture.Top - 1, picture.Top + 1);
+                            Assert.InRange(bodyBounds.Left, header.Left - 1, header.Left + 1);
+                            Assert.True(header.Left >= picture.Right + WorkspaceMetrics.Space12 - 1);
+                            Assert.InRange(bodyBounds.Width, 359, InspectorPostMediaLayout.PostReadingWidth(body.FontSize) + 1);
+                            if (text == longText) Assert.True(bodyBounds.Height > picture.Height);
+                        }
+                        else
+                        {
+                            Assert.True(picture.Top >= header.Bottom - 1);
+                            Assert.True(bodyBounds.Top >= InViewport(media).Bottom - 1);
+                        }
+                        if (entries.Length > 1)
+                        {
+                            Assert.Equal(new[] { 0, 1 }, media.Filmstrip.AllIndexes);
+                            Assert.True(InViewport(media.Filmstrip).Top >= picture.Bottom);
+                            if (width >= 700) Assert.True(InViewport(media.Filmstrip).Right < bodyBounds.Left);
+                        }
+                    }
+                    if (width == 1880 && height == 600 && text != longText)
+                    {
+                        Rect visible = new Rect(scroll.Viewport).Inflate(1);
+                        Assert.Equal(0, scroll.Offset.Y);
+                        Assert.True(visible.Contains(actionBounds));
+                        Assert.All(actions.Children.OfType<Button>().Where(button => button.IsVisible),
+                            button => Assert.True(visible.Contains(InViewport(button))));
+                        if (media.IsVisible) Assert.True(visible.Contains(InViewport(media)));
+                        if (text == "Portrait")
+                        {
+                            Assert.True(row.Focus(NavigationMethod.Tab));
+                            Tab();
+                            Assert.True(Part<Border>("PostMediaPicture").IsFocused);
+                            Tab();
+                            Assert.True(Assert.Single(Part<StackPanel>("RecentPostReplies").Children.OfType<Button>()).IsFocused);
+                            Tab();
+                            Assert.True(Part<Button>("RecentPostRead").IsFocused);
+                        }
+                    }
+                }
+            }
+            cycles.AssertNoCycles("expanded post viewport matrix");
+        }
+        finally
+        {
+            window.Close();
+            allowDecode.TrySetResult(true);
+            await Task.WhenAll(held);
+        }
+
+        void Tab()
+        {
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+        }
+    });
+
+    [Fact]
     public void RecentPostRowUsesMutedCenteredDisclosureReplyGapsDynamicCardRadiusAndReadIcon() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -317,9 +525,10 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Equal("4244", list.OpenPostId);
             Assert.Equal(VerticalAlignment.Top, disclosure.VerticalAlignment);
 
-            WrapPanel replies = row.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == "RecentPostReplies");
-            Assert.Equal(WorkspaceMetrics.Space4, replies.ItemSpacing);
-            Assert.Equal(WorkspaceMetrics.Space4, replies.LineSpacing);
+            StackPanel replies = row.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "RecentPostReplies");
+            Assert.Equal(WorkspaceMetrics.Space8, replies.Spacing);
+            Grid summary = Assert.Single(row.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "RecentPostSummary");
+            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge, summary.ColumnDefinitions[0].ActualWidth, 0);
             list.SetReplies("4244", new InspectorReplyList(
                 [new("4246", ">>4246"), new("4247", ">>4247"), new("4248", ">>4248")], 1));
 
@@ -334,11 +543,13 @@ public sealed class InspectorRecentPostPolishTests
 
             Border nested = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostNested");
             Assert.True(nested.IsVisible);
-            Assert.Equal(new CornerRadius(6), nested.CornerRadius);
-            Publish(window, 0);
-            Assert.Equal(default, nested.CornerRadius);
-            Publish(window, 150);
-            Assert.Equal(new CornerRadius(9), nested.CornerRadius);
+            Assert.Equal(new Thickness(2, 0, 0, 0), nested.BorderThickness);
+            foreach (int shapeScale in new[] { 0, 150 })
+            {
+                Publish(window, shapeScale);
+                Assert.Equal(default, nested.CornerRadius);
+                Assert.Equal(new Thickness(2, 0, 0, 0), nested.BorderThickness);
+            }
 
             Button read = row.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RecentPostRead");
             Assert.Equal(Texts.T("detail.openRecentPost"), ToolTip.GetTip(read));

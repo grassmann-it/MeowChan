@@ -1,5 +1,8 @@
+using System.Linq;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 
@@ -45,6 +48,43 @@ public sealed class MediaPostDockTests
         Assert.Equal(420, post.Width);
         Assert.True(post.Top > 110);
     }
+
+    [Fact]
+    public void DisclosureSwapsTheExcerptForTheThreadAndKeepsTheStageMounted() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            Grid stage = new();
+            var replies = new MediaPostRepliesView(includeOpening: true);
+            MediaPostDock dock = new(stage, replies);
+            dock.Describe("700102", "/wg/", "Thread title", "30m", 2);
+            dock.SetSummary(3, "The first sentence.");
+            ReaderMediaSidebarLayoutTests.Layout(dock, new Size(320, 420));
+            object? parent = stage.Parent;
+            Assert.NotNull(parent);
+            Grid header = Assert.IsType<Grid>(dock.Disclosure.Content);
+            Assert.Contains(header.Children.OfType<TextBlock>(), text => text.IsVisible && text.Text == "The first sentence.");
+            Assert.DoesNotContain(header.Children.OfType<TextBlock>(), text => text.IsVisible && text.Text == "/wg/");
+            Assert.Equal(40, dock.Disclosure.Bounds.Height);
+            Assert.False(replies.IsVisible);
+            Assert.False(dock.Toggle.IsChecked);
+
+            dock.SetExpanded(true);
+            ReaderMediaSidebarLayoutTests.Layout(dock, new Size(320, 420));
+            Assert.Contains(header.Children.OfType<TextBlock>(), text => text.IsVisible && text.Text == "Thread title");
+            Assert.Contains(header.Children.OfType<TextBlock>(), text => text.IsVisible && text.Text == "30m");
+            Assert.Equal(32, dock.Read.Bounds.Height);
+            Assert.Equal(dock.Read.Bounds.Size, dock.Occurrences.Bounds.Size);
+            Assert.Equal(8, dock.Occurrences.Bounds.Left - dock.Read.Bounds.Right, 0);
+            Assert.True(dock.Toggle.IsChecked);
+            Assert.True(replies.IsVisible);
+            Assert.Same(parent, stage.Parent);
+
+            dock.SetBottom(true);
+            ReaderMediaSidebarLayoutTests.Layout(dock, new Size(900, 320));
+            Assert.Same(parent, stage.Parent);
+            Assert.True(stage.TranslatePoint(default, dock)!.Value.X < replies.TranslatePoint(default, dock)!.Value.X);
+            Assert.Null(replies.Children.OfType<InspectorRecentPostList>().Single().FocusAdorner);
+        });
 
     [Theory]
     [InlineData(ShortcutPlatform.Windows)]

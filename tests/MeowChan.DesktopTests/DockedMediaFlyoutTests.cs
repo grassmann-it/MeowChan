@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -9,6 +10,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -80,8 +82,45 @@ public sealed class DockedMediaFlyoutTests
             double InWindow(Control control) => control.TranslatePoint(default, window)!.Value.X;
         }, duplicateBytes: false, width: width);
 
+    [Fact]
+    public void WhereElseAnchorsInsideMediaAndKeepsTheChosenOccurrence() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, _) =>
+        {
+            page.ApplyLayout(page.PageLayout with { Panel = true, TagList = false, PanelWidth = 420, PanelSide = MediaPanelSide.Right }, save: false);
+            page.RestorePanelDock(MediaSidebarPlacement.Right, AdaptiveMediaDockRules.BottomHeightDefault);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return page.IsPanelShown && page.PanelRow?.Tile.IsGroup == true && page.PostDock is { HasPost: true };
+            }, "the Media dock with two occurrences");
+
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            Button anchor = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaStageOccurrences");
+            // r87: ⧉ is the Occurrences slot of the shared stage bar (shown at 300 DIP and wider).
+            Assert.Same(anchor, page.PostDock!.StageBar.Occurrences);
+            Assert.True(anchor.IsHitTestVisible && anchor.Opacity > 0);
+            var menu = Open();
+            LayoutMenuRow other = Assert.Single(menu.Model!.Interactive, row => row.Kind == LayoutMenuRowKind.Choice && !row.Checked);
+            ContextGestures.Click(menu.ButtonOf(other.Id)!);
+            Assert.Null(page.OccurrencesWindow);
+            menu = Open();
+            Assert.True(menu.Model!.Find(other.Id)!.Checked);
+            RateAndTagWindowFixture.Escape(window);
+            ContextGestures.Settle(window);
+            Assert.False(menu.IsAttachedToVisualTree());
+
+            LayoutMenuPanel Open()
+            {
+                ContextGestures.Click(anchor);
+                FlyoutPresenter presenter = Assert.IsAssignableFrom<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
+                Border frame = Assert.IsType<Border>(presenter.Content);
+                AssertDockPopup(frame, anchor, sidebar, sidebar.PopupHeader, 340);
+                return Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(frame.Child).Content);
+            }
+        }, duplicateBytes: true);
+
     private static Button Star(ReaderMediaSidebar sidebar) => Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(),
-        button => button.Name == "ReaderMediaSidebarRateAndTag" && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        button => AutomationProperties.GetAutomationId(button) == "ReaderMediaSidebarRateAndTag" && button.IsEffectivelyVisible);
 
     internal static async Task CheckFactsAsync(ReaderMediaSidebar sidebar)
     {
@@ -94,6 +133,8 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(sidebar.InfoToggle);
         await BooruTestSupport.WaitAsync(() => sidebar.FactsFlyout.IsOpen && sidebar.FactsFlyout.Body.Bounds.Height > 0,
             "the detached file details");
+        AssertDockPopup(Assert.IsType<Border>(sidebar.FactsFlyout.Content), sidebar.InfoToggle,
+            sidebar.FactsPopupArea ?? sidebar, sidebar.FactsPopupArea == null ? sidebar.PopupHeader : null, 280);
         Assert.DoesNotContain(sidebar.FactsFlyout.Body, sidebar.GetVisualDescendants());
         Assert.Contains(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<SelectableTextBlock>(),
             field => AutomationProperties.GetAutomationId(field) == "ReaderMediaSidebarFactFile");
@@ -102,6 +143,33 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(sidebar.InfoToggle);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         Assert.Equal(frame, sidebar.Frame.Bounds);
+    }
+
+    [Theory]
+    [InlineData(120, false, 156)]
+    [InlineData(450, true, 342)]
+    public void DockPopupFitsThePreferredSideWithAnEightDipGap(int anchorY, bool above, double expectedY)
+    {
+        Rect dock = new(900, 100, 320, 480);
+        Rect anchor = new(1150, anchorY, 28, 28);
+        DockFlyoutPlacement.Plan plan = Assert.IsType<DockFlyoutPlacement.Plan>(DockFlyoutPlacement.Fit(dock, anchor, 800));
+        Assert.Equal(above, plan.Above);
+        Assert.Equal(new Point(900, expectedY), plan.Origin(new Size(280, 100)));
+        Assert.Equal(new Point(1008, expectedY), plan.Origin(new Size(170, 100)));
+    }
+
+    internal static void AssertDockPopup(Control frame, Control anchor, Control region, Control? header, double preferredWidth)
+    {
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(anchor));
+        ContextGestures.Settle(root);
+        DockFlyoutPlacement.Plan plan = Assert.IsType<DockFlyoutPlacement.Plan>(DockFlyoutPlacement.For(anchor, region, header));
+        Rect bounds = PopupContentAssertions.VisibleBounds(frame, root);
+        Point origin = plan.Origin(bounds.Size);
+        Assert.True(bounds.Height > 0);
+        Assert.InRange(Math.Abs(bounds.Width - Math.Min(preferredWidth, plan.Area.Width)), 0, 1);
+        Assert.InRange(Math.Abs(bounds.X - origin.X), 0, 1);
+        Assert.InRange(Math.Abs(bounds.Y - origin.Y), 0, 1);
+        Assert.True(plan.Area.Inflate(1).Contains(bounds));
     }
 
     private static void AssertNoEditor(ReaderMediaSidebar sidebar)
@@ -126,6 +194,11 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(rating.StarButtons[2]);
         await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 3, "the mouse rating to be stored");
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popup.Surface);
+        if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
+        {
+            AssertDockPopup(popup.Frame, star, sidebar, sidebar.PopupHeader, 320);
+            Assert.InRange(Math.Abs(surface.UndoButton.Bounds.Width - surface.StampButton.Bounds.Width), 0, 1);
+        }
         surface.Suggestions = new DelegateQuickTagSuggestions(request =>
             [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Recent, 4)]);
         Button suggestion = Assert.Single(surface.SuggestionButtons);

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
@@ -21,89 +22,110 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private ActionLabelRow _inspectorSplitActions = null!;
-    private Button _inspectorSplitRead = null!, _inspectorSplitGallery = null!, _inspectorSplitQueue = null!, _inspectorSplitMore = null!;
+    private MediaStageBar _inspectorSplitBar = null!;
+    private ArchiveFavoriteButton _inspectorSplitFavorite = null!;
+    private Button _inspectorSplitGallery = null!, _inspectorSplitMore = null!;
     private GalleryEntry? _inspectorSplitActionEntry;
 
+    /// <summary>
+    /// Downloads › Posts uses the same stage bar as Downloads › Media under the same borderless stage (r87): ‹ attachment › · ★ ♡ · … ⤢.
+    /// 💬 is absent here because the post stands beside the stage; Reader, Queue and the file actions are in "…".
+    /// </summary>
     private void InitializeInspectorSplitActions()
     {
-        _inspectorSplitRead = InspectorPreviewActions.Button("InspectorSplitRead", InspectorPreviewAction.Reader,
-            () => InvokeInspectorSplitAction(InspectorPreviewAction.Reader));
+        _inspectorSplitBar = new MediaStageBar("InspectorSplitBar") { Step = delta => StepInspectorSplitStage(delta) };
+        _inspectorSplitFavorite = new ArchiveFavoriteButton { Name = "InspectorSplitFavorite", KeyContext = "media" };
+        AutomationProperties.SetAutomationId(_inspectorSplitFavorite, _inspectorSplitFavorite.Name);
+        _inspectorSplitFavorite.Configure(
+            () => InspectorSplitCurrent is { } entry && InspectorSplitIsCurrent(entry) && !_session.FavoritesUnreadable,
+            () => InspectorSplitCurrent is { } entry && EffectiveArchiveFavorite(entry),
+            () => InspectorSplitCurrent is { } entry
+                ? WriteInspectorMediaFavoriteAsync(entry, FavoriteKeyAction.Toggle, () => InspectorSplitIsCurrent(entry)) : Task.CompletedTask,
+            hold: () => !_isClosing && _session.FavoritesUnreadable ? FavoriteStarHold.Unreadable : FavoriteStarHold.None);
         _inspectorSplitGallery = InspectorPreviewActions.Button("InspectorSplitGallery", InspectorPreviewAction.Gallery,
-            () => InvokeInspectorSplitAction(InspectorPreviewAction.Gallery));
-        _inspectorSplitQueue = InspectorPreviewActions.Button("InspectorSplitQueue", InspectorPreviewAction.Queue,
-            () => InvokeInspectorSplitAction(InspectorPreviewAction.Queue));
-        _inspectorSplitMore = new Button { Name = "InspectorSplitMore", Classes = { "panel-action" } };
-        ContextMenuHost? menu = null;
-        _inspectorSplitMore.AttachedToVisualTree += (_, _) =>
-            menu = ContextMenuHost.Install(_inspectorSplitMore, BuildInspectorSplitMoreMenu, toggle: true);
-        _inspectorSplitMore.Click += (_, e) =>
+            _ => OpenCurrentInspectorSplitGallery(), toolbar: true);
+        _inspectorSplitMore = MediaStageBar.MoreButton("InspectorSplitMore", origin =>
         {
-            e.Handled = true;
-            if (_inspectorSplitActionEntry is not { Post: { } post } entry || !InspectorSplitActionIsCurrent(entry)) return;
-            if (InspectorPostLink(post.PostId) != null) menu?.Activate();
-            else InvokeInspectorSplitAction(InspectorPreviewAction.ShowFile);
-        };
-        // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only). See minireader-actions-opus-2026-12-07.md §1.3.
-        _inspectorSplitActions = new ActionLabelRow
-        {
-            Name = "InspectorSplitActions", IsVisible = false,
-            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0),
-            Children = { _inspectorSplitRead, _inspectorSplitGallery, _inspectorSplitQueue, _inspectorSplitMore }
-        };
-        _inspectorSplitActions.KeyDown += (_, e) =>
+            FlushInspectorSplitFollow();
+            if (InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry)) return BuildInspectorSplitPostMenu();
+            return InspectorSplitMediaMenu(entry, origin, () => InspectorSplitIsCurrent(entry));
+        });
+        _inspectorSplitBar.Attach(MediaStageSlot.Rate, _inspectorSplitRateAndTag);
+        _inspectorSplitBar.Attach(MediaStageSlot.Favorite, _inspectorSplitFavorite);
+        _inspectorSplitBar.Attach(MediaStageSlot.More, _inspectorSplitMore);
+        _inspectorSplitBar.Attach(MediaStageSlot.Enlarge, _inspectorSplitGallery);
+        _inspectorSplitBar.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Tab) return;
-            if (e.KeyModifiers == KeyModifiers.None && ReferenceEquals(e.Source, _inspectorSplitMore))
+            if (e.KeyModifiers == KeyModifiers.None && ReferenceEquals(e.Source, _inspectorSplitGallery))
                 e.Handled = FocusInspectorPreviewTabs();
-            else if (e.KeyModifiers == KeyModifiers.Shift && ReferenceEquals(e.Source, _inspectorSplitRead))
-                e.Handled = InspectorSplitMedia.Focus(NavigationMethod.Tab);
         };
         InspectorSplitPane.RowDefinitions = new RowDefinitions("*,Auto");
-        Grid.SetRow(_inspectorSplitActions, 1);
-        InspectorSplitPane.Children.Add(_inspectorSplitActions);
+        Grid.SetRow(_inspectorSplitBar, 1);
+        InspectorSplitPane.Children.Add(_inspectorSplitBar);
     }
 
     private void DescribeInspectorSplitActions(GalleryEntry? entry)
     {
-        if (entry?.Post is not { } post || InspectorRecentList.IsOpeningPost(post.PostId)) entry = null;
+        // r86: a reply without media still gets its actions on the stage (the row height stays put); r87: through the shared bar.
+        bool hasReply = _inspectorSplitPostId is { } postId && !InspectorRecentList.IsOpeningPost(postId);
+        if (entry?.Post?.PostId != _inspectorSplitPostId) entry = null;
         if (!ReferenceEquals(entry, _inspectorSplitActionEntry)) _inspectorSplitMore.ContextMenu?.Close();
         _inspectorSplitActionEntry = entry;
-        _inspectorSplitActions.IsVisible = entry != null && !InspectorSplitMedia.UsesHorizontalContentLayout;
-        InspectorSplitMedia.Open.IsVisible = entry == null;
-        UpdateInspectorSplitPostActions();
-        if (entry?.Post is not { } currentPost) return;
-        string? blocked = TagQueueActions.BlockedReason(entry);
-        _inspectorSplitQueue.IsEnabled = blocked == null;
-        InspectorPreviewActions.Localize(_inspectorSplitRead, InspectorPreviewAction.Reader);
+        _inspectorSplitBar.IsVisible = entry != null || hasReply;
+        _inspectorSplitGallery.IsVisible = _inspectorSplitFavorite.IsVisible = entry != null;
         InspectorPreviewActions.Localize(_inspectorSplitGallery, InspectorPreviewAction.Gallery);
-        InspectorPreviewActions.Localize(_inspectorSplitQueue, InspectorPreviewAction.Queue, blocked);
-        bool canCopy = InspectorPostLink(currentPost.PostId) != null;
-        if (!canCopy) _inspectorSplitMore.ContextMenu?.Close();
-        InspectorPreviewActions.PresentSecondary(_inspectorSplitMore, InspectorPreviewActions.SingleSecondary(canCopy, hasFile: true));
+        if (_inspectorSplitGallery.Content is IconLabel label) label.Label.IsVisible = false;
+        _inspectorSplitFavorite.Refresh();
+        PresentInspectorSplitPosition();
     }
 
-    private void UpdateInspectorSplitPostActions() =>
-        InspectorRecentList.SplitActionsPostId = _inspectorSplitActions.IsEffectivelyVisible
-            && _inspectorSplitActionEntry is { } entry && InspectorSplitActionIsCurrent(entry) ? entry.Post?.PostId : null;
+    /// <summary>Position of the shown attachment within its post; ‹ › go on to the neighbouring post with media at either end.</summary>
+    private void PresentInspectorSplitPosition()
+    {
+        int index = InspectorSplitPosition, count = InspectorSplitMediaCount;
+        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null);
+        if (count > 0)
+        {
+            _inspectorSplitBar.Previous.IsEnabled = index > 1 || InspectorRecentList.HasMediaPost(-1);
+            _inspectorSplitBar.Next.IsEnabled = index < count || InspectorRecentList.HasMediaPost(1);
+        }
+    }
+
+    /// <summary>‹ › and the arrow keys: the next attachment, then the next post with media; list and stage stay in step.</summary>
+    private bool StepInspectorSplitStage(int delta)
+    {
+        FlushInspectorSplitFollow();
+        int count = InspectorSplitMediaCount;
+        int target = _inspectorSplitIndex + Math.Sign(delta);
+        if (count > 0 && target >= 0 && target < count) return SelectInspectorSplitMedia(target);
+        if (InspectorRecentList.MediaPostEntries(Math.Sign(delta), out string? postId) is not { } entries || postId == null) return false;
+        _inspectorMediaJump = (delta < 0 ? entries[^1] : entries[0]).EntryKey;
+        if (!InspectorRecentList.TryRevealPost(postId, _inspectorMediaJump)) return false;
+        FlushInspectorSplitFollow();
+        return true;
+    }
 
     private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
         && ReferenceEquals(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);
 
-    private ContextMenuBuilder? BuildInspectorSplitMoreMenu()
+    /// <summary>"…" of a reply without media: its post actions (reader, copy link), as r86 kept them on the stage.</summary>
+    private ContextMenu? BuildInspectorSplitPostMenu()
     {
-        if (_inspectorSplitActionEntry is not { Post: { } post } entry || !InspectorSplitActionIsCurrent(entry)) return null;
-        if (InspectorPostLink(post.PostId) == null) return null;
-        return InspectorPreviewActions.Menu(primary: false, hasPost: true, canCopy: true,
-            entry, InvokeInspectorSplitAction, () => InspectorSplitActionIsCurrent(entry));
+        if (_inspectorSplitPostId is not { } postId || InspectorRecentList.IsOpeningPost(postId)) return null;
+        string expected = postId;
+        return InspectorPreviewActions.Menu(primary: true, hasPost: true, canCopy: InspectorPostLink(postId) != null, entry: null,
+            InvokeInspectorSplitAction, () => _inspectorSplitPostId == expected && _inspectorSplitActionEntry == null).Build();
     }
 
     private void InvokeInspectorSplitAction(InspectorPreviewAction action)
     {
-        if (_inspectorSplitActionEntry is { Post: { } post } entry && InspectorSplitActionIsCurrent(entry))
+        if (action == InspectorPreviewAction.Reader && InspectorRecentList.SplitMode
+            && InspectorRecentList.SelectedItem is InspectorRecentPost selected && selected.Id == _inspectorSplitPostId)
+            OpenActions.Start(() => RunInspectorPostActionAsync(action, selected.Id, null, InspectorSplitMedia), "inspector.split-action");
+        else if (_inspectorSplitActionEntry is { Post: { } post } entry && InspectorSplitActionIsCurrent(entry))
             OpenActions.Start(() => RunInspectorPostActionAsync(action, post.PostId, entry, InspectorSplitMedia), "inspector.split-action");
     }
-
     private string? InspectorPostLink(string postId) => LeadThread is { } lead
         ? PostMenuText.Link(lead.Snapshot.Id, lead.Snapshot.Url, postId) : null;
 
@@ -121,7 +143,8 @@ public partial class MainWindow
     }
 
     private ContextMenu BuildInspectorMediaMenu(GalleryEntry entry, Control origin, Func<bool> current,
-        Action openGallery, Action? showInThread, Func<MediaMenuAction, bool>? exclude = null, Func<Task>? rateAndTag = null)
+        Action openGallery, Action? showInThread, Func<MediaMenuAction, bool>? exclude = null, Func<Task>? rateAndTag = null,
+        IReadOnlyList<Control>? extraItems = null)
     {
         bool Current() => !_isClosing && current() && _session.AllowsLocalMediaThread(entry.Key.Thread);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()
@@ -133,7 +156,7 @@ public partial class MainWindow
         if (rateAndTag != null) handlers[MediaMenuAction.RateAndTag] = rateAndTag;
         return MediaSurfaceMenu.Build(MediaMenuSurface.Inspector, MediaMenuTarget.Of(entry), Current, handlers,
             present: MediaFileActions.IsPresent(entry), hasPost: entry.Post != null,
-            hasProviderPost: GalleryProviderPostUrl(entry) != null, exclude: exclude,
+            hasProviderPost: GalleryProviderPostUrl(entry) != null, exclude: exclude, extraItems: extraItems,
             configure: facts => ResolvedMediaMenuFacts(facts, entry));
     }
 

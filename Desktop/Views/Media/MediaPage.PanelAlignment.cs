@@ -1,5 +1,6 @@
 using Avalonia;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -10,6 +11,7 @@ public sealed partial class MediaPage
 {
     private void AlignPanel(ReaderMediaSidebar panel, bool panelRight, double edge)
     {
-        panel.Margin = panelRight ? new Thickness(0, 0, edge, 0) : new Thickness(edge, 0, 0, 0);
+        double bottom = DesignTokenRuntime.Current(ActualThemeVariant).Layout.SpaceControlGap;
+        panel.Margin = panelRight ? new Thickness(0, 0, edge, bottom) : new Thickness(edge, 0, 0, bottom);
     }
 }

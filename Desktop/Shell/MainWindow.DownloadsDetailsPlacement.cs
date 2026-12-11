@@ -123,8 +123,9 @@ public partial class MainWindow
 
         RowDefinitions rows = WorkspaceContentGrid.RowDefinitions;
         double listMinimum = bottom ? Math.Min(_downloadsDetailsListMinimum, Math.Max(0, _downloadsDetailsAvailable - fit.Height)) : 0;
-        rows[0].MinHeight = fit.ListHidden ? 0 : Math.Max(listMinimum, feedbackListMinimum);
-        rows[0].Height = fit.ListHidden ? new GridLength(0) : GridLength.Star;
+        double intakeHeight = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
+        rows[0].MinHeight = fit.ListHidden ? 0 : intakeHeight + Math.Max(listMinimum, feedbackListMinimum);
+        rows[0].Height = fit.ListHidden ? GridLength.Auto : GridLength.Star;
         DownloadsPanel.IsVisible = !fit.ListHidden;
         double grip = bottom && !fit.ListHidden ? Math.Min(DetailsDockRules.Grip, fit.Height) : 0;
         rows[1].Height = new GridLength(grip);

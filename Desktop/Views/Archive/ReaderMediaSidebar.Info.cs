@@ -72,6 +72,8 @@ internal sealed partial class ReaderMediaSidebar
     private readonly ScrollViewer _expandedRows = new() { Name = "ReaderMediaSidebarExpanded", IsVisible = false,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     internal MediaFactsFlyout FactsFlyout { get; } = new("ReaderMediaSidebarFacts");
+    internal Control? FactsPopupArea { get; set; }
+    internal Control PopupHeader => _headBar;
     private readonly Border _dockedExpansion = new();
     // The Tagging page opens its hover expansion above the picture and above native video.
     // The class carries the fill and the edge; the shadow sits on this popup child, never on the in-window overlay class.
@@ -193,6 +195,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (id == "media.sidebar.autohide")
         {
+            if (_dockStageHeader) return null;
             ToggleAutoHide();
             return wasShown ? null : CommandCatalog.Label(id) + " · " +
                 Texts.T(_infoPreferences.MediaSidebarAutoHide ? "workview.column.on" : "settings.reader.mediaSidebarInfo.off");
@@ -208,7 +211,12 @@ internal sealed partial class ReaderMediaSidebar
     internal void ToggleDetails()
     {
         RevealBars();
-        if (!_postWithoutMedia && _fileName.Length > 0) FactsFlyout.Toggle(InfoToggle, _infoPreferences.MediaSidebarInfoMaximumShare);
+        if (!_postWithoutMedia && _fileName.Length > 0)
+        {
+            TopLevel.GetTopLevel(this)?.UpdateLayout();
+            FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
+                _infoPreferences.MediaSidebarInfoMaximumShare);
+        }
         else InfoToggle.IsChecked = false;
     }
 
@@ -235,6 +243,7 @@ internal sealed partial class ReaderMediaSidebar
         _settingsMenu.OverlayInputPassThroughElement = SettingsButton;
         _settingsMenu.Opening += (_, _) =>
         {
+            autoHide.IsVisible = !_dockStageHeader;
             RefreshCheck(autoHide, "media.sidebar.autohide", CommandCatalog.Label("media.sidebar.autohide"), _infoPreferences.MediaSidebarAutoHide);
             RefreshPlacementMenuItems();
         };
@@ -291,6 +300,24 @@ internal sealed partial class ReaderMediaSidebar
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetHelpText(item, tip);
         }
+    }
+
+    internal void ConfigureMediaDockMenu(Func<LayoutMenuModel> model, Action<LayoutMenuRow> apply)
+    {
+        SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
+        List<Control> layoutItems = [];
+        _settingsMenu.Opening += (_, _) =>
+        {
+            foreach (Control old in layoutItems) _settingsMenu.Items.Remove(old);
+            layoutItems.Clear();
+            if (ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel())?.ItemsSource
+                is IEnumerable<Control> items)
+                layoutItems.AddRange(items);
+            layoutItems.Add(new Separator());
+            for (int index = 0; index < layoutItems.Count; index++)
+                _settingsMenu.Items.Insert(index, layoutItems[index]);
+        };
+        _settingsMenu.Opened += (_, _) => _settingsMenu.Popup.Child?.Classes.Set("dock-layout-menu", true);
     }
 
     internal void ConfigurePostOccurrenceOverflow(Func<bool> visible, Action open)
@@ -629,7 +656,7 @@ internal sealed partial class ReaderMediaSidebar
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
     internal bool FitDockFrame { get; init; }
 
-    private bool UseOverlayBars => (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
+    private bool UseOverlayBars => !_dockStageHeader && (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
     private bool DockFoot => (_isBottomDock && _rateAndTag == null && !_stageFacts) || !UseOverlayBars || Pinned && !FitDockFrame;
@@ -743,8 +770,9 @@ internal sealed partial class ReaderMediaSidebar
             head.Children.Add(_headBar);
             head.Children.Add(_closeFace);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
-            _headBar[!BackgroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
-            _card.Margin = overlay || _frameOnly ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
+            _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
+            // r87: a dock stage starts directly under its header (design 2.3, no inset).
+            _card.Margin = overlay || _frameOnly || _dockStage ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
         if (moveDetails)
         {
@@ -764,10 +792,10 @@ internal sealed partial class ReaderMediaSidebar
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
         if (focused != null) RestoreDockFocus(focused, focusMethod);
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
-        if (_mediaPostDock != null)
+        if (_dockStageHeader)
         {
-            _headBar.Padding = new Thickness(12, 0, 4, 0);
-            _closeFace.Margin = new Thickness(0, 0, 4, 0);
+            _headBar.Padding = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space4, 0);
+            _headBar.CornerRadius = default;
             _card.Margin = default;
             return;
         }
@@ -837,8 +865,9 @@ internal sealed partial class ReaderMediaSidebar
     {
         _header.Localize();
         CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
-        ToolTip.SetTip(SettingsButton, Texts.T("media.sidebar.settings"));
-        AutomationProperties.SetName(SettingsButton, Texts.T("media.sidebar.settings"));
+        string menu = Texts.T(_mediaPostDock == null ? "media.sidebar.settings" : "media.layout.name");
+        ToolTip.SetTip(SettingsButton, menu);
+        AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
         CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
         LocalizeBottomActions();
@@ -850,14 +879,14 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_frameOnly && !_stageFacts) return;
         ApplyContentColumns();
-        _headBar.IsVisible = !_frameOnly && !_overlayHidden;
-        _closeFace.IsVisible = !_frameOnly;
+        _headBar.IsVisible = _dockStageHeader || !_frameOnly && !_overlayHidden;
+        _closeFace.IsVisible = !_frameOnly && !_dockStageHeader;
         _details.IsVisible = !UsesTagFlyout && (DockFoot || !_overlayHidden) && _fileName.Length > 0;
         _infoBar.IsVisible = !UsesTagFlyout && !_horizontalContentApplied;
         _tagsReadNotice.IsVisible = !UsesTagFlyout && _tagsReadNotice.Text?.Length > 0;
         _headerFavorite.IsVisible = _rateAndTag == null && !_frameOnly && !_postWithoutMedia;
         bool hasMedia = !_postWithoutMedia && _fileName.Length > 0;
-        InfoToggle.IsVisible = hasMedia;
+        InfoToggle.IsVisible = hasMedia && (!_dockStage || _bitmap != null || _factPlayer != null);
         if (hasMedia && _showFactsWhenReady)
         {
             _showFactsWhenReady = false;

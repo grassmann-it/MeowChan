@@ -88,20 +88,22 @@ public sealed class EmptyStateStyleTests
         Assert.Contains("ArchiveNoMediaState.Title =", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs")));
         Assert.Contains("UpdateArchiveSelectHint();", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
         Assert.Contains("_emptyState.Title =", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.cs")));
-        Assert.Contains("EmptyActionKey = \"emptyState.media.selectFirst\"", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs")));
+        Assert.Contains("panel.UseQuietEmptyState();", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs")));
         Assert.Contains("SetupEmptyState.IsCompact = true;", File.ReadAllText(Root("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
     }
 
     [Fact]
-    public void TheMediaPanelOffersAnExecutableActionForEveryEmptyState()
+    public void IconStatesUseTheCenterColumnAndQuietStageTokens()
     {
-        string panel = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs"));
-        Assert.Contains("_panel.EmptyActionEnabled = true;", panel);
-        Assert.DoesNotContain("EmptyActionEnabled = _shown.Count > 0", panel);
-        Assert.Contains("ActiveFilterCount > 0 ? \"media.filter.reset\" : \"media.refresh\"", panel);
-        Assert.Contains("else if (ActiveFilterCount > 0) ResetFilters();", panel);
-        Assert.Contains("else BuildTask = BuildAsync(force: true);", panel);
-        Assert.Contains("RunPanelEmptyAction()", panel);
+        const string state = "controls|WorkspaceEmptyState.workspace-empty-icon-state";
+        const string icon = "Border.workspace-empty-icon";
+        Assert.Equal("Stretch", Setting(state, "HorizontalAlignment"));
+        Assert.Equal("{DynamicResource Workspace.Layout.Space.ControlGap}", Setting(state, "Spacing"));
+        Assert.Equal("{DynamicResource Workspace.Raised}", Setting(icon, "Background"));
+        Assert.Equal("{StaticResource Workspace.Size.EmptyStateIcon}", Setting(icon, "Width"));
+        Assert.Equal("{DynamicResource Workspace.Type.Subtitle.Size}", Setting(state + " TextBlock.workspace-empty-title", "FontSize"));
+        Assert.Equal("{DynamicResource Workspace.Type.BodyStrong.Size}",
+            Setting("controls|WorkspaceEmptyState.workspace-empty-quiet TextBlock.workspace-empty-title", "FontSize"));
     }
 
     private static IEnumerable<XElement> Styles() => XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(A + "Style");

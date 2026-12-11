@@ -438,6 +438,7 @@ internal sealed partial class GalleryViewer
     internal void ConfigureFilmstripLocalPreview(LocalPreviewPolicy policy)
     {
         _filmstrip.LocalPreviewSettingsChanged += RefreshFilmstripPrivacyMenu;
+        _filmstrip.LocalPreviewSettingsChanged += RefreshBackdropPrivacy;
         _filmstrip.SetLocalPreviewPolicy(policy);
     }
 

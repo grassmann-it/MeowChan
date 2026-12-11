@@ -45,7 +45,12 @@ public partial class ArchivePage
     private bool _galleryReturnOffered;
     internal bool CanReturnToGallery => GalleryReturn != null && _galleryReturnOffered && !_ended;
     internal void ReturnToGalleryByShortcut() { if (CanReturnToGallery) GalleryReturn?.Invoke(); }
-    internal void ShowGalleryReturn(bool visible) { _galleryReturnOffered = visible; ArchiveGalleryReturn.IsVisible = visible; }
+    internal void ShowGalleryReturn(bool visible)
+    {
+        _galleryReturnOffered = visible;
+        ArchiveGalleryReturn.IsVisible = visible;
+        UpdateReaderOriginChrome();
+    }
     private void OnGalleryReturnClick(object? sender, RoutedEventArgs e) => GalleryReturn?.Invoke();
     internal ThreadMediaPositions? ThreadMediaForGallery(IReadOnlyList<GalleryEntry> entries) =>
         !_archiveFavoritesOnly && _mediaRatingFilter == 0 && _thread is { } thread

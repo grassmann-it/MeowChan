@@ -86,10 +86,9 @@ public sealed class BooruGalleryToolbarLabelsTests
             ContextGestures.Click(panelMore);
             ContextMenu panelPopup = Assert.IsType<ContextMenu>(panelMore.ContextMenu);
             MenuItem[] panelItems = panelPopup.Items.OfType<MenuItem>().ToArray();
-            Assert.Equal(new[] { "BooruGalleryOpenWindow", "window.fullscreen", "media.menu.reverseSearch" },
+            Assert.Equal(new[] { BooruWorkbenchView.MenuCopyLink, BooruWorkbenchView.MenuOpenPost,
+                    "BooruGalleryOpenWindow", "window.fullscreen", "media.menu.reverseSearch" },
                 panelItems.Select(AutomationProperties.GetAutomationId));
-            Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruPanelBooruOpenPost:103").IsEffectivelyVisible);
-            Assert.True(SidePanelDesignTests.ById<Button>(page, "BooruPanelBooruCopyLink:103").IsEffectivelyVisible);
 
             // A stale panel menu does nothing after the post changed or another tab is shown.
             page.View.Gallery.Move(-1);

@@ -16,17 +16,17 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Allocates the post area without moving the stage or its video surface in the visual tree.</summary>
 internal sealed class MediaPostDock : Panel
 {
-    internal const double HeaderHeight = 40;
-    private const double BottomPostMinimum = 340;
+    internal const double HeaderHeight = DockStageMetrics.BandHeight;
+    private const double BottomPostMinimum = DockStageMetrics.BottomPostMinimumWidth;
     private const double BottomStageMinimum = 296;
     private readonly Grid _stage;
     private readonly Grid _post = new() { RowDefinitions = new("Auto,*,Auto"), ClipToBounds = true };
     private readonly Grid _foot = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8,
-        Margin = new Thickness(12, 8, 12, 12) };
+        Margin = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8, WorkspaceMetrics.Space12, WorkspaceMetrics.Space12) };
     private readonly Button _summary = new()
     {
         Name = "MediaPostDisclosure", Height = HeaderHeight, Classes = { "ghost", "media-post-disclosure" },
-        Padding = new Thickness(12, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Stretch
+        Padding = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space4, 0), HorizontalAlignment = HorizontalAlignment.Stretch
     };
     private readonly TextBlock _number = SingleLine("media-post-small", "workspace-status-active");
     private readonly TextBlock _board = SingleLine("workspace-meta", "media-post-small");
@@ -38,34 +38,39 @@ internal sealed class MediaPostDock : Panel
     private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronUp);
     private (string? Id, string Board, string Title, string Age, int Occurrences)? _description;
     private int? _replyCount;
+    private string? _excerpt;
     private bool _expanded, _bottom;
 
     internal MediaPostDock(Control stage, MediaPostRepliesView replies)
     {
         Replies = replies;
+        // The stage fills row 0 (Tom's R50 finding: a leftover Grid.Row=1 put the picture into the bar's row, the bar floated over
+        // the picture and a gap stayed on top); the bar is its own 40 DIP row under the picture.
         Grid.SetRow(stage, 0);
+        Grid.SetRowSpan(stage, 1);
         Grid.SetRow(StageBar, 1);
         _stage = new Grid { RowDefinitions = new("*,Auto"), Children = { stage, StageBar }, ClipToBounds = true };
         _post[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
         _title.Classes.Add("media-post-title");
         _number.FontWeight = FontWeight.SemiBold;
-        var chipContents = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
+        var chipContents = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
             VerticalAlignment = VerticalAlignment.Center, Children = { CommandBindings.NamedIcon("message-square", 12), _count } };
+        _message.Classes.Add("media-post-glyph");
         _count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
-        _chip = new Border { Height = 20, Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Center,
+        _chip = new Border { Height = WorkspaceMetrics.IconTitle, Padding = new Thickness(WorkspaceMetrics.Space8, 0), VerticalAlignment = VerticalAlignment.Center,
             Child = chipContents, [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ChipFill"),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill") };
         Grid header = new() { ColumnDefinitions = new("Auto,Auto,Auto,*,Auto,Auto,Auto") };
-        _message.Margin = new Thickness(0, 0, 8, 0);
-        _number.Margin = _board.Margin = new Thickness(0, 0, 8, 0);
-        _chip.Margin = _age.Margin = new Thickness(8, 0, 4, 0);
+        _message.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
+        _number.Margin = _board.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
+        _chip.Margin = _age.Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space4, 0);
         Add(header, _message, 0);
         Add(header, _number, 1);
         Add(header, _board, 2);
         Add(header, _title, 3);
         Add(header, _age, 4);
         Add(header, _chip, 5);
-        _chevron.Width = 28;
+        _chevron.Width = DockStageMetrics.CompactControl;
         Add(header, _chevron, 6);
         _summary.Content = header;
         _summary.Click += (_, _) => ToggleRequested?.Invoke();
@@ -77,7 +82,7 @@ internal sealed class MediaPostDock : Panel
         Add(_foot, Read, 0);
         Add(_foot, Occurrences, 1);
         Grid.SetRow(replies, 1);
-        replies.Margin = new Thickness(12, 0);
+        replies.Margin = new Thickness(WorkspaceMetrics.Space12, 0);
         Grid.SetRow(_foot, 2);
         _post.Children.AddRange([_summary, replies, _foot]);
         Read.Classes.Add("media-post-footer-action");
@@ -87,15 +92,11 @@ internal sealed class MediaPostDock : Panel
         Describe(null, string.Empty, string.Empty, string.Empty, 0);
     }
 
-    internal Grid StageBar { get; } = new()
-    {
-        Name = "MediaPostStageBar", Height = HeaderHeight, Margin = new Thickness(4, 0),
-        ColumnDefinitions = new("Auto,Auto,Auto,12,Auto,Auto,Auto,Auto,*,Auto")
-    };
+    internal MediaStageBar StageBar { get; } = new("MediaPostStageBar", "MediaStage");
     internal ToggleButton Toggle { get; } = new()
     {
         Name = "MediaPostToggle", Classes = { "ghost", "media-post-stage-button", "icon-only" },
-        Width = 32, Height = 32, MinWidth = 0, Padding = default, VerticalAlignment = VerticalAlignment.Center
+        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, MinWidth = 0, Padding = default, VerticalAlignment = VerticalAlignment.Center
     };
     internal Button Read { get; } = FooterButton("MediaPostRead");
     internal Button Occurrences { get; } = FooterButton("MediaPostOccurrences");
@@ -131,26 +132,26 @@ internal sealed class MediaPostDock : Panel
         _description = description;
         _number.Text = postId == null ? string.Empty : "#" + postId;
         _board.Text = board;
-        _title.Text = title;
         _age.Text = age;
         Occurrences.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
             Children = { CommandBindings.NamedIcon("copy"), SingleLine("workspace-body-text", text: occurrences.ToString("N0")) } };
-        ToolTip.SetTip(_title, title);
         Localize();
         if (hadPost != HasPost) InvalidateMeasure();
     }
 
-    internal void SetCount(int? count)
+    internal void SetSummary(int? count, string? excerpt = null)
     {
         _replyCount = count;
+        _excerpt = excerpt;
         UpdateDisclosure();
     }
 
     internal void Localize()
     {
         string hint = CommandBindings.Tooltip("media.post.toggle", keyContext: "media");
-        ThreadLabel.Text = Texts.T("media.post.read");
-        AutomationProperties.SetName(Read, ThreadLabel.Text);
+        ThreadLabel.Text = Texts.T("media.post.thread");
+        AutomationProperties.SetName(Read, Texts.T("media.post.read"));
+        ToolTip.SetTip(Read, Texts.T("media.post.read"));
         AutomationProperties.SetName(Occurrences, Texts.T("media.occurrences"));
         ToolTip.SetTip(Occurrences, Texts.T("media.occurrences"));
         ToolTip.SetTip(Toggle, hint);
@@ -165,13 +166,16 @@ internal sealed class MediaPostDock : Panel
         Replies.IsVisible = _foot.IsVisible = expanded;
         _number.Classes.Set("media-post-small", !expanded);
         _number.Classes.Set("media-post-number-open", expanded);
+        _title.Text = expanded ? _description?.Title : _excerpt;
+        ToolTip.SetTip(_title, _title.Text);
+        _board.IsVisible = expanded;
         _age.IsVisible = expanded && !string.IsNullOrEmpty(_age.Text);
         _message.IsVisible = !expanded;
         _chip.IsVisible = !expanded && _replyCount.HasValue;
         _count.Text = _replyCount?.ToString("N0");
         _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
         Toggle.IsChecked = expanded;
-        string label = string.Join(" · ", _number.Text, _board.Text, _title.Text,
+        string label = string.Join(" · ", _number.Text, expanded ? _board.Text : null, _title.Text,
             _replyCount is { } count ? Texts.Count("media.post.replyCount", count) : null).TrimEnd(' ', '·');
         AutomationProperties.SetName(_summary, label);
         ToolTip.SetTip(_summary, label);
@@ -184,10 +188,10 @@ internal sealed class MediaPostDock : Panel
         if (SplitBottom(size, bottom))
         {
             double width = Math.Min(size.Width - WorkspaceMetrics.Space8 - BottomStageMinimum,
-                Math.Max(BottomPostMinimum, (windowWidth ?? size.Width) * 0.36));
+                Math.Max(BottomPostMinimum, (windowWidth ?? size.Width) * DockStageMetrics.BottomPostWidthShare));
             return new(size.Width - width, 0, width, size.Height);
         }
-        double height = Math.Floor(size.Height * 0.56);
+        double height = Math.Floor(size.Height * DockStageMetrics.SidePostHeightShare);
         return new(0, size.Height - height, size.Width, height);
     }
 
@@ -233,7 +237,7 @@ internal sealed class MediaPostDock : Panel
 
     private static Button FooterButton(string name) => new()
     {
-        Name = name, Height = 32, Classes = { "ghost" }, MinWidth = 0,
+        Name = name, Height = WorkspaceMetrics.InputHeight, Classes = { "ghost" }, MinWidth = 0,
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center
     };
 }

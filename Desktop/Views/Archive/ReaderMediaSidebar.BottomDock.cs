@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -55,16 +56,31 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void AttachMediaPostDock(Func<Control, Button, Button, Button, MediaPostDock> create)
     {
-        _header.UseMediaStageHeader(_rateAndTagButton, _headerFavorite, Open);
+        UseDockStage();
+        UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
         _headerFavorite.SetCaption(null);
         int index = _layout.Children.IndexOf(_bottomColumns);
         _layout.Children.RemoveAt(index);
+        Grid.SetRow(_bottomColumns, 0);
         _mediaPostDock = create(_bottomColumns, _rateAndTagButton, _headerFavorite, Open);
         Grid.SetRow(_mediaPostDock, 1);
         _layout.Children.Insert(index, _mediaPostDock);
         _edge.IsVisible = false;
         PositionBars();
+    }
+
+    private void UseDockStageHeader(params Button[] stageActions)
+    {
+        if (_closeFace.Child is ThemeVariantScope scope) scope.Child = null;
+        _closeFace.Child = null;
+        _header.RestoreClose(Close);
+        _header.UseMediaStageHeader(stageActions);
+        SettingsButton.Classes.Add("ghost");
+        SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
+        _dockStageHeader = true;
         _headBar[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Panel");
+        PositionBars();
+        UpdateInfoLayout();
     }
 
     internal void DescribeMediaHeader(string? location)

@@ -65,7 +65,12 @@ internal sealed partial class GalleryViewer
         ? _video!.SourceSize
         : _info is { Width: > 0, Height: > 0 } info ? (info.Width, info.Height) : null;
 
-    private Size ViewportSize => IsVideoView ? _video!.SurfaceSize : _viewport.Bounds.Size;
+    private double PictureInset => _externalChrome ? 0 : WorkspaceMetrics.Space16;
+
+    private Size ViewportSize => IsVideoView ? _video!.SurfaceSize : InsetPictureSize(_viewport.Bounds.Size, PictureInset);
+
+    internal static Size InsetPictureSize(Size viewport, double inset) =>
+        new(Math.Max(0, viewport.Width - 2 * inset), Math.Max(0, viewport.Height - 2 * inset));
 
     /// <summary>The scene of the shown medium, or null while there is nothing to place (no decode yet, no video frame yet).</summary>
     private GalleryViewGeometry? CurrentGeometry => MediaSize is { } size

@@ -102,7 +102,7 @@ internal static class ManualImportChecks
                     await UntilAsync(() => page.BuildTask.IsCompleted && page.ShownEntries.Count == 2);
                     Require(page.ShownEntries.All(entry => entry.ImportItemId != null && entry.Thread == outcome.Batch.Thread && entry.LocalSlot != null),
                         "The Media page does not show exactly the batch's imported files.");
-                    page.ApplyLayoutChoice(new(page.PageLayout with { Panel = true }, MediaSidebarPlacement.Bottom, 280), save: false);
+                    page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout with { Panel = true }, MediaSidebarPlacement.Bottom, 280), save: false);
                     page.Grid.SelectedIndex = 0;
                     await UntilAsync(() => page.IsPanelShown && page.PanelRow?.Entry.ImportItemId != null && page.PostDock != null);
                     Require(!page.PostDock!.Disclosure.IsEffectivelyVisible && page.PostDock.Replies.LoadTask == null,

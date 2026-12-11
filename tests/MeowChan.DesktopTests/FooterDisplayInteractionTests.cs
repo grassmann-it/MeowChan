@@ -208,6 +208,43 @@ public sealed class FooterDisplayInteractionTests
         finally { session.BeforeFinalWriteIoForTests = null; }
     });
 
+    [Theory]
+    [InlineData(1380, 104)]
+    [InlineData(1100, 104)]
+    [InlineData(900, 84)]
+    public void TheFooterUsesEqualSlotsAndSpaceBetweenGroups(double windowWidth, double slotWidth) =>
+        WithWindow((window, _, _, _) =>
+        {
+            BooruReviewTestPlatform.Resize(window, windowWidth);
+            window.UpdateLayout();
+            Border footer = Find<Border>(window, "WorkspaceNavigation");
+            Border title = Find<Border>(window, "WorkspaceTitleBarFrame");
+            StackPanel buttons = Find<StackPanel>(window, "WorkspaceNavigationButtons");
+            Assert.Equal(40d, footer.Bounds.Height);
+            Assert.Equal(40d, title.Bounds.Height);
+            Assert.Equal(default, title.BorderThickness);
+            Assert.Equal(default, footer.BorderThickness);
+            Assert.Equal(0d, buttons.Spacing);
+            Button[] visible = buttons.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
+            Assert.Contains(visible, button => button.Name == "DownloadsNavigationButton");
+            Assert.Contains(visible, button => button.Name == "SettingsNavigationButton");
+            Assert.All(visible, button =>
+            {
+                Assert.Equal(slotWidth, button.Bounds.Width);
+                Assert.Equal(40d, button.Bounds.Height);
+            });
+            Border[] gaps = buttons.Children.OfType<Border>().Where(gap => gap.IsVisible).ToArray();
+            Assert.NotEmpty(gaps);
+            Assert.All(gaps, gap =>
+            {
+                Assert.Equal(16d, gap.Bounds.Width);
+                Assert.Null(gap.Background);
+            });
+            Button active = Assert.Single(visible, button => button.Classes.Contains("selected"));
+            Assert.Equal(new Thickness(0, 0, 0, 2), active.BorderThickness);
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public void AtNarrowWidthsLiveRatesStayInTheTitleBarTooltipAndOpenStatistics() => WithWindow(async (window, session, source, clock) =>
     {
@@ -221,7 +258,7 @@ public sealed class FooterDisplayInteractionTests
         AssertNavigationOnly(window);
 
         Find<StackPanel>(window, "ContinueReadingGroup").IsVisible = true;
-        BooruReviewTestPlatform.Resize(window, 800);
+        BooruReviewTestPlatform.Resize(window, 540);
         Assert.True(header.IsEffectivelyVisible && icon.IsEffectivelyVisible);
         Assert.False(rates.IsEffectivelyVisible);
         AssertNavigationOnly(window);

@@ -139,17 +139,17 @@ public sealed class DownloadsLightModeThemingTests
                     ApplyTheme(window, variant);
 
                     Color panelBg = ReadBrushColor(window, "Workspace.Panel");
-                    Color subtleFg = ReadBrushColor(window, "Workspace.SubtleText");
+                    Color mutedFg = ReadBrushColor(window, "Workspace.Muted");
                     Color warningFg = ReadBrushColor(window, "Workspace.Warning");
                     Color warningBg = ReadBrushColor(window, "Workspace.WarningSurface");
                     Color statsNetwork = ReadBrushColor(window, "Workspace.Stats.Network");
                     Color statsNetworkSurface = ReadBrushColor(window, "Workspace.Stats.NetworkSurface");
 
-                    // Idle download badge stays opaque and uses SubtleText (>= 4.5:1 on Panel).
+                    // Idle download badge stays opaque and uses Muted (>= 4.5:1).
                     Assert.Equal(1, downloadBadge.Opacity);
                     Assert.Contains("titlebar-badge-idle", downloadBadge.Classes);
                     Color idleDownloadFg = Assert.IsAssignableFrom<ISolidColorBrush>(downloadCount.Foreground).Color;
-                    Assert.Equal(subtleFg, idleDownloadFg);
+                    Assert.Equal(mutedFg, idleDownloadFg);
                     Assert.True(ContrastRules.Contrast(ThemePalette.Hex(idleDownloadFg), ThemePalette.Hex(panelBg)) >= 4.5,
                         $"{variant}: idle titlebar download badge contrast below WCAG AA.");
 

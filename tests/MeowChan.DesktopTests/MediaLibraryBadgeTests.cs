@@ -267,7 +267,8 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Border check = Assert.Single(slot.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelected");
             Border ring = Assert.Single(frame.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelectedRing");
             Assert.Equal(new Rect(slot.Bounds.Size), badges.Bounds);
-            Assert.True(check.IsVisible && ring.IsVisible);
+            Assert.True(check.IsVisible);
+            Assert.Equal(1d, ring.Opacity);
             Assert.Equal(new Thickness(2), ring.BorderThickness);
             Assert.Equal(new CornerRadius(0), ring.CornerRadius);
             Assert.Equal(frame.Bounds.Width, ring.Bounds.Width, 1);
@@ -345,21 +346,38 @@ public sealed class MediaLibraryBadgeTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheSelectionRingUsesTheAccentInBothThemesAndStaysSquare(bool dark) => BooruComponentDispatcher.Run(() =>
+    public void TheSelectionRingRetainsItsInnerGapAndTracksGridFocusInBothThemes(bool dark) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaLibraryTileView view = new() { DataContext = Row(Entry()) };
-        Window window = new() { Width = 500, Height = 400, Content = new ListBoxItem { Content = view, IsSelected = true },
+        ListBoxItem item = new() { Content = view, Focusable = true };
+        ListBox grid = new() { Classes = { "media-tile-grid" }, Items = { item }, SelectedIndex = 0 };
+        Button outside = new() { Content = "Other pane" };
+        Window window = new() { Width = 500, Height = 400, Content = new StackPanel { Children = { outside, grid } },
             RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
         try
         {
             window.Show();
             window.UpdateLayout();
             Border ring = Assert.Single(view.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelectedRing");
-            Color accent = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, "Workspace.Accent")!).Color;
-            Assert.Equal(accent, Assert.IsAssignableFrom<ISolidColorBrush>(ring.BorderBrush).Color);
+            Color Token(string key) => Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, key)).Color;
+            Color Stroke(Border border) => Assert.IsAssignableFrom<ISolidColorBrush>(border.BorderBrush).Color;
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Equal(Token("Workspace.Muted"), Stroke(ring));
             Assert.Equal(new CornerRadius(0), ring.CornerRadius);
             Assert.Equal(new Thickness(2), ring.BorderThickness);
+            Border gap = Assert.IsType<Border>(ring.Child);
+            Assert.Equal(new Thickness(1), gap.BorderThickness);
+            Assert.Equal(Token("Workspace.Elevation.E0"), Stroke(gap));
+            Assert.Equal(1d, ring.Opacity);
+
+            Assert.True(item.Focus(NavigationMethod.Pointer));
+            Assert.Equal(Token("Workspace.SelectionBorder"), Stroke(ring));
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.True(item.Focus(NavigationMethod.Tab));
+            Assert.Equal(Token("Workspace.FocusRing"), Stroke(ring));
+            Assert.Null(grid.FocusAdorner);
         }
         finally { window.Close(); }
     });
@@ -465,8 +483,7 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 Assert.Equal(gap / 2d, cells[index].Bottom - frames[index].Bottom, 6);
             }
 
-            // Selection fills the container and shows the tile's own ring: no bar, no other padding, nothing moves.
-            Color accentSurface = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, "Workspace.AccentSurface")).Color;
+            // Selection shows the tile ring and preserves cell geometry.
             containers[0].IsSelected = true;
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
@@ -474,12 +491,12 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Assert.True(containers[0].IsSelected);
             Assert.Equal(default, containers[0].BorderThickness);
             Assert.Equal(default, containers[0].Padding);
-            Assert.Equal(accentSurface, Assert.IsAssignableFrom<ISolidColorBrush>(containers[0].Background).Color);
+            Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(containers[0].Background).Color);
             Assert.Equal(default, containers[1].BorderThickness);
             Assert.Equal(default, containers[1].Padding);
             Assert.Equal(default, containers[2].BorderThickness);
             Border ring = Assert.Single(Frame(0).GetVisualDescendants().OfType<Border>(), border => border.Name == "MediaTileSelectedRing");
-            Assert.True(ring.IsVisible);
+            Assert.Equal(1d, ring.Opacity);
             Assert.Equal(new Thickness(2), ring.BorderThickness);
             for (int index = 0; index < containers.Length; index++)
             {

@@ -54,17 +54,18 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _picture.SingleClickActs = true;
         _picture.PictureActivated += (_, _) =>
         {
-            if (_video is { IsOffered: true } video)
+            if (_openPicture) _list.DialogActivate?.Invoke();
+            else if (_video is { IsOffered: true } video)
                 OpenActions.Start(video.ToggleAsync, "dialog.stage-video");
-            else if (_openPicture) _list.DialogActivate?.Invoke();
         };
         if (openPicture) _picture.GalleryRequested += (_, _) => _list.DialogActivate?.Invoke();
         if (videoController != null)
         {
             _video = new(_picture.FrameArea, activatorWhenIdle: false)
             {
-                ShortcutContext = shortcutContext, ContainVideoFrame = true, ForceSoftwareVideo = true,
-                PointerPlayFocus = () => _picture.Focus(NavigationMethod.Pointer)
+                ShortcutContext = shortcutContext, ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
+                PointerPlayFocus = () => _picture.Focus(NavigationMethod.Pointer),
+                PictureActivated = openPicture ? () => _list.DialogActivate?.Invoke() : null
             };
             _picture.VideoRow.Children.Add(_video.Below);
         }
@@ -76,7 +77,13 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _position.Step += Step;
         _close = new(name + "Close") { HorizontalAlignment = HorizontalAlignment.Right };
         _close.Click += (_, _) => Dismiss();
-        Grid footer = new() { Children = { _position, _close } };
+        _position.Classes.Add("dock-stage-stepper");
+        Grid footer = new()
+        {
+            Height = DockStageMetrics.BandHeight,
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0), Children = { _position, _close }
+        };
+        _close.VerticalAlignment = VerticalAlignment.Center;
         SetRow(footer, 1);
         Children.Add(_picture);
         Children.Add(footer);
@@ -87,7 +94,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         Localize();
     }
 
-    internal void HostAbove(Grid layout, int row)
+    internal void HostAbove(Grid layout, int row, double stageWeight = 1)
     {
         SetRow(this, row);
         layout.RowDefinitions[row].Height = new GridLength(0);
@@ -95,7 +102,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         PropertyChanged += (_, change) =>
         {
             if (change.Property == IsVisibleProperty)
-                layout.RowDefinitions[row].Height = IsVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                layout.RowDefinitions[row].Height = IsVisible ? new GridLength(stageWeight, GridUnitType.Star) : new GridLength(0);
         };
     }
 
@@ -163,7 +170,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         int count = _list.ItemCount;
         string description = Texts.T("reader.sidebar.position", index, count);
         _position.Reserve(FormattableString.CurrentCulture($"{count} / {count}"));
-        _position.CenterWidth = _position.NaturalCenter();
+        _position.CenterWidth = Math.Max(DockStageMetrics.PositionWidth, _position.NaturalCenter());
         _position.Present(index, count, description, marked: false, spaced: true);
         NavStepper.PresentArrow(_position.Previous, index > 1, "gallery.previous", _shortcutContext);
         NavStepper.PresentArrow(_position.Next, index < count, "gallery.next", _shortcutContext);
@@ -188,7 +195,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
                 OpenActions.Start(video.ToggleAsync, "dialog.stage-video");
             e.Handled = true;
         }
-        else if (ReferenceEquals(e.Source, _picture) && (e.Key == Key.Enter || _openPicture && e.Key == Key.Space))
+        else if (ReferenceEquals(e.Source, _picture) && (e.Key == Key.Enter))
         {
             _list.DialogActivate?.Invoke();
             e.Handled = true;

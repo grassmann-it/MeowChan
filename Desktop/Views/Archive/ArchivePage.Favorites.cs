@@ -132,7 +132,7 @@ public partial class ArchivePage
         };
         Grid.SetRow(results, 1);
         Grid.SetRow(details, 2);
-        stage.HostAbove(content, 0);
+        stage.HostAbove(content, 0, stageWeight: 2);
         Border footer = DialogFooter.Build(export, [close],
             new ScrollViewer { Content = status, MaxHeight = 96, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
             statusAbove: true, leading: [view, remove], order: DialogButtonOrder.PrimaryRight);

@@ -9,12 +9,16 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>The Downloads stage's media view and verified picture pipeline.</summary>
 internal static class InspectorStagePicture
 {
-    internal static ReaderMediaSidebar Create(string name, bool docked = false) =>
-        new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, stageFacts: docked)
+    internal static ReaderMediaSidebar Create(string name, bool docked = false, string emptyTitleKey = "detail.stage")
+    {
+        var picture = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true, frameOnly: true, stageFacts: docked)
         {
             Name = name, TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
-            EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage", Focusable = true, FitDockFrame = docked
+            EmptyKey = "detail.previewEmpty", EmptyTitleKey = emptyTitleKey, Focusable = true, FitDockFrame = docked
         };
+        picture.UseDockStage();
+        return picture;
+    }
 
     internal static Task LoadAsync(ReaderMediaSidebar view, GalleryEntry entry, string key, Size box, double scale,
         ReaderMediaLoadTicket ticket, GalleryFitPreferences fit, Func<bool> current, CancellationToken token,

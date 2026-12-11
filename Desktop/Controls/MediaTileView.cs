@@ -1,5 +1,4 @@
 using System;
-using Avalonia.Automation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -42,12 +41,7 @@ internal sealed class MediaTileView : Grid
     {
         Badges = badges;
         _selectionCheck = WorkspaceChips.CreateSelectionCheck(selectionName);
-        _selectionRing = selectionRing ? new Border
-        {
-            Name = selectionName + "Ring", Classes = { "tile-selection-ring" }, IsVisible = false,
-            IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
-        } : null;
-        if (_selectionRing != null) AutomationProperties.SetAccessibilityView(_selectionRing, AccessibilityView.Raw);
+        _selectionRing = selectionRing ? WorkspaceChips.CreateTileFrame(selectionName + "Ring") : null;
         _selectionCheck.HorizontalAlignment = HorizontalAlignment.Right;
         if (Badges.FixedSlot)
         {
@@ -85,7 +79,7 @@ internal sealed class MediaTileView : Grid
         Children.Add(titleLine);
         if (_selectionRing != null)
         {
-            Grid.SetRowSpan(_selectionRing, 5);
+            Children.Add(WorkspaceChips.CreateTileHover());
             Children.Add(_selectionRing);
         }
     }

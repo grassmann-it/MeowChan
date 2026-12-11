@@ -307,6 +307,15 @@ internal static class DesignTokenKeys
     internal const string AccentSelectionBarCard = "Workspace.Accent.SelectionBar.CardThickness";
     internal const string AccentFocusRingWidth = "Workspace.AccentRole.FocusRingWidth";
 
+    internal const string MediaTileHoverTint = "Workspace.Media.TileHoverTint";
+    internal const string MediaBadgeSize = "Workspace.Media.BadgeSize";
+    internal const string MediaBadgeInset = "Workspace.Media.BadgeInset";
+    internal const string MediaBadgeIconSize = "Workspace.Media.BadgeIconSize";
+    internal const string MediaFilmstripDimOpacity = "Workspace.Media.FilmstripDimOpacity";
+    internal const string DropZoneIdleOpacity = "Workspace.DropZone.IdleOpacity";
+    internal const string ViewerBackdropSmallStageFactor = "Workspace.ViewerBackdrop.SmallStageFactor";
+    internal const string ViewerBackdropSmallStageMaxWidth = "Workspace.ViewerBackdrop.SmallStageMaxWidth";
+
     internal static string ForElevation(ElevationLevel level) => level switch
     {
         ElevationLevel.E0 => ElevationE0,
@@ -360,7 +369,8 @@ internal static class DesignTokenKeys
         LayoutRowHeightCompact, LayoutRowHeightNormal, LayoutRowHeightComfortable,
         LayoutBandTitleBar, LayoutBandFooter, LayoutBandStatusBar, LayoutMediaGridGap,
         AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth,
-        AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment, AccentSelectionBarCard
+        AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment, AccentSelectionBarCard,
+        MediaTileHoverTint, MediaBadgeSize, MediaBadgeInset, MediaBadgeIconSize, MediaFilmstripDimOpacity, DropZoneIdleOpacity, ViewerBackdropSmallStageFactor, ViewerBackdropSmallStageMaxWidth
     }.ToFrozenSet(StringComparer.Ordinal);
 }
 
@@ -744,6 +754,16 @@ internal sealed record AccentRoleTokens(
     double SelectionBarWidthDip,
     double FocusRingWidthDip);
 
+internal sealed record WorkspaceComponentTokens(
+    double TileHoverTint,
+    double BadgeSize,
+    double BadgeInset,
+    double BadgeIconSize,
+    double FilmstripDimOpacity,
+    double DropZoneIdleOpacity,
+    double SmallStageFactor,
+    double SmallStageMaxWidth);
+
 /// <summary>
 /// Complete resolved token snapshot for one theme variant (Light or Dark), resolved once by <see cref="ThemeTokenResolver"/>
 /// and shared identically between XAML (<see cref="WriteThemeResources"/> / <see cref="WriteSharedResources"/>) and C# callers.
@@ -756,7 +776,8 @@ internal sealed record ResolvedDesignTokens(
     MotionTokens Motion,
     ShapeTokens Shape,
     LayoutTokens Layout,
-    AccentRoleTokens AccentRole)
+    AccentRoleTokens AccentRole,
+    WorkspaceComponentTokens Components)
 {
     /// <summary>Writes theme-variant resources (E0..E5, shadows, scrim, text roles, hairlines) into a theme ResourceDictionary.</summary>
     internal void WriteThemeResources(ResourceDictionary target)
@@ -845,10 +866,19 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.AccentSelectionBarLeft] = new Thickness(bar, 0, 0, 0);
         target[DesignTokenKeys.AccentSelectionBarTop] = new Thickness(0, bar, 0, 0);
         target[DesignTokenKeys.AccentSelectionBarRight] = new Thickness(0, 0, bar, 0);
-        target[DesignTokenKeys.AccentSelectionBarBottom] = new Thickness(0, 0, 0, bar);
+        target[DesignTokenKeys.AccentSelectionBarBottom] = new Thickness(0, 0, 0, AccentRole.FocusRingWidthDip);
         double edge = DesignTokenContract.HairlinePhysicalPixels;
         target[DesignTokenKeys.AccentSelectionBarSegment] = new Thickness(edge, edge, edge, bar);
         target[DesignTokenKeys.AccentSelectionBarCard] = new Thickness(bar, edge, edge, edge);
+
+        target[DesignTokenKeys.MediaTileHoverTint] = Components.TileHoverTint;
+        target[DesignTokenKeys.MediaBadgeSize] = Components.BadgeSize;
+        target[DesignTokenKeys.MediaBadgeInset] = Components.BadgeInset;
+        target[DesignTokenKeys.MediaBadgeIconSize] = Components.BadgeIconSize;
+        target[DesignTokenKeys.MediaFilmstripDimOpacity] = Components.FilmstripDimOpacity;
+        target[DesignTokenKeys.DropZoneIdleOpacity] = Components.DropZoneIdleOpacity;
+        target[DesignTokenKeys.ViewerBackdropSmallStageFactor] = Components.SmallStageFactor;
+        target[DesignTokenKeys.ViewerBackdropSmallStageMaxWidth] = Components.SmallStageMaxWidth;
     }
 
     private static void WriteTypeRole(ResourceDictionary target, TypographyRoleTokens role)
@@ -953,6 +983,16 @@ internal static class DesignTokenCatalog
             SelectionBarWidthDip: Double(shared, DesignTokenKeys.AccentSelectionBarWidth),
             FocusRingWidthDip: Double(shared, DesignTokenKeys.AccentFocusRingWidth));
 
+        WorkspaceComponentTokens components = new(
+            TileHoverTint: Double(shared, DesignTokenKeys.MediaTileHoverTint),
+            BadgeSize: Double(shared, DesignTokenKeys.MediaBadgeSize),
+            BadgeInset: Double(shared, DesignTokenKeys.MediaBadgeInset),
+            BadgeIconSize: Double(shared, DesignTokenKeys.MediaBadgeIconSize),
+            FilmstripDimOpacity: Double(shared, DesignTokenKeys.MediaFilmstripDimOpacity),
+            DropZoneIdleOpacity: Double(shared, DesignTokenKeys.DropZoneIdleOpacity),
+            SmallStageFactor: Double(shared, DesignTokenKeys.ViewerBackdropSmallStageFactor),
+            SmallStageMaxWidth: Double(shared, DesignTokenKeys.ViewerBackdropSmallStageMaxWidth));
+
         XElement themeDicts = root.Element(AvaloniaNs + "ResourceDictionary.ThemeDictionaries")
             ?? throw new InvalidOperationException("DesignTokens.axaml is missing ThemeDictionaries.");
 
@@ -985,7 +1025,7 @@ internal static class DesignTokenCatalog
                 LineSubtle: Color(entries, DesignTokenKeys.LineSubtle),
                 LineStrong: Color(entries, DesignTokenKeys.LineStrong),
                 SurfaceTintHint: null); // the built-in catalog states no tint preference
-            result[theme] = new ResolvedDesignTokens(catalogVersion, theme, elevation, typography, motion, shape, layout, accentRole);
+            result[theme] = new ResolvedDesignTokens(catalogVersion, theme, elevation, typography, motion, shape, layout, accentRole, components);
         }
         return result.ToFrozenDictionary();
     }

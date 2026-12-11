@@ -37,7 +37,7 @@ public sealed class InspectorDockWidthTests
             Assert.True(splitter.IsEffectivelyVisible);
             Assert.Equal(Config.DownloadsInspectorDockWidthMinimum, column.MinWidth);
             Assert.Equal(Config.DownloadsInspectorDockWidthMaximum, column.MaxWidth);
-            Assert.Equal(Config.DownloadsInspectorDockWidthDefault, column.Width.Value);
+            Assert.Equal(1000, column.Width.Value);
 
             DoubleTap(splitter);
             fixture.Layout();
@@ -74,7 +74,7 @@ public sealed class InspectorDockWidthTests
             Grid grid = fixture.Find<Grid>("WorkspaceContentGrid");
             BooruReviewTestPlatform.Resize(fixture.Window, 1280);
             fixture.Layout();
-            Assert.Equal(grid.Bounds.Width - 486, column.MaxWidth);
+            Assert.Equal(grid.Bounds.Width - 488, column.MaxWidth);
             Assert.True(grid.ColumnDefinitions[0].ActualWidth >= 480);
             Assert.Equal(1200, column.Width.Value);
             BooruReviewTestPlatform.Resize(fixture.Window, 1920);
@@ -86,6 +86,32 @@ public sealed class InspectorDockWidthTests
             return Task.CompletedTask;
         });
     });
+
+    [Theory]
+    [InlineData(1380, 850, 560)]
+    [InlineData(1920, 1080, 1000)]
+    [InlineData(900, 920, 0)]
+    public void DefaultDockWidthAndIntakeShareTheListColumn(int width, int height, int rightWidth) =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            fixture.ShowThreads([DownloadWindowFixture.Thread(1)]);
+            fixture.Select(1);
+            fixture.Window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.Layout();
+
+            Border inspector = fixture.Find<Border>("WorkspaceInspector");
+            Grid work = fixture.Find<Grid>("WorkspaceContentGrid");
+            Border intake = fixture.Find<Border>("DownloadsIntakeSection");
+            Border list = fixture.Find<Border>("DownloadsPanel");
+            Assert.True(inspector.IsEffectivelyVisible);
+            Assert.Equal(rightWidth == 0 ? 2 : 0, Grid.GetRow(inspector));
+            Assert.Equal(rightWidth, work.ColumnDefinitions[2].ActualWidth, 0);
+            Assert.Equal(list.Bounds.Width, intake.Bounds.Width, 0);
+            if (rightWidth > 0) Assert.Equal(0, intake.TranslatePoint(default, work)!.Value.Y, 0);
+            else Assert.Equal(work.Bounds.Width, intake.Bounds.Width, 0);
+            return Task.CompletedTask;
+        });
 
     [Fact]
     public void TheDockGripIsATintedHoverSurfaceAndWiresTheDoubleClickToggle()

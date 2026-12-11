@@ -405,6 +405,13 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal string? EmptyActionKey { get; set; }
     /// <summary>Whether the host can currently perform the empty state's action.</summary>
     internal bool EmptyActionEnabled { get; set; } = true;
+
+    internal void UseQuietEmptyState()
+    {
+        _emptyState.IconRole = "image";
+        _emptyState.Classes.Add("workspace-empty-quiet");
+    }
+
     /// <summary>Raised by the themed empty state's single action.</summary>
     internal event EventHandler? EmptyActionRequested;
     /// <summary>The key of the cross's name and tip.</summary>
@@ -428,10 +435,12 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal Control Card => _card;
     /// <summary>The header line above the card (post, file, size and its buttons).</summary>
     internal Control HeaderRow => _header;
+    internal void InsertLayoutLock(Control indicator) => _header.InsertLayoutLock(indicator);
+
     internal void SetHeaderDragAffordance(Cursor? cursor, string? hint)
     {
-        _header.Background = cursor == null ? null : Brushes.Transparent;
-        _heading.Cursor = cursor;
+        _header.Background = Brushes.Transparent;
+        _header.Cursor = cursor;
         ToolTip.SetTip(_header, hint);
         AutomationProperties.SetHelpText(_header, hint);
     }
@@ -453,6 +462,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The height of the primary header row, shared with workspace controls.</summary>
     internal const double HeaderLineHeight = 48;
     internal Image Picture => _image;
+    internal void RemovePosterPlayMark() => _frame.Children.Remove(_play);
 
     internal bool IsMediaSurfaceSource(object? source, ReaderInlineVideoSlot? video) => source is Visual visual
         && (InBar(_image, visual) || _localPicture is not null && ReferenceEquals(visual, _frame)
@@ -477,7 +487,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void OnFramePointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(_frame).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
-        if (e.Handled || IsOverlaySource(e.Source))
+        if (e.Handled || IsOverlaySource(e.Source) || InStageChrome(e.Source)
+            || _dockStage && !PictureContains(e.GetPosition(this)) && _factPlayer == null)
         {
             // A consumed left press (including a Mac context click) cannot turn its release into playback.
             // It also starts no sequence of ordinary picture taps.
@@ -557,6 +568,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void UpdateCardInsets()
     {
+        if (_dockStage) return;
         _stripRow.Margin = Padding;
         _videoRow.Margin = new Thickness(Padding.Left, Padding.Top, Padding.Right, _stripRow.IsVisible ? 0 : Padding.Bottom);
     }
@@ -606,7 +618,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.AddHandler(PointerPressedEvent, OnFramePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _frame.PointerReleased += (_, e) =>
         {
-            if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source)
+            if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source) || InStageChrome(e.Source)
                 || _emptyState.IsVisible || !IsCurrentFramePress(e.Pointer)
                 || (_bitmap != null ? PictureIsStale : !_status.IsVisible && !_frameOnly)) return;
             e.Handled = true;
@@ -615,7 +627,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
         _frame.DoubleTapped += (_, e) =>
         {
-            if (IsOverlaySource(e.Source) || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
+            if (_dockStage || IsOverlaySource(e.Source) || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
             e.Handled = true;
             GalleryRequested?.Invoke(this, EventArgs.Empty);
         };
@@ -756,7 +768,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void SetVideoFrameAspect(double? aspect, double reservedTransportHeight = 0)
     {
         if (_videoFrame == null) return;
-        double transportHeight = aspect.HasValue ? reservedTransportHeight : 0;
+        double transportHeight = !_dockStage && aspect.HasValue ? reservedTransportHeight : 0;
         if (_videoRow.MinHeight != transportHeight)
         {
             _videoRow.MinHeight = transportHeight;
@@ -878,6 +890,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         {
             InvalidateDecisionTarget();
             _mediumKey = mediumKey;
+            _dockPosterAspect = null;
             _localPicturePublished = false;
             _localPicture?.Reset();
             _gif.Refresh();
@@ -892,6 +905,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             _tagsBlocked = null;
         }
         _postLine = postLine; _fileName = fileLine; _detail = detailLine;
+        RefreshStageBackdrop();
         _savedBytes = savedBytes;
         _location = _author = _posted = _provenance = _hash = null;
         _sourceBytes = null;
@@ -936,12 +950,12 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void OpenTagEditor(Control anchor) => OpenActions.Start(() => EditTagsAsync(anchor), "media.tags.edit");
 
-    internal Task EditTagsAsync() => _horizontalContentApplied ? EditTagsFromShortcutAsync()
-        : EditTagsAsync(UsesTagFlyout ? _frame : _details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
+    internal Task EditTagsAsync() => UsesTagFlyout ? EditTagsAsync(null) : _horizontalContentApplied ? EditTagsFromShortcutAsync()
+        : EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
 
     internal Task EditTagsFromShortcutAsync()
     {
-        if (!_horizontalContentApplied) return EditTagsAsync(null);
+        if (UsesTagFlyout || !_horizontalContentApplied) return EditTagsAsync(!UsesTagFlyout && _mediaPostDock != null ? _rateAndTagButton : null);
         if (_bottomTagSlot.Content is QuickTagSurface editor)
             editor.FocusField();
         else
@@ -960,7 +974,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _cancelTagEditor = cancel;
         int revision = _mediumRevision;
         bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions;
-        Control anchor = origin ?? (UsesTagFlyout ? _frame : _infoBar.EditorAnchor);
+        Control anchor = origin ?? _infoBar.EditorAnchor;
         Visual[] anchorPath = [];
         void OnAnchorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
@@ -987,11 +1001,14 @@ internal sealed partial class ReaderMediaSidebar : Border
             }
             if (origin == null)
             {
+                if (UsesTagFlyout) anchor = _rateAndTag is { IsEffectivelyVisible: true } custom ? custom
+                    : _rateAndTagButton.IsEffectivelyVisible ? _rateAndTagButton : InfoToggle;
                 anchor.BringIntoView();
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
             }
             if (!Current() || !anchor.IsEffectivelyVisible) return;
             _tagEditorAnchor = anchor;
+            anchor.Classes.Set("dock-stage-active", _mediaPostDock != null);
             anchorPath = anchor.GetSelfAndVisualAncestors().ToArray();
             foreach (Visual visual in anchorPath) visual.PropertyChanged += OnAnchorVisibilityChanged;
             anchor.DetachedFromVisualTree += OnAnchorDetached;
@@ -1004,6 +1021,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         finally
         {
             anchor.DetachedFromVisualTree -= OnAnchorDetached;
+            anchor.Classes.Remove("dock-stage-active");
             foreach (Visual visual in anchorPath) visual.PropertyChanged -= OnAnchorVisibilityChanged;
             // A light-dismiss can close the popover before the same interaction opens the gallery.
             // A write that is still waiting must also lose its permission when the editor closes.
@@ -1066,7 +1084,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void RefreshFacts()
     {
         if (_readingMetadata || _presentingMetadata) return;
-        _heading.Text = _mediaPostDock == null && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
+        _heading.Text = !_dockStageHeader && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
         ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
         _header.Describe(_fileName, string.Empty, hasPostTitle: _postLine.Length > 0);
         RefreshAdditionalFacts();
@@ -1362,7 +1380,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void UpdateBadges()
     {
-        if (!_badgesOn || !_image.IsVisible || _headBar.IsVisible) { _badges.Clear(); return; }
+        if (_dockStage || !_badgesOn || !_image.IsVisible || _headBar.IsVisible) { _badges.Clear(); return; }
         // No Favorite here: the header's star toggle shows and changes the favourite, a second filled star on the picture only duplicated it.
         _badges.Apply(new MediaBadgeState(Rating: _decision.View.Rating, Kind: _previewOnly ? MediaBadgeKind.Image : _pictureKind, PreviewOnly: _previewOnly), _image.Bounds.Size);
     }
@@ -1387,11 +1405,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         _release = release;
         _localPicturePublished = true;
         _image.Source = bitmap;
-        _image.MaxWidth = maximumWidth;
-        _image.MaxHeight = maximumHeight;
+        _image.MaxWidth = _dockStage ? double.PositiveInfinity : maximumWidth;
+        _image.MaxHeight = _dockStage ? double.PositiveInfinity : maximumHeight;
         _image.Opacity = 1;
         _image.IsVisible = true;
-        _edge.IsVisible = true;
+        _edge.IsVisible = !_dockStage;
         _play.IsVisible = playable;
         _placeholder.IsVisible = false;
         _status.IsVisible = false;
@@ -1402,6 +1420,15 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateBadges();
         UpdateFrameCursor();
         Load.Showed(mediumKey, bitmap.PixelSize, source);
+        if (_dockStage && _videoFrame?.Aspect != null && DockPosterAspect == null && bitmap.PixelSize.Height > 0)
+        {
+            double aspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
+            _dockPosterAspect = (mediumKey, aspect);
+            SetVideoFrameAspect(aspect);
+        }
+        _stageInfo?.InvalidateArrange();
+        RefreshStageFocus();
+        RefreshStageBackdrop();
         if (_horizontalContentApplied) _bottomColumns.InvalidateMeasure();
         if (gif != null)
         {
@@ -1415,8 +1442,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void LimitPicture(double maximumWidth, double maximumHeight)
     {
         if (_bitmap == null) return;
-        _image.MaxWidth = maximumWidth;
-        _image.MaxHeight = maximumHeight;
+        _image.MaxWidth = _dockStage ? double.PositiveInfinity : maximumWidth;
+        _image.MaxHeight = _dockStage ? double.PositiveInfinity : maximumHeight;
         UpdateInfoLayout();
     }
 
@@ -1503,6 +1530,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateFrameCursor();
         UpdateInfoLayout();
         Load.Dimmed();
+        RefreshStageFocus();
+        RefreshStageBackdrop();
         _gif.Refresh();
     }
 
@@ -1513,6 +1542,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _shownEmptyTitleKey = titleKey;
         ShowPlaceholder(string.Empty);
         ClearStrip();
+        DescribeMediaHeader(null);
         Describe(string.Empty, string.Empty, string.Empty, false);
         ConfigureFavorite(null);
         _emptyState.IsVisible = true;
@@ -1596,6 +1626,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _release = null;
         _image.Source = null;
         Load.Cleared(answered);
+        RefreshStageFocus();
+        RefreshStageBackdrop();
         if (bitmap != null)
         {
             PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner, primary: true);

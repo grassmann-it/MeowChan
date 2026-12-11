@@ -20,7 +20,7 @@ internal sealed class MediaPostRepliesView : Grid
     private const string OpeningKey = "opening";
     private readonly InspectorRecentPostList _posts = new()
     {
-        Name = "MediaPostReplies", CompactReplies = true, Classes = { "inspector-recent-posts", "media-post-replies" }
+        Name = "MediaPostReplies", CompactReplies = true, FocusAdorner = null, Classes = { "inspector-recent-posts", "media-post-replies" }
     };
     private readonly MiniReaderQuotePreview _quote = new();
     private readonly TextBlock _notice = new() { Classes = { "workspace-meta" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.Wrap };

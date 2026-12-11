@@ -7,12 +7,16 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -29,9 +33,8 @@ public sealed partial class MediaPage
     private (ArchivePostId Id, long Revision)? _postTarget;
     private CancellationTokenSource? _postCountRead;
     private int? _postCount;
-    private Button? _stagePrevious, _stageNext, _stageOccurrences;
-    private TextBlock? _stagePosition;
-    private ContextMenu? _postOccurrenceMenu;
+    private Button? _stageOccurrences, _stageMore;
+    private Flyout? _postOccurrenceMenu;
 
     internal MediaPostDock? PostDock => _postDock;
     internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
@@ -65,44 +68,23 @@ public sealed partial class MediaPage
         };
         post.Occurrences.Click += (_, _) => ShowPostOccurrences(post.Occurrences);
         post.SetExpanded(_panelPostExpanded);
-        _stagePrevious = StageButton("MediaStagePrevious", "chevron-left", () => StepMediaStage(-1));
-        _stageNext = StageButton("MediaStageNext", "chevron-right", () => StepMediaStage(1));
-        _stageOccurrences = StageButton("MediaStageOccurrences", "copy", () => ShowPostOccurrences(_stageOccurrences!));
-        _stagePosition = new TextBlock
+        MediaStageBar bar = post.StageBar;
+        bar.Step = StepMediaStage;
+        _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(_stageOccurrences!));
+        _stageMore = MediaStageBar.MoreButton("MediaStageMore", origin =>
         {
-            Name = "MediaStagePosition", Width = 52, MaxLines = 1, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
-            Classes = { "media-post-small", "tnum" },
-            TextAlignment = Avalonia.Media.TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
-        AutomationProperties.SetAutomationId(_stagePosition, "MediaStagePosition");
-        MediaPostDock.Add(post.StageBar, _stagePrevious, 0);
-        MediaPostDock.Add(post.StageBar, _stagePosition, 1);
-        MediaPostDock.Add(post.StageBar, _stageNext, 2);
-        MediaPostDock.Add(post.StageBar, tags, 4);
-        MediaPostDock.Add(post.StageBar, favorite, 5);
-        MediaPostDock.Add(post.StageBar, post.Toggle, 6);
-        MediaPostDock.Add(post.StageBar, _stageOccurrences, 7);
-        MediaPostDock.Add(post.StageBar, enlarge, 9);
-        foreach (Button button in new[] { tags, favorite, enlarge })
-        {
-            button.Width = button.Height = 32;
-            button.MinWidth = 0;
-            button.Padding = default;
-            button.Focusable = button.IsTabStop = true;
-            button.VerticalAlignment = VerticalAlignment.Center;
-        }
-        post.StageBar.SizeChanged += (_, e) => _stageOccurrences.IsVisible = e.NewSize.Width >= 292;
+            if (_panelRow is { } row && _panel is { IsShowingStalePicture: false })
+                OpenSharedMediaMenu(row, origin, _panelVideo);
+            return null;
+        });
+        bar.Attach(MediaStageSlot.Rate, tags);
+        bar.Attach(MediaStageSlot.Favorite, favorite);
+        bar.Attach(MediaStageSlot.Post, post.Toggle);
+        bar.Attach(MediaStageSlot.Occurrences, _stageOccurrences);
+        bar.Attach(MediaStageSlot.More, _stageMore);
+        bar.Attach(MediaStageSlot.Enlarge, enlarge);
         LocalizePanelPost();
         return post;
-    }
-
-    private static Button StageButton(string name, string icon, Action click)
-    {
-        Button button = new() { Name = name, Classes = { "ghost", "icon-only", WorkspaceIcons.SquareClass },
-            Width = 32, Height = 32, MinWidth = 0, Padding = default, Content = CommandBindings.NamedIcon(icon),
-            VerticalAlignment = VerticalAlignment.Center };
-        button.Click += (_, _) => click();
-        return button;
     }
 
     private bool AllowsPanelPostThread(ResourceId thread) =>
@@ -121,8 +103,6 @@ public sealed partial class MediaPage
     {
         if (_postDock == null) return;
         _postDock.Localize();
-        Localize(_stagePrevious, "gallery.previous");
-        Localize(_stageNext, "gallery.next");
         if (_stageOccurrences is { } occurrences)
         {
             string label = Texts.T("media.occurrences");
@@ -154,12 +134,10 @@ public sealed partial class MediaPage
         if (row != null)
         {
             GalleryTagPanelPosition position = PanelPositionOf(row);
-            _stagePosition!.Text = row.Index >= 0 ? MediaPositionText.Bare(position) : string.Empty;
-            _stagePrevious!.IsEnabled = _grid.SelectedIndex > 0;
-            _stageNext!.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
             string? label = row.Index >= 0 ? MediaPositionText.Long(position) : null;
-            ToolTip.SetTip(_stagePosition, label);
-            AutomationProperties.SetName(_stagePosition, label);
+            dock.StageBar.SetPosition(row.Index >= 0 ? position.Number : 0, position.Count, label);
+            dock.StageBar.Previous.IsEnabled = _grid.SelectedIndex > 0;
+            dock.StageBar.Next.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
         }
         MediaLibraryTileKey? tile = row == null ? null : MediaLibraryTileKey.Of(row.Tile);
         if (_postTile != tile) _postOccurrence = null;
@@ -224,9 +202,9 @@ public sealed partial class MediaPage
         CancelPostCount();
         _postTarget = null;
         _postCount = null;
-        _postDock?.SetCount(null);
+        _postDock?.SetSummary(null);
         _postDock?.Replies.Clear();
-        _postOccurrenceMenu?.Close();
+        _postOccurrenceMenu?.Hide();
         _postOccurrenceMenu = null;
         if (_postDock is { } dock) dock.Read.IsEnabled = false;
     }
@@ -248,21 +226,21 @@ public sealed partial class MediaPage
             return;
         }
         dock.Replies.Clear();
-        if (_postCount != null || _postCountRead != null || PanelPostOptions() == null) return;
+        if (_postCount != null || _postCountRead != null || PanelPostOptions() is not { } options) return;
         var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        OpenActions.Start(() => ReadPostCountAsync(post, request), "media.post.summary");
+        OpenActions.Start(() => ReadPostCountAsync(post, options, request), "media.post.summary");
     }
 
-    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, CancellationTokenSource request)
+    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, MediaPostReadingOptions options, CancellationTokenSource request)
     {
         CancellationToken token = request.Token;
         try
         {
             await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
-            int count = await _postReader!.CountAsync(post.Id, token);
-            if (token.IsCancellationRequested || _postTarget != post || _postDock is not { IsExpanded: false } dock) return;
+            var (count, excerpt) = await _postReader!.SummaryAsync(post.Id, options, token);
+            if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post || _postDock is not { IsExpanded: false } dock) return;
             _postCount = count;
-            dock.SetCount(count);
+            dock.SetSummary(count, excerpt);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -279,34 +257,54 @@ public sealed partial class MediaPage
 
     private void ShowPostOccurrences(Control anchor)
     {
-        if (_panelRow is not { } row || row.Tile.Occurrences.Count < 2) return;
-        if (_postOccurrences.Length < 2) { ShowOccurrences(row.Tile); return; }
-        _postOccurrenceMenu?.Close();
-        var menu = _postOccurrenceMenu = new ContextMenu();
-        foreach (MediaLibraryEntry occurrence in _postOccurrences)
+        if (_panel is not { } region || _panelRow is not { } row || row.Tile.Occurrences.Count < 2) return;
+        if (_postOccurrenceMenu is { IsOpen: true } previous) { previous.Hide(); return; }
+        string title = Texts.T("media.occurrences");
+        MediaLibraryEntry[] occurrences = _postOccurrences;
+        LayoutMenuRow[] rows = occurrences.Select((occurrence, index) => new LayoutMenuRow(
+            LayoutMenuRowKind.Choice, index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            occurrence.PostId is { } id
+                ? "/" + occurrence.Thread.Board + "/ · " + GalleryViewer.FormatPostAssociation(id, occurrence.Position)
+                : occurrence.Name ?? occurrence.ThreadTitle)
         {
-            bool selected = occurrence == (_postOccurrence ?? row.Entry);
-            var choice = new MenuItem
+            Group = "MediaPostOccurrence",
+            Checked = occurrence == (_postOccurrence ?? row.Entry)
+        }).Append(new LayoutMenuRow(LayoutMenuRowKind.Action, "media.occurrences", title) { IconKey = "copy" }).ToArray();
+
+        Flyout menu = new() { FlyoutPresenterClasses = { "dock-media-flyout" }, OverlayInputPassThroughElement = anchor };
+        LayoutMenuPanel items = new("MediaPostOccurrenceMenu", () => new(string.Empty, rows), choice =>
+        {
+            if (!ReferenceEquals(_panelRow, row)) return;
+            menu.Hide();
+            if (choice.Id == "media.occurrences")
+                Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_panelRow, row)) ShowOccurrences(row.Tile); });
+            else if (int.TryParse(choice.Id, out int index) && AllowsPanelPostThread(occurrences[index].Thread))
             {
-                Header = occurrence.PostId is { } id
-                    ? "/" + occurrence.Thread.Board + "/ · " + GalleryViewer.FormatPostAssociation(id, occurrence.Position)
-                    : occurrence.Name ?? occurrence.ThreadTitle,
-                ToggleType = MenuItemToggleType.Radio, GroupName = "MediaPostOccurrence", IsChecked = selected
-            };
-            choice.Click += (_, _) =>
-            {
-                if (!ReferenceEquals(_panelRow, row) || !AllowsPanelPostThread(occurrence.Thread)) return;
-                _postOccurrence = occurrence;
+                _postOccurrence = occurrences[index];
                 RefreshPanelPost();
-            };
-            menu.Items.Add(choice);
-        }
-        var all = new MenuItem { Header = Texts.T("media.occurrences") };
-        all.Click += (_, _) => { if (ReferenceEquals(_panelRow, row)) ShowOccurrences(row.Tile); };
-        menu.Items.Add(all);
-        anchor.ContextMenu = menu;
-        menu.Closed += (_, _) => { if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null; };
-        menu.Open(anchor);
+            }
+        }, dockMenu: true);
+        items.Refresh();
+        items.CloseRequested += menu.Hide;
+        items.AddHandler(KeyDownEvent, (_, e) => { if (items.HandleMenuKey(e)) e.Handled = true; }, RoutingStrategies.Tunnel);
+        Border frame = new()
+        {
+            Classes = { "dock-media-flyout-frame" },
+            Child = new ScrollViewer { Content = items, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+        };
+        if (!DockFlyoutPlacement.Prepare(menu, frame, anchor, region, region.PopupHeader, DockFlyoutPlacement.OccurrencesWidth)) return;
+        AutomationProperties.SetName(frame, title);
+        menu.Content = frame;
+        _postOccurrenceMenu = menu;
+        menu.Opened += (_, _) => items.FocusFirst(WorkspaceFocusInput.Current);
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_postOccurrenceMenu, menu)) _postOccurrenceMenu = null;
+            if (anchor.IsEffectivelyVisible && TopLevel.GetTopLevel(anchor) is { } root
+                && root.FocusManager?.GetFocusedElement() is null or TopLevel)
+                anchor.Focus(WorkspaceFocusInput.Current);
+        };
+        menu.ShowAt(anchor);
     }
 
     private void ShowPanelReplyMedia(GalleryEntry medium)

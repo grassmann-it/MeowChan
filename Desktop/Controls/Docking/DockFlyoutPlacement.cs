@@ -1,0 +1,116 @@
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace MeowChan.Desktop.Controls.Docking;
+
+/// <summary>Places a media flyout inside the dock content, with its chrome excluded from the available rectangle.</summary>
+internal static class DockFlyoutPlacement
+{
+    internal const double RatingWidth = 320, FactsWidth = 280, OccurrencesWidth = 340;
+    private const double Gap = WorkspaceMetrics.Space8;
+    private const double MinimumUsableHeight = 2 * WorkspaceMetrics.InputHeight + 2 * WorkspaceMetrics.Space12;
+
+    internal readonly record struct Plan(Rect Area, Rect Anchor, bool Above, double Height)
+    {
+        internal Point Origin(Size popup) => new(
+            Math.Clamp(Anchor.Right - popup.Width, Area.Left, Math.Max(Area.Left, Area.Right - popup.Width)),
+            Above ? Anchor.Top - Gap - popup.Height : Math.Max(Anchor.Bottom, Area.Top - Gap) + Gap);
+    }
+
+    internal static Plan? Fit(Rect area, Rect anchor, double windowHeight)
+    {
+        if (area.Width <= 0 || anchor.Right <= area.Left || anchor.Left >= area.Right
+            || anchor.Top >= area.Bottom || area.Height <= 0) return null;
+        double above = anchor.Top - Gap - area.Top;
+        double below = area.Bottom - Math.Max(area.Top, anchor.Bottom + Gap);
+        // Prefer the direction indicated by the window half. A header or dock edge may leave room on only one side.
+        bool opensAbove = above > 0 && (below <= 0 || anchor.Center.Y >= windowHeight / 2);
+        double height = opensAbove ? above : below;
+        double other = opensAbove ? below : above;
+        if (height < MinimumUsableHeight && other > height)
+        {
+            opensAbove = !opensAbove;
+            height = other;
+        }
+        return height > 0 ? new Plan(area, anchor, opensAbove, height) : null;
+    }
+
+    internal static Plan? For(Control anchor, Control region, Control? header)
+    {
+        if (TopLevel.GetTopLevel(anchor) is not { } root
+            || BoundsIn(region, root) is not { } bounds || BoundsIn(anchor, root) is not { } target) return null;
+        Rect area = bounds.Intersect(ViewportToolTip.OverlayArea(root));
+        if (header?.IsEffectivelyVisible == true && BoundsIn(header, root) is { } chrome && chrome.Intersects(area))
+        {
+            double top = Math.Clamp(chrome.Bottom, area.Top, area.Bottom);
+            area = new Rect(area.Left, top, area.Width, area.Bottom - top);
+        }
+        return Fit(area, target, root.ClientSize.Height);
+    }
+
+    internal static bool Prepare(PopupFlyoutBase flyout, Control frame, Control anchor, Control region, Control? header,
+        double width, int maximumShare = 100)
+    {
+        if (For(anchor, region, header) is not { } plan) return false;
+        bool updateQueued = false;
+        FitFrame(plan);
+        flyout.Popup.ShouldUseOverlayLayer = true;
+        flyout.Placement = PlacementMode.Custom;
+        ApplyPositioner(plan);
+        flyout.Opened += OnOpened;
+        flyout.Closed += OnClosed;
+        return true;
+
+        void OnOpened(object? sender, EventArgs e) => region.LayoutUpdated += OnLayoutUpdated;
+
+        void OnClosed(object? sender, EventArgs e)
+        {
+            region.LayoutUpdated -= OnLayoutUpdated;
+            flyout.Opened -= OnOpened;
+            flyout.Closed -= OnClosed;
+        }
+
+        void OnLayoutUpdated(object? sender, EventArgs e)
+        {
+            if (updateQueued || For(anchor, region, header) == plan) return;
+            updateQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                updateQueued = false;
+                if (!flyout.IsOpen || !ReferenceEquals(flyout.Target, anchor)) return;
+                if (For(anchor, region, header) is not { } next) { flyout.Hide(); return; }
+                if (next == plan) return;
+                plan = next;
+                FitFrame(plan);
+                ApplyPositioner(plan);
+            }, DispatcherPriority.Loaded);
+        }
+
+        void FitFrame(Plan current)
+        {
+            frame.Width = Math.Min(width, current.Area.Width);
+            frame.MaxHeight = Math.Min(current.Height, current.Area.Height * maximumShare / 100);
+        }
+
+        void ApplyPositioner(Plan current) => flyout.CustomPopupPlacementCallback = placement => Locate(placement, current);
+    }
+
+    private static void Locate(CustomPopupPlacement placement, Plan plan)
+    {
+        Size size = new Rect(placement.PopupSize).Deflate(placement.Deflate).Size;
+        if (size.Width <= 0 || size.Height <= 0) return; // The host positions again after measuring the presenter.
+        placement.AnchorRectangle = new Rect(plan.Origin(size), default(Size));
+        placement.Anchor = PopupAnchor.TopLeft;
+        placement.Gravity = PopupGravity.BottomRight;
+        placement.ConstraintAdjustment = PopupPositionerConstraintAdjustment.None;
+        placement.Offset = new Point(placement.Deflate.Left, placement.Deflate.Top);
+    }
+
+    private static Rect? BoundsIn(Control control, TopLevel root) =>
+        control.TransformToVisual(root) is { } transform ? new Rect(control.Bounds.Size).TransformToAABB(transform) : null;
+}

@@ -23,11 +23,14 @@ internal sealed class MediaPostReader(
     Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
     Func<ResourceId, bool> allowsThread)
 {
-    internal async Task<int> CountAsync(ArchivePostId post, CancellationToken token)
+    internal async Task<(int Count, string Excerpt)> SummaryAsync(ArchivePostId target, MediaPostReadingOptions options, CancellationToken token)
     {
-        if (!allowsThread(post.Thread)) return 0;
+        if (!allowsThread(target.Thread)) return (0, string.Empty);
         await using ArchiveReader reader = await openReader(token);
-        return await reader.GetDistinctReplyCountAsync(post, token);
+        if (Find(await ReadThreadAsync(reader, target.Thread, options, token), target.PostId) is not { } capture)
+            return (0, string.Empty);
+        int count = await reader.GetDistinctReplyCountAsync(target, token);
+        return (count, InspectorPostProjection.FirstSentence(capture.Post, options.Spoilers));
     }
 
     internal async Task<MediaPostReplies?> ReadAsync(ArchivePostId target, MediaPostReadingOptions options, CancellationToken token)

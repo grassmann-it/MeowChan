@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -102,6 +101,8 @@ internal sealed class MediaCompactHeader : Grid
         Children.Add(_metadata);
     }
 
+    internal void InsertLayoutLock(Control indicator) => _actions.Children.Insert(0, indicator);
+
     internal void InsertDecisionAction(Button action) => _actions.Children.Insert(1, action);
 
     internal void RemoveInfoAction(ToggleButton info) => _actions.Children.Remove(info);
@@ -109,22 +110,30 @@ internal sealed class MediaCompactHeader : Grid
     internal void UseMediaStageHeader(params Button[] stageActions)
     {
         _mediaStage = true;
-        Height = 48;
-        RowDefinitions[0].Height = new GridLength(28);
-        RowDefinitions[0].MinHeight = 28;
-        RowDefinitions[1].Height = new GridLength(20);
+        Height = DockStageMetrics.HeaderHeight;
+        Background = Brushes.Transparent;
+        RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+        RowDefinitions[0].MinHeight = 0;
+        RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
         _title.Classes.Add("media-post-file-title");
+        _title.TextWrapping = TextWrapping.NoWrap;
+        _title.TextTrimming = TextTrimming.CharacterEllipsis;
+        _title.VerticalAlignment = VerticalAlignment.Bottom;
         Meta.TextTrimming = TextTrimming.CharacterEllipsis;
+        _metadata.VerticalAlignment = VerticalAlignment.Top;
         Position.IsVisible = false;
         ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
         ColumnDefinitions[1].Width = new GridLength(0);
         _title.MinWidth = 0;
-        PlaceMetadata(false);
+        _title.MaxWidth = double.PositiveInfinity;
+        SetColumnSpan(_metadata, 2);
+        SetRowSpan(_actions, 2);
+        _actions.VerticalAlignment = VerticalAlignment.Center;
         foreach (Button action in stageActions) _actions.Children.Remove(action);
-        foreach (Button action in _actions.Children.OfType<Button>())
+        foreach (Control action in _actions.Children)
         {
-            action.Height = action.Width = 28;
-            action.Focusable = action.IsTabStop = true;
+            if (action is Button button) DockStageMetrics.SizeAction(button, DockStageMetrics.CompactControl);
+            else if (action is Border) action.Width = DockStageMetrics.CompactControl;
         }
     }
 
@@ -174,11 +183,18 @@ internal sealed class MediaCompactHeader : Grid
         _actions.Children.Add(new Border { Width = PanelCloseButton.Size });
     }
 
+    internal void RestoreClose(PanelCloseButton close)
+    {
+        _actions.Children.RemoveAt(_actions.Children.Count - 1);
+        _actions.Children.Add(close);
+    }
+
     internal void Describe(string file, string detail, bool hasPostTitle)
     {
         _fullTitle = _title.Text ?? "";
         _hasPostTitle = hasPostTitle;
         AutomationProperties.SetName(_title, _fullTitle);
+        if (_mediaStage) ToolTip.SetTip(_title, _fullTitle);
         _file = file;
         _detail = detail;
 

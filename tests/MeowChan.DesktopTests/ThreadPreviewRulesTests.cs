@@ -40,7 +40,7 @@ public sealed class ThreadPreviewRulesTests
 
     [Theory]
     [InlineData(1920, 1200)]
-    [InlineData(1280, 794)]
+    [InlineData(1280, 792)]
     [InlineData(480, 288)]
     public void MaximumWidthReservesTheListAndItsGrip(double contentWidth, double expected) =>
         Assert.Equal(expected, ThreadPreviewRules.MaximumDockWidth(contentWidth));

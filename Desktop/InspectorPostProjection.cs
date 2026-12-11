@@ -16,6 +16,8 @@ internal sealed record InspectorRecentPost(string Id, string Metadata, string Po
     Lazy<ReaderBodyDocument>? Body = null, string? Subject = null)
 {
     internal string? ReplyNumber { get; init; }
+    internal string? SummaryNumber { get; init; }
+    internal string? SummaryMeta { get; init; }
 
     public string AccessibleName => string.Join(" · ", new[] { ReplyNumber, Metadata, MediaCount, Subject, Excerpt }.Where(part => !string.IsNullOrEmpty(part)));
 }
@@ -95,7 +97,11 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
             return new InspectorRecentPost(post.PostId, metadata, ReaderDateText.PostedFull(post.PostedAt),
                 ArchivePage.ShortenText(text, Config.InspectorExcerptLinesMaximum, ExcerptTextLimit), text, Texts.T("detail.mediaCount", mediaCount),
-                new Lazy<ReaderBodyDocument>(body));
+                new Lazy<ReaderBodyDocument>(body))
+            {
+                SummaryNumber = "#" + post.PostId,
+                SummaryMeta = string.Join(" · ", new[] { post.Author, Posted(post) }.Where(part => !string.IsNullOrEmpty(part)))
+            };
         }
 
         string Posted(CapturedPost post) => ReaderDateText.Posted(post.PostedAt, dateStyle, openingAt, now);
@@ -147,6 +153,19 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             images.Add(entry);
         }
         return images;
+    }
+
+    internal static string FirstSentence(CapturedPost post, ReaderSpoilerMode spoilers)
+    {
+        string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is '\r' or '\n') return text[..i].TrimEnd();
+            if (text[i] is '。' or '！' or '？' || (text[i] is '.' or '!' or '?'
+                && (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1]))))
+                return text[..(i + 1)];
+        }
+        return text;
     }
 
     internal static InspectorRecentPost ReplyRow(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts,

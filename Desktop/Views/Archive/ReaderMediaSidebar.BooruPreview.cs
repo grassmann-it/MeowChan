@@ -31,12 +31,17 @@ internal sealed partial class ReaderMediaSidebar
         if (!ReferenceEquals(_localVideo, video)) _localVideo?.SetLocalPreviewExposure(!masked);
         _localVideo = video;
         RefreshLocalPicture();
+        RefreshStageBackdrop();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == LocalPreviewPolicy.ActiveProperty && _localPictureBinding.HasValue) RefreshLocalPicture();
+        if (change.Property == LocalPreviewPolicy.ActiveProperty)
+        {
+            if (_localPictureBinding.HasValue) RefreshLocalPicture();
+            _stageBackdrop?.Refresh();
+        }
     }
 
     private bool ShouldMaskLocalPicture() => _localPictureBinding is { } binding
@@ -106,5 +111,6 @@ internal sealed partial class ReaderMediaSidebar
         else _booruPicturePresentation?.SetTreatment(treatment, resetReveal);
         if (removedLocal) SyncLocalPictureExposure();
         else if (_localPictureBinding.HasValue) RefreshLocalPicture();
+        _stageBackdrop?.Refresh();
     }
 }

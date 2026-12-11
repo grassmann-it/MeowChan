@@ -34,14 +34,36 @@ public sealed class BooruTileGridTests
 
     [Theory]
     [InlineData(0, 150)]
-    [InlineData(1, 190)]
+    [InlineData(1, 168)]
     [InlineData(2, 250)]
-    public void TheCellWidthsAreTheMediaPagesAndOnlyTheBorderReducesThePicture(int index, double cell)
+    public void TheCellWidthsUseTheWorkspaceSizesAndOnlyTheBorderReducesThePicture(int index, double cell)
     {
         MediaTileSize size = (MediaTileSize)index;
         Assert.Equal(cell, BooruTileMetrics.CellWidth(size));
         Assert.Equal(cell - 2, BooruTileMetrics.PictureSize(size));
     }
+
+    [Theory]
+    [InlineData(940, 168, 5)]
+    [InlineData(1440, 180, 7)]
+    public void DefaultTilesShareColumnTracksThroughTheLastRow(int viewportWidth, double minimum, int columns) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruTilePanel panel = new() { UseAdaptiveMediumSize = true, UseLayoutRounding = false };
+            for (int i = 0; i < 18; i++) panel.Children.Add(new Border());
+            panel.Measure(new Size(viewportWidth, double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            double edge = (viewportWidth - (columns - 1) * BooruTileMetrics.Spacing) / columns;
+            Assert.Equal(minimum, panel.MeasuredMinimumColumnWidth);
+            Assert.Equal((18 + columns - 1) / columns, panel.MeasuredRows);
+            foreach ((Control tile, int index) in panel.Children.Select((tile, index) => (tile, index)))
+            {
+                Assert.Equal(edge, tile.Bounds.Width, 6);
+                Assert.Equal(edge, tile.Bounds.Height, 6);
+                Assert.Equal(index % columns * (edge + BooruTileMetrics.Spacing), tile.Bounds.Left, 6);
+            }
+        });
 
     [Theory]
     [InlineData(1000, 150, 6)]   // (1000 + 8) / 158 = 6.38

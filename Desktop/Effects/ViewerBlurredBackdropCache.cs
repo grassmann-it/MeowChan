@@ -200,8 +200,11 @@ internal static class ViewerBlurredBackdropCache
         string oriented = normalized == 0 && !flipped
             ? identity
             : identity + ":r" + normalized + (flipped ? "f" : string.Empty);
-        return string.Equals(Config.NormalizeViewerBackdropMode(mode), Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
-            ? "ambient:" + oriented
-            : oriented;
+        return WithMode(oriented, mode);
     }
+
+    internal static string WithMode(string identity, string? mode) =>
+        string.Equals(Config.NormalizeViewerBackdropMode(mode), Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
+            ? "ambient:" + identity
+            : identity;
 }

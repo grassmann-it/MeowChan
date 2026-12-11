@@ -37,9 +37,9 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     /// <summary>The space the tag list keeps from the page edge (the sidebar's own margin); the column is this much wider than the list.</summary>
-    internal const double SidebarMargin = 12;
+    internal const double SidebarMargin = WorkspaceMetrics.Space8;
     /// <summary>The width of the drag handle between the tag list and the grid.</summary>
-    internal const double HandleWidth = 6;
+    internal const double HandleWidth = PanelResizeGrip.DockGap;
 
     private readonly Button _layoutButton = new() { Name = "MediaLayout" };
     private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
@@ -47,8 +47,16 @@ public sealed partial class MediaPage
     private bool _layoutPanelBuilt;
     private bool _layoutMenuHadFocus, _layoutMenuKeyboard;
     private readonly TextBlock _layoutLabel = new() { Name = "MediaLayoutLabel", VerticalAlignment = VerticalAlignment.Center };
-    private readonly GridSplitter _tagHandle = new() { Name = "MediaTagListHandle", IsVisible = false };
-    private readonly PanelResizeGrip _panelHandle = new() { Name = "MediaPanelHandle", IsVisible = false, Background = Brushes.Transparent };
+    private readonly PanelResizeGrip _tagHandle = new()
+    {
+        Name = "MediaTagListHandle", IsVisible = false, DrawHandleOnly = true, Orientation = Orientation.Vertical,
+        KeyboardIncrement = PanelResizeGrip.KeyboardStep
+    };
+    private readonly PanelResizeGrip _panelHandle = new()
+    {
+        Name = "MediaPanelHandle", IsVisible = false, DrawHandleOnly = true, Background = Brushes.Transparent,
+        KeyboardIncrement = PanelResizeGrip.KeyboardStep
+    };
     private MediaPageLayout _layout = MediaPageLayout.Standard;
     private MediaPageLayoutPlan? _plan;
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.Standard;
@@ -64,6 +72,7 @@ public sealed partial class MediaPage
     private bool _layoutInstalled, _statusAttention;
     private double _appliedTagListWidth, _appliedPanelWidth, _panelEdge = SidebarMargin;
     private bool _panelHasItems = true;
+    private bool ShowPanelEmptyState => _tiles.Count > 0 || _filterActive && _unfiltered > 0;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private readonly AdaptiveMediaDockState _panelDockState = new();
@@ -447,7 +456,7 @@ public sealed partial class MediaPage
             savedBottomHeight: _panelDockHeight,
             contentMinimumHeight: contentMinimumHeight);
 
-        _panelHasItems = _tiles.Count > 0;
+        _panelHasItems = ShowPanelEmptyState;
         // In narrow focus mode, collapse an empty bottom-docked media bar so the grid keeps the full height until a tile is selected.
         bool collapseEmptyFocusBottom = _focusMode && dockPlan.IsBottom && _grid.Selection.Count == 0;
         bool panelShown = dockPlan.IsShown && _panelHasItems && !collapseEmptyFocusBottom;
@@ -483,8 +492,8 @@ public sealed partial class MediaPage
         bool panelRight = plan.PanelSide == MediaPanelSide.Right;
         int panelColumn = panelAtBottom ? 0 : (panelRight ? 2 : 0);
         int surfaceColumn = panelAtBottom ? 0 : (panelRight ? 0 : 2);
-        // The panel's outer edge keeps the page margin, or the smaller gap beside the tag list's handle when the list is on the same side.
-        double edge = shown && right == panelRight ? 8 : SidebarMargin;
+        // The handle owns the gap when the tag list adjoins the panel.
+        double edge = shown && right == panelRight ? 0 : density.SpaceControlGap;
         _panelEdge = edge;
         _appliedPanelWidth = panelOnSide ? panelColumns.PanelWidth : plan.PanelWidth;
 
@@ -542,12 +551,12 @@ public sealed partial class MediaPage
         KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : 2);
         KeyboardNavigation.SetTabIndex(_panelHandle, 1);
         if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, gridFirst ? 2 : 0);
-        // The surface keeps the page margin on a side where nothing is shown, the smaller gap beside a handle.
+        // The handle supplies the whole gap between panes. Only the outside edges get an inset.
         bool leftBlock = shown && !right || panelOnSide && !panelRight, rightBlock = shown && right || panelOnSide && panelRight;
-        double leftInset = leftBlock ? density.SpaceControlGap : density.SpacePageInset;
-        double rightInset = rightBlock ? density.SpaceControlGap : density.SpacePageInset;
-        Thickness bottomMargin = new(leftInset, 0, rightInset, 0);
-        surface.Margin = new Thickness(leftInset, 0, rightInset, panelAtBottom ? 0 : density.MediaGridGap);
+        double leftInset = leftBlock ? 0 : density.SpaceControlGap;
+        double rightInset = rightBlock ? 0 : density.SpaceControlGap;
+        Thickness bottomMargin = new(leftInset, 0, rightInset, density.SpaceControlGap);
+        surface.Margin = new Thickness(leftInset, 0, rightInset, panelAtBottom ? 0 : density.SpaceControlGap);
         _panelAtBottom = panelAtBottom;
         _panelCollapsed = dockPlan.CollapsedByWidth && !dockPlan.IsShown;
         _panelCollapsedByHeight = dockPlan.CollapsedByHeight && !dockPlan.IsShown;
@@ -573,8 +582,7 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
             double tagListRoom = shown ? width + SidebarMargin + HandleWidth : 0;
             panel.SetDockPlacement(panelAtBottom, Math.Max(0, bodyWidth - tagListRoom - leftInset - rightInset));
-            double hairline = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
-            panel.BorderThickness = panelAtBottom ? default : new Thickness(panelRight ? hairline : 0, 0, panelRight ? 0 : hairline, 0);
+            panel.BorderThickness = default;
             panel.IsVisible = panelShown;
             if (panelShown && !wasVisible)
                 MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel,

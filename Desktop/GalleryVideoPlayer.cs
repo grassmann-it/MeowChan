@@ -157,6 +157,14 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _externalTransportHost = host;
         // GL5b: a host that marks itself "in-dock" (the docked dock) gives the bar the dock's own 4 dip of height (WorkspaceStyles .in-dock).
         _transportPanel.Classes.Set("in-dock", host != null && host.Classes.Contains("in-dock"));
+        bool stageOverlay = host?.Classes.Contains("dock-stage-transport") == true;
+        _transportPanel.Classes.Set("dock-stage-transport", stageOverlay);
+        _seek.Resources["SliderTrackWidth"] = stageOverlay ? WorkspaceMetrics.Space4 : 3d;
+        if (stageOverlay)
+        {
+            _seek[!BackgroundProperty] = new DynamicResourceExtension("Workspace.ProgressTrack");
+            _time[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim");
+        }
         Grid.SetRow(_transportPanel, host == null ? 1 : 0);
         Grid.SetRowSpan(SurfaceControl, host == null ? 1 : 2);
         ApplyVolumePlacement();

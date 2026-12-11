@@ -34,8 +34,13 @@ public sealed class DownloadsLayoutPolishTests
         XElement[] columns = grid.Descendants(A + "DataGridTemplateColumn").ToArray();
 
         XElement status = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Status");
-        Assert.Equal("200", (string?)status.Attribute("Width"));
-        Assert.Equal("120", (string?)status.Attribute("MinWidth"));
+        Assert.Equal("{StaticResource Downloads.Table.StatusWidth}", (string?)status.Attribute("Width"));
+        Assert.Equal("132", Assert.Single(window.Descendants(A + "DataGridLength"),
+            item => (string?)item.Attribute(X + "Key") == "Downloads.Table.StatusWidth").Value);
+        Assert.Single(status.Descendants(A + "Ellipse"));
+        Assert.Equal("None", (string?)grid.Attribute("GridLinesVisibility"));
+        Assert.Equal("None", (string?)Named(window, "BoardsDataGrid").Attribute("GridLinesVisibility"));
+        Assert.Equal("{StaticResource Downloads.Table.StatusMinWidth}", (string?)status.Attribute("MinWidth"));
 
         XElement transfer = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Completion");
         XElement transferStack = transfer.Descendants(A + "StackPanel").First();
@@ -46,7 +51,8 @@ public sealed class DownloadsLayoutPolishTests
             XElement column = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == countSort);
             Assert.Equal("96", (string?)column.Attribute("Width"));
             XElement cellText = Assert.Single(column.Descendants(A + "TextBlock"));
-            Assert.Equal("Right", (string?)cellText.Attribute("HorizontalAlignment"));
+            Assert.Equal("Right", (string?)cellText.Attribute("TextAlignment"));
+            Assert.Contains("tnum", ClassesOf(cellText));
         }
     }
 

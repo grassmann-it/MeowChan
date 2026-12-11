@@ -86,6 +86,8 @@ internal readonly record struct MediaBadgeOptions(
     bool ShowUntagged = false, bool ShowBooru = false, MediaPlayMarkMode PlayMark = MediaPlayMarkMode.Drawn, MediaBadgeDensity Density = MediaBadgeDensity.Normal,
     MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture)
 {
+    internal bool IsTile => Anchor == MediaBadgeAnchor.Slot || Density == MediaBadgeDensity.Dense;
+
     /// <summary>No opt-in badge, a drawn mark: the base of every surface.</summary>
     internal static MediaBadgeOptions Default => new();
     /// <summary>The media page's tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
@@ -251,7 +253,7 @@ internal static class MediaBadgeLayout
 {
     internal const double UnitRatio = 0.2, UnitMinimum = 12, UnitMaximum = 20;
     /// <summary>The diameter of the dot of a collapsed corner, and the space between two chips of a corner stack (dip).</summary>
-    internal const double DotSize = 8, Gap = 2;
+    internal const double DotSize = WorkspaceMetrics.Space8, Gap = WorkspaceMetrics.Space2;
     /// <summary>The share of the unit the rating's star has, the room beside an icon that has a text, and the font size's share of the unit.</summary>
     internal const double RatingIconShare = 0.6, IconTextGap = 2, FontShare = 0.75;
     /// <summary>
@@ -260,6 +262,7 @@ internal static class MediaBadgeLayout
     /// </summary>
     internal const double FavoriteIconShare = 0.65;
     internal const double FontMinimum = 9, FontMaximum = 12;
+    private static readonly ResolvedDesignTokens TileTokens = DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark);
 
     /// <summary>The shorter side of the picture; 0 when there is no usable picture.</summary>
     internal static double ShortSide(Size picture)
@@ -283,6 +286,8 @@ internal static class MediaBadgeLayout
     internal static double Margin(double unit) => Math.Max(3, unit / 4);
 
     /// <summary>The side of an icon inside a chip: the unit less 4 (the rating's star and the favourite's heart are smaller).</summary>
+    internal static double TileIconSize(double unit) => Math.Min(unit - 4, TileTokens.Components.BadgeIconSize);
+
     internal static double IconSize(MediaBadgeId id, double unit) => id switch
     {
         MediaBadgeId.Rating => RatingIconShare * unit,
@@ -336,13 +341,13 @@ internal static class MediaBadgeLayout
     }
 
     /// <summary>The width of a chip: the unit for an icon alone, otherwise padding, icon, space and text, never narrower than the unit.</summary>
-    internal static double ChipWidth(in MediaBadge badge, double unit, double fontSize)
+    internal static double ChipWidth(in MediaBadge badge, double unit, double fontSize, bool tile = false)
     {
         bool icon = badge.Icon != null, text = badge.Label != null;
         if (icon && !text) return unit;
         double padding = unit / 4;
         double width = 2 * padding + (text ? EstimateTextWidth(badge.Label!, fontSize) : 0)
-            + (icon ? IconSize(badge.Id, unit) + (text ? IconTextGap : 0) : 0);
+            + (icon ? (tile ? TileIconSize(unit) : IconSize(badge.Id, unit)) + (text ? IconTextGap : 0) : 0);
         return Math.Max(unit, width);
     }
 
@@ -380,7 +385,8 @@ internal static class MediaBadgeLayout
     /// the most important first and next to the corner), the collapse to dots and the hiding of everything below the limits. When two stacks of
     /// one edge would meet, the least important badge of either drops out (an edge keeps at least one badge).
     /// </summary>
-    internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slotSize, in MediaBadgeOptions options, MediaBadgeLimits limits)
+    internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slotSize, in MediaBadgeOptions options,
+        MediaBadgeLimits limits, double? tileCaptionSize = null)
     {
         limits = limits.Normalize();
         // With the slot as anchor the unit, the limits and the corners follow the slot (the same for every picture of a tile row); the centred play mark follows the picture.
@@ -392,6 +398,17 @@ internal static class MediaBadgeLayout
         if (badges.Length == 0) return MediaBadgePlan.Empty;
 
         double unit = Unit(shorter), font = FontSize(unit), margin = Margin(unit);
+        if (options.IsTile)
+        {
+            double inset = TileTokens.Components.BadgeInset;
+            // Keep the existing adaptive fit for exceptionally small user-configured tiles.
+            if (shorter >= TileTokens.Components.BadgeSize + 2 * inset)
+            {
+                unit = TileTokens.Components.BadgeSize;
+                margin = inset;
+                font = tileCaptionSize ?? TileTokens.Typography.Caption.SizeDip;
+            }
+        }
         double width = area.Width, height = area.Height;
         int capacity = mode == MediaBadgeMode.Dots ? 1 : limits.MaxPerCorner;
         List<PlacedBadge> placed = new(badges.Length);
@@ -428,7 +445,8 @@ internal static class MediaBadgeLayout
         Span<double> widths = stackalloc double[4 * 3];
         for (int corner = 0; corner < 4; corner++)
             for (int slot = 0; slot < counts[corner]; slot++)
-                widths[corner * 3 + slot] = ChipWidth(badges[members[corner * 3 + slot]], unit, font);
+                widths[corner * 3 + slot] = Math.Min(width - 2 * margin,
+                    ChipWidth(badges[members[corner * 3 + slot]], unit, font, options.IsTile));
 
         // Two stacks of one edge (left and right) must not meet.
         double available = width - 2 * margin - Gap;
@@ -581,6 +599,8 @@ internal sealed partial class MediaBadgeView : Control
     private Color _glyphColor = VideoPlayMark.GlyphColor;
     private readonly Action _limitsChanged;
     private bool _following;
+    private double _tileBadgeRadius;
+    private double? _tileCaptionSize;
 
     internal MediaBadgeView()
     {
@@ -708,14 +728,14 @@ internal sealed partial class MediaBadgeView : Control
         _options = options;
         _limits = limits;
         _language = language;
-        _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits);
+        _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits, _tileCaptionSize);
         ReleaseText();
         if (_following || IsArrangeValid) PrepareText();
         _untaggedPen = null;
         foreach (PlacedBadge placed in _plan.Badges)
         {
             if (placed.Dot || placed.Badge.Id != MediaBadgeId.Untagged) continue;
-            _untaggedPen = UntaggedPen(MediaBadgeLayout.IconSize(MediaBadgeId.Untagged, _plan.Unit), _glyphBrush, _glyphColor);
+            _untaggedPen = UntaggedPen(BadgeIconSize(MediaBadgeId.Untagged), _glyphBrush, _glyphColor);
             break;
         }
         if (!FixedSlot)
@@ -744,6 +764,17 @@ internal sealed partial class MediaBadgeView : Control
 
     private void RefreshOverlayTheme(bool repaint)
     {
+        ResolvedDesignTokens tokens = DesignTokenRuntime.Current(ActualThemeVariant);
+        _tileBadgeRadius = tokens.Shape.MicroDip;
+        if (_tileCaptionSize != tokens.Typography.Caption.SizeDip)
+        {
+            _tileCaptionSize = tokens.Typography.Caption.SizeDip;
+            if (_applied && _options.IsTile)
+            {
+                _applied = false;
+                Apply(_state, _picture, _slot, _options);
+            }
+        }
         _scrimBrush = VideoPlayMark.ResolveMediaOverlayScrim(this);
         IBrush borderBrush = VideoPlayMark.ResolveMediaOverlayBorder(this);
         if (borderBrush is ISolidColorBrush borderSolid)
@@ -776,7 +807,7 @@ internal sealed partial class MediaBadgeView : Control
                 if (_following || IsArrangeValid) PrepareText();
             }
             if (_untaggedPen is not null)
-                _untaggedPen = UntaggedPen(MediaBadgeLayout.IconSize(MediaBadgeId.Untagged, _plan.Unit), _glyphBrush, _glyphColor);
+                _untaggedPen = UntaggedPen(BadgeIconSize(MediaBadgeId.Untagged), _glyphBrush, _glyphColor);
         }
         if (repaint) InvalidateVisual();
     }
@@ -788,8 +819,14 @@ internal sealed partial class MediaBadgeView : Control
         {
             if (badges[index].Dot || badges[index].Badge.Label is not { } label) continue;
             _texts ??= new TextLayout?[badges.Length];
-            Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, FontWeight.SemiBold);
-            _texts[index] = new TextLayout(label, typeface, _plan.FontSize, _glyphBrush);
+            Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, _options.IsTile ? FontWeight.Normal : FontWeight.SemiBold);
+            PlacedBadge placed = badges[index];
+            double iconRoom = placed.Badge.Icon != null ? BadgeIconSize(placed.Badge.Id) + MediaBadgeLayout.IconTextGap : 0;
+            double labelWidth = Math.Max(0, placed.Bounds.Width - _plan.Unit / 2 - iconRoom);
+            _texts[index] = _options.IsTile
+                ? new TextLayout(label, typeface, _plan.FontSize, _glyphBrush,
+                    maxWidth: labelWidth, maxLines: 1, textTrimming: TextTrimming.CharacterEllipsis)
+                : new TextLayout(label, typeface, _plan.FontSize, _glyphBrush);
         }
     }
 
@@ -810,16 +847,20 @@ internal sealed partial class MediaBadgeView : Control
             PlacedBadge placed = badges[index];
             Rect bounds = placed.Bounds;
             if (placed.Badge.Id == MediaBadgeId.PlayMark) { DrawPlayMark(context, bounds); continue; }
-            context.DrawRectangle(_scrimBrush, _borderPen, bounds, bounds.Height / 2, bounds.Height / 2);
+            double radius = _options.IsTile && !placed.Dot ? _tileBadgeRadius : bounds.Height / 2;
+            context.DrawRectangle(_scrimBrush, _options.IsTile && !placed.Dot ? null : _borderPen, bounds, radius, radius);
             if (placed.Dot) continue;
             DrawContent(context, placed.Badge, bounds, _texts?[index]);
         }
     }
 
+    private double BadgeIconSize(MediaBadgeId id) => _options.IsTile
+        ? MediaBadgeLayout.TileIconSize(_plan.Unit)
+        : MediaBadgeLayout.IconSize(id, _plan.Unit);
+
     private void DrawContent(DrawingContext context, in MediaBadge badge, Rect bounds, TextLayout? text)
     {
-        double unit = _plan.Unit;
-        double icon = badge.Icon != null ? MediaBadgeLayout.IconSize(badge.Id, unit) : 0;
+        double icon = badge.Icon != null ? BadgeIconSize(badge.Id) : 0;
         // Icon and text are centred as one group on the chip, so a text a little wider than the estimate still has equal room on both sides.
         double group = icon + (icon > 0 && text != null ? MediaBadgeLayout.IconTextGap : 0) + (text?.Width ?? 0);
         double x = bounds.X + (bounds.Width - group) / 2;
