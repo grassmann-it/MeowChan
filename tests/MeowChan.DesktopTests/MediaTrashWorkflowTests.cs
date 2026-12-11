@@ -880,6 +880,38 @@ public sealed class MediaTrashWorkflowTests
     }
 
     [Fact]
+    public async Task MissingProfileNameRefusesBothDeletionPathsWithoutTouchingTheFiles()
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        await host.StartAsync();
+        if (!host.CanPurgeLegacyTrash) return;
+        var entries = await ReadGalleryAsync(host);
+        var first = await host.ResolveGalleryTrashOccurrenceAsync(entries[0], default);
+        var second = await host.ResolveGalleryTrashOccurrenceAsync(entries[1], default);
+        var parked = await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(first));
+        var preview = await host.PrepareLegacyTrashAsync(second);
+        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
+        string original = files.Single(file => file != parked.OriginalPath);
+        byte[] before = await File.ReadAllBytesAsync(payload), other = await File.ReadAllBytesAsync(original);
+        var registry = new ProfileRegistry(Path.Combine(temp.Path, "profiles.json"));
+        await File.WriteAllTextAsync(registry.FilePath, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, profiles = new[] { new { path = Path.Combine(temp.Path, "foreign") } }
+        }));
+        host.ReadKnownTrashProfiles = registry.Read;
+        var direct = await Assert.ThrowsAsync<LegacyTrashRefusal>(() => host.ReadDirectTrashProtectionAsync(preview, default));
+        Assert.Equal("mediaTrash.profileListUnreadable", direct.Message);
+        var review = await host.VerifyParkedTrashForPurgeAsync([parked], default);
+        Assert.Empty(review.Candidates);
+        Assert.Equal(direct.Message, Assert.IsType<LegacyTrashRefusal>(review.Failure).Message);
+        await Assert.ThrowsAsync<LegacyTrashRefusal>(() => host.PurgeLegacyTrashAsync(parked));
+        Assert.Equal(before, await File.ReadAllBytesAsync(payload));
+        Assert.Equal(other, await File.ReadAllBytesAsync(original));
+    }
+
+    [Fact]
     public async Task BoundTagsFollowTheDeletedPostWhileTheSharedFavoriteSurvives()
     {
         using TempDirectory temp = new();
