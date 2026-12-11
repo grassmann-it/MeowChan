@@ -133,6 +133,45 @@ public sealed class BooruSidebarInteractionTests
         Color Colour(string name) => Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, name)).Color;
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SavedFileGroupFollowsAllPostActions(bool grid) => InWindow((harness, model, view, window) =>
+    {
+        harness.Serve();
+        harness.Queue.States["102"] = BooruLocalState.Loaded;
+        view.SetResultView(grid ? BooruResultView.Grid : BooruResultView.List, save: false);
+        Search(model, view);
+        BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[1].Load == BooruRowLoad.AlreadyLoaded, "saved hit");
+        foreach (string id in new[] { "101", "102" })
+        {
+            Border hit = Hit(view, id);
+            ContextGestures.MenuKey(hit);
+            ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
+            var entries = MenuProbe.Entries(menu);
+            var ids = entries.Select(entry => entry.Id).ToList();
+            int heading = ids.IndexOf("booru.menu.saved-file");
+            if (id == "101")
+            {
+                Assert.Equal(-1, heading);
+                Assert.DoesNotContain("favorites.toggle", ids);
+            }
+            else
+            {
+                Assert.True(heading > 0);
+                Assert.Equal(Texts.T("media.fact.saved"), entries[heading].Item.Header);
+                Assert.False(entries[heading].Enabled);
+                foreach (string post in new[] { "gallery.open", BooruWorkbenchView.MenuOpenPost,
+                    BooruWorkbenchView.MenuCopyLink, BooruWorkbenchView.MenuLoad })
+                    Assert.InRange(ids.IndexOf(post), 0, heading - 1);
+                Assert.Equal("favorites.toggle", ids[heading + 1]);
+                Assert.True(ids.IndexOf("media.copy-file") > heading);
+                Assert.True(ids.IndexOf("media.details") > heading);
+            }
+            menu.Close();
+        }
+    });
+
     private static BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with
     {
         Tags = Enumerable.Range(1, count).Select(i => new BooruTag($"tag_{i}", BooruTagCategory.General)).ToArray()
