@@ -369,6 +369,7 @@ internal static class BuiltInCatalog
         ("detail.stageResize", "Resize stage and grid", "Größe von Bühne und Raster ändern"),
         ("detail.stageResizeHint", "Drag or use the arrow keys; double-click restores the default", "Ziehe oder nutze die Pfeiltasten; Doppelklick stellt den Standard her"),
         ("detail.stageKeys", "Left and right browse media. Space plays or pauses video. Enter opens the gallery, Esc closes the stage.", "Pfeil links und rechts blättern. Die Leertaste startet oder pausiert das Video. Enter öffnet die Galerie, Esc schließt die Bühne."),
+        ("detail.stageVideoHint", "Click the picture or press Enter to open the gallery. Space plays or pauses the video here. The center play button starts playback here.", "Klicke auf das Bild oder drücke Enter, um die Galerie zu öffnen. Die Leertaste startet oder pausiert das Video hier. Der Play-Knopf in der Mitte startet die Wiedergabe hier."),
         ("detail.previewSettings", "Detail panel settings", "Detailpanel-Einstellungen"),
         ("detail.split", "Read + media", "Lesen + Medien"),
         ("detail.splitMode", "Reading layout", "Leseaufbau"),

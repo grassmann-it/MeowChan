@@ -122,7 +122,8 @@ public partial class MainWindow
         {
             stage.Localize();
             CommandBindings.Apply(stage.Open, "gallery.open", iconOnly: true);
-            AutomationProperties.SetHelpText(stage, Texts.T("detail.stageKeys"));
+            AutomationProperties.SetHelpText(stage,
+                Texts.T(InspectorMediaStageVideo?.IsOffered == true ? "detail.stageVideoHint" : "detail.stageKeys"));
         }
         _lastInspectorMediaPosition = null;
         PresentInspectorStageBar();
@@ -345,6 +346,7 @@ public partial class MainWindow
         };
 
         ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true);
+        view.RemovePosterPlayMark();
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
         ConfigureInspectorMediaFacts(view);
@@ -357,7 +359,7 @@ public partial class MainWindow
         view.PictureActivated += (_, _) => OpenInspectorStageGallery(view);
         view.GalleryRequested += (_, _) => OpenInspectorStageGallery(view);
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
-        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false)
+        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, centeredPlay: true)
         {
             // A native Windows drawable receives pointer input outside the stage's Avalonia route.
             ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
@@ -478,6 +480,7 @@ public partial class MainWindow
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
                         && CanPresentInspectorStage(entry) ? entry : null), InspectorSplitFileName(entry));
             else video.WithdrawPreview();
+            AutomationProperties.SetHelpText(view, Texts.T(video.IsOffered ? "detail.stageVideoHint" : "detail.stageKeys"));
             view.SetSourceFacts(InspectorMediaLocation(entry.Key.Thread), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
                 entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
                 provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),

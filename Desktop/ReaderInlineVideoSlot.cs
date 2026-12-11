@@ -180,6 +180,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     private readonly bool _activatorWhenIdle;
     private readonly bool _trackViewport;
     private readonly bool _silentPreview;
+    private readonly bool _centeredPlay;
     private Rect? _viewport;
     // "in-dock": the bar's own strip style of the gallery's dock (no side inset, 4 dip above and below its 32 dip controls).
     private readonly Panel _transportHost = new() { Name = "ReaderInlineVideoTransport", Classes = { "in-dock" } };
@@ -219,15 +220,23 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         attachment.ExpectedMd5 ?? string.Empty);
 
     internal ReaderInlineVideoSlot(Panel area, bool activatorWhenIdle, bool trackViewport = false, bool showPlayMark = false,
-        Rect? initialViewport = null, bool silentPreview = false)
+        Rect? initialViewport = null, bool silentPreview = false, bool centeredPlay = false)
     {
         _area = area;
         _activatorWhenIdle = activatorWhenIdle;
         _trackViewport = trackViewport;
         _silentPreview = silentPreview;
+        _centeredPlay = centeredPlay;
         _viewport = initialViewport;
         Activator = CreateActivator();
-        if (showPlayMark) AddPlayMark(area, Activator);
+        if (showPlayMark || centeredPlay) AddPlayMark(area, Activator);
+        if (centeredPlay)
+        {
+            Activator.HorizontalAlignment = HorizontalAlignment.Center;
+            Activator.VerticalAlignment = VerticalAlignment.Center;
+            Activator.Focusable = true;
+            Activator.IsTabStop = true;
+        }
         area.AddHandler(InputElement.PointerPressedEvent, OnPicturePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         area.AddHandler(InputElement.PointerReleasedEvent, OnPictureReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         area.PointerCaptureLost += (_, e) =>
@@ -241,10 +250,10 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             open();
         };
         // A pointer click on the activator is told apart from Space on it: pointer play gives the focus back, keyboard play moves it to the bar.
-        // Enter opens the offered medium instead of invoking the button's native playback click.
+        // The full-frame activator opens the offered medium with Enter. The dedicated play button keeps native activation.
         Activator.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || _openGallery == null) return;
+            if (_centeredPlay || e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || _openGallery == null) return;
             e.Handled = true;
             if (CanPlayHere()) _openGallery();
             else ReturnFocusToOwner();
@@ -265,8 +274,15 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
             e.Handled = true;
             var pointer = _pointerPlay;
             _pointerPlay = null;
-            if (!CanPlayHere() || pointer is { } press && (press.Key != _key
-                || _area.FindAncestorOfType<ReaderMediaSidebar>() is { } sidebar && !sidebar.CanPlayFromFrame(press.Pointer, _posterKey)))
+            bool canActivate = CanPlayHere() && (pointer is not { } press || press.Key == _key
+                && (_area.FindAncestorOfType<ReaderMediaSidebar>() is not { } sidebar || sidebar.CanPlayFromFrame(press.Pointer, _posterKey)));
+            if (canActivate && _centeredPlay)
+            {
+                // This target always plays, even when the stage makes a picture click open the gallery.
+                OpenActions.Start(() => PlayAsync(muted: false, pointer: pointer.HasValue), "reader.video.play");
+                return;
+            }
+            if (!canActivate)
             {
                 ReturnFocusToOwner();
                 return;
@@ -278,13 +294,13 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         Activator.AttachedToVisualTree += (_, _) =>
         {
             ShortcutService.Changed += RefreshActivationHelp;
-            if (showPlayMark) Texts.Changed += OnPreviewLanguageChanged;
+            if (showPlayMark || centeredPlay) Texts.Changed += OnPreviewLanguageChanged;
             RefreshActivationHelp();
         };
         Activator.DetachedFromVisualTree += (_, _) =>
         {
             ShortcutService.Changed -= RefreshActivationHelp;
-            if (showPlayMark) Texts.Changed -= OnPreviewLanguageChanged;
+            if (showPlayMark || centeredPlay) Texts.Changed -= OnPreviewLanguageChanged;
         };
         _error.Classes.Add("workspace-error");
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
@@ -338,7 +354,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         }
     }
 
-    private bool IsVideoPictureSource(object? source) => source is Visual visual
+    private bool IsVideoPictureSource(object? source) => !_centeredPlay && source is Visual visual
         && !MediaActions.MediaMenuPresenter.IsNativeTextSource(visual)
         && (Contains(Activator, visual) || Player is { } player && _playerKey == _key && Contains(player, visual));
 
@@ -411,7 +427,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
 
     private void RefreshActivationHelp()
     {
-        string help = ReaderShortcutHelp.PlayHint(ShortcutContext);
+        string help = _centeredPlay ? Texts.T("detail.stageVideoHint") : ReaderShortcutHelp.PlayHint(ShortcutContext);
         AutomationProperties.SetHelpText(Activator, help);
         ToolTip.SetTip(Activator, help);
     }
@@ -876,8 +892,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     {
         bool live = _player != null;
         _transportHost.IsVisible = _localPreviewExposed && !_silentPreview && live && _current;
-        Activator.IsVisible = !_silentPreview && PictureActivated == null && IsOffered
-            && (live ? !_current : _activatorWhenIdle || _showRetiredActivator);
+        Activator.IsVisible = !_silentPreview && (_centeredPlay || PictureActivated == null) && IsOffered
+            && (live ? !_current : _centeredPlay || _activatorWhenIdle || _showRetiredActivator);
         Row.IsVisible = _localPreviewExposed && !_silentPreview && (_transportHost.IsVisible || _error.IsVisible || !string.IsNullOrEmpty(_live.Text));
         PresentationChanged?.Invoke();
     }

@@ -11,6 +11,27 @@ public sealed class InspectorPostMediaLayoutTests
     private static IReadOnlyList<double?> Aspects(int count, double? aspect = 1.5) => Enumerable.Repeat(aspect, count).ToArray();
 
     [Theory]
+    [InlineData(643, false, false)]
+    [InlineData(643, true, false)]
+    [InlineData(644, false, false)]
+    [InlineData(644, true, true)]
+    [InlineData(659, false, false)]
+    [InlineData(659, true, true)]
+    [InlineData(660, false, true)]
+    [InlineData(660, true, true)]
+    public void ColumnsUseSixteenDipOfHysteresisAndReserveTextRoom(double width, bool wasBeside, bool expected)
+    {
+        bool beside = InspectorPostMediaLayout.PostTextBeside(width, wasBeside);
+        Assert.Equal(expected, beside);
+        if (beside)
+        {
+            double media = InspectorPostMediaLayout.PostMediaColumnLimit(width);
+            Assert.True(media <= width * .6);
+            Assert.True(width - InspectorPostMediaLayout.PostColumnGap - media >= 360);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void InlinePortraitUsesTheFullHeightWithNoEmptyColumn(bool video)

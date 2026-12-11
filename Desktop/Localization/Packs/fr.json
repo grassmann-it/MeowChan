@@ -1942,6 +1942,7 @@
     "detail.stageResize": "Redimensionner la scène et la grille",
     "detail.stageResizeHint": "Faites glisser ou utilisez les flèches ; un double-clic rétablit la valeur par défaut",
     "detail.stageKeys": "Les flèches gauche et droite parcourent les médias. La barre d’espace lance ou met en pause la vidéo. Entrée ouvre la galerie, Échap ferme la scène.",
+    "detail.stageVideoHint": "Cliquez sur l’image ou appuyez sur Entrée pour ouvrir la galerie. La barre d’espace lance ou met en pause la vidéo ici. Le bouton de lecture au centre lance la vidéo ici.",
     "detail.previewSettings": "Paramètres du panneau de détails",
     "detail.split": "Lecture + médias",
     "detail.splitMode": "Disposition de lecture",

@@ -1656,6 +1656,7 @@
     "detail.stageResize": "Redimensionar palco e grade",
     "detail.stageResizeHint": "Arraste ou use as setas; clique duplo restaura o padrão",
     "detail.stageKeys": "As setas para a esquerda e para a direita alternam a mídia. A barra de espaço reproduz ou pausa o vídeo. Enter abre a galeria e Esc fecha o palco.",
+    "detail.stageVideoHint": "Clique na imagem ou pressione Enter para abrir a galeria. A barra de espaço reproduz ou pausa o vídeo aqui. O botão de reprodução no centro inicia o vídeo aqui.",
     "detail.previewSettings": "Configurações do painel de detalhes",
     "detail.split": "Leitura + mídia",
     "detail.splitMode": "Layout de leitura",

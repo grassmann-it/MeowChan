@@ -19,6 +19,23 @@ internal static class InspectorPostMediaLayout
     internal const double FilmstripTileAspect = 4d / 3d, FilmstripItemPadding = 2;
     internal const int FilmstripPreload = 2, FilmstripFallbackVisible = 8;
     private const double AspectMinimum = .5, AspectMaximum = 2.4;
+    private const double MinimumPostTextWidth = 360, MinimumPostMediaWidth = 272, SwitchAllowance = 16;
+    internal const double PostColumnGap = WorkspaceMetrics.Space12;
+
+    internal static bool PostTextBeside(double width, bool wasBeside) =>
+        double.IsFinite(width) && width >= MinimumPostMediaWidth + PostColumnGap + MinimumPostTextWidth
+            + (wasBeside ? 0 : SwitchAllowance);
+
+    internal static double PostMediaColumnLimit(double width) =>
+        Math.Min(PostLandscapeWidth(width), width - MinimumPostTextWidth - PostColumnGap);
+
+    internal static double PostLandscapeWidth(double width) => width * .6;
+
+    // The reader uses 44 em for about 80 characters. Reserve about 90 here.
+    internal static double PostReadingWidth(double fontSize) => Math.Max(MinimumPostTextWidth, fontSize * 49.5);
+
+    internal static double StackedMediaRoom(double viewport, double textHeight) =>
+        Math.Max(0, viewport - Math.Min(textHeight, viewport / 2));
 
     internal static double ClampFilmstripHeight(double height) => double.IsFinite(height)
         ? Math.Clamp(Math.Round(height), FilmstripHeightMinimum, FilmstripHeightMaximum)
@@ -84,7 +101,7 @@ internal static class InspectorPostMediaLayout
         _ = stripLimit;
         int count = aspects.Count;
         if (count == 0 || width <= 0 || height <= 0) return Array.Empty<InspectorMediaCell>();
-        double aspect = aspects[0] ?? (isVideo(0) ? DefaultVideoAspect : DefaultAspect);
+        double aspect = InlineAspect(aspects[0], isVideo(0));
         double fittedWidth = Math.Min(width, height * aspect);
         if (count == 1) return [new(0, new Rect(0, 0, fittedWidth, fittedWidth / aspect), 0)];
 
@@ -134,6 +151,9 @@ internal static class InspectorPostMediaLayout
 
     internal static double? Aspect(int? width, int? height) =>
         width is > 0 && height is > 0 ? (double)width.Value / height.Value : null;
+
+    internal static double InlineAspect(double? aspect, bool video) =>
+        aspect is > 0 && double.IsFinite(aspect.Value) ? aspect.Value : video ? DefaultVideoAspect : DefaultAspect;
 
     internal static Rect FitVideo(Rect available, double? aspect)
     {

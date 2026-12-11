@@ -462,6 +462,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The height of the primary header row, shared with workspace controls.</summary>
     internal const double HeaderLineHeight = 48;
     internal Image Picture => _image;
+    internal void RemovePosterPlayMark() => _frame.Children.Remove(_play);
 
     internal bool IsMediaSurfaceSource(object? source, ReaderInlineVideoSlot? video) => source is Visual visual
         && (InBar(_image, visual) || _localPicture is not null && ReferenceEquals(visual, _frame)

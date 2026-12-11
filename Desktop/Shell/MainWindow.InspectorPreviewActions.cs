@@ -47,7 +47,7 @@ public partial class MainWindow
         _inspectorSplitMore = MediaStageBar.MoreButton("InspectorSplitMore", origin =>
         {
             FlushInspectorSplitFollow();
-            if (InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry)) return null;
+            if (InspectorSplitCurrent is not { } entry || !InspectorSplitIsCurrent(entry)) return BuildInspectorSplitPostMenu();
             return InspectorSplitMediaMenu(entry, origin, () => InspectorSplitIsCurrent(entry));
         });
         _inspectorSplitBar.Attach(MediaStageSlot.Rate, _inspectorSplitRateAndTag);
@@ -67,9 +67,13 @@ public partial class MainWindow
 
     private void DescribeInspectorSplitActions(GalleryEntry? entry)
     {
+        // r86: a reply without media still gets its actions on the stage (the row height stays put); r87: through the shared bar.
+        bool hasReply = _inspectorSplitPostId is { } postId && !InspectorRecentList.IsOpeningPost(postId);
+        if (entry?.Post?.PostId != _inspectorSplitPostId) entry = null;
         if (!ReferenceEquals(entry, _inspectorSplitActionEntry)) _inspectorSplitMore.ContextMenu?.Close();
         _inspectorSplitActionEntry = entry;
-        _inspectorSplitBar.IsVisible = entry != null;
+        _inspectorSplitBar.IsVisible = entry != null || hasReply;
+        _inspectorSplitGallery.IsVisible = _inspectorSplitFavorite.IsVisible = entry != null;
         InspectorPreviewActions.Localize(_inspectorSplitGallery, InspectorPreviewAction.Gallery);
         if (_inspectorSplitGallery.Content is IconLabel label) label.Label.IsVisible = false;
         _inspectorSplitFavorite.Refresh();
@@ -107,6 +111,26 @@ public partial class MainWindow
         InspectorRecentList.SplitActionsPostId = _inspectorSplitBar.IsEffectivelyVisible
             && _inspectorSplitActionEntry is { } entry && ReferenceEquals(entry, InspectorSplitCurrent) ? entry.Post?.PostId : null;
 
+    private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
+        && ReferenceEquals(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);
+
+    /// <summary>"…" of a reply without media: its post actions (reader, copy link), as r86 kept them on the stage.</summary>
+    private ContextMenu? BuildInspectorSplitPostMenu()
+    {
+        if (_inspectorSplitPostId is not { } postId || InspectorRecentList.IsOpeningPost(postId)) return null;
+        string expected = postId;
+        return InspectorPreviewActions.Menu(primary: true, hasPost: true, canCopy: InspectorPostLink(postId) != null, entry: null,
+            InvokeInspectorSplitAction, () => _inspectorSplitPostId == expected && _inspectorSplitActionEntry == null).Build();
+    }
+
+    private void InvokeInspectorSplitAction(InspectorPreviewAction action)
+    {
+        if (action == InspectorPreviewAction.Reader && InspectorRecentList.SplitMode
+            && InspectorRecentList.SelectedItem is InspectorRecentPost selected && selected.Id == _inspectorSplitPostId)
+            OpenActions.Start(() => RunInspectorPostActionAsync(action, selected.Id, null, InspectorSplitMedia), "inspector.split-action");
+        else if (_inspectorSplitActionEntry is { Post: { } post } entry && InspectorSplitActionIsCurrent(entry))
+            OpenActions.Start(() => RunInspectorPostActionAsync(action, post.PostId, entry, InspectorSplitMedia), "inspector.split-action");
+    }
     private string? InspectorPostLink(string postId) => LeadThread is { } lead
         ? PostMenuText.Link(lead.Snapshot.Id, lead.Snapshot.Url, postId) : null;
 

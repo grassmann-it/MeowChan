@@ -419,15 +419,24 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             UpdateAccessibleName();
     }
 
+    private double? _lineHeightOverride;
+
+    internal void SetLineHeightOverride(double? lineHeight)
+    {
+        if (_lineHeightOverride == lineHeight) return;
+        _lineHeightOverride = lineHeight;
+        UpdateReadingMetrics();
+    }
+
     private void UpdateReadingMetrics()
     {
         // Roughly 80 typical Latin characters at the configured reading size.
         MaxWidth = IsTextOnly ? FontSize * 44 : double.PositiveInfinity;
         HorizontalAlignment = IsTextOnly ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         double factor = GetValue(LineHeightFactorProperty);
-        LineHeight = factor == DefaultLineHeightFactor
+        LineHeight = _lineHeightOverride ?? (factor == DefaultLineHeightFactor
             ? ReadingLineHeight(FontSize, GetValue(LineHeightPercentProperty))
-            : ReadingLineHeight(FontSize, factor);
+            : ReadingLineHeight(FontSize, factor));
     }
 
     private void ShowDocument(ReaderBodyDocument? document)
