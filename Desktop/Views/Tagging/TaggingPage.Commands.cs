@@ -226,7 +226,8 @@ public sealed partial class TaggingPage
                     handlers[action] = () => ExecuteRowCommandAsync(id);
             }
             if (TaggingRowCommands.Evaluate(context.Selected.Count > 1 ? TaggingCommands.TagTogether : TaggingCommands.Tag, context).Available)
-                handlers[MediaMenuAction.RateAndTag] = () => RateAndTagByKeyAsync(origin);
+                handlers[MediaMenuAction.RateAndTag] = panel != null && context.Selected.Count <= 1
+                    ? panel.EditTagsAsync : () => RateAndTagByKeyAsync(panel != null ? ActiveList : origin);
             Add(MediaMenuAction.ShowInThread, TaggingCommands.ShowInThread);
             Add(MediaMenuAction.ShowInFolder, TaggingCommands.ShowInFolder);
             Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);

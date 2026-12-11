@@ -212,6 +212,29 @@ public sealed class TaggingPageShellTests
     });
 
     [Fact]
+    public void BottomStageMenuFocusesTheExistingTagEditor() => WithTaggingPage(true, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+        page.ShownList.SelectedIndex = 0;
+        await WaitAsync(window, () => page.PanelForTests is { CanUseMediaActions: true } panel
+            && panel.GetVisualDescendants().OfType<QuickTagSurface>().Any(editor => editor.IsEffectivelyVisible && editor.Session.Ready),
+            "the inline tag editor in the bottom dock");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
+        QuickTagSurface editor = Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
+        Button more = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "TaggingStageBarMore");
+        ContextGestures.Click(more);
+
+        MenuItem? rate = null;
+        await WaitAsync(window, () => sidebar.Frame.ContextMenu is { IsOpen: true } menu
+            && (rate = menu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Tag, "media.rating.edit")))?.Command?.CanExecute(null) == true,
+            "the rating and tagging command of the stage menu");
+        ContextGestures.ClickMenuItem(rate!, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(rate)));
+        await WaitAsync(window, () => editor.Input.IsKeyboardFocusWithin, "focus in the existing tag editor");
+        Assert.Null(QuickTagPopover.Current);
+    });
+
+    [Fact]
     public void AQueuedArchiveOccurrenceCanBeRatedAndFavoritedAfterRecapture() => WithTaggingPage(true, async (window, session, key) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
