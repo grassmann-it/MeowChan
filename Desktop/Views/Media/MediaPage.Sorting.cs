@@ -28,6 +28,20 @@ public sealed partial class MediaPage
     internal MediaLibrarySortDirection SortDirection => _sortDirectionValue;
     internal Button SortDirectionButton => _sortDirection;
 
+    internal bool CanSort => !_lifetime.IsCancellationRequested && _headerBody.IsVisible
+        && _toolbar is { IsEffectivelyVisible: true } && _sort.IsEffectivelyEnabled;
+    internal bool CanShuffle => CanSort && Sort == MediaLibrarySort.Random && _shuffle.IsEffectivelyEnabled;
+
+    internal void OpenSortByShortcut()
+    {
+        if (CanSort) CommandBindings.InvokeAction(_sort);
+    }
+
+    internal void ShuffleByShortcut()
+    {
+        if (CanShuffle) CommandBindings.InvokeAction(_shuffle);
+    }
+
     private MediaLibrarySort _selectedSort = MediaSortPreference.DefaultSort;
     private MediaLibrarySort SelectedSort => _selectedSort;
 

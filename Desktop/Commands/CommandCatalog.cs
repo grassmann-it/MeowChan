@@ -192,6 +192,8 @@ public static class CommandCatalog
         // the settings group that manages all linked folders.
         new("media.link-folder", "command.media.link-folder", "Link folder…", "Ordner verknüpfen…", "folder", null, CommandScope.Media, new[] { "media-empty-state" }),
         new("media.folders", "command.media.folders", "Media folders…", "Medienordner…", "folder", null, CommandScope.Media, new[] { "media-page" }),
+        new("media.sort", "media.sort.by", "Sort by", "Sortieren nach", "list", null, CommandScope.Media, new[] { "media-toolbar", "media-page-menu" }, new[] { "media" }),
+        new("media.shuffle", "media.shuffle", "Shuffle again", "Neu mischen", "shuffle", null, CommandScope.Media, new[] { "media-toolbar", "media-page-menu" }, new[] { "media" }),
         new("media.focus-mode", "command.media.focus-mode", "Focus mode", "Fokusmodus", "maximize", "Shift+F", CommandScope.Media, new[] { "media-toolbar", "media-tiles" }, new[] { "media" }),
         new("media.select-all", "command.media.select-all", "Select all media", "Alle Medien auswählen", "check-square", "Primary+A", CommandScope.Media | CommandScope.Gallery, new[] { "media-tiles", "gallery-tag-panel" }, new[] { "media", "gallery" }),
         // Primary+Shift+A belongs to navigation.archive (PageKeyScheme) and Primary+Shift+I to import.open (both shell-wide);
