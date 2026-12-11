@@ -127,8 +127,9 @@ public sealed class MediaFirstSidebarTests
     });
 
     [Fact]
-    public void MacDetailsAndImportKeepTheirOwnGestures()
+    public void MacDetailsAndImportKeepTheirOwnGestures() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: true);
         var bindings = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
         KeyEventArgs KeyI(KeyModifiers modifiers) => new() { Key = Key.I, KeyModifiers = modifiers };
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Shift), "media.sidebar.info", "reader"));
@@ -139,9 +140,26 @@ public sealed class MediaFirstSidebarTests
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Shift }, "gallery.layout.info", "gallery"));
         Assert.False(bindings.Matches(KeyI(KeyModifiers.Shift), "gallery.layout.info", "gallery"));
         KeyEventArgs shiftA = new() { Key = Key.A, KeyModifiers = KeyModifiers.Shift };
-        foreach (string context in new[] { "reader", "media", "tagging", "booru", "downloads" })
-            Assert.False(bindings.Matches(shiftA, "gallery.post-overlay-toggle", context));
         Assert.True(bindings.Matches(shiftA, "gallery.post-overlay-toggle", "gallery"));
+        Assert.Equal(CommandScope.Gallery, CommandCatalog.Get("gallery.post-overlay-toggle").Scope);
+
+        ShortcutService.Publish(new ShortcutBindingsSection());
+        await using GalleryViewer viewer = new();
+        Button work = new() { Content = "Workspace action" };
+        Window window = new() { Width = 900, Height = 720, Content = new StackPanel { Children = { work, viewer } } };
+        List<bool> placementChanges = [];
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences { OverlayPostContext = false });
+        viewer.PlaybackPreferencesChanged += preference => placementChanges.Add(preference.OverlayPostContext);
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.KeyStroke(work, Key.A, PhysicalKey.A, RawInputModifiers.Shift);
+            Assert.Empty(placementChanges);
+            ContextGestures.KeyStroke(viewer, Key.A, PhysicalKey.A, RawInputModifiers.Shift);
+            Assert.True(Assert.Single(placementChanges));
+        }
+        finally { window.Close(); }
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Meta), "media.details", "media"));
         Assert.True(bindings.Matches(KeyI(KeyModifiers.Meta | KeyModifiers.Shift), "import.open", "shell"));
         Assert.True(CommandRouter.IsNativeInput(new TextBox(), Key.I));
@@ -154,7 +172,7 @@ public sealed class MediaFirstSidebarTests
                 Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.D0 + value, KeyModifiers = KeyModifiers.Shift },
                     value == 0 ? "media.rating.clear" : "media.rating.set-" + value, context));
         }
-    }
+    });
 
     [Fact]
     public void GalleryInfoOverridesMustBeDistinctAndTheNewDefaultYieldsToAnOlderReaderBinding()
