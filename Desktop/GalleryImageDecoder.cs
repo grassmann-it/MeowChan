@@ -84,8 +84,7 @@ internal static class GalleryImageDecoder
         using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream, lane: MediaReadLane.Image);
         Stream input = metered ?? stream;
         bool apng = inspectApng && ApngAnimation.HasAnimationControl(input, token);
-        using SKManagedStream managed = new(input, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(managed);
+        using SKCodec? codec = ImageOrientation.CreateCodec(input, token);
         if (codec == null) throw new InvalidDataException(Localization.Texts.T("gallery.image.error.unsupported"));
         return ReadInfo(codec, apng, maximumPixels, preview, configuredMegapixels);
     }
@@ -207,13 +206,12 @@ internal static class GalleryImageDecoder
     {
         cancellationToken.ThrowIfCancellationRequested();
         GalleryImageInfo info;
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
         SKCodec opened;
         using (PerformanceDiagnostics.Measure("gallery.decoder.inspect", asset: entry.Asset.AssetId))
         {
             bool apng = !previewMaximumPixels.HasValue && ApngAnimation.HasAnimationControl(stream, cancellationToken);
             stream.Position = 0;
-            opened = ImageOrientation.OpenCodec(managed);
+            opened = ImageOrientation.OpenCodec(stream, cancellationToken);
             try
             {
                 info = ReadInfo(opened, apng, (long?)previewMaximumPixels ?? limits.ImagePixels, previewMaximumPixels.HasValue, limits.ImageMP);
@@ -256,8 +254,7 @@ internal static class GalleryImageDecoder
 
     internal static Bitmap DecodeFit(Stream stream, PixelSize target, long maximumPixels)
     {
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
-        using SKCodec codec = ImageOrientation.OpenCodec(managed);
+        using SKCodec codec = ImageOrientation.OpenCodec(stream);
         return ImageOrientation.DecodeScaled(codec, target, maximumPixels); // target is displayed size; a rotated photo is moved upright
     }
 

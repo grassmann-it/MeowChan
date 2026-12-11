@@ -497,8 +497,7 @@ internal sealed class ManagedMediaDialog : Window
 
     private static Bitmap DecodePreview(Stream original, CancellationToken token)
     {
-        using SKManagedStream input = new(original, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(input);
+        using SKCodec? codec = ImageOrientation.CreateCodec(original, token);
         if (codec is null) throw new InvalidDataException(Texts.T("media.managed.imageUnsupported"));
         PixelSize source = ImageOrientation.DisplaySize(codec);
         if (source.Width <= 0 || source.Height <= 0 || (long)source.Width * source.Height > ImageOrientation.MaximumPixels)

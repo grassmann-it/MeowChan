@@ -434,8 +434,7 @@ internal static class MascotStore
         if (shown.Width > sourceEdgePx || shown.Height > sourceEdgePx) throw new MascotException(MascotError.TooManyPixels);
 
         buffer.Position = 0;
-        using SKManagedStream managed = new(buffer, disposeManagedStream: false);
-        using SKCodec codec = ImageOrientation.OpenCodec(managed);
+        using SKCodec codec = ImageOrientation.OpenCodec(buffer, token);
         if (codec.FrameCount > 1) throw new MascotException(MascotError.Animated);
         PixelSize target = TargetFor(shown, edge);
         SKEncodedOrigin origin = codec.EncodedOrigin;

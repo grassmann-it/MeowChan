@@ -19,8 +19,7 @@ internal static class PhotoHashDecoder
     {
         if (ApngAnimation.HasAnimationControl(source, token, includeSingleFrame: true)) return null;
         source.CheckRead();
-        using SKManagedStream managed = new(source, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(managed);
+        using SKCodec? codec = ImageOrientation.CreateCodec(source, token);
         source.CheckRead();
         if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0
             || (long)codec.Info.Width * codec.Info.Height > maxPixels || codec.EncodedFormat == SKEncodedImageFormat.Gif)

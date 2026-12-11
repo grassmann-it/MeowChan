@@ -139,7 +139,7 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     internal static bool HasGifHeader(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith("GIF87a"u8) || bytes.StartsWith("GIF89a"u8);
 
-    private static bool HasWebpHeader(ReadOnlySpan<byte> bytes) =>
+    internal static bool HasWebpHeader(ReadOnlySpan<byte> bytes) =>
         bytes.Length >= 12 && bytes.StartsWith("RIFF"u8) && bytes[8..].StartsWith("WEBP"u8);
 
     private static long ValidateWebpLength(ReadOnlySpan<byte> header, long length)

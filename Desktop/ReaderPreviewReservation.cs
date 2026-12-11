@@ -226,8 +226,7 @@ internal static class ReaderPreviewHeaderProbe
             if (file.Length != expectedLength) return null;
             using HeaderWindowStream window = new(file, ReaderPreviewReservation.HeaderReadCeilingBytes);
             using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(window, token, nativeCallbacks: true);
-            using SKManagedStream managed = new((Stream?)budgeted ?? window, disposeManagedStream: false);
-            using SKCodec? codec = SKCodec.Create(managed);
+            using SKCodec? codec = ImageOrientation.CreateCodec((Stream?)budgeted ?? window, token);
             budgeted?.CheckRead();
             if (codec == null) return null;
             PixelSize shown = ImageOrientation.DisplaySize(codec);

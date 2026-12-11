@@ -439,6 +439,109 @@ public sealed class ExifOrientationTests
     }
 
     [Fact]
+    public void WebpFitAndOriginalDecodeAcrossShortReads()
+    {
+        using IDisposable platform = Platform();
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        byte[] bytes = encoded.ToArray();
+        using var fitSource = new ShortReadWebpStream(bytes, bytes.Length);
+        using Bitmap fit = GalleryImageDecoder.DecodeFit(fitSource, new PixelSize(W / 2, H / 2));
+        Assert.Equal("RGBY", Letters(fit));
+        Assert.True(fitSource.CanRead);
+
+        using var originalSource = new ShortReadWebpStream(bytes, bytes.Length);
+        using Bitmap original = ImageOrientation.DecodeOriginal(originalSource);
+        Assert.Equal(new PixelSize(W, H), original.PixelSize);
+        Assert.Equal("RGBY", Letters(original));
+
+        using var thumbnailSource = new ShortReadWebpStream(bytes, bytes.Length);
+        using Bitmap thumbnail = ImageOrientation.DecodeToWidth(thumbnailSource, W / 4);
+        Assert.Equal(new PixelSize(W / 4, H / 4), thumbnail.PixelSize);
+        Assert.Equal("RGBY", Letters(thumbnail));
+    }
+
+    [Fact]
+    public void WebpWithAnInterruptedReadReportsAnUnsupportedImage()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        byte[] bytes = encoded.ToArray();
+        using var interrupted = new ShortReadWebpStream(bytes[..(bytes.Length / 2)], bytes.Length);
+        Assert.Throws<InvalidDataException>(() => GalleryImageDecoder.Inspect(interrupted));
+        Assert.True(interrupted.CanRead);
+    }
+
+    [Fact]
+    public void WebpCodecOwnsItsBytesAfterTheSourceIsClosed()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        SKCodec codec;
+        using (var stream = new ShortReadWebpStream(encoded.ToArray(), (int)encoded.Size))
+            codec = ImageOrientation.OpenCodec(stream);
+        using (codec)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            using SKBitmap decoded = SKBitmap.Decode(codec);
+            Assert.Equal("RGBY", Letters(decoded));
+        }
+    }
+
+    [Fact]
+    public void WebpCancellationDuringTheManagedCopyIsPropagated()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        byte[] bytes = new byte[3 * 64 * 1024];
+        encoded.AsSpan().CopyTo(bytes);
+        using MemoryStream stream = new(bytes);
+        using CancellationTokenSource cancellation = new();
+        int reads = 0;
+        using BudgetedMediaReadStream budgeted = new(stream, (_, _) =>
+        {
+            // Let the header through, then interrupt the full WebP copy as a native callback used to do.
+            if (++reads == 2) cancellation.Cancel();
+            return Task.CompletedTask;
+        }, cancellation.Token, nativeCallbacks: true);
+        Assert.ThrowsAny<OperationCanceledException>(() => ImageOrientation.OpenCodec(budgeted, cancellation.Token));
+        Assert.Equal(2, reads);
+        Assert.True(stream.CanRead);
+    }
+
+    [Fact]
+    public void WebpHeaderProbeKeepsItsReadCeilingWithoutDroppingTheImage()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        // A trailing payload makes the file larger than the probe window without requiring giant pixels.
+        byte[] bytes = new byte[ReaderPreviewReservation.HeaderReadCeilingBytes * 2];
+        encoded.AsSpan().CopyTo(bytes);
+        using MemoryStream stream = new(bytes);
+        ImageHeaderShape shape = ImageOrientation.ReadShape(stream, CancellationToken.None, out long read);
+        Assert.True(shape.Readable);
+        Assert.Equal(new PixelSize(W, H), shape.DisplaySize);
+        Assert.InRange(read, 1, ReaderPreviewReservation.HeaderReadCeilingBytes);
+    }
+
+    [Fact]
+    public void OversizedEncodedWebpIsReportedAsAnErrorBeforeAllocating()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        using var stream = new ShortReadWebpStream(encoded.ToArray(), (long)int.MaxValue + 1);
+        Assert.Throws<InvalidDataException>(() => GalleryImageDecoder.Inspect(stream));
+    }
+
+    private sealed class ShortReadWebpStream(byte[] bytes, long reportedLength) : MemoryStream(bytes, writable: false)
+    {
+        public override long Length => reportedLength;
+        public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 7));
+        public override int Read(Span<byte> buffer) => base.Read(buffer[..Math.Min(buffer.Length, 7)]);
+    }
+
+    [Fact]
     public void AJpegWithoutAnyExifIsUnchanged()
     {
         using IDisposable platform = Platform();

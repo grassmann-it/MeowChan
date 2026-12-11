@@ -180,24 +180,20 @@ internal static class ImageOrientation
     private static InvalidDataException PixelLimit() => new(Localization.Texts.T("gallery.image.error.pixelLimit"));
 
     /// <summary>
-    /// The still image of <paramref name="stream"/> at its stored size, upright. An upright file takes Avalonia's own decoder; a rotated
-    /// one is decoded by Skia straight into the final display buffer (JPEG: one stored scanline at a time), retaining full resolution
-    /// for 100% zoom. Codecs without scanline support need one full stored-order buffer, but never a second rotated copy.
+    /// The still image of <paramref name="stream"/> at its stored size, upright. Rotated images and WebP reuse the opened Skia
+    /// codec. JPEG can decode one stored scanline at a time into the final display buffer.
     /// </summary>
     internal static Bitmap DecodeOriginal(Stream stream, long maximumPixels = MaximumPixels)
     {
-        SKEncodedOrigin origin = ReadOrigin(stream);
         stream.Position = 0;
-        if (!NeedsTransform(origin)) return new Bitmap(stream);
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
-        using SKCodec codec = OpenCodec(managed);
+        using SKCodec codec = OpenCodec(stream);
         return DecodeOriginal(stream, codec, maximumPixels);
     }
 
     internal static Bitmap DecodeOriginal(Stream stream, SKCodec codec, long maximumPixels)
     {
         SKEncodedOrigin origin = codec.EncodedOrigin;
-        if (!NeedsTransform(origin))
+        if (!NeedsTransform(origin) && codec.EncodedFormat != SKEncodedImageFormat.Webp)
         {
             stream.Position = 0;
             return new Bitmap(stream);
@@ -214,15 +210,12 @@ internal static class ImageOrientation
     internal static Bitmap DecodeToWidth(Stream stream, int displayWidth)
     {
         displayWidth = Math.Max(1, displayWidth);
-        SKEncodedOrigin origin = ReadOrigin(stream);
         stream.Position = 0;
-        if (!NeedsTransform(origin)) return Bitmap.DecodeToWidth(stream, displayWidth);
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
-        using SKCodec codec = OpenCodec(managed);
-        PixelSize shown = DisplaySize(codec);
-        double height = Math.Max(1, Math.Round((double)displayWidth * shown.Height / shown.Width));
-        if (height > int.MaxValue || displayWidth * height > MaximumPixels) throw PixelLimit();
-        return DecodeScaled(codec, new PixelSize(displayWidth, (int)height));
+        using SKCodec codec = OpenCodec(stream);
+        if (NeedsTransform(codec.EncodedOrigin) || codec.EncodedFormat == SKEncodedImageFormat.Webp)
+            return DecodeToWidth(codec, displayWidth);
+        stream.Position = 0;
+        return Bitmap.DecodeToWidth(stream, displayWidth);
     }
 
     /// <summary>
@@ -287,8 +280,7 @@ internal static class ImageOrientation
     internal static SKEncodedOrigin ReadOrigin(Stream stream)
     {
         stream.Position = 0;
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(managed);
+        using SKCodec? codec = CreateCodec(stream);
         return codec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft;
     }
 
@@ -303,12 +295,14 @@ internal static class ImageOrientation
     {
         bytesRead = 0;
         using ReaderPreviewHeaderProbe.HeaderWindowStream header = new(bytes, ReaderPreviewReservation.HeaderReadCeilingBytes);
+        // The APNG probe rewinds its eight signature bytes. Reuse that prefix rather than reading it twice
+        // before the bounded WebP copy, so the total disk reads stay within the header ceiling.
+        using BufferedStream input = new(header, 12);
         try
         {
-            if (ApngAnimation.HasAnimationControl(header, token)) return ImageHeaderShape.Animation;
+            if (ApngAnimation.HasAnimationControl(input, token)) return ImageHeaderShape.Animation;
             token.ThrowIfCancellationRequested();
-            using SKManagedStream managed = new(header, disposeManagedStream: false);
-            using SKCodec? codec = SKCodec.Create(managed);
+            using SKCodec? codec = CreateCodec(input, token);
             if (codec == null) return ImageHeaderShape.Unreadable;
             if (codec.EncodedFormat == SKEncodedImageFormat.Gif || codec.FrameCount > 1) return ImageHeaderShape.Animation;
             return new ImageHeaderShape(codec.Info.Width, codec.Info.Height, codec.EncodedOrigin, Animated: false, Readable: true);
@@ -316,7 +310,46 @@ internal static class ImageOrientation
         finally { bytesRead = header.BytesRead; }
     }
 
-    internal static SKCodec OpenCodec(SKStream stream) => SKCodec.Create(stream) ?? throw Unsupported();
+    internal static SKCodec OpenCodec(Stream stream, CancellationToken token = default) =>
+        CreateCodec(stream, token) ?? throw Unsupported();
+
+    internal static SKCodec? CreateCodec(Stream stream, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!stream.CanSeek) return SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
+
+        long start = stream.Position;
+        Span<byte> header = stackalloc byte[12];
+        int read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        token.ThrowIfCancellationRequested();
+        if (read != header.Length || !GifFrameDecoder.HasWebpHeader(header))
+        {
+            stream.Position = start;
+            return SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
+        }
+
+        // Skia m119 dereferences a null SkData when its WebP stream copy gets a short read.
+        // Fill one owned native buffer in managed code so cancellation and partial reads are handled here.
+        long length = stream.Length - start;
+        if (length < header.Length || length > int.MaxValue) return null;
+        using SKData? data = SKData.Create(length);
+        if (data == null) return null;
+        Span<byte> bytes = data.Span;
+        header.CopyTo(bytes);
+        for (int offset = header.Length; offset < bytes.Length;)
+        {
+            token.ThrowIfCancellationRequested();
+            read = stream.Read(bytes.Slice(offset, Math.Min(64 * 1024, bytes.Length - offset)));
+            if (read == 0)
+            {
+                token.ThrowIfCancellationRequested();
+                return null;
+            }
+            offset += read;
+        }
+        token.ThrowIfCancellationRequested();
+        return SKCodec.Create(data);
+    }
 
     internal static Bitmap CopyPixels(SKBitmap bitmap) => new(PixelFormats.Bgra8888, AlphaFormat.Premul,
         bitmap.GetPixels(), new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);
