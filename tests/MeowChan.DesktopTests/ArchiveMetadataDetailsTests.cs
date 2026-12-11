@@ -106,7 +106,6 @@ public sealed class ArchiveMetadataDetailsTests
 
                 // Escape closes the read-only details dialog cleanly.
                 dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-                dialog.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(dialog.IsVisible);
             }

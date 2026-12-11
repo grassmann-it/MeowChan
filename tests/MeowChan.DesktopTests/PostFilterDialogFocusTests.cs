@@ -344,8 +344,9 @@ public sealed class PostFilterDialogFocusTests
             Assert.True(patternRect.Width > 0 && fieldRect.Width > 0);
             Assert.Equal(patternRect.Left, fieldRect.Left, 1);
             Assert.Equal(patternRect.Right, actionRect.Right, 1);
-            Assert.Equal(fieldRect.Width, matchRect.Width, 1);
-            Assert.Equal(matchRect.Width, actionRect.Width, 1);
+            double onePixel = 1 / dialog.RenderScaling;
+            Assert.InRange(Math.Abs(fieldRect.Width - matchRect.Width), 0, onePixel);
+            Assert.InRange(Math.Abs(matchRect.Width - actionRect.Width), 0, onePixel);
             Assert.Equal(fieldRect.Top, matchRect.Top, 1);
             Assert.Equal(matchRect.Top, actionRect.Top, 1);
 

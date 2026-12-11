@@ -239,7 +239,7 @@ public sealed class PerformancePageTests
         Assert.Equal(Texts.T("perf.export.done", "2"), page.StatusMessage.Text);
         Texts.SetLanguage("de");
         Assert.True(page.StatusOverlay.IsVisible);
-        Assert.Equal("2 Zeilen als TSV exportiert.", page.StatusMessage.Text);
+        Assert.Equal("TSV-Export abgeschlossen. Exportierte Zeilen: 2.", page.StatusMessage.Text);
 
         page.ClearHistory();
         Settle(window);

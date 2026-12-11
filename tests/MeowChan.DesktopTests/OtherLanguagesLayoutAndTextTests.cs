@@ -303,7 +303,7 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
             Assert.True(string.IsNullOrEmpty(dialog.SearchInput.Text));
             Assert.True(dialog.IsVisible);
 
-            ContextGestures.KeyStroke(dialog.SearchInput, Key.Escape, PhysicalKey.Escape);
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Assert.False(dialog.IsVisible);
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
@@ -426,8 +426,9 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
                 Assert.True(findings.Count == 0, FormatFindings($"UrlTextExportDialog ({language})", findings));
             }
 
-            Button closeButton = Assert.IsType<Button>(dialog.FindControl<Button>("UrlTextExportClose"));
-            ContextGestures.KeyStroke(closeButton, Key.Escape, PhysicalKey.Escape);
+            Button closeButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "UrlTextExportClose");
+            Assert.True(closeButton.Focus(NavigationMethod.Tab));
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Assert.False(dialog.IsVisible);
         }
         finally { if (dialog.IsVisible) dialog.Close(); }

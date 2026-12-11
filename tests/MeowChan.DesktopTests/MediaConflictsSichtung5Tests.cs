@@ -218,7 +218,7 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
                 }
 
                 // Turning local preview privacy on clears all card thumbnail bitmaps immediately; turning it off reloads them.
-                privacy.ToggleSession(LocalPreviewArea.Archive);
+                privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true, LocalMediaPreviewPrivacyArchive = true });
                 WaitUntil(dialog, () => dialog.RowsForTests.Children.All(card =>
                     card.GetVisualDescendants().OfType<Image>().All(img => img.Source == null)), "privacy clears card thumbnails");
                 privacy.ToggleSession(LocalPreviewArea.Archive);

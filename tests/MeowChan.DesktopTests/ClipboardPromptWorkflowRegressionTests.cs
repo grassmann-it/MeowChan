@@ -289,7 +289,7 @@ public sealed class ClipboardOfferPanelLayoutTests
             }
 
             // Enter inside the URL list never accepts the offer; Escape dismisses and clears it.
-            Assert.True(urls.Focus());
+            Assert.True(rows[0].Focus(NavigationMethod.Tab));
             main.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             main.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Dispatcher.UIThread.RunJobs();
