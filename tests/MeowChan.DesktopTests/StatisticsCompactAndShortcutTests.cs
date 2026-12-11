@@ -92,7 +92,12 @@ public sealed class StatisticsCompactAndShortcutTests
             Point headerOrigin = Assert.IsType<Point>(headerGrid.TranslatePoint(default, compactSources));
             Point rowOrigin = Assert.IsType<Point>(rowGrid.TranslatePoint(default, compactSources));
             Assert.InRange(Math.Abs(headerOrigin.X - rowOrigin.X), 0, 1);
-            Assert.InRange(Math.Abs((headerOrigin.X + headerGrid.Bounds.Width) - (rowOrigin.X + rowGrid.Bounds.Width)), 0, 1);
+            double headerRightEdge = headerOrigin.X + headerGrid.Bounds.Width;
+            double rowRightEdge = rowOrigin.X + rowGrid.Bounds.Width;
+            PathIcon? chevron = first.GetVisualDescendants().OfType<PathIcon>().FirstOrDefault(icon => icon.Name == "PART_PathIcon");
+            Assert.True(Math.Abs(headerRightEdge - rowRightEdge) <= 1,
+                $"Header ends at {headerRightEdge}, row ends at {rowRightEdge}, header margin {headerGrid.Margin}, " +
+                $"expander header padding {toggle.Padding}, border {toggle.BorderThickness}, chevron {chevron?.Bounds}, margin {chevron?.Margin}.");
 
             TextBlock[] cells = rowGrid.Children.OfType<TextBlock>().ToArray();
             Assert.Equal(4, cells.Length);
