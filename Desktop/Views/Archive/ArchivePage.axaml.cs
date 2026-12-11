@@ -511,10 +511,8 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 || previewRevision != _archiveIndexPreviewRevision || !ReferenceEquals(ArchiveIndex, index)
                 || !ReferenceEquals(_runningList, pending) || generation != _contentRequest || token.IsCancellationRequested
                 || !IsEffectivelyVisible) return;
-            // These rows carry catalog summaries only. Mount the reader's
-            // thumbnail, match and favorite controls with the authoritative rows.
-            ArchiveThreads.ItemTemplate = CachedArchiveThreadTemplate;
-            ShowArchiveIndexPreview(snapshot.ArchiveThreads.Take(pageSize).Select(summary => new ArchiveThreadRow(summary)).ToArray());
+            ShowArchiveIndexPreview(snapshot.ArchiveThreads.Take(pageSize)
+                .Select(summary => new ArchiveThreadRow(summary) { IsIndexPreview = true }).ToArray());
         }
 
         void ApplyRows(ArchiveThreadRow[] rows, ArchiveThreadPage result, string database)
@@ -531,7 +529,6 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 _workFilter = WorkIndex(pending.Request.Spec.WorkFilter); _listOffset = result.Offset; _listTotal = result.TotalCount;
                 ListBox list = ArchiveThreads;
                 DataGrid table = ArchiveThreadTable;
-                list.ItemTemplate = _liveArchiveThreadTemplate;
                 list.ItemsSource = rows; table.ItemsSource = rows;
                 // Reconcile the replacement collection while selection events are suppressed,
                 // before restoring identity-owned selection (as on layout/language changes).
@@ -1729,7 +1726,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             ArchiveThreadRow[] localized = rows.Select(row =>
             {
                 ArchiveThreadRow translated = new(row.Summary, row.Work)
-                { PreviewText = row.PreviewText, PreviewAttachment = row.PreviewAttachment };
+                { PreviewText = row.PreviewText, PreviewAttachment = row.PreviewAttachment, IsIndexPreview = row.IsIndexPreview };
                 translated.CopyMediaCountFrom(row);
                 return translated;
             }).ToArray();

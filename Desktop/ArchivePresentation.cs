@@ -16,6 +16,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, ThreadWorkSnapshot? Work = null)
 {
+    public bool IsIndexPreview { get; init; }
     public string PreviewText { get; init; } = string.Empty;
     public bool HasPreviewText => !string.IsNullOrWhiteSpace(PreviewText);
     /// <summary>Opening-post text for the title only; empty when the stored thread has no OP (the preview may be a reply).</summary>

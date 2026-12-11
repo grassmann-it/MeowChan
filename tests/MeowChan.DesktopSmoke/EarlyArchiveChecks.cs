@@ -5,12 +5,16 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia;
+using Avalonia.Media;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
@@ -223,11 +227,12 @@ internal static class EarlyArchiveChecks
             return await ArchiveReader.OpenAsync(profile, token);
         }, (_, _) => throw new InvalidOperationException("The prefix was used for capture."), _ => { })
         {
-            ArchiveIndex = index, ArchivePageSizePreference = pageSize, IsReadable = true
+            ArchiveIndex = index, ArchivePageSizePreference = pageSize, IsReadable = true,
+            ArchiveThreadPreviewSizePreference = pageSize == 50 ? Config.ArchiveThreadPreviewSizeMinimum : Config.ArchiveThreadPreviewSizeDefault
         };
         void CacheChanged() => Dispatcher.UIThread.Post(() => page.ArchiveIndexChanged(index.Current));
         index.Changed += CacheChanged;
-        Window window = new() { Content = page, ShowInTaskbar = false, Width = 900, Height = 670 };
+        Window window = new() { Content = page, ShowInTaskbar = false, Width = 900, Height = 670, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show(owner);
@@ -236,8 +241,24 @@ internal static class EarlyArchiveChecks
             await Task.WhenAll(live.Entered.Task, body.Entered.Task).WaitAsync(Deadline);
             int prefixCount = Math.Min(Math.Min(threadCount, pageSize), savedLimit);
             await Program.WaitUntilAsync(() => Rows(page) == prefixCount);
-            Require(!P<ListBox>(page, "ArchiveThreads").IsEnabled && page.IsSearchLoading && page.AppliedSearchSpec == null,
+            ListBox list = P<ListBox>(page, "ArchiveThreads");
+            Require(!list.IsEnabled && page.IsSearchLoading && page.AppliedSearchSpec == null,
                 "The cache prefix was published as a verified result.");
+            await Program.WaitUntilAsync(() => FirstCard() is { Bounds.Height: > 0 });
+            ArchiveThreadCard pending = FirstCard()!;
+            var template = list.ItemTemplate;
+            Rect pendingBounds = pending.Bounds;
+            ArchiveListPreviewPlaceholder pendingPreview = pending.Children.OfType<ArchiveListPreviewPlaceholder>().Single();
+            int edge = page.ArchiveThreadPreviewSizePreference;
+            Require(pendingPreview.Bounds.Size == new Size(edge, edge)
+                && pendingPreview.Child is TileLoadingSkeleton { IsLoading: true, IsPulseActive: false },
+                "The index preview must reserve the real thumbnail slot and honor reduced motion.");
+            Require(!P<DataGrid>(page, "ArchiveThreadTable").IsEffectivelyVisible && list.IsEffectivelyVisible
+                && ScrollViewer.GetHorizontalScrollBarVisibility(list) == Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                "The index preview drew the table or a horizontal scroll track over the cards.");
+            Require(pending.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.Text == ((ArchiveThreadRow)pending.DataContext!).TitleOrId && label.TextTrimming == TextTrimming.CharacterEllipsis),
+                "The cached card title does not use the live card's ellipsis.");
             ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(lifetime.Token).WaitAsync(Deadline);
             Require(preview != null && P<ListBox>(page, "ArchiveThreads").ItemsSource!.Cast<ArchiveThreadRow>()
                 .Select(row => row.Summary).SequenceEqual(preview.Snapshot.ArchiveThreads.Take(prefixCount)),
@@ -254,7 +275,15 @@ internal static class EarlyArchiveChecks
             await load.WaitAsync(Deadline);
             Require(Rows(page) == Math.Min(threadCount, pageSize) && P<ListBox>(page, "ArchiveThreads").IsEnabled,
                 "The verified catalog did not replace the prefix.");
+            window.UpdateLayout();
+            ArchiveThreadCard finished = FirstCard()!;
+            Require(ReferenceEquals(template, list.ItemTemplate) && pendingBounds == finished.Bounds
+                && finished.Children.OfType<ArchiveListPreviewPlaceholder>().Single().Child == null,
+                "Replacing the index preview changed the card footprint or left its loading placeholder active.");
             Console.WriteLine($"SMOKE early-archive prefix: {threadCount} threads, page {pageSize}, prefix {prefixCount}, corrupt body {corruptBody}");
+
+            ArchiveThreadCard? FirstCard() =>
+                list.ContainerFromIndex(0)?.GetVisualDescendants().OfType<ArchiveThreadCard>().FirstOrDefault();
         }
         finally
         {

@@ -284,9 +284,10 @@
                                             Tapped="OnArchiveMatchGroupHeaderTapped" DoubleTapped="OnArchiveMatchGroupHeaderTapped">
                                         <controls:TrimTipTextBlock Text="{Binding MatchGroupHeader}" Classes="workspace-meta" FontWeight="SemiBold" />
                                     </Border>
-                                    <Grid Name="ArchiveThreadCard" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}"
+                                    <desktop:ArchiveThreadCard Name="ArchiveThreadCard" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}"
                                           Margin="{DynamicResource Workspace.Inset.ListItem}" ClipToBounds="True">
                                         <desktop:ArchiveListPreviewPlaceholder IsVisible="{Binding !HasPreviewAttachment}" VerticalAlignment="Center"
+                                            IsLoading="{Binding IsIndexPreview}"
                                             HorizontalAlignment="Left" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
                                             Background="{DynamicResource Workspace.LoadingPlaceholder}" BorderBrush="{DynamicResource Workspace.CardEdge}"
                                             BorderThickness="1" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" />
@@ -305,12 +306,12 @@
                                             <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTags}" ToolTip.Tip="{Binding TagsText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" />
                                         </StackPanel>
-                                    </Grid>
+                                    </desktop:ArchiveThreadCard>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </controls:MountedListBox>
-                        <controls:RowFocusDataGrid x:Name="ArchiveThreadTable" AutomationProperties.AutomationId="ArchiveThreadTable" Classes="row-focus" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Extended"
+                        <controls:RowFocusDataGrid x:Name="ArchiveThreadTable" AutomationProperties.AutomationId="ArchiveThreadTable" Classes="row-focus" IsVisible="False" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Extended"
                                   PointerReleased="OnArchiveColumnsReleased"
                                   SelectionChanged="OnThreadTableSelected" DoubleTapped="OnThreadTableDoubleTapped">
                             <DataGrid.Styles>
