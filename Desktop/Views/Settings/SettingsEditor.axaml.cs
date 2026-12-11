@@ -1360,6 +1360,7 @@ namespace MeowChan
         {
             if (IsBusy || !CanEditDraft || _isClosed) return;
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
+            _importedLayoutSettings = null;
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;

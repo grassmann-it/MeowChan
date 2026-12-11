@@ -71,10 +71,14 @@ public sealed class SettingsTransferImportTests : IDisposable
 
         editor.CancelChanges();
         Assert.False(editor.HasUnsavedChanges);
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BooruComponentDispatcher.WaitUntil(() => saves == 1 && !editor.IsBusy, "settings saved after discarding import");
+        Assert.False(live.DownloadsLayoutLocked);
+        Assert.False(live.InspectorSplitFacts);
         editor.LoadPortableSettingsIntoDraft(imported);
         int previousCacheKiB = live.ArchiveInventoryCacheKiB;
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        BooruComponentDispatcher.WaitUntil(() => saves == 1 && !editor.IsBusy, "imported layout and archive settings saved");
+        BooruComponentDispatcher.WaitUntil(() => saves == 2 && !editor.IsBusy, "imported layout and archive settings saved");
 
         Assert.Equal(ThreadPreviewPlacement.Left, live.ThreadPreviewPlacement);
         Assert.True(live.DownloadsLayoutLocked);
@@ -95,7 +99,7 @@ public sealed class SettingsTransferImportTests : IDisposable
 
         live.DownloadsLayoutLocked = false;
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        BooruComponentDispatcher.WaitUntil(() => saves == 2 && !editor.IsBusy, "unrelated settings saved");
+        BooruComponentDispatcher.WaitUntil(() => saves == 3 && !editor.IsBusy, "unrelated settings saved");
         Assert.False(live.DownloadsLayoutLocked);
     });
 
