@@ -157,6 +157,8 @@ public sealed class InspectorRecentPostPolishTests
             string excerpt = number % 3 == 0 ? "First line\nSecond line\nThird line" : "Short reply";
             return new InspectorRecentPost(number.ToString(), $"Post {number}", "", excerpt, excerpt, "");
         }).ToArray();
+        Bitmap thumbnail = Assert.IsType<Bitmap>(await ArchiveListThumbnails.LoadAsync(
+            new(entry.Manifest, entry.Asset), null, CancellationToken.None));
         TaskCompletionSource<bool> allowDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<bool>[] held = Enumerable.Range(0, ThumbnailDecodeGate.InspectorPostMediaSlots).Select(_ =>
             list.PreviewGate.RunAsync(ThumbnailDecodePriority.Image, () => allowDecode.Task, CancellationToken.None)).ToArray();
@@ -177,7 +179,9 @@ public sealed class InspectorRecentPostPolishTests
             PostMediaView media = row.GetVisualDescendants().OfType<PostMediaView>().Single();
             double reservedHeight = Assert.Single(media.Cells).Bounds.Height;
             Assert.True(reservedHeight > 120);
-            Assert.DoesNotContain(media.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+            Assert.Equal(entry.EntryKey, Assert.IsType<GalleryEntry>(media.Current).EntryKey);
+            Assert.All(media.GetVisualDescendants().OfType<Image>().Select(image => image.Source).OfType<Bitmap>(),
+                shown => Assert.Same(thumbnail, shown));
 
             var scroll = Assert.IsType<ScrollViewer>(list.Scroll);
             var viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
@@ -223,7 +227,8 @@ public sealed class InspectorRecentPostPolishTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 Layout();
-                return returned.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
+                return returned.GetVisualDescendants().OfType<Image>()
+                    .Any(image => image.Source is Bitmap decoded && !ReferenceEquals(decoded, thumbnail));
             }, "the expanded post's preview after returning to the viewport");
 
             void AssertPosition()
@@ -251,6 +256,7 @@ public sealed class InspectorRecentPostPolishTests
             allowDecode.TrySetResult(true);
             await Task.WhenAll(held);
             window.Close();
+            MediaTileThumbnails.Release(thumbnail);
         }
 
         void Layout()
@@ -332,7 +338,9 @@ public sealed class InspectorRecentPostPolishTests
             Point earlierTop = earlier.TranslatePoint(default, list)!.Value;
             list.SetPosts([first, second with { ExpandedText = string.Join('\n', Enumerable.Repeat("Longer reply", 12)) }]);
             Assert.True(RowHeight() > shortHeight);
-            Assert.Equal(earlierTop, earlier.TranslatePoint(default, list)!.Value);
+            var currentEarlier = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(0));
+            Assert.Equal(first.Id, Assert.IsType<InspectorRecentPost>(currentEarlier.DataContext).Id);
+            Assert.Equal(earlierTop, currentEarlier.TranslatePoint(default, list)!.Value);
 
             double RowHeight()
             {
