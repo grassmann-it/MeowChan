@@ -716,7 +716,8 @@ def _print_project_failures(shards, started_ns, repo_root=diagnostics.REPO_ROOT)
             print(line, flush=True)
             if has_results:
                 try:
-                    print("\n".join(diagnostics.failure_log_lines(context, details)), file=sys.stderr, flush=True)
+                    print("\n".join(diagnostics.failure_log_lines(context, details, complete=True)),
+                          file=sys.stderr, flush=True)
                 except OSError:
                     pass
 

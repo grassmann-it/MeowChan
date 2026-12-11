@@ -301,7 +301,7 @@ def first_project_frame(stack, repo_root):
 
 
 def trx_failure_details(root, methods, repo_root):
-    """Number TRX rows within each method and prefer a failing row with a source frame."""
+    """Keep every failed row and select a representative with a source frame."""
     if root is None or root.tag.rsplit('}', 1)[-1] != 'TestRun':
         return None
     results = root.find('./{*}Results')
@@ -312,8 +312,9 @@ def trx_failure_details(root, methods, repo_root):
                if method and len(method) <= 256 and METHOD_NAME.fullmatch(method)}
     cases = Counter()
     failures = {}
-    failed_cases = unmapped_cases = 0
-    for row in results.iterfind('./{*}UnitTestResult'):
+    unmapped = []
+    failed_cases = 0
+    for row_number, row in enumerate(results.iterfind('./{*}UnitTestResult'), 1):
         method = methods.get(row.get('testId'))
         if method:
             cases[method] += 1
@@ -321,26 +322,33 @@ def trx_failure_details(root, methods, repo_root):
         if outcome not in FAILURE_OUTCOMES:
             continue
         failed_cases += 1
+        execution = row.get('executionId', '')
+        stack = row.findtext('./{*}Output/{*}ErrorInfo/{*}StackTrace', '')
+        case = dict(case=cases[method] if method else row_number, outcome=outcome,
+                    frame=first_project_frame(stack, repo_root),
+                    execution_id=execution if EXECUTION_ID.fullmatch(execution) else None)
         if not method:
-            unmapped_cases += 1
+            unmapped.append(case)
             continue
-        failure = failures.setdefault(method, dict(failed_cases=0, frame=None, outcomes=set()))
+        failure = failures.setdefault(method, dict(failed_cases=0, frame=None, outcomes=set(), rows=[]))
         failure['failed_cases'] += 1
         failure['outcomes'].add(outcome)
-        if failure['frame'] is not None:
-            continue
-        stack = row.findtext('./{*}Output/{*}ErrorInfo/{*}StackTrace', '')
-        frame = first_project_frame(stack, repo_root)
-        if failure['failed_cases'] == 1 or frame is not None:
-            execution = row.get('executionId', '')
-            failure.update(case=cases[method], outcome=outcome, frame=frame,
-                           execution_id=execution if EXECUTION_ID.fullmatch(execution) else None)
+        failure['rows'].append(case)
+        if failure['failed_cases'] == 1 or (failure['frame'] is None and case['frame'] is not None):
+            failure.update(case)
     for failure in failures.values():
         failure['outcomes'] = sorted(failure['outcomes'])
-    return dict(failed_cases=failed_cases, unmapped_cases=unmapped_cases, methods=failures)
+    return dict(failed_cases=failed_cases, unmapped_cases=len(unmapped), unmapped_rows=unmapped, methods=failures)
 
 
-def failure_log_lines(context, details):
+def failure_row_label(row):
+    label = f'case={row["case"]} outcome={row["outcome"]}'
+    if row['execution_id']:
+        label += f' execution={row["execution_id"]}'
+    return label
+
+
+def failure_log_lines(context, details, *, complete=False):
     if details is None:
         return [f'{context}: TRX unavailable']
     methods = details['methods']
@@ -348,16 +356,21 @@ def failure_log_lines(context, details):
              f'unmapped_cases={details["unmapped_cases"]}']
     remaining = MAX_FAILURE_LOG_CHARS - len(lines[0]) - 1
     for index, (method, failure) in enumerate(sorted(methods.items())):
-        line = f'{context}: {method} case={failure["case"]} outcome={failure["outcome"]}'
-        if failure['execution_id']:
-            line += f' execution={failure["execution_id"]}'
+        line = f'{context}: {method} {failure_row_label(failure)}'
         line += f' failed_cases={failure["failed_cases"]} frame={failure["frame"] or "unavailable"}'
         omitted = f'{context}: ... omitted_methods={len(methods) - index}'
-        if len(line) + len(omitted) + 2 > remaining:
+        if not complete and len(line) + len(omitted) + 2 > remaining:
             lines.append(omitted)
             break
         lines.append(line)
         remaining -= len(line) + 1
+        if complete:
+            for row in failure['rows']:
+                if row['case'] != failure['case']:
+                    lines.append(f'{context}:   {failure_row_label(row)} frame={row["frame"] or "unavailable"}')
+    if complete:
+        for row in details['unmapped_rows']:
+            lines.append(f'{context}: unmapped TRX row {failure_row_label(row)} frame={row["frame"] or "unavailable"}')
     return lines
 
 
@@ -497,7 +510,7 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
             if phase == 'execution':
                 methods = details['methods'] if details else {}
                 report['failed_methods'] = [dict(method=method, outcome=outcome)
-                                            for method in sorted(methods) for outcome in methods[method]['outcomes']][:25]
+                                            for method in sorted(methods) for outcome in methods[method]['outcomes']]
     report['seconds'] = round(time.monotonic() - started, 2)
     return report
 
@@ -513,7 +526,8 @@ def print_suite_result(result):
             summary[phase]['cleanup_complete'] = process.get('cleanup', {}).get('complete')
     print(json.dumps(summary), flush=True)
     if 'test_failures' in result:
-        print('\n'.join(failure_log_lines(result['name'], result['test_failures'])), file=sys.stderr, flush=True)
+        print('\n'.join(failure_log_lines(result['name'], result['test_failures'], complete=True)),
+              file=sys.stderr, flush=True)
 
 
 def run_worker(shard, platform, source, output, candidate=False, shard_count=SHARD_COUNT):
