@@ -82,18 +82,19 @@ internal readonly record struct MediaBadgeState(
 /// <param name="PlayMark">Who draws the play mark.</param>
 /// <param name="Density">The size of the play mark.</param>
 /// <param name="Anchor">What the corner badges, the unit and the limits follow: the shown picture (default) or the tile's slot.</param>
+/// <param name="AlignPictureLeft">Whether the picture starts at the left of the slot.</param>
 internal readonly record struct MediaBadgeOptions(
     bool ShowUntagged = false, bool ShowBooru = false, MediaPlayMarkMode PlayMark = MediaPlayMarkMode.Drawn, MediaBadgeDensity Density = MediaBadgeDensity.Normal,
-    MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture)
+    MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture, bool AlignPictureLeft = false)
 {
     internal bool IsTile => Anchor == MediaBadgeAnchor.Slot || Density == MediaBadgeDensity.Dense;
 
     /// <summary>No opt-in badge, a drawn mark: the base of every surface.</summary>
     internal static MediaBadgeOptions Default => new();
     /// <summary>The media page's tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
-    internal static MediaBadgeOptions MediaPage => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot);
+    internal static MediaBadgeOptions MediaPage => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot, AlignPictureLeft: true);
     /// <summary>The tagging page's grid tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
-    internal static MediaBadgeOptions TaggingGrid => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot);
+    internal static MediaBadgeOptions TaggingGrid => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot, AlignPictureLeft: true);
     /// <summary>The archive's attachment tiles and the thread list's thumbnails.</summary>
     internal static MediaBadgeOptions Archive => new();
     /// <summary>The archive's saved-media grid tiles only: the archive badges with the corners on the tile's slot, so a row of tiles carries them at one height (rows and reader posts keep <see cref="Archive"/>).</summary>
@@ -364,13 +365,13 @@ internal static class MediaBadgeLayout
 
     /// <summary>
     /// The picture's rectangle in the coordinates of the area: the whole area when the anchor is the picture or the picture is not usable,
-    /// otherwise the picture centred in the slot (the letterbox centres it) and never larger than the slot.
+    /// otherwise the fitted picture in the slot, with the tile's horizontal alignment.
     /// </summary>
-    internal static Rect PictureIn(Size area, Size picture)
+    internal static Rect PictureIn(Size area, Size picture, bool alignLeft = false)
     {
         if (ShortSide(picture) <= 0) return new Rect(default, area);
         double width = Math.Min(picture.Width, area.Width), height = Math.Min(picture.Height, area.Height);
-        return new Rect((area.Width - width) / 2, (area.Height - height) / 2, width, height);
+        return new Rect(alignLeft ? 0 : (area.Width - width) / 2, (area.Height - height) / 2, width, height);
     }
 
     /// <summary>The plan of a picture in a slot (the slot matters only with <see cref="MediaBadgeAnchor.Slot"/>) with the limits in force.</summary>
@@ -417,7 +418,7 @@ internal static class MediaBadgeLayout
             if (badge.Corner == MediaBadgeCorner.Center)
             {
                 double ratio = options.Density == MediaBadgeDensity.Dense ? VideoPlayMark.DenseRatio : VideoPlayMark.Ratio;
-                placed.Add(new(badge, VideoPlayMark.Place(PictureIn(area, picture), ratio), false));
+                placed.Add(new(badge, VideoPlayMark.Place(PictureIn(area, picture, options.AlignPictureLeft), ratio), false));
             }
 
         // The members of each corner, most important first, up to its capacity.

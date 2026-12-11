@@ -432,7 +432,7 @@ public sealed class BooruGalleryInlineTests
             view.RestoreMediaSidebar(true);
             ContextGestures.Settle(host);
             BooruMediaSidebar sidebar = view.MediaSidebarForTests;
-            ContextGestures.Click(sidebar.SourceTagsButton);
+            BooruMediaSidebarTests.ToggleSourceTagsFromKey(sidebar);
             ScrollViewer sidebarContent = Assert.IsType<ScrollViewer>(sidebar.Tags.Parent);
             ContextGestures.Settle(TopLevel.GetTopLevel(sidebarContent)!);
             Button[] chips = sidebarContent.GetVisualDescendants().OfType<Button>()

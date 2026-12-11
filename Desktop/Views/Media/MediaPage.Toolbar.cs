@@ -24,6 +24,7 @@ public sealed partial class MediaPage
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
     private double _toolbarWidth;
     private double _fittedToolbarWidth;
+    private double _preferredToolbarQueryWidth = double.PositiveInfinity;
     private bool _headerFitPosted;
     private TopLevel? _toolbarScaleOwner;
     private Grid? _toolbar;
@@ -95,7 +96,7 @@ public sealed partial class MediaPage
         var order = new StackPanel
         {
             Name = "MediaToolbarSort", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center,
-            Children = { _sort, _sortDirection, _shuffle }
+            ClipToBounds = true, Children = { _sort, _sortDirection, _shuffle }
         };
         _viewDivider = new Border
         {
@@ -114,6 +115,7 @@ public sealed partial class MediaPage
         _mediaTitleQuery.Children.AddRange([_nameFilter, query]);
         Avalonia.Controls.Grid.SetColumn(query, 1);
         Control titleBar = BuildMediaTitleBar();
+        titleBar.ClipToBounds = true;
         // The view tools close the page-action slot, directly before the page menu.
         _mediaHeaderActions.Children.Add(view);
         foreach (Control group in new Control[] { query, order, _sidebarToggles })
@@ -158,6 +160,7 @@ public sealed partial class MediaPage
     private sealed class MediaToolbarGrid(MediaPage page) : Grid
     {
         protected override Type StyleKeyOverride => typeof(Grid);
+        private double _searchWidth, _orderWidth, _toggleWidth, _headerMinimum, _orderGap;
 
         protected override Size MeasureOverride(Size availableSize)
         {
@@ -168,10 +171,20 @@ public sealed partial class MediaPage
             Size natural = new(double.PositiveInfinity, availableSize.Height);
             order.Measure(natural);
             toggles.Measure(natural);
-            double side = order.DesiredSize.Width + toggles.DesiredSize.Width;
-            search.Measure(new Size(Math.Max(0, availableSize.Width - side), availableSize.Height));
-            header.Measure(new Size(Math.Max(0, availableSize.Width - side - search.DesiredSize.Width), availableSize.Height));
-            return new Size(search.DesiredSize.Width + side + header.DesiredSize.Width,
+            _orderGap = search.IsVisible && order.IsVisible ? ToolbarGap : 0;
+            _headerMinimum = page._more.IsVisible ? MenuButtonWidth(page._more) + header.Margin.Left : 0;
+            _toggleWidth = Math.Min(toggles.DesiredSize.Width, Math.Max(0, availableSize.Width - _headerMinimum));
+            double leadingRoom = Math.Max(0, availableSize.Width - _toggleWidth - _headerMinimum - _orderGap);
+            double filterRoom = search.IsVisible && page._toolbarQuery is { } query ? NaturalWidth(query) : 0;
+            _orderWidth = Math.Min(order.DesiredSize.Width, Math.Max(0, leadingRoom - filterRoom));
+            order.Measure(new Size(_orderWidth, availableSize.Height));
+            double queryWidth = Math.Min(page._preferredToolbarQueryWidth, leadingRoom - _orderWidth);
+            search.Width = double.IsFinite(queryWidth) ? queryWidth : double.NaN;
+            search.Measure(new Size(queryWidth, availableSize.Height));
+            _searchWidth = search.DesiredSize.Width;
+            double side = _orderWidth + _orderGap + _toggleWidth;
+            header.Measure(new Size(Math.Max(0, availableSize.Width - side - _searchWidth), availableSize.Height));
+            return new Size(_searchWidth + side + header.DesiredSize.Width,
                 Math.Max(Math.Max(search.DesiredSize.Height, order.DesiredSize.Height),
                     Math.Max(header.DesiredSize.Height, toggles.DesiredSize.Height)));
         }
@@ -181,12 +194,13 @@ public sealed partial class MediaPage
             if (page._toolbarOrder is not { } order) return base.ArrangeOverride(finalSize);
             Control search = page._mediaTitleQuery, header = page._mediaTitleBar, toggles = page._sidebarToggles;
             double height = finalSize.Height;
-            double left = Math.Min(finalSize.Width, search.DesiredSize.Width);
+            double togglesWidth = Math.Min(_toggleWidth, Math.Max(0, finalSize.Width - _headerMinimum));
+            double leadingRoom = Math.Max(0, finalSize.Width - togglesWidth - _headerMinimum - _orderGap);
+            double left = Math.Min(_searchWidth, leadingRoom);
+            double orderWidth = Math.Min(_orderWidth, leadingRoom - left);
             search.Arrange(new Rect(0, 0, left, height));
-            double orderWidth = Math.Min(order.DesiredSize.Width, Math.Max(0, finalSize.Width - left));
-            order.Arrange(new Rect(left, 0, orderWidth, height));
-            left += orderWidth;
-            double togglesWidth = Math.Min(toggles.DesiredSize.Width, Math.Max(0, finalSize.Width - left));
+            order.Arrange(new Rect(left + _orderGap, 0, orderWidth, height));
+            left += _orderGap + orderWidth;
             toggles.Arrange(new Rect(finalSize.Width - togglesWidth, 0, togglesWidth, height));
             header.Arrange(new Rect(left, 0, Math.Max(0, finalSize.Width - togglesWidth - left), height));
             return finalSize;
@@ -368,11 +382,10 @@ public sealed partial class MediaPage
         double used = inlineWidth > 0 ? inlineWidth + viewRoom : view;
         double spare = Math.Max(0, Room(needsMenu || _titleInline != offered) - used);
         double least = MediaToolbarLayout.SearchMinWidth + NaturalWidth(query);
-        double fixedWidth = (_toolbarOrder?.DesiredSize.Width ?? 0)
-            + (_sidebarToggles.IsVisible ? _sidebarToggles.DesiredSize.Width : 0)
-            + MenuButtonWidth(_more) + _mediaTitleBar.Margin.Left;
-        _mediaTitleQuery.Width = Math.Min(Math.Max(0, _toolbarWidth - fixedWidth),
-            Math.Min(least + spare, MediaToolbarLayout.SearchMaxWidth + NaturalWidth(query)));
+        double preferred = Math.Min(least + spare, MediaToolbarLayout.SearchMaxWidth + NaturalWidth(query));
+        if (_preferredToolbarQueryWidth == preferred) return;
+        _preferredToolbarQueryWidth = preferred;
+        _toolbar?.InvalidateMeasure();
     }
 
     private Control? HeaderFocusedAction()

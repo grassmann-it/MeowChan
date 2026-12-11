@@ -103,7 +103,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         ExpandInfo(sidebar, window);
         Assert.Equal(rated, HasFact("BooruMediaRating"));
         Assert.Equal(scored, HasFact("BooruMediaScore"));
-        Assert.Equal(tagged, sidebar.SourceTagsButton.IsEffectivelyVisible);
+        Assert.Equal(tagged, sidebar.SourceTagsAvailable);
         if (scored) Assert.Equal("0", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         ContextGestures.Click(sidebar.Info);
         Assert.False(HasFact("BooruMediaRating"));
@@ -253,7 +253,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Settle(window);
             Assert.False(sidebar.ShowsSourceTagContent);
             Assert.Null(sidebar.Tags.Content);
-            Assert.False(sidebar.SourceTagsButton.IsEffectivelyVisible);
+            Assert.False(sidebar.SourceTagsAvailable);
             Assert.False(sidebar.FactsFlyout.IsOpen);
             ExpandInfo(sidebar, window);
             Assert.DoesNotContain(sidebar.FactsFlyout.Body.GetVisualDescendants().OfType<Control>(), control =>
@@ -261,16 +261,16 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
 
             Assert.True(Hit(view, "102").Focus(NavigationMethod.Directional));
             Settle(window);
-            Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
-            Assert.Equal(Texts.T("booru.tags.sourceCount", 0), AutomationProperties.GetHelpText(sidebar.SourceTagsButton));
-            ContextGestures.Click(sidebar.SourceTagsButton);
+            Assert.True(sidebar.SourceTagsAvailable);
+            Assert.Equal(Texts.T("booru.tags.sourceCount", 0), AutomationProperties.GetHelpText(sidebar.Tags));
+            BooruMediaSidebarTests.ToggleSourceTagsFromKey(sidebar);
             Assert.True(sidebar.ShowsSourceTagContent);
             Assert.Equal(Texts.T("media.tags.none"), Assert.IsType<TextBlock>(sidebar.Tags.Content).Text);
 
             Assert.True(Hit(view, "101").Focus(NavigationMethod.Directional));
             Settle(window);
             Assert.True(SourceTag(sidebar, "blue_eyes").IsEffectivelyVisible);
-            Assert.Equal(Texts.T("booru.tags.sourceCount", 3), AutomationProperties.GetHelpText(sidebar.SourceTagsButton));
+            Assert.Equal(Texts.T("booru.tags.sourceCount", 3), AutomationProperties.GetHelpText(sidebar.Tags));
         });
 
     [Fact]

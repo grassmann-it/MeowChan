@@ -134,7 +134,7 @@ public sealed class TaggingTileBadgesTests : IDisposable
             badges.Show(Row(1, TagQueueState.Done, SavedMediaKind.Video, "991"), 3, picture, slot);
             Assert.Equal((slot.Width, slot.Height), (badges.View.Width, badges.View.Height));   // the view lies on the whole slot
             PlacedBadge mark = badges.View.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark);
-            Assert.Equal(slot.Width / 2, mark.Bounds.Center.X, 6);   // the mark is the picture's: centred on it, and the picture is centred in the slot
+            Assert.Equal(picture.Width / 2, mark.Bounds.Center.X, 6);
             Assert.Equal(slot.Height / 2, mark.Bounds.Center.Y, 6);
             return badges.View.Plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
         }

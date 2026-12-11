@@ -28,8 +28,6 @@ public sealed partial class MediaPage
 
     private void ApplyToolbarAlignment()
     {
-        if (_toolbarOrder is not { } order) return;
-        order.Margin = new Thickness(ToolbarGap, 0, 0, 0);
         _mediaTitleBar.Margin = new Thickness(_mediaTitleQuery.IsVisible ? _mediaTitleBar.Spacing : 0, 0, 0, 0);
         _sidebarToggles.Margin = new Thickness(ToolbarGap, 0, 0, 0);
     }

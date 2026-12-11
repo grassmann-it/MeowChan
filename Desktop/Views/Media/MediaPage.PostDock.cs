@@ -26,7 +26,7 @@ public sealed partial class MediaPage
 {
     private MediaPostDock? _postDock;
     private MediaPostReader? _postReader;
-    private bool _panelPostExpanded;
+    private bool? _panelPostExpanded;
     private MediaLibraryEntry? _postOccurrence;
     private MediaLibraryEntry[] _postOccurrences = [];
     private MediaLibraryTileKey? _postTile;
@@ -39,10 +39,14 @@ public sealed partial class MediaPage
     internal MediaPostDock? PostDock => _postDock;
     internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
     internal Action<MediaPostCapture, Control>? ReadPanelPost { get; set; }
-    internal void RestorePanelPost(bool expanded)
+    // Keep a fixed vertical split while paging through the side dock. The bottom dock keeps its
+    // collapsed default and opens beside the stage when the user expands it.
+    private bool PanelPostExpanded => _panelPostExpanded ?? !_panelAtBottom;
+
+    internal void RestorePanelPost(bool? expanded)
     {
         _panelPostExpanded = expanded;
-        _postDock?.SetExpanded(expanded);
+        _postDock?.SetExpanded(PanelPostExpanded);
         RefreshPanelPost();
     }
 
@@ -67,7 +71,7 @@ public sealed partial class MediaPage
             if (replies.Opening is { } opening) ReadPanelPost?.Invoke(opening, _grid);
         };
         post.Occurrences.Click += (_, _) => ShowPostOccurrences(post.Occurrences);
-        post.SetExpanded(_panelPostExpanded);
+        post.SetExpanded(PanelPostExpanded);
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
         _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(_stageOccurrences!));
@@ -75,6 +79,14 @@ public sealed partial class MediaPage
         bar.Attach(MediaStageSlot.Favorite, favorite);
         bar.Attach(MediaStageSlot.Post, post.Toggle);
         bar.Attach(MediaStageSlot.Occurrences, _stageOccurrences);
+        Button more = MediaStageBar.Action("MediaStageMore", "more-horizontal", null, () =>
+        {
+            if (_mediaMenuPresenter.Origin == bar.More && _mediaMenuPresenter.Menu is { IsOpen: true } open)
+                open.Close();
+            else if (_panel is { IsShowingStalePicture: false } panel && _panelRow is { } row)
+                OpenSharedMediaMenu(row, panel.Frame, _panelVideo, keyboard: true, stageMenuAnchor: bar.More);
+        });
+        bar.Attach(MediaStageSlot.More, more);
         bar.Attach(MediaStageSlot.Enlarge, enlarge);
         LocalizePanelPost();
         return post;
@@ -102,11 +114,11 @@ public sealed partial class MediaPage
             ToolTip.SetTip(occurrences, label);
             AutomationProperties.SetName(occurrences, label);
         }
-        static void Localize(Button? button, string id)
+        if (_postDock.StageBar.More is { } more)
         {
-            if (button == null) return;
-            ToolTip.SetTip(button, CommandCatalog.Label(id));
-            AutomationProperties.SetName(button, CommandCatalog.Label(id));
+            string label = Texts.T("detail.moreActions");
+            ToolTip.SetTip(more, label);
+            AutomationProperties.SetName(more, label);
         }
     }
 
@@ -140,7 +152,7 @@ public sealed partial class MediaPage
         if (_postOccurrence is { } previous)
             _postOccurrence = _postOccurrences.FirstOrDefault(entry => SamePanelTagTarget(entry, previous));
         MediaLibraryEntry? current = _postOccurrence ?? _postOccurrences.FirstOrDefault(entry => entry == row?.Entry);
-        _stageOccurrences!.IsEnabled = row?.Tile.IsGroup == true;
+        _stageOccurrences!.IsVisible = row?.Tile.IsGroup == true;
         (ArchivePostId Id, long Revision)? target = current is { PostId: { } id, IsCatalogMedium: false }
             ? (new ArchivePostId(current.Thread, id), current.ThreadRevision) : null;
         if (_postTarget != target)
@@ -161,9 +173,9 @@ public sealed partial class MediaPage
     internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
-        _panelPostExpanded = !dock.IsExpanded;
-        dock.SetExpanded(_panelPostExpanded);
-        bool expanded = _panelPostExpanded;
+        bool expanded = !dock.IsExpanded;
+        _panelPostExpanded = expanded;
+        dock.SetExpanded(expanded);
         SavePanelSetting?.Invoke(config => config.MediaSidebarPostExpanded = expanded);
         UpdatePanelPostRead();
         NavigationMethod method = WorkspaceFocusInput.Current;

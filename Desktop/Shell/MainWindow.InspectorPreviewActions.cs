@@ -167,8 +167,7 @@ public partial class MainWindow
             handlers[action] = () => current() && MediaFileActions.IsPresent(entry) ? run() : Task.CompletedTask;
 
         AddFileAction(MediaMenuAction.Favorite, () => WriteInspectorMediaFavoriteAsync(entry, FavoriteKeyAction.Toggle, current));
-        AddFileAction(MediaMenuAction.RateAndTag, () => OpenArchiveMediaTagPopoverAsync(entry, origin,
-            QuickTagPopoverContext.ContextOf(entry, [entry], null), current, new RateAndTagRequest()));
+        AddFileAction(MediaMenuAction.RateAndTag, () => OpenResolvedMediaRateAndTagAsync(entry, origin, current));
         AddFileAction(MediaMenuAction.Queue, () => AddGalleryEntryToTagQueueAsync(entry));
         AddFileAction(MediaMenuAction.Export, () => ExportResolvedMediaAsync(entry, origin));
         AddFileAction(MediaMenuAction.CopyFile, () => CopyMediaFileAsync(entry));
@@ -181,6 +180,9 @@ public partial class MainWindow
         handlers[MediaMenuAction.OpenProviderPost] = () => OpenGalleryProviderPostAsync(entry);
         handlers[MediaMenuAction.CopyProviderPost] = () => CopyGalleryProviderPostAsync(entry);
     }
+
+    internal Task OpenResolvedMediaRateAndTagAsync(GalleryEntry entry, Control origin, Func<bool> current) =>
+        OpenArchiveMediaTagPopoverAsync(entry, origin, QuickTagPopoverContext.ContextOf(entry, [entry], null), current, new RateAndTagRequest());
 
     private Task ExportResolvedMediaAsync(GalleryEntry entry, Control? origin) => ArchivePage.OpenOriginalExportAsync(
         [FavoriteExportAsset.From(entry.Key.Thread, entry.Manifest, entry.Asset)], origin,

@@ -1963,7 +1963,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
                 if (expectBottom)
                 {
-                    Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
+                    Assert.True(sidebar.SourceTagsAvailable);
                     Assert.False(sidebar.ShowsSourceTagContent);
                     Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
                     Rect detailsRect = BooruMediaSidebarTests.In(sidebar.DetailsColumnForTests, sidebar);

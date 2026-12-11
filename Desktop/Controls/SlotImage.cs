@@ -6,7 +6,7 @@ using Avalonia.Media.Imaging;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>Letterboxes a bitmap in fixed bounds, allowing a source swap with only a redraw.</summary>
+/// <summary>Draws a tile bitmap flush with the caption in fixed bounds, allowing a source swap with only a redraw.</summary>
 internal sealed class SlotImage : Image
 {
     private readonly SlotSource _source = new();
@@ -15,9 +15,16 @@ internal sealed class SlotImage : Image
 
     protected override Type StyleKeyOverride => typeof(Image);
 
-    // Image.Render fits the current bitmap inside these bounds. Keep Arrange
-    // from fitting the control itself to the previous bitmap's aspect ratio.
+    // Keep Arrange independent of the current bitmap's aspect ratio.
     protected override Size ArrangeOverride(Size finalSize) => finalSize;
+
+    internal Rect PictureBounds => MediaSlotGeometry.Letterbox(Bounds.Size, MediaSlotGeometry.AspectOf(Bitmap), alignLeft: true);
+
+    public override void Render(DrawingContext context)
+    {
+        if (Bitmap is { } bitmap && Bounds.Width > 0 && Bounds.Height > 0)
+            _source.Draw(context, new Rect(bitmap.Size), PictureBounds);
+    }
 
     internal Bitmap? Bitmap
     {

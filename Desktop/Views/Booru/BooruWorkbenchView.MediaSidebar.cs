@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -366,6 +368,8 @@ internal sealed partial class BooruWorkbenchView
             SetMediaSidebarOpen(open: true, returnFocus: false);
             if (wasShown || _mediaSidebar.Info.IsChecked != true) _mediaSidebar.ToggleFacts();
         }
+        else if (bindings.Matches(e, CommandCatalog.BooruSourceTags, "booru") && _mediaSidebar.IsEffectivelyVisible)
+            e.Handled = _mediaSidebar.ToggleSourceTags();
     }
 
     private ResultActions? CurrentFindSimilarResult()
@@ -525,9 +529,6 @@ internal sealed partial class BooruWorkbenchView
             _sidebarPreviewTarget = null;
         }
         _mediaSidebar.ShowPreview = !gallery;
-        bool showSourceTags = _resultView != BooruResultView.List;
-        bool restoringSourceTags = showSourceTags && !_mediaSidebar.ShowSourceTags;
-        _mediaSidebar.ShowSourceTags = showSourceTags;
         if (visible && !wasVisible)
             MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar,
                 atTop ? MeowChan.Desktop.Motion.DockEdge.Top
@@ -567,7 +568,7 @@ internal sealed partial class BooruWorkbenchView
         BooruResultRowView row = view.Rows[index];
         if (!gallery) RequestSidebarPreview(view.ResultRevision, row);
         // Show the tags on the first render after leaving List. In Gallery, coalesce subsequent post changes.
-        if (gallery && !restoringSourceTags && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
+        if (gallery && !_sidebarRefreshing && (_sidebarContent is not { } shownContent
             || shownContent.Revision != view.ResultRevision || !ReferenceEquals(shownContent.Row.Post, row.Post)))
         {
             QueueSidebarRefresh();
@@ -1003,6 +1004,19 @@ internal sealed partial class BooruWorkbenchView
             showMedia = ResultButton(media, media.Label);
         _mediaSidebar.PresentArchiveAction(hasArchive, showMedia);
 
+        if (row.Load == BooruRowLoad.AlreadyLoaded && CanOpenResultMedia(result) && TopLevel.GetTopLevel(this) is MainWindow shell)
+        {
+            Button rate = MediaStageBar.Action("BooruStageRateAndTag", "star", "media.rating.edit", Rate);
+            void Rate() => OpenActions.Start(async () =>
+            {
+                bool CanRate() => Current() && CanOpenResultMedia(result) && rate.IsEffectivelyVisible;
+                if (CanRate() && await shell.ResolveBooruMenuOriginalAsync(result.Target.Post.Identity, CancellationToken.None) is { } entry
+                    && CanRate() && MediaFileActions.IsPresent(entry))
+                    await shell.OpenResolvedMediaRateAndTagAsync(entry, rate, CanRate);
+            }, "booru.stage.rate");
+            _mediaSidebar.StageBar.Attach(MediaStageSlot.Rate, rate);
+        }
+
         string title = Texts.T("booru.toolbar.postActions");
         Button more = new() { Name = "BooruPanelPostActions:" + result.PostId, Classes = { "ghost", WorkspaceIcons.SquareClass } };
         IconButtons.Apply(more, "more-horizontal", title);
@@ -1012,13 +1026,17 @@ internal sealed partial class BooruWorkbenchView
 
         bool Current() => SidebarResultIsCurrent(result);
         var menuHost = _sidebarPostMenu = new ContextMenuHost(more, () => Current() ? ComposeMenu() : null,
-            () => { if (Current()) more.Focus(); }, toggle: true);
+            () => { if (Current()) more.Focus(); }, toggle: true, placement: PlacementMode.TopEdgeAlignedRight);
         more.Click += (_, _) => { if (Current()) menuHost.Activate(); };
-        more.IsVisible = !ComposeMenu().ToModel().IsEmpty;
 
         ContextMenuBuilder ComposeMenu()
         {
             ContextMenuBuilder menu = new ContextMenuBuilder().Named(title);
+            if (_mediaSidebar.SourceTagsAvailable)
+                menu.Command(CommandCatalog.BooruSourceTags, () => Dispatcher.UIThread.Post(() =>
+                {
+                    if (Current()) _mediaSidebar.ToggleSourceTags();
+                }), availableWhen: () => Current() && _mediaSidebar.SourceTagsAvailable, keyContext: "booru");
             foreach (var (action, menuId) in new[]
             {
                 (ResultAction.Copy, MenuCopyLink), (ResultAction.Open, MenuOpenPost), (ResultAction.FindSimilar, MenuFindSimilar)
@@ -1088,6 +1106,7 @@ internal sealed partial class BooruWorkbenchView
         _sidebarPostMenu?.Dispose();
         _sidebarPostMenu = null;
         _mediaSidebar.SetPostMenu(null);
+        _mediaSidebar.StageBar.Attach(MediaStageSlot.Rate, null);
         _mediaSidebar.Actions.Children.Clear();
     }
 

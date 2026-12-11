@@ -153,7 +153,7 @@ public sealed class BooruMediaSidebarTests
 
         BooruMediaSidebar sidebar = Sidebar(view);
         Assert.True(view.IsMediaSidebarAtBottom && sidebar.ShowPreview);
-        Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
+        Assert.True(sidebar.SourceTagsAvailable);
         Assert.Equal((double)height, sidebar.Bounds.Height, precision: 0);
         if (infoOpen)
         {
@@ -216,17 +216,17 @@ public sealed class BooruMediaSidebarTests
             Rect actions = sidebar.Actions.Bounds;
             Assert.True(preview.Height > 0 && actions.Height > 0);
 
-            Button tags = sidebar.SourceTagsButton;
-            Assert.True(tags.IsTabStop);
-            Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(tags));
-            Assert.Equal(Texts.T("booru.tags.sourceCount", 3), AutomationProperties.GetHelpText(tags));
-            ContextGestures.Click(tags);
+            Button more = Assert.IsType<Button>(sidebar.StageBar.More);
+            Assert.True(more.IsTabStop);
+            Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(sidebar.Tags));
+            Assert.Equal(Texts.T("booru.tags.sourceCount", 3), AutomationProperties.GetHelpText(sidebar.Tags));
+            ActivateSidebarMenu(sidebar, "101", CommandCatalog.BooruSourceTags);
             BooruComponentDispatcher.WaitUntil(() => sidebar.ShowsSourceTagContent && sidebar.Tags.Content != null, "the source tag popup");
             Assert.True(ById<Button>(sidebar.Tags, "BooruPanelTag:blue_eyes").IsEffectivelyVisible);
             Assert.DoesNotContain(sidebar.Tags, sidebar.GetVisualDescendants());
             Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
             Assert.Equal(actions, sidebar.Actions.Bounds);
-            ContextGestures.Click(tags);
+            ToggleSourceTagsFromKey(sidebar);
             BooruComponentDispatcher.WaitUntil(() => !sidebar.ShowsSourceTagContent && sidebar.Tags.Content == null, "tag chips released");
 
             ExpandInfo(sidebar, window);
@@ -247,7 +247,7 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
 
-        Assert.False(sidebar.SourceTagsButton.IsVisible);
+        CheckSourceTags();
         Assert.True(sidebar.OpenGallery.IsEffectivelyVisible && sidebar.Info.IsEffectivelyVisible);
         view.ViewToggle.SelectedIndex = 1;
         CheckSourceTags();
@@ -258,7 +258,7 @@ public sealed class BooruMediaSidebarTests
 
         view.ViewToggle.SelectedIndex = 0;
         Settle(window);
-        Assert.False(sidebar.SourceTagsButton.IsVisible);
+        Assert.True(sidebar.SourceTagsAvailable);
         Assert.Null(sidebar.Tags.Content);
         Assert.True(sidebar.OpenGallery.IsEffectivelyVisible);
         PressPointer(window, ById<Button>(Hit(view, "101"), BooruWorkbenchView.ResultTagPrefix + "101:blue_eyes"));
@@ -268,11 +268,11 @@ public sealed class BooruMediaSidebarTests
         void CheckSourceTags()
         {
             Settle(window);
-            Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
+            Assert.True(sidebar.SourceTagsAvailable);
             Assert.False(sidebar.ShowsSourceTagContent);
-            ContextGestures.Click(sidebar.SourceTagsButton);
+            ToggleSourceTagsFromKey(sidebar);
             Assert.True(ById<Button>(sidebar.Tags, "BooruPanelTag:blue_eyes").IsEffectivelyVisible);
-            ContextGestures.Click(sidebar.SourceTagsButton);
+            ToggleSourceTagsFromKey(sidebar);
             Assert.False(sidebar.ShowsSourceTagContent);
         }
     });
@@ -633,7 +633,7 @@ public sealed class BooruMediaSidebarTests
         ExpandInfo(sidebar, window);
         string? ratingBeforeSave = Fact<SelectableTextBlock>(sidebar, "BooruMediaRating").Text;
         string? scoreBeforeSave = Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text;
-        string? tagsBeforeSave = AutomationProperties.GetHelpText(sidebar.SourceTagsButton);
+        string? tagsBeforeSave = AutomationProperties.GetHelpText(sidebar.Tags);
         ContextGestures.Click(sidebar.Info);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         Click(ById<Button>(sidebar, "BooruPanelBooruLoad:102"));
@@ -647,7 +647,7 @@ public sealed class BooruMediaSidebarTests
         ExpandInfo(sidebar, window);
         Assert.Equal(ratingBeforeSave, Fact<SelectableTextBlock>(sidebar, "BooruMediaRating").Text);
         Assert.Equal(scoreBeforeSave, Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
-        Assert.Equal(tagsBeforeSave, AutomationProperties.GetHelpText(sidebar.SourceTagsButton));
+        Assert.Equal(tagsBeforeSave, AutomationProperties.GetHelpText(sidebar.Tags));
         ContextGestures.Click(sidebar.Info);
         Assert.False(sidebar.FactsFlyout.IsOpen);
         Click(ById<Button>(sidebar, "BooruPanelInArchive:102"));
@@ -1192,7 +1192,7 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal(In(sidebar.Select, sidebar).Center.Y, In(title, sidebar).Center.Y, precision: 0);
         Assert.False(sidebar.Info.IsChecked);
         Assert.False(sidebar.FactsFlyout.IsOpen);
-        Assert.Equal(mode != BooruResultView.List, sidebar.SourceTagsButton.IsEffectivelyVisible);
+        Assert.True(sidebar.SourceTagsAvailable);
         Assert.Equal(mode != BooruResultView.Gallery, sidebar.OpenGallery.IsEffectivelyVisible);
         Rect preview = sidebar.PreviewFrameForTests.Bounds;
         Rect actions = sidebar.Actions.Bounds;
@@ -1252,7 +1252,7 @@ public sealed class BooruMediaSidebarTests
         view.SetResultView(BooruResultView.Grid, save: false);
         Click(ById<Button>(view, "BooruMediaToggle"));
         Settle(window);
-        Focus(Sidebar(view).SourceTagsButton);
+        Focus(Assert.IsType<Button>(Sidebar(view).StageBar.More));
         Button close = ById<Button>(Sidebar(view), "BooruMediaClose");
         Assert.True(close.Focusable && close.IsTabStop);
         PressPointer(window, close);
@@ -1297,8 +1297,7 @@ public sealed class BooruMediaSidebarTests
             Assert.Equal(header.Bounds.Width, In(sidebar.Close, header).Right, precision: 0);
         }
         Assert.True(sidebar.Select.Focus(NavigationMethod.Tab));
-        // r93: the header keeps selection, ⓘ (in the gallery the stage shows the post) and ✕; source tags and the post menu are the
-        // shared stage bar's ★ and "…" under the tabs, before the two actions.
+        // The post menu follows the tabs. The provider tags remain reachable through the menu and their shortcut.
         foreach (Control button in new Control[] { sidebar.Info, sidebar.Close })
         {
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
@@ -1306,12 +1305,9 @@ public sealed class BooruMediaSidebarTests
         }
         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
         Assert.True(ById<TabControl>(sidebar, "BooruMediaTabs").IsKeyboardFocusWithin);
-        foreach (Button button in new[] { sidebar.SourceTagsButton, ById<Button>(sidebar, "BooruPanelPostActions:101") })
-        {
-            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
-            Assert.True(button.IsFocused);
-        }
-        Assert.Same(sidebar.SourceTagsButton, sidebar.StageBar.RateAndTag);
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+        Assert.True(ById<Button>(sidebar, "BooruPanelPostActions:101").IsFocused);
+        Assert.Null(sidebar.StageBar.RateAndTag);
         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
         Assert.True(ById<Button>(sidebar, "BooruPanelBooruLoad:101").IsFocused);
     });
@@ -1348,7 +1344,7 @@ public sealed class BooruMediaSidebarTests
             {
                 view.ApplyMediaSidebarWidthForTests(width);
                 Settle(window);
-                Assert.True(sidebar.IsEffectivelyVisible && sidebar.SourceTagsButton.IsEffectivelyVisible);
+                Assert.True(sidebar.IsEffectivelyVisible && sidebar.SourceTagsAvailable);
                 Assert.InRange(sidebar.Bounds.Width, width - 0.5, width + 0.5);
                 Rect head = In(header, sidebar);
                 Assert.InRange(head.Top, 7.5, 8.5);
@@ -1364,9 +1360,8 @@ public sealed class BooruMediaSidebarTests
                 Assert.True(close.Width >= 32 && close.Height >= 32);
                 Assert.True(In(title, header).Right <= close.Left);
 
-                Rect info = In(sidebar.Info, sidebar), tags = In(sidebar.SourceTagsButton, sidebar);
-                Assert.Equal(info.Top, tags.Top, precision: 0);
-                Assert.True(tags.Right <= info.Left);
+                MediaStageContractTests.AssertBarContract(sidebar.StageBar, $"Booru gallery at {width} DIP");
+                Assert.NotNull(sidebar.StageBar.More);
 
                 double sidebarTop = In(sidebar, view).Top;
                 double selectionCenter = In(sidebar.Select, view).Center.Y;
@@ -1489,10 +1484,16 @@ public sealed class BooruMediaSidebarTests
 
     internal static Button SourceTag(BooruMediaSidebar sidebar, string tag)
     {
-        if (!sidebar.ShowsSourceTagContent) ContextGestures.Click(sidebar.SourceTagsButton);
+        if (!sidebar.ShowsSourceTagContent) ToggleSourceTagsFromKey(sidebar);
         BooruComponentDispatcher.WaitUntil(() => sidebar.Tags.Content != null, "source tags to be presented");
         ContextGestures.Settle(TopLevel.GetTopLevel(sidebar.Tags)!);
         return ById<Button>(sidebar.Tags, "BooruPanelTag:" + tag);
+    }
+
+    internal static void ToggleSourceTagsFromKey(BooruMediaSidebar sidebar)
+    {
+        Button more = Assert.IsType<Button>(sidebar.StageBar.More);
+        ContextGestures.KeyStroke(more, Key.T, PhysicalKey.T);
     }
 
     internal static T Fact<T>(BooruMediaSidebar sidebar, string id) where T : Control => ById<T>(sidebar.FactsFlyout.Body, id);

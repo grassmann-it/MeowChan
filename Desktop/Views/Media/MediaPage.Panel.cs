@@ -812,7 +812,8 @@ public sealed partial class MediaPage
             _panelMetadata = null;
             if (row != null) _panel?.BeginMetadataLoad();
             _panelSavedVersion = null;
-            if (_mediaMenuPresenter.Origin == _panel?.Frame) _mediaMenuPresenter.Invalidate();
+            if (_mediaMenuPresenter.Origin is { } anchor && (anchor == _panel?.Frame || anchor == _postDock?.StageBar.More))
+                _mediaMenuPresenter.Invalidate();
             _panel?.InvalidateDecisionTarget();
         }
     }
