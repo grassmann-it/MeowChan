@@ -862,10 +862,39 @@ internal static class MediaInteractionChecks
             // and real CGEvent delivery, but do not reject that live target on the
             // stale framework hit-test probe. Other platforms retain the strict probe.
             bool requirePopupHitTest = !OperatingSystem.IsMacOS();
-            await native.ClickAsync(
-                () => NativeOverflowTargetAsync<MenuItem>("GalleryPlaybackModeSelector", requirePopupHitTest),
-                requireHitTest: requirePopupHitTest);
-            Require(Named<MenuItem>("GalleryPlaybackModeSelector").IsSubMenuOpen, "Native mode click failed to open the menu.");
+            MenuItem? modeRow = null;
+            object ObserveMode() => new
+            {
+                expected, parentOpen = viewer!.IsOverflowOpen, window.IsActive,
+                row = modeRow == null ? null : MediaInteractionSmokeHelpers.DescribeTarget(modeRow),
+                submenuOpen = modeRow?.IsSubMenuOpen,
+                focus = Target(window.FocusManager?.GetFocusedElement()),
+                choices = modeRow?.Items.OfType<MenuItem>().Select(item => new
+                {
+                    visible = item.IsAttachedToVisualTree() && item.IsEffectivelyVisible,
+                    root = Target(TopLevel.GetTopLevel(item)),
+                    host = Target(item.FindAncestorOfType<OverlayPopupHost>())
+                }).ToArray()
+            };
+            try
+            {
+                await native.ClickAsync(async () =>
+                {
+                    MenuItem target = await NativeOverflowTargetAsync<MenuItem>("GalleryPlaybackModeSelector", requirePopupHitTest);
+                    modeRow = target;
+                    Record("playback-submenu-target", ObserveMode());
+                    return target;
+                }, requireHitTest: requirePopupHitTest);
+                await Program.WaitUntilAsync(() => modeRow is { IsSubMenuOpen: true }
+                    && modeRow.Items.OfType<MenuItem>().Any(item => item.IsAttachedToVisualTree()
+                        && item.IsEffectivelyVisible && (TopLevel.GetTopLevel(item) is PopupRoot
+                            || item.FindAncestorOfType<OverlayPopupHost>() != null)),
+                    () => "Native mode click failed to open a live submenu: " + JsonSerializer.Serialize(ObserveMode()));
+            }
+            finally
+            {
+                Record("playback-submenu-after-click", ObserveMode());
+            }
             await MediaInteractionSmokeHelpers.HoldStateAsync(Player(), expected, "Playback menu open");
             Checkpoint("dismiss the playback submenu while " + expected);
             await native.KeyAsync(MediaNativeInput.Escape);

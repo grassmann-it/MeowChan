@@ -743,32 +743,42 @@ internal static class ReaderNavigationOverlayChecks
         Rect client = new(default(Point), window.ClientSize);
         Panel direct = toolbar.DirectHost ?? throw new InvalidOperationException("Reader toolbar has no direct action host.");
         Panel? overflowHost = toolbar.OverflowHost;
-        var buttons = direct.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible)
-            .Select(button => (Button: button, Box: Bounds(button, window)))
+        var actions = direct.Children.Where(action => action.IsEffectivelyVisible)
+            .Select(action => (Control: action, Box: Bounds(action, window)))
             .OrderBy(item => item.Box.Left).ToArray();
+        ToggleButton? more = toolbar.More is { IsEffectivelyVisible: true } visibleMore ? visibleMore : null;
+        Rect? moreBox = more == null ? null : Bounds(more, window);
         string[] overflowed = overflowHost?.Children.OfType<Control>().Where(item => item.IsVisible).Select(item => item.Name ?? "").ToArray() ?? [];
         string Describe() => "client width " + window.ClientSize.Width + ", toolbar width " + area.Width.ToString("0.#") + "; direct "
-            + string.Join(", ", buttons.Select(item => item.Button.Name + "@" + item.Box.Left.ToString("0") + "/" + item.Box.Top.ToString("0") + "=" + item.Box.Width.ToString("0.#")))
-            + "; overflow " + string.Join(", ", overflowed) + ".";
-        Require(buttons.Length > 0, "Reader toolbar has no visible actions.");
-        foreach (var item in buttons)
+            + string.Join(", ", actions.Select(item => $"{item.Control.Name} {item.Box} (group {ActionToolBar.GetGroup(item.Control)}, end {ActionToolBar.IsEnd(item.Control)})"))
+            + $"; More {moreBox}; overflow " + string.Join(", ", overflowed) + ".";
+        Require(actions.Length > 0, "Reader toolbar has no visible actions.");
+        foreach (var item in actions)
         {
             Rect box = item.Box;
-            Require(box.Width > 0 && Math.Abs(box.Height - 32) <= 1 && Math.Abs(box.Top - buttons[0].Box.Top) <= 1
+            Require(box.Width > 0 && Math.Abs(box.Height - 32) <= 1 && Math.Abs(box.Top - actions[0].Box.Top) <= 1
                 && Contains(area, box) && Contains(client, box),
-                item.Button.Name + " is clipped, wraps or is no longer a compact toolbar button: " + Describe());
-            if (item.Button.Content is Control content)
-                Require(Contains(box, Bounds(content, window)), item.Button.Name + " clips its visible icon or label.");
+                item.Control.Name + " is clipped, wraps or is no longer a compact toolbar action: " + Describe());
+            if (item.Control is Button { Content: Control content })
+                Require(Contains(box, Bounds(content, window)), item.Control.Name + " clips its visible icon or label.");
         }
-        for (int index = 1; index < buttons.Length; index++)
+        for (int index = 1; index < actions.Length; index++)
         {
-            // The right-aligned run can absorb spare space before its first action.
-            // Inside either run the item and separator gaps are fixed.
-            int previousGroup = ActionToolBar.GetGroup(buttons[index - 1].Button);
-            int group = ActionToolBar.GetGroup(buttons[index].Button);
+            var previous = actions[index - 1];
+            var current = actions[index];
+            int previousGroup = ActionToolBar.GetGroup(previous.Control);
+            int group = ActionToolBar.GetGroup(current.Control);
             double expectedGap = previousGroup == group ? ActionToolBarPanel.ItemGap : ActionToolBarPanel.GroupGap;
-            double gap = buttons[index].Box.Left - buttons[index - 1].Box.Right;
-            bool startsEndRun = ActionToolBar.GetEnd(buttons[index].Button) && !ActionToolBar.GetEnd(buttons[index - 1].Button);
+            double gap = current.Box.Left - previous.Box.Right;
+            // Right panel slots join the end run even without the explicit End property.
+            // More occupies its own slot directly after the leading actions.
+            bool startsEndRun = ActionToolBar.IsEnd(current.Control) && !ActionToolBar.IsEnd(previous.Control);
+            if (startsEndRun && moreBox is Rect menu)
+            {
+                Require(Contains(area, menu) && Math.Abs(menu.Left - previous.Box.Right - ActionToolBarPanel.ItemGap) <= 1,
+                    "More is misplaced between the reader action groups: " + Describe());
+                gap = current.Box.Left - menu.Right - more!.Margin.Right;
+            }
             Require(startsEndRun ? gap >= expectedGap - 1 : Math.Abs(gap - expectedGap) <= 1,
                 "Visible reader toolbar actions lost their measured horizontal spacing: " + Describe());
         }
@@ -778,10 +788,10 @@ internal static class ReaderNavigationOverlayChecks
         // (WorkViewPolicy.ReaderToolbarKeepVisibleOrder) first; Required actions (way back, star, state returns) never move.
         ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, toolbar, Describe);
         Require(overflowed.Length == 0 || toolbar.More?.IsEffectivelyVisible == true, "Overflowed reader actions are unreachable without More: " + Describe());
-        for (int first = 0; first < buttons.Length; first++)
-            for (int second = first + 1; second < buttons.Length; second++)
+        for (int first = 0; first < actions.Length; first++)
+            for (int second = first + 1; second < actions.Length; second++)
             {
-                Rect overlap = buttons[first].Box.Intersect(buttons[second].Box);
+                Rect overlap = actions[first].Box.Intersect(actions[second].Box);
                 Require(overlap.Width <= 1 || overlap.Height <= 1, "Reader toolbar actions overlap.");
             }
         Button history = page.FindControl<Button>("ArchiveHistoryBack")!;
@@ -802,7 +812,7 @@ internal static class ReaderNavigationOverlayChecks
             mode = window.SessionHost.Config.WorkspaceMode, language = Texts.Language,
             theme = Application.Current!.RequestedThemeVariant?.ToString(), client = window.ClientSize.ToString(),
             scale = window.RenderScaling, bounds = area.ToString(), overflow = overflowed,
-            buttons = buttons.Select(item => new { name = item.Button.Name, bounds = item.Box.ToString() }).ToArray(),
+            buttons = actions.Select(item => new { name = item.Control.Name, bounds = item.Box.ToString() }).ToArray(),
             historyLabel = label?.Text, historyInMore
         }));
     }

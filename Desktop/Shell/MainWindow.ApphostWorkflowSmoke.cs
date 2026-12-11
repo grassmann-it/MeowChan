@@ -96,6 +96,12 @@ public partial class MainWindow
                         "complete uncovered-thread frame before watch selection");
                     ThreadRow row = UrlList[0];
                     ThreadsDataGrid.SelectedItem = row;
+                    Size downloadWindow = Bounds.Size;
+                    Width = 640;
+                    await WaitWorkflowAsync(() => WorkflowRequestedSize(640, downloadWindow.Height)
+                        && WorkflowControlVisible(PauseButton) && PauseButton.IsEffectivelyEnabled
+                        && PauseButton.Bounds.Width >= 30 && PauseButton.Bounds.Height >= 30,
+                        "reachable compact Pause while a transfer is active");
                     ClickWorkflow(PauseButton);
                     await WaitWorkflowAsync(() => _session.IsPaused && row.Active == 0 && fixture.Http.CancelledRequests == 1
                         && PauseButton.IsEnabled, "pause cancels active transfer");
@@ -105,6 +111,9 @@ public partial class MainWindow
                     await WaitWorkflowAsync(() => !_session.IsPaused && row.Active == 1 && fixture.Http.MediaRequests == 2,
                         "resume admits the same transfer");
                     checks.Add("download-resumed");
+                    Width = downloadWindow.Width;
+                    await WaitWorkflowAsync(() => WorkflowRequestedSize(downloadWindow.Width, downloadWindow.Height),
+                        "restore the download client size");
                     fixture.Http.AllowMedia();
                     await WaitWorkflowAsync(() => row.CompletedMedia == 1 && row.Active == 0 && row.Queued == 0,
                         "verified download result");
