@@ -55,7 +55,7 @@ public partial class MainWindow
     private InspectorMediaPostOrigin? _inspectorMediaPostOrigin;
     private InspectorMediaPostOrigin? _pendingInspectorMediaReturn;
     private bool _inspectingMediaPost;
-    private double _inspectorSplitDragWidth;
+    private int _inspectorSplitDragStartPercent;
     private int _inspectorSplitDragPercent;
     private readonly Button _inspectorSplitRateAndTag = new()
     {
@@ -165,15 +165,12 @@ public partial class MainWindow
         };
 
         InspectorSplitGrip.ResizeStarted = () =>
-        {
-            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[0].ActualWidth;
-            _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
-        };
+            _inspectorSplitDragStartPercent = _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         InspectorSplitGrip.ResizeMoved = delta =>
         {
             double width = InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip;
             if (width <= 0) return;
-            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth + delta) / width));
+            SetInspectorSplitPercent(InspectorDividerPercent(_inspectorSplitDragStartPercent, delta, width));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -266,6 +263,11 @@ public partial class MainWindow
         _config.InspectorSplitPostsPercent = percent;
         ApplyInspectorSplit();
     }
+
+    // Both splits use star tracks with minimum sizes. A measured track can already be
+    // clamped, so its current width is not necessarily the percentage set by the user.
+    private static int InspectorDividerPercent(int startPercent, double delta, double available) =>
+        (int)Math.Round(startPercent + 100 * delta / available);
 
     private void SaveInspectorSplitPercent()
     {

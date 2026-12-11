@@ -3004,7 +3004,21 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         Assert.True(recent.TryRevealPost("104"));
         await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage picture");
-        AssertOrder(recent, downloads.Find<Control>("InspectorSplitGrip"), downloads.Find<Grid>("InspectorSplitPane"));
+        var postsGrip = downloads.Find<PanelResizeGrip>("InspectorSplitGrip");
+        var postsStage = downloads.Find<Grid>("InspectorSplitPane");
+        AssertOrder(recent, postsGrip, postsStage);
+        double postsStageWidth = postsStage.Bounds.Width;
+        int postsShare = window.SessionHost.Config.InspectorSplitPostsPercent;
+        postsGrip.ResizeStarted!();
+        postsGrip.ResizeMoved!(-72);
+        postsGrip.ResizeCompleted!();
+        await UntilAsync(downloads, () => postsStage.Bounds.Width > postsStageWidth, "dragging left to widen the Posts stage");
+        Assert.True(window.SessionHost.Config.InspectorSplitPostsPercent < postsShare);
+
+        double widerPostsStage = postsStage.Bounds.Width;
+        Assert.True(postsGrip.Focus(NavigationMethod.Tab));
+        Press(window, Key.Right);
+        await UntilAsync(downloads, () => postsStage.Bounds.Width < widerPostsStage, "moving the divider right to narrow the Posts stage");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
         var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
