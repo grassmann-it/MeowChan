@@ -494,7 +494,12 @@ public sealed class VideoZoomRotateTests : IDisposable
         ShortcutBindingsSection saved = new ShortcutBindingsSection().Set("favorites.toggle", [ShortcutGesture.Parse("Shift+R")]);
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(saved, ShortcutPlatform.Linux);
         Assert.Equal("Shift+R", bindings.Display("favorites.toggle"));
-        Assert.DoesNotContain(bindings.For("gallery.rotate"), gesture => gesture.Display(ShortcutPlatform.Linux) == "Shift+R");
+        var shiftR = new KeyEventArgs { Key = Key.R, KeyModifiers = KeyModifiers.Shift };
+        Assert.True(bindings.Matches(shiftR, "favorites.toggle", "gallery"));
+        Assert.False(bindings.Matches(shiftR, "gallery.rotate", "gallery"));
+        Assert.True(bindings.Matches(shiftR, "gallery.rotate", CommandCatalog.BooruViewer));
+        Assert.Contains(bindings.Issues, issue => !issue.BlocksSave && issue.CommandId == "gallery.rotate"
+            && issue.OtherCommandId == "favorites.toggle");
         Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave);
     }
 
