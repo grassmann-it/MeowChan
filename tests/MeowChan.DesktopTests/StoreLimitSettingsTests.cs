@@ -234,12 +234,18 @@ public sealed class StoreLimitSettingsTests
     public void TheThumbnailMemoryHintNamesTheLargestPreviewAndWhatTheMaximumCostsInEveryLanguage()
     {
         string previous = Texts.Language;
-        string[] pixelBudget = ["pixel budget", "Pixelbudget", "rozpočet pixelů", "presupuesto de píxeles", "budget de pixels",
-            "budget dei pixel", "画素容量", "픽셀 예산", "Budżet pikseli", "orçamento de pixels", "Бюджет пикселей", "像素预算"];
+        (string Language, string PixelBudget, string Unit, string Separator)[] expected = [
+            ("en", "pixel budget", "MiB", "–"), ("de", "Pixelbudget", "MiB", "–"),
+            ("cs", "rozpočet pixelů", "MiB", "–"), ("es", "presupuesto de píxeles", "MiB", "–"),
+            ("fr", "budget de pixels", "MiB", "–"), ("it", "budget dei pixel", "MiB", "–"),
+            ("ja", "画素容量", "MiB", "〜"), ("ko", "픽셀 예산", "MiB", "–"),
+            ("pl", "Budżet pikseli", "MiB", "–"), ("pt-BR", "orçamento de pixels", "MiB", "–"),
+            ("ru", "Бюджет пикселей", "МиБ", "–"), ("zh-Hans", "像素预算", "MiB", "–")];
         try
         {
-            Assert.Equal(pixelBudget.Length, Languages.Length);
-            foreach ((string language, string budget) in Languages.Zip(pixelBudget))
+            Assert.Equal(new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Order(StringComparer.Ordinal),
+                expected.Select(entry => entry.Language).Order(StringComparer.Ordinal));
+            foreach ((string language, string budget, string unit, string separator) in expected)
             {
                 Texts.SetLanguage(language);
                 string hint = Texts.T("budgets.thumbnailCacheTilesHint");
@@ -249,8 +255,10 @@ public sealed class StoreLimitSettingsTests
                 Assert.Contains(Config.ThumbnailCacheTilesMaximum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
                 string pixelHint = Texts.T("budgets.thumbnailCacheMiBHint",
                     Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum);
-                Assert.Contains($"{Config.ThumbnailCacheMiBDefault} MiB", pixelHint);
-                Assert.Contains($"{Config.ThumbnailCacheMiBMinimum}–{Config.ThumbnailCacheMiBMaximum} MiB", pixelHint);
+                Assert.Equal(Texts.Own("budgets.thumbnailCacheMiBHint", Config.ThumbnailCacheMiBDefault,
+                    Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum), pixelHint);
+                Assert.Contains($"{Config.ThumbnailCacheMiBDefault} {unit}", pixelHint);
+                Assert.Contains($"{Config.ThumbnailCacheMiBMinimum}{separator}{Config.ThumbnailCacheMiBMaximum} {unit}", pixelHint);
             }
         }
         finally { Texts.SetLanguage(previous); }
