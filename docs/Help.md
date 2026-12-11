@@ -4236,7 +4236,7 @@ Prüfe vor dem Stempeln die Datei- und Tag-Anzahl und bestätige mit
 **Stempel jetzt anwenden**. Mit **Abbrechen** oder Esc verwirfst du die Aktion.
 Ändern sich Treffer oder Stempel, prüfe den Umfang erneut. Ergebnis und
 **Rückgängig** bleiben auch ohne Auswahl erreichbar.
-Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
+Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In der Galerie öffnen**
 für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
 **Exportieren** und **Als Tabelle kopieren…** stehen unter **Mehr** in der
 Auswahlzeile. Die Tabellenvorschau nennt die Zeilenzahl und die Spalten für
@@ -4313,7 +4313,7 @@ hinzufügen…** (bei schmaler Leiste unter **Mehr**). Wähle **Auswahl hinzufü
 **Neues Album…**, um eines mit der Auswahl anzulegen. In der Medienleiste öffnet
 **Mehr → Alben…** die vorhandenen Alben und bietet das Anlegen eines leeren Albums
 an. Wähle ein Mitglied und ändere seine Position über **Nach oben** oder **Nach
-unten**, oder wähle **Aus Album entfernen**. **In Galerie öffnen** zeigt die
+unten**, oder wähle **Aus Album entfernen**. **In der Galerie öffnen** zeigt die
 verfügbaren Mitglieder in Albumreihenfolge und beginnt beim ausgewählten
 verfügbaren Mitglied. Inhalt und Reihenfolge werden im aktuellen Profil
 gespeichert. Die aktuellen Filter und die Sortierung gelten für das Medienraster.

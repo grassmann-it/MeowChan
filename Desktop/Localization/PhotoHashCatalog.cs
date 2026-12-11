@@ -44,7 +44,7 @@ internal static class PhotoHashCatalog
         ("phash.match.occurrences.one", "{0} occurrence", "{0} Fundstelle"),
         ("phash.match.videoPoster", "Video (poster image)", "Video (Posterbild)"),
 
-        ("phash.action.open", "Open in gallery", "In Galerie öffnen"),
+        ("phash.action.open", "Open in gallery", "In der Galerie öffnen"),
         ("phash.action.compare", "Compare", "Vergleichen"),
         ("phash.action.refresh", "Refresh", "Aktualisieren"),
         ("phash.action.enableIndex", "Enable the local photo similarity index", "Lokalen Foto-Ähnlichkeitsindex einschalten"),
