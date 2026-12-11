@@ -170,7 +170,8 @@ public partial class ArchivePage
             return new(label, kind, choices.Choices.Select((choice, index) =>
                 new LayoutMenuRow(LayoutMenuRowKind.Choice, id + ":" + choice.Value,
                     compactKeys == null ? choice.Label : Texts.T(compactKeys[index]))
-                { Checked = choice.Value == value, Group = choice.Value, Hint = choice.Label }).ToArray());
+                { Checked = choice.Value == value, Group = choice.Value, Hint = choice.Label,
+                  AccessibleName = compactKeys == null ? null : choice.Label }).ToArray());
         }
     }
 

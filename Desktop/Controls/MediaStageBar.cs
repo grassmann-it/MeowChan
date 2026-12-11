@@ -383,8 +383,9 @@ internal sealed class MediaStageBar : Panel
             if (RatingStar.FilledOf(star.Content) != filled) star.Content = RatingStar.Create(filled);
             star.IsChecked = _rating == value;
             star.IsEnabled = _writeRating != null;
-            string label = CommandCatalog.Label(RatingCommand(_rating == value ? null : value));
-            AutomationProperties.SetName(star, label);
+            AutomationProperties.SetName(star, CommandCatalog.Label(RatingCommand(value)));
+            AutomationProperties.SetHelpText(star, _rating == value && _writeRating != null
+                ? CommandCatalog.Label(RatingCommand(null)) : null);
             ToolTip.SetTip(star, _writeRating == null ? null : Texts.T("media.stage.ratingHint"));
         }
     }
