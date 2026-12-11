@@ -8,7 +8,7 @@ namespace MeowChan.Desktop.Controls;
 
 /// <summary>
 /// The one action footer of every dialog (modals plan MD1): status or progress on the left, then the actions in the platform's order
-/// (<see cref="PlatformManners"/>: primary right-most on macOS and GNOME, primary left of Cancel on Windows and KDE). Three tiers: the
+/// (primary right-most on every desktop). Three tiers: the
 /// primary action (accent or danger), the secondary ones (default look), and the quiet leading actions (subtle) at the left edge. The buttons keep their own classes (<c>primary</c>, <c>danger</c>, <c>subtle</c>), names,
 /// commands and enabled state; the footer only orders and spaces them (8 dip, wrapping into further lines when narrow).
 /// </summary>
@@ -145,7 +145,7 @@ internal static class DialogFooter
 
     /// <summary>
     /// Left-to-right order of the actions for a platform (<see cref="PlatformManners"/>): <see cref="DialogButtonOrder.PrimaryRight"/> puts the
-    /// secondary ones as given and the primary one last (macOS, GNOME); <see cref="DialogButtonOrder.PrimaryLeft"/> puts the primary one first
+    /// secondary ones as given and the primary one last; <see cref="DialogButtonOrder.PrimaryLeft"/> puts the primary one first
     /// (Windows, KDE). Without <paramref name="order"/> the running platform decides. Leading (managing) actions are not part of this: they
     /// stay at the left edge on every platform, and Tab follows the visual order either way.
     /// </summary>
