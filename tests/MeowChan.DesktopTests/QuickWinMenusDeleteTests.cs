@@ -168,7 +168,9 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
                 GalleryViewer viewer = new() { ReadMediaMenuFavorite = entry => entry.Asset.AssetId == second.Asset.AssetId };
                 Window window = new() { Content = viewer, Width = 1440, Height = 840 };
                 List<GalleryEntry> toggles = [];
+                List<(GalleryEntry Entry, Control Anchor)> rated = [];
                 viewer.FavoriteToggleRequested += toggles.Add;
+                viewer.RateAndTagTileRequested += (entry, anchor) => rated.Add((entry, anchor));
                 try
                 {
                     window.Show();
@@ -186,6 +188,17 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
 
                     SelectFavorite(menu);
                     Assert.Same(entries[1], Assert.Single(toggles));
+
+                    Assert.True(viewer.Filmstrip.TryRequestTileContext(tile));
+                    ContextMenu reopened = Assert.IsType<ContextMenu>(viewer.MediaMenu);
+                    Assert.True(reopened.IsOpen);
+                    MenuProbe.Entry rate = Assert.Single(MenuProbe.Entries(reopened), item => item.Id == "media.rating.edit");
+                    Assert.True(rate.Enabled);
+                    rate.Activate();
+                    (GalleryEntry entry, Control anchor) = Assert.Single(rated);
+                    Assert.Same(entries[1], entry);
+                    Assert.Same(viewer.Filmstrip, anchor);
+                    Assert.Same(entries[0], viewer.CurrentEntry);
                 }
                 finally
                 {
