@@ -1911,6 +1911,7 @@
     "detail.stageResize": "调整舞台和网格的大小",
     "detail.stageResizeHint": "拖动或使用方向键；双击恢复默认值",
     "detail.stageKeys": "按左右方向键浏览媒体。按空格键播放或暂停视频。按 Enter 键打开图库，按 Esc 键关闭舞台。",
+    "detail.stageVideoHint": "单击画面或按 Enter 键可打开图库。按空格键可在此播放或暂停视频。单击中央的播放按钮可在此开始播放。",
     "detail.previewSettings": "详情面板设置",
     "detail.split": "阅读 + 媒体",
     "detail.splitMode": "阅读布局",

@@ -1678,6 +1678,7 @@
     "detail.stageResize": "Zmień rozmiar sceny i siatki",
     "detail.stageResizeHint": "Przeciągnij lub użyj klawiszy strzałek; dwuklik przywraca domyślne",
     "detail.stageKeys": "Strzałki w lewo i w prawo zmieniają plik. Spacja wznawia lub wstrzymuje odtwarzanie filmu. Enter otwiera galerię, a Esc zamyka scenę.",
+    "detail.stageVideoHint": "Kliknij obraz lub naciśnij Enter, aby otworzyć galerię. Spacja odtwarza lub wstrzymuje film w tym miejscu. Środkowy przycisk odtwarzania uruchamia film w tym miejscu.",
     "detail.previewSettings": "Ustawienia panelu szczegółów",
     "detail.split": "Czytanie + multimedia",
     "detail.splitMode": "Układ czytania",

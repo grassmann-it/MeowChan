@@ -1911,6 +1911,7 @@
     "detail.stageResize": "ステージとグリッドのサイズを変更",
     "detail.stageResizeHint": "ドラッグするか矢印キーを使います。ダブルクリックで既定に戻ります",
     "detail.stageKeys": "左右の矢印キーでメディアを切り替え、Enter キーでギャラリーを開きます。スペースキーで動画を再生・一時停止します。Esc キーでステージを閉じます。",
+    "detail.stageVideoHint": "画像をクリックするか Enter キーを押すと、ギャラリーが開きます。スペースキーでここで動画を再生・一時停止できます。中央の再生ボタンを押すと、ここで再生が始まります。",
     "detail.previewSettings": "詳細パネルの設定",
     "detail.split": "読む＋メディア",
     "detail.splitMode": "閲覧レイアウト",

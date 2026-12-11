@@ -1941,6 +1941,7 @@
     "detail.stageResize": "Cambiar el tamaño del escenario y la cuadrícula",
     "detail.stageResizeHint": "Arrastra o usa las flechas; doble clic restablece el valor predeterminado",
     "detail.stageKeys": "Las flechas izquierda y derecha cambian de archivo. La barra espaciadora reproduce o pausa el vídeo. Intro abre la galería y Esc cierra el escenario.",
+    "detail.stageVideoHint": "Haz clic en la imagen o pulsa Intro para abrir la galería. La barra espaciadora reproduce o pausa el vídeo aquí. El botón central de reproducción inicia el vídeo aquí.",
     "detail.previewSettings": "Ajustes del panel de detalles",
     "detail.split": "Lectura + medios",
     "detail.splitMode": "Diseño de lectura",

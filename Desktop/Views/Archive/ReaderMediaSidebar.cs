@@ -453,6 +453,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The height of the primary header row, shared with workspace controls.</summary>
     internal const double HeaderLineHeight = 48;
     internal Image Picture => _image;
+    internal bool ShowVideoPlayMark { get; init; } = true;
 
     internal bool IsMediaSurfaceSource(object? source, ReaderInlineVideoSlot? video) => source is Visual visual
         && (InBar(_image, visual) || _localPicture is not null && ReferenceEquals(visual, _frame)
@@ -1392,7 +1393,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _image.Opacity = 1;
         _image.IsVisible = true;
         _edge.IsVisible = true;
-        _play.IsVisible = playable;
+        _play.IsVisible = playable && ShowVideoPlayMark;
         _placeholder.IsVisible = false;
         _status.IsVisible = false;
         _statusPill.IsVisible = false;

@@ -268,6 +268,82 @@ public sealed class InspectorRecentPostPolishTests
     });
 
     [Fact]
+    public void SwitchingBetweenSplitAndInlineKeepsAnExistingAllowedThumbnail() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        ResourceId thread = new("fixture", "g", "1");
+        CapturedPost captured = new("2", 1, PostFieldPresence.All);
+        GalleryEntry entry = new(new(thread, fixture.Directory, fixture.Asset.AssetId), fixture.Snapshot,
+            fixture.Asset, captured, fixture.Attachment, false, false);
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" }, SplitMode = true };
+        Window window = new() { Width = 480, Height = 520, Content = list };
+        InspectorRecentPost first = new("1", "Earlier post", "", "Short reply", "Short reply", "");
+        InspectorRecentPost second = new("2", "Post with an image", "", "Short reply", "Short reply", "");
+        Dictionary<string, IReadOnlyList<GalleryEntry>> entries = new() { [second.Id] = [entry] };
+        try
+        {
+            Publish(window, 100);
+            list.SetPosts([first, second]);
+            list.SetThumbnails(entries);
+            list.SetDecodePaused(false);
+            window.Show();
+            ContextGestures.Settle(window);
+            ListBoxItem row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(1));
+            PostMediaView media = row.GetVisualDescendants().OfType<PostMediaView>().Single();
+            Border picture = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostThumbnail");
+            ImageBrush brush = Assert.IsType<ImageBrush>(picture.Background);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return brush.Source is Bitmap;
+            }, "the row thumbnail");
+            Bitmap bitmap = Assert.IsType<Bitmap>(brush.Source);
+            using ScrollWorkProbe work = new();
+            list.SelectedIndex = 1;
+            ContextGestures.Settle(window);
+            Assert.True(picture.IsEffectivelyVisible);
+            Assert.False(media.IsVisible);
+
+            list.SplitMode = false;
+            ContextGestures.Settle(window);
+            Assert.False(picture.IsEffectivelyVisible);
+            Assert.True(media.IsEffectivelyVisible);
+
+            list.SplitMode = true;
+            ContextGestures.Settle(window);
+            Assert.True(picture.IsEffectivelyVisible);
+            Assert.False(media.IsVisible);
+            Assert.Same(bitmap, brush.Source);
+            Assert.Equal(0, work[ScrollWorkProbe.Phase.ThumbnailRequest].Calls);
+
+            list.SetReplies(second.Id, new InspectorReplyList([new(first.Id, first.Metadata, first.Excerpt)], 0));
+            double heightWithReplies = RowHeight();
+            list.SetReplies(second.Id, new InspectorReplyList([], 0));
+            double shortHeight = RowHeight();
+            Assert.True(heightWithReplies > shortHeight);
+
+            list.PreviewAllowed = _ => false;
+            list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>>(entries));
+            Assert.False(picture.IsEffectivelyVisible);
+            Assert.Null(brush.Source);
+
+            var earlier = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(0));
+            Point earlierTop = earlier.TranslatePoint(default, list)!.Value;
+            list.SetPosts([first, second with { ExpandedText = string.Join('\n', Enumerable.Repeat("Longer reply", 12)) }]);
+            Assert.True(RowHeight() > shortHeight);
+            Assert.Equal(earlierTop, earlier.TranslatePoint(default, list)!.Value);
+
+            double RowHeight()
+            {
+                ContextGestures.Settle(window);
+                return Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(1)).Bounds.Height;
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void ExpandedPostFitsTheViewportAndWrapsBesideItsMedia() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

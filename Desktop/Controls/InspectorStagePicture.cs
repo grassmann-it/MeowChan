@@ -13,7 +13,8 @@ internal static class InspectorStagePicture
         new(keyboardActions: true, fitVideoFrame: true, frameOnly: true, stageFacts: docked)
         {
             Name = name, TitleKey = "detail.stage", PixelOwner = PreviewOwner.DownloadsSplit,
-            EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage", Focusable = true, FitDockFrame = docked
+            EmptyKey = "detail.previewEmpty", EmptyTitleKey = "detail.stage", Focusable = true, FitDockFrame = docked,
+            ShowVideoPlayMark = !docked
         };
 
     internal static Task LoadAsync(ReaderMediaSidebar view, GalleryEntry entry, string key, Size box, double scale,

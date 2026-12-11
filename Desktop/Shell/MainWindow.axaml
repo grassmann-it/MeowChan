@@ -786,7 +786,7 @@
                                 <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Workspace.SelectionForeground}" />
                             </Style>
-                            <Style Selector=":is(TopLevel).high-contrast ListBox.inspector-recent-posts > ListBoxItem:selected">
+                            <Style Selector=":is(TopLevel).high-contrast ListBox.inspector-recent-posts > ListBoxItem">
                                 <Setter Property="BorderThickness" Value="3,1,1,1" />
                             </Style>
                         </Grid.Styles>

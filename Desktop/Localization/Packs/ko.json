@@ -1911,6 +1911,7 @@
     "detail.stageResize": "무대와 격자 크기 조절",
     "detail.stageResizeHint": "드래그하거나 화살표 키를 사용하세요. 두 번 클릭하면 기본값으로 돌아갑니다",
     "detail.stageKeys": "왼쪽과 오른쪽 화살표로 미디어를 탐색합니다. 스페이스바로 동영상을 재생하거나 일시 정지합니다. Enter로 갤러리를 열고 Esc로 무대를 닫습니다.",
+    "detail.stageVideoHint": "이미지를 클릭하거나 Enter를 누르면 갤러리가 열립니다. 스페이스바를 누르면 여기서 동영상을 재생하거나 일시 정지합니다. 가운데 재생 버튼을 누르면 여기서 재생이 시작됩니다.",
     "detail.previewSettings": "세부 정보 패널 설정",
     "detail.split": "읽기 + 미디어",
     "detail.splitMode": "읽기 레이아웃",

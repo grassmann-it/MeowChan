@@ -96,7 +96,8 @@ public partial class MainWindow
         InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true, fitVideoFrame: true, rateAndTag: _inspectorSplitRateAndTag)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
-            Focusable = true, UseGalleryCursor = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
+            Focusable = true, SingleClickActs = true, FitDockFrame = true, EmptyTitleKey = "emptyState.media.title",
+            ShowVideoPlayMark = false,
             DecisionKeyContext = "downloads", PixelOwner = PreviewOwner.DownloadsSplit
         };
         InspectorSplitMedia.Close.IsVisible = false;
@@ -104,22 +105,18 @@ public partial class MainWindow
         InitializeInspectorSplitActions();
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = _inspectorVideoController;
-        InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
+        InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true,
+            centeredPlay: true)
         {
-            ShortcutContext = "downloads",
+            ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true,
             DeferViewportRetirement = () => _inspectorMediaDockPlacementPending,
-            PointerPlayFocus = () => InspectorRecentList.FocusPosts()
+            PictureActivated = OpenCurrentInspectorSplitGallery,
+            PointerPlayFocus = () => InspectorSplitMedia.Focus(NavigationMethod.Pointer)
         };
         InspectorSplitMedia.VideoRow.Children.Add(InspectorSplitVideo.Below);
-        InspectorSplitMedia.LocalPictureExposureChanged = () => InspectorSplitMedia.SingleClickActs = InspectorSplitVideo.IsOffered;
         InspectorSplitMedia.Open.Click += (_, _) => OpenCurrentInspectorSplitGallery();
         InspectorSplitMedia.GalleryRequested += (_, _) => OpenCurrentInspectorSplitGallery();
-        InspectorSplitMedia.PictureActivated += (_, _) =>
-        {
-            if (InspectorSplitVideo.IsOffered)
-                OpenActions.Start(() => InspectorSplitVideo.PlayAsync(), "downloads.inspector.split.video.play");
-            else OpenCurrentInspectorSplitGallery();
-        };
+        InspectorSplitMedia.PictureActivated += (_, _) => OpenCurrentInspectorSplitGallery();
         InspectorSplitMedia.StripSelected += (_, index) => SelectInspectorSplitMedia(index, autoplay: true);
         InspectorSplitMedia.StripActivated += (_, index) =>
         {
@@ -150,12 +147,7 @@ public partial class MainWindow
         ConfigureInspectorSplitMedia();
         InspectorRecentList.CurrentPostChanged += FollowInspectorSplitPost;
         InspectorRecentList.SplitMediaViewport = () => InspectorSplitMedia.Frame.Bounds.Size;
-        InspectorRecentList.SplitMediaToggleVideo = () =>
-        {
-            if (!InspectorSplitVideo.IsOffered) return false;
-            OpenActions.Start(InspectorSplitVideo.ToggleAsync, "reader.video.toggle");
-            return true;
-        };
+        InspectorRecentList.SplitMediaToggleVideo = ToggleInspectorSplitVideo;
         InspectorRecentList.SplitMediaStep = StepInspectorSplitMedia;
         InspectorRecentList.SplitMediaCurrent = () =>
         {
@@ -213,7 +205,11 @@ public partial class MainWindow
         string name = Texts.T("detail.mediaPane");
         AutomationProperties.SetName(InspectorSplitPane, name);
         InspectorSplitMedia.Localize();
-        if (InspectorSplitCurrent == null) InspectorSplitMedia.ShowEmpty();
+        if (InspectorSplitCurrent == null)
+        {
+            InspectorSplitMedia.ShowEmpty();
+            DescribeInspectorSplitActions(null);
+        }
         else DescribeInspectorSplitMedia(InspectorSplitCurrent);
     }
 
@@ -261,7 +257,6 @@ public partial class MainWindow
         InspectorRecentList.SplitMode = split;
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
-        UpdateInspectorSplitPostActions();
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
     }
 
@@ -310,13 +305,12 @@ public partial class MainWindow
         bool cleared = entries.Count == 0 && !changedPost;
         _inspectorSplitPostId = post?.Id;
         _inspectorSplitEntries = entries;
-        UpdateInspectorSplitPostActions();
+        if (changedPost) DescribeInspectorSplitActions(null);
         if (!_inspectorSplitPaused && (changedPost || entries.Count == 0))
         {
             InspectorSplitMedia.FrameArea.ContextMenu?.Close();
             InspectorSplitMedia.Strip.ContextMenu?.Close();
             InspectorSplitVideo.Offer(null, null, null, string.Empty);
-            InspectorSplitMedia.SingleClickActs = false;
         }
         if (_inspectorSplitPaused) return;
         if (post == null || cleared)
@@ -459,7 +453,8 @@ public partial class MainWindow
                 token => Task.FromResult(!token.IsCancellationRequested && ReferenceEquals(InspectorSplitCurrent, entry)
                     && AllowsInspectorSplitMedia(entry) ? entry : null), file, OpenCurrentInspectorSplitGallery);
         else InspectorSplitVideo.Offer(null, null, null, string.Empty);
-        InspectorSplitMedia.SingleClickActs = InspectorSplitVideo.IsOffered;
+        AutomationProperties.SetHelpText(InspectorSplitMedia,
+            Texts.T(InspectorSplitVideo.IsOffered ? "detail.stageVideoHint" : "detail.stageKeys"));
         DescribeInspectorSplitActions(entry);
     }
 
@@ -652,6 +647,7 @@ public partial class MainWindow
         InspectorSplitVideo.Offer(null, null, null, string.Empty);
         InspectorSplitMedia.SetVideoFrameAspect(null);
         InspectorSplitMedia.ShowEmpty();
+        AutomationProperties.SetHelpText(InspectorSplitMedia, null);
         InspectorSplitMedia.BindLocalPicture(null);
         _inspectorSplitRateAndTag.IsVisible = false;
         DescribeInspectorSplitActions(null);
@@ -834,6 +830,14 @@ public partial class MainWindow
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, InspectorSplitMedia), "inspector.post-gallery");
     }
 
+    private bool ToggleInspectorSplitVideo()
+    {
+        FlushInspectorSplitFollow();
+        if (!InspectorSplitVideo.IsOffered) return false;
+        OpenActions.Start(InspectorSplitVideo.ToggleAsync, "reader.video.toggle");
+        return true;
+    }
+
     private void OnInspectorSplitMediaKey(object? sender, KeyEventArgs e)
     {
         if (!ReferenceEquals(e.Source, InspectorSplitMedia)) return;
@@ -851,6 +855,9 @@ public partial class MainWindow
                 e.Handled = true;
                 break;
             case Key.Space:
+                ToggleInspectorSplitVideo();
+                e.Handled = true;
+                break;
             case Key.Enter:
                 OpenCurrentInspectorSplitGallery();
                 e.Handled = true;
