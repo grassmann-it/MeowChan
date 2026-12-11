@@ -1,4 +1,7 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -96,18 +99,107 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
     }
 
     [Fact]
-    public void TheReaderSidebarStripAndTheFilmstripTileOpenTheMediaMenuOfTheirOwnMedium()
-    {
-        string archive = Read("Desktop/Views/Archive/ArchivePage.MediaCommands.cs");
-        Assert.Contains("SidebarStripContext(", archive);
-        string strip = Read("Desktop/Controls/GalleryFilmstrip.cs");
-        Assert.Contains("TileContextRequested", strip);
-        Assert.Contains("GalleryFilmstripPlan.TileAt(", strip);
-        string viewer = Read("Desktop/GalleryViewer.Filmstrip.cs");
-        Assert.Contains("OnFilmstripTileContextRequested", viewer);
-        string menu = Read("Desktop/GalleryViewer.MediaMenu.cs");
-        Assert.Contains("FavoriteWired = shown && facts.FavoriteWired", menu);
-        Assert.Contains("ReferenceEquals(_filmstrip.EntryAt(index), entry)", menu);
-        Assert.Contains("RateAndTagTileRequested?.Invoke(entry, _filmstrip)", menu);
-    }
+    public void TheReaderSidebarStripAndTheFilmstripTileOpenTheMediaMenuOfTheirOwnMedium() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using var first = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+            byte[] alternateBytes = [.. await File.ReadAllBytesAsync(first.Asset.Path), 0];
+            using var second = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false,
+                image: alternateBytes, fileName: "second.png");
+            ArchivedThreadView original = RateAndTagWindowFixture.View(first);
+            CapturedPost post = original.Posts[0] with { Attachments = [first.Attachment, second.Attachment with { Position = 1 }] };
+            ArchivedThreadView thread = new(original.Summary, [post, original.Posts[1]], [first.Directory, second.Directory], decimalPostOrder: true);
+            await RateAndTagWindowFixture.SeedAsync(profile.Path, thread);
+            GalleryEntry[] entries = GallerySelection.Build(thread, [first.Snapshot, second.Snapshot]).Entries
+                .OrderBy(entry => entry.AttachmentPosition).ToArray();
+            Assert.Equal(new[] { first.Asset.AssetId, second.Asset.AssetId }, entries.Select(entry => entry.Asset.AssetId));
+            await CheckReaderAsync();
+            await CheckGalleryAsync();
+
+            async Task CheckReaderAsync()
+            {
+                ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask, _ => { },
+                    (path, _) => Task.FromResult(path == first.Directory ? first.Snapshot : second.Snapshot)) { IsAvailable = true };
+                page.ApplyReaderMediaPreferences(ReaderMediaPreferences.Default with { Sidebar = true });
+                page.IsArchiveFavorite = entry => entry.Asset.AssetId == second.Asset.AssetId;
+                List<GalleryEntry> toggles = [];
+                page.ToggleArchiveFavoriteAsync = entry => { toggles.Add(entry); return Task.CompletedTask; };
+                Window window = new() { Content = page, Width = 1600, Height = 880 };
+                try
+                {
+                    window.Show();
+                    window.PlatformImpl!.Activated?.Invoke();
+                    await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
+                    await page.MediaLoadTask;
+                    page.FindControl<ListBox>("ArchivePosts")!.SelectedIndex = 0;
+                    if (page.MediaSidebar is not { IsEffectivelyVisible: true }) page.ToggleMediaSidebar();
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        return page.MediaSidebar is { StripVisible: true, StripCurrent: 0 } sidebar
+                            && sidebar.Strip.GetVisualDescendants().OfType<ListBoxItem>().Any(IsSecondTile);
+                    }, "the second thumbnail in the Reader strip");
+                    ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+                    ListBoxItem tile = Assert.Single(sidebar.Strip.GetVisualDescendants().OfType<ListBoxItem>(), IsSecondTile);
+                    ContextGestures.RightClick(tile);
+                    ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
+                    Assert.True(menu.IsOpen);
+                    Assert.Equal(MediaMenuTarget.Of(entries[1]), page.ArchiveMediaMenuSession?.Target);
+                    Assert.Equal(0, sidebar.StripCurrent);
+
+                    SelectFavorite(menu);
+                    await BooruTestSupport.WaitAsync(() => toggles.Count > 0, "the reader strip favorite write");
+                    Assert.Equal(entries[1].EntryKey, Assert.Single(toggles).EntryKey);
+                }
+                finally
+                {
+                    page.EndLifetime();
+                    window.Close();
+                }
+
+                static bool IsSecondTile(ListBoxItem item) =>
+                    item.IsEffectivelyVisible && item.Tag is ReaderMediaSidebar.StripTarget { Index: 1 };
+            }
+
+            async Task CheckGalleryAsync()
+            {
+                GalleryViewer viewer = new() { ReadMediaMenuFavorite = entry => entry.Asset.AssetId == second.Asset.AssetId };
+                Window window = new() { Content = viewer, Width = 1440, Height = 840 };
+                List<GalleryEntry> toggles = [];
+                viewer.FavoriteToggleRequested += toggles.Add;
+                try
+                {
+                    window.Show();
+                    viewer.SetLayoutChoice(GalleryChromeMode.View, new GalleryLayoutChoice(Filmstrip: true));
+                    viewer.SetPosition("1 / 2", previous: false, next: true);
+                    await viewer.ShowAsync(entries[0], entries, revision: 1, CancellationToken.None);
+                    ContextGestures.Settle(window);
+                    Assert.True(viewer.Filmstrip.IsEffectivelyVisible);
+                    Control tile = Assert.IsAssignableFrom<Control>(viewer.Filmstrip.TileControl(1));
+                    Assert.True(viewer.Filmstrip.TryRequestTileContext(tile));
+                    ContextMenu menu = Assert.IsType<ContextMenu>(viewer.MediaMenu);
+                    Assert.True(menu.IsOpen);
+                    Assert.Equal(MediaMenuTarget.Of(entries[1]), viewer.MediaMenuSession?.Target);
+                    Assert.Same(entries[0], viewer.CurrentEntry);
+
+                    SelectFavorite(menu);
+                    Assert.Same(entries[1], Assert.Single(toggles));
+                }
+                finally
+                {
+                    await viewer.DisposeAsync();
+                    window.Close();
+                }
+            }
+
+            static void SelectFavorite(ContextMenu menu)
+            {
+                MenuProbe.Entry favorite = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "favorites.toggle");
+                Assert.True(favorite.Enabled);
+                Assert.True(favorite.Item.IsChecked);
+                favorite.Activate();
+            }
+        });
 }
