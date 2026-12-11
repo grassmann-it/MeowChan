@@ -524,11 +524,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
 
     internal GalleryVideoPlayer() : this(hoverMaximumPixels: 0) { }
 
-    internal GalleryVideoPlayer(long hoverMaximumPixels, bool forceSoftwareVideo = false)
+    internal GalleryVideoPlayer(long hoverMaximumPixels, bool forceSoftwareVideo = false, double pictureInset = 0)
     {
         _forceSoftwareVideo = forceSoftwareVideo;
         _hoverMaximumPixels = hoverMaximumPixels;
         _hoverPreview = hoverMaximumPixels > 0;
+        // LibVLC anchors the overlay window to the native drawable. Inset only the software picture.
+        _softwareHost.Margin = new Thickness(pictureInset);
         _lifetime = new VideoPlaybackLifetime(CleanupAsync, ReleaseEngineAsync);
         InitializeScrubPreview();
         GalleryControlTransfer.Track(_transportPanel, () => !_transportPlacementRetired && !IsDisposed);

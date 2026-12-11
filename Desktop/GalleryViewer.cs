@@ -1728,7 +1728,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             }
             if (_video == null)
             {
-                _video = new GalleryVideoPlayer(0, forceSoftwareVideo: _booruPlayback) { VideoDecoding = VideoDecoding ?? new() };
+                _video = new GalleryVideoPlayer(0, forceSoftwareVideo: _booruPlayback, pictureInset: PictureInset)
+                    { VideoDecoding = VideoDecoding ?? new() };
                 if (_booruPlayback)
                 {
                     _video.FitBooruPicture();
@@ -1763,7 +1764,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video.RotateRequested += () => RotateView();
                 _video.ViewSurfaceChanged += OnVideoViewSurfaceChanged;
                 UseNativeVideoOverlay(true);
-                _video.Margin = new Thickness(PictureInset);
                 _viewport.Children.Add(_video);
             }
             else UseNativeVideoOverlay(true);
