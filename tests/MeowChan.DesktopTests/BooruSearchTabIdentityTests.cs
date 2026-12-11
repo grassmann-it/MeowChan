@@ -19,8 +19,9 @@ public sealed class BooruSearchTabIdentityTests
     [InlineData("other", null)]
     public void WatcherActionsUseTheObservationSourceForEqualPostIds(string instance, string? expectedUrl)
     {
-        BooruComponentDispatcher.Run(() =>
+        BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             BooruUiHarness danbooru = new();
             BooruUiHarness e926 = new();
             danbooru.Watchers.Seed(BooruUiFixtures.Watcher("danbooru-watch", "cat", clock: danbooru.Clock) with { LatestPostId = "42" });
@@ -42,55 +43,68 @@ public sealed class BooruSearchTabIdentityTests
                 shown.Add(saved[identity]);
                 return Task.FromResult(true);
             };
-            BooruComponentDispatcher.Wait(page.View.ActivateAsync());
-            Assert.True(page.View.TryShowQueryInNewTab("cat"));
-            Dispatcher.UIThread.RunJobs();
-            TabControl tabs = page.View.Tabs;
-            TabItem search = Assert.IsType<TabItem>(tabs.SelectedItem);
-            int searchTab = Assert.IsType<int>(search.Tag);
-            Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
-            Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
-
-            page.View.ShowWatchers(source);
-            Dispatcher.UIThread.RunJobs();
-            TabItem watchers = Assert.IsType<TabItem>(tabs.SelectedItem);
-            Assert.NotSame(search, watchers);
-            Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
-            Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
-            Border card = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<Border>(), border => border.Name == "BooruWatcher:e926-watch");
-            Button? Action(string prefix) => card.GetLogicalDescendants().OfType<Button>()
-                .SingleOrDefault(button => button.Name == prefix + "e926-watch");
-            static void Click(Button? button) => Assert.IsType<Button>(button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-            if (expectedUrl is null)
+            Window window = new() { Content = page, Width = 1200, Height = 800 };
+            window.Show();
+            try
             {
-                Assert.Null(Action(BooruWorkbenchView.WatcherOpenPrefix));
-                Assert.Null(Action(BooruWorkbenchView.WatcherCopyPrefix));
-            }
-            else
-            {
-                e926.Watchers.OnOpenFinding = (id, identity) =>
+                window.PlatformImpl!.Activated?.Invoke();
+                await page.View.ActivateAsync();
+                Assert.True(page.View.TryShowQueryInNewTab("cat"));
+                Dispatcher.UIThread.RunJobs();
+                TabControl tabs = page.View.Tabs;
+                TabItem search = Assert.IsType<TabItem>(tabs.SelectedItem);
+                int searchTab = Assert.IsType<int>(search.Tag);
+                Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+                Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
+
+                page.View.ShowWatchers(source);
+                ContextGestures.Settle(window);
+                TabItem watchers = Assert.IsType<TabItem>(tabs.SelectedItem);
+                Assert.NotSame(search, watchers);
+                Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+                Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
+                Border card = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<Border>(), border => border.Name == "BooruWatcher:e926-watch");
+                Button? Action(string prefix) => card.GetLogicalDescendants().OfType<Button>()
+                    .SingleOrDefault(button => button.Name == prefix + "e926-watch");
+                static void Click(Button? button)
                 {
-                    Assert.Equal("e926-watch", id);
-                    Assert.Equal(expected, identity);
-                    return false;
-                };
-                Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
-                Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                    Button action = Assert.IsType<Button>(button);
+                    Assert.True(action.IsEffectivelyVisible && action.IsEffectivelyEnabled && action.IsAttachedToVisualTree());
+                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+
+                if (expectedUrl is null)
+                {
+                    Assert.Null(Action(BooruWorkbenchView.WatcherOpenPrefix));
+                    Assert.Null(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                }
+                else
+                {
+                    e926.Watchers.OnOpenFinding = (id, identity) =>
+                    {
+                        Assert.Equal("e926-watch", id);
+                        Assert.Equal(expected, identity);
+                        return false;
+                    };
+                    Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
+                    Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                    Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
+                    Assert.Empty(danbooru.Links.Opened);
+                    Assert.Empty(danbooru.Links.Copied);
+                    Assert.Empty(shown);
+                    e926.Watchers.OnOpenFinding = null;
+                    Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
+                    Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                    Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Opened));
+                    Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Copied));
+                }
                 Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
-                Assert.Empty(danbooru.Links.Opened);
-                Assert.Empty(danbooru.Links.Copied);
-                Assert.Empty(shown);
-                e926.Watchers.OnOpenFinding = null;
-                Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
-                Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
-                Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Opened));
-                Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Copied));
+                await BooruTestSupport.WaitAsync(() => shown.Count > 0, "the observation source to open its saved medium");
+                Assert.Equal("e926-asset", Assert.Single(shown));
+                Assert.Equal(0, source.Requests);
+                Assert.Equal(0, danbooru.Search.Requests);
             }
-            Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
-            Assert.Equal("e926-asset", Assert.Single(shown));
-            Assert.Equal(0, source.Requests);
-            Assert.Equal(0, danbooru.Search.Requests);
+            finally { window.Close(); }
         });
     }
 
