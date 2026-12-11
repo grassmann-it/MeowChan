@@ -608,18 +608,20 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     }
 
     [Fact]
-    public void AViewNobodyAsksToActIsNoHitTargetAtAll()
+    public void AViewNobodyAsksToActIsNoHitTargetAtAll() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         (_, MediaBadgeView badges) = Arranged(new MediaBadgeState(TagCount: 3, Queued: true));
         Assert.False(badges.IsHitTestVisible);
         Assert.Null(badges.Cursor);
         Assert.Empty(badges.Zones());
         Assert.Null(badges.ZoneAt(new Point(160, 110)));
-    }
+    });
 
     [Fact]
-    public void OnlyTheNamedBadgesHaveAZoneAndAZoneIsNeverSmallerThanAPointerTarget()
+    public void OnlyTheNamedBadgesHaveAZoneAndAZoneIsNeverSmallerThanAPointerTarget() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         (_, MediaBadgeView badges) = Arranged(new MediaBadgeState(Favorite: true, TagCount: 3, Queued: true, Kind: MediaBadgeKind.Video));
         badges.Activatable = id => id is MediaBadgeId.TagCount or MediaBadgeId.Queued;
         Assert.True(badges.IsHitTestVisible);
@@ -642,7 +644,7 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
         badges.Activatable = null;
         Assert.False(badges.IsHitTestVisible);
         Assert.False(hit.HitTest(count.Bounds.Center));
-    }
+    });
 
     [Fact]
     public void AClickOnAZoneIsTheZonesAloneAndAClickElsewhereOrWithTheOtherButtonIsNot()
