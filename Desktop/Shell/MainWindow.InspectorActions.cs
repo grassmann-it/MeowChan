@@ -45,7 +45,6 @@ public partial class MainWindow
         PresentInspectorAction(InspectorBrowserAction, "location.open-source", Texts.T("detail.browser"));
         CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source",
             () => WorkspaceCommandBusy ? Texts.T("menu.unavailable.busy") : null);
-        PresentInspectorPause();
         CommandBindings.Apply(InspectorRulesMenu, "rules.edit-scope");
         LocalizeInspectorMenuItem(InspectorArchiveMenu, "downloads.completed.showInArchive", "archive");
         LocalizeInspectorMenuItem(InspectorWatchSettingsMenu, "detail.watchSettings", "sliders");
@@ -243,26 +242,6 @@ public partial class MainWindow
         menu.Icon ??= CommandBindings.NamedIcon(icon);
     }
 
-    private void PresentInspectorPause()
-    {
-        bool paused = _session.Projection.IsPaused;
-        bool transitioning = _session.Projection.IsPauseTransitioning;
-        string state = paused ? "paused" : "running";
-        string label = Texts.T(transitioning ? "action.pausingShort" : paused ? "action.resume" : "action.pause");
-        string tip = CommandBindings.Tooltip("session.pause");
-        string shortLabel = _inspectorSingleLineHead && !transitioning && !paused ? Texts.T("detail.pauseShort") : label;
-        InspectorPauseButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy && !transitioning;
-        if (!Equals(InspectorPauseButton.Tag, state))
-        {
-            InspectorPauseButton.Tag = state;
-            InspectorPauseButton.Content = new GalleryToolbarActionContent(CommandBindings.Icon("session.pause", 16, state), label);
-        }
-        PresentInspectorAction(InspectorPauseButton, "session.pause", shortLabel, name: label, tip: tip);
-        if (AutomationProperties.GetName(InspectorPauseMenu) != label)
-            CommandBindings.ApplyStateful(InspectorPauseMenu, "session.pause", state: () => state, label: () => label);
-        InspectorPauseMenu.IsEnabled = InspectorPauseButton.IsEnabled;
-    }
-
     private bool _inspectorRetryInMenu;
 
     private void RefreshInspectorOptions(ThreadRow[] threads, int boardCount, bool retryOfferedInProblems)
@@ -281,7 +260,6 @@ public partial class MainWindow
 
         // Core actions keep their order and get the width for an icon before any label is added.
         SetInspectorCoreAction(InspectorReadPosts, singleThread && Allowed(InspectorReadPosts));
-        SetInspectorCoreAction(InspectorPauseButton, threads.Length > 0);
         SetInspectorCoreAction(InspectorCheckButton, count > 0 && Allowed(InspectorCheckButton));
         ActionLabelRow.SetOffered(InspectorFolderAction, single && Allowed(InspectorFolderAction));
         ActionLabelRow.SetOffered(InspectorBrowserAction, single && Allowed(InspectorBrowserAction));
@@ -299,7 +277,6 @@ public partial class MainWindow
             string name = Texts.T("detail.moreActions") + " · " + PresentedInspectorTitle;
             SetInspectorControlText(InspectorMoreActions, name, name);
         }
-        PresentInspectorPause();
         RefreshInspectorOverflow();
         RefreshMediaRetryControls();
     }
@@ -342,7 +319,6 @@ public partial class MainWindow
     {
         static bool Overflowed(Control control) => ActionLabelRow.GetOffered(control) && !ActionLabelRow.OnRow(control);
         InspectorReadMenu.IsVisible = Overflowed(InspectorReadPosts);
-        InspectorPauseMenu.IsVisible = Overflowed(InspectorPauseButton);
         InspectorCheckMenu.IsVisible = Overflowed(InspectorCheckButton);
         InspectorOpenFolderButton.IsVisible = Overflowed(InspectorFolderAction);
         InspectorOpenBrowserButton.IsVisible = Overflowed(InspectorBrowserAction);
@@ -352,7 +328,7 @@ public partial class MainWindow
 
     private void RefreshInspectorMenuSeparators()
     {
-        bool work = InspectorReadMenu.IsVisible || InspectorPauseMenu.IsVisible || InspectorCheckMenu.IsVisible
+        bool work = InspectorReadMenu.IsVisible || InspectorCheckMenu.IsVisible
             || InspectorRetryMenu.IsVisible || InspectorGallery.IsVisible || InspectorHtmlExport.IsVisible || InspectorArchiveMenu.IsVisible;
         bool locations = InspectorOpenFolderButton.IsVisible || InspectorOpenBrowserButton.IsVisible
             || InspectorCopyUrlMenu.IsVisible || InspectorCopyDirectoryMenu.IsVisible;
@@ -466,8 +442,6 @@ public partial class MainWindow
         DownloadMenuTarget target = menu.Target;
         if (ReferenceEquals(sender, InspectorReadMenu) && InspectorReadPosts.IsEnabled)
             OpenActions.Start(() => OpenFrozenReaderAsync(target, InspectorMoreActions), "inspector.read");
-        else if (ReferenceEquals(sender, InspectorPauseMenu) && InspectorPauseButton.IsEnabled)
-            OnPauseClick(sender, e);
         else if (ReferenceEquals(sender, InspectorCheckMenu) && InspectorCheckButton.IsEnabled)
             OpenActions.Start(() => RunCheckTargetsAsync(target.Checkable, retry: false, item =>
                 IsCurrentInspectorRow(menu, item.WatchId) && IsCurrentDownloadTarget(item) && _session.CanRequestCheck(item)), "watch.check");

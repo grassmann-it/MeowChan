@@ -289,10 +289,10 @@ public sealed class DownloadsFeedbackTests
 
     [Theory]
     // Fable 23: the idle tooltip only shows the app name in every language.
-    [InlineData("en", false, "Pause downloads and checks", "pause", "MeowChan")]
-    [InlineData("en", true, "Resume downloads and checks", "play", "MeowChan · paused")]
-    [InlineData("de", false, "Downloads und Prüfungen pausieren", "pause", "MeowChan")]
-    [InlineData("de", true, "Downloads und Prüfungen fortsetzen", "play", "MeowChan · pausiert")]
+    [InlineData("en", false, "Pause all downloads and checks", "pause", "MeowChan")]
+    [InlineData("en", true, "Resume all downloads and checks", "play", "MeowChan · paused")]
+    [InlineData("de", false, "Alle Downloads und Prüfungen pausieren", "pause", "MeowChan")]
+    [InlineData("de", true, "Alle Downloads und Prüfungen fortsetzen", "play", "MeowChan · pausiert")]
     public void TrayPauseEntryNamesTheActionItWillPerformAndTheTooltipSaysWhenPaused(string language, bool paused, string header, string icon, string tooltip)
     {
         string previous = Texts.Language;

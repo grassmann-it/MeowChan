@@ -13,11 +13,12 @@
    es eine getrennte Arbeitskopie öffnet. Heißt dein bisheriger Profilordner
    `MeinProfil`, liegt die Sicherung unter `MeinProfil.1.2.0/before-upgrade`
    und die aktive 1.2.0-Kopie unter `MeinProfil.1.2.0/profile`. Der Ordner
-   `MeinProfil.1.2.0` liegt neben `MeinProfil`. Die Arbeitskopie und ein
-   wiederhergestelltes Profil erhalten jeweils eigene Kopien der in der Sicherung
-   erfassten verwalteten Medien.
-3. Der Dialog **Zu MeowChan 1.1.3 zurückkehren** zeigt Datum, Uhrzeit und Pfad
-   der Sicherung. Wähle **Schließen**, um in der 1.2.0-Arbeitskopie weiterzuarbeiten.
+   `MeinProfil.1.2.0` liegt neben `MeinProfil`. **Lösche den alten
+   1.1.3-Profilordner nicht.** Heruntergeladene Medien bleiben am ursprünglichen
+   Speicherort, auch in Downloadordnern innerhalb des alten Profils.
+3. Nach der Migration erinnert dich der Upgrade-Hinweis daran, den alten
+   Ordner zu behalten. Die Sicherung findest du unter
+   **Einstellungen → Profilsicherungen**.
 
 ### Booru einrichten
 

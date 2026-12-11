@@ -57,7 +57,6 @@ internal static class ReaderLiveCatalog
         ("reader.status.mediaGuidance", "Review the affected files in Downloads", "Prüfe die betroffenen Dateien in Downloads"),
         ("reader.status.dueNow", "due now", "jetzt fällig"),
         ("reader.status.in", "in {0}", "in {0}"),
-        ("reader.status.resume", "Resume downloads", "Downloads fortsetzen"),
         ("reader.status.confirmInDownloads", "Confirm in downloads", "In Downloads bestätigen"),
         ("reader.newPostsCount", "{0} new saved posts", "{0} neue gespeicherte Posts"),
         ("reader.savedUpdate", "Saved thread updated", "Gespeicherter Thread aktualisiert"),

@@ -63,7 +63,6 @@ internal static class DetailsActionRowChecks
         ActionLabelRow row = window.FindControl<ActionLabelRow>("InspectorActionRow")!;
         Button readButton = window.FindControl<Button>("InspectorReadPosts")!;
         Button checkButton = window.FindControl<Button>("InspectorCheckButton")!;
-        Button pauseButton = window.FindControl<Button>("InspectorPauseButton")!;
         Button folderButton = window.FindControl<Button>("InspectorFolderAction")!;
         Button browserButton = window.FindControl<Button>("InspectorBrowserAction")!;
         Button retryOption = window.FindControl<Button>("InspectorRetryAction")!;
@@ -103,12 +102,12 @@ internal static class DetailsActionRowChecks
 
                 Require(readButton.IsEffectivelyVisible && AutomationProperties.GetName(readButton) == CommandCatalog.Label("thread.read"),
                     $"The wide inspector lost its primary Read action in {language}.");
-                Require(checkButton.IsEffectivelyVisible && pauseButton.IsEffectivelyVisible
+                Require(checkButton.IsEffectivelyVisible
                     && folderButton.IsEffectivelyVisible && browserButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
-                    "The captured thread did not keep its five primary actions visible.");
+                    "The captured thread did not keep its four primary actions visible.");
                 IReadOnlyList<bool> wideLabels = row.ShownLabels;
-                Require(wideLabels.Count == 5 && wideLabels[0],
-                    $"The five wide actions did not retain the Read label ({language}, {row.Bounds.Width:0.#} DIP, "
+                Require(wideLabels.Count == 4 && wideLabels[0],
+                    $"The four wide actions did not retain the Read label ({language}, {row.Bounds.Width:0.#} DIP, "
                     + $"labels: {string.Join(", ", wideLabels)}).");
                 RequireLabelFit(row, $"wide single thread ({language})");
                 await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide single ({language})");
@@ -158,7 +157,7 @@ internal static class DetailsActionRowChecks
                 window.UpdateLayout();
                 Require(checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible && !problemsRetry.IsEffectivelyVisible,
                     "The thread batch did not give Check the primary slot and Retry to More.");
-                Require(row.ShownLabels.SequenceEqual([true, true]), $"The Pause and Check labels did not fit at 520 dip ({language}).");
+                Require(row.ShownLabels.SequenceEqual([true]), $"The Check label did not fit at 520 dip ({language}).");
                 await CheckMenuAsync(exportExpected: false, retryExpected: true, context: $"wide multi ({language})");
                 if (language == "de")
                     Program.CaptureWindow(window, "smoke-details-action-row-multi-de.png");
@@ -208,6 +207,8 @@ internal static class DetailsActionRowChecks
                             && AutomationProperties.GetName(item) == CommandCatalog.Label(command),
                             name + " lost its command label or accessible name for " + context);
                 }
+                Require(!moreFlyout.Items.OfType<MenuItem>().Any(item => CommandBindings.ActionId(item) == "session.pause"),
+                    "More offered the global pause for " + context);
                 CheckAction("InspectorHtmlExport", "export.open-html-dialog", exportExpected);
                 CheckAction("InspectorGallery", "gallery.open", exportExpected);
                 CheckAction("InspectorOpenFolderButton", "location.open-folder", false);

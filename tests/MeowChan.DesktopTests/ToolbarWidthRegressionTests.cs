@@ -157,7 +157,7 @@ public sealed class ToolbarWidthRegressionTests
             MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
             (Button Inline, MenuItem Entry)[] actions =
             [
-                Pair("InspectorPauseButton", "InspectorPauseMenu"),
+                Pair("InspectorReadPosts", "InspectorReadMenu"),
                 Pair("InspectorCheckButton", "InspectorCheckMenu"),
                 Pair("InspectorFolderAction", "InspectorOpenFolderButton"),
                 Pair("InspectorBrowserAction", "InspectorOpenBrowserButton")

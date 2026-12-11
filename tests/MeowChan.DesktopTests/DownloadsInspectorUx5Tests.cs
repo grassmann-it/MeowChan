@@ -152,15 +152,19 @@ public sealed class DownloadsInspectorUx5Tests
         ActionLabelRow row = fixture.Find<ActionLabelRow>("InspectorActionRow");
         Button[] actions =
         [
-            fixture.Find<Button>("InspectorReadPosts"), fixture.Find<Button>("InspectorPauseButton"),
+            fixture.Find<Button>("InspectorReadPosts"),
             fixture.Find<Button>("InspectorCheckButton"), fixture.Find<Button>("InspectorFolderAction"),
             fixture.Find<Button>("InspectorBrowserAction")
         ];
         string[] overflowEntries =
         [
-            "InspectorReadMenu", "InspectorPauseMenu", "InspectorCheckMenu", "InspectorOpenFolderButton", "InspectorOpenBrowserButton"
+            "InspectorReadMenu", "InspectorCheckMenu", "InspectorOpenFolderButton", "InspectorOpenBrowserButton"
         ];
         Assert.All(actions, action => Assert.True(action.IsEffectivelyVisible));
+        Assert.DoesNotContain(row.Children, action => CommandBindings.ActionId(action) == "session.pause");
+        Button pause = fixture.Find<Button>("PauseButton");
+        Assert.True(pause.IsEffectivelyVisible && pause.IsEnabled);
+        Assert.Equal("Pause all downloads and checks", AutomationProperties.GetName(pause));
         AssertOverflowMatchesRow();
         row.Width = 132;
         fixture.Layout();
@@ -178,6 +182,7 @@ public sealed class DownloadsInspectorUx5Tests
         void AssertOverflowMatchesRow()
         {
             MenuFlyout menu = fixture.OpenInspectorMenu();
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => CommandBindings.ActionId(item) == "session.pause");
             for (int i = 0; i < actions.Length; i++)
             {
                 MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == overflowEntries[i]);
