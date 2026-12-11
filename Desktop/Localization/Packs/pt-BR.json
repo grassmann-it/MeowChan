@@ -5070,7 +5070,7 @@
     "booru.ui.watcher.createFailed": "Não foi possível criar o monitor ({0}).",
     "booru.ui.watchers.intro": "Depois que a primeira verificação bem-sucedida define o ponto de partida de uma pesquisa em {0}, as próximas adicionam os originais dos novos resultados à fila de downloads.",
     "booru.ui.watchers.removeNote": "Remover um monitor só interrompe o monitoramento. Os arquivos já baixados, as tags de origem deles e suas tags próprias continuam na sua biblioteca.",
-    "booru.ui.watchers.empty": "Digite as tags no campo de pesquisa e escolha “Monitorar”.",
+    "booru.ui.watchers.emptySearchHint": "Pesquise tags em uma aba de busca e escolha “{1}” no menu “{0}”.",
     "booru.ui.watchers.loading": "Carregando monitores…",
     "booru.ui.watchers.loadFailed": "Não foi possível ler a lista de monitores ({0}).",
     "booru.ui.watchers.retry": "Recarregar",

@@ -5426,7 +5426,7 @@
     "booru.ui.watcher.createFailed": "La veille n’a pas pu être créée ({0}).",
     "booru.ui.watchers.intro": "Une fois le point de départ d’une recherche sur {0} fixé par la première vérification réussie, les suivantes ajoutent les originaux des nouveaux résultats à la file de téléchargement.",
     "booru.ui.watchers.removeNote": "Supprimer une veille arrête seulement la surveillance. Les fichiers déjà téléchargés, leurs tags sources et vos propres tags restent dans votre bibliothèque.",
-    "booru.ui.watchers.empty": "Saisissez des tags dans le champ de recherche et choisissez « Surveiller ».",
+    "booru.ui.watchers.emptySearchHint": "Recherchez des tags dans un onglet de recherche, puis choisissez « {1} » dans le menu « {0} ».",
     "booru.ui.watchers.loading": "Chargement des veilles…",
     "booru.ui.watchers.loadFailed": "La liste des veilles n’a pas pu être lue ({0}).",
     "booru.ui.watchers.retry": "Recharger",

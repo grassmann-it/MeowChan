@@ -5106,7 +5106,7 @@
     "booru.ui.watcher.createFailed": "Sledování se nepodařilo vytvořit ({0}).",
     "booru.ui.watchers.intro": "Jakmile první úspěšná kontrola hledání na {0} určí výchozí bod, další kontroly přidávají originály nových výsledků do fronty stahování.",
     "booru.ui.watchers.removeNote": "Odebráním sledování se jen ukončí sledování. Již stažené soubory, jejich zdrojové štítky a vaše vlastní štítky zůstávají ve vaší knihovně.",
-    "booru.ui.watchers.empty": "Zadejte štítky do vyhledávacího pole a zvolte „Sledovat“.",
+    "booru.ui.watchers.emptySearchHint": "Vyhledejte štítky na kartě vyhledávání a v nabídce „{0}“ zvolte „{1}“.",
     "booru.ui.watchers.loading": "Načítají se sledování…",
     "booru.ui.watchers.loadFailed": "Seznam sledování se nepodařilo přečíst ({0}).",
     "booru.ui.watchers.retry": "Znovu načíst",

@@ -5206,7 +5206,7 @@
     "booru.ui.watcher.createFailed": "无法创建关注器（{0}）。",
     "booru.ui.watchers.intro": "{0} 的搜索以首次成功检查为起点，后续检查会将新匹配帖子的原始文件加入下载队列。",
     "booru.ui.watchers.removeNote": "移除关注器只会停止关注。已下载的文件、其来源标签和我的标签都会保留在你的媒体库中。",
-    "booru.ui.watchers.empty": "在搜索框中输入标签，然后选择“关注”。",
+    "booru.ui.watchers.emptySearchHint": "在搜索选项卡中搜索标签，然后在“{0}”菜单中选择“{1}”。",
     "booru.ui.watchers.loading": "正在加载关注器…",
     "booru.ui.watchers.loadFailed": "无法读取关注器列表（{0}）。",
     "booru.ui.watchers.retry": "重新加载",

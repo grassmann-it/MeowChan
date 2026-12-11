@@ -5206,7 +5206,7 @@
     "booru.ui.watcher.createFailed": "監視を作成できませんでした（{0}）。",
     "booru.ui.watchers.intro": "{0} での検索は最初に成功した確認を起点とし、以降の確認で見つかった新着投稿のオリジナルをダウンロードキューに追加します。",
     "booru.ui.watchers.removeNote": "監視を削除しても監視が止まるだけです。ダウンロード済みのファイル、そのソースタグ、独自タグはライブラリに残ります。",
-    "booru.ui.watchers.empty": "検索欄にタグを入力し、「監視」を選んでください。",
+    "booru.ui.watchers.emptySearchHint": "検索タブでタグを検索し、「{0}」メニューから「{1}」を選んでください。",
     "booru.ui.watchers.loading": "監視を読み込んでいます…",
     "booru.ui.watchers.loadFailed": "監視の一覧を読み取れませんでした（{0}）。",
     "booru.ui.watchers.retry": "再読み込み",

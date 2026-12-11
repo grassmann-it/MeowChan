@@ -5426,7 +5426,7 @@
     "booru.ui.watcher.createFailed": "No se pudo crear el vigilante ({0}).",
     "booru.ui.watchers.intro": "Una vez que la primera comprobación correcta de una búsqueda en {0} fija el punto de partida, las siguientes añaden a la cola de descargas los originales de los resultados nuevos.",
     "booru.ui.watchers.removeNote": "Quitar un vigilante solo detiene la vigilancia. Los archivos ya descargados, sus etiquetas de origen y las etiquetas propias permanecen en su biblioteca.",
-    "booru.ui.watchers.empty": "Introduzca etiquetas en el campo de búsqueda y elija «Seguir».",
+    "booru.ui.watchers.emptySearchHint": "Busca etiquetas en una pestaña de búsqueda y elige «{1}» en el menú «{0}».",
     "booru.ui.watchers.loading": "Cargando vigilantes…",
     "booru.ui.watchers.loadFailed": "No se pudo leer la lista de vigilantes ({0}).",
     "booru.ui.watchers.retry": "Recargar",

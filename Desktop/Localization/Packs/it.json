@@ -5070,7 +5070,7 @@
     "booru.ui.watcher.createFailed": "Impossibile creare il monitoraggio ({0}).",
     "booru.ui.watchers.intro": "Una volta stabilito il punto di partenza di una ricerca su {0} con il primo controllo riuscito, i controlli successivi accodano per il download gli originali dei nuovi risultati.",
     "booru.ui.watchers.removeNote": "Rimuovere un monitoraggio interrompe solo il monitoraggio. I file già scaricati, i loro tag della fonte e i tuoi tag personali restano nella tua libreria.",
-    "booru.ui.watchers.empty": "Inserisci i tag nel campo di ricerca e scegli «Segui».",
+    "booru.ui.watchers.emptySearchHint": "Cerca i tag in una scheda di ricerca, poi scegli «{1}» nel menu «{0}».",
     "booru.ui.watchers.loading": "Caricamento dei monitoraggi…",
     "booru.ui.watchers.loadFailed": "Impossibile leggere l’elenco dei monitoraggi ({0}).",
     "booru.ui.watchers.retry": "Ricarica",
