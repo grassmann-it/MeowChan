@@ -52,11 +52,15 @@ public sealed class MediaStageContractTests
         Assert.True(bar.Position.Bounds.Width + 0.5 >= bar.Position.DesiredSize.Width, $"{where}: the position text is cut");
         Assert.True(bar.Position.TextTrimming == Avalonia.Media.TextTrimming.None, $"{where}: the position may not trim");
         Control? firstAction = shown.Skip(3).FirstOrDefault(control => control != bar.More && control != bar.Gallery);
-        if (firstAction != null) Assert.Equal(bar.Next.Bounds.Right + MediaStageBar.GroupGap, firstAction.Bounds.X, 0);
+        if (firstAction != null)
+        {
+            int slot = Array.FindIndex(MediaStageBar.Order, candidate => ReferenceEquals(bar[candidate], firstAction));
+            Assert.Equal(bar.Next.Bounds.Right + bar.ActionGap(bar.Bounds.Width) + slot * MediaStageBar.Control, firstAction.Bounds.X, 0);
+        }
         if (bar.Gallery is { IsVisible: true } enlarge)
             Assert.Equal(bar.Bounds.Width - MediaStageBar.Inset, enlarge.Bounds.Right, 0);
-        if (bar.More is { IsVisible: true } more && bar.Gallery is { IsVisible: true } gallery)
-            Assert.Equal(gallery.Bounds.X, more.Bounds.Right, 0);
+        if (bar.More is { IsVisible: true } more)
+            Assert.Equal(bar.Bounds.Width - MediaStageBar.Inset - MediaStageBar.Control, more.Bounds.Right, 0);
         int[] order = shown.Skip(3).Select(control => Array.FindIndex(MediaStageBar.Order, slot => ReferenceEquals(bar[slot], control))).ToArray();
         Assert.Equal(order.OrderBy(value => value), order);
     }
@@ -97,21 +101,29 @@ public sealed class MediaStageContractTests
                     Assert.Equal($"{index} / {count}", bar.Position.Text);
                     AssertBarContract(bar, $"{width} DIP, {index}/{count}");
                     // Under 300 DIP ⧉ steps back (the stage menu keeps it); at full width every slot is on the bar.
-                    if (width < DockStageMetrics.OccurrenceOverflowWidth) Assert.DoesNotContain(occurrences, bar.VisibleControls());
-                    else if (width >= 500) Assert.Equal(9, bar.VisibleControls().Count);
+                    if (width < DockStageMetrics.OccurrenceOverflowWidth)
+                    {
+                        Assert.DoesNotContain(occurrences, bar.VisibleControls());
+                        Assert.False(occurrences.IsTabStop);
+                    }
+                    else if (width >= 360 || index == 6) Assert.Equal(9, bar.VisibleControls().Count);
                 }
             }
             bar.SetPosition(1, 3, null);
             Assert.False(bar.Previous.IsEnabled);
             Assert.True(bar.Next.IsEnabled);
             // A stage without ♡ (Booru) or 💬 (Downloads › Posts): the slot stays empty, the others keep their order.
-            bar.Attach(MediaStageSlot.Favorite, null);
-            bar.Attach(MediaStageSlot.Post, null);
             bar.Width = 500;
+            window.UpdateLayout();
+            Rect occurrencesBefore = occurrences.Bounds, moreBefore = more.Bounds;
+            bar.Attach(MediaStageSlot.Favorite, null);
+            post.IsVisible = false;
+            enlarge.IsVisible = false;
             window.UpdateLayout();
             AssertBarContract(bar, "without ♡ and 💬");
             Assert.Equal(bar.Next.Bounds.Right + MediaStageBar.GroupGap, rate.Bounds.X, 0);
-            Assert.Equal(rate.Bounds.Right, occurrences.Bounds.X, 0);
+            Assert.Equal(occurrencesBefore, occurrences.Bounds);
+            Assert.Equal(moreBefore, more.Bounds);
         }
         finally { window.Close(); }
         await Task.CompletedTask;
@@ -215,6 +227,7 @@ public sealed class MediaStageContractTests
                     AssertBarContract(bar, state);
                     Assert.Same(bar[MediaStageSlot.Post], dock.Toggle);
                     Assert.Contains(bar.Occurrences, bar.VisibleControls());
+                    Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
                     Rect header = Bounds(panel.HeaderRow, panel);
                     Rect card = Bounds(panel.Card, panel);
@@ -322,7 +335,7 @@ public sealed class MediaStageContractTests
             bar.SetPosition(3, 40, "3 / 40");
             ReaderMediaSidebarLayoutTests.Layout(sidebar, new Size(width, 700));
             AssertBarContract(bar, $"Booru {width}");
-            Assert.Same(sidebar.SourceTagsButton, bar[MediaStageSlot.Rate]);
+            Assert.Null(bar.RateAndTag);
             Assert.Same(sidebar.StageGallery, bar.Gallery);
             Assert.Null(bar.Favorite);
             Rect preview = Bounds(sidebar.PreviewFrameForTests, sidebar);

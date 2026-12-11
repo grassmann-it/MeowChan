@@ -43,9 +43,9 @@ public sealed class BooruPrivacyIntegrationTests
             await SubmitSearchAsync(page, PublicQuery);
             SetPrivacy(window, page, enabled: true);
             BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
-            Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
+            Assert.True(sidebar.SourceTagsAvailable);
             Assert.False(sidebar.ShowsSourceTagContent);
-            ContextGestures.Click(sidebar.SourceTagsButton);
+            BooruMediaSidebarTests.ToggleSourceTagsFromKey(sidebar);
             Assert.True(sidebar.ShowsSourceTagContent);
             await session.SaveViewPreferencesAsync(_ => { });
             Assert.True(session.Config.BooruPreviewPrivacy);

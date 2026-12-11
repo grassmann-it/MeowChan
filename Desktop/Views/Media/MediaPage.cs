@@ -2047,7 +2047,8 @@ public sealed partial class MediaPage : UserControl
         return row;
     }
 
-    private void OpenSharedMediaMenu(MediaLibraryTileRow? row, Control origin, ReaderInlineVideoSlot? playback = null, bool keyboard = false)
+    private void OpenSharedMediaMenu(MediaLibraryTileRow? row, Control origin, ReaderInlineVideoSlot? playback = null, bool keyboard = false,
+        Control? stageMenuAnchor = null)
     {
         if (_lifetime.IsCancellationRequested || !IsEffectivelyVisible) return;
         long revision = _mediaMenuRevision;
@@ -2278,8 +2279,9 @@ public sealed partial class MediaPage : UserControl
                 readMd5: entry.FolderItemId is null ? () => ReadMediaMenuMd5Async(entry) : null), keyboard: keyboard && panel,
             postSourceReason: checkArchivePost ? () => archivePostReason : null,
             localFileReason: checkExternal ? () => fileReason : null);
-        if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
-        _mediaMenuPresenter.Show(menu, session, origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
+        if (stageMenuAnchor != null) menu.Placement = PlacementMode.TopEdgeAlignedRight;
+        else if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        _mediaMenuPresenter.Show(menu, session, stageMenuAnchor ?? origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
         if (checkExternal) OpenActions.Start(CheckExternalAsync, "media.menu.open-external");
 
         if (checkArchivePost) OpenActions.Start(CheckArchivePostAsync, "media.menu.post-source");

@@ -446,6 +446,18 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _stageOpen.Content = CommandBindings.Icon("gallery.open");
         AutomationProperties.SetAutomationId(_stageOpen, _stageOpen.Name!);
         _stageOpen.Click += (_, _) => ActivateSelectedMatch(compare: false);
+        _stageBar.Attach(MediaStageSlot.More, MediaStageBar.MoreButton("SimilarPhotosStageMore", _ =>
+        {
+            if (_rowsPanel.SelectedItem is not PresentedMatch match) return null;
+            bool Current() => ReferenceEquals(_rowsPanel.SelectedItem, match);
+            ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("detail.moreActions"));
+            if (_services.OpenEntryAsync != null)
+                menu.Command("gallery.open", () => { if (Current()) ActivateSelectedMatch(compare: false); }, availableWhen: Current, showShortcut: false);
+            if (_services.CompareEntryAsync != null)
+                menu.Item("phash.action.compare", Texts.T("phash.action.compare"),
+                    () => { if (Current()) ActivateSelectedMatch(compare: true); }, availableWhen: Current);
+            return menu.Build();
+        }));
         _stageBar.Attach(MediaStageSlot.Enlarge, _stageOpen);
         _stageBar.Step = step =>
         {

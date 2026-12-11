@@ -88,12 +88,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly Grid _body = new() { Name = "BooruMediaBody" };
     private readonly Grid _detailsColumn = new();
     private bool _isBottomDock;
-    internal Button SourceTagsButton { get; } = new()
-    {
-        Name = "BooruMediaTagsFlyoutButton", Classes = { "panel-action", WorkspaceIcons.SquareClass },
-        IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right,
-        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight, Margin = new Thickness(0, 0, Inset, 0)
-    };
+    private readonly Border _sourceTagsFrame = new() { Classes = { "dock-media-flyout-frame" } };
     private readonly ScrollViewer _sourceTagsScroll = new()
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
@@ -118,7 +113,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private BooruResultRowView? _row;
     private bool _saved;
     private bool _showPreview = true;
-    private bool _showSourceTags = true;
     private (BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruGallerySampleLimits Limits, BooruPreviewState? Preview)? _stage;
     private (BooruResultRowView Row, BooruGalleryPicture Picture, BooruGallerySampleState Sample, BooruPreviewState? Preview, bool Saved, string Language)? _factsKey;
     private readonly BooruAttribution _attribution = new();
@@ -179,9 +173,13 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     }
 
     // r93: the post's menu is the bar's "…" (the same menu as before, now under the picture instead of in the header).
-    internal void SetPostMenu(Button? menu) => StageBar.Attach(MediaStageSlot.More, menu);
+    internal void SetPostMenu(Button? menu)
+    {
+        _sourceTagsFlyout.Hide();
+        StageBar.Attach(MediaStageSlot.More, menu);
+    }
 
-    /// <summary>r93: the shared stage bar under the preview: ‹ position › · ★ (source tags) · … (post menu) · ⤢ (gallery). No ♡ for a provider hit.</summary>
+    /// <summary>The shared stage bar under the preview. Provider tags are in its post menu.</summary>
     internal MediaStageBar StageBar { get; } = new("BooruMediaStageBar");
     internal Button StageGallery { get; } = new() { Name = "BooruMediaStageGallery" };
     internal Control HeaderRow => _header;
@@ -206,24 +204,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     /// <summary>The person asked for the larger version again after it failed (the "Shown" fact).</summary>
     internal Action? RetrySampleRequested { get; set; }
     internal Action<string>? OpenOriginalSource { get => _attribution.OpenSource; set => _attribution.OpenSource = value; }
-
-    internal bool ShowSourceTags
-    {
-        get => _showSourceTags;
-        set
-        {
-            if (_showSourceTags == value) return;
-            if (!value)
-            {
-                if (Tags.IsKeyboardFocusWithin || SourceTagsButton.IsFocused)
-                    Info.Focus(NavigationMethod.Tab);
-                _sourceTagsFlyout.Hide();
-            }
-            _showSourceTags = value;
-            UpdateTagsVisibility();
-            InvalidateMeasure();
-        }
-    }
 
     /// <summary>
     /// True in the list and the grid: the panel shows its own preview (a click opens the gallery). False in the gallery, where the stage
@@ -258,6 +238,20 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     }
 
     internal bool ShowsSourceTagContent => _sourceTagsFlyout.IsOpen;
+    internal bool SourceTagsAvailable => _row is { } row && row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
+
+    internal bool ToggleSourceTags()
+    {
+        if (_sourceTagsFlyout.IsOpen) { CloseSourceTags(); return true; }
+        if (!SourceTagsAvailable || StageBar.More is not { IsEffectivelyVisible: true } anchor) return false;
+        FactsFlyout.Hide();
+        if (!DockFlyoutPlacement.Prepare(_sourceTagsFlyout, _sourceTagsFrame, anchor, this, _header, DockFlyoutPlacement.RatingWidth))
+            return false;
+        _sourceTagsFlyout.OverlayInputPassThroughElement = anchor;
+        _sourceTagsFlyout.ShowAt(anchor);
+        return true;
+    }
+
     internal void CloseSourceTags() => _sourceTagsFlyout.Hide();
     internal Control PreviewFrameForTests => _previewFrame;
     internal Control DetailsColumnForTests => _detailsColumn;
@@ -300,10 +294,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             DockStageMetrics.SizeAction(action, DockStageMetrics.CompactControl);
         SetColumn(Info, 3);
         SetColumn(Close, 6);
-        IconLabel sourceTags = new(CommandBindings.NamedIcon("tag"), new TextBlock { IsVisible = false });
-        SourceTagsButton.Content = sourceTags;
-        SourceTagsButton.Margin = default;
-        SourceTagsButton.Classes.Remove("panel-action");
         StageGallery.Content = CommandBindings.Icon("gallery.open");
         AutomationProperties.SetAutomationId(StageGallery, StageGallery.Name);
         StageGallery.Click += (_, e) =>
@@ -311,23 +301,25 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             e.Handled = true;
             if (OpenGallery.IsEffectivelyEnabled) OpenGallery.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         };
-        StageBar.Attach(MediaStageSlot.Rate, SourceTagsButton);
         StageBar.Attach(MediaStageSlot.Enlarge, StageGallery);
-        AutomationProperties.SetAutomationId(SourceTagsButton, SourceTagsButton.Name);
-        _sourceTagsFlyout.OverlayInputPassThroughElement = SourceTagsButton;
-        Border sourceTagsFrame = new() { Classes = { "dock-media-flyout-frame" }, Child = _sourceTagsScroll };
+        _sourceTagsFrame.Child = _sourceTagsScroll;
         _sourceTagsFlyout.FlyoutPresenterClasses.Add("dock-media-flyout");
-        _sourceTagsFlyout.Content = sourceTagsFrame;
+        _sourceTagsFlyout.Content = _sourceTagsFrame;
         _sourceTagsScroll.Content = Tags;
-        SourceTagsButton.Click += (_, _) =>
+        _sourceTagsFrame.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (_sourceTagsFlyout.IsOpen) { _sourceTagsFlyout.Hide(); return; }
-            FactsFlyout.Hide();
-            if (DockFlyoutPlacement.Prepare(_sourceTagsFlyout, sourceTagsFrame, SourceTagsButton, this, _header,
-                DockFlyoutPlacement.RatingWidth))
-                _sourceTagsFlyout.ShowAt(SourceTagsButton);
+            if (!ShortcutService.IsCapturing && ShortcutService.Current.Matches(e, CommandCatalog.BooruSourceTags, "booru"))
+            {
+                e.Handled = true;
+                CloseSourceTags();
+            }
+        }, RoutingStrategies.Tunnel);
+        _sourceTagsFlyout.Opened += (_, _) =>
+        {
+            TagsFlyoutChanged?.Invoke();
+            if (WorkspaceFocusInput.Current == NavigationMethod.Tab)
+                Tags.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Focusable)?.Focus(NavigationMethod.Tab);
         };
-        _sourceTagsFlyout.Opened += (_, _) => TagsFlyoutChanged?.Invoke();
         _sourceTagsFlyout.Closed += (_, _) => Dispatcher.UIThread.Post(() => TagsFlyoutChanged?.Invoke(), DispatcherPriority.Background);
         _header.Children.AddRange([Select, _title, _origin, Close]);
         Actions.Margin = new Thickness(Inset, Inset, Inset, 0);
@@ -507,11 +499,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         CommandBindings.Apply(Info, "media.sidebar.info", iconOnly: true, keyContext: "booru");
         AutomationProperties.SetName(this, Texts.T("action.details"));
         AutomationProperties.SetName(Tags, Texts.T("booru.tags.sourceLabel"));
-        ((IconLabel)SourceTagsButton.Content!).Text = Texts.T("booru.tags.sourceLabel");
         UpdateTagsVisibility();
-        AutomationProperties.SetName(SourceTagsButton, Texts.T("booru.tags.sourceLabel"));
-        AutomationProperties.SetHelpText(SourceTagsButton, Texts.T("booru.tags.sourceCount", post.Tags.Length));
-        ToolTip.SetTip(SourceTagsButton, AutomationProperties.GetName(SourceTagsButton));
+        AutomationProperties.SetHelpText(Tags, Texts.T("booru.tags.sourceCount", post.Tags.Length));
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _postTitle);
         ToolTip.SetTip(OpenGallery, AutomationProperties.GetName(OpenGallery));
         Close.Localize(Texts.T("media.panel.close"));
@@ -698,8 +687,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
 
     private void UpdateTagsVisibility()
     {
-        SourceTagsButton.IsVisible = _showSourceTags && _row is { } row && row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags);
-        if (!SourceTagsButton.IsVisible) _sourceTagsFlyout.Hide();
+        if (!SourceTagsAvailable) _sourceTagsFlyout.Hide();
     }
 
     internal void ToggleFacts()

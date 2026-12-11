@@ -26,6 +26,8 @@ internal sealed class MediaStageBar : Panel
     internal const double Control = WorkspaceMetrics.InputHeight;
     internal const double Inset = WorkspaceMetrics.Space4;
     internal const double GroupGap = WorkspaceMetrics.Space12;
+    private const int NavigationParts = 3;
+    private const int LeftActionSlots = 4;
     internal static readonly MediaStageSlot[] Order =
         [MediaStageSlot.Rate, MediaStageSlot.Favorite, MediaStageSlot.Post, MediaStageSlot.Occurrences, MediaStageSlot.More, MediaStageSlot.Enlarge];
 
@@ -92,7 +94,7 @@ internal sealed class MediaStageBar : Panel
             if (button.Content is IconLabel label) label.Label.IsVisible = false;
         }
         _slots[slot] = control;
-        Children.Add(control);
+        Children.Insert(NavigationParts + Order.TakeWhile(candidate => candidate != slot).Count(_slots.ContainsKey), control);
         InvalidateMeasure();
     }
 
@@ -141,10 +143,19 @@ internal sealed class MediaStageBar : Panel
         return new Size(Math.Max(0, width), Height40);
     }
 
-    internal double DesiredStageWidth => 2 * Inset + 2 * Control + PositionWidth() + GroupGap
-        + _slots.Values.Count(control => control.IsVisible) * Control;
+    internal double DesiredStageWidth
+    {
+        get
+        {
+            int leftSlots = Array.FindLastIndex(Order, LeftActionSlots - 1, LeftActionSlots, _slots.ContainsKey) + 1;
+            return 2 * Inset + (4 + leftSlots) * Control + PositionWidth() + (leftSlots > 0 ? GroupGap : 0);
+        }
+    }
 
     private double PositionWidth() => Math.Max(DockStageMetrics.PositionWidth, Math.Ceiling(Position.DesiredSize.Width));
+
+    internal double ActionGap(double width) => Math.Clamp(width - 2 * Inset - (2 + Order.Length) * Control - PositionWidth(),
+        WorkspaceMetrics.Space4, GroupGap);
 
     protected override Size ArrangeOverride(Size finalSize)
     {
@@ -157,24 +168,20 @@ internal sealed class MediaStageBar : Panel
         Position.Arrange(new Rect(x, top, positionWidth, Control));
         x += positionWidth;
         Next.Arrange(new Rect(x, top, Control, Control));
-        x += Control + GroupGap;
-        double right = finalSize.Width - Inset;
-        foreach (MediaStageSlot slot in new[] { MediaStageSlot.Enlarge, MediaStageSlot.More })
+        x += Control + ActionGap(finalSize.Width);
+        double right = finalSize.Width - Inset - 2 * Control;
+        for (int index = 0; index < Order.Length; index++)
         {
+            MediaStageSlot slot = Order[index];
             if (!_slots.TryGetValue(slot, out Control? control)) continue;
-            if (!control.IsVisible) { control.Arrange(default); continue; }
-            right -= Control;
-            control.Arrange(new Rect(right, top, Control, Control));
-        }
-        foreach (MediaStageSlot slot in new[] { MediaStageSlot.Rate, MediaStageSlot.Favorite, MediaStageSlot.Post, MediaStageSlot.Occurrences })
-        {
-            if (!_slots.TryGetValue(slot, out Control? control)) continue;
-            bool fits = control.IsVisible && x + Control <= right && !(slot == MediaStageSlot.Occurrences && _narrow);
+            bool leftAction = index < LeftActionSlots;
+            double left = leftAction ? x + index * Control : right + (index - LeftActionSlots) * Control;
+            bool fits = control.IsVisible && (!leftAction || left + Control <= right)
+                && !(slot == MediaStageSlot.Occurrences && _narrow);
             control.Opacity = fits ? 1 : 0;
             control.IsHitTestVisible = fits;
-            if (!fits) { control.Arrange(new Rect(x, top, 0, 0)); continue; }
-            control.Arrange(new Rect(x, top, Control, Control));
-            x += Control;
+            if (control is Button button) button.IsTabStop = fits;
+            control.Arrange(fits ? new Rect(left, top, Control, Control) : default);
         }
         return finalSize;
     }
