@@ -434,6 +434,7 @@ public sealed class ViewerAmbientGlowEffectsTests
                 Config.ViewerBackdropModeAmbient, 60, DisableOnBatteryOrRdp: false));
             Assert.True(backdrop.IsVisible);
             Assert.Equal(1, posterCalls);
+            Assert.Same(shown, backdropImage.Source);
 
             // High Contrast always suppresses ambient glow even with battery/RDP guard off.
             env = new(OnBattery: false, PowerSaver: false, RemoteSession: false, HighContrast: true);
@@ -444,7 +445,8 @@ public sealed class ViewerAmbientGlowEffectsTests
             // Missing poster keeps ambient glow cleanly hidden without errors.
             env = EffectsEnvironmentSnapshot.Normal;
             viewer.RefreshBlurredBackdropEnvironment();
-            GalleryEntry noPoster = Entry(directory.Path, "ambient-no-poster.webm", [0x1A, 0x45, 0xDF, 0xA4]);
+            GalleryEntry noPoster = Entry(directory.Path, "ambient-no-poster.webm", [0x1A, 0x45, 0xDF, 0xA3, 0x80]);
+            Assert.Equal(SavedMediaKind.Video, noPoster.Kind);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(noPoster, CancellationToken.None));
             BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
             Dispatcher.UIThread.RunJobs();
