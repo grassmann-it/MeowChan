@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
@@ -96,12 +97,13 @@ public sealed class WorkspaceMascotReturnTests
 
             if (page == MainWindow.WorkspacePage.Archive)
             {
-                await window.OpenMediaGalleryAsync([entry], entry.EntryKey);
+                Assert.NotNull(await window.OpenMediaGalleryAsync([entry], entry.EntryKey));
                 // Simulate stale presentation while a viewer owns the workspace. The return must
                 // reconcile the header even when there is no new theme or mascot notification.
                 logo.Source = null;
                 logo.IsVisible = false;
-                CloseGallery(Assert.IsType<GalleryViewer>(host.Content));
+                ContextGestures.KeyStroke(Assert.IsType<GalleryViewer>(host.Content), Key.Escape, PhysicalKey.Escape);
+                Assert.False(host.IsVisible);
                 await window.GalleryCleanupTask;
                 AssertMascot(window, logo, bitmap);
 
