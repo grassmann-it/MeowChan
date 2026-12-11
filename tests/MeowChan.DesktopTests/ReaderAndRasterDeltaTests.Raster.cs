@@ -204,6 +204,55 @@ public partial class ReaderAndRasterDeltaTests
         Assert.All(RasterRows(page).Select((row, index) => (row, index)), pair => Assert.Equal(pair.index, pair.row.Index));
     });
 
+    [Fact]
+    public void ThePublishedDeltaKeepsOnlyTheCurrentUntaggedIndexAndCountsLikeAFullPresentation() => RasterRun(32, async (page, _, library) =>
+    {
+        MediaLibraryEntry first = library.Entries[0];
+        MediaLibraryEntry duplicate = library.Entries[^1] with { Sha256 = first.Sha256 };
+        MediaLibraryEntry[] entries = [.. library.Entries.SkipLast(1), duplicate];
+
+        async Task FullPresentation()
+        {
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot(entries.ToArray(), [], [], complete: true));
+            await page.PresentTask;
+        }
+
+        int? PublishedCount()
+        {
+            const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+            object basis = typeof(MediaPage).GetField("_lastPresent", members)!.GetValue(page)!;
+            object inputs = basis.GetType().GetProperty("Inputs")!.GetValue(basis)!;
+            Assert.Same(typeof(MediaPage).GetField("_untagged", members)!.GetValue(page), inputs.GetType().GetProperty("Untagged")!.GetValue(inputs));
+            return (int?)typeof(MediaPage).GetField("_untaggedTiles", members)!.GetValue(page);
+        }
+
+        async Task CheckDelta(int expected)
+        {
+            int patches = page.TagDeltaPatches;
+            page.RefreshUserData();
+            await page.PresentTask;
+            Assert.Equal(patches + 1, page.TagDeltaPatches);
+            Assert.Equal(expected, PublishedCount());
+            await FullPresentation();
+            Assert.Equal(expected, PublishedCount());
+        }
+
+        await FullPresentation();
+        Assert.Single(page.Tiles, tile => tile.IsGroup);
+        Assert.Equal(31, PublishedCount());
+        library.Tag(first);
+        await CheckDelta(31);
+        library.Tag(duplicate);
+        await CheckDelta(30);
+        library.Untag(first);
+        await CheckDelta(31);
+
+        page.ReadUserData = () => new MediaLibraryUserData(null, [], []);
+        page.RefreshUserData();
+        await page.PresentTask;
+        Assert.Null(PublishedCount());
+    });
+
     // ---- fixture ----
 
     private sealed class RasterLibrary
@@ -238,6 +287,13 @@ public partial class ReaderAndRasterDeltaTests
         internal void Tag(MediaLibraryEntry entry)
         {
             _assignments.Add(new PrivateMediaTagAssignment(new TagId(RasterCat), MediaLibraryFilterEngine.TagTarget(entry)!));
+            _revision++;
+            Data = Build();
+        }
+
+        internal void Untag(MediaLibraryEntry entry)
+        {
+            Assert.True(_assignments.Remove(new PrivateMediaTagAssignment(new TagId(RasterCat), MediaLibraryFilterEngine.TagTarget(entry)!)));
             _revision++;
             Data = Build();
         }
