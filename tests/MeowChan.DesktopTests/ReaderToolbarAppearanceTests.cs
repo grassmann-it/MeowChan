@@ -31,8 +31,12 @@ public sealed class ReaderToolbarAppearanceTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
         Window window = TestWindow(page);
+        ToolbarLayoutSet original = ToolbarCustomization.Current;
         try
         {
+            ToolbarCustomization.Load(null);
+            page.ApplyToolbarLayouts();
+            page.ArchiveLayoutPreference = "Table";
             page.ArchiveSplitPreference = 840;
             window.Show();
             var tabs = ByAutomationId<TabControl>(page, "ArchiveContentTabs");
@@ -43,7 +47,19 @@ public sealed class ReaderToolbarAppearanceTests
             Assert.Equal(tiles, page.MediaTilesPreference);
 
             var find = ByAutomationId<ToggleButton>(page, "ReaderFindOpen");
-            var tags = ByAutomationId<ToggleButton>(page, "ReaderTagsOpen");
+            var tags = Assert.IsType<ToggleButton>(page.FindControl<Button>("ReaderTagsOpen"));
+            var export = Assert.IsType<Button>(page.FindControl<Button>("ExportArchiveButton"));
+            Assert.True(ActionToolBar.IsOmitted(tags));
+            Assert.True(ActionToolBar.IsOmitted(export));
+            Assert.Contains(page.BuildReaderThreadMenu().Items.OfType<MenuItem>(), item => Equals(item.Tag, "thread.tags"));
+            Assert.Contains(page.BuildReaderThreadMenu().Items.OfType<MenuItem>(), item => Equals(item.Tag, "export.open-html-dialog"));
+
+            var inline = ToolbarLayout.Default with
+            {
+                Items = [new("reader.toolbar.tags", ToolbarPlacement.Bar, true), new("reader.toolbar.export", ToolbarPlacement.Bar, true)]
+            };
+            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("ReaderToolbar", inline).Format());
+            page.ApplyToolbarLayouts();
             foreach (WorkView view in WorkViewSetting.All)
             {
                 page.ArchiveColumnModePreference = view.ToSetting();
@@ -63,11 +79,11 @@ public sealed class ReaderToolbarAppearanceTests
                 Assert.False(page.FindControl<Grid>("ArchiveMediaSelectionStrip")!.IsVisible);
 
                 Assert.Equal(view == WorkView.Barebones, find.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));
-                Assert.Equal(view == WorkView.Barebones, tags.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));
+                Assert.True(tags.IsEffectivelyVisible && export.IsEffectivelyVisible);
                 if (view == WorkView.Barebones) continue;
                 AssertGap(ByAutomationId<Button>(page, "ArchiveOpenGallery"), find, ActionToolBarPanel.ItemGap);
                 AssertGap(find, tags, ActionToolBarPanel.GroupGap);
-                AssertGap(tags, ByAutomationId<Button>(page, "ExportArchiveButton"), ActionToolBarPanel.ItemGap);
+                AssertGap(tags, export, ActionToolBarPanel.ItemGap);
                 AssertInlineToggle(window, find, ByAutomationId<StackPanel>(page, "ReaderFindBar"));
                 AssertInlineToggle(window, tags, ByAutomationId<StackPanel>(page, "ReaderTagBar"));
             }
@@ -75,7 +91,11 @@ public sealed class ReaderToolbarAppearanceTests
         finally
         {
             try { window.Close(); }
-            finally { page.EndLifetime(); }
+            finally
+            {
+                page.EndLifetime();
+                ToolbarCustomization.Load(original.Format());
+            }
         }
     });
 
