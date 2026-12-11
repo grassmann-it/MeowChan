@@ -767,7 +767,7 @@ public sealed class BooruGalleryInlineTests
     }
 
     [Fact]
-    public void TheGridKeepsMouseSelectionArrowNavigationAndBothOpenActions() => OnDispatcher(async () =>
+    public void TheGridKeepsSelectionAndGalleryNavigationWhileTheOverlaySavesOnlyItsOwnHit() => OnDispatcher(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
@@ -817,7 +817,16 @@ public sealed class BooruGalleryInlineTests
             Assert.Equal("103", view.Gallery.CurrentPostId);
             KeyPress(PhysicalKey.Escape);
             Assert.Same(Tile("103"), window.FocusManager!.GetFocusedElement());
-            BooruResultActionsTests.Click(Find<Button>(Tile("103"), "BooruView:103"));
+            Button save = Find<Button>(Tile("103"), BooruWorkbenchView.LoadPrefix + "103");
+            Assert.True(save.IsEnabled);
+            Assert.Equal(Texts.T("booru.ui.loadFor", "103"), AutomationProperties.GetName(save));
+            BooruResultActionsTests.Click(save);
+            await BooruTestSupport.WaitAsync(() => harness.Queue.Loads.Count == 1, "the tile download");
+            Assert.Equal("103", Assert.Single(harness.Queue.Loads).PostId);
+            Assert.Equal(BooruResultView.Grid, view.ResultView);
+            Assert.True(Find<CheckBox>(Tile("101"), "BooruSelect:101").IsChecked);
+            Assert.True(Tile("103").Focus(NavigationMethod.Tab));
+            KeyPress(PhysicalKey.Enter);
             Assert.Equal("103", view.Gallery.CurrentPostId);
 
             Border Tile(string id) => Find<Border>(view, "BooruResult:" + id);

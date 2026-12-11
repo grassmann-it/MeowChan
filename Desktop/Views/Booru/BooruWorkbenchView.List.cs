@@ -61,12 +61,8 @@ internal sealed partial class BooruWorkbenchView
             kind.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0, 0);
         }
 
-        WrapPanel viewerActions = CreateResultViewerActions(result);
-        Button gallery = (Button)viewerActions.Children[0];
-        CheckBox select = (CheckBox)viewerActions.Children[1];
-        viewerActions.Children.Clear();
-        AutomationProperties.SetAutomationId(gallery, gallery.Name);
-        AutomationProperties.SetAutomationId(select, select.Name);
+        Button gallery = CreateListGalleryButton(result);
+        CheckBox select = CreateHitSelection(result);
         AutomationProperties.SetAutomationId(frame, frame.Name);
         select.Classes.Add("booru-tile-select");
         select.HorizontalAlignment = HorizontalAlignment.Right;

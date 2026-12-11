@@ -161,15 +161,23 @@ internal sealed partial class BooruWorkbenchView
             _ => Task.CompletedTask
         };
 
+        internal ResultCommand LoadCommand(BooruResultRowView row)
+        {
+            bool withdrawn = row.Post.IsDeleted || row.Post.IsBanned;
+            string original = BooruText.Original(row.Post.OriginalAccess, withdrawn, row.Post.SourceId);
+            string? reason = row.Post.OriginalAccess != BooruOriginalAccess.Available ? original : BooruText.LocalLoad(row);
+            string loadName = Texts.T("booru.ui.loadFor", PostId);
+            return new(ResultAction.Load, LoadPrefix, Texts.T("booru.ui.load"), loadName, CardMenuIcons.Load,
+                reason ?? loadName + Environment.NewLine + original, "booru.result.load", reason);
+        }
+
         internal IEnumerable<ResultCommand> Commands(BooruResultRowView row)
         {
             string postTitle = Texts.T("booru.ui.post.title", PostId);
             string cancel = Texts.T("booru.ui.cancel");
             string cancelName = $"{cancel}: {postTitle}";
-            bool withdrawn = row.Post.IsDeleted || row.Post.IsBanned;
-            string original = BooruText.Original(row.Post.OriginalAccess, withdrawn, row.Post.SourceId);
-            string? reason = row.Post.OriginalAccess != BooruOriginalAccess.Available ? original : BooruText.LocalLoad(row);
-            string loadName = Texts.T("booru.ui.loadFor", PostId);
+            ResultCommand load = LoadCommand(row);
+            string? reason = load.Reason;
             string retry = BooruText.RetryOriginal(row);
 
             if (row.CanRetry)
@@ -179,8 +187,7 @@ internal sealed partial class BooruWorkbenchView
                 yield return new(ResultAction.Cancel, CancelLoadPrefix, cancel, cancelName, CardMenuIcons.Cancel,
                     row.CanRetry ? cancelName : reason ?? cancelName, "booru.result.cancel", row.CanRetry ? null : reason);
             if (!row.CanRetry && !row.CanCancel)
-                yield return new(ResultAction.Load, LoadPrefix, Texts.T("booru.ui.load"), loadName, CardMenuIcons.Load,
-                    reason ?? loadName + Environment.NewLine + original, "booru.result.load", reason);
+                yield return load;
 
             foreach (ResultCommand link in LinkCommands()) yield return link;
             if (IsAvailable(ResultAction.ShowInMedia, row))

@@ -484,7 +484,7 @@ public sealed class BooruTileGridTests
     });
 
     [Fact]
-    public void TheTileViewShowsTheHitsAsKeyboardTilesWithTheirChecksAndGalleryButtonAndSavesTheChoices() => OnDispatcher(async () =>
+    public void TheTileViewShowsTheHitsAsKeyboardTilesWithTheirChecksAndSaveButtonAndSavesTheChoices() => OnDispatcher(async () =>
     {
         BooruUiHarness harness = new();
         harness.Previews.OnPreview = _ => BooruUiFixtures.Png(1);
@@ -521,8 +521,10 @@ public sealed class BooruTileGridTests
             string id = tile.Name![^3..];
             // Both overlay controls stay mounted and retain their accessible identifiers.
             Assert.Single(tile.GetLogicalDescendants().OfType<CheckBox>(), box => box.Name == "BooruSelect:" + id);
-            Button gallery = Assert.Single(tile.GetLogicalDescendants().OfType<Button>(), button => button.Name == "BooruView:" + id);
-            Assert.True(gallery.IsEffectivelyVisible || !tile.IsEffectivelyVisible);
+            Button save = Assert.Single(tile.GetLogicalDescendants().OfType<Button>(), button => button.Name == BooruWorkbenchView.LoadPrefix + id);
+            Assert.True(save.IsEffectivelyVisible || !tile.IsEffectivelyVisible);
+            Assert.Equal(id != "101", save.IsEnabled);
+            Assert.Equal(save.Name, AutomationProperties.GetAutomationId(save));
             Assert.True(tile.GetLogicalDescendants().OfType<CheckBox>().Single(box => box.Name == "BooruSelect:" + id).IsVisible);
             // MV2: the media page's tile look (no card, quiet actions) with the unchanged control names.
             Assert.True(tile.Classes.Contains("booru-tile"));
@@ -656,29 +658,29 @@ public sealed class BooruTileGridTests
             Rect[] bounds = tiles.Select(tile => tile.Bounds).ToArray();
             Border slot = Find<Border>(first, "BooruPreviewFrame:101");
             Border caption = Find<Border>(first, "BooruTileCaption:101");
-            Button open = Find<Button>(first, "BooruView:101");
+            Button save = Find<Button>(first, BooruWorkbenchView.LoadPrefix + "101");
             CheckBox select = Find<CheckBox>(first, "BooruSelect:101");
             Assert.Equal(0, caption.Opacity);
-            Assert.Equal(0, open.Opacity);
+            Assert.Equal(0, save.Opacity);
             Assert.False(select.IsHitTestVisible);
 
             Move(slot.TranslatePoint(new Point(slot.Bounds.Width / 2, slot.Bounds.Height / 2), window)!.Value);
             Assert.True(first.IsPointerOver);
             Assert.Equal(1, caption.Opacity);
-            Assert.Equal(1, open.Opacity);
+            Assert.Equal(1, save.Opacity);
             Assert.True(select.IsHitTestVisible);
             Rect slotBounds = InTile(slot);
             Assert.True(slotBounds.Contains(InTile(caption)));
-            Assert.True(slotBounds.Contains(InTile(open)));
+            Assert.True(slotBounds.Contains(InTile(save)));
             Assert.True(slotBounds.Contains(InTile(select)));
-            Assert.True(InTile(select).Left >= InTile(open).Right);
+            Assert.True(InTile(select).Left >= InTile(save).Right);
             Assert.True(InTile(select).Center.X > slotBounds.Center.X && InTile(select).Center.Y < slotBounds.Center.Y);
             Assert.Equal(bounds, panel.Children.Select(tile => tile.Bounds).ToArray());
 
             Move(new Point(1, 1));
             Assert.False(first.IsPointerOver);
             Assert.Equal(0, caption.Opacity);
-            Assert.Equal(0, open.Opacity);
+            Assert.Equal(0, save.Opacity);
             Point center = slot.TranslatePoint(new Point(slot.Bounds.Width / 2, slot.Bounds.Height / 2), window)!.Value;
             window.MouseDown(center, MouseButton.Left, RawInputModifiers.None);
             window.MouseUp(center, MouseButton.Left, RawInputModifiers.None);
