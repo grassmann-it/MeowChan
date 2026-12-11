@@ -767,7 +767,6 @@ public sealed partial class MediaPage
             ResetPanelLocalPreview();
             OfferPanelVideo(null);
             panel.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
-            panel.DescribeMediaHeader(null);
             panel.ShowEmpty();
             ScheduleAnnouncement(Texts.T("media.panel.regionEmpty"));
             return;

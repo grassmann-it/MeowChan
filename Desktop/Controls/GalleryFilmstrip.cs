@@ -139,8 +139,12 @@ internal sealed class GalleryFilmstrip : Border
             if (!hovered) SetHovered(-1);
             UpdateChevrons();
         });
-        GotFocus += (_, e) => { _keyboardFocus = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional; UpdateFocusVisual(); UpdateChevrons(); };
-        LostFocus += (_, _) => { _keyboardFocus = false; UpdateFocusVisual(); UpdateChevrons(); };
+        GotFocus += (_, e) => { _keyboardFocus = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional; UpdateChevrons(); };
+        LostFocus += (_, _) => { _keyboardFocus = false; UpdateChevrons(); };
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsKeyboardFocusWithinProperty) UpdateFocusVisual();
+        };
         AttachedToVisualTree += (_, _) => { _retired = false; Texts.Changed += OnTextsChanged; Refresh(); };
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnTextsChanged;
         UpdateFocusVisual();
@@ -719,7 +723,7 @@ internal sealed class GalleryFilmstrip : Border
         tile.SetPreviewTreatment(treatment, resetReveal: true);
         BindLocalPreview(tile, index, entry, treatment);
         Bitmap? bitmap = treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index);
-        tile.SetStripFocus(_keyboardFocus);
+        tile.SetStripFocus(IsKeyboardFocusWithin);
         tile.Bind(index, name, label, badges, options, new Size(_tile, _tile), index + 1, _count,
             bitmap, index == _current);
     }
@@ -829,7 +833,7 @@ internal sealed class GalleryFilmstrip : Border
 
     private void UpdateFocusVisual()
     {
-        foreach (FilmstripTile tile in _live.Values) tile.SetStripFocus(_keyboardFocus);
+        foreach (FilmstripTile tile in _live.Values) tile.SetStripFocus(IsKeyboardFocusWithin);
     }
 
     internal static FilmstripTileKind KindOf(string fileName)
@@ -951,6 +955,7 @@ internal sealed class GalleryFilmstrip : Border
         internal FilmstripTile()
         {
             Focusable = true;
+            FocusAdorner = null;
             this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _frame.Child = _frameInner;
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");

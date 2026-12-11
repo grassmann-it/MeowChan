@@ -1530,6 +1530,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _shownEmptyTitleKey = titleKey;
         ShowPlaceholder(string.Empty);
         ClearStrip();
+        DescribeMediaHeader(null);
         Describe(string.Empty, string.Empty, string.Empty, false);
         ConfigureFavorite(null);
         _emptyState.IsVisible = true;

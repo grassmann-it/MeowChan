@@ -59,7 +59,7 @@ internal sealed class DockViewerBackdrop
 
     private void WatchEnvironment()
     {
-        bool enabled = _visible && ViewerBackdropPolicy.IsConfiguredEnabled(_settings);
+        bool enabled = _visible && _target != null && ViewerBackdropPolicy.IsConfiguredEnabled(_settings);
         if (enabled)
         {
             _environment = EffectsEnvironment.ReadCurrent();
@@ -96,7 +96,9 @@ internal sealed class DockViewerBackdrop
             return;
         }
         Cancel();
+        bool hadTarget = _target != null;
         _target = target;
+        if (hadTarget != (target != null)) WatchEnvironment();
         _source = source;
         _cacheIdentity = cacheIdentity;
         Refresh();
