@@ -709,12 +709,14 @@ public sealed partial class TaggingPage
             && _panelRow?.Key == row.Key && (PendingPanelCursorKey ?? row.Key) == row.Key && RowsAllowed([row]);
         panel.ConfigureColorLabel(() => Writable() && TargetCurrent(), state.LabelKnown, state.Label,
             value => WritePanelDecisionAsync(value == null ? "media.label.clear" : MediaLabelText.CommandId(value), row, TargetCurrent));
+        TagQueueGroup? stampGroup = _queueWork.ActiveGroup;
         panel.SetBottomTagTarget(blocked == null ? MediaTagSubjects.Of(entry) : null, TagServices, () =>
         {
             var context = TagContextFor(row, selection: false);
             return (TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context)) with
-            { ReadSourceTags = ReadBooruCatalog, Stamp = _queueWork.StampForActiveScope() };
-        }, TargetCurrent, () => { if (!_queueWork.Ended) Show(keepScroll: true); });
+            { ReadSourceTags = ReadBooruCatalog, Stamp = _queueWork.StampForGroup(stampGroup) };
+        }, TargetCurrent, () => { if (!_queueWork.Ended) Show(keepScroll: true); }, stampGroup,
+            stamp => _queueWork.IsInlineStampCurrent(stampGroup, stamp));
         panel.SetBottomActions(new(
             Location: UsePanelSourceLinkAsync != null && entry.SourceKind == MediaSourceKind.Imageboard
                 ? () => UsePanelSourceLinkAsync(row.Item, false, TargetCurrent) : null,

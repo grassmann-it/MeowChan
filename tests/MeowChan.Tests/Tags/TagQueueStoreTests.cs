@@ -418,6 +418,24 @@ public sealed class TagQueueStoreTests
     }
 
     [Fact]
+    public void StaleGroupStampReplacementLeavesTheCommittedRemovalIntact()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        TagQueueStore store = new(temp.Path, lease);
+        string id = Assert.Single(store.CreateGroup("Review").Groups).Id;
+        TagQueueGroup opened = store.SetGroupStamp(id, ["apple", "birch"]).Group(id)!;
+        TagQueueSnapshot updated = store.SetGroupStamp(id, ["birch"]);
+
+        TagQueueSnapshot rejected = store.SetGroupStamp(id, ["apple", "birch", "cedar"], expectedStamp: opened.Stamp);
+        Assert.Equal(updated.Revision, rejected.Revision);
+        Assert.Equal(new[] { "birch" }, store.Read().Group(id)!.Stamp);
+
+        store.SetGroupStamp(id, ["birch", "cedar"], expectedStamp: rejected.Group(id)!.Stamp);
+        Assert.Equal(new[] { "birch", "cedar" }, store.Read().Group(id)!.Stamp);
+    }
+
+    [Fact]
     public void ChecklistsPersistIndependentlyOfStampsAcrossRenamesAndQueueWrites()
     {
         using TempDirectory temp = new();

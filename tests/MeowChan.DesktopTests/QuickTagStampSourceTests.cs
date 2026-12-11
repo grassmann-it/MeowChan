@@ -439,6 +439,37 @@ public sealed class QuickTagStampSourceTests : IDisposable
     }
 
     [Fact]
+    public void StaleStampCannotBeEditedFromAnOpenMenuOrAppliedAfterVerification() => BooruComponentDispatcher.Run(async () =>
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        MediaLibraryEntry entry = Entry("a", 'a');
+        store.Define("a");
+        TagId other = store.Define("b").Tag;
+        QuickTagStamp stamp = new(["a"]);
+        (QuickTagSurface surface, QuickTagSession session) = Surface(QuickTagTarget.For(Single(store, entry)), stamp);
+        using (session)
+        using (surface)
+        {
+            bool current = true;
+            surface.CanUseStamp = () => current;
+            MenuItem add = Assert.Single(surface.StampMenuItems(other));
+            Assert.True(add.IsEnabled);
+            surface.VerifyBeforeWriteAsync = _ =>
+            {
+                current = false;
+                return Task.FromResult(true);
+            };
+
+            Assert.False((await surface.ApplyStampAsync()).Attempted);
+            Assert.Empty(NamesOn(store, entry));
+            add.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(new[] { "a" }, stamp.ToNames());
+        }
+    });
+
+    [Fact]
     public void TheStampIsEditedByTagIdAndAFullStampSaysSoInTheStatus()
     {
         using TempDirectory temp = new();

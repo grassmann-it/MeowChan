@@ -72,12 +72,35 @@ internal sealed class TaggingQueueController
     internal bool UsesGroupStamp => ActiveGroup != null;
 
     /// <summary>Returns the selected scope's stamp for a tagging session; group edits are written back to the queue.</summary>
-    internal QuickTagStamp? StampForActiveScope()
+    internal QuickTagStamp? StampForActiveScope() => StampForGroup(ActiveGroup);
+
+    internal QuickTagStamp? StampForGroup(TagQueueGroup? group)
     {
-        if (ActiveGroup is not { } group) return SharedStamp;
+        if (group == null) return SharedStamp;
         QuickTagStamp stamp = new(group.Stamp, QuickTagOptions.MaximumStampSize);
-        stamp.Changed += () => _ = _host.SetTagQueueGroupStampAsync(group.Id, stamp.ToNames());
+        IReadOnlyList<string> expected = group.Stamp;
+        stamp.Changed += () =>
+        {
+            if (Ended || ActiveGroupId != group.Id) return;
+            IReadOnlyList<string> before = expected;
+            string[] names = stamp.ToNames();
+            expected = names;
+            OpenActions.Start(() => _host.SetTagQueueGroupStampAsync(group.Id, names, expectedStamp: before), "tagging.group.stamp");
+        };
         return stamp;
+    }
+
+    internal bool IsInlineStampCurrent(TagQueueGroup? group, QuickTagStamp shown)
+    {
+        if (Ended || ActiveGroupId != group?.Id) return false;
+        if (group == null) return true;
+        try
+        {
+            return _host.GetTagQueue()?.Group(group.Id) is { } saved
+                && saved.Stamp.SequenceEqual(group.Stamp, StringComparer.Ordinal)
+                && saved.Stamp.SequenceEqual(shown.ToNames(), StringComparer.Ordinal);
+        }
+        catch (Exception error) when (IsQueueError(error)) { return false; }
     }
 
     /// <summary>The reason the queue file cannot be read, or null.</summary>

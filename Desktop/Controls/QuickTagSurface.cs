@@ -1779,10 +1779,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private async void OnStamp(object? sender, RoutedEventArgs e) => await OpenActions.RunAsync(() => ApplyStampAsync(), "tags.quick.stamp.click");
 
     internal Action? ConfirmStamp { get; set; }
+    internal Func<bool>? CanUseStamp { get; set; }
 
     /// <summary>Gives the stamp set to the shown medium or selection (Ctrl+Shift+Enter, the footer button).</summary>
     internal async Task<QuickTagStampResult> ApplyStampAsync(bool reportAlreadyComplete = false)
     {
+        if (CanUseStamp?.Invoke() == false) return QuickTagStampResult.None;
         if (ConfirmStamp is { } confirm)
         {
             if (!_disposed && MayEditTarget && StampButton.IsEnabled && !WriteToken.IsCancellationRequested) confirm();
@@ -1791,6 +1793,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         QuickTagStampResult result = QuickTagStampResult.None;
         await Guard(async () =>
         {
+            if (CanUseStamp?.Invoke() == false) return;
             CancellationToken token = WriteToken;
             result = await _session.ApplyStampWithOutcomeAsync(token);
             // Report to the walk before Guard can await an Enter typed during the check.
@@ -1877,12 +1880,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         {
             Header = label, Name = _name + (inStamp ? "StampRemove" : "StampAdd"), Tag = id,
             Icon = CommandBindings.IconFromKey(inStamp ? "x" : "plus", deferMask: true),
-            IsEnabled = !_disposed && _session.Snapshot?.Find(tag) != null
+            IsEnabled = !_disposed && _session.Snapshot?.Find(tag) != null && CanUseStamp?.Invoke() != false
         };
         AutomationProperties.SetName(item, label);
         item.Click += (_, _) =>
         {
-            if (!item.IsEnabled || _disposed) return;
+            if (!item.IsEnabled || _disposed || CanUseStamp?.Invoke() == false) return;
             if (inStamp) _session.RemoveFromStamp(tag);
             else _session.AddToStamp(tag);
         };

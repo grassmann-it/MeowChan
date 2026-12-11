@@ -313,7 +313,8 @@ internal sealed class TagQueueStore
     }
 
     /// <summary>Replaces a group's private stamp set.</summary>
-    internal TagQueueSnapshot SetGroupStamp(string groupId, IReadOnlyList<string> names, CancellationToken token = default)
+    internal TagQueueSnapshot SetGroupStamp(string groupId, IReadOnlyList<string> names, CancellationToken token = default,
+        IReadOnlyList<string>? expectedStamp = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(groupId);
         ArgumentNullException.ThrowIfNull(names);
@@ -322,6 +323,8 @@ internal sealed class TagQueueStore
         {
             token.ThrowIfCancellationRequested();
             TagQueueSnapshot current = ReadWritable();
+            if (expectedStamp != null && current.Group(groupId)?.Stamp.SequenceEqual(expectedStamp, StringComparer.Ordinal) != true)
+                return current;
             int index = GroupIndex(current, groupId);
             if (normalized.SequenceEqual(current.Groups[index].Stamp, StringComparer.Ordinal)) return current;
             List<TagQueueGroup> groups = current.Groups.ToList();
