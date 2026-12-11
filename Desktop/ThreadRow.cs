@@ -348,7 +348,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             CompactStatus = label + " · " + CompactStatus;
             ContextDetails = ContextDetails.Length == 0 ? endgameDetails : ContextDetails + Environment.NewLine + endgameDetails;
         }
-        if (_showsNextCheck) NextCheckText = FormatNextCheck(Snapshot, _isPaused, DateTimeOffset.UtcNow);
+        if (_showsNextCheck) UpdateNextCheckText(DateTimeOffset.UtcNow);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
     }
 
@@ -373,25 +373,54 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     /// </summary>
     internal bool RefreshNextCheck(DateTimeOffset now)
     {
-        if (_disposed || IsHistorical) return false;
-        string text = FormatNextCheck(Snapshot, _isPaused, now);
-        if (text == NextCheckText) return false;
-        NextCheckText = text;
+        if (_disposed || IsHistorical || !UpdateNextCheckText(now)) return false;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextCheckText)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusTip)));
         return true;
     }
 
-    internal static string FormatNextCheck(ThreadSnapshot snapshot, bool paused, DateTimeOffset now)
+    // A timer tick can see a language change before the rest of the row is rebuilt.
+    private NextCheckValue? _nextCheckValue;
+    private string? _nextCheckLanguage;
+    private IReadOnlyList<LanguageInfo>? _nextCheckLanguages;
+
+    private bool UpdateNextCheckText(DateTimeOffset now)
+    {
+        NextCheckValue? value = NextCheckDisplay(Snapshot, _isPaused, now);
+        string language = Texts.Language;
+        IReadOnlyList<LanguageInfo> languages = Texts.Languages;
+        if (value == _nextCheckValue && language == _nextCheckLanguage && ReferenceEquals(languages, _nextCheckLanguages))
+            return false;
+
+        string text = value?.Format() ?? string.Empty;
+        _nextCheckValue = value;
+        _nextCheckLanguage = language;
+        _nextCheckLanguages = languages;
+        if (text == NextCheckText) return false;
+        NextCheckText = text;
+        return true;
+    }
+
+    private readonly record struct NextCheckValue(int Count, bool Minutes)
+    {
+        internal string Format() => Minutes
+            ? Texts.T("thread.nextCheckMinutes", Count)
+            : Texts.T("thread.nextCheckSeconds", Count);
+    }
+
+    internal static string FormatNextCheck(ThreadSnapshot snapshot, bool paused, DateTimeOffset now) =>
+        NextCheckDisplay(snapshot, paused, now)?.Format() ?? string.Empty;
+
+    private static NextCheckValue? NextCheckDisplay(ThreadSnapshot snapshot, bool paused, DateTimeOffset now)
     {
         if (paused || snapshot.NextCheckAtUtc is not { } next || snapshot.SourceState != ThreadSourceState.Active
             || snapshot.Activity is ThreadActivity.Checking or ThreadActivity.Stopped or ThreadActivity.SourceUnavailable)
-            return string.Empty;
+            return null;
         TimeSpan remaining = next - now;
         if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
         return remaining < TimeSpan.FromMinutes(1)
-            ? Texts.T("thread.nextCheckSeconds", (int)Math.Ceiling(remaining.TotalSeconds))
-            : Texts.T("thread.nextCheckMinutes", (int)Math.Ceiling(remaining.TotalMinutes));
+            ? new NextCheckValue((int)Math.Ceiling(remaining.TotalSeconds), Minutes: false)
+            : new NextCheckValue((int)Math.Ceiling(remaining.TotalMinutes), Minutes: true);
     }
 
     private static bool SameSnapshot(ThreadSnapshot previous, ThreadSnapshot current) =>

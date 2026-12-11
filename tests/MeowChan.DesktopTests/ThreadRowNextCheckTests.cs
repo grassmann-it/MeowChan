@@ -39,6 +39,81 @@ public sealed class ThreadRowNextCheckTests
         finally { Texts.SetLanguage(language); }
     }
 
+    [Fact]
+    public void UnchangedMinuteTicksAllocateNothingAndCatchUpAfterHiddenTime()
+    {
+        using ThreadRow row = new(new DesktopThreadEntry(1, Snapshot(ThreadActivity.Finished, Now.AddMinutes(3)), "Offline fixture", "/g/"));
+        row.RefreshNextCheck(Now);
+        Assert.Equal(Texts.T("thread.nextCheckMinutes", 3), row.NextCheckText);
+        Assert.False(row.RefreshNextCheck(Now));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool changed = false;
+        for (int second = 1; second < 60; second++)
+            changed |= row.RefreshNextCheck(Now.AddSeconds(second));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.False(changed);
+        Assert.Equal(0, allocated);
+
+        // The tray stops ticks. The first refresh on return must use the current time.
+        Assert.True(row.RefreshNextCheck(Now.AddSeconds(150)));
+        Assert.Equal(Texts.T("thread.nextCheckSeconds", 30), row.NextCheckText);
+        Assert.EndsWith(row.NextCheckText, row.StatusTip);
+    }
+
+    [Fact]
+    public void ReschedulingAndPausingRefreshTheCountdownAcrossTheMinuteBoundary()
+    {
+        using ThreadRow row = new(new DesktopThreadEntry(1, Snapshot(ThreadActivity.Finished, Now.AddMinutes(4)), "Offline fixture", "/g/"));
+        row.RefreshNextCheck(Now);
+        row.UpdateSnapshot(new DesktopThreadEntry(1, Snapshot(ThreadActivity.Finished, Now.AddSeconds(61)), "Offline fixture", "/g/"));
+        row.RefreshNextCheck(Now);
+        Assert.Equal(Texts.T("thread.nextCheckMinutes", 2), row.NextCheckText);
+        row.SetPaused(true);
+        Assert.Empty(row.NextCheckText);
+        Assert.Equal(row.StatusDetails, row.StatusTip);
+        Assert.False(row.RefreshNextCheck(Now));
+        row.SetPaused(false);
+        row.RefreshNextCheck(Now.AddSeconds(1));
+        Assert.Equal(Texts.T("thread.nextCheckMinutes", 1), row.NextCheckText);
+        Assert.True(row.RefreshNextCheck(Now.AddSeconds(2)));
+        Assert.Equal(Texts.T("thread.nextCheckSeconds", 59), row.NextCheckText);
+        Assert.EndsWith(row.NextCheckText, row.StatusTip);
+        Assert.True(row.RefreshNextCheck(Now.AddSeconds(61)));
+        Assert.Equal(Texts.T("thread.nextCheckSeconds", 0), row.NextCheckText);
+    }
+
+    [Fact]
+    public void AnUnchangedMinuteFollowsLanguageChangesAndReloadedTranslations()
+    {
+        string language = Texts.Language;
+        using TempDirectory temp = new();
+        try
+        {
+            Texts.Initialize();
+            using ThreadRow row = new(new DesktopThreadEntry(1, Snapshot(ThreadActivity.Finished, Now.AddMinutes(3)), "Offline fixture", "/g/"));
+            foreach (LanguageInfo info in Texts.Languages)
+            {
+                Texts.SetLanguage(info.Code);
+                row.RefreshNextCheck(Now);
+                Assert.Equal(Texts.T("thread.nextCheckMinutes", 3), row.NextCheckText);
+                Assert.EndsWith(row.NextCheckText, row.StatusTip);
+            }
+
+            Texts.SetLanguage("fr");
+            row.RefreshNextCheck(Now);
+            File.WriteAllText(Path.Combine(temp.Path, "fr.json"), """
+                {"schemaVersion":1,"code":"fr","nativeName":"Français","strings":{"thread.nextCheckMinutes":"Test {0} min"}}
+                """);
+            Texts.Initialize(temp.Path);
+            Assert.Equal("fr", Texts.Language);
+            Assert.True(row.RefreshNextCheck(Now));
+            Assert.Equal("Test 3 min", row.NextCheckText);
+            Assert.EndsWith(row.NextCheckText, row.StatusTip);
+        }
+        finally { Texts.Initialize(); Texts.SetLanguage(language); }
+    }
+
     [Theory]
     [InlineData(ThreadActivity.Checking, false)]
     [InlineData(ThreadActivity.Finished, true)]
