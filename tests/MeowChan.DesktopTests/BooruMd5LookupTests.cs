@@ -159,6 +159,7 @@ public sealed class BooruMd5LookupTests
         GalleryTagPanelController controller = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
         Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.Next)));
         await BooruTestSupport.WaitAsync(() => controller.Entry.EntryKey == allowed.EntryKey, "the panel to show the allowed image");
+        await viewer.MediaDetailsTask;
         await surface.Session.AddAsync("before_filter");
         Assert.Single(surface.Session.UndoSteps);
         Assert.True(Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow).RequestRating(3));
@@ -180,6 +181,7 @@ public sealed class BooruMd5LookupTests
         await BooruTestSupport.WaitAsync(() => controller.Decisions?.UndoSteps.Count == 2 && controller.Decisions.CanUndo,
             "the rating of the marked image to be saved");
         Assert.Equal(2, session.GetMediaRating(blockedRating));
+        await viewer.MediaDetailsTask;
         main.UpdateLayout();
         Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.ThreadSection)));
         GalleryThreadTagSection threadSection = ThreadSection(surface);
@@ -247,8 +249,13 @@ public sealed class BooruMd5LookupTests
         PrivateTagStoreSnapshot afterUndo = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
         Assert.Empty(afterUndo.TagsOf(MediaTagSubjects.Of(allowed)!));
 
+        await viewer.MediaDetailsTask;
+        Assert.Equal(allowed.EntryKey, Assert.Single(filteredController.DecisionTargets()).EntryKey);
         Assert.True(Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow).RequestRating(4));
         await BooruTestSupport.WaitAsync(() => session.GetMediaRating(allowedRating) == 4, "the rating of the allowed image to be saved");
+        await BooruTestSupport.WaitAsync(() => filteredController.Decisions?.CanUndo == true,
+            "the decision on the allowed image to finish");
+        await viewer.MediaDetailsTask;
         Assert.Equal(2, session.GetMediaRating(blockedRating));
         await filteredSurface.Session.AddAsync("after_filter");
         Assert.Single(filteredSurface.Session.UndoSteps);
@@ -330,6 +337,7 @@ public sealed class BooruMd5LookupTests
         GalleryTagPanelController walkingController = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
         GalleryDecisionSession walkingDecisions = Assert.IsType<GalleryDecisionSession>(walkingController.Decisions);
         await walkingDecisions.SetRatingAsync([allowed], 3);
+        await viewer.MediaDetailsTask;
         Assert.Single(walkingDecisions.UndoSteps);
         Assert.Equal("group_stamp", Assert.Single(walkingPanel.Session.Stamp.ToNames()));
         Assert.NotSame(main.QuickTagStampSet, walkingPanel.Session.Stamp);
@@ -338,6 +346,7 @@ public sealed class BooruMd5LookupTests
 
         await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Sensitive, ""));
         await BooruTestSupport.WaitAsync(() => viewer.Filmstrip.Count == 1, "the content filter to remove the blocked image");
+        await viewer.MediaDetailsTask;
 
         Assert.Null(main.GalleryTagging);
         Assert.False(viewer.IsTaggingMode);
@@ -347,12 +356,17 @@ public sealed class BooruMd5LookupTests
         Assert.Equal(generation, viewer.MediaRequestGeneration);
         Assert.NotSame(walkingPanel.Session, refreshedPanel.Session);
         Assert.Same(main.QuickTagStampSet, refreshedPanel.Session.Stamp);
-        Assert.Empty(Assert.IsType<GalleryDecisionSession>(viewer.TagPanelController?.Decisions).UndoSteps);
+        GalleryTagPanelController refreshedController = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
+        Assert.Equal(allowed.EntryKey, Assert.Single(refreshedController.DecisionTargets()).EntryKey);
+        Assert.Empty(Assert.IsType<GalleryDecisionSession>(refreshedController.Decisions).UndoSteps);
         Assert.Equal(GalleryDecisionStatusKind.None, (await walkingDecisions.UndoAsync()).Kind);
-        Assert.True((await refreshedPanel.ApplyStampAsync()).Complete);
+        QuickTagStampResult result = await refreshedPanel.ApplyStampAsync();
+        Assert.True(result.Complete, $"Profile stamp outcome: {result.Outcome}, written: {result.Given}.");
         PrivateTagStoreSnapshot tags = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
         Assert.Equal("profile_stamp", Assert.Single(tags.TagsOf(MediaTagSubjects.Of(allowed)!)).Name.Display);
         Assert.Empty(tags.TagsOf(MediaTagSubjects.Of(blocked)!));
+        Assert.Equal(3, session.GetMediaRating(FavoriteAssetKey.From(allowed.Key.Thread, allowed.Asset)));
+        Assert.Null(session.GetMediaRating(FavoriteAssetKey.From(blocked.Key.Thread, blocked.Asset)));
         Assert.Equal("group_stamp", Assert.Single((await session.LoadTagQueueAsync()).Group(group.Id)!.Stamp));
     });
 
