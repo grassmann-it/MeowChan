@@ -1129,6 +1129,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Border inspector = fixture.Find<Border>("WorkspaceInspector");
         Grid layout = fixture.Find<Grid>("InspectorLayout");
         Grid rightHost = fixture.Find<Grid>("WorkspaceContentGrid");
+        StackPanel infoContent = fixture.Find<StackPanel>("InspectorInfoContent");
         Panel metrics = fixture.Find<Panel>("InspectorThreadInfo");
         EqualWidthWrapPanel actions = fixture.Find<EqualWidthWrapPanel>("InspectorInfoActions");
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
@@ -1163,9 +1164,10 @@ public sealed class InspectorMiniReaderHeaderTests
                 }, $"the arranged Info content at {width} DIP ({(bottom ? "bottom" : "right")} dock)");
                 Assert.Equal(width, layout.Bounds.Width, 0);
 
-                Assert.Equal(At(tabs).X, At(metrics).X, 0);
+                Assert.Equal(tabs.Margin.Left, At(tabs).X, 0);
+                Assert.Equal(infoContent.Margin.Left, At(metrics).X, 0);
                 Assert.Equal(At(tabs).X, At(infoTab).X, 0);
-                Assert.Equal(At(tabs).X, At(quote).X, 0);
+                Assert.Equal(At(metrics).X, At(quote).X, 0);
                 Assert.Equal(metrics.Bounds.Width, quote.Bounds.Width, 0);
                 Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(postsTab).X, 0);
                 Assert.True(At(mediaTab).X + mediaTab.Bounds.Width <= At(settings).X);
