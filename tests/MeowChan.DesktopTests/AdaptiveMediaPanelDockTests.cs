@@ -777,12 +777,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             panel.FrameArea.Children.Add(probe);
 
             // A post takes space from the same picture host, with the player already attached.
-            MediaPostDock post = Assert.IsType<MediaPostDock>(page.PostDock);
+            MediaStagePostSection post = Assert.IsType<MediaStagePostSection>(page.PostDock);
             foreach (int panelWidth in new[] { 320, 360, 420 })
             {
                 page.ApplyLayout(page.PageLayout with { PanelWidth = panelWidth }, save: false);
                 MeasureAt(1440, 900);
-                post.Describe("101", "/wg/", "Video post", "2h", 1);
+                post.Describe("101");
+                Rect barBefore = new(post.StageBar.TranslatePoint(default, panel)!.Value, post.StageBar.Bounds.Size);
                 post.SetExpanded(true);
                 MeasureAt(1440, 900);
                 Assert.True(post.Disclosure.IsEffectivelyVisible && post.Replies.Bounds.Height > 0);
@@ -790,13 +791,14 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(1, page.PanelVideoController.PlayingCount);
                 post.SetExpanded(false);
                 MeasureAt(1440, 900);
-                Assert.Equal(40, post.Disclosure.Bounds.Height);
+                Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
+                Assert.Equal(barBefore, new Rect(post.StageBar.TranslatePoint(default, panel)!.Value, post.StageBar.Bounds.Size));
                 Assert.Equal(0, livePlayer.PauseCalls);
                 Assert.Equal(0, livePlayer.DisposeCalls);
             }
             page.ApplyLayout(page.PageLayout with { PanelWidth = sharedPanelWidth }, save: false);
             MeasureAt(950, 900);
-            post.Describe("101", "/wg/", "Video post", "2h", 1);
+            post.Describe("101");
             post.SetExpanded(true);
             MeasureAt(950, 900);
             Assert.True(page.IsPanelAtBottom);
@@ -823,8 +825,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(1, fixture.Grid.SelectedIndex);
 
                 Assert.False(panel.UsesHorizontalContentLayout);
-                if (expectBottom)
-                    Assert.DoesNotContain(panel.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
+                Assert.Equal(expectBottom, ((MediaStageLayout)post.Child!).Horizontal);
             }
 
             // Resize bottom dock height with PanelResizeGrip keyboard Up/Down and double-click reset; shared PanelWidth stays untouched.

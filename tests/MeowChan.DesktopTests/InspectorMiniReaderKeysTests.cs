@@ -8,6 +8,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -1457,13 +1458,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
                 firstMount++;
                 Assert.NotNull(window.InspectorMediaStage);
-                var pictureHost = typeof(MainWindow).GetField("_inspectorMediaStagePictureHost",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-                Control picture = Assert.IsAssignableFrom<Control>(pictureHost.GetValue(window));
-                // Recreate the R48 ordering that let sizing run before the picture host was published.
-                pictureHost.SetValue(window, null);
-                try { downloads.CallWindow("SizeInspectorMediaStagePicture"); }
-                finally { pictureHost.SetValue(window, picture); }
+                MediaStageLayout content = Assert.IsType<MediaStageLayout>(Assert.Single(stageHost.Children));
+                Assert.Contains(window.InspectorMediaStage, content.GetLogicalDescendants());
+                Assert.Contains(content.GetLogicalDescendants(), child => child is MediaStageBar);
             };
 
             ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
@@ -2881,7 +2878,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         GalleryEntry postEntry = Assert.IsType<GalleryEntry>(window.InspectorSplitCurrent);
         // r87: the Posts ★ sits in the shared stage bar under the picture, not inside the stage itself.
         Button postStar = SidePanelDesignTests.ById<Button>(downloads.Find<Grid>("InspectorSplitPane"), "InspectorSplitRateAndTag");
-        Assert.Same(postStar, Assert.Single(downloads.Find<Grid>("InspectorSplitPane").Children.OfType<MediaStageBar>()).RateAndTag);
+        Assert.Same(postStar, Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>()).RateAndTag);
         await CheckWritesAsync(postEntry, postStar, postsPanel.Frame, "downloads-posts");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -3376,7 +3373,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         GalleryEntryKey selected = window.InspectorSplitCurrent!.EntryKey;
         // r87: the Posts stage has no header; ★ sits in the shared stage bar under the picture.
         Assert.False(sidebar.HeaderRow.IsEffectivelyVisible);
-        MediaStageBar splitBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").Children.OfType<MediaStageBar>());
+        MediaStageBar splitBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>());
         Button action = Assert.IsType<Button>(splitBar.RateAndTag);
         Assert.Equal("InspectorSplitRateAndTag", action.Name);
         Press(window, Key.F);

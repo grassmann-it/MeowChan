@@ -88,6 +88,21 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
     }
 
+    internal void AttachSectionPostDock(Func<Control, Button, Button, Button, MediaStagePostSection> create)
+    {
+        UseDockStage();
+        UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
+        _headerFavorite.SetCaption(null);
+        int index = _layout.Children.IndexOf(_bottomColumns);
+        _layout.Children.RemoveAt(index);
+        var stage = create(_bottomColumns, _rateAndTagButton, _headerFavorite, Open);
+        _stageBar = stage.StageBar;
+        AutomationProperties.SetAutomationId(stage, "MediaSectionStage");
+        Grid.SetRow(stage, 1);
+        _layout.Children.Insert(index, stage);
+        PositionBars();
+    }
+
     private MediaStageBar? _stageBar;
 
     /// <summary>The shared bar under this stage (own bar or the Media page's post dock bar); null for hosts without one.</summary>
@@ -98,7 +113,7 @@ internal sealed partial class ReaderMediaSidebar
     /// <see cref="MediaStageBar"/> is its own 40 DIP row under it (‹ position › · ★ ♡ · … ⤢); ⓘ stays at the picture corner. No filmstrip:
     /// ‹ › step instead. The header above (file, location, ⋯, ✕) is the Media page's.
     /// </summary>
-    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true)
+    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true, bool sections = false)
     {
         if (_stageBar != null) return _stageBar;
         UseDockStage();
@@ -110,7 +125,9 @@ internal sealed partial class ReaderMediaSidebar
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
         Grid.SetRow(bar, 1);
-        Grid stage = new() { Name = name + "Stage", RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
+        Control stage = sections ? PlaceStageSections(_bottomColumns, bar)
+            : new Grid { RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
+        stage.Name = name + "Stage";
         Grid.SetRow(stage, 1);
         _layout.Children.Insert(index, stage);
         if (rate) bar.Attach(MediaStageSlot.Rate, _rateAndTagButton);

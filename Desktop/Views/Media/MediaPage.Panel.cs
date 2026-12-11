@@ -244,7 +244,16 @@ public sealed partial class MediaPage
             MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
         panel.UseQuietEmptyState();
-        panel.AttachMediaPostDock(CreatePanelPostDock);
+        panel.AttachSectionPostDock(CreatePanelPostDock);
+        panel.ConfigureStageSections(CurrentPanelSections, preferences =>
+        {
+            _mediaSections = preferences;
+            SavePanelSetting?.Invoke(config =>
+            {
+                config.MediaSections = preferences;
+                config.MediaSidebarPostExpanded = preferences.PostExpanded;
+            });
+        });
         panel.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
         panel.ConfigurePostOccurrenceOverflow(
             () => _stageOccurrences?.IsHitTestVisible == false && _panelRow?.Tile.IsGroup == true,
@@ -362,6 +371,7 @@ public sealed partial class MediaPage
     {
         if (_panelObscured == covers) return;
         _panelObscured = covers;
+        _panel?.SetSectionsObscured(covers);
         if (covers)
         {
             ResetPanelThreadTitle();
@@ -809,7 +819,6 @@ public sealed partial class MediaPage
         bool changed = !SamePanelTagTarget(_panelRow?.Entry, row?.Entry);
         if (row == null) ResetPanelThreadTitle();
         _panelRow = row;
-        RefreshPanelPost();
         if (changed)
         {
             _panelMetadata = null;
@@ -819,6 +828,7 @@ public sealed partial class MediaPage
                 _mediaMenuPresenter.Invalidate();
             _panel?.InvalidateDecisionTarget();
         }
+        RefreshPanelPost();
     }
 
     private void DescribePanel(ReaderMediaSidebar panel, MediaLibraryTileRow row)
@@ -857,6 +867,11 @@ public sealed partial class MediaPage
                 value => ExecuteMediaActionAsync(value is int rating ? "media.rating.set-" + rating : "media.rating.clear", entry, Current),
                 readFailed: !alternate && entry.Presence == MediaLibraryPresence.Present && !ratingKnown);
             panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, alternate ? MediaMenuReasons.Unavailable : TagsBlockedReason(entry, state));
+            Func<bool> captured = CapturePanelCommandTarget(panel, row);
+            panel.SetSectionTagTarget(state?.CanEditMediaTags == true ? MediaTagSubjects.Of(entry) : null,
+                TagServices, captured, labelKnown ? () => panel.CreateSectionLabels(rowState?.Label, LabelCurrent,
+                    color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent)) : null);
+
             Func<bool> actionsCurrent = CapturePanelCommandTarget(panel, row);
             Func<Task>? post = entry.PostId != null && ShowInThread is { } show
                 ? () => actionsCurrent() ? show(entry) : Task.CompletedTask : null;
@@ -1274,7 +1289,7 @@ public sealed partial class MediaPage
         if (_panel?.IsInlineTagSource(e.Source) == true) return;
         _panelPointerContext.Reset(); // a key ends a pointer gesture whose release never came
         if (TryDismissPanelTagEditor(e) || TryRoutePanelPostKey(e)) return;
-        if (_postDock?.OwnsPostSource(e.Source) == true) return;
+        if (_panel?.IsStageSectionSource(e.Source) == true || e.Source is PanelResizeGrip) return;
         if (_panelShown && _panel is { } panel && _panelRow is { } row && ContextClick.IsKey(e) && OwnsPanelMenu(e.Source, panel))
         {
             if (panel.IsShowingStalePicture) { ContextClick.RejectKeyPress(panel, e); return; }

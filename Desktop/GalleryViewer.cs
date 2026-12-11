@@ -1950,6 +1950,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // panel is open. A closed panel records that its content is stale; opening it, restoring an open state or a
     // language change while open materializes the newest entry/association state exactly once.
     private bool _contextDirty;
+    private GalleryEntry? _contextEntry;
     private int _contextGeneration;
     private long _contextBuilds;
     /// <summary>Number of times the context panel's controls were actually built (diagnostics and tests).</summary>
@@ -1961,13 +1962,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ++_contextGeneration; // Invalidate callbacks retained by controls from an older entry/revision/language.
         // The localized metadata publication updates the context, even if the read finishes inline.
         if (refreshMediaDetails && RefreshMediaDetails()) return;
-        if (_detailsPending) { _contextDirty = true; return; }
+        if (_detailsPending) { ClearGalleryInfoSections(); _contextDirty = true; return; }
         _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
         _savedIntegrity.Describe(_entry?.IsDifferentSavedVersion == true);
         UpdateInfoLine();
         if (_entry == null) { ClearPostSections(); _contextDirty = false; return; }
-        if (!PostContextVisible) { _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
+        if (!PostContextVisible) { ClearGalleryInfoSections(); _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
         BuildContext();
     }
 
@@ -1979,7 +1980,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void BuildContext()
     {
         using var measurement = PerformanceDiagnostics.Measure("gallery.context.build", _navigationId, asset: _entry?.Asset.AssetId, epoch: _diagnosticEpoch, revision: AssociationRevision);
-        Control? focused = _context.IsKeyboardFocusWithin
+        Control? focused = ReferenceEquals(_contextEntry, _entry) && _context.IsKeyboardFocusWithin
             ? TopLevel.GetTopLevel(_context)?.FocusManager?.GetFocusedElement() as Control : null;
         Control[] prior = _context.GetVisualDescendants().OfType<Control>().ToArray();
         int focusPosition = focused == null ? -1 : Array.IndexOf(prior.Where(value =>
@@ -1987,25 +1988,51 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _contextDirty = false;
         int generation = _contextGeneration;
         Interlocked.Increment(ref _contextBuilds);
-        if (_entry == null) { ClearPostSections(); return; }
-        GalleryEntry entry = _entry;
+        if (_entry == null || !CanExposeGallerySections)
+        {
+            ClearPostSections();
+            _contextDirty = _entry != null;
+            return;
+        }
+        GalleryEntry entry = _contextEntry = _entry;
         Button ContextCommand(Panel panel, string name, string label, Action action) => Command(panel, name, label, () =>
         {
             if (generation == _contextGeneration && PostContextVisible) action();
         });
         try
         {
-            GalleryPostParts parts = BuildPostParts(entry, ContextCommand);
+            ClearGalleryInfoSections();
+            ClearGalleryPostBody();
+            PanelActionStack actions = BuildPostActions(entry, ContextCommand);
             _context.Rating = PostDecisionSection();
-            _context.Tags = BuildPostTagsSection();
-            _context.Info = _postFactsVisible ? parts.Info : BuildGalleryPostReplies(entry);
+            _galleryTagsSection = GallerySection(MediaInfoSectionKind.Tags, "media.sections.tags", PostSectionPreferences.TagsExpanded);
+            _galleryTagsSection.Present(() => GalleryTagsBody(entry, generation), _tagNames?.Count.ToString("N0", Texts.Culture));
+            _context.Tags = _galleryTagsSection;
+            _galleryPostSection = GallerySection(MediaInfoSectionKind.Post, "media.sections.post", PostSectionPreferences.PostExpanded);
+            var savePost = _galleryPostSection.ExpandedChanged;
+            _galleryPostSection.ExpandedChanged = open =>
+            {
+                if (!open) ClearGalleryPostBody();
+                savePost?.Invoke(open);
+            };
+            if (_postFactsVisible || entry.Post != null)
+                _galleryPostSection.Present(() => _postFactsVisible ? BuildPostInfo(entry, ContextCommand, includeFile: false)
+                    : (Control?)BuildGalleryPostReplies(entry) ?? new StackPanel(), entry.Post is { } post ? "#" + post.PostId : null);
+            _galleryFileSection = GallerySection(MediaInfoSectionKind.File, "media.fact.file", PostSectionPreferences.FileExpanded);
+            _galleryFileSection.Present(() =>
+            {
+                StackPanel file = new();
+                AddFileFacts(file, entry);
+                return file;
+            });
+            _context.Info = new StackPanel { Children = { _galleryPostSection, _galleryFileSection } };
             if (_tagNames != null)
             {
-                Button edit = ContextCommand(parts.Actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
+                Button edit = ContextCommand(actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
                     () => OnSidePanelSegmentRequested(GallerySidePanelSegment.Tags, focusContent: true));
                 PanelActionStack.Present(edit, CommandCatalog.Get("media.tags.edit").Icon, compactLabel: true, compactSpacing: true, fill: true);
             }
-            _context.Actions = parts.Actions.Children.Count > 0 ? parts.Actions : null;
+            _context.Actions = actions.Children.Count > 0 ? actions : null;
         }
         finally
         {
@@ -2028,17 +2055,22 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void ClearPostSections()
     {
-        _galleryPostReplies?.Clear();
-        _galleryPostReplies = null;
-        _contextPostMedia?.Release();
-        _contextPostMedia = null;
+        ClearGalleryInfoSections();
+        _contextEntry = null;
+        ClearGalleryPostBody();
         _context.Rating = null;
         _context.Tags = null;
         _context.Info = null;
         _context.Actions = null;
     }
 
-    private readonly record struct GalleryPostParts(StackPanel Info, PanelActionStack Actions);
+    private void ClearGalleryPostBody()
+    {
+        _galleryPostReplies?.Clear();
+        _galleryPostReplies = null;
+        _contextPostMedia?.Release();
+        _contextPostMedia = null;
+    }
 
     private IReadOnlyList<(GalleryEntry Entry, int GalleryIndex)> SiblingPostMedia(GalleryEntry entry)
     {
@@ -2057,14 +2089,23 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             : byPosition.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
     }
 
-    private GalleryPostParts BuildPostParts(GalleryEntry entry, Func<Panel, string, string, Action, Button> command)
+    private PanelActionStack BuildPostActions(GalleryEntry entry, Func<Panel, string, string, Action, Button> command)
+    {
+        PanelActionStack actions = new("GalleryPostActions") { FillRow = true, StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth };
+        if (entry.Post != null)
+        {
+            Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
+                () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
+            PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
+                compactLabel: true, compactSpacing: true, fill: true);
+        }
+        return actions;
+    }
+
+    private StackPanel BuildPostInfo(GalleryEntry entry, Func<Panel, string, string, Action, Button> command,
+        bool includeFile = true)
     {
         StackPanel info = new() { Name = "GalleryPostInfo", Spacing = 8 };
-        PanelActionStack actions = new("GalleryPostActions")
-        {
-            FillRow = true,
-            StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth
-        };
         int selectionGeneration = _contextGeneration;
         if (SavedMediaVersionSelector.Create(entry, selected =>
         {
@@ -2098,7 +2139,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         {
             string subject = ArchivePresentation.PlainText(post.Subject);
             if (!string.IsNullOrWhiteSpace(subject)) AddContext(info, subject, "workspace-panel-title", "GalleryPostSubject");
-            string text = ArchivePresentation.PlainText(post.Html);
+            string text = InspectorPostProjection.VisibleText(post.Html, ReadPostSectionSpoilers?.Invoke() ?? ReaderSpoilerMode.Hide);
             if (!string.IsNullOrWhiteSpace(text)) AddContext(info, text, "workspace-post-body", "GalleryPostText");
             if (Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? threadUrl) && threadUrl.Scheme is "http" or "https")
             {
@@ -2167,10 +2208,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _contextPostMedia = postMedia;
                 info.Children.Add(postMedia);
             }
-            Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
-                () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
-            PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
-                compactLabel: true, compactSpacing: true, fill: true);
+
         }
         else if (ReadMediaDetails != null)
         {
@@ -2199,8 +2237,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             IReadOnlyList<string> provider = ProviderContext?.Invoke(entry) ?? [Texts.T("gallery.noPost")];
             foreach (string line in provider) AddContext(info, line, "workspace-post-body");
         }
-        AddFileFacts(info, entry);
-        return new(info, actions);
+        if (includeFile) AddFileFacts(info, entry);
+        return info;
     }
 
     internal static string FormatPostAssociation(GalleryEntry entry)

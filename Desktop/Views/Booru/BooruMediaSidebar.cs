@@ -381,7 +381,13 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     /// <summary>Rebuilds the fact grid when the post, the shown picture, the sample state or the language changed.</summary>
     private void PresentFacts()
     {
-        if (_row is not { } row) return;
+        if (_row is not { } row || _presentation.Treatment != BooruPreviewTreatment.Show)
+        {
+            _factsKey = null;
+            Facts.Content = null;
+            UpdateFactsVisibility();
+            return;
+        }
         BooruGalleryPicture picture = _playback?.IsPresenting == true ? BooruGalleryPicture.Playback : _picture;
         BooruGallerySampleState sampleState = _sample.State;
         BooruGallerySampleLimits limits = _sample.Limits;
@@ -554,7 +560,13 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _presentation.SetTreatment(TreatmentFor(target.Post), resetReveal: true);
         RefreshArchiveThumbnail();
         _backdrop?.Refresh();
-        if (_presentation.Treatment == BooruPreviewTreatment.Hide) ReleaseHiddenPicture();
+        UpdateTagsVisibility();
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide)
+        {
+            Tags.Content = null;
+            ReleaseHiddenPicture();
+        }
+        PresentFacts();
         RefreshPlayback();
         UpdatePlaybackPicture(_playback?.IsPresenting == true);
     }
@@ -761,6 +773,17 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _sample.Reset(offered: false);
         SampleLoad = Task.CompletedTask;
         Facts.Content = null;
+        Tags.Content = null;
+        _postTitle = string.Empty;
+        _title.Text = _summary.Text = _tagsHeading.Text = _tagsHint.Text = null;
+        ToolTip.SetTip(_title, null);
+        ToolTip.SetTip(_summary, null);
+        ToolTip.SetTip(TagsHeader, null);
+        ToolTip.SetTip(OpenGallery, null);
+        AutomationProperties.SetName(_title, null);
+        AutomationProperties.SetName(TagsHeader, null);
+        AutomationProperties.SetHelpText(TagsHeader, null);
+        AutomationProperties.SetName(OpenGallery, null);
         PresentArchiveAction(null);
         _target = null;
         _row = null;

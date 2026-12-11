@@ -148,12 +148,13 @@ internal static class DownloadsBottomDockScaleChecks
             if (!compact)
             {
                 // r87: the Posts stage carries the shared 40 DIP stage bar under the picture, inside the details.
-                MediaStageBar splitBar = window.FindControl<Grid>("InspectorSplitPane")!.Children.OfType<MediaStageBar>().Single();
+                MediaStageBar splitBar = window.FindControl<Grid>("InspectorSplitPane")!.GetVisualDescendants().OfType<MediaStageBar>().Single();
                 Require(splitBar.Name == "InspectorSplitBar", $"The Posts stage bar is missing at {width} DIP.");
                 if (splitBar.IsEffectivelyVisible)
                 {
                     Rect bar = BoundsIn(splitBar, body);
-                    Require(Math.Abs(bar.Height - MediaStageBar.Height40) <= 1 && bar.Top >= media.Bottom - 1
+                    Require(Math.Abs(bar.Height - MediaStageBar.Height40) <= 1
+                        && (bar.Left >= media.Right - 1 || bar.Top >= media.Bottom - 1)
                         && bar.Bottom <= body.Bounds.Height + 1, $"The Posts stage bar overlaps the picture or overflows at {width} DIP.");
                 }
                 Require(!window.InspectorSplitMedia.StripVisible, $"The Posts stage still shows a filmstrip at {width} DIP.");

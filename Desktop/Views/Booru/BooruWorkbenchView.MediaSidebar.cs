@@ -394,6 +394,19 @@ internal sealed partial class BooruWorkbenchView
             return;
         }
         if (!_mediaToggle.IsEffectivelyVisible) return;
+        string context = _resultView == BooruResultView.Gallery ? CommandCatalog.BooruInlineGallery : "booru";
+        if (bindings.Matches(e, "booru.source-tags.focus", context) && CurrentFindSimilarResult() is { } sourceTags
+            && _model.Search.IsMediaAllowed(sourceTags.Target.Post))
+        {
+            SetMediaSidebarOpen(open: true, returnFocus: false);
+            if (!_mediaSidebar.IsEffectivelyVisible) return;
+            e.Handled = true;
+            _mediaSidebar.SetTagsOpen(true);
+            RenderMediaSidebar(_model.Search.View);
+            _mediaSidebar.TagsHeader.BringIntoView();
+            _mediaSidebar.TagsHeader.Focus(NavigationMethod.Tab);
+            return;
+        }
         if (bindings.Matches(e, "media.panel.toggle", "booru"))
         {
             e.Handled = true;
@@ -666,7 +679,7 @@ internal sealed partial class BooruWorkbenchView
                 _mediaSidebar.Tags.Content = null;
             }
         }
-        else if (_sidebarTagContent != (target, Texts.Language, view.Mode, view.Input))
+        else if (_mediaSidebar.Tags.Content == null || _sidebarTagContent != (target, Texts.Language, view.Mode, view.Input))
         {
             ReleaseSidebarTags();
             _sidebarTagContent = (target, Texts.Language, view.Mode, view.Input);

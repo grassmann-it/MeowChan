@@ -3401,6 +3401,12 @@ namespace MeowChan
                 ReaderMediaSidebarScope = ReaderMediaSidebarScope,
                 MediaSidebarAutoHide = MediaSidebarAutoHide,
                 MediaSidebarPostExpanded = MediaSidebarPostExpanded,
+                MediaSections = MediaSections,
+                ArchiveSections = ArchiveSections,
+                ReaderSections = ReaderSections,
+                DownloadPostSections = DownloadPostSections,
+                DownloadMediaSections = DownloadMediaSections,
+                GallerySections = GallerySections,
                 MediaSidebarFacts = MediaSidebarFacts,
                 MediaSidebarPinned = MediaSidebarPinned,
                 MediaSidebarInfo = MediaSidebarInfo,
@@ -3945,6 +3951,12 @@ namespace MeowChan
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
             MediaSidebarPostExpanded = source.MediaSidebarPostExpanded;
+            MediaSections = source.MediaSections;
+            ArchiveSections = source.ArchiveSections;
+            ReaderSections = source.ReaderSections;
+            DownloadPostSections = source.DownloadPostSections;
+            DownloadMediaSections = source.DownloadMediaSections;
+            GallerySections = source.GallerySections;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;
             MediaSidebarInfo = source.MediaSidebarInfo;

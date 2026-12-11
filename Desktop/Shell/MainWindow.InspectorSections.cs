@@ -1,0 +1,107 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Media;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Favorites;
+using MeowChan.Gallery;
+using MeowChan.Tags;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private MediaInfoSection? _inspectorSplitPostSection;
+
+    private void ConfigureInspectorSections(ReaderMediaSidebar view, bool posts)
+    {
+        view.ConfigureStageSections(posts ? _config.DownloadPostSections : _config.DownloadMediaSections, preferences =>
+            OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
+            {
+                if (posts) config.DownloadPostSections = preferences;
+                else config.DownloadMediaSections = preferences;
+            }), "downloads.media.sections"));
+    }
+
+    private (bool Known, string? Color) PublishedSectionLabel(FavoriteAssetKey key)
+    {
+        try { return (true, _session.GetMediaLabel(key)); }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException or ObjectDisposedException)
+        { return (false, null); }
+    }
+
+    private void PresentInspectorSections(ReaderMediaSidebar view, MediaInfoSection? postSection, GalleryEntry entry, Func<bool> current)
+    {
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry);
+        view.SetTags(subject == null ? null : _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject)
+            .Select(tag => tag.Name.Display).ToArray(), null);
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        var (known, color) = PublishedSectionLabel(key);
+        view.SetSectionTagTarget(subject, _session.SelectionTagServices(_session.AllowsLocalMediaSubjects), current,
+            known ? () => view.CreateSectionLabels(color, current,
+                next => current() ? SetMediaLabelAsync(key, next) : Task.CompletedTask) : null);
+        view.SetSectionExposureCallback(exposed =>
+        {
+            if (postSection == null) return;
+            if (!exposed || entry.Post is not { } post || !current())
+            {
+                postSection.Clear();
+                return;
+            }
+            postSection.Present(() =>
+            {
+                string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
+                StackPanel content = new();
+                Button number = new() { Content = "#" + post.PostId, Classes = { "link" } };
+                number.Click += (_, _) =>
+                {
+                    if (current() && view.CanExposeStageSections)
+                        OpenActions.Start(() => RunInspectorPostActionAsync(InspectorPreviewAction.Reader, post.PostId, entry, number),
+                            "downloads.media.sections.post");
+                };
+                content.Children.Add(number);
+                content.Children.Add(new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-post-body" } });
+                if (CachedInspectorReplies(entry, post, () => current() && view.CanExposeStageSections) is { } replies)
+                    content.Children.Add(replies);
+                return content;
+            }, "#" + post.PostId);
+        });
+    }
+
+    private Control? CachedInspectorReplies(GalleryEntry entry, CapturedPost post, Func<bool> current)
+    {
+        if (_inspectorPostResult is not { } loaded || loaded.Stamp != _inspectorPostStamp
+            || loaded.Thread.Summary.Id != entry.Key.Thread || loaded.Stamp.Spoilers != ReaderSettingsPreferences.Spoilers(_config))
+            return null;
+        ArchivePostId target = new(entry.Key.Thread, post.PostId);
+        InspectorRecentPost[] rows = loaded.Projection.Recent.Where(row =>
+        {
+            int index = loaded.Thread.FindPostIndex(row.Id);
+            return index >= 0 && InspectorPostProjection.IsShown(loaded.Verdicts, index)
+                && ArchiveQuoteParser.Parse(entry.Key.Thread, entry.ThreadUrl, loaded.Thread.Posts[index])
+                    .Any(quote => !quote.IsExternal && quote.Target == target);
+        }).ToArray();
+        if (rows.Length == 0) return null;
+        InspectorRecentPostList list = new() { MaxHeight = 320, CompactReplies = true, Classes = { "inspector-recent-posts" } };
+        list.SetPosts(rows);
+        list.OpenRequested += (reply, origin) =>
+        {
+            if (current())
+                OpenActions.Start(() => RunInspectorPostActionAsync(InspectorPreviewAction.Reader, reply.Id, null, origin),
+                    "downloads.media.sections.reply");
+        };
+        return new StackPanel
+        {
+            Children =
+            {
+                new TextBlock { Text = Texts.Count("media.post.replyCount", rows.Length), Classes = { "workspace-meta" } },
+                list
+            }
+        };
+    }
+}

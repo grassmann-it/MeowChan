@@ -261,6 +261,10 @@ public partial class MainWindow
             _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_config));
             _settingsEditor?.RefreshConfirmedSettings(fields);
         };
+        _archivePage.ArchiveSectionPreferences = _config.ArchiveSections;
+        _archivePage.ReaderSectionPreferences = _config.ReaderSections;
+        _archivePage.SidebarSectionLabel = PublishedSectionLabel;
+        _archivePage.SaveSidebarSectionLabel = (key, color) => SetMediaLabelAsync(key, color);
         _archivePage.FullscreenRequested = ToggleFullscreen;
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);

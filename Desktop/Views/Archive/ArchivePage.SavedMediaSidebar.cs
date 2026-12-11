@@ -62,7 +62,7 @@ public partial class ArchivePage
         Task<ILookup<GalleryAssetKey, GalleryEntry>>? entries = tags != null || sidebar.IsBottomDock ? SavedSidebarEntries(thread) : null;
         sidebar.LoadMetadata(async token =>
         {
-            if (entries == null) return new SavedSidebarMetadata(null, null, MediaMenuReasons.TagsUnknown);
+            if (entries == null) return new SavedSidebarMetadata(null, null, MediaMenuReasons.TagsUnknown, null);
             ILookup<GalleryAssetKey, GalleryEntry> lookup = await entries.WaitAsync(token).ConfigureAwait(false);
             GalleryAssetKey asset = new(thread.Summary.Id, row.Manifest.Directory, row.Asset.AssetId);
             GalleryEntry[] candidates = lookup[asset].ToArray();
@@ -71,7 +71,7 @@ public partial class ArchivePage
             token.ThrowIfCancellationRequested();
             return new SavedSidebarMetadata(posts.Length == 1 ? posts[0] : null,
                 subject == null || tags == null ? null : tags.TagsOf(subject).Select(tag => tag.Name.Display).ToArray(),
-                tags == null ? MediaMenuReasons.TagsUnknown : blocked);
+                tags == null ? MediaMenuReasons.TagsUnknown : blocked, subject);
         }, result => ratingKnown && result.Tags != null, Current, result =>
         {
             sidebar.ConfigureFavorite(() => Current() && row.FavoriteAvailable?.Invoke() == true, row.IsFavorite,
@@ -84,11 +84,12 @@ public partial class ArchivePage
                 () => ratingKnown ? row.Rating : null, value => Current() ? SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask : Task.CompletedTask,
                 readFailed: !ratingKnown);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
+            PresentSidebarSectionTags(sidebar, result?.Subject, row, thread.Summary.Id, Current);
             ConfigureArchiveBottomMedia(sidebar, thread, result?.PostId, row.Asset, Current);
         }, _lifetime.Token);
     }
 
-    private sealed record SavedSidebarMetadata(string? PostId, string[]? Tags, string? TagsBlocked);
+    private sealed record SavedSidebarMetadata(string? PostId, string[]? Tags, string? TagsBlocked, MediaTagSubject? Subject);
 
     private Task<ILookup<GalleryAssetKey, GalleryEntry>> SavedSidebarEntries(ArchivedThreadView thread)
     {

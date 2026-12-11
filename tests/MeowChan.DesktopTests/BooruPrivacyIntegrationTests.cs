@@ -38,7 +38,7 @@ public sealed class BooruPrivacyIntegrationTests
 
     [Fact]
     public void PrivacyPersistsAndSourceTagsOpenForTheCurrentPost() =>
-        WithWorkbench(async (window, page, session, _, _) =>
+        WithWorkbench(async (window, page, session, _, ports) =>
         {
             await SubmitSearchAsync(page, PublicQuery);
             SetPrivacy(window, page, enabled: true);
@@ -49,7 +49,14 @@ public sealed class BooruPrivacyIntegrationTests
             Assert.True(sidebar.ShowsSourceTagContent);
             await BooruTestSupport.WaitAsync(() => session.Config.BooruSourceTagsExpanded, "the saved source tags preference");
             Assert.True(session.Config.BooruPreviewPrivacy);
+            Assert.Null(sidebar.Facts.Content);
+            int previewsBeforeTags = ports.Previews.Requests;
+            sidebar.SetTagsOpen(false);
+            ContextGestures.KeyStroke(sidebar.TagsHeader, Key.T, PhysicalKey.T);
             Assert.True(sidebar.Tags.IsEffectivelyVisible);
+            Assert.True(sidebar.TagsHeader.IsKeyboardFocusWithin);
+            Assert.Single(ports.Search.Searches);
+            Assert.Equal(previewsBeforeTags, ports.Previews.Requests);
         }, sourceTagsExpanded: false);
 
     [Fact]

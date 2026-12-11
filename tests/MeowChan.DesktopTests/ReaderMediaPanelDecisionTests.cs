@@ -17,6 +17,52 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ReaderMediaPanelDecisionTests
 {
+    [Fact]
+    public void SectionLabelsClearOnCoverageAndRejectAnOlderOccurrenceAfterVerification() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new();
+            sidebar.AttachStageBar("SectionPrivacyStage", sections: true);
+            Window window = new() { Width = 420, Height = 800, Content = sidebar };
+            using RenderTargetBitmap picture = new(new PixelSize(640, 480));
+            try
+            {
+                window.Show();
+                void Show(string post, string revision)
+                {
+                    sidebar.Describe(post, "same.png", "640 × 480", true, mediumKey: revision);
+                    sidebar.SetImageVerification(true);
+                    sidebar.SetTags([post], null);
+                    sidebar.ShowPicture(picture, _ => { }, false, 640, 480, revision);
+                    ContextGestures.Settle(window);
+                }
+                Show("post 41", "position 0 revision 1");
+                await BooruTestSupport.WaitAsync(() => sidebar.SectionFocusTarget != null, "the current picture's sections");
+                DisclosureButton header = Assert.IsType<DisclosureButton>(sidebar.SectionFocusTarget);
+                var verify = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                string target = "position 0 revision 1";
+                int writes = 0;
+                var label = SectionLabels.Create(sidebar, null, () => target == "position 0 revision 1",
+                    _ => verify.Task, _ => { writes++; return Task.CompletedTask; });
+                sidebar.SetSectionTagTarget(null, current: () => target == "position 0 revision 1", label: () => label);
+                await BooruTestSupport.WaitAsync(() => label.IsAttachedToVisualTree(), "the label actions for the first occurrence");
+                var choice = label.GetVisualDescendants().OfType<ToggleButton>().First();
+                choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                target = "position 1 revision 2";
+                Show("post 42", target);
+                verify.SetResult(true);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Equal(0, writes);
+                Assert.False(label.IsAttachedToVisualTree());
+                sidebar.SetSectionsObscured(true);
+                Assert.Null(header.Content);
+                Assert.Null(ToolTip.GetTip(header));
+                Assert.Null(Avalonia.Automation.AutomationProperties.GetName(header));
+            }
+            finally { window.Close(); }
+        });
+
     [Theory]
     [InlineData("tagging", 240)]
     [InlineData("tagging", 280)]

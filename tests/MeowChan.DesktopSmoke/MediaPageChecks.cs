@@ -36,7 +36,9 @@ internal static partial class MediaPageChecks
     // because the page merges equal bytes into one tile.
     // snd-*, mute-* and odd-* are real MP4 bytes with sound, real MP4 bytes without, and bytes no probe can decide.
     // The WebM path uses the checked-in decoder fixture; the odd case stays deliberately undecodable.
-    private static byte[] BytesOf(string name) => name.StartsWith("snd-", StringComparison.Ordinal) ? SoundMp4.Value
+    private static readonly byte[] PortraitPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAsAAAARCAIAAACEg8GMAAAAFUlEQVR4nGPImrYFP2IYVTGqAg8CAGs5PowEELBpAAAAAElFTkSuQmCC");
+    private static byte[] BytesOf(string name) => name == "stage-portrait.png" ? PortraitPng
+        : name.StartsWith("snd-", StringComparison.Ordinal) ? SoundMp4.Value
         : name.StartsWith("mute-", StringComparison.Ordinal) ? SilentMp4.Value
         : name.StartsWith("odd-", StringComparison.Ordinal) ? [.. UndecodableVideoBytes, .. System.Text.Encoding.UTF8.GetBytes(name)]
         : name.EndsWith(".webm", StringComparison.Ordinal) ? VideoBytes : name.StartsWith("dup-", StringComparison.Ordinal) ? Png : [.. Png, .. System.Text.Encoding.UTF8.GetBytes(name)];

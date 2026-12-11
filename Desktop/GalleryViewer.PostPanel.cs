@@ -10,10 +10,12 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
@@ -38,6 +40,79 @@ internal sealed partial class GalleryViewer
             _postTagChipLimit = limit;
             if (_entry != null) UpdateContext(); // an open Post segment lists its tags again
         }
+    }
+
+    private (int Request, GalleryEntryKey Entry, HashSet<TagId> Tags)? _sectionSeenTags;
+    private MediaInfoSection? _galleryTagsSection, _galleryPostSection, _galleryFileSection;
+    internal MediaSectionPreferences PostSectionPreferences { get; set; } = new();
+    internal Action<MediaSectionPreferences>? SavePostSectionPreferences { get; init; }
+    internal MediaSelectionTagServices? PostSectionTagServices { get; init; }
+    internal Func<GalleryEntry, string?, Task>? WritePostSectionLabel { get; init; }
+    internal Func<ReaderSpoilerMode>? ReadPostSectionSpoilers { get; init; }
+
+    private MediaInfoSection GallerySection(MediaInfoSectionKind kind, string title, bool expanded)
+    {
+        MediaInfoSection section = new(kind, title);
+        section.Restore(expanded);
+        section.ExpandedChanged = open =>
+        {
+            PostSectionPreferences = kind switch
+            {
+                MediaInfoSectionKind.Tags => PostSectionPreferences with { TagsExpanded = open },
+                MediaInfoSectionKind.Post => PostSectionPreferences with { PostExpanded = open },
+                _ => PostSectionPreferences with { FileExpanded = open }
+            };
+            SavePostSectionPreferences?.Invoke(PostSectionPreferences);
+        };
+        return section;
+    }
+
+    private void ClearGalleryInfoSections()
+    {
+        if (_postTagsSlot != null) _postTagsSlot.Content = null;
+        _galleryTagsSection?.Clear();
+        _galleryPostSection?.Clear();
+        _galleryFileSection?.Clear();
+    }
+
+    private bool CanExposeGallerySections => _interactionAvailable && !_terminalRetirement && !_viewerInteractionStopped
+        && !_detailsPending && !_mediaFailed && !_navigationPending
+        && _watcherGalleryTreatment == BooruPreviewTreatment.Show && GalleryPostPrivacy?.IsActive != true && _entry is { } entry && AllowsMedia?.Invoke(entry) != false;
+
+    private void RefreshGallerySectionsPrivacy()
+    {
+        if (!CanExposeGallerySections)
+        {
+            ClearPostSections();
+            _contextDirty = true;
+        }
+        else EnsureContextCurrent();
+    }
+
+    private Control GalleryTagsBody(GalleryEntry entry, int generation)
+    {
+        if (PostSectionTagServices is not { } services || PreparedTagsFor(entry) is not { } prepared)
+            return BuildPostTagsSection();
+        long association = AssociationRevision;
+        bool Current() => generation == _contextGeneration && association == AssociationRevision
+            && ReferenceEquals(entry, _entry) && PostContextVisible && CanExposeGallerySections;
+        SectionTagEditor editor = new();
+        async Task<bool> Verify(System.Threading.CancellationToken token)
+        {
+            if (!Current()) return false;
+            try
+            {
+                await using var stream = await GallerySidebarOriginal.OpenAsync(entry, token);
+                return Current();
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException) { return false; }
+        }
+        Control? label = WritePostSectionLabel is { } write
+            ? SectionLabels.Create(this, _mediaDetails?.Label, Current, Verify, color => write(entry, color)) : null;
+        if (_sectionSeenTags is not { } seen || seen.Request != _request || seen.Entry != entry.EntryKey)
+            _sectionSeenTags = (_request, entry.EntryKey, new());
+        editor.Initialize(prepared, services, Current, Verify, "gallery", label, null, _sectionSeenTags.Value.Tags);
+        return editor;
     }
 
     private MediaPostRepliesView? _galleryPostReplies;

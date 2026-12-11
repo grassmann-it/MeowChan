@@ -23,7 +23,8 @@ public partial class MainWindow
         [
             new(reader.ThreadListFocusTarget, reader.ThreadListFocusScope),
             new(reader.ReaderTabFocusTarget, reader.ReaderPane, OrderAnchor: reader.ReaderPaneOrderAnchor),
-            new(reader.MediaSidebar)
+            new(reader.MediaSidebar),
+            SectionPane(reader.MediaSidebar)
         ],
         (WorkspacePage.Downloads, false) =>
         [
@@ -32,12 +33,14 @@ public partial class MainWindow
             new(InspectorPreviewTabs.SelectedItem as TabItem, InspectorLayout, OrderAnchor: WorkspaceInspector),
             InspectorMediaStageHost.IsEffectivelyVisible
                 ? new(InspectorMediaStage, InspectorMediaStageHost, OrderAnchor: WorkspaceInspector)
-                : new(InspectorSplitMedia, OrderAnchor: WorkspaceInspector)
+                : new(InspectorSplitMedia, OrderAnchor: WorkspaceInspector),
+            SectionPane(InspectorMediaStageHost.IsEffectivelyVisible ? InspectorMediaStage : InspectorSplitMedia)
         ],
         (WorkspacePage.Media, false) when _mediaPage is { } media =>
         [
             new(media.Grid, Focus: media.FocusGridNow),
-            new(media.Panel)
+            new(media.Panel),
+            SectionPane(media.Panel)
         ],
         (WorkspacePage.Booru, false) when _booruPage?.View is { } booru =>
         [
@@ -51,6 +54,9 @@ public partial class MainWindow
         ],
         _ => []
     };
+
+    private static PaneFocus SectionPane(Desktop.ReaderMediaSidebar? sidebar) =>
+        new(sidebar?.SectionFocusTarget, sidebar?.SectionFocusScope);
 
     private int[] VisualPaneOrder(PaneFocus[] panes)
     {

@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
@@ -157,7 +158,7 @@ internal sealed partial class BooruMediaSidebar
     private static DisclosureButton SectionButton(string name) => new()
     {
         Name = name, Classes = { "disclosure" }, IsChecked = true, Focusable = true, IsTabStop = true,
-        Height = WorkspaceMetrics.InputHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
+        Height = DockStageMetrics.SectionHeaderHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
         HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(12, 0)
     };
 
@@ -259,9 +260,10 @@ internal sealed partial class BooruMediaSidebar
             Info.Focus();
         Info.IsVisible = !_isBottomDock;
         _bottomInfoHeading.IsVisible = _isBottomDock;
-        Facts.IsVisible = visible;
-        _archive.IsVisible = visible && _archive.Children.Count > 0;
-        _archiveCount.IsVisible = !visible && _archive.Children.Count > 0;
+        bool showInfo = _presentation.Treatment == BooruPreviewTreatment.Show;
+        Facts.IsVisible = visible && showInfo;
+        _archive.IsVisible = visible && showInfo && _archive.Children.Count > 0;
+        _archiveCount.IsVisible = !visible && showInfo && _archive.Children.Count > 0;
         _infoChevron.Role = visible ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
     }
 
@@ -275,7 +277,7 @@ internal sealed partial class BooruMediaSidebar
 
     private void UpdateTagsVisibility()
     {
-        _tagsSection.IsVisible = _row is not null;
+        _tagsSection.IsVisible = _row is not null && _presentation.Treatment != BooruPreviewTreatment.Hide;
         Tags.IsVisible = TagsOpen && _tagsSection.IsVisible;
     }
 

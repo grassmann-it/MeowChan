@@ -678,6 +678,38 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             Children = { _suggestionsHeading, _suggestionLegend, _more, help } };
     }
 
+    private Button? _showSectionField;
+    private HashSet<TagId>? _sectionAssigned;
+
+    internal void UseMediaSectionLayout(HashSet<TagId>? seenTags)
+    {
+        if (!_inline || Content is not StackPanel stack || _showSectionField != null) return;
+        _sectionAssigned = seenTags ?? new();
+        Control suggestions = stack.Children[2];
+        stack.Children.Remove(_fieldRow!);
+        _showSectionField = new Button
+        {
+            Name = _name + "Add", Classes = { "link" }, Content = Texts.T("tags.filter.add"),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        _showSectionField.Click += (_, _) =>
+        {
+            _showSectionField.IsVisible = false;
+            _fieldRow!.IsVisible = true;
+            FocusField();
+        };
+        _fieldRow!.IsVisible = false;
+        stack.Children.Insert(2, _showSectionField);
+        stack.Children.Insert(3, _fieldRow);
+        _assigned.MinHeight = 0;
+        if (suggestions is Grid grid)
+        {
+            grid.Children[0].IsVisible = false;
+            grid.Children.Remove(_stamp);
+        }
+        Refresh();
+    }
+
     internal QuickTagSession Session => _session;
     internal QuickTagOptions Options => _options;
     internal IdentitySuggestionBox Input => _input;
@@ -1165,7 +1197,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _refreshQueued = false;
         (QuickTagFocus zone, TagId? tag, string? key, int index) = CurrentFocus();
         PrivateTagStoreSnapshot? snapshot = _session.Snapshot;
-        IReadOnlySet<TagId> carried = _session.Carried();
+        IReadOnlySet<TagId> carried = _sectionAssigned is { } seen ? seen.Union(_session.Carried()).ToHashSet() : _session.Carried();
         int cap = SuggestionCap;
         _refreshing = true;
         try
@@ -1422,16 +1454,26 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _assignedChips.Clear();
         _allChips.Children.Clear();
         _someChips.Children.Clear();
-        foreach (QuickTagAssignment assignment in _session.Assignments())
+        IReadOnlyList<QuickTagAssignment> assignments = _session.Assignments();
+        if (_sectionAssigned is { } seen && _session.Snapshot is { } snapshot)
         {
-            AssignedChip chip = AssignedChip.Create(_name + "Assigned" + (_assignedChips.Count + 1), assignment, _session.IsSelection);
+            seen.UnionWith(assignments.Select(assignment => assignment.Tag.Id));
+            var missing = seen.Except(assignments.Select(assignment => assignment.Tag.Id))
+                .Select(snapshot.Find).OfType<PrivateTagDefinition>()
+                .Select(tag => new QuickTagAssignment(tag, TagToggleState.None, 0, 1));
+            assignments = assignments.Concat(missing).ToArray();
+        }
+        foreach (QuickTagAssignment assignment in assignments)
+        {
+            AssignedChip chip = AssignedChip.Create(_name + "Assigned" + (_assignedChips.Count + 1), assignment, _session.IsSelection,
+                mediaSection: _showSectionField != null);
             KeepFocusOnPointer(chip.Button);
             KeepFocusOnPointer(chip.Remove);
             chip.Button.Click += OnAssignedClick;
             chip.Remove.Click += OnRemoveClick;
             AttachStampMenu(chip.Button, assignment.Tag.Id);
             _assignedChips.Add(chip);
-            (assignment.State == TagToggleState.All ? _allChips : _someChips).Children.Add(chip.Host);
+            (assignment.State == TagToggleState.Some ? _someChips : _allChips).Children.Add(chip.Host);
         }
         // All first, then some: the order of the chips in the focus cycle follows what is seen.
         _assignedChips.Sort((left, right) => (left.State == TagToggleState.All ? 0 : 1).CompareTo(right.State == TagToggleState.All ? 0 : 1));
@@ -1447,7 +1489,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _title.Text = _dockChrome ? QuickTagPopover.DockHeading : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         bool hasSuggestions = _shown.Count > 0;
-        _stripEmpty.IsVisible = !hasSuggestions && !AwaitingFirstTarget;
+        _stripEmpty.IsVisible = _showSectionField == null && !hasSuggestions && !AwaitingFirstTarget;
         _strip.IsVisible = hasSuggestions;
         _more.IsVisible = _session.Snapshot is { Tags.Count: > 0 };
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
@@ -1456,7 +1498,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _allHeading.IsVisible = !_inline && !AwaitingFirstTarget && (_sidebarSections == null || all > 0);
         _allChips.IsVisible = all > 0;
         _someHeading.IsVisible = _someChips.IsVisible = some > 0;
-        _assignedEmpty.IsVisible = _assignedChips.Count == 0 && !AwaitingFirstTarget && _layerHint?.IsVisible != true;
+        _assignedEmpty.IsVisible = _showSectionField == null && _assignedChips.Count == 0 && !AwaitingFirstTarget && _layerHint?.IsVisible != true;
         if (_sidebarSuggestionArea != null)
         {
             bool loaded = _session.Snapshot != null;
@@ -1857,11 +1899,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         menu.Opening += (_, e) =>
         {
             ContextMenuBuilder builder = new();
-            IReadOnlyList<MenuItem> stamp = StampMenuItems(tag);
+            IReadOnlyList<MenuItem> stamp = _showSectionField != null ? [] : StampMenuItems(tag);
             if (_session.Snapshot?.Find(tag) is { } definition)
             {
                 builder = OwnTagChipMenu.IdentityActions(chip, definition.Name.Display, tag, FilterMediaByTag);
-                builder.Append(new Separator());
+                if (stamp.Count > 0) builder.Append(new Separator());
             }
             e.Cancel = !builder.Append(stamp.ToArray()).Populate(menu);
         };
@@ -2469,18 +2511,28 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         internal required TagId Tag { get; init; }
         internal required TagToggleState State { get; init; }
 
-        internal static AssignedChip Create(string name, QuickTagAssignment assignment, bool selection)
+        internal static AssignedChip Create(string name, QuickTagAssignment assignment, bool selection, bool mediaSection = false)
         {
             string display = assignment.Tag.Name.Display;
             StackPanel content = new() { Orientation = Orientation.Horizontal, Classes = { WorkspaceChips.TagPillContent } };
             // On all (or on the one file): no mark; the accent tint, the "On this media file" section and the joined cross say it. On some: a dash.
-            if (StateGlyph(assignment.State) is { } glyph) content.Children.Add(glyph);
-            content.Children.Add(ChipLabel(display));
+            if (!mediaSection && StateGlyph(assignment.State) is { } glyph) content.Children.Add(glyph);
+            TextBlock caption = ChipLabel(display);
+            if (mediaSection && assignment.State == TagToggleState.None)
+                caption.TextDecorations = TextDecorations.Strikethrough;
+            content.Children.Add(caption);
             Button chip = new() { Name = name, Content = content };
             AutomationProperties.SetAutomationId(chip, name);
             // All: the accent-tinted pill; some: the quiet pill with an accent edge and a dash (Tom, 16.11.2026: the check on assigned chips is dropped).
             if (assignment.State == TagToggleState.All) WorkspaceChips.MarkTagPill(WorkspaceChips.MarkOwn(chip), WorkspaceChips.TagPillAssigned);
             else WorkspaceChips.MarkTagPill(WorkspaceChips.MarkOffered(chip), WorkspaceChips.TagPillPartial);
+            if (mediaSection)
+            {
+                string hint = assignment.State == TagToggleState.None ? Texts.T("tags.quick.undo") : Texts.T("tags.quick.chip.remove", display);
+                AutomationProperties.SetName(chip, display + " · " + hint);
+                ToolTip.SetTip(chip, hint);
+                return new AssignedChip { Host = chip, Button = chip, Remove = new Button(), Tag = assignment.Tag.Id, State = assignment.State };
+            }
             // One pill with two hit halves: the chip is the rounded start of it, the remove half (below) its rounded end; no gap between them.
             chip.Classes.Add(JoinedClass);
             string accessible = AccessibleName(assignment, selection);

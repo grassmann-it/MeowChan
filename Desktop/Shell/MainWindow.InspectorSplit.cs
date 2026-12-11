@@ -105,7 +105,6 @@ public partial class MainWindow
         InspectorSplitMedia.SingleClickActs = true;
         InspectorSplitMedia.Open.IsVisible = false;
         ConfigureInspectorStageBackdrop(InspectorSplitMedia);
-        InspectorSplitPane.Children.Add(InspectorSplitMedia);
         InitializeInspectorSplitActions();
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = _inspectorVideoController;
@@ -137,7 +136,6 @@ public partial class MainWindow
             _inspectorSplitResizeTimer.Stop();
             _inspectorSplitResizeTimer.Start();
         };
-        InspectorSplitPane.SizeChanged += (_, e) => SizeInspectorSplitPicture(e.NewSize.Height);
         ConfigureInspectorSplitMedia();
         InspectorRecentList.CurrentPostChanged += FollowInspectorSplitPost;
         InspectorRecentList.SplitMediaViewport = () => InspectorSplitMedia.Frame.Bounds.Size;
@@ -259,7 +257,6 @@ public partial class MainWindow
         {
             double mediaWidth = stacked ? width : Math.Max(columns[mediaColumn].MinWidth, (width - DetailsDockRules.Grip) * (100 - postsPercent) / 100);
             InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
-            SizeInspectorSplitPicture(InspectorSplitPane.Bounds.Height);
         }
         if (!split)
         {
@@ -282,9 +279,6 @@ public partial class MainWindow
 
     private double InspectorSplitSpan => (InspectorSplitStacked ? InspectorRecentPosts.Bounds.Height
         : InspectorRecentPosts.Bounds.Width) - DetailsDockRules.Grip;
-
-    private void SizeInspectorSplitPicture(double paneHeight) =>
-        InspectorSplitMedia.SetDockPictureHeight(Math.Max(0, paneHeight - MediaStageBar.Height40), _config.InspectorMediaHeightPercent);
 
     private void SetInspectorSplitPercent(int percent)
     {
@@ -484,6 +478,7 @@ public partial class MainWindow
             RenderInspectorSplitMedia();
         });
         RefreshInspectorSplitRateAndTag();
+        PresentInspectorSections(InspectorSplitMedia, _inspectorSplitPostSection, entry, () => InspectorSplitIsCurrent(entry));
         if (entry.Kind == SavedMediaKind.Video && !entry.Asset.PreviewOnly)
             InspectorSplitVideo.Offer(_inspectorVideoController, key,
                 token => Task.FromResult(!token.IsCancellationRequested && ReferenceEquals(InspectorSplitCurrent, entry)
