@@ -326,8 +326,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Settle(window);
             ContextGestures.Click(More());
             Assert.Equal(30, General().Length);
-            ContextGestures.MenuKey(General()[0]);
-            ContextMenu menu = Assert.IsType<ContextMenu>(General()[0].ContextMenu);
+            Button excludedTag = General()[0];
+            excludedTag.BringIntoView();
+            Settle(window);
+            ContextGestures.MenuKey(excludedTag);
+            ContextMenu menu = Assert.IsType<ContextMenu>(excludedTag.ContextMenu);
             Assert.Equal("Shift+click", MenuShortcutText.GetText(Assert.Single(menu.Items.OfType<MenuItem>(),
                 item => Equals(item.Tag, BooruWorkbenchView.MenuTagExclude))));
             menu.Close();
@@ -407,7 +410,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Contains(WorkspaceChips.Exclude, excluded.Classes);
         Assert.Equal(1, excluded.StrokeThickness);
         Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Error")), ColorOf(excluded.Stroke));
-        Assert.NotEqual(ColorOf(selected.Stroke), ColorOf(excluded.Stroke));
+        Assert.NotEqual(ColorOf(Outline("cat").Stroke), ColorOf(excluded.Stroke));
 
         void AssertContrast(Color foreground, Color background, double minimum, string surfaces)
         {
