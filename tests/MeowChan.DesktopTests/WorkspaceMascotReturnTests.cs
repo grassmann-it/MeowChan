@@ -149,8 +149,7 @@ public sealed class WorkspaceMascotReturnTests
         Assert.Same(logo, Assert.Single(window.GetVisualDescendants().OfType<Image>(), image => image.Name == "WorkspaceLogo"));
     }
 
-    private static void CloseGallery(GalleryViewer viewer) => Click(Assert.Single(
-        viewer.GetGalleryVisualDescendants().OfType<Button>(), button => button.Name == "GalleryClose"));
+    private static void CloseGallery(GalleryViewer viewer) => ContextGestures.KeyStroke(viewer, Key.Escape, PhysicalKey.Escape);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }
