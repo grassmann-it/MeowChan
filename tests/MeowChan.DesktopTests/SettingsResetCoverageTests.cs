@@ -558,18 +558,23 @@ public sealed class SettingsResetCoverageTests : IDisposable
         Assert.True(left.Length == 0, "Reset all left " + left.Length + " input(s) as they were:\n" + string.Join("\n", left));
     });
 
-    [Fact]
-    public void EachSectionResetPutsTheInputsOfItsOwnSectionBackToTheDefault() => WithEditors((editor, defaults) =>
+    public static IEnumerable<object[]> ResetPages() => Sections.Select(section => new object[] { section.Page });
+
+    [Theory, MemberData(nameof(ResetPages))]
+    public void EachSectionResetPutsTheInputsOfItsOwnSectionBackToTheDefault(string page) => WithEditors((editor, defaults) =>
     {
         AssertBindingsFlow(editor);
+        SettingsEditor.SettingsResetScope scope = Sections.Single(section => section.Page == page).Scope;
+        Probe[] probes = Movable(Probes(editor)).Where(probe => probe.Scope == scope).ToArray();
+        Assert.NotEmpty(probes);
         List<string> left = [];
-        foreach (Probe probe in Movable(Probes(editor)))
+        foreach (Probe probe in probes)
         {
             Control twin = Twin(defaults, probe.Name);
             Assert.True(Perturb(probe.Control, twin), probe.Name + " could not be moved away from its default, so the test cannot tell whether its section reset reaches it.");
-            editor.ResetDraft(probe.Scope);
+            editor.ResetDraft(scope);
             if (KeyOf(probe.Control) != KeyOf(twin))
-                left.Add(probe.Name + ": the " + probe.Scope + " reset left " + StateOf(probe.Control) + ", default is " + StateOf(twin));
+                left.Add(probe.Name + ": the " + scope + " reset left " + StateOf(probe.Control) + ", default is " + StateOf(twin));
         }
         Assert.True(left.Count == 0, "A section Reset must reset what its section shows:\n" + string.Join("\n", left));
     });
