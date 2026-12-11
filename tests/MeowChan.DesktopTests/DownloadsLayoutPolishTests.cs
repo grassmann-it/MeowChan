@@ -1,5 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -7,6 +13,7 @@ namespace MeowChan.DesktopTests;
 /// XAML layout and token contracts for the Downloads table, filter/search bars, details inspector,
 /// watcher inspector, and footer mode picker (r16-qwd-downloads-01).
 /// </summary>
+[Collection("Localization")]
 public sealed class DownloadsLayoutPolishTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
@@ -34,27 +41,120 @@ public sealed class DownloadsLayoutPolishTests
         XElement[] columns = grid.Descendants(A + "DataGridTemplateColumn").ToArray();
 
         XElement status = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Status");
-        Assert.Equal("{StaticResource Downloads.Table.StatusWidth}", (string?)status.Attribute("Width"));
-        Assert.Equal("132", Assert.Single(window.Descendants(A + "DataGridLength"),
-            item => (string?)item.Attribute(X + "Key") == "Downloads.Table.StatusWidth").Value);
+        Assert.Equal("Auto", (string?)status.Attribute("Width"));
+        Assert.Equal("{StaticResource Downloads.Table.StatusMaxWidth}", (string?)status.Attribute("MaxWidth"));
+        Assert.Equal("260", Assert.Single(window.Descendants(X + "Double"),
+            item => (string?)item.Attribute(X + "Key") == "Downloads.Table.StatusMaxWidth").Value);
         Assert.Single(status.Descendants(A + "Ellipse"));
         Assert.Equal("None", (string?)grid.Attribute("GridLinesVisibility"));
         Assert.Equal("None", (string?)Named(window, "BoardsDataGrid").Attribute("GridLinesVisibility"));
         Assert.Equal("{StaticResource Downloads.Table.StatusMinWidth}", (string?)status.Attribute("MinWidth"));
+        XElement title = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Title");
+        Assert.Equal("*", (string?)title.Attribute("Width"));
 
         XElement transfer = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Completion");
+        Assert.Equal("{StaticResource Downloads.Table.NumericHeading}", (string?)transfer.Attribute("HeaderTemplate"));
         XElement transferStack = transfer.Descendants(A + "StackPanel").First();
         Assert.Equal("{StaticResource Workspace.Space.2}", (string?)transferStack.Attribute("Spacing"));
 
         foreach (string countSort in new[] { "Queued", "Active" })
         {
             XElement column = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == countSort);
-            Assert.Equal("96", (string?)column.Attribute("Width"));
+            Assert.Equal("54", (string?)column.Attribute("Width")); // The INT-R52 narrow table budget.
+            Assert.Equal("{StaticResource Downloads.Table.NumericHeading}", (string?)column.Attribute("HeaderTemplate"));
             XElement cellText = Assert.Single(column.Descendants(A + "TextBlock"));
-            Assert.Equal("Right", (string?)cellText.Attribute("TextAlignment"));
+            Assert.Equal("Right", (string?)cellText.Attribute("HorizontalAlignment"));
+            Assert.Equal("{Binding " + countSort + "Display}", (string?)cellText.Attribute("Text"));
             Assert.Contains("tnum", ClassesOf(cellText));
         }
     }
+
+    [Theory]
+    [InlineData("en", 1920)]
+    [InlineData("de", 1380)]
+    public void PausedStatusGrowsIntoSpaceFromTheTitleColumn(string language, double width) =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            BooruReviewTestPlatform.Resize(fixture.Window, width);
+            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(1)]);
+            DataGrid grid = fixture.Threads;
+            DataGridColumn status = grid.Columns.Single(column => column.SortMemberPath == "Status");
+            DataGridColumn title = grid.Columns.Single(column => column.SortMemberPath == "Title");
+            double watchingWidth = status.ActualWidth;
+            double titleWidth = title.ActualWidth;
+
+            fixture.SetSessionPaused(true);
+            fixture.Layout();
+
+            TextBlock label = Assert.Single(grid.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Classes.Contains("downloads-status-text"));
+            Assert.Equal(Assert.Single(fixture.Window.VisibleThreads).Status, label.Text);
+            Assert.True(status.ActualWidth > watchingWidth);
+            Assert.InRange(status.ActualWidth, 133, 260);
+            Assert.InRange(titleWidth - title.ActualWidth, status.ActualWidth - watchingWidth - 1,
+                status.ActualWidth - watchingWidth + 1);
+            Assert.All(label.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            return Task.CompletedTask;
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
+
+    [Fact]
+    public void TheThreeNumericHeadingsShareTheRightEdgeOfTheirValues() => WithTransferRow((grid, row) =>
+    {
+        foreach (string sort in new[] { "Completion", "Queued", "Active" })
+        {
+            DataGridColumn column = grid.Columns.Single(column => column.SortMemberPath == sort);
+            DataGridColumnHeader header = Assert.Single(grid.GetVisualDescendants().OfType<DataGridColumnHeader>(),
+                candidate => Equals(candidate.Content, column.Header));
+            TextBlock heading = Assert.Single(header.GetVisualDescendants().OfType<TextBlock>(),
+                text => Equals(text.Text, column.Header));
+            Assert.Equal(TextAlignment.Right, heading.TextAlignment);
+            Control cell = Assert.IsAssignableFrom<Control>(column.GetCellContent(row.DataContext!));
+            TextBlock value = cell as TextBlock
+                ?? cell.GetVisualDescendants().OfType<TextBlock>().Last(text => text.Classes.Contains("tnum"));
+            double valueRight = value.TranslatePoint(new Point(value.Bounds.Width, 0), grid)!.Value.X;
+            double headingRight = heading.TranslatePoint(new Point(heading.Bounds.Width, 0), grid)!.Value.X;
+            Assert.InRange(headingRight, valueRight - 1, valueRight + 1);
+        }
+    });
+
+    [Fact]
+    public void TheTransferCountsAndOtherNumbersSitOnTheRowCentreAboveTheBar() => WithTransferRow((grid, row) =>
+    {
+        foreach (string sort in new[] { "Completion", "Queued", "Active" })
+        {
+            DataGridColumn column = grid.Columns.Single(column => column.SortMemberPath == sort);
+            Control cell = Assert.IsAssignableFrom<Control>(column.GetCellContent(row.DataContext!));
+            TextBlock[] numbers = cell is TextBlock value ? [value]
+                : cell.GetVisualDescendants().OfType<TextBlock>().Where(text => text.Classes.Contains("tnum")).ToArray();
+            Assert.Equal(sort == "Completion" ? 3 : 1, numbers.Length);
+            foreach (TextBlock number in numbers)
+            {
+                Assert.Contains("tnum", number.Classes);
+                double centre = number.TranslatePoint(new Point(0, number.Bounds.Height / 2), row)!.Value.Y;
+                Assert.InRange(centre, row.Bounds.Height / 2 - 1, row.Bounds.Height / 2 + 1);
+            }
+            if (sort == "Completion")
+            {
+                ProgressBar bar = Assert.Single(cell.GetVisualDescendants().OfType<ProgressBar>());
+                double barTop = bar.TranslatePoint(default, row)!.Value.Y;
+                double numbersBottom = numbers[0].TranslatePoint(new Point(0, numbers[0].Bounds.Height), row)!.Value.Y;
+                Assert.InRange(barTop - numbersBottom, 1, 3);
+                Assert.Equal(4, bar.Bounds.Height);
+            }
+        }
+    });
+
+    private static void WithTransferRow(Action<DataGrid, DataGridRow> check) =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            BooruReviewTestPlatform.Resize(fixture.Window, 1920);
+            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(3)]);
+            var row = Assert.Single(fixture.Threads.GetVisualDescendants().OfType<DataGridRow>(),
+                candidate => candidate.IsEffectivelyVisible && ReferenceEquals(candidate.DataContext, fixture.Window.VisibleThreads.Single()));
+            check(fixture.Threads, row);
+            return Task.CompletedTask;
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
 
     [Fact]
     public void DownloadSearchAlignsWithTheTableAndStatusFiltersStayInTheirFlyout()

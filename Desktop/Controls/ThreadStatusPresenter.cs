@@ -63,7 +63,7 @@ internal static class ThreadStatusPresenter
 
         ThreadStatusPresentation unpaused = PresentWatch(row);
         ThreadStatusPresentation status = paused
-            ? new(ThreadStatusKind.Paused, ThreadStatusTone.Active, "pause", T("paused"),
+            ? new(ThreadStatusKind.Paused, ThreadStatusTone.Quiet, "pause", Texts.T("work.paused"),
                 unpaused.IsProblem ? unpaused.NoteLine1 : T("pausedNote")) : unpaused;
         return status with { Tip = Join(status.NoteLine1, Endgame(row.Snapshot)) };
     }

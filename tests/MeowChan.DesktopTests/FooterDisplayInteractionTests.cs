@@ -243,8 +243,31 @@ public sealed class FooterDisplayInteractionTests
                         Assert.Equal(default, footer.BorderThickness);
                         Assert.Equal(4d, buttons.Spacing);
                         Rect mode = BoundsIn(modes, footer);
-                        if (width < 1100) Assert.Equal(72d, mode.Width);
-                        else Assert.True(mode.Width >= 140);
+                        var selection = Assert.Single(modes.GetVisualDescendants().OfType<ContentPresenter>(),
+                            part => part.Name == "ContentPresenter" && ReferenceEquals(part.TemplatedParent, modes));
+                        string modeLabel = Texts.T("mode." + workspaceMode.ToLowerInvariant());
+                        Assert.Equal(Texts.T("shell.mode") + " · " + modeLabel, ToolTip.GetTip(modes));
+                        if (width < 1100)
+                        {
+                            Assert.Equal(40d, mode.Width);
+                            IconGlyph icon = Assert.IsType<IconGlyph>(selection.Child);
+                            Assert.True(icon.IsEffectivelyVisible);
+                            Assert.Equal("columns", icon.Role);
+                            Rect glyph = BoundsIn(icon, footer);
+                            Assert.True(mode.Contains(glyph));
+                            Assert.InRange(glyph.Center.X, mode.Center.X - 1, mode.Center.X + 1);
+                            Assert.False(Assert.Single(modes.GetVisualDescendants().OfType<IconGlyph>(),
+                                part => part.Name == "DropDownGlyph").IsEffectivelyVisible);
+                        }
+                        else
+                        {
+                            Assert.True(mode.Width >= 140);
+                            TextBlock label = Assert.IsType<TextBlock>(selection.Child);
+                            Assert.Equal(modeLabel, label.Text);
+                            Assert.Equal(TextTrimming.None, label.TextTrimming);
+                            Assert.True(mode.Contains(BoundsIn(label, footer)));
+                            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+                        }
                         double modeRight = footer.Bounds.Width - footer.Padding.Right;
                         Assert.InRange(mode.Right, modeRight - 1, modeRight + 1);
 

@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -68,6 +69,21 @@ public sealed class ThreadStatusHeaderTests
             Assert.Equal(expectedName, AutomationProperties.GetName(reader.MenuButton));
             Assert.Contains(MenuItems(Assert.IsType<ContextMenu>(reader.CreateMenu?.Invoke())),
                 item => AutomationProperties.GetAutomationId(item) == "thread.details");
+
+            fixture.SetSessionPaused(true);
+            Publish(watching);
+            Assert.Equal(ThreadStatusKind.Paused, reader.Presentation?.Kind);
+            Assert.Equal(reader.Presentation, inspector.Presentation);
+            Assert.EndsWith(" · " + reader.Label, Assert.Single(window.VisibleThreads).Status);
+            var origin = fixture.Find<TextBlock>("InspectorSource");
+            Color originColor = Assert.IsAssignableFrom<ISolidColorBrush>(origin.Foreground).Color;
+            foreach (ThreadStatus status in new[] { inspector, reader })
+            {
+                Assert.Equal(FontWeight.Normal, status.LabelControl.FontWeight);
+                Assert.Equal(originColor, Assert.IsAssignableFrom<ISolidColorBrush>(status.LabelControl.Foreground).Color);
+            }
+            fixture.SetSessionPaused(false);
+            Publish(watching);
 
             foreach (int width in new[] { 1920, 1380, 900, 640 })
             {

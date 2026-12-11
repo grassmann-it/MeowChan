@@ -1060,8 +1060,11 @@ public partial class MainWindow
 
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             bool compact = width < FooterMetric("Workspace.Footer.CompactModeBreakpoint");
-            footer.Classes.Set("footer-compact", compact);
-            footer.Classes.Set("footer-narrow", width < FooterMetric("Workspace.Footer.NarrowModeBreakpoint"));
+            if (modes.Classes.Contains("view-icon-only") != compact)
+            {
+                modes.Classes.Set("view-icon-only", compact);
+                RefreshWorkspaceModeSelectionPresentation(modes);
+            }
             double bandInner = width - footer.Padding.Left - footer.Padding.Right;
             modes.Measure(Size.Infinity);
             double rightReservation = modes.DesiredSize.Width + WorkspaceBandGrid.ColumnSpacing;

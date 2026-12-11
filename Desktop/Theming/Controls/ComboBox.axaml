@@ -198,7 +198,7 @@
                             PlaceholderText="{TemplateBinding PlaceholderText}"
                             IsVisible="{TemplateBinding IsEditable}" />
 
-                        <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto">
+                        <Grid Name="SelectorGlyph" Grid.Column="1" ColumnDefinitions="Auto,Auto">
                             <Border Name="GlyphSlotWidth" />
                             <Border Grid.Column="1" Width="{DynamicResource Workspace.Space.12}" />
                             <controls:IconGlyph Name="DropDownGlyph">
