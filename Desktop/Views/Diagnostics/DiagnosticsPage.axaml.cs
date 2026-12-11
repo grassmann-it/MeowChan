@@ -411,6 +411,13 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     private void RefreshSelection(DataGrid? focusFallback = null, Avalonia.Input.NavigationMethod? focusMethod = null)
     {
         DiagnosticEntry? selected = Selected;
+        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        if (selected == null && (detailPane.IsKeyboardFocusWithin || grip.IsFocused))
+        {
+            Control focusTarget = focusFallback is { IsEffectivelyVisible: true } ? focusFallback : DiagnosticGrid;
+            focusTarget.Focus(focusMethod ?? MeowChan.Desktop.Controls.WorkspaceFocusInput.Current);
+        }
         TextBlock hint = this.FindControl<TextBlock>("DiagnosticSelectionHint")!;
         bool showSelectionGone = selected == null && _diagnosticSelectionRemoved;
         hint.Text = showSelectionGone ? Texts.T("diagnostics.selectionGone") : string.Empty;
@@ -426,15 +433,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         details.Text = selected?.Details ?? string.Empty;
         details.IsVisible = selected != null;
         AutomationProperties.SetName(details, selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
-        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
-        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
-        bool detailHadFocus = selected == null && (detailPane.IsVisible && detailPane.IsKeyboardFocusWithin || grip.IsFocused);
         detailPane.IsVisible = selected != null;
-        if (detailHadFocus)
-        {
-            Control focusTarget = focusFallback is { IsEffectivelyVisible: true } ? focusFallback : DiagnosticGrid;
-            focusTarget.Focus(focusMethod ?? MeowChan.Desktop.Controls.WorkspaceFocusInput.Current);
-        }
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
         copy.IsEnabled = !_ended && _copy != null && selected != null;
         ToolTip.SetShowOnDisabled(copy, true);
