@@ -372,7 +372,6 @@ public partial class MainWindow
         RefreshWorkspaceModeDescriptions();
         RefreshWorkViewNotice();
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
-        ToolTip.SetTip(WorkspaceModeComboBox, Texts.T("shell.mode"));
         LocalizeInspectorActions();
         LocalizeDownloadsDetailsDock();
         LocalizeDownloadsDockLayout();

@@ -56,9 +56,8 @@ internal static class LanguageSwitchFooterChecks
                 if (switchWhileOpen) await OpenModeDropdownAsync(modes);
 
                 Texts.SetLanguage(language);
-                string expectedMode = ExpectedModeLabel(modes);
                 await Program.WaitUntilAsync(() => Texts.Language == language
-                    && VisibleModeSelectionText(modes).SequenceEqual(new[] { expectedMode }));
+                    && ModeSelectionIsCurrent(modes));
 
                 if (switchWhileOpen)
                 {
@@ -67,7 +66,7 @@ internal static class LanguageSwitchFooterChecks
                     modes.IsDropDownOpen = false;
                     await Program.WaitUntilAsync(() => !modes.IsDropDownOpen
                         && modes.Items.OfType<ComboBoxItem>().All(item => item.Content is string)
-                        && VisibleModeSelectionText(modes).SequenceEqual(new[] { ExpectedModeLabel(modes) }));
+                        && ModeSelectionIsCurrent(modes));
                 }
                 else
                 {
@@ -79,7 +78,7 @@ internal static class LanguageSwitchFooterChecks
                     modes.IsDropDownOpen = false;
                     await Program.WaitUntilAsync(() => !modes.IsDropDownOpen
                         && modes.Items.OfType<ComboBoxItem>().All(item => item.Content is string)
-                        && VisibleModeSelectionText(modes).SequenceEqual(new[] { ExpectedModeLabel(modes) }));
+                        && ModeSelectionIsCurrent(modes));
                 }
 
                 RequireClosedModeSelection(modes);
@@ -218,12 +217,23 @@ internal static class LanguageSwitchFooterChecks
             .OfType<string>();
     }
 
+    private static bool ModeSelectionIsCurrent(ComboBox modes)
+    {
+        string expected = ExpectedModeLabel(modes);
+        if (!Equals(ToolTip.GetTip(modes), Texts.T("shell.mode") + " · " + expected)) return false;
+        if (!modes.Classes.Contains("view-icon-only"))
+            return VisibleModeSelectionText(modes).SequenceEqual(new[] { expected });
+        return !VisibleModeSelectionText(modes).Any()
+            && modes.GetVisualDescendants().OfType<IconGlyph>()
+                .Count(icon => icon.IsEffectivelyVisible && icon.Role == "columns") == 1;
+    }
+
     private static async Task OpenModeDropdownAsync(ComboBox modes)
     {
         modes.IsDropDownOpen = true;
         await Program.WaitUntilAsync(() => modes.IsDropDownOpen && modes.Items.OfType<ComboBoxItem>()
             .All(item => item.IsAttachedToVisualTree() && item.Bounds.Width > 0)
-            && VisibleModeSelectionText(modes).SequenceEqual(new[] { ExpectedModeLabel(modes) }));
+            && ModeSelectionIsCurrent(modes));
     }
 
     private static async Task CheckModeReopenAsync(MainWindow window, ComboBox modes)
@@ -265,7 +275,7 @@ internal static class LanguageSwitchFooterChecks
     {
         Require(modes.IsDropDownOpen, "The workspace mode dropdown closed unexpectedly.");
         string selected = ExpectedModeLabel(modes);
-        Require(VisibleModeSelectionText(modes).SequenceEqual(new[] { selected }),
+        Require(ModeSelectionIsCurrent(modes),
             $"The open workspace mode selection box was stale in {Texts.Language}: expected {selected}.");
         string sameSession = Texts.T("mode.sameSession");
         foreach (ComboBoxItem item in modes.Items.OfType<ComboBoxItem>())
@@ -300,7 +310,7 @@ internal static class LanguageSwitchFooterChecks
         string expected = ExpectedModeLabel(modes);
         Require(modes.Items.OfType<ComboBoxItem>().All(item => item.Content is string),
             "A closed mode selector retained open detail content.");
-        Require(VisibleModeSelectionText(modes).SequenceEqual(new[] { expected }),
+        Require(ModeSelectionIsCurrent(modes),
             $"The closed workspace mode selection box was stale in {Texts.Language}: expected {expected}; rendered [{string.Join(", ", VisibleModeSelectionText(modes))}].");
         Require(AutomationProperties.GetName(modes) == Texts.T("shell.mode"),
             "The workspace mode selector kept a stale accessible name.");

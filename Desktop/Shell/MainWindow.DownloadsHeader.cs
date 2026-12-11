@@ -214,13 +214,24 @@ public partial class MainWindow
         CopyListUrlsStatus.Text = null;
     }
 
-    internal static void RefreshWorkspaceModeSelectionPresentation(ComboBox modes) =>
-        // The selector has a fixed width in the footer: a long view name ("Zaawansowany", "Расширенный") ends in an ellipsis instead of
-        // running under the drop-down arrow (narrow-window sweep, 16.11.2026); the full name is the item's own text in the open list.
-        modes.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
-        {
-            Text = WorkspaceModeSelectionText(value), TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis
-        });
+    internal static void RefreshWorkspaceModeSelectionPresentation(ComboBox modes)
+    {
+        modes.SelectionBoxItemTemplate = modes.Classes.Contains("view-icon-only")
+            ? new FuncDataTemplate<object>((_, _) =>
+            {
+                var icon = new IconGlyph { Role = "columns" };
+                icon.Bind(IconGlyph.ForegroundProperty, modes.GetObservable(ComboBox.ForegroundProperty));
+                return icon;
+            })
+            : new FuncDataTemplate<object>((value, _) => new TextBlock { Text = WorkspaceModeSelectionText(value) });
+    }
+
+    private static void RefreshWorkspaceModeTooltip(ComboBox modes)
+    {
+        string title = Texts.T("shell.mode");
+        ToolTip.SetTip(modes, WorkspaceModeSelectionText(modes.SelectedItem) is { Length: > 0 } selected
+            ? title + " · " + selected : title);
+    }
 
     private static string? WorkspaceModeSelectionText(object? value) => value switch
     {
@@ -253,6 +264,7 @@ public partial class MainWindow
         // The selected item object stays the same when its label is localized. Avalonia
         // can keep its cached selection box content until the template changes.
         RefreshWorkspaceModeSelectionPresentation(modes);
+        RefreshWorkspaceModeTooltip(modes);
     }
 
     private void RefreshWorkspaceModeDescriptions() => ApplyWorkspaceModeDescriptions(WorkspaceModeComboBox);

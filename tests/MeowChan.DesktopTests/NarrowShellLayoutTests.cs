@@ -331,14 +331,24 @@ public sealed class NarrowShellLayoutTests : IDisposable
             Source("Desktop/WorkspaceStyles.axaml"));
     }
 
-    [Fact]
-    public void TheFixedWidthViewSelectorTrimsItsName()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheViewSelectorUsesTheFullNameOrAnIcon(bool compact)
     {
         ComboBox modes = new();
+        modes.Classes.Set("view-icon-only", compact);
         MainWindow.RefreshWorkspaceModeSelectionPresentation(modes);
         ContentPresenter box = new() { Content = new ComboBoxItem { Tag = "Advanced", Content = "Advanced" }, ContentTemplate = modes.SelectionBoxItemTemplate };
         box.UpdateChild();
-        Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, Assert.IsType<TextBlock>(box.Child).TextTrimming);
+        if (compact)
+            Assert.Equal("columns", Assert.IsType<IconGlyph>(box.Child).Role);
+        else
+        {
+            TextBlock label = Assert.IsType<TextBlock>(box.Child);
+            Assert.Equal(Texts.T("mode.advanced"), label.Text);
+            Assert.Equal(Avalonia.Media.TextTrimming.None, label.TextTrimming);
+        }
     }
 
     [Fact]

@@ -1503,6 +1503,7 @@ public partial class MainWindow : Window
     {
         WorkspaceModeComboBox.SelectionChanged += async (sender, e) =>
         {
+            RefreshWorkspaceModeTooltip(WorkspaceModeComboBox);
             if (_updatingWorkspacePreferences) return;
             if (!_restoreCompleted || WorkspaceCommandBusy)
             {

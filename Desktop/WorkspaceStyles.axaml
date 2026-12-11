@@ -1366,8 +1366,6 @@
         <x:Double x:Key="Workspace.Footer.TabMinInset">8</x:Double>
         <x:Double x:Key="Workspace.Footer.CompactModeBreakpoint">1100</x:Double>
         <x:Double x:Key="Workspace.Footer.ModeMinWidth">140</x:Double>
-        <x:Double x:Key="Workspace.Footer.CompactModeWidth">72</x:Double>
-        <x:Double x:Key="Workspace.Footer.NarrowModeBreakpoint">380</x:Double>
         <Thickness x:Key="Workspace.Inset.WorkArea">8,0,8,8</Thickness>
         <Thickness x:Key="Workspace.Inset.WorkAreaSide">8,0</Thickness>
         <Thickness x:Key="Workspace.FocusRing.InsetThickness">2</Thickness>
@@ -1709,12 +1707,17 @@
     <Style Selector="Border.footer-band > Grid > ComboBox.footer-mode">
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Footer.ModeMinWidth}" />
     </Style>
-    <Style Selector="Border.footer-band.footer-compact > Grid > ComboBox.footer-mode">
+    <Style Selector="Border.footer-band > Grid > ComboBox.footer-mode.view-icon-only">
         <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
-        <Setter Property="Width" Value="{StaticResource Workspace.Footer.CompactModeWidth}" />
-    </Style>
-    <Style Selector="Border.footer-band.footer-narrow > Grid > ComboBox.footer-mode">
         <Setter Property="Width" Value="{DynamicResource Workspace.Layout.Band.Footer}" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox.footer-mode.view-icon-only /template/ Grid#SelectorGlyph">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ComboBox.footer-mode.view-icon-only /template/ Grid#SelectorGrid">
+        <Setter Property="ColumnSpacing" Value="0" />
     </Style>
     <Style Selector="Button.nav">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
