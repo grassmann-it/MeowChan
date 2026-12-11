@@ -1208,30 +1208,59 @@ public partial class MainWindow
 
     private void OnMediaNavigationClick(object? sender, RoutedEventArgs e)
     {
+        WorkspacePage previous = _selectedPage;
         ToolsNavigationButton.Flyout?.Hide();
-        if (NavigateWorkspace(WorkspacePage.Media)) RecordStartupInputAccepted(WorkspacePage.Media);
+        if (!NavigateWorkspace(WorkspacePage.Media)) return;
+        RecordStartupInputAccepted(WorkspacePage.Media);
+        QueueFooterContentFocus(previous, WorkspacePage.Media);
     }
 
     // The page is built on first use (EnsureTaggingPage), so the footer, More and ⋯ entries go through ShowTaggingPage.
     private void OnTaggingNavigationClick(object? sender, RoutedEventArgs e)
     {
+        WorkspacePage previous = _selectedPage;
         ToolsNavigationButton.Flyout?.Hide();
-        ShowTaggingPage();
-        if (_selectedPage == WorkspacePage.Tagging) RecordStartupInputAccepted(WorkspacePage.Tagging);
+        if (!ShowTaggingPage()) return;
+        RecordStartupInputAccepted(WorkspacePage.Tagging);
+        QueueFooterContentFocus(previous, WorkspacePage.Tagging);
     }
 
     private void OnArchiveNavigationClick(object? sender, RoutedEventArgs e)
     {
+        WorkspacePage previous = FooterSelectedPage;
         ToolsNavigationButton.Flyout?.Hide();
         if (LargeReaderHasMediaOrigin && _gallery == null)
         {
             if (!CanSelectPage(WorkspacePage.Archive) || _archivePage?.IsReaderDialogOpen == true) return;
             CloseLargeReader();
             ForgetMediaReturn();
-            RecordStartupInputAccepted(WorkspacePage.Archive);
-            return;
         }
-        if (NavigateWorkspace(WorkspacePage.Archive)) RecordStartupInputAccepted(WorkspacePage.Archive);
+        else if (!NavigateWorkspace(WorkspacePage.Archive)) return;
+        RecordStartupInputAccepted(WorkspacePage.Archive);
+        QueueFooterContentFocus(previous, WorkspacePage.Archive);
+    }
+
+    private void QueueFooterContentFocus(WorkspacePage previous, WorkspacePage page)
+    {
+        if (previous == page || WorkspaceFocusInput.Current != NavigationMethod.Pointer) return;
+        int revision = _mediaPageNavigationRevision;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || _selectedPage != page || revision != _mediaPageNavigationRevision || _largeReaderOpen || _gallery != null
+                || FocusManager?.GetFocusedElement() != null && !WorkspaceNavigation.IsKeyboardFocusWithin) return;
+            switch (page)
+            {
+                case WorkspacePage.Media when _mediaPage?.FocusGridNow(NavigationMethod.Pointer) == true:
+                case WorkspacePage.Archive when _archivePage?.ThreadListFocusTarget.Focus(NavigationMethod.Pointer) == true:
+                    break;
+                case WorkspacePage.Tagging when _taggingPage != null:
+                    _taggingPage.FocusContent();
+                    break;
+                default:
+                    FocusWorkspaceContent(NavigationMethod.Pointer);
+                    break;
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnRulesNavigationClick(object? sender, RoutedEventArgs e)
