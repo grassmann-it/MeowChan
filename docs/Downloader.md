@@ -91,9 +91,9 @@ The desktop supplies a SQLite `WorkStateStore` independently of post capture.
 
 | Failure | Automatic outer attempts |
 | --- | --- |
-| Media HTTP 404 | Earliest pauses of 15/30/60/120/240 minutes after successive failures, then at least 240 minutes. No immediate confirmation retry. |
+| Media HTTP 404/410 | Up to the configured number of automatic retries (default 2). The delays are 15, 30, 60, 120, then 240 minutes for each further retry. Once the budget is used, work expires with the source marked as removed. Missing archived media and work past the source-end deadline expire immediately. |
 | Temporary network/body or exhausted HTTP header policy | At most three outer attempts per episode, with at least 1 then 5 minutes before attempts 2 and 3; then intervention. |
-| 410, 401/403, storage/rights/integrity failures | Automatic work suspended; correct the cause and explicitly retry. |
+| 401/403, storage/rights/integrity failures | Automatic work suspended; correct the cause and explicitly retry. |
 | Requested cancellation | No new transfer-failure attempt. |
 
 Inner 429/5xx header handling remains bounded to three requests per outer attempt;
