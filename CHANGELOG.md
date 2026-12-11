@@ -11,7 +11,10 @@
   close the stage. **←** and **→** move across row boundaries. Right-click a
   tile or the stage for the full media menu, including rating and tagging,
   export, file and path copying, and opening the associated post when available.
-  The dock moves below Downloads in narrow windows. The redesigned **Info**
+  Drag the details header or use its menu to dock on the left, right, or
+  below the list. When docked left, the media stage sits outside the posts or
+  media grid. Automatic placement moves the dock below Downloads in narrow
+  windows. The redesigned **Info**
   tab shows watch status, source and storage details. Thread Info gives direct
   access to Gallery, Archive and HTML export. Board Info shows download rules,
   and Booru watcher Info shows findings and the last check report.

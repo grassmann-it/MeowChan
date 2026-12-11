@@ -433,7 +433,7 @@ public partial class MainWindow
     {
         RefreshInspectorLocalPreviewMenu();
         OpenInspectorSplitSettings();
-        InspectorDockSizeSettings.IsVisible = _config.ThreadPreviewPlacement != ThreadPreviewPlacement.Right;
+        InspectorDockSizeSettings.IsVisible = _config.ThreadPreviewPlacement is not (ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left);
         InspectorDockSizeLabel.Text = Texts.T("detail.dock.sizeSetting");
         InspectorDockSizeChoice.ItemsSource = Enum.GetValues<DetailsDockSize>().Select(DownloadsDetailsSizeLabel).ToArray();
         InspectorDockSizeChoice.SelectedIndex = (int)_config.DownloadsDetailsDockSize;
@@ -543,7 +543,7 @@ public partial class MainWindow
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
         bool editGeometry = !_config.DownloadsLayoutLocked;
-        bool editBottom = editGeometry && _config.ThreadPreviewPlacement != ThreadPreviewPlacement.Right;
+        bool editBottom = editGeometry && _config.ThreadPreviewPlacement is not (ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left);
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
         InspectorDetailTab startup = (InspectorDetailTab)InspectorStartupTabChoice.SelectedIndex;
         bool watcher = IsDownloadsWatcherTab;

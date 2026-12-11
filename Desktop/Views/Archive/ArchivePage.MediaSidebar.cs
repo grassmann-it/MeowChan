@@ -574,14 +574,15 @@ public partial class ArchivePage
         splitter.IsEnabled = !media.SidebarLayoutLocked;
         splitter.IsVisible = shown && !media.SidebarLayoutLocked;
         sidebar.ConfigureInfo(media);
-        int sidebarColumn = media.SidebarRight ? 2 : 0, postsColumn = media.SidebarRight ? 0 : 2;
+        bool onRight = PanelDockAvailability.UseRightSide(media.SidebarRight);
+        int sidebarColumn = onRight ? 2 : 0, postsColumn = onRight ? 0 : 2;
         ColumnDefinitions columns = host.ColumnDefinitions;
         ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
         double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, media.ContentMinimumWidth);
         double width = Math.Min(media.SidebarWidth, maximum);
         double bottomContentMinimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
             Math.Max(0, (large ? host.Bounds.Height : availableHeight) - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-        if (!force && shown == _mediaSidebarShown && atBottom == _mediaSidebarAtBottom && media.SidebarRight == _mediaSidebarRight
+        if (!force && shown == _mediaSidebarShown && atBottom == _mediaSidebarAtBottom && onRight == _mediaSidebarRight
             && (!shown || (atBottom
                 ? dockPlan.BottomHeight == dockState.AppliedBottomHeight
                     && host.RowDefinitions[large ? 0 : 1].MinHeight == bottomContentMinimum
@@ -591,14 +592,14 @@ public partial class ArchivePage
             return;
         }
         bool dockEdgeChanged = shown && _mediaSidebarShown
-            && (atBottom != _mediaSidebarAtBottom || onSide && media.SidebarRight != _mediaSidebarRight);
+            && (atBottom != _mediaSidebarAtBottom || onSide && onRight != _mediaSidebarRight);
         Func<Task>? keepReaderScroll = dockEdgeChanged && !ArchiveMediaTab.IsSelected
             ? CaptureReaderCountLayoutCorrection() : null;
         (int Index, double Offset)? keepMediaTileAnchor = dockEdgeChanged && ArchiveMediaTab.IsSelected && _mediaTiles
             ? TilePanel()?.CaptureAnchor() : null;
         var keepMediaGridAnchor = dockEdgeChanged && ArchiveMediaTab.IsSelected && !_mediaTiles
             ? CaptureMediaGridViewport(ArchiveMediaGrid) : null;
-        _mediaSidebarRight = media.SidebarRight;
+        _mediaSidebarRight = onRight;
         if (atBottom)
         {
             dockState.AppliedBottomHeight = dockPlan.BottomHeight;

@@ -1,11 +1,10 @@
 using System;
 using MeowChan.Desktop;
-
-using MeowChan.Desktop;
+using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan;
 
-internal enum ThreadPreviewSlot { None, Right, Bottom }
+internal enum ThreadPreviewSlot { None, Right, Bottom, Left }
 
 internal static class ThreadPreviewRules
 {
@@ -19,10 +18,13 @@ internal static class ThreadPreviewRules
         bool? wasOnSide = null) =>
         !detailsOpen ? ThreadPreviewSlot.None : placement switch
         {
-            ThreadPreviewPlacement.Bottom => ThreadPreviewSlot.Bottom,
-            ThreadPreviewPlacement.Right => ThreadPreviewSlot.Right,
-            _ => AdaptiveMediaDockRules.FitsOnSide(windowWidth, NarrowWidth, HardSideWidth, wasOnSide)
-                ? ThreadPreviewSlot.Right : ThreadPreviewSlot.Bottom
+            ThreadPreviewPlacement.Left when PanelDockAvailability.Allows(PanelDragEdge.Left) => ThreadPreviewSlot.Left,
+            ThreadPreviewPlacement.Bottom when PanelDockAvailability.Allows(PanelDragEdge.Bottom) => ThreadPreviewSlot.Bottom,
+            ThreadPreviewPlacement.Right when PanelDockAvailability.Allows(PanelDragEdge.Right) => ThreadPreviewSlot.Right,
+            _ when PanelDockAvailability.Allows(PanelDragEdge.Right)
+                && (!PanelDockAvailability.Allows(PanelDragEdge.Bottom)
+                    || AdaptiveMediaDockRules.FitsOnSide(windowWidth, NarrowWidth, HardSideWidth, wasOnSide)) => ThreadPreviewSlot.Right,
+            _ => PanelDockAvailability.Allows(PanelDragEdge.Bottom) ? ThreadPreviewSlot.Bottom : ThreadPreviewSlot.None
         };
 
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch

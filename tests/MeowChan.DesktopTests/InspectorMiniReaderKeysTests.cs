@@ -3655,6 +3655,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [Theory]
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
+    [InlineData(ThreadPreviewPlacement.Left)]
     public Task F6CyclesDownloadsListDockAndPlayingStageInBothDirections(ThreadPreviewPlacement placement) =>
         RunAsync(async (window, downloads, _) =>
         {
@@ -3677,6 +3678,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             object? thread = downloads.Threads.SelectedItem;
             Rect dockBounds = dock.Bounds;
             Assert.StartsWith(Texts.T("detail.stage"), AutomationProperties.GetName(stage));
+            if (placement == ThreadPreviewPlacement.Left)
+            {
+                Assert.Equal(0, Grid.GetColumn(dock));
+                Assert.Equal(0, Grid.GetColumn(downloads.Find<Grid>("InspectorMediaStageHost")));
+                Assert.Equal(2, Grid.GetColumn(grid));
+            }
 
             Assert.True(downloads.Threads.Focus());
             Expect(KeyModifiers.None, dockTab, stage, downloads.Threads);

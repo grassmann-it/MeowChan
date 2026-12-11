@@ -494,7 +494,7 @@ public sealed partial class MediaPage
         _tagSidebar.Margin = right ? new Thickness(0, 0, SidebarMargin, density.MediaGridGap)
             : new Thickness(SidebarMargin, 0, 0, density.MediaGridGap);
 
-        bool panelRight = plan.PanelSide == MediaPanelSide.Right;
+        bool panelRight = PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right);
         int panelColumn = panelAtBottom ? 0 : (panelRight ? 2 : 0);
         int surfaceColumn = panelAtBottom ? 0 : (panelRight ? 0 : 2);
         // The handle owns the gap when the tag list adjoins the panel.

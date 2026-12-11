@@ -80,6 +80,8 @@ public sealed partial class TaggingPage
     internal QuickSettingsHost? SidebarVideoSettings { get; init; }
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecutePanelDecisionAsync { get; set; }
     internal ToggleButton PanelToggle => _panelToggle;
+    internal Control ListPaneFocusTarget => ActiveList;
+    internal ReaderMediaSidebar? DetailsPaneFocusTarget => _taggingPanel;
     internal ReaderMediaSidebar? PanelForTests => _taggingPanel;
     internal PanelResizeGrip PanelResizeGrip => _panelHandle;
     internal bool IsPanelShown => !_queueWork.Ended && _taggingPanel is { IsEffectivelyVisible: true };
@@ -310,7 +312,7 @@ public sealed partial class TaggingPage
         _panelCollapsedByHeight = measured && !dockPlan.IsShown && dockPlan.CollapsedByHeight;
 
         bool wasVisible = _taggingPanel?.IsVisible == true;
-        bool right = TaggingPanelSide(layout) == MediaPanelSide.Right;
+        bool right = PanelDockAvailability.UseRightSide(TaggingPanelSide(layout) == MediaPanelSide.Right);
         int pane = atBottom ? 0 : (right ? 2 : 0);
         bool dockEdgeChanged = visible && wasVisible
             && (atBottom != _panelAtBottom || _taggingPanel is { } currentPanel && Grid.GetColumn(currentPanel) != pane);

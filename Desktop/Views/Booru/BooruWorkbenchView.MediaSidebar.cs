@@ -54,6 +54,7 @@ internal sealed partial class BooruWorkbenchView
     private AdaptivePanelDock? _sidebarDock;
     private bool _mediaSidebarLayoutLocked;
     private bool _sidebarAtBottom;
+    private bool _sidebarAtLeft;
     private bool _sidebarCollapsedByWidth;
     private bool _sidebarCollapsedByHeight;
     private readonly List<ContextMenuHost> _sidebarTagMenus = new();
@@ -86,12 +87,16 @@ internal sealed partial class BooruWorkbenchView
     internal Action<int>? SaveMediaSidebarWidth { get; set; }
     internal QuickSettingsHost? MediaSidebarSettings { get; set; }
 
+    internal Control DetailsPaneFocusTarget => _mediaSidebar.Close;
+    internal Control DetailsPaneFocusScope => _mediaSidebarColumn;
+    internal Control? ResultsPaneFocusScope => _mediaHitsHost;
+
     internal bool IsMediaSidebarShown => _mediaSidebar.IsVisible;
     internal bool IsMediaSidebarAtBottom => _sidebarAtBottom;
     internal bool IsMediaSidebarCollapsedByWidth => _sidebarCollapsedByWidth;
     internal bool IsMediaSidebarCollapsedByHeight => _sidebarCollapsedByHeight;
     internal MediaSidebarPlacement MediaSidebarPlacement => _mediaSidebarPlacement;
-    private bool MediaSidebarOnLeft => _mediaSidebarPlacement == MediaSidebarPlacement.Left;
+    private bool MediaSidebarOnLeft => !PanelDockAvailability.UseRightSide(_mediaSidebarPlacement != MediaSidebarPlacement.Left);
     internal int MediaSidebarDockHeight => _mediaSidebarDockHeight;
     internal PanelResizeGrip? MediaSidebarResizeGrip => _mediaHandle;
     internal bool TryCancelMediaSidebarDrag() => _sidebarDock?.TryCancel() == true;
@@ -493,13 +498,15 @@ internal sealed partial class BooruWorkbenchView
             && (_mediaSidebarColumn.IsKeyboardFocusWithin || _mediaHandle?.IsKeyboardFocusWithin == true)
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
         bool wasVisible = _mediaSidebar.IsVisible;
-        bool dockEdgeChanged = visible && wasVisible && atBottom != _sidebarAtBottom;
+        bool atLeft = visible && !atBottom && MediaSidebarOnLeft;
+        bool dockEdgeChanged = visible && wasVisible && (atBottom != _sidebarAtBottom || atLeft != _sidebarAtLeft);
         Vector? resultOffset = dockEdgeChanged && !gallery ? _resultScroll.Offset : null;
         Control? scrollAnchor = resultOffset is { Y: > 0 } previous && _tiles is { } tiles
             ? tiles.Children.FirstOrDefault(tile => tile.Bounds.Bottom > previous.Y)
             : null;
         double anchorTop = scrollAnchor?.Bounds.Top ?? 0;
         _sidebarAtBottom = atBottom;
+        _sidebarAtLeft = atLeft;
         _mediaSidebar.IsBottomDock = atBottom;
         _mediaSidebarColumn.IsVisible = _mediaSidebar.IsVisible = visible;
         // The post's download is visible exactly once: in the panel while it is shown, else on the gallery stage.

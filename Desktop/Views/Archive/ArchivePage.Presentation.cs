@@ -37,6 +37,7 @@ public partial class ArchivePage
     internal string ArchivePageName => Texts.T("nav.archive");
     internal Control ThreadListFocusScope => ArchiveListPane;
     internal Control ReaderPane => ArchiveReaderPane;
+    internal Control ReaderPaneOrderAnchor => ArchiveReaderContent;
     internal TabItem? ReaderTabFocusTarget => ArchiveContentTabs.SelectedItem as TabItem;
     internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible ? _thread?.DisplayTitle : null;
     internal event Action? ReaderWindowThreadTitleChanged;

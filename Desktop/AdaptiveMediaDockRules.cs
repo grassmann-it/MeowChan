@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan;
 
@@ -233,8 +234,11 @@ internal static class AdaptiveMediaDockRules
         if (!panelEnabled)
             return new(AdaptiveMediaDockSlot.None, CollapsedByWidth: false, CollapsedByHeight: false, BottomHeight: 0);
 
-        bool sideFits = FitsOnSide(hostWidth, nominalSideWidth, hardMinimumSideWidth, currentlyOnSide);
-        bool bottomFits = FitsAtBottom(availableHeight, contentMinimumHeight, currentlyAtBottom);
+        bool sideFits = PanelDockAvailability.SideAllowed
+            && FitsOnSide(hostWidth, nominalSideWidth, hardMinimumSideWidth, currentlyOnSide);
+        bool bottomFits = PanelDockAvailability.Allows(PanelDragEdge.Bottom)
+            && FitsAtBottom(availableHeight, contentMinimumHeight, currentlyAtBottom);
+        if (!PanelDockAvailability.AllowsPlacement(placement)) placement = MediaSidebarPlacement.Auto;
 
         return placement switch
         {
