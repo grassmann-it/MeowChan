@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -48,19 +50,29 @@ public sealed class StatusDeepLinkTests : IDisposable
     public void TheTrayLinesOpenTheStatisticsSegment() => DownloadWindowFixture.Run(fixture =>
     {
         MainWindow window = fixture.Window;
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo presenterField = typeof(MainWindow).GetField("_trayStats", privateInstance)!;
+        if (presenterField.GetValue(window) == null)
+            typeof(MainWindow).GetMethod("AddTrayStatsItems", privateInstance)!.Invoke(window, [new NativeMenu()]);
+        var presenter = Assert.IsType<TrayStatsPresenter>(presenterField.GetValue(window));
+        window.SessionHost.Config.StatsTrayMenu = true;
+        presenter.Refresh();
+        NativeMenuItem line = presenter.Items[0];
+        MethodInfo click = typeof(NativeMenuItem).GetMethod("INativeMenuItemExporterEventsImplBridge.RaiseClicked", privateInstance)!;
+
         Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
         window.Hide();
         FieldInfo shutdown = typeof(MainWindow).GetField("_shutdownRunning", BindingFlags.Instance | BindingFlags.NonPublic)!;
         shutdown.SetValue(window, true);
         try
         {
-            fixture.CallWindow("ShowStatisticsFromTray");
+            click.Invoke(line, null);
             Assert.False(window.IsVisible);
             Assert.True(window.DiagnosticsSegmentShown);
         }
         finally { shutdown.SetValue(window, false); }
 
-        fixture.CallWindow("ShowStatisticsFromTray");
+        click.Invoke(line, null);
         Assert.True(window.IsVisible);
         Assert.True(window.StatisticsSegmentShown);
         return Task.CompletedTask;
