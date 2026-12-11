@@ -260,14 +260,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         RowDefinitions = new RowDefinitions("*,Auto"),
         IsVisible = false
     };
-    private readonly TextBlock _stageCaption = new()
-    {
-        Name = "SimilarPhotosStageCaption",
-        Classes = { "workspace-meta" },
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
-        TextTrimming = TextTrimming.CharacterEllipsis,
-        IsVisible = false
-    };
+    // r93: the shared stage bar replaces the caption line: ‹ position › · ⤢ (open the match); file and location are the position's tip.
+    private readonly MediaStageBar _stageBar = new("SimilarPhotosStageBar", "SimilarPhotosStage");
+    private readonly Button _stageOpen = new() { Name = "SimilarPhotosStageOpen" };
     private readonly ReaderMediaSidebar _stage = new(frameOnly: true)
     {
         Name = "SimilarPhotosStage",
@@ -417,8 +412,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             shortcutContext: "dialog:similar-photos");
         _stage.FrameArea.Children.Insert(pictureIndex, _stagePreview);
         ConfigureStage();
-        Grid.SetRow(_stageCaption, 1);
-        _stagePane.Children.AddRange([_stage, _stageCaption]);
+        Grid.SetRow(_stageBar, 1);
+        _stagePane.Children.AddRange([_stage, _stageBar]);
         _listHost.Children.AddRange([_rowsPanel, _emptyPanel, _stageGrip, _stagePane]);
         Control body = DialogFrame.Body(_listHost);
         Control footer = DialogFooter.Build(_closeButton, status: _actionStatus, leading: [_refreshButton]);
@@ -446,13 +441,29 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     {
         AutomationProperties.SetAutomationId(_stage, _stage.Name!);
         AutomationProperties.SetAutomationId(_stageGrip, _stageGrip.Name!);
-        AutomationProperties.SetAutomationId(_stageCaption, _stageCaption.Name!);
+        _stage.UseDockStage();
+        _stage.SingleClickActs = true;
+        _stageOpen.Content = CommandBindings.Icon("gallery.open");
+        AutomationProperties.SetAutomationId(_stageOpen, _stageOpen.Name!);
+        _stageOpen.Click += (_, _) => ActivateSelectedMatch(compare: false);
+        _stageBar.Attach(MediaStageSlot.Enlarge, _stageOpen);
+        _stageBar.Step = step =>
+        {
+            if (_items.Length == 0) return;
+            _rowsPanel.SelectedIndex = Math.Clamp(_rowsPanel.SelectedIndex + step, 0, _items.Length - 1);
+            _rowsPanel.ScrollIntoView(_rowsPanel.SelectedIndex);
+        };
         SizeChanged += (_, _) => UpdateStageLayout();
         _listHost.SizeChanged += (_, _) => UpdateStageLayout();
         _rowsPanel.SelectionChanged += (_, _) => RequestStage();
         _rowsPanel.AddHandler(KeyDownEvent, OnStageKeyDown, RoutingStrategies.Tunnel);
         _stage.AddHandler(KeyDownEvent, OnStageKeyDown, RoutingStrategies.Tunnel);
-        _stage.PictureActivated += (_, _) => _stage.Focus(NavigationMethod.Pointer);
+        // r93: a click on the stage is one step larger (the match opens), as on every stage.
+        _stage.PictureActivated += (_, _) =>
+        {
+            if (_stage.Shown != null && ReferenceEquals(_stageMatch, _rowsPanel.SelectedItem))
+                ActivateSelectedMatch(compare: false);
+        };
         _stage.GalleryRequested += (_, _) =>
         {
             if (_stage.Shown != null && ReferenceEquals(_stageMatch, _rowsPanel.SelectedItem))
@@ -740,10 +751,14 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private void LocalizeStageCaption()
     {
-        _stageCaption.IsVisible = _stageMatch != null;
-        _stageCaption.Text = _stageMatch is { } item
+        string? caption = _stageMatch is { } item
             ? SimilarPhotoFormatting.FileText(item.Match.Entry) + " · " + SimilarPhotoFormatting.LocationText(item.Match.Entry)
-            : string.Empty;
+            : null;
+        int index = _stageMatch != null ? _rowsPanel.SelectedIndex + 1 : 0;
+        _stageBar.SetPosition(index, _items.Length, caption);
+        string open = Texts.T("phash.action.open");
+        ToolTip.SetTip(_stageOpen, open);
+        AutomationProperties.SetName(_stageOpen, open);
     }
 
     private void CancelStageLoad()
