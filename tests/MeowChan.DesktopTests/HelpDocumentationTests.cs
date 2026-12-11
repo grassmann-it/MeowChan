@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -967,7 +968,28 @@ public sealed class HelpDocumentationTests
         Assert.Contains("if (discard && !Editor.IsBusy) CloseWithoutAsking();", settings, StringComparison.Ordinal);
         Assert.True(HeaderBar.BackGap > 0 && HeaderBar.BackSpacing > 0);
 
-        HeaderBarContractTests.AssertDownloadsInspectorCloseOrder();
+        DownloadWindowFixture.Run(fixture =>
+        {
+            fixture.ShowThreads([DownloadWindowFixture.Thread(1)]);
+            fixture.Select(1);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.Layout();
+
+            Grid header = fixture.Find<Grid>("InspectorHeader");
+            StackPanel buttons = fixture.Find<StackPanel>("InspectorHeaderButtons");
+            Control dock = fixture.Find<Control>("DownloadsDetailsControls");
+            Button layout = fixture.Find<Button>("DownloadsDockLayoutButton");
+            Button close = fixture.Find<Button>("InspectorCloseButton");
+            Assert.Same(header, buttons.Parent);
+            Assert.Equal(1, Grid.GetColumn(buttons));
+            Assert.Equal(new Control[] { dock, layout, close }, buttons.Children);
+            Assert.True(close.IsEffectivelyVisible && close.IsEffectivelyEnabled);
+            Assert.True(close.TranslatePoint(default, header)!.Value.X > layout.TranslatePoint(default, header)!.Value.X);
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            fixture.Layout();
+            Assert.False(fixture.Find<Border>("WorkspaceInspector").IsVisible);
+            return Task.CompletedTask;
+        });
 
         // The Archive declares its ways back and preview close in the corresponding HeaderBar slots.
         string archive = Read("Desktop/Views/Archive/ArchivePage.axaml");
