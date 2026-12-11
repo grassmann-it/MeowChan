@@ -39,7 +39,7 @@ internal sealed partial class ReaderMediaSidebar
         _card[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         _frame.Background = Brushes.Transparent;
         FocusAdorner = _frame.FocusAdorner = null;
-        _stageFocus = new DockPictureChrome(PictureOverlayAspect, fillPicture: true)
+        _stageFocus = new DockPictureChrome(() => PictureIsStale ? null : PictureOverlayAspect(), fillPicture: true)
         {
             IsVisible = false, IsHitTestVisible = false, ZIndex = 5,
             Child = new Border
@@ -80,7 +80,7 @@ internal sealed partial class ReaderMediaSidebar
     private void RefreshStageFocus()
     {
         if (_stageFocus == null) return;
-        _stageFocus.IsVisible = _keyboardPictureFocus && _bitmap != null && !PictureIsStale;
+        _stageFocus.IsVisible = _keyboardPictureFocus;
         _stageFocus.InvalidateArrange();
     }
 

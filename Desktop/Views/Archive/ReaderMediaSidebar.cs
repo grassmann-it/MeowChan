@@ -808,6 +808,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         string title = Texts.T(TitleKey);
         AutomationProperties.SetName(this, title);
+        AutomationProperties.SetName(_frame, title);
         if (_frameOnly && !_stageFacts)
         {
             LocalizeEmptyState();

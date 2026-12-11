@@ -7,12 +7,45 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class WorkspacePaneCycleTests
 {
+    [Fact]
+    public void EmptyAndLoadingMediaStageKeepOneKeyboardFocusRingAndANeutralFrameName() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            if (!page.IsPanelShown) page.TogglePanelByShortcut();
+            await BooruTestSupport.WaitAsync(() => page.Panel?.IsEffectivelyVisible == true, "the Media stage");
+            ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            var tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
+            Assert.True(tile.Focus());
+            page.Grid.SelectedIndex = -1;
+            Layout(window);
+            var ring = Assert.Single(stage.FrameArea.Children.OfType<DockPictureChrome>(), c => c.Child is Border);
+            foreach (var modifiers in new[] { RawInputModifiers.None, RawInputModifiers.Shift })
+            {
+                Expect(window, modifiers, stage);
+                Assert.True(ring.IsEffectivelyVisible);
+                Assert.Equal(stage.Frame.Bounds.Size, ring.Child!.Bounds.Size);
+                Assert.True(tile.Focus());
+                Assert.False(ring.IsVisible);
+            }
+
+            Assert.True(stage.Focus(NavigationMethod.Pointer));
+            Assert.False(ring.IsVisible);
+            Assert.True(stage.Frame.Focus(NavigationMethod.Tab));
+            stage.Dim("Loading");
+            Layout(window);
+            Assert.True(ring.IsEffectivelyVisible);
+            Assert.Equal(stage.Frame.Bounds.Size, ring.Child!.Bounds.Size);
+            Assert.Equal(Texts.T(stage.TitleKey), ControlAutomationPeer.CreatePeerForElement(stage.Frame).GetName());
+        });
+
     [Fact]
     public void MediaCyclesRasterAndStageAndSkipsTheHiddenStage() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
