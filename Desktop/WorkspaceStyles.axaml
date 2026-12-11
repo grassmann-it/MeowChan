@@ -2159,7 +2159,11 @@
     <Style Selector="Button.media-post-footer-action">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
     </Style>
-    <Style Selector="ToggleButton.media-post-stage-button:checked, ToggleButton.media-post-stage-button:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.media-post-stage-button:checked">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="ToggleButton.media-post-stage-button:checked /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
