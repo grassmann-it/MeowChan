@@ -71,7 +71,9 @@ internal sealed partial class ArchiveIndexSession
         _beforeCacheBody = beforeCacheBody;
         _retryLimitSeconds = retryLimitSeconds ?? (static () => RetryDefaultSeconds);
         _retryClock = retryClock ?? TimeProvider.System;
-        Initial = Task.Run(LoadPreview, CancellationToken.None);
+        // A synchronous body read must not run inline ahead of other waiters for the preview.
+        Initial = Task.Factory.StartNew(LoadPreview, CancellationToken.None,
+            TaskCreationOptions.DenyChildAttach | TaskCreationOptions.RunContinuationsAsynchronously, TaskScheduler.Default);
     }
 
     internal string DatabasePath => _database;
