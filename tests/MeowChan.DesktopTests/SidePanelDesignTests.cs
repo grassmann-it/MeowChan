@@ -281,7 +281,7 @@ public sealed class SidePanelDesignTests
                     Near(frame.Padding.Top + frame.BorderThickness.Top, In(leading, frame).Top);
                     Near(32, panel.RowDefinitions[0].ActualHeight);
                     Near(24, panel.Position.Bounds.Height);
-                    Near(panel.Position.Label.DesiredSize.Width + 18, panel.Position.Bounds.Width);
+                    Near(panel.Position.Label.DesiredSize.Width + 18 + MediaPositionPill.MarkSlotWidth, panel.Position.Bounds.Width);
                     GalleryDecisionRow row = tags ? viewer.DecisionRow! : viewer.PostDecisionRow!;
                     Near(In(leading, frame).Bottom + 12, In(row.RatingGroup, frame).Top);
                     double right = In(panel.CloseButton, frame).Right;
@@ -307,7 +307,7 @@ public sealed class SidePanelDesignTests
                     Settle(window);
                     Assert.Contains("marked", panel.Position.Classes);
                     Assert.Equal(MediaPositionText.Long(new(1, 3, false, queue), true), ToolTip.GetTip(panel.Position));
-                    Near(geometry[2].Center.X, In(panel.Position, frame).Center.X);
+                    Assert.Equal(geometry[2], In(panel.Position, frame));
                     Assert.Equal(geometry[0], In(leading, frame));
                     Assert.Equal(geometry[1], In(panel.CloseButton, frame));
                     Assert.Equal(geometry[3], In(row.RatingGroup, frame));

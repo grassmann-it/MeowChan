@@ -156,13 +156,16 @@ internal static class GalleryMediaTagChecks
             MediaPositionPill sharedPill = viewer.SidePanel.Position;
             viewer.PanelWidth = panelWidth;
             Texts.SetLanguage("en");
+            window.UpdateLayout();
+            string? tagsPosition = sharedPill.Label.Text;
             viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.SidePanel.Segment == MeowChan.Desktop.Controls.GallerySidePanelSegment.Post);
             Require(viewer.CaptureState().ContextOpen && viewer.SidePanel.PostButton.IsChecked == true, "The Post segment did not take the side panel over.");
-            Require(ReferenceEquals(sharedPill, viewer.SidePanel.Position) && sharedPill.IsEffectivelyVisible
-                && sharedPill.Label.Text == Texts.T("tags.quick.gallery.positionShort", 1, 2),
-                "The Post tab did not keep the same position pill as Tags.");
             window.UpdateLayout();
+            Require(ReferenceEquals(sharedPill, viewer.SidePanel.Position), "The Post tab replaced the position pill.");
+            Require(sharedPill.IsEffectivelyVisible, "The position pill is hidden in the Post tab.");
+            CheckPositionPill(sharedPill, 1, 2, allowBare: panelWidth <= Config.GalleryPanelWidthMinimum);
+            Require(tagsPosition == sharedPill.Label.Text, "Switching from Tags to Post changed the visible position text.");
             var where = viewer.SidePanel.PostSlot.GetVisualDescendants().OfType<SelectableTextBlock>().Single(line => line.Name == "GalleryPostWhere");
             Require(where.TextAlignment == Avalonia.Media.TextAlignment.Left, "The Post metadata is not left-aligned.");
             CheckDecisionAlignment(viewer.PostDecisionRow!);
