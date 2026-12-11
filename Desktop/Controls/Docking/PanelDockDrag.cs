@@ -31,6 +31,10 @@ internal sealed class PanelDockDrag
             Size windowSize = root.ClientSize;
             Control? focused = root.FocusManager?.GetFocusedElement() as Control;
             NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
+            // Pressing a drag handle should leave focus on the last dock action.
+            // Selectable header text still needs its pointer press.
+            if (WorkspaceDrag.Part<SelectableTextBlock>(hit, header) == null)
+                e.Handled = true;
             return new(panel, () => ready() && revision == _revision && root.ClientSize == windowSize, show =>
             {
                 if (show && focused is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } focus

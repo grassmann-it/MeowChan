@@ -3585,7 +3585,7 @@
     <Style Selector="controls|IconGlyph.chevron">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
-    <Style Selector=":is(Button):pointerover:not(:disabled) controls|IconGlyph.chevron, ListBoxItem:pointerover:not(:disabled) controls|IconGlyph.chevron">
+    <Style Selector=":is(Button):pointerover:not(:disabled) controls|IconGlyph.chevron:not(#WorkspaceExpanderChevron), ListBoxItem:pointerover:not(:disabled) controls|IconGlyph.chevron:not(#WorkspaceExpanderChevron)">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="controls|IconGlyph.chevron:disabled">

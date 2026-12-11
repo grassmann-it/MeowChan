@@ -495,7 +495,13 @@ public partial class ArchivePage
         if (_mediaSidebar is not { } sidebar || !IsMediaSidebarSource(origin)) return null;
         Control[] path = origin.GetSelfAndVisualAncestors().OfType<Control>().ToArray();
         bool displayed = !path.Contains(sidebar.Strip) || SidebarStripContext(path) is { Shown: true };
-        return sidebar.CaptureImageActionGuard(target, displayed);
+        var verify = sidebar.CaptureImageActionGuard(target, displayed);
+        if (!displayed || ArchiveMediaTab.IsSelected) return verify;
+
+        var shown = _displayedSidebarMedium;
+        // The picture can remain on the old post until the selection-follow interval elapses.
+        return async token => shown is { } current && IsSelectedSidebarMedium(current)
+            && await verify(token) && IsSelectedSidebarMedium(current);
     }
 
     // The playback group of a video that plays in the reader: Play / Pause, Mute / Unmute, Repeat on / off, with the bindings' shortcuts.

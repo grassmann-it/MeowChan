@@ -4,6 +4,9 @@ namespace MeowChan.Desktop;
 
 internal static class MediaPositionText
 {
+    internal static string? Bare(GalleryTagPanelPosition? position) =>
+        position is { } value ? $"{value.Number} / {value.Count}{(value.More ? "+" : "")}" : null;
+
     internal static string? Short(GalleryTagPanelPosition? position)
     {
         if (position is not { Number: > 0 } value) return null;

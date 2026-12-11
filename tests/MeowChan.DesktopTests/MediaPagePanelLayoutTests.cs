@@ -105,14 +105,16 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(0, panel.Margin.Top);
                 Assert.Equal(0, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(SidePanelDesignTests.ExpectedCompactHeaderHeight(header), header.Bounds.Height);
+                Assert.Equal(48, header.Bounds.Height);
+                Assert.Equal(28, header.RowDefinitions[0].ActualHeight);
+                Assert.Equal(20, header.RowDefinitions[1].ActualHeight);
                 double headerTop = header.TranslatePoint(default, panel)!.Value.Y;
                 Assert.Equal(panel.Padding.Top + WorkspaceMetrics.Space4, headerTop);
                 Assert.Equal(headerTop + header.Bounds.Height + WorkspaceMetrics.Space4 + WorkspaceMetrics.Space8,
                     panel.Card.TranslatePoint(default, panel)!.Value.Y);
                 Assert.True(panel.Card.Bounds.Height > 0);
-                Control details = panel.Details;
-                Control last = details.IsVisible ? details : panel.Card;
+                Assert.False(panel.Details.IsEffectivelyVisible);
+                Control last = Assert.IsType<MediaPostDock>(page.PostDock);
                 Assert.Equal(panel.Bounds.Height - 8, last.TranslatePoint(default, panel)!.Value.Y + last.Bounds.Height, 0.5);
             }
             Layout(height);

@@ -282,14 +282,22 @@ public partial class MainWindow
             _downloadsToolbarCustomizable = true;
             ToolbarCustomizer.Attach(WorkspaceListActions, () => ConfiguredWorkView); // R15
         }
-        // Refresh localized command presentation before caching the layout.
+        var key = (ConfiguredWorkView, (object?)Texts.Languages, (object)ShortcutService.CurrentSection);
+        ActionToolBar toolbar = WorkspaceListActions;
+        if (_downloadsHeaderLayoutKey == key)
+        {
+            if (geometryChanged)
+            {
+                DownloadsHeaderLayoutInvalidations++;
+                toolbar.InvalidateMeasure();
+            }
+            return;
+        }
+        // A resize changes the measure slot but keeps the command content and policy.
         foreach (string name in DownloadsHeaderCommandButtons)
             CommandBindings.Refresh(WorkspaceControl<Button>(name));
-        var key = (ConfiguredWorkView, (object?)Texts.Languages, (object)ShortcutService.CurrentSection);
-        if (!geometryChanged && _downloadsHeaderLayoutKey == key) return;
         _downloadsHeaderLayoutKey = key;
         DownloadsHeaderLayoutInvalidations++;
-        ActionToolBar toolbar = WorkspaceListActions;
         WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView);
         if (Ursa.Controls.ToolBar.GetOverflowMode(DownloadSearchButton) == Ursa.Controls.OverflowMode.AsNeeded)
             Ursa.Controls.ToolBar.SetOverflowMode(DownloadSearchButton, Ursa.Controls.OverflowMode.Never);

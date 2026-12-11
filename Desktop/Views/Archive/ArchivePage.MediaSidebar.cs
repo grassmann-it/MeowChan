@@ -144,7 +144,6 @@ public partial class ArchivePage
         // From the archive view's pane (hidden first); the pane's columns give the posts card its whole width back.
         MoveMediaSidebarTo(frame);
         if (_largeReader) ReaderHostingStep("wrap.02");
-        _paneSplitColumn = Grid.GetColumn(pane); // the embedded reader's column in ArchiveSplit, restored on the way back
         if (_largeReader) ReaderHostingStep("wrap.03");
         frame.Children.Add(pane);
         if (_largeReader) ReaderHostingStep("wrap.04");
@@ -166,7 +165,6 @@ public partial class ArchivePage
         {
             frame.Children.Remove(pane);
             ReleaseLargeReaderPreviewRoot();
-            Grid.SetColumn(pane, _paneSplitColumn);
             _frameTabScope?.Dispose();
             _frameTabScope = null;
             _tabScopeOnFrame = false;

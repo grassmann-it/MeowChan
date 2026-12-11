@@ -763,7 +763,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private void ApplyBodyLayout()
     {
         _body.RowDefinitions[0].Height = _showPreview ? GridLength.Star : new GridLength(0);
-        _body.RowDefinitions[1].Height = _showPreview ? GridLength.Auto : GridLength.Star;
         _previewFrame.VerticalAlignment = VerticalAlignment.Stretch;
         InvalidateMeasure();
     }

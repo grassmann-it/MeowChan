@@ -318,7 +318,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Settle(window);
         Assert.Equal(theme, window.ActualThemeVariant);
         BooruMediaSidebar sidebar = Sidebar(view);
-        ChipOutline Outline(string tag) => Assert.IsType<ChipOutline>(ById<Button>(sidebar, "BooruPanelTag:" + tag).Content);
+        ChipOutline Outline(string tag) => Assert.IsType<ChipOutline>(SourceTag(sidebar, tag).Content);
         ChipOutline neutral = Outline("blue_eyes");
         Assert.True(neutral.IsEffectivelyVisible);
         TextBlock label = neutral.GetVisualDescendants().OfType<TextBlock>().Single();
@@ -507,7 +507,6 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Settle(window);
 
         BooruMediaSidebar sidebar = Sidebar(view);
-        ExpandInfo(sidebar, window);
         Button load = WaitFor(BooruWorkbenchView.LoadPrefix);
         double initial = Neighbor();
         string similarId = "BooruPanel" + BooruWorkbenchView.FindSimilarPrefix + "101";
@@ -522,7 +521,10 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Equal(initial, Neighbor(), precision: 0);
         Assert.Contains("primary", retry.Classes);
         Assert.NotEmpty(AutomationProperties.GetHelpText(retry)!);
+        ExpandInfo(sidebar, window);
         Assert.False(string.IsNullOrWhiteSpace(Fact<SelectableTextBlock>(sidebar, "BooruMediaOriginal").Text));
+        ContextGestures.Click(sidebar.Info);
+        Assert.False(sidebar.FactsFlyout.IsOpen);
         ContextGestures.Click(retry);
         Button saved = WaitFor(BooruWorkbenchView.ShowInMediaPrefix);
         Assert.Equal(initial, Neighbor(), precision: 0);

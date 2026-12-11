@@ -260,6 +260,7 @@ public partial class SettingsEditor
             Number(MediaSidebarInfoMaximumShareInput, () => MediaSidebarInfoMaximumShare, value => MediaSidebarInfoMaximumShare = value, config => config.MediaSidebarInfoMaximumShare),
             Choice(MediaSidebarInfoInput, () => SelectedMediaSidebarInfo?.Value, value => SelectedMediaSidebarInfo = MediaSidebarInfoChoices.First(item => item.Value == value), config => config.SidebarFactsVisible ? "Always" : "Off"),
             Choice(ThemeInput, () => SelectedTheme?.Value, value => SelectedTheme = ThemeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedTheme, config => config.Theme),
+            Choice(IconPackInput, () => SelectedIconPack?.Value, value => SelectedIconPack = Choice(IconPackChoices, value), config => config.IconPreference),
             Choice(WindowBorderColorInput, () => SelectedWindowBorderColor?.Value, value => SelectedWindowBorderColor = Choice(WindowBorderColorChoices, value), config => config.WindowBorderColor),
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
             Flag(WindowMaterialTitleBarInput, () => WindowMaterialTitleBar, value => WindowMaterialTitleBar = value,

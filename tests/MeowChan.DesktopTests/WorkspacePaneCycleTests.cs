@@ -42,9 +42,11 @@ public sealed class WorkspacePaneCycleTests
             page.TogglePanelByShortcut();
             Layout(window);
             Assert.False(stage.IsEffectivelyVisible);
-            Assert.True(grid.Focus());
-            Expect(window, RawInputModifiers.None, grid);
-            Expect(window, RawInputModifiers.Shift, grid);
+            ListBoxItem remainingTile = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
+            Assert.True(remainingTile.Focus());
+            Expect(window, RawInputModifiers.None, remainingTile);
+            Expect(window, RawInputModifiers.Shift, remainingTile);
+            Assert.Same(selection, grid.SelectedItem);
         });
 
     [Fact]

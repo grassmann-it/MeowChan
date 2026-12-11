@@ -98,6 +98,7 @@ public sealed class LargeReaderHostingSafetyTests
             .Invoke(page, [pane]);
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
         GridSplitter splitter = Assert.Single(pane.Children.OfType<GridSplitter>());
+        int embeddedColumn = Grid.GetColumn(pane);
         for (int cycle = 0; cycle < 3; cycle++)
         {
             pane.InvalidateMeasure();
@@ -108,10 +109,13 @@ public sealed class LargeReaderHostingSafetyTests
             Assert.Contains(root, sidebar.GetLogicalAncestors());
             Assert.Same(pane.Parent, sidebar.Parent);
             Assert.Same(sidebar.Parent, splitter.Parent);
+            // The bottom dock puts the detached reader in the first column.
+            Grid.SetColumn(pane, 0);
             Control content = Assert.IsAssignableFrom<Control>(host.Content);
             host.Content = null;
             host.IsVisible = false;
             page.AttachReader(content);
+            Assert.Equal(embeddedColumn, Grid.GetColumn(pane));
             // The normal sidebar return is deferred until layout asks to show it.
             typeof(ArchivePage).GetMethod("MoveMediaSidebarTo", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(page, [pane]);

@@ -363,8 +363,9 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         // The first click can replace the activator with a player under the same point.
         // Avalonia pairs taps on the same captured element. Pair mouse clicks on the slot.
         e.Handled = true;
-        _pictureDoubleClick = (e.Pointer, key);
+        // Releasing the old target's capture can bubble through this slot during Capture.
         e.Pointer.Capture(_area);
+        if (ReferenceEquals(e.Pointer.Captured, _area)) _pictureDoubleClick = (e.Pointer, key);
     }
 
     private void OnPictureReleased(object? sender, PointerReleasedEventArgs e)

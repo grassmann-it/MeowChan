@@ -154,7 +154,14 @@ public sealed class BooruMediaSidebarTests
         Assert.True(view.IsMediaSidebarAtBottom && sidebar.ShowPreview);
         Assert.True(sidebar.SourceTagsButton.IsEffectivelyVisible);
         Assert.Equal((double)height, sidebar.Bounds.Height, precision: 0);
-        if (infoOpen) ExpandInfo(sidebar, window);
+        if (infoOpen)
+        {
+            Rect actions = sidebar.Actions.Bounds;
+            ExpandInfo(sidebar, window);
+            Assert.Equal(actions, sidebar.Actions.Bounds);
+            ContextGestures.Click(sidebar.Info);
+            Assert.False(sidebar.FactsFlyout.IsOpen);
+        }
 
         ScrollViewer content = ById<ScrollViewer>(sidebar, "BooruMediaContentScroll");
         Assert.True(content.Viewport.Height > 0);
@@ -600,6 +607,8 @@ public sealed class BooruMediaSidebarTests
         ExpandInfo(sidebar, window);
         Button stale = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
         Focus(Hit(view, "102"));
+        Settle(window);
+        Assert.False(sidebar.FactsFlyout.IsOpen);
         Click(stale);
         Assert.Empty(harness.Queue.Loads);
 
@@ -612,9 +621,12 @@ public sealed class BooruMediaSidebarTests
             harness.Queue.States[post.PostId] = BooruLocalState.Loaded;
             return Task.FromResult(new BooruLoadResult(BooruLoadStatus.AlreadyLoaded));
         };
+        ExpandInfo(sidebar, window);
         string? ratingBeforeSave = Fact<SelectableTextBlock>(sidebar, "BooruMediaRating").Text;
         string? scoreBeforeSave = Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text;
         string? tagsBeforeSave = AutomationProperties.GetHelpText(sidebar.SourceTagsButton);
+        ContextGestures.Click(sidebar.Info);
+        Assert.False(sidebar.FactsFlyout.IsOpen);
         Click(ById<Button>(sidebar, "BooruPanelBooruLoad:102"));
         BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[1].Load == BooruRowLoad.AlreadyLoaded
             && sidebar.GetVisualDescendants().OfType<Button>().Any(button =>
@@ -624,9 +636,12 @@ public sealed class BooruMediaSidebarTests
         Assert.True(ById<Button>(Hit(view, "102"), "BooruShowInMedia:102").IsEnabled);
         // Tom, 25.11. 14:48: no local rating, tag count or tag editor in the Booru sidebar, saved or not.
         AssertNoLocalEditing(sidebar);
+        ExpandInfo(sidebar, window);
         Assert.Equal(ratingBeforeSave, Fact<SelectableTextBlock>(sidebar, "BooruMediaRating").Text);
         Assert.Equal(scoreBeforeSave, Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         Assert.Equal(tagsBeforeSave, AutomationProperties.GetHelpText(sidebar.SourceTagsButton));
+        ContextGestures.Click(sidebar.Info);
+        Assert.False(sidebar.FactsFlyout.IsOpen);
         Click(ById<Button>(sidebar, "BooruPanelBooruShowInMedia:102"));
         Assert.Equal("102", Assert.Single(shown));
     });

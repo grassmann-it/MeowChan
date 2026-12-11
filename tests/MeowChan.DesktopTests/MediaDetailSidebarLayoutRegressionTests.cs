@@ -108,7 +108,7 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
                 Assert.Equal(0, panel.Details.DesiredSize.Height);
                 var facts = Assert.Single(((StackPanel)panel.FactsFlyout.Body.Content!).Children.OfType<StackPanel>())
                     .Children.OfType<MediaFactGrid>().Single();
-                Assert.Contains(facts.Children.OfType<SelectableTextBlock>(), field => field.Text == rows[index].Name);
+                Assert.Contains(facts.Children.OfType<SelectableTextBlock>(), field => Avalonia.Automation.AutomationProperties.GetName(field) == rows[index].Name);
                 AssertValidCells(facts);
                 narrowest = Math.Min(narrowest, panel.Bounds.Width);
                 widest = Math.Max(widest, panel.Bounds.Width);

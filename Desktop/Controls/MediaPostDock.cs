@@ -43,6 +43,7 @@ internal sealed class MediaPostDock : Panel
     internal MediaPostDock(Control stage, MediaPostRepliesView replies)
     {
         Replies = replies;
+        Grid.SetRow(stage, 0);
         Grid.SetRow(StageBar, 1);
         _stage = new Grid { RowDefinitions = new("*,Auto"), Children = { stage, StageBar }, ClipToBounds = true };
         _post[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");

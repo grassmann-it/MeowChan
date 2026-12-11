@@ -247,6 +247,12 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
             used += shortWidth - primary.Full;
             widths[0] = iconWidth + shortWidth;
         }
+        double iconOnlyWidth = used - widths[0] + iconWidth;
+        if (used > room && iconOnlyWidth <= room)
+        {
+            used = iconOnlyWidth;
+            widths[0] = iconWidth;
+        }
         for (int i = _fitted.Count - 1; i > 0 && used > room; i--)
         {
             if (!GetOptional(_fitted[i].Button)) continue;

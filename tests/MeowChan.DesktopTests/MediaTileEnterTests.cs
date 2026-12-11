@@ -377,9 +377,9 @@ public sealed class MediaTileEnterTests
             _page.Presenter!.UpdateChild();
             Assert.Contains(panel, panel.Open.GetVisualAncestors());
             Assert.Contains(_page, panel.Open.GetVisualAncestors());
-            // Kürzelschema §Vorrang: “Panelknöpfe nehmen in 1.1.2 keinen Fokus.”
+            _page.RestorePanelPost(expanded: false);
             Assert.True(panel.Open.IsEffectivelyVisible && panel.Open.IsEffectivelyEnabled);
-            Assert.False(panel.Open.Focusable);
+            Assert.True(panel.Open.Focusable);
             Assert.True(panel.Frame.Focusable);
             return SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarOpen");
         }

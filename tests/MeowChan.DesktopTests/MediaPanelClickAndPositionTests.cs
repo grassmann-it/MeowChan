@@ -75,6 +75,10 @@ public sealed class MediaPanelClickAndPositionTests
                 Assert.Equal(expectedShort, position.Text);
                 Assert.Equal(expectedLong, ToolTip.GetTip(position));
                 Assert.Equal(expectedLong, AutomationProperties.GetName(position));
+                Assert.True(panel.Card.Bounds.Height > page.PostDock!.StageBar.Bounds.Height);
+                Point picture = panel.Card.TranslatePoint(new Point(0, panel.Card.Bounds.Height), window)!.Value;
+                Point actions = page.PostDock.StageBar.TranslatePoint(default, window)!.Value;
+                Assert.True(picture.Y <= actions.Y + 0.5, $"The stage actions overlap the picture at {picture.Y} and {actions.Y}.");
             }
 
             Texts.SetLanguage("de");

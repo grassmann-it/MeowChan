@@ -26,6 +26,8 @@ public sealed class DockedMediaFlyoutTests
     public void MediaAndArchiveSaveThroughTheSamePopupOnAllDocks(bool left, bool bottom, int width, MediaSidebarPlacement placement) =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
         {
+            window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User);
+            window.UpdateLayout();
             page.ConfigurePanelInfo(ReaderMediaPreferences.Default with
             {
                 MediaSidebarInfo = "Always", MediaSidebarFacts = true, MediaSidebarPinned = true
@@ -78,8 +80,8 @@ public sealed class DockedMediaFlyoutTests
             double InWindow(Control control) => control.TranslatePoint(default, window)!.Value.X;
         }, duplicateBytes: false, width: width);
 
-    private static Button Star(ReaderMediaSidebar sidebar) => Assert.Single(sidebar.HeaderRow.GetVisualDescendants().OfType<Button>(),
-        button => AutomationProperties.GetAutomationId(button) == "ReaderMediaSidebarRateAndTag" && button.IsEffectivelyVisible);
+    private static Button Star(ReaderMediaSidebar sidebar) => Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(),
+        button => button.Name == "ReaderMediaSidebarRateAndTag" && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
 
     internal static async Task CheckFactsAsync(ReaderMediaSidebar sidebar)
     {

@@ -1467,6 +1467,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 })
                 {
                     sharedSide = side;
+                    page.ApplyPanelLayout();
                     page.ApplyPanelPlacement(placement, save: false);
                     Settle(window, width, 900);
                     Assert.Equal(bottom, panel.IsBottomDock);

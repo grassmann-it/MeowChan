@@ -2707,7 +2707,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.SelectInspectorTab("InspectorPostTab");
         await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
         Assert.True(recent.TryRevealPost("104"));
-        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts picture");
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "104"
+            && window.InspectorSplitMedia is { Shown: not null, CanUseMediaActions: true }, "the verified attachment of post 104");
         AssertNoEditor();
         ReaderMediaSidebar postsPanel = window.InspectorSplitMedia;
         await DockedMediaFlyoutTests.CheckFactsAsync(postsPanel);

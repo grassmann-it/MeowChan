@@ -225,7 +225,7 @@
                                            Text="{Binding IconPackLabel}" TextWrapping="Wrap" />
                                 <TextBlock x:Name="IconPackFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.icons.hint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                            <ComboBox x:Name="IconPackInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                       AutomationProperties.LabeledBy="{Binding ElementName=IconPackFieldLabel}"
                                       AutomationProperties.Name="{Binding IconPackLabel}" AutomationProperties.HelpText="{Binding Text, ElementName=IconPackFieldHint}" ToolTip.Tip="{Binding Text, ElementName=IconPackFieldHint}" IsEnabled="{Binding IsEditable}"
                                       ItemsSource="{Binding IconPackChoices}" SelectedItem="{Binding SelectedIconPack, Mode=TwoWay}">

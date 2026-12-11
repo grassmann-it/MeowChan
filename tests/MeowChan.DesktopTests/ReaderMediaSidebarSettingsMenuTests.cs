@@ -141,7 +141,7 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
             popupRoot.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Settle(window);
             AssertClosed();
-            Assert.Equal(2, writes);
+            Assert.Equal(1, writes);
 
             void AssertClosed()
             {

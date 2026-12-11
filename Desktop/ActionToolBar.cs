@@ -672,7 +672,13 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (e.KeyModifiers != KeyModifiers.None) return;
         if (e.Key == Key.Escape)
         {
-            if (More != null) { More.IsChecked = false; More.Focus(NavigationMethod.Tab); }
+            if (More is { } more)
+            {
+                _lastOverflowFocus = _generatedItems.FirstOrDefault(item =>
+                    OverflowPresentation(item).IsKeyboardFocusWithin) ?? _lastOverflowFocus;
+                more.IsChecked = false;
+                more.Focus(NavigationMethod.Tab);
+            }
             e.Handled = true; return;
         }
         if (e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return;

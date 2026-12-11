@@ -233,7 +233,8 @@ public sealed class ReaderJourneyIsolationTests
         Assert.Contains("\"window-minimum\" => WindowMinimumChecks.RunAsync(window),", dispatch);
         Assert.Contains("=> ReaderUxChecks.RunJourneyAsync(window, id)", dispatch);
         Assert.DoesNotContain("GalleryCloseChecks", dispatch);
-        Assert.DoesNotContain("VideoGalleryChecks", dispatch);
+        Assert.Equal("\"dock-video-opening\" => VideoGalleryChecks.RunAsync(window),",
+            Assert.Single(dispatch.Split('\n'), line => line.Contains("VideoGalleryChecks", StringComparison.Ordinal)).Trim());
         Assert.DoesNotContain("catch", dispatch);
     }
 

@@ -481,6 +481,7 @@ public partial class ArchivePage
             ++_readerFocusRequest;
             ReaderHostingStep("detach.03");
             Grid pane = ArchiveReaderPane;
+            _paneSplitColumn = Grid.GetColumn(pane);
             ReaderHostingStep("detach.04");
             ArchiveSplit.Children.Remove(pane);
             ReaderHostingStep("detach.05");
@@ -550,6 +551,7 @@ public partial class ArchivePage
         ArchiveReadPosts.IsVisible = true;
         ArchivePosts.MaxWidth = double.PositiveInfinity;
         UpdateReaderNavigation();
+        Grid.SetColumn(pane, _paneSplitColumn);
         ArchiveSplit.Children.Add(pane);
         UpdateLayoutMode();
         if (_thread != null) RenderThread();

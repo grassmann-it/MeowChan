@@ -46,7 +46,7 @@ internal sealed class MediaPositionPill : Border
     {
         string? text = MediaPositionText.Long(position, marked);
         _short = MediaPositionText.Short(position);
-        _bare = position is { } p ? $"{p.Number} / {p.Count}{(p.More ? "+" : "")}" : null;
+        _bare = MediaPositionText.Bare(position);
         Label.Text = _short;
         Classes.Set("marked", marked);
         _check.IsVisible = marked;

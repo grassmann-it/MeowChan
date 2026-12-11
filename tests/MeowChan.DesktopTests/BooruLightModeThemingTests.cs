@@ -381,10 +381,10 @@ public sealed class BooruLightModeUiThemingTests
         Settle(window);
 
         BooruMediaSidebar sidebar = Sidebar(view);
-        ChipOutline neutral = Assert.IsType<ChipOutline>(ById<Button>(sidebar, "BooruPanelTag:blue_eyes").Content);
+        ChipOutline neutral = Assert.IsType<ChipOutline>(SourceTag(sidebar, "blue_eyes").Content);
         Assert.Equal(0, neutral.StrokeThickness);
 
-        window.Classes.Add("high-contrast");
+        Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(neutral)).Classes.Add("high-contrast");
         Settle(window);
         Assert.Equal(1, neutral.StrokeThickness);
         Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.ControlBorder")), ColorOf(neutral.Stroke));

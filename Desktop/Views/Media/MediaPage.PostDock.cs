@@ -154,7 +154,7 @@ public sealed partial class MediaPage
         if (row != null)
         {
             GalleryTagPanelPosition position = PanelPositionOf(row);
-            _stagePosition!.Text = row.Index >= 0 ? MediaPositionText.Short(position) : string.Empty;
+            _stagePosition!.Text = row.Index >= 0 ? MediaPositionText.Bare(position) : string.Empty;
             _stagePrevious!.IsEnabled = _grid.SelectedIndex > 0;
             _stageNext!.IsEnabled = _grid.SelectedIndex < _tiles.Count - 1;
             string? label = row.Index >= 0 ? MediaPositionText.Long(position) : null;

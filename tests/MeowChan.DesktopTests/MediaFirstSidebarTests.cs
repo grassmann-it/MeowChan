@@ -38,7 +38,7 @@ public sealed class MediaFirstSidebarTests
     private static readonly string[] CompactFactKeys = ["media.fact.location", "media.fact.author", "media.fact.posted",
         "media.fact.file", "archive.size", "media.fact.dimensions"];
     private static readonly string[] ContrastBackdrops = ["#FFFFFF", "#000000"];
-    private static readonly string[] GearEntries = ["autoHide", "facts", "videoAutoplay", "videoLoop", "videoMuted"];
+    private static readonly string[] GearEntries = ["autoHide", "videoAutoplay", "videoLoop", "videoMuted"];
 
     [Theory]
     [InlineData(SavedMediaKind.Image, "sample.jpg")]
@@ -371,18 +371,22 @@ public sealed class MediaFirstSidebarTests
         {
             window.Show();
             Settle(window);
-            Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.False(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag").IsEffectivelyVisible);
             // Tom 25.11. 19:55: “Das Medium wird nie verdeckt”; “ⓘ / Shift+I schaltet nur die Fakten”.
             window.PlatformImpl!.Resize(new Size(320, 468), WindowResizeReason.User);
             Settle(window);
-            Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.False(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag").IsEffectivelyVisible);
             Describe(6, "asset-a");
             Settle(window);
-            Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.False(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag").IsEffectivelyVisible);
             Assert.Same(picture, panel.Shown);
             Describe(7, "asset-b");
             Settle(window);
-            Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.False(panel.DecisionRow.IsEffectivelyVisible);
+            Assert.True(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarRateAndTag").IsEffectivelyVisible);
         }
         finally { window.Close(); }
     });
@@ -495,7 +499,7 @@ public sealed class MediaFirstSidebarTests
             var close = SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarClose");
             Color text = Token("Workspace.Text"), muted = Token("Workspace.Muted");
             Color hover = Token("Workspace.Hover"), border = Token("Workspace.ControlBorder"), clear = Colors.Transparent;
-            foreach (Button button in new Button[] { favorite, info, gallery, gear, close })
+            foreach (Button button in new Button[] { favorite, info, gallery, gear })
             {
                 Assert.True(button.IsEffectivelyVisible);
                 Assert.Equal(32, button.Bounds.Height);
@@ -519,11 +523,24 @@ public sealed class MediaFirstSidebarTests
                 Assert.Equal(new Thickness(8, 0), button.Padding);
                 Assert.Equal(Math.Ceiling(label.TextLayout.Width) + 40, button.Width);
             }
-            foreach (Button button in new Button[] { gear, close })
-            {
-                Assert.Equal(32, button.Bounds.Width);
-                Assert.Equal(default, button.Padding);
-            }
+            Assert.Equal(WorkspaceMetrics.InputHeight, gear.Bounds.Width);
+            Assert.Equal(default, gear.Padding);
+            Assert.True(close.IsEffectivelyVisible);
+            Assert.False(close.Focusable);
+            Assert.False(close.IsTabStop);
+            Assert.Equal(new Size(PanelCloseButton.Size, PanelCloseButton.Size), close.Bounds.Size);
+            Assert.Equal(default, close.Padding);
+            ContentPresenter closeFace = Presenter(close);
+            Assert.Equal(muted, BrushColor(closeFace.Foreground));
+            Assert.Equal(clear, BrushColor(closeFace.Background));
+            Assert.Equal(default, closeFace.BorderThickness);
+            var closeState = (IPseudoClasses)close.Classes;
+            closeState.Set(":pointerover", true);
+            Assert.Equal(hover, BrushColor(closeFace.Background));
+            closeState.Set(":pressed", true);
+            Assert.Equal(Token("Workspace.AccentSurface"), BrushColor(closeFace.Background));
+            closeState.Set(":pressed", false);
+            closeState.Set(":pointerover", false);
 
             panel.ToggleDetails();
             Settle(window);
@@ -656,7 +673,7 @@ public sealed class MediaFirstSidebarTests
             window.Show();
             Settle(window);
             ToggleButton gear = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarSettings");
-            // Fable F10 (1.1.3): the shared gear holds auto-hide, facts and the video autoplay, loop and mute switches in every host.
+            // The gear owns playback preferences. The separate info button opens the facts.
             (MenuFlyout Menu, MenuItem[] Items) Open()
             {
                 Click(window, Center(gear, window));
@@ -676,17 +693,20 @@ public sealed class MediaFirstSidebarTests
             Assert.False(gear.IsChecked);
             var first = Open();
             Assert.False(first.Items[0].IsChecked);
-            Assert.True(first.Items[1].IsChecked);
             first.Items[1].Command!.Execute(null);
             first.Menu.Hide();
-            Assert.False(saved.MediaSidebarFacts);
+            Assert.NotEqual(new Config().ReaderSidebarVideoAutoplay, saved.ReaderSidebarVideoAutoplay);
+            ContextGestures.Click(sidebar.InfoToggle);
+            Assert.True(sidebar.FactsFlyout.IsOpen);
             Assert.False(sidebar.DecisionRow.IsEffectivelyVisible);
+            ContextGestures.Click(sidebar.InfoToggle);
+            Assert.False(sidebar.FactsFlyout.IsOpen);
             Assert.True(sidebar.RouteInfoKey(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame }));
             Assert.True(saved.MediaSidebarAutoHide);
             Settle(window);
             var second = Open();
             Assert.True(second.Items[0].IsChecked);
-            Assert.False(second.Items[1].IsChecked);
+            Assert.Equal(saved.ReaderSidebarVideoAutoplay, second.Items[1].IsChecked);
             second.Menu.Hide();
         }
         finally { window.Close(); }
@@ -889,6 +909,8 @@ public sealed class MediaFirstSidebarTests
             Assert.Equal(4, panel.DecisionRow.View.Rating);
             // The rating badge can stand in for the controls when auto-hide conceals both bars.
             panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true, MediaSidebarInfo = "Off" });
+            panel.Frame.Focusable = true;
+            Assert.True(panel.Frame.Focus());
             window.MouseMove(Center(panel.Frame, window));
             Settle();
             long idle = System.Diagnostics.Stopwatch.GetTimestamp() + 60 * System.Diagnostics.Stopwatch.Frequency;
