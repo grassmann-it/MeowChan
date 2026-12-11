@@ -59,6 +59,8 @@ public sealed class SidebarContextGestureTests
                 && picture.IsEffectivelyVisible && picture.Source != null;
         }, "the Tagging sidebar image for b.png");
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
+        var clipboard = Assert.IsAssignableFrom<IClipboard>(window.Clipboard);
+        await clipboard.SetTextAsync("before the context click");
         ContextClick.MacOSForTests = mac;
         try
         {
@@ -66,8 +68,11 @@ public sealed class SidebarContextGestureTests
             else ContextGestures.RightClick(picture);
             ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);
             Assert.True(menu.IsOpen);
-            Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-file-name").Activate();
-            Assert.Equal("b.png", await window.Clipboard!.TryGetTextAsync());
+            MenuProbe.Entry CopyFileName() => Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-file-name");
+            await BooruTestSupport.WaitAsync(() => menu.IsOpen && CopyFileName().Enabled,
+                "the verified filename action for b.png");
+            CopyFileName().Activate();
+            Assert.Equal("b.png", await clipboard.TryGetTextAsync());
             Assert.False(menu.IsOpen);
             ContextGestures.Settle(window);
             Assert.True(Assert.IsType<ListBoxItem>(list.ContainerFromItem(row)).IsFocused);
