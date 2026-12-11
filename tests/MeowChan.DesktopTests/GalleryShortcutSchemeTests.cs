@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Avalonia.Input;
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -72,6 +73,30 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         // A tooltip or a menu row asks the catalog, which asks the bindings: no key is typed into a text.
         Assert.Equal(CommandCatalog.ShortcutDisplay("video.snapshot"), EffectiveShortcutBindings.Build(null, EffectiveShortcutBindings.CurrentPlatform).Display("video.snapshot"));
         Assert.Contains(CommandCatalog.ShortcutDisplay("gallery.tools-toggle")!, CommandBindings.Tooltip("gallery.tools-toggle"));
+    }
+
+    [Theory, MemberData(nameof(Platforms))]
+    public void ReplacingAndUnbindingThePostOverlayRetiresTheOldGesture(ShortcutPlatform platform)
+    {
+        const string id = "gallery.post-overlay-toggle";
+        Assert.Equal(CommandAvailability.Contextual, CommandCatalog.Get(id).Availability);
+        Assert.Equal(new[] { "gallery" }, CommandCatalog.Get(id).ExecutionContexts);
+        KeyEventArgs original = new() { Key = Key.A, KeyModifiers = KeyModifiers.Shift };
+        KeyEventArgs replacement = new()
+        {
+            Key = Key.F9,
+            KeyModifiers = KeyModifiers.Shift | (platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control)
+        };
+        Assert.True(EffectiveShortcutBindings.Build(null, platform).Matches(original, id, "gallery"));
+        var section = new ShortcutBindingsSection().Set(id, [ShortcutGesture.Parse("Primary+Shift+F9")]);
+        var changed = EffectiveShortcutBindings.Build(section, platform);
+        Assert.Single(changed.For(id));
+        Assert.False(changed.Matches(original, id, "gallery"));
+        Assert.True(changed.Matches(replacement, id, "gallery"));
+        var cleared = EffectiveShortcutBindings.Build(section.Set(id, []), platform);
+        Assert.Empty(cleared.For(id));
+        Assert.False(cleared.Matches(original, id, "gallery"));
+        Assert.False(cleared.Matches(replacement, id, "gallery"));
     }
 
     // ---- collisions and invariants ----

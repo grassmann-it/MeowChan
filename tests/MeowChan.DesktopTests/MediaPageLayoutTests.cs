@@ -533,16 +533,15 @@ public sealed class MediaPageLayoutTests : IDisposable
             CommandDefinition definition = CommandCatalog.Get(commandId);
             Assert.Null(definition.Shortcut);
             Assert.Empty(definition.DefaultGestures);
-            bool shared = commandId != MediaPanelKeys.PlacementLeftCommandId;
-            Assert.Equal(shared ? CommandScope.Media | CommandScope.Downloads : CommandScope.Media, definition.Scope);
-            Assert.Equal(shared ? new[] { "media", "downloads" } : new[] { "media" }, definition.ExecutionContexts);
+            Assert.Equal(CommandScope.Media | CommandScope.Downloads, definition.Scope);
+            Assert.Equal(new[] { "media", "downloads" }, definition.ExecutionContexts);
             ShortcutTableRow shortcutRow = Assert.Single(table.Rows, row => row.CommandId == commandId);
             Assert.Equal("media", shortcutRow.Group);
             Assert.True(shortcutRow.IsEditable);
             Assert.False(shortcutRow.IsBound);
             Assert.Contains(paletteEntries, entry => entry.Id == commandId && entry.Label == CommandCatalog.Label(commandId));
             ShortcutTableRow downloadsRow = Assert.Single(downloadsTable.Rows, row => row.CommandId == commandId);
-            Assert.Equal(shared ? "downloads" : "media", downloadsRow.Group);
+            Assert.Equal("downloads", downloadsRow.Group);
             Assert.True(downloadsRow.IsEditable);
             Assert.False(downloadsRow.IsBound);
         }
