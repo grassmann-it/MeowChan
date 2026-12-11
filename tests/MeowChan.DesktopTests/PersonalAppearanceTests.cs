@@ -760,7 +760,10 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
                 config.PersonalAppearance = importedAppearance;
                 ReaderSettingsPreferences.Apply(page, config);
                 editor.CancelChanges();
-                Assert.Null(editor.SelectedReadingFontSize);
+                NumericUpDown exactSize = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
+                ComboBox preset = editor.FindControl<ComboBox>("ReadingFontSizeInput")!;
+                Assert.Equal(20m, exactSize.Value);
+                Assert.Equal(20m, editor.ReaderFontDip);
 
                 bool toggledShortcutHelp = !config.ShowShortcutHelp;
                 editor.ShowShortcutHelp = toggledShortcutHelp;
@@ -769,8 +772,12 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
                 Assert.Equal(toggledShortcutHelp, config.ShowShortcutHelp);
                 Assert.Equal(20, config.PersonalAppearance.ReaderFontDip);
                 Assert.Equal(20d, body.FontSize);
+                Assert.Null(editor.SelectedReadingFontSize);
+                Assert.Equal(-1, preset.SelectedIndex);
 
-                editor.SelectedReadingFontSize = editor.ReadingFontSizeChoices.Single(choice => choice.Value == "Normal");
+                preset.SetCurrentValue(ComboBox.SelectedItemProperty,
+                    editor.ReadingFontSizeChoices.Single(choice => choice.Value == "Normal"));
+                Assert.Equal(15m, exactSize.Value);
                 Assert.True(editor.HasUnsavedChanges);
                 Save(editor);
                 window.UpdateLayout();
@@ -937,6 +944,9 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
         config.CompactDensity = false;
         config.ReadingFontSize = "Normal";
         editor.CancelChanges();
+        NumericUpDown readerDip = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
+        Assert.Equal(20m, readerDip.Value);
+        Assert.Equal(20m, editor.ReaderFontDip);
 
         ContextMenuEntry densityReset = Assert.Single(editor.ComposeRowMenu(editor.FindControl<Control>("CompactDensityInput")!)!.ToModel().Entries,
             entry => entry.CommandId == SettingsRowMenu.Reset);
@@ -949,6 +959,9 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
         Assert.True(readerSizeReset.Available);
         readerSizeReset.Invoke!();
         Assert.Equal("Normal", editor.SelectedReadingFontSize?.Value);
+        Assert.Equal(15m, readerDip.Value);
+        Assert.Equal(15m, editor.ReaderFontDip);
+        Assert.Equal(20, config.PersonalAppearance.ReaderFontDip);
         Save(editor);
         Assert.Null(config.PersonalAppearance.DensityPercent);
         Assert.Null(config.PersonalAppearance.ReaderFontDip);

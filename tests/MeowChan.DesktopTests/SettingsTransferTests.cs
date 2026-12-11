@@ -623,6 +623,30 @@ public sealed class SettingsTransferTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PortablePostAndInspectorPreferencesSurviveStrictImport(bool throughUiSnapshot, bool enabled)
+    {
+        Config source = new()
+        {
+            MediaSidebarPostExpanded = enabled,
+            InspectorSplitFacts = enabled,
+        };
+        Config input = throughUiSnapshot ? SettingsExportUi.CaptureSavedSnapshot(source) : source;
+        JsonObject export = SettingsTransfer.Export(input);
+
+        Assert.Equal(enabled, export[nameof(Config.MediaSidebarPostExpanded)]!.GetValue<bool>());
+        Assert.Equal(enabled, export[nameof(Config.InspectorSplitFacts)]!.GetValue<bool>());
+        SettingsImportResult result = SettingsTransfer.TryImport(export.ToJsonString());
+        Assert.Equal(SettingsImportError.None, result.Error);
+        Config imported = Assert.IsType<Config>(result.Settings);
+        Assert.Equal(enabled, imported.MediaSidebarPostExpanded);
+        Assert.Equal(enabled, imported.InspectorSplitFacts);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ExportCopiesEveryPortableSerializedValueIncludingAllNumericAndBooleanSettings(bool throughUiSnapshot)

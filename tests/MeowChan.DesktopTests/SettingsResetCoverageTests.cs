@@ -443,7 +443,9 @@ public sealed class SettingsResetCoverageTests : IDisposable
                 foreach (decimal candidate in new[] { number.Maximum, number.Minimum, (shown ?? 0m) + 1m, (shown ?? 0m) - 1m })
                 {
                     if (candidate == shown || candidate < number.Minimum || candidate > number.Maximum) continue;
-                    number.Value = candidate;
+                    number.SetCurrentValue(NumericUpDown.ValueProperty, candidate);
+                    // A detached spinner can accept Value before its template synchronizes the editable text.
+                    number.SetCurrentValue(NumericUpDown.TextProperty, candidate.ToString(number.NumberFormat));
                     if (number.Value != shown) return true;
                 }
                 return false;
