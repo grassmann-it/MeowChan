@@ -2141,6 +2141,20 @@ namespace MeowChan
         [JsonConverter(typeof(ThreadListEdgeJsonConverter))]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public ThreadListEdge ArchiveThreadListEdge { get; set; }
+
+        internal const double ArchiveThreadStripHeightDefault = 3 * WorkspaceMetrics.CompactRowHeight + WorkspaceMetrics.Space8;
+        internal const double ArchiveThreadStripHeightMinimum = 2 * WorkspaceMetrics.CompactRowHeight + WorkspaceMetrics.Space16 + WorkspaceMetrics.Space4;
+        internal const double ArchiveThreadStripHeightMaximum = 220;
+
+        private double _archiveThreadStripHeight = ArchiveThreadStripHeightDefault;
+        public double ArchiveThreadStripHeight
+        {
+            get => _archiveThreadStripHeight;
+            set => _archiveThreadStripHeight = NormalizeArchiveThreadStripHeight(value);
+        }
+
+        internal static double NormalizeArchiveThreadStripHeight(double height) =>
+            double.IsFinite(height) ? Math.Clamp(height, ArchiveThreadStripHeightMinimum, ArchiveThreadStripHeightMaximum) : ArchiveThreadStripHeightDefault;
         /// <summary>The side the list takes beside the reader (also the side a strip returns to).</summary>
         [JsonIgnore]
         public bool ArchiveThreadListRight
@@ -3621,6 +3635,7 @@ namespace MeowChan
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
                 ReaderLargeThreadListShown = ReaderLargeThreadListShown,
                 ArchiveThreadListEdge = ArchiveThreadListEdge,
+                ArchiveThreadStripHeight = ArchiveThreadStripHeight,
                 StatusPageSegment = StatusPageSegment,
                 LastWorkspacePage = LastWorkspacePage,
                 LoadWarning = LoadWarning,
@@ -4131,6 +4146,7 @@ namespace MeowChan
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
             ReaderLargeThreadListShown = source.ReaderLargeThreadListShown;
             ArchiveThreadListEdge = source.ArchiveThreadListEdge;
+            ArchiveThreadStripHeight = source.ArchiveThreadStripHeight;
             StatusPageSegment = source.StatusPageSegment;
             LastWorkspacePage = source.LastWorkspacePage;
             PluginEditorExecutable = source.PluginEditorExecutable;

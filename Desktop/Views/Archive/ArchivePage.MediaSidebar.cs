@@ -142,7 +142,6 @@ public partial class ArchivePage
     {
         Grid frame = _largeReaderFrame ??= CreateLargeReaderFrame();
         ReleaseLargeReaderPreviewRoot();
-        _largeReaderPreviewRoot = _readerLocalPreview?.AttachTo(frame);
         if (_largeReader) ReaderHostingStep("wrap.01");
         // From the archive view's pane (hidden first); the pane's columns give the posts card its whole width back.
         MoveMediaSidebarTo(frame);
@@ -151,6 +150,8 @@ public partial class ArchivePage
         frame.Children.Add(pane);
         if (_largeReader) ReaderHostingStep("wrap.04");
         Grid layout = MountLargeReaderThreadList(frame);
+        // The thread list moves beside the frame in the large reader and inherits privacy from their common host.
+        _largeReaderPreviewRoot = _readerLocalPreview?.AttachTo(layout);
         _mediaSidebarAppliedWidth = double.NaN;
         if (_largeReader) ReaderHostingStep("wrap.05");
         LayoutMediaSidebar(force: true);
