@@ -26,7 +26,10 @@ public sealed class MediaSurfaceWiringTests
     [InlineData("Inspector collapsed post thumbnail", "Controls/InspectorRecentPostList.cs", "ContextMenuHost.InstallForMedia(_thumbnailFrame", "Controls/InspectorRecentPostList.cs", "OpenThumbnail(entry);")]
     [InlineData("Inspector media tiles", "Controls/InspectorMediaGrid.cs", "ContextMenuHost.ForMedia(this, BuildTileMenu", "Controls/InspectorMediaGrid.cs", "OnTileDoubleTapped")]
     [InlineData("Inspector split media", "Shell/MainWindow.InspectorSplit.cs", "ContextMenuHost.InstallForMedia(sidebar,", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.GalleryRequested")]
-    [InlineData("Inspector split filmstrip", "Shell/MainWindow.InspectorSplit.cs", "ContextMenuHost.InstallForMedia(sidebar.Strip", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.StripActivated")]
+    // r87: the Downloads › Posts stage has no filmstrip any more (see InspectorSplitStageShowsNoFilmstrip); its "…" in the shared stage
+    // bar opens the media menu and a click on the picture opens the gallery.
+    [InlineData("Inspector split stage bar", "Shell/MainWindow.InspectorPreviewActions.cs", "MediaStageBar.MoreButton(\"InspectorSplitMore\"", "Shell/MainWindow.InspectorSplit.cs", "InspectorSplitMedia.PictureActivated += (_, _) => OpenCurrentInspectorSplitGallery()")]
+    [InlineData("Inspector media stage bar", "Shell/MainWindow.InspectorMediaStage.cs", "MediaStageBar.MoreButton(\"InspectorStageMore\"", "Shell/MainWindow.InspectorMediaStage.cs", "InvokeInspectorStageAction(InspectorPreviewAction.Gallery, origin)")]
     [InlineData("Inline video", "Controls/PostMediaView.cs", "acceptSource: IsPictureSource", "ReaderInlineVideoSlot.cs", "area.DoubleTapped")]
     [InlineData("Booru sidebar", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "return BuildResultMediaMenu(result, picture, Current", "Views/Booru/BooruWorkbenchView.MediaSidebar.cs", "picture.DoubleTapped += (_, e) => e.Handled = OpenSidebarGallery()")]
     [InlineData("Booru gallery panel", "Views/Booru/BooruWorkbenchView.Gallery.cs", "ContextMenuHost.InstallForMedia(stage", "Views/Booru/BooruWorkbenchView.Gallery.cs", "e.Handled = OpenStageMedia()")]
@@ -44,6 +47,17 @@ public sealed class MediaSurfaceWiringTests
     {
         Assert.True(Source(menuFile).Contains(menuRoute, StringComparison.Ordinal), $"{surface} has lost its media context route.");
         Assert.True(Source(activationFile).Contains(activationRoute, StringComparison.Ordinal), $"{surface} has lost its gallery activation route.");
+    }
+
+    [Fact]
+    public void InspectorSplitStageShowsNoFilmstrip()
+    {
+        string split = Source("Shell/MainWindow.InspectorSplit.cs");
+        Assert.DoesNotContain("ContextMenuHost.InstallForMedia(sidebar.Strip", split, StringComparison.Ordinal);
+        Assert.DoesNotContain("StripActivated", split, StringComparison.Ordinal);
+        Assert.DoesNotContain("StripSelected", split, StringComparison.Ordinal);
+        Assert.DoesNotContain("ShowStrip(", split, StringComparison.Ordinal);
+        Assert.Contains("InspectorSplitMedia.ClearStrip()", split, StringComparison.Ordinal);
     }
 
     [Theory]

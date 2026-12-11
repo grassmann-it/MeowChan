@@ -347,7 +347,19 @@ public partial class MainWindow
             InspectorMoreActions.Flyout?.Hide();
             _inspectorSessionTab = tab;
         }
+        // r87: Posts and Media show one stage; the picture travels with the tab change (same image, same place, same width).
+        GalleryEntryKey? carried = tab == InspectorDetailTab.Media && !watcher ? InspectorSplitCurrent?.EntryKey
+            : tab == InspectorDetailTab.Posts && !watcher ? _inspectorStagedEntry?.EntryKey : null;
+        if (tab == InspectorDetailTab.Posts && carried is { PostId: not null } && !_inspectingMediaPost) _inspectorMediaJump = carried;
         RefreshInspectorPreviewTab();
+        if (tab == InspectorDetailTab.Media && carried is { } key)
+        {
+            int index = Array.FindIndex(_inspectorMediaEntries, entry => entry.EntryKey == key);
+            if (index >= 0 && InspectorMediaGrid.ItemCount > index) InspectorMediaGrid.SelectAndReveal(index);
+            else _inspectorCollapsedMediaSelection = key;
+        }
+        else if (tab == InspectorDetailTab.Posts && carried is { PostId: { } post } && _inspectorMediaJump == carried)
+            InspectorRecentList.TryRevealPost(post, carried);
         if (tab == InspectorDetailTab.Problems) return;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
@@ -536,6 +548,8 @@ public partial class MainWindow
                 {
                     config.GetLayoutProfile(profile).InspectorSplitModeOverride = splitMode;
                     config.InspectorSplitPostsPercent = (int)splitShare;
+                    // r87: one remembered divider for Posts and Media on the current edge.
+                    config.SetInspectorStagePercent(_downloadsDetailsAtBottom, 100 - (int)splitShare);
                 }
                 if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
                 {

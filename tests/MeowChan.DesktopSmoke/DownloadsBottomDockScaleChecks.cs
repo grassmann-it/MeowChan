@@ -145,6 +145,19 @@ internal static class DownloadsBottomDockScaleChecks
             Rect media = BoundsIn(compact ? posts : window.InspectorSplitMedia, body);
             Require(list.Bottom <= media.Top + 1 && media.Right <= body.Bounds.Width + 1
                 && media.Bottom <= body.Bounds.Height + 1, $"The preview overlaps the list or overflows at {width} DIP.");
+            if (!compact)
+            {
+                // r87: the Posts stage carries the shared 40 DIP stage bar under the picture, inside the details.
+                MediaStageBar splitBar = window.FindControl<Grid>("InspectorSplitPane")!.Children.OfType<MediaStageBar>().Single();
+                Require(splitBar.Name == "InspectorSplitBar", $"The Posts stage bar is missing at {width} DIP.");
+                if (splitBar.IsEffectivelyVisible)
+                {
+                    Rect bar = BoundsIn(splitBar, body);
+                    Require(Math.Abs(bar.Height - MediaStageBar.Height40) <= 1 && bar.Top >= media.Bottom - 1
+                        && bar.Bottom <= body.Bounds.Height + 1, $"The Posts stage bar overlaps the picture or overflows at {width} DIP.");
+                }
+                Require(!window.InspectorSplitMedia.StripVisible, $"The Posts stage still shows a filmstrip at {width} DIP.");
+            }
             Require(BoundsIn(header, inspector).Top - BoundsIn(progress, inspector).Bottom <= 9
                 && Math.Abs(BoundsIn(slot, inspector).Bottom - inspector.Bounds.Height) <= 1,
                 $"Details left extra space at {width} DIP.");

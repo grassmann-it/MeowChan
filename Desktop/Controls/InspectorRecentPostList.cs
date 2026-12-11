@@ -473,6 +473,23 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }, DispatcherPriority.Loaded);
     }
 
+    /// <summary>The media of the nearest post with media before (-1) or after (+1) the selected one (stage ‹ ›, r87).</summary>
+    internal IReadOnlyList<GalleryEntry>? MediaPostEntries(int direction, out string? postId)
+    {
+        postId = null;
+        if (direction == 0) return null;
+        int start = SelectedIndex;
+        for (int i = start + Math.Sign(direction); i >= 0 && i < _items.Count; i += Math.Sign(direction))
+        {
+            if (_thumbnails?.GetValueOrDefault(_items[i].Id) is not { Count: > 0 } entries) continue;
+            postId = _items[i].Id;
+            return entries;
+        }
+        return null;
+    }
+
+    internal bool HasMediaPost(int direction) => MediaPostEntries(direction, out _) != null;
+
     internal bool TryRevealPost(string id, GalleryEntryKey? media = null)
     {
         CancelViewportRestore();

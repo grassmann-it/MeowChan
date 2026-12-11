@@ -27,7 +27,7 @@ public partial class MainWindow
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || e.Delta.Y == 0
             || InspectorMediaStage?.InStageChrome(e.Source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)
-            || _inspectorStageMenu?.OpenMenu != null || _inspectorStageBar?.Actions.More?.ContextMenu is { IsOpen: true }) return;
+            || _inspectorStageMenu?.OpenMenu != null || _inspectorStageMore?.ContextMenu is { IsOpen: true }) return;
         e.Handled = true;
         StepInspectorStage(-_inspectorStageWheel.Add(e.Delta.Y, DateTime.UtcNow));
     }
@@ -64,7 +64,7 @@ public partial class MainWindow
         {
             if (!CommandBindings.Matches(e, command)) continue;
             return Run(() => rateAndTag != null ? rateAndTag(QuickTagInitialFocus.TagInput)
-                : OpenInspectorMediaRateAndTagAsync(entry, fromStage && _inspectorStageBar is { } bar ? bar.RateAndTag : origin, current), command);
+                : OpenInspectorMediaRateAndTagAsync(entry, fromStage && _inspectorStageRate is { } rate ? rate : origin, current), command);
         }
         if (CommandBindings.Matches(e, "media.rating.clear"))
             return Run(() => RateMediaPageEntryAsync(entry, null), "media.rating.clear");
@@ -121,8 +121,8 @@ public partial class MainWindow
         }
         bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
             && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
-        Control target = fromStage && ReferenceEquals(anchor, InspectorMediaStage) && _inspectorStageBar is { } bar
-            ? bar.RateAndTag : anchor;
+        Control target = fromStage && ReferenceEquals(anchor, InspectorMediaStage) && _inspectorStageRate is { } stageRate
+            ? stageRate : anchor;
         try
         {
             target.Classes.Set("dock-stage-active", fromStage);

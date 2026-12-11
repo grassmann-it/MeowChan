@@ -196,19 +196,13 @@ internal static class VideoGalleryChecks
                     "Tapping the media tile did not select the video in place.");
                 if (window.InspectorMediaStage?.IsEffectivelyVisible == true)
                 {
-                    var bar = window.GetVisualDescendants().OfType<InspectorStageBar>().Single();
-                    await Program.WaitUntilAsync(() => bar.Bounds.Width > 0 && bar.Actions.More != null);
-                    if (bar.OnRow(bar.Gallery)) Click(bar.Gallery);
-                    else
-                    {
-                        var more = bar.Actions.More!;
-                        more.IsChecked = true;
-                        await Program.WaitUntilAsync(() => more.ContextMenu is { IsOpen: true });
-                        var item = more.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "gallery.open"));
-                        Require(item.IsEnabled && item.Command?.CanExecute(item.CommandParameter) == true,
-                            "The Downloads stage gallery action was unavailable in the overflow menu.");
-                        item.Command!.Execute(item.CommandParameter);
-                    }
+                    // r87: the shared stage bar keeps ⤢ at its right edge at every width (it never steps back into "…").
+                    var bar = window.GetVisualDescendants().OfType<MediaStageBar>().Single(stageBar => stageBar.Name == "InspectorStageBar");
+                    await Program.WaitUntilAsync(() => bar.Bounds.Width > 0 && bar.Gallery is { Bounds.Width: > 0, IsEffectivelyVisible: true });
+                    Button enlarge = bar.Gallery!;
+                    Require(enlarge.Name == "InspectorStageGallery" && enlarge.IsHitTestVisible && enlarge.IsEffectivelyEnabled,
+                        "The Downloads stage enlarge action is not reachable on the stage bar.");
+                    Click(enlarge);
                 }
                 else
                 {

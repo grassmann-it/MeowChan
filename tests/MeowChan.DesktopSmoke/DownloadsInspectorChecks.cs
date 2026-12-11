@@ -507,7 +507,7 @@ internal static class DownloadsInspectorChecks
                 Program.CaptureWindow(window, $"smoke-downloads-inspector-grid-stage-{layout}.png");
                 if (wide)
                 {
-                    SmokeActionClick.Execute(Part<Button>(stage, "InspectorMediaNext"));
+                    SmokeActionClick.Execute(Part<Button>(stage, "InspectorStageBarNext"));
                     await Program.WaitUntilAsync(() => tiles.SelectedIndex == 1
                         && tiles.ContainerFromIndex(1) is ListBoxItem { IsEffectivelyVisible: true });
                 }

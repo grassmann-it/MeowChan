@@ -251,42 +251,50 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Equal(2, Grid.GetColumn(media));
         Assert.True(list.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
         Assert.Equal(8, grip.Bounds.Width, 0);
-        Assert.Equal(42, recent.ColumnDefinitions[0].Width.Value);
-        Assert.Equal(58, recent.ColumnDefinitions[2].Width.Value);
+        // r87: Posts and Media share one divider; the Posts share mirrors the stage share of the current edge.
+        bool bottom = placement == ThreadPreviewPlacement.Bottom;
+        int start = Math.Clamp(100 - config.InspectorStagePercent(bottom),
+            Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
+        Assert.Equal(start, recent.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(100 - start, recent.ColumnDefinitions[2].Width.Value);
         double available = recent.Bounds.Width - grip.Bounds.Width;
-        Assert.InRange(list.Bounds.Width, available * .42 - 1, available * .42 + 1);
-        Assert.InRange(media.Bounds.Width, available * .58 - 1, available * .58 + 1);
+        Assert.InRange(list.Bounds.Width, available * start / 100 - 1, available * start / 100 + 1);
+        Assert.InRange(media.Bounds.Width, available * (100 - start) / 100 - 1, available * (100 - start) / 100 + 1);
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
         Point end = start + new Vector(available * .06, 0);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
-        Assert.Equal(48, config.InspectorSplitPostsPercent);
-        Assert.InRange(list.Bounds.Width, available * .48 - 1, available * .48 + 1);
+        Assert.Equal(start + 6, config.InspectorSplitPostsPercent);
+        Assert.Equal(100 - (start + 6), config.InspectorStagePercent(bottom));
+        Assert.InRange(list.Bounds.Width, available * (start + 6) / 100 - 1, available * (start + 6) / 100 + 1);
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(48, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
+        Assert.Equal(start + 6, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
+        Assert.Equal(100 - (start + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom));
 
         Assert.True(grip.Focus());
         double gripPosition = grip.Bounds.Left;
         double mediaWidth = media.Bounds.Width;
         PressGripKey(Key.Left);
-        Assert.Equal(47, config.InspectorSplitPostsPercent);
+        Assert.Equal(start + 5, config.InspectorSplitPostsPercent);
         Assert.True(grip.Bounds.Left < gripPosition && media.Bounds.Width > mediaWidth);
         if (placement == ThreadPreviewPlacement.Right)
             Assert.InRange(gripPosition - grip.Bounds.Left, 7, 9);
         PressGripKey(Key.Right);
-        Assert.Equal(48, config.InspectorSplitPostsPercent);
+        Assert.Equal(start + 6, config.InspectorSplitPostsPercent);
         Assert.InRange(grip.Bounds.Left, gripPosition - 1, gripPosition + 1);
         Assert.InRange(media.Bounds.Width, mediaWidth - 1, mediaWidth + 1);
         foreach ((Key key, int expected) in new[] { (Key.Home, 30), (Key.End, 70), (Key.Enter, 42), (Key.Right, 43) })
         {
             PressGripKey(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
+            Assert.Equal(100 - expected, config.InspectorStagePercent(bottom));
         }
         await window.SessionHost.FlushPreferencesAsync();
         Assert.Equal(43, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
+        Assert.Equal(57, Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom));
 
         fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.True(fixture.Find<Grid>("InspectorLayout").RowDefinitions[3].Height.IsStar);
