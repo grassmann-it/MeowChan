@@ -180,6 +180,8 @@ public partial class ArchivePage
         }
         if (MediaLayoutMenu.PanelPlacementRowIds.Contains(row.Id))
         {
+            // A saved fixed edge can leave a cold sidebar collapsed until the user picks a fitting edge.
+            if (_sidebarDock == null) EnsureMediaSidebar();
             _sidebarDock?.Apply(row);
             return;
         }
