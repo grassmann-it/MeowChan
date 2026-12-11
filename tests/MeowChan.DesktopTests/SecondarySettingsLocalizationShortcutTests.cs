@@ -47,6 +47,13 @@ public sealed class SecondarySettingsLocalizationShortcutTests : IDisposable
     }
 
     [Fact]
+    public void GermanCustomStatusDescribesTheBinding()
+    {
+        Texts.SetLanguage("de");
+        Assert.Equal("Eigen", Texts.T("settings.shortcutsEditor.custom"));
+    }
+
+    [Fact]
     public void LanguageRefreshKeepsCaptureAndDraftLifecycleCodeUntouchedByLocalization()
     {
         foreach (string file in new[] { "Desktop/Commands/ShortcutEditor.cs", "Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs" })

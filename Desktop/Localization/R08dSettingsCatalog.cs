@@ -79,7 +79,7 @@ internal static class R08dSettingsCatalog
         ("settings.shortcutsEditor.resetAll", "Reset all known actions", "Alle bekannten Aktionen zurücksetzen"),
         ("settings.shortcutsEditor.unbound", "Unbound", "Unbelegt"),
         ("settings.shortcutsEditor.unavailable", "Unavailable", "Nicht verfügbar"),
-        ("settings.shortcutsEditor.custom", "Custom", "Benutzer"),
+        ("settings.shortcutsEditor.custom", "Custom", "Eigen"),
         ("settings.shortcutsEditor.default", "Default", "Standard"),
         ("settings.shortcutsEditor.remove", "Remove", "Entfernen"),
         ("settings.shortcutsEditor.recordAdditional", "Record additional shortcut", "Weiteres Kürzel aufnehmen"),
