@@ -206,6 +206,15 @@ internal sealed partial class GalleryViewer
     {
         menu.Row.Name = menu.Name;
         AutomationProperties.SetAutomationId(menu, menu.Name);
+        if (OperatingSystem.IsMacOS() && ReferenceEquals(menu, _playbackMode))
+        {
+            // More lives in the gallery's overlay layer. Keep its playback choice in
+            // that same input root so opening the submenu cannot activate a second window.
+            menu.Row.TemplateApplied += (_, e) =>
+            {
+                if (e.NameScope.Find<Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true;
+            };
+        }
         menu.SubmenuStateChanged += open =>
         {
             if (open) HoldSlideshowAdvance();
