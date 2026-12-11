@@ -18,6 +18,11 @@ namespace MeowChan.Desktop.Controls;
 /// </summary>
 internal sealed class TileLoadingSkeleton : Border
 {
+    private static readonly AttachedProperty<bool> PulseSuspendedProperty =
+        AvaloniaProperty.RegisterAttached<TileLoadingSkeleton, Control, bool>("PulseSuspended", inherits: true);
+
+    internal static void SetPulseSuspended(Control root, bool suspended) => root.SetValue(PulseSuspendedProperty, suspended);
+
     internal static readonly TimeSpan DefaultDelay = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(33);
     private static readonly HashSet<TileLoadingSkeleton> Watched = [];
@@ -135,7 +140,7 @@ internal sealed class TileLoadingSkeleton : Border
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsVisibleProperty) SyncPulseState();
+        if (change.Property == IsVisibleProperty || change.Property == PulseSuspendedProperty) SyncPulseState();
     }
 
     private void OnMotionPolicyChanged(object? sender, EventArgs e) => SyncPulseState();
@@ -208,7 +213,7 @@ internal sealed class TileLoadingSkeleton : Border
     private void SyncPulseState()
     {
         // A parent's own visibility has changed before Avalonia propagates effective visibility.
-        if (!_isLoading || !_attached || !IsVisible || IsMotionOff() || _pulseLegMs <= 0
+        if (!_isLoading || !_attached || !IsVisible || IsMotionOff() || _pulseLegMs <= 0 || GetValue(PulseSuspendedProperty)
             || _window?.WindowState == WindowState.Minimized || !_visibilityAncestors.TrueForAll(static visual => visual.IsVisible))
         {
             _delayElapsed = false;

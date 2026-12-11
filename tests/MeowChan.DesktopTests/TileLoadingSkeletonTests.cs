@@ -179,9 +179,10 @@ public sealed class TileLoadingSkeletonTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void HidingOrMinimizingStopsThePulseClockUntilTheTileReturns(bool minimize) => BooruComponentDispatcher.Run(() =>
+    [InlineData("hidden")]
+    [InlineData("minimized")]
+    [InlineData("covered")]
+    public void HidingOrCoveringStopsThePulseClockUntilTheTileReturns(string reason) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(MotionPolicy.On);
@@ -196,20 +197,29 @@ public sealed class TileLoadingSkeletonTests
             BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse activation");
             Assert.True(skeleton.IsWatchingPulse);
 
-            if (minimize) window.WindowState = WindowState.Minimized;
-            else parent.IsVisible = false;
+            SetAway(true);
             Assert.True(skeleton.IsLoading);
             Assert.False(skeleton.IsWatchingPulse);
             Assert.False(skeleton.IsPulseActive);
 
-            if (minimize) window.WindowState = WindowState.Normal;
-            else parent.IsVisible = true;
+            SetAway(false);
             Assert.True(skeleton.IsWatchingPulse);
             BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse resumes when the loading tile returns");
         }
         finally
         {
             window.Close();
+        }
+
+        void SetAway(bool away)
+        {
+            if (reason == "minimized") window.WindowState = away ? WindowState.Minimized : WindowState.Normal;
+            else if (reason == "covered")
+            {
+                TileLoadingSkeleton.SetPulseSuspended(parent, away);
+                Assert.True(skeleton.IsEffectivelyVisible);
+            }
+            else parent.IsVisible = !away;
         }
     });
 
