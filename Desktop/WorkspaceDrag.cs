@@ -19,12 +19,13 @@ internal static class WorkspaceDrag
     private const string Highlight = "workspace-drop-target";
     private static readonly ConditionalWeakTable<Control, Func<object, Visual, Drop?>> Targets = new();
 
-    internal sealed record Offer(object Value, Func<bool> Current, Action<bool>? State = null);
+    internal sealed record Offer(object Value, Func<bool> Current, Action<bool>? State = null,
+        Func<Visual, Point, Drop?>? ResolveDrop = null);
     internal sealed record Drop(Control Highlight, Action Commit);
 
     internal static void Target(Control control, Func<object, Visual, Drop?> resolve) => Targets.Add(control, resolve);
 
-    internal static void Source(Control control, Func<PointerPressedEventArgs, Visual, Offer?> resolve)
+    internal static Action Source(Control control, Func<PointerPressedEventArgs, Visual, Offer?> resolve)
     {
         (IPointer Pointer, Point Start, Offer Offer)? pending = null;
         TopLevel? inputRoot = null;
@@ -65,7 +66,9 @@ internal static class WorkspaceDrag
         Drop? Find(Point point)
         {
             if (window is not { IsActive: true } || inputRoot is not { } root || pending is not { } press || !press.Offer.Current()
-                || !new Rect(root.Bounds.Size).Contains(point) || root.InputHitTest(point) is not Visual hit) return null;
+                || !new Rect(root.Bounds.Size).Contains(point)) return null;
+            if (press.Offer.ResolveDrop is { } resolveDrop) return resolveDrop(root, point);
+            if (root.InputHitTest(point) is not Visual hit) return null;
             foreach (var ancestor in hit.GetSelfAndVisualAncestors())
                 if (ancestor is Control target && target.IsEffectivelyEnabled && Targets.TryGetValue(target, out var resolveTarget)
                     && resolveTarget(press.Offer.Value, hit) is { } result) return result;
@@ -135,6 +138,7 @@ internal static class WorkspaceDrag
             if (active && pending is { } press && e.Pointer == press.Pointer && !ReferenceEquals(e.Pointer.Captured, control)) Finish();
         });
         control.DetachedFromVisualTree += Cancel;
+        return Finish;
     }
 
     internal static T? Part<T>(Visual? hit, Control root) where T : Control

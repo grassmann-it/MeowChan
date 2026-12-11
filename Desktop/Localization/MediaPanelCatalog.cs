@@ -23,6 +23,7 @@ internal static class MediaPanelCatalog
         ("media.layout.panelPlacement.needsPanel", "Turn on the media sidebar to choose its position.", "Schalte die Medienleiste ein, um ihre Position zu wählen."),
         ("media.layout.panelPlacement.needsWidth", "Needs at least {0} DIP page width.", "Braucht mindestens {0} DIP Seitenbreite."),
         ("media.layout.panelPlacement.needsHeight", "Needs at least {0} DIP height.", "Braucht mindestens {0} DIP Höhe."),
+        ("media.layout.panelDrag.hint", "Drag the header to move the media sidebar. Press Esc to cancel.", "Ziehe am Kopf der Medienleiste, um sie zu verschieben. Esc bricht ab."),
         ("media.panel.title", "Media sidebar", "Medienleiste"),
         ("media.panel.empty", "Select a medium to see it here.", "Wähle ein Medium aus, um es hier zu sehen."),
         ("media.panel.close", "Close media sidebar", "Medienleiste schließen"),

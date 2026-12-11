@@ -120,6 +120,7 @@ public partial class MainWindow
         // the profile's feedback limits; this runs on startup and after every settings save.
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
         _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        _mediaPage?.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _booruPage?.View.RefreshVideoPlaybackSettings();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
@@ -138,6 +139,7 @@ public partial class MainWindow
     {
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
         page.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        page.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         page.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         page.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);

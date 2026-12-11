@@ -8809,6 +8809,7 @@
     "media.layout.panelPlacement.bottom": "Barra laterale dei media in basso",
     "media.layout.panelPlacement.auto": "Barra laterale dei media: automatica",
     "media.layout.panelPlacement.needsPanel": "Attiva la barra laterale dei media per scegliere la sua posizione.",
+    "media.layout.panelDrag.hint": "Trascina l’intestazione per spostare la barra laterale dei media. Premi Esc per annullare.",
     "media.layout.panelPlacement.needsWidth": "Richiede almeno {0} DIP di larghezza della pagina.",
     "media.layout.panelPlacement.needsHeight": "Richiede almeno {0} DIP di altezza.",
     "media.layout.lock": "Blocca disposizione",

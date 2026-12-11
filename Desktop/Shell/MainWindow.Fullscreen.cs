@@ -868,6 +868,11 @@ public partial class MainWindow
     {
         if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        if (escape && _selectedPage == WorkspacePage.Media && _mediaPage?.TryCancelPanelDrag() == true)
+        {
+            e.Handled = true;
+            return;
+        }
         if (!escape && _archivePage?.IsInlineMediaTagSource(e.Source) == true)
         {
             _titleBarAltKey = Key.None;

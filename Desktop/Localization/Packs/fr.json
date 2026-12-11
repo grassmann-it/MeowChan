@@ -8803,6 +8803,7 @@
     "media.layout.panelPlacement.bottom": "Panneau des médias en bas",
     "media.layout.panelPlacement.auto": "Panneau des médias : automatique",
     "media.layout.panelPlacement.needsPanel": "Active le panneau des médias pour choisir sa position.",
+    "media.layout.panelDrag.hint": "Faites glisser l’en-tête pour déplacer la barre latérale des médias. Appuyez sur Échap pour annuler.",
     "media.layout.panelPlacement.needsWidth": "Nécessite une largeur de page d’au moins {0} DIP.",
     "media.layout.panelPlacement.needsHeight": "Nécessite une hauteur d’au moins {0} DIP.",
     "media.layout.lock": "Verrouiller la disposition",

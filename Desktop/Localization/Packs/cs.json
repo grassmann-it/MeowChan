@@ -8882,6 +8882,7 @@
     "media.layout.panelPlacement.bottom": "Panel médií dole",
     "media.layout.panelPlacement.auto": "Panel médií: automaticky",
     "media.layout.panelPlacement.needsPanel": "Zapni panel médií, abys mohl vybrat jeho umístění.",
+    "media.layout.panelDrag.hint": "Přetažením záhlaví přesunete panel médií. Klávesou Esc přetažení zrušíte.",
     "media.layout.panelPlacement.needsWidth": "Vyžaduje šířku stránky alespoň {0} DIP.",
     "media.layout.panelPlacement.needsHeight": "Vyžaduje výšku alespoň {0} DIP.",
     "media.layout.lock": "Zamknout rozvržení",

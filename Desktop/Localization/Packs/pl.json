@@ -8882,6 +8882,7 @@
     "media.layout.panelPlacement.bottom": "Panel boczny mediów na dole",
     "media.layout.panelPlacement.auto": "Panel boczny mediów: automatycznie",
     "media.layout.panelPlacement.needsPanel": "Włącz panel boczny mediów, aby wybrać jego położenie.",
+    "media.layout.panelDrag.hint": "Przeciągnij nagłówek, aby przenieść panel boczny multimediów. Naciśnij Esc, aby anulować.",
     "media.layout.panelPlacement.needsWidth": "Wymaga szerokości strony co najmniej {0} DIP.",
     "media.layout.panelPlacement.needsHeight": "Wymaga wysokości co najmniej {0} DIP.",
     "media.layout.lock": "Zablokuj układ",

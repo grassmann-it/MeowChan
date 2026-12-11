@@ -429,6 +429,14 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal Control Card => _card;
     /// <summary>The header line above the card (post, file, size and its buttons).</summary>
     internal Control HeaderRow => _header;
+    internal void SetHeaderDragAffordance(Cursor? cursor, string? hint)
+    {
+        _header.Background = cursor == null ? null : Brushes.Transparent;
+        _heading.Cursor = cursor;
+        ToolTip.SetTip(_header, hint);
+        AutomationProperties.SetHelpText(_header, hint);
+    }
+
     internal MediaPositionPill PositionPill => _positionPill;
     internal TextBlock Title => _heading;
     internal Func<Control, CancellationToken, Task>? OpenTagsAsync { get; set; }

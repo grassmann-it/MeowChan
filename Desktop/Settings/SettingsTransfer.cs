@@ -357,6 +357,7 @@ public static class SettingsTransfer
             DownloadsDetailsListRows = source.DownloadsDetailsListRows,
             ThreadPreviewPlacement = source.ThreadPreviewPlacement,
             MediaLayoutLocked = source.MediaLayoutLocked,
+            MediaPanelDrag = source.MediaPanelDrag,
             MediaPanelPlacement = source.MediaPanelPlacement,
             MediaPanelDockHeight = source.MediaPanelDockHeight,
             ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement,

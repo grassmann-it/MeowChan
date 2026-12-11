@@ -270,7 +270,12 @@ public sealed partial class MediaPage
         {
             if (!_lifetime.IsCancellationRequested && _plan is { } plan) LayoutBody(plan);
         });
-        row.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) resizeBody.Request(); };
+        row.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged && !e.HeightChanged) return;
+            CancelPanelDrag();
+            resizeBody.Request();
+        };
         _pageHeader.SizeChanged += (_, e) => { if (e.HeightChanged) resizeBody.Request(); };
         return row;
     }
@@ -374,6 +379,7 @@ public sealed partial class MediaPage
         _panelHandle.IsEnabled = unlocked;
         _panelHandle.Focusable = unlocked;
         ApplyTagHandleCursor();
+        UpdatePanelDragGrip();
         if (restoreGridFocus && handleFocusLost && _layoutInstalled)
             FocusGrid();
         return handleFocusLost;
@@ -575,7 +581,10 @@ public sealed partial class MediaPage
                     panelAtBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
                     : panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
             else if (!panelShown && wasVisible)
+            {
+                CancelPanelDrag();
                 MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
+            }
         }
         if (panelShown != _panelShown || (panelShown && !deferPanel && wasDeferredMount))
         {

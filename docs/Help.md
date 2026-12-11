@@ -4141,8 +4141,10 @@ defaults to 1000 dip (600–3000). Under **Sidebar position** in **Layout** (and
 or with your own shortcuts), choose **Media sidebar on the left**, **Media sidebar on the right**,
 **Media sidebar at the bottom** or **Media sidebar: automatic** (right when wide enough, bottom on
 narrower pages, hidden only when neither fits; the saved choice remains). A position that does not
-fit the current window size is dimmed and states the required width or height. Drag the sidebar edge
-to change its width or bottom height. **Lock layout** in **Layout** (saved in the profile) keeps
+fit the current window size is dimmed and states the required width or height. Drag the header
+onto the left, right or bottom target over the grid to move the sidebar. Dimmed targets are
+unavailable. Press **Esc** to cancel. Drag the sidebar edge to change its width or bottom height.
+**Lock layout** in **Layout** (saved in the profile) disables dragging and keeps
 splitter sizes and position choices fixed while reading, flyouts, turning sidebars on or off and
 automatic switching on narrow windows keep working; unlock it first to use **Reset layout**, which
 also returns the position to **Automatic** and the bottom height to 280 dip.
@@ -4151,7 +4153,9 @@ also returns the position to **Automatic** and the bottom height to 280 dip.
 belegbare Kurzbefehle) wählst du unter **Position der Medienleiste** zwischen **Medienleiste links**,
 **Medienleiste rechts**, **Medienleiste unten** und **Medienleiste: automatisch** (Standard: rechts
 mit 360 DIP, bei schmaler Seite unten mit 280 DIP). Passt eine feste Lage gerade nicht ins Fenster,
-ist sie ausgegraut und nennt den Grund. **Layout sperren** (im Profil gespeichert) hält Teiler und
+ist sie ausgegraut und nennt den Grund. Ziehe am Kopf der Medienleiste auf das linke, rechte oder
+untere Ziel über dem Raster. Ausgegraute Ziele sind gesperrt. Mit **Esc** brichst du ab.
+**Layout sperren** (im Profil gespeichert) deaktiviert das Ziehen und hält Teiler und
 Positionszeilen fest, während Lesen, Flyouts, Leisten ein/aus und der automatische Wechsel bei
 schmalem Fenster erhalten bleiben; entsperre das Layout zuerst, um **Layout zurücksetzen** zu nutzen
 (stellt auch die Position wieder auf **Automatisch** und die Höhe unten auf 280 DIP).

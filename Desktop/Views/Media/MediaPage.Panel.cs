@@ -253,6 +253,7 @@ public sealed partial class MediaPage
         panel.GalleryRequested += (_, _) => StartOpenPanelMedia();
         panel.PictureActivated += (_, _) => OnPanelPictureActivated();
         panel.Close.Click += (_, e) => { e.Handled = true; ClosePanel(); };
+        InitializePanelDrag(panel);
         // In the panel the play button covers the poster while idle. Playback keys stay with the working grid.
         ReaderInlineVideoSlot slot = _panelVideo = new ReaderInlineVideoSlot(panel.FrameArea, activatorWhenIdle: true)
         {
@@ -365,6 +366,7 @@ public sealed partial class MediaPage
         _panelObscured = covers;
         if (covers)
         {
+            CancelPanelDrag();
             _tileHoverPreview.Clear();
             if (_localPreviewPolicy?.IsActive == true)
             {
@@ -394,6 +396,7 @@ public sealed partial class MediaPage
 
     private void StopHiddenPanel()
     {
+        CancelPanelDrag();
         _tileHoverPreview.Clear();
         ResetPanelLocalPreview();
         CancelPanelLoad();
@@ -487,6 +490,7 @@ public sealed partial class MediaPage
         LocalizePanelHandle();
         if (_panel is not { } panel) return;
         panel.Localize();
+        LocalizePanelDrag();
         if (_panelShown) RefreshPanel();
     }
 
