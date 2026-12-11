@@ -42,8 +42,8 @@ internal sealed partial class ThemeColorsDialog
     {
         ShapePercent = _studio!.Capabilities.Shape ? null : draft.ShapePercent,
         DensityPercent = _studio.Capabilities.DensityFactor ? null : draft.DensityPercent,
-        Mascot = draft.Mascot,
-        Icons = draft.Icons
+        Mascot = _studio.AssetConfig == null ? draft.Mascot : null,
+        Icons = _studio.AssetConfig == null ? draft.Icons : null
     };
 
     private void ResetStudioDimensions() => _studioDraft?.Edit(StudioDefaults, ThemeChangeKind.Structural);
@@ -81,7 +81,7 @@ internal sealed partial class ThemeColorsDialog
         AddTypeTab();
         AddDepthTab();
         AddMotionTab();
-        AddAssetsTab();
+        if (_studio?.AssetConfig != null) AddAssetsTab();
         AddReaderTab();
         _preview.ShowDimensions(_studioDraft.Draft);
         return _studioTabControl;
@@ -110,7 +110,7 @@ internal sealed partial class ThemeColorsDialog
     private static TextBlock StudioNote(string name) => new() { Name = name, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
 
     /// <summary>One labelled choice row: label, a combo box and a hint.</summary>
-    private static StackPanel StudioChoiceRow(TextBlock label, ComboBox box, TextBlock hint)
+    private static StackPanel StudioChoiceRow(TextBlock label, ComboBox box, Control hint)
     {
         label.TextWrapping = TextWrapping.Wrap;
         label.Classes.Add("workspace-field-label");

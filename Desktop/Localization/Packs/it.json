@@ -53,7 +53,6 @@
     "theme.studio.assets.mascot": "Mascotte",
     "theme.studio.assets.icons": "Set di icone",
     "theme.studio.assets.builtin": "Integrato",
-    "theme.studio.assets.hint": "I gatti e il set di icone integrati restano quelli predefiniti. Mascotte e pacchetti di icone personalizzati arriveranno con i prossimi aggiornamenti e qui si possono annullare in qualsiasi momento.",
     "theme.studio.reader.hint": "Un tema suggerisce i colori del lettore solo finché è selezionato “Tema dell’app”. Una combinazione scelta qui non viene mai sovrascritta da un tema.",
     "theme.studio.fixContrast": "Correggi contrasto",
     "theme.studio.fixContrast.hint": "Sposta i colori troppo deboli per il testo quanto basta per raggiungere 4.5 : 1.",

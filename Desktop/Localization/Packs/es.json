@@ -53,7 +53,6 @@
     "theme.studio.assets.mascot": "Mascota",
     "theme.studio.assets.icons": "Conjunto de iconos",
     "theme.studio.assets.builtin": "Integrado",
-    "theme.studio.assets.hint": "Los gatos y el conjunto de iconos integrados siguen siendo los predeterminados. Las mascotas y paquetes de iconos propios llegarán con próximas actualizaciones y se pueden deshacer aquí en cualquier momento.",
     "theme.studio.reader.hint": "Un tema solo sugiere colores del lector mientras esté elegido «Tema de la app». Un esquema que elijas aquí nunca es sobrescrito por un tema.",
     "theme.studio.fixContrast": "Corregir contraste",
     "theme.studio.fixContrast.hint": "Mueve los colores demasiado débiles para el texto lo justo para alcanzar 4.5 : 1.",

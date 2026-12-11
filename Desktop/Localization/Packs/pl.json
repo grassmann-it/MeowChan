@@ -54,7 +54,6 @@
     "theme.studio.assets.mascot": "Maskotka",
     "theme.studio.assets.icons": "Zestaw ikon",
     "theme.studio.assets.builtin": "Wbudowany",
-    "theme.studio.assets.hint": "Wbudowane koty i zestaw ikon pozostają domyślne. Własne maskotki i paczki ikon pojawią się w kolejnych aktualizacjach i zawsze można je tutaj cofnąć.",
     "theme.studio.reader.hint": "Motyw sugeruje kolory czytnika tylko wtedy, gdy wybrano „Motyw aplikacji”. Schematu wybranego tutaj motyw nigdy nie nadpisze.",
     "theme.studio.fixContrast": "Popraw kontrast",
     "theme.studio.fixContrast.hint": "Przesuwa kolory zbyt słabe dla tekstu tylko tak daleko, by osiągnąć 4.5 : 1.",

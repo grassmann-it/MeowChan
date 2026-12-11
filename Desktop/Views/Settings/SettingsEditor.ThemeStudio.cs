@@ -13,7 +13,7 @@ public partial class SettingsEditor
     {
         ThemeStudioDimensions saved = ThemeStudioDimensions.From(_config);
         return new ThemeStudioHost(saved, new ThemeStudioCapabilities(Shape: true, DensityFactor: true),
-            dimensions => ApplyTrialDimensions(new ThemeStudioEdit(saved, dimensions)));
+            dimensions => ApplyTrialDimensions(new ThemeStudioEdit(saved, dimensions)), AssetConfig: _config);
     }
 
     private void ApplyTrialDimensions(ThemeStudioEdit edit)
@@ -24,6 +24,8 @@ public partial class SettingsEditor
         PersonalDesignOverrides personal = dimensions.ToPersonal(savedPersonal);
         _trialPersonal = personal == savedPersonal ? null : personal;
         MotionPolicy.WhileThemeChanges(() => ThemeRuntime.ApplyPersonal(personal));
+        Desktop.MascotStore.SetMode(Config.NormalizeMascotMode(dimensions.Mascot));
+        IconRuntime.Apply(_config, dimensions.Icons ?? IconRuntime.UseTheme);
         ThemeStudioLive.PublishReaderScheme(dimensions.ReaderScheme == saved.ReaderScheme ? null : dimensions.ReaderScheme);
     }
 
@@ -69,6 +71,12 @@ public partial class SettingsEditor
             _initialReaderColorScheme = saved.ReaderScheme;
             RefreshReaderColorSchemes(saved.ReaderScheme);
         }
+        if (saved.Mascot != before.Mascot)
+        {
+            RefreshMascotModeChoices(_config.MascotMode);
+            Desktop.MascotStore.SetMode(_config.MascotMode);
+        }
+        if (saved.Icons != before.Icons) RefreshIconPackChoices(_config.IconPreference);
         RaisePersonalAppearanceResetAvailability();
     }
 }

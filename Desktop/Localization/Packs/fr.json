@@ -53,7 +53,6 @@
     "theme.studio.assets.mascot": "Mascotte",
     "theme.studio.assets.icons": "Jeu d’icônes",
     "theme.studio.assets.builtin": "Intégré",
-    "theme.studio.assets.hint": "Les chats et le jeu d’icônes intégrés restent les options par défaut. Les mascottes et packs d’icônes personnalisés arriveront avec de prochaines mises à jour et pourront être annulés ici à tout moment.",
     "theme.studio.reader.hint": "Un thème ne suggère des couleurs de lecteur que lorsque « Thème de l’appli » est choisi. Un jeu de couleurs choisi ici n’est jamais écrasé par un thème.",
     "theme.studio.fixContrast": "Corriger le contraste",
     "theme.studio.fixContrast.hint": "Déplace les couleurs trop faibles pour le texte juste assez pour atteindre 4.5 : 1.",

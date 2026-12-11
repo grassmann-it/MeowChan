@@ -85,16 +85,21 @@ public partial class SettingsEditor
         }
     }
 
-    private void RefreshIconPackChoices(string preference)
+    internal static IReadOnlyList<SettingsChoice> BuildIconPackChoices(Config config)
     {
         List<SettingsChoice> choices =
         [
             new(IconRuntime.UseTheme, Texts.T("settings.icons.theme")),
             new(IconRuntime.Feather, Texts.T("settings.icons.feather"))
         ];
-        choices.AddRange(_config.UserThemes.Themes.Where(IconRuntime.HasPack)
+        choices.AddRange(config.UserThemes.Themes.Where(IconRuntime.HasPack)
             .DistinctBy(theme => theme.PackageId).Select(theme => new SettingsChoice(theme.PackageId!.Value.ToString("N"), theme.Name)));
-        IconPackChoices = choices.AsReadOnly();
+        return choices.AsReadOnly();
+    }
+
+    private void RefreshIconPackChoices(string preference)
+    {
+        IconPackChoices = BuildIconPackChoices(_config);
         Raise([nameof(IconPackChoices), nameof(IconPackLabel)]);
         SelectedIconPack = IconPackChoices.FirstOrDefault(choice => choice.Value == preference) ?? IconPackChoices[0];
     }

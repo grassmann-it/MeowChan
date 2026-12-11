@@ -60,15 +60,17 @@ public partial class SettingsEditor
         set => SetField(ref _mascotLicense, value ?? string.Empty, nameof(MascotLicense));
     }
 
+    internal static IReadOnlyList<SettingsChoice> BuildMascotModeChoices() =>
+    [
+        new(Config.MascotModeBuiltin, Texts.T(MascotText + "mode.builtin")),
+        new(Config.MascotModeCustom, Texts.T(MascotText + "mode.custom")),
+        new(Config.MascotModeHidden, Texts.T(MascotText + "mode.hidden")),
+    ];
+
     private void RefreshMascotModeChoices(string mode)
     {
         string normalized = Config.NormalizeMascotMode(mode);
-        MascotModeChoices =
-        [
-            new SettingsChoice(Config.MascotModeBuiltin, Texts.T(MascotText + "mode.builtin")),
-            new SettingsChoice(Config.MascotModeCustom, Texts.T(MascotText + "mode.custom")),
-            new SettingsChoice(Config.MascotModeHidden, Texts.T(MascotText + "mode.hidden")),
-        ];
+        MascotModeChoices = BuildMascotModeChoices();
         Raise(new[] { nameof(MascotModeChoices) });
         SettingsChoice selected = MascotModeChoices.FirstOrDefault(item => item.Value == normalized) ?? MascotModeChoices[0];
         if (_refreshingLanguageLabels)

@@ -52,7 +52,6 @@
     "theme.studio.assets.mascot": "마스코트",
     "theme.studio.assets.icons": "아이콘 세트",
     "theme.studio.assets.builtin": "내장",
-    "theme.studio.assets.hint": "내장 고양이와 아이콘 세트가 계속 기본값입니다. 직접 만든 마스코트와 아이콘 팩은 앞으로의 업데이트에서 제공되며 여기서 언제든 되돌릴 수 있습니다.",
     "theme.studio.reader.hint": "‘앱 테마’를 선택한 동안에만 테마가 리더 색상을 제안합니다. 여기서 고른 색 구성표는 테마가 덮어쓰지 않습니다.",
     "theme.studio.fixContrast": "대비 수정",
     "theme.studio.fixContrast.hint": "텍스트에 너무 약한 색상을 4.5 : 1에 도달할 만큼만 조정합니다.",

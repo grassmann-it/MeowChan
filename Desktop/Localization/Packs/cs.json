@@ -54,7 +54,6 @@
     "theme.studio.assets.mascot": "Maskot",
     "theme.studio.assets.icons": "Sada ikon",
     "theme.studio.assets.builtin": "Vestavěná",
-    "theme.studio.assets.hint": "Vestavěné kočky a sada ikon zůstávají výchozí. Vlastní maskoti a balíčky ikon přijdou s dalšími aktualizacemi a tady je lze kdykoli vrátit zpět.",
     "theme.studio.reader.hint": "Motiv navrhuje barvy čtečky, jen když je zvoleno „Motiv aplikace“. Schéma, které zde vyberete, motiv nikdy nepřepíše.",
     "theme.studio.fixContrast": "Opravit kontrast",
     "theme.studio.fixContrast.hint": "Posune barvy příliš slabé pro text právě tak daleko, aby dosáhly 4.5 : 1.",

@@ -52,7 +52,6 @@
     "theme.studio.assets.mascot": "マスコット",
     "theme.studio.assets.icons": "アイコンセット",
     "theme.studio.assets.builtin": "内蔵",
-    "theme.studio.assets.hint": "内蔵の猫とアイコンセットが引き続き既定です。独自のマスコットやアイコンパックは今後のアップデートで追加され、ここでいつでも元に戻せます。",
     "theme.studio.reader.hint": "リーダーの色をテーマが提案するのは「アプリのテーマ」を選んでいる間だけです。ここで選んだ配色がテーマに上書きされることはありません。",
     "theme.studio.fixContrast": "コントラストを修正",
     "theme.studio.fixContrast.hint": "テキストには弱すぎる色を、4.5 : 1 に達するちょうどの分だけ動かします。",
