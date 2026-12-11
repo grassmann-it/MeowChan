@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -44,16 +46,26 @@ public sealed class StatusDeepLinkTests : IDisposable
     }
 
     [Fact]
-    public void TheTrayLinesOpenTheStatisticsSegment()
+    public void TheTrayLinesOpenTheStatisticsSegment() => DownloadWindowFixture.Run(fixture =>
     {
-        string tray = File.ReadAllText(Source("Desktop/Shell/MainWindow.StatisticsTray.cs"));
-        int guard = tray.IndexOf("if (_isClosing || _shutdownRunning) return;", StringComparison.Ordinal);
-        int restore = tray.IndexOf("RestoreWindow();", StringComparison.Ordinal);
-        int show = tray.IndexOf("if (ShowStatistics())", StringComparison.Ordinal);
-        Assert.True(guard >= 0 && restore > guard && show > restore,
-            "ShowStatisticsFromTray must guard shutdown before restoring the window and opening Statistics.");
-        Assert.Contains("OpenStatistics: () => ShowStatisticsFromTray(),", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
-    }
+        MainWindow window = fixture.Window;
+        Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
+        window.Hide();
+        FieldInfo shutdown = typeof(MainWindow).GetField("_shutdownRunning", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        shutdown.SetValue(window, true);
+        try
+        {
+            fixture.CallWindow("ShowStatisticsFromTray");
+            Assert.False(window.IsVisible);
+            Assert.True(window.DiagnosticsSegmentShown);
+        }
+        finally { shutdown.SetValue(window, false); }
+
+        fixture.CallWindow("ShowStatisticsFromTray");
+        Assert.True(window.IsVisible);
+        Assert.True(window.StatisticsSegmentShown);
+        return Task.CompletedTask;
+    });
 
     [Theory]
     [MemberData(nameof(Languages))]
