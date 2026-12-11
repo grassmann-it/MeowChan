@@ -9,6 +9,7 @@ namespace MeowChan.Storage;
 public sealed partial class MediaStore
 {
     private const string ReclaimPrefix = ".reclaim-";
+    internal Action? BeforeReclaimMoveForTests { get; set; }
 
     /// <summary>Bytes the candidate root occupies, or 0 when it is already gone. Reads sizes only.</summary>
     internal static long MeasureCandidateRoot(string operationsParent, string directory)
@@ -34,11 +35,15 @@ public sealed partial class MediaStore
         if (!exists) return 0;
         long bytes = MeasureCandidateRoot(operationsParent, root);
         string lease = Path.Combine(root, DirectoryLeaseFileName);
-        if (File.Exists(lease))
-            using (await OpenExistingCandidateLeaseAsync(lease, token).ConfigureAwait(false)) { }
-        token.ThrowIfCancellationRequested();
         string parked = Path.Combine(Path.GetDirectoryName(root)!, ReclaimPrefix + Guid.NewGuid().ToString("N"));
-        Directory.Move(root, parked);
+        using (FileStream? held = File.Exists(lease) ? await OpenExistingCandidateLeaseAsync(lease, token).ConfigureAwait(false) : null)
+        {
+            token.ThrowIfCancellationRequested();
+            // Windows refuses to rename a directory with open children, including our own lease.
+            if (OperatingSystem.IsWindows()) held?.Dispose();
+            BeforeReclaimMoveForTests?.Invoke();
+            Directory.Move(root, parked);
+        }
         TryDelete(parked);
         return bytes;
     }
