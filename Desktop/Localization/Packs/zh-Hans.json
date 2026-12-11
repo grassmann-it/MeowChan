@@ -1858,6 +1858,8 @@
     "detail.dock.size.full": "全高",
     "detail.dock.size.custom": "自定义",
     "detail.dock.close": "关闭详情",
+    "detail.dock.drag": "拖动详情面板",
+    "detail.dock.dragHint": "拖动标题栏即可移动详情面板。按 Esc 取消。",
     "detail.dock.collapse": "将详情折叠为一栏",
     "detail.dock.expand": "展开详情",
     "detail.dock.maximize": "以全高查看详情",
@@ -8657,6 +8659,16 @@
     "media.sidebar.placement": "侧栏位置",
     "media.sidebar.dock.resize": "调整媒体侧栏高度",
     "media.sidebar.dock.resizeHint": "拖动或按上下方向键。双击可重置高度。",
-    "reader.sidebar.collapsedHeight": "当阅读器宽度与高度（{0} 像素）均不足以容纳媒体侧栏时隐藏。"
+    "reader.sidebar.collapsedHeight": "当阅读器宽度与高度（{0} 像素）均不足以容纳媒体侧栏时隐藏。",
+    "media.layout.panelPlacement.bottom": "媒体侧栏在底部",
+    "media.layout.panelPlacement.auto": "媒体侧栏：自动",
+    "media.layout.panelPlacement.needsPanel": "开启媒体侧栏后才能选择它的位置。",
+    "media.layout.panelDrag.hint": "拖动标题栏可移动媒体侧栏。按 Esc 键取消。",
+    "media.layout.panelPlacement.needsWidth": "需要至少 {0} DIP 的页面宽度。",
+    "media.layout.panelPlacement.needsHeight": "需要至少 {0} DIP 的高度。",
+    "media.layout.lock": "锁定布局",
+    "media.layout.lockHelp": "固定分隔条尺寸和侧栏位置。",
+    "media.layout.lockedReason": "解锁布局后才能更改位置。",
+    "media.layout.reset.locked": "解锁布局后才能重置。"
   }
 }

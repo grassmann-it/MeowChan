@@ -4268,6 +4268,24 @@
     <Style Selector="Button.workspace-drop-target:disabled /template/ ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
+    <Style Selector="Border.panel-drag-zone">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="8" />
+    </Style>
+    <Style Selector="Border.panel-drag-zone.workspace-drop-target">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.panel-drag-zone:disabled">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Border.panel-drag-zone:disabled > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
     <Style Selector="Border.booru-tile-bar"><Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /></Style>
     <Style Selector="Border.booru-tile WrapPanel.booru-tile-actions > Button, Border.booru-tile WrapPanel.booru-tile-actions > CheckBox">
         <Setter Property="Opacity" Value="0" /><Setter Property="IsHitTestVisible" Value="False" />

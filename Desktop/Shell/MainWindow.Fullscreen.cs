@@ -868,6 +868,12 @@ public partial class MainWindow
     {
         if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        if (escape && (_selectedPage == WorkspacePage.Media && _mediaPage?.TryCancelPanelDrag() == true
+            || _selectedPage == WorkspacePage.Downloads && TryCancelDownloadsDockDrag()))
+        {
+            e.Handled = true;
+            return;
+        }
         if (!escape && _archivePage?.IsInlineMediaTagSource(e.Source) == true)
         {
             _titleBarAltKey = Key.None;
@@ -945,6 +951,16 @@ public partial class MainWindow
                     return;
                 }
                 if (TryDismissInspectorMediaStage())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (InspectorLayout.IsKeyboardFocusWithin && InspectorRecentList.FoldNestedPost())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (TryReturnToInspectorMedia())
                 {
                     e.Handled = true;
                     return;

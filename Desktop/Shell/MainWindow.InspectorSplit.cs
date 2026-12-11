@@ -43,8 +43,18 @@ public partial class MainWindow
     private GalleryFitPreferences _inspectorSplitFit;
     private DispatcherTimer _inspectorSplitResizeTimer = null!;
     private int _inspectorSplitIndex;
+    private readonly record struct InspectorMediaPostOrigin(
+        InspectorThreadStamp Stamp,
+        GalleryEntryKey Entry,
+        bool Staged,
+        bool FocusStage,
+        (int Index, double Offset)? ScrollAnchor);
+
     private GalleryEntryKey? _inspectorMediaJump;
     private string? _inspectorPinnedPostId;
+    private InspectorMediaPostOrigin? _inspectorMediaPostOrigin;
+    private InspectorMediaPostOrigin? _pendingInspectorMediaReturn;
+    private bool _inspectingMediaPost;
     private double _inspectorSplitDragWidth;
     private int _inspectorSplitDragPercent;
     private readonly Button _inspectorSplitRateAndTag = new()
@@ -98,6 +108,7 @@ public partial class MainWindow
         InspectorSplitVideo = new ReaderInlineVideoSlot(InspectorSplitMedia.FrameArea, activatorWhenIdle: true, trackViewport: true)
         {
             ShortcutContext = "downloads",
+            DeferViewportRetirement = () => _inspectorMediaDockPlacementPending,
             PointerPlayFocus = () => InspectorRecentList.FocusPosts()
         };
         InspectorSplitMedia.VideoRow.Children.Add(InspectorSplitVideo.Below);
@@ -155,14 +166,14 @@ public partial class MainWindow
 
         InspectorSplitGrip.ResizeStarted = () =>
         {
-            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[2].ActualWidth;
+            _inspectorSplitDragWidth = InspectorRecentPosts.ColumnDefinitions[0].ActualWidth;
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeMoved = delta =>
         {
-            double width = InspectorPostBody.Bounds.Width - ThreadPreviewRules.SplitGrip;
+            double width = InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip;
             if (width <= 0) return;
-            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth - delta) / width));
+            SetInspectorSplitPercent((int)Math.Round(100 * (_inspectorSplitDragWidth + delta) / width));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -181,9 +192,15 @@ public partial class MainWindow
     private void QueueInspectorContentLayout() => (_inspectorContentLayoutUpdate ??= new(() =>
     {
         if (_isClosing) return;
+        bool redocked = _inspectorMediaDockPlacementPending;
         _inspectorMediaDockPlacementPending = false;
         ApplyInspectorContentDensity();
         ApplyInspectorSplit();
+        if (redocked)
+        {
+            RestoreDownloadsDockViewport();
+            InspectorSplitVideo.RecheckViewport();
+        }
     })).Request();
 
     private void LocalizeInspectorSplit()
@@ -213,21 +230,22 @@ public partial class MainWindow
         double width = InspectorPostBody.Bounds.Width;
         InspectorSplitMode mode = InspectorReadingLayout;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
+        if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
         bool split = available && InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
             && ThreadPreviewRules.Split(mode, width);
 
         ColumnDefinitions columns = InspectorRecentPosts.ColumnDefinitions;
-        columns[0].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
-        columns[2].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
-        columns[0].Width = split ? new GridLength(100 - _config.InspectorSplitPostsPercent, GridUnitType.Star) : new GridLength(0);
-        columns[1].Width = new GridLength(split ? ThreadPreviewRules.SplitGrip : 0);
-        columns[2].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[0].MinWidth = split ? ThreadPreviewRules.SplitPostsMinimum : 0;
+        columns[2].MinWidth = split ? ThreadPreviewRules.SplitMediaMinimum : 0;
+        columns[0].Width = split ? new GridLength(_config.InspectorSplitPostsPercent, GridUnitType.Star) : GridLength.Star;
+        columns[1].Width = new GridLength(split ? DetailsDockRules.Grip : 0);
+        columns[2].Width = split ? new GridLength(100 - _config.InspectorSplitPostsPercent, GridUnitType.Star) : new GridLength(0);
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitGrip.IsVisible = InspectorSplitPane.IsVisible = split;
         if (split)
         {
             double mediaWidth = Math.Max(ThreadPreviewRules.SplitMediaMinimum,
-                (width - ThreadPreviewRules.SplitGrip) * (100 - _config.InspectorSplitPostsPercent) / 100);
+                (width - DetailsDockRules.Grip) * (100 - _config.InspectorSplitPostsPercent) / 100);
             InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
             InspectorSplitMedia.SetDockPictureHeight(InspectorPostBody.Bounds.Height, _config.InspectorMediaHeightPercent);
         }
@@ -257,10 +275,13 @@ public partial class MainWindow
 
     private bool ResizeInspectorSplitWithKey(Key key)
     {
+        double width = Math.Max(1, InspectorRecentPosts.Bounds.Width - DetailsDockRules.Grip);
+        // The saved share uses whole percentages. Use the closest step that changes the share.
+        int step = Math.Max(1, (int)Math.Round(100 * WorkspaceMetrics.Space8 / width));
         int percent = key switch
         {
-            Key.Left => _config.InspectorSplitPostsPercent + 2,
-            Key.Right => _config.InspectorSplitPostsPercent - 2,
+            Key.Left => _config.InspectorSplitPostsPercent - step,
+            Key.Right => _config.InspectorSplitPostsPercent + step,
             Key.Home => Config.InspectorSplitPostsPercentMinimum,
             Key.End => Config.InspectorSplitPostsPercentMaximum,
             Key.Enter => Config.InspectorSplitPostsPercentDefault,
@@ -276,6 +297,7 @@ public partial class MainWindow
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
         bool changedPost = post?.Id != _inspectorSplitPostId;
+        if (changedPost && _inspectorMediaJump is { } jump && post?.Id != jump.PostId) _inspectorMediaJump = null;
         bool cleared = entries.Count == 0 && !changedPost;
         _inspectorSplitPostId = post?.Id;
         _inspectorSplitEntries = entries;
@@ -490,7 +512,7 @@ public partial class MainWindow
             && _session.AllowsLocalMediaThread(entry.Key.Thread);
         return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
             Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
-                Placement: InspectorSplitMedia.IsBottomDock ? null : PlacementMode.LeftEdgeAlignedTop));
+                Placement: InspectorSplitMedia.IsBottomDock ? null : PlacementMode.LeftEdgeAlignedTop, DockHeader: InspectorHeader));
     }
 
     private void LoadInspectorSplitPicture()
@@ -662,20 +684,104 @@ public partial class MainWindow
         return count > 1 && delta != 0 && SelectInspectorSplitMedia((_inspectorSplitIndex + Math.Sign(delta) + count) % count);
     }
 
-    private bool TryInspectMediaPost(GalleryEntry entry)
+    private void ClearInspectorMediaPostOrigin()
+    {
+        _inspectorMediaPostOrigin = null;
+        _pendingInspectorMediaReturn = null;
+    }
+
+    private bool InspectorPostsExpectsSplit() =>
+        InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
+        && ThreadPreviewRules.Split(InspectorReadingLayout,
+            InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width);
+
+    private bool TryInspectMediaPost(GalleryEntry entry) => TryInspectMediaPost(entry, fromStage: false);
+
+    private bool TryInspectMediaPost(GalleryEntry entry, bool fromStage)
     {
         if (entry.Post is not { } post || InspectorHidesMedia || entry.Attachment == null
-            || !ThreadPreviewRules.Split(InspectorReadingLayout, InspectorMediaBody.Bounds.Width)
             || _inspectorMediaStamp is not { } stamp || !CanActivateInspectorThread(stamp)
             || !AllowsInspectorPixels(stamp.Thread)) return false;
 
+        bool fromMediaTab = ActiveInspectorTab == InspectorDetailTab.Media;
+        bool staged = fromStage || (fromMediaTab && InspectorMediaStageHost.IsVisible && _inspectorStagedEntry?.EntryKey == entry.EntryKey);
+        _inspectorMediaPostOrigin = fromMediaTab
+            ? new(stamp, entry.EntryKey, staged, FocusStage: fromStage,
+                InspectorMediaGrid.IsEffectivelyVisible ? InspectorMediaGrid.CaptureScrollAnchor() : null)
+            : null;
+        _pendingInspectorMediaReturn = null;
         _inspectorMediaJump = entry.EntryKey;
         _inspectorPinnedPostId = post.PostId;
-        InspectorPreviewTabs.SelectedItem = InspectorPostTab;
-        InspectorRecentList.TryRevealPost(post.PostId);
+        _inspectingMediaPost = true;
+        try { InspectorPreviewTabs.SelectedItem = InspectorPostTab; }
+        finally { _inspectingMediaPost = false; }
+        if (InspectorRecentList.TryRevealPost(post.PostId, entry.EntryKey)
+            && !InspectorRecentList.SplitMode && !InspectorPostsExpectsSplit() && _inspectorPostRead == null)
+            _inspectorMediaJump = null;
         FocusInspectorPreviewTabs();
-        RequestInspectorPostFocus();
+        RequestInspectorPostFocus(force: true);
         return true;
+    }
+
+    private bool TryReturnToInspectorMedia()
+    {
+        if (_inspectorMediaPostOrigin is not { } origin
+            || ActiveInspectorTab != InspectorDetailTab.Posts
+            || !InspectorPostBody.IsEffectivelyVisible
+            || !(InspectorLayout.IsKeyboardFocusWithin || FocusManager?.GetFocusedElement() is null or TopLevel))
+            return false;
+        _inspectorMediaPostOrigin = null;
+        if (InspectorHidesMedia || !CanActivateInspectorThread(origin.Stamp) || !AllowsInspectorPixels(origin.Stamp.Thread))
+            return false;
+
+        InspectorPreviewTabs.SelectedItem = InspectorMediaTab;
+        RestoreInspectorMediaPostOrigin(origin);
+        return true;
+    }
+
+    private void RestoreInspectorMediaPostOrigin(InspectorMediaPostOrigin origin)
+    {
+        if (_inspectorMediaRead != null)
+        {
+            _pendingInspectorMediaReturn = origin;
+            return;
+        }
+        _pendingInspectorMediaReturn = null;
+        int index = Array.FindIndex(_inspectorMediaEntries, item => item.EntryKey == origin.Entry);
+        if (index < 0) return;
+
+        if (origin.Staged)
+        {
+            InspectorMediaGrid.SelectAndReveal(index);
+            UpdateInspectorMediaLayout();
+            if (origin.ScrollAnchor is { } anchor)
+                QueueInspectorStageTransitionSync(anchor, revealSelection: true, returnFocus: false);
+        }
+        else if (origin.ScrollAnchor is { } anchor)
+        {
+            InspectorMediaGrid.RestoreScrollAnchor(anchor);
+        }
+
+        FocusInspectorMediaReturn(origin);
+    }
+
+    private void FocusInspectorMediaReturn(InspectorMediaPostOrigin origin)
+    {
+        bool FocusTarget()
+        {
+            if (origin.Staged && origin.FocusStage && InspectorMediaStageHost.IsEffectivelyVisible
+                && InspectorMediaStage is { IsEffectivelyVisible: true } stage)
+                return stage.Focus(NavigationMethod.Tab);
+            return InspectorMediaGrid.IsEffectivelyVisible && InspectorMediaGrid.FocusCursorContainer(NavigationMethod.Tab);
+        }
+
+        if (FocusTarget()) return;
+        int visit = _inspectorMediaVisit;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || visit != _inspectorMediaVisit || ActiveInspectorTab != InspectorDetailTab.Media) return;
+            if (!FocusTarget()) FocusInspectorPreviewTabs();
+        }, DispatcherPriority.Loaded);
     }
 
     private Task ReleaseInspectorVideosAsync()

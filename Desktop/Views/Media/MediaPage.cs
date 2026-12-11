@@ -2440,6 +2440,7 @@ public sealed partial class MediaPage : UserControl
         }
         CancelUserDataPreparation();
         _lifetimeSource.Cancel();
+        CancelPanelDrag();
         DetachLocalPreviewPrivacy();
         ResetPanelLocalPreview();
         _lifetimeSource.Dispose();

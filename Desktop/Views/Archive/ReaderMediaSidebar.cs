@@ -429,10 +429,25 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal Control Card => _card;
     /// <summary>The header line above the card (post, file, size and its buttons).</summary>
     internal Control HeaderRow => _header;
+    internal void SetHeaderDragAffordance(Cursor? cursor, string? hint)
+    {
+        _header.Background = cursor == null ? null : Brushes.Transparent;
+        _heading.Cursor = cursor;
+        ToolTip.SetTip(_header, hint);
+        AutomationProperties.SetHelpText(_header, hint);
+    }
+
     internal MediaPositionPill PositionPill => _positionPill;
     internal TextBlock Title => _heading;
     internal Func<Control, CancellationToken, Task>? OpenTagsAsync { get; set; }
-    internal string DecisionKeyContext { set { _decision.KeyContext = _headerFavorite.KeyContext = value; } }
+    internal string DecisionKeyContext
+    {
+        set
+        {
+            _decision.KeyContext = _headerFavorite.KeyContext = value;
+            SyncPlacementMenuContext();
+        }
+    }
     internal GalleryDecisionRow DecisionRow => _decision;
     /// <summary>Space above the header line, included in the vertical budget of the header and card.</summary>
     internal const double HeaderTopInset = WorkspaceMetrics.MediaFirstInset;

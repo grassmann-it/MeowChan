@@ -9,6 +9,8 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -63,6 +65,129 @@ public sealed class DownloadsDetailsDockTests
             DockLayoutCycleProbe.AssertToolbarFit(bar, settled, $"Downloads {operation} after settling", maximum: 0);
             cycles.AssertNoCycles($"Downloads {operation} after settling");
         }
+    });
+
+    [Fact]
+    public void DownloadsHeaderDropsUseTheSamePositionsAsTheMenuAndKeepThePanelMounted() => RunWithGrid(fixture =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        Open(fixture, 1920, 1000);
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        var window = fixture.Window;
+        var panel = fixture.Find<Border>("WorkspaceInspector");
+        var host = fixture.Find<Grid>("WorkspaceContentGrid");
+        var header = fixture.Find<Grid>("InspectorHeader");
+        var close = fixture.Find<Button>("InspectorCloseButton");
+        int detachments = 0;
+        panel.DetachedFromVisualTree += (_, _) => detachments++;
+        Assert.True(close.Focus(NavigationMethod.Tab));
+
+        Drag(PanelDragEdge.Bottom, cancel: true);
+        Assert.Equal(0, Grid.GetRow(panel));
+        Drag(PanelDragEdge.Bottom);
+        Assert.Equal(2, Grid.GetRow(panel));
+        Assert.True(close.IsFocused);
+        Drag(PanelDragEdge.Right);
+        Assert.Equal(0, Grid.GetRow(panel));
+        Assert.True(close.IsFocused);
+        Assert.Equal(0, detachments);
+        Assert.Same(host, panel.GetVisualParent());
+        Assert.Same(fixture.Find<TabItem>("InspectorInfoTab"), fixture.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+        Assert.Equal(6L, Assert.Single(window.SelectedThreadsForTests()).WatchId);
+        ShortcutBindingsSection savedBindings = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(savedBindings.Set(MediaPanelKeys.PlacementBottomCommandId, [ShortcutGesture.Parse("Ctrl+Shift+F8")]));
+            Press(close, Key.F8, KeyModifiers.Control | KeyModifiers.Shift);
+            fixture.Layout();
+            Assert.Equal(2, Grid.GetRow(panel));
+            Assert.True(close.IsFocused);
+        }
+        finally { ShortcutService.Publish(savedBindings); }
+        cycles.AssertNoCycles("Downloads header drag");
+        return Task.CompletedTask;
+
+        void Drag(PanelDragEdge edge, bool cancel = false)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            fixture.Layout();
+            Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(2, 2), window));
+            Point target = Assert.IsType<Point>(host.TranslatePoint(PanelDragZones.ZoneBounds(host.Bounds.Size, edge).Center, window));
+            Assert.Contains(header, Assert.IsAssignableFrom<Visual>(window.InputHitTest(start)).GetSelfAndVisualAncestors());
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(target, RawInputModifiers.LeftMouseButton);
+            fixture.Layout();
+            PanelDragZones zones = Assert.Single(host.Children.OfType<PanelDragZones>());
+            Assert.True(zones.IsVisible);
+            Assert.False(zones.Zone(PanelDragEdge.Left).IsVisible);
+            Assert.Contains("workspace-drop-target", zones.Zone(edge).Classes);
+            if (cancel) Press(close, Key.Escape);
+            window.MouseUp(target, MouseButton.Left);
+            fixture.Layout();
+            Assert.False(zones.IsVisible);
+        }
+    });
+
+    [Fact]
+    public void DownloadsLayoutMenuLocksResetsAndSavesItsOwnDragPreference() => RunWithGrid(async fixture =>
+    {
+        Open(fixture, 1920, 1000);
+        var window = fixture.Window;
+        var config = window.SessionHost.Config;
+        var panel = fixture.Find<Border>("WorkspaceInspector");
+        var button = fixture.Find<Button>("DownloadsDockLayoutButton");
+        Flyout flyout = Assert.IsType<Flyout>(button.Flyout);
+        flyout.ShowAt(button);
+        fixture.Layout();
+        var menu = Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(flyout.Content).Content);
+        Assert.Equal(new[] { MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementAutoCommandId },
+            menu.Model!.Interactive.Where(row => row.CommandId != null).Select(row => row.CommandId));
+        Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!.Focus(NavigationMethod.Tab));
+        Press(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!, Key.Down);
+        Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId)!.IsFocused);
+
+        Click(menu.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId)!);
+        fixture.Layout();
+        Assert.Equal(2, Grid.GetRow(panel));
+        Click(menu.ButtonOf("detail.dock.drag")!);
+        Assert.False(config.DownloadsPanelDrag);
+        Assert.Null(fixture.Find<Grid>("InspectorHeader").Cursor);
+        Click(menu.ButtonOf(MediaLayoutMenu.LockId)!);
+        fixture.Layout();
+
+        Assert.False(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!.IsEnabled);
+        Assert.False(menu.ButtonOf(MediaLayoutMenu.ResetId)!.IsEnabled);
+        Assert.False(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementRightCommandId));
+        Assert.False(fixture.Find<PanelResizeGrip>("DownloadsDetailsGrip").IsEnabled);
+        Assert.False(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter").IsEnabled);
+        Assert.False(fixture.Find<PanelResizeGrip>("InspectorSplitGrip").IsEnabled);
+        Assert.False(fixture.Find<PanelResizeGrip>("InspectorMediaStageGrip").IsEnabled);
+        await window.SessionHost.FlushPreferencesAsync();
+        Config saved = Config.LoadConfig(config.ProfileDirectory!);
+        Assert.True(saved.DownloadsLayoutLocked);
+        Assert.False(saved.DownloadsPanelDrag);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, saved.ThreadPreviewPlacement);
+
+        Click(menu.ButtonOf(MediaLayoutMenu.LockId)!);
+        await window.SessionHost.SaveViewPreferencesAsync(current =>
+        {
+            current.DownloadsDetailsDockSize = DetailsDockSize.Custom;
+            current.DownloadsDetailsDockHeight = 420;
+            current.DownloadsDetailsListRows = 5;
+            current.InspectorStageBottomPercent = 65;
+        });
+        Click(menu.ButtonOf(MediaLayoutMenu.ResetId)!);
+        fixture.Layout();
+        await window.SessionHost.FlushPreferencesAsync();
+        saved = Config.LoadConfig(config.ProfileDirectory!);
+        Assert.False(saved.DownloadsLayoutLocked);
+        Assert.False(saved.DownloadsPanelDrag);
+        Assert.Equal(ThreadPreviewPlacement.Auto, saved.ThreadPreviewPlacement);
+        Assert.Equal(DetailsDockSize.Half, saved.DownloadsDetailsDockSize);
+        Assert.Equal(Config.DownloadsDetailsDockHeightDefault, saved.DownloadsDetailsDockHeight);
+        Assert.Equal(Config.DownloadsDetailsListRowsDefault, saved.DownloadsDetailsListRows);
+        Assert.Equal(Config.InspectorStageBottomPercentDefault, saved.InspectorStageBottomPercent);
+        Assert.Equal(0, Grid.GetRow(panel));
     });
 
     [Theory]

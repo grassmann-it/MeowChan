@@ -1601,6 +1601,8 @@
     "detail.dock.size.full": "Altura total",
     "detail.dock.size.custom": "Personalizada",
     "detail.dock.close": "Fechar detalhes",
+    "detail.dock.drag": "Arrastar o painel de detalhes",
+    "detail.dock.dragHint": "Arraste o cabeçalho para mover o painel de detalhes. Pressione Esc para cancelar.",
     "detail.dock.collapse": "Recolher os detalhes em uma barra",
     "detail.dock.expand": "Expandir os detalhes",
     "detail.dock.maximize": "Detalhes em altura total",
@@ -8805,6 +8807,16 @@
     "media.sidebar.placement": "Posição da barra lateral",
     "media.sidebar.dock.resize": "Redimensionar altura da barra lateral de mídia",
     "media.sidebar.dock.resizeHint": "Arraste ou use as setas para cima e para baixo. Clique duas vezes para redefinir a altura.",
-    "reader.sidebar.collapsedHeight": "Oculta enquanto nem a largura do leitor nem a altura ({0} px) comportarem a barra lateral de mídia."
+    "reader.sidebar.collapsedHeight": "Oculta enquanto nem a largura do leitor nem a altura ({0} px) comportarem a barra lateral de mídia.",
+    "media.layout.panelPlacement.bottom": "Barra lateral de mídia embaixo",
+    "media.layout.panelPlacement.auto": "Barra lateral de mídia: automática",
+    "media.layout.panelPlacement.needsPanel": "Ative a barra lateral de mídia para escolher a posição dela.",
+    "media.layout.panelDrag.hint": "Arraste o cabeçalho para mover a barra lateral de mídia. Pressione Esc para cancelar.",
+    "media.layout.panelPlacement.needsWidth": "Exige largura de página de pelo menos {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Exige altura de pelo menos {0} DIP.",
+    "media.layout.lock": "Bloquear layout",
+    "media.layout.lockHelp": "Manter fixos os tamanhos dos divisores e a posição das barras laterais.",
+    "media.layout.lockedReason": "Desbloqueie o layout para alterar as posições.",
+    "media.layout.reset.locked": "Desbloqueie o layout para redefini-lo."
   }
 }

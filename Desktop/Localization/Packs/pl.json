@@ -1623,6 +1623,8 @@
     "detail.dock.size.full": "Pełna wysokość",
     "detail.dock.size.custom": "Niestandardowy",
     "detail.dock.close": "Zamknij szczegóły",
+    "detail.dock.drag": "Przeciąganie panelu szczegółów",
+    "detail.dock.dragHint": "Przeciągnij nagłówek, aby przenieść panel szczegółów. Naciśnij Esc, aby anulować.",
     "detail.dock.collapse": "Zwiń szczegóły do paska",
     "detail.dock.expand": "Rozwiń szczegóły",
     "detail.dock.maximize": "Szczegóły na pełną wysokość",
@@ -8878,6 +8880,16 @@
     "media.sidebar.placement": "Położenie panelu bocznego",
     "media.sidebar.dock.resize": "Zmień wysokość panelu bocznego mediów",
     "media.sidebar.dock.resizeHint": "Przeciągnij lub użyj klawiszy Góra/Dół. Dwukrotne kliknięcie przywraca domyślną wysokość.",
-    "reader.sidebar.collapsedHeight": "Ukryty, dopóki ani szerokość czytnika, ani wysokość ({0} px) nie mieszczą panelu bocznego mediów."
+    "reader.sidebar.collapsedHeight": "Ukryty, dopóki ani szerokość czytnika, ani wysokość ({0} px) nie mieszczą panelu bocznego mediów.",
+    "media.layout.panelPlacement.bottom": "Panel boczny mediów na dole",
+    "media.layout.panelPlacement.auto": "Panel boczny mediów: automatycznie",
+    "media.layout.panelPlacement.needsPanel": "Włącz panel boczny mediów, aby wybrać jego położenie.",
+    "media.layout.panelDrag.hint": "Przeciągnij nagłówek, aby przenieść panel boczny multimediów. Naciśnij Esc, aby anulować.",
+    "media.layout.panelPlacement.needsWidth": "Wymaga szerokości strony co najmniej {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Wymaga wysokości co najmniej {0} DIP.",
+    "media.layout.lock": "Zablokuj układ",
+    "media.layout.lockHelp": "Zachowaj stałe rozmiary separatorów i położenie paneli bocznych.",
+    "media.layout.lockedReason": "Odblokuj układ, aby zmienić położenie.",
+    "media.layout.reset.locked": "Odblokuj układ, aby go zresetować."
   }
 }

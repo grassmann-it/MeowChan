@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -129,6 +130,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(recent.IsPostExpanded("105"));
             await CheckOpeningAsync("43", 1);
             TapPost("43");
+            Assert.True(recent.IsPostExpanded("105"));
+
+            Assert.True(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementBottomCommandId));
+            downloads.Layout();
+            Assert.Same(downloads.Find<TabItem>("InspectorPostTab"), downloads.Find<TabControl>("InspectorPreviewTabs").SelectedItem);
+            Assert.True(recent.IsPostExpanded("105"));
+            Assert.Equal(2, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
+            Assert.True(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementRightCommandId));
+            downloads.Layout();
+            Assert.Equal(0, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
             Assert.True(recent.IsPostExpanded("105"));
 
             downloads.Select(second);
@@ -283,8 +294,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 .Single(entry => entry.Id == "gallery.show-in-thread").Activate();
             ContentControl reader = downloads.Find<ContentControl>("ReaderHost");
             ListBox readerPosts = window.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
+            TabControl previewTabs = downloads.Find<TabControl>("InspectorPreviewTabs");
+            await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, downloads.Find<TabItem>("InspectorPostTab"))
+                && recent.IsPostExpanded("104") && recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem { IsFocused: true } row
+                && Media(row).Current?.EntryKey == expected.EntryKey,
+                "the tile's post and attachment in the Downloads dock");
+            Assert.False(reader.IsVisible);
+            Part<Button>(Row(recent, "104"), "RecentPostRead").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(downloads, () => reader.IsVisible && readerPosts.SelectedItem is ArchivePostRow { Id: "104" },
-                "the tile's post in the reader");
+                "the post action opening the reader");
         }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
@@ -1318,6 +1336,52 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Fact]
+    public Task FirstStageMountAfterMovingDownloadsToleratesAnInspectorRefreshDuringAttach() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            var stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            await UntilAsync(downloads, () => media.ItemCount > 1, "the populated Downloads media grid");
+            Assert.Null(window.InspectorMediaStage);
+
+            Assert.True(window.TryRunDownloadsDockPlacement(MediaPanelKeys.PlacementBottomCommandId));
+            downloads.Layout();
+            int firstMount = 0;
+            stageHost.Children.CollectionChanged += (_, e) =>
+            {
+                if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
+                firstMount++;
+                Assert.NotNull(window.InspectorMediaStage);
+                var pictureHost = typeof(MainWindow).GetField("_inspectorMediaStagePictureHost",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                Control picture = Assert.IsAssignableFrom<Control>(pictureHost.GetValue(window));
+                // Recreate the R48 ordering that let sizing run before the picture host was published.
+                pictureHost.SetValue(window, null);
+                try { downloads.CallWindow("SizeInspectorMediaStagePicture"); }
+                finally { pictureHost.SetValue(window, picture); }
+            };
+
+            ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
+            downloads.ShowThreads(window.SessionHost.Projection.View.Threads.Select(entry => entry.WatchId == row.WatchId
+                ? entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } }
+                : entry).ToArray(), row.WatchId);
+            media.SelectedIndex = 0;
+            downloads.CallWindow("RefreshWorkspaceInspector");
+            await UntilAsync(downloads, () => window.InspectorMediaStage is { IsEffectivelyVisible: true, Shown: not null },
+                "the first stage picture after the Downloads move and problems refresh");
+
+            Assert.Equal(1, firstMount);
+            Assert.Equal(2, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
+            Assert.True(downloads.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
+            Assert.Same(media.Items[0], media.PreviewSelection);
+            cycles.AssertNoCycles("Downloads first stage mount after a move");
+        }, configure: config => config.DownloadsDetailsDockSize = DetailsDockSize.Large);
+
+    [Fact]
     public Task StageDividerPersistsIndependentlyForRightAndBottomAndPreservesScrollOnOpenAndClose() =>
         RunAsync(async (window, downloads, _) =>
         {
@@ -1626,8 +1690,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.ReaderSidebarVideoStartMuted = false;
     });
 
-    [Fact]
-    public Task PlayingDownloadsVideoAndFocusSurviveAutomaticRedocking() => RunAsync(async (window, downloads, _) =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PlayingDownloadsVideoAndFocusSurviveRedocking(bool manual) => RunAsync(async (window, downloads, _) =>
     {
         using DockLayoutCycleProbe cycles = new();
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
@@ -1643,20 +1709,26 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         var player = Assert.IsType<GalleryVideoPlayer>(window.InspectorMediaStageVideo!.Player);
         Assert.True(stage.Focus(NavigationMethod.Tab));
 
-        foreach (int width in new[] { 950, 1920 })
+        GalleryEntry selected = Assert.IsType<GalleryEntry>(media.PreviewSelection);
+        foreach (bool bottom in new[] { true, false })
         {
-            window.PlatformImpl!.Resize(new Size(width, 1080), WindowResizeReason.User);
+            if (manual)
+                Assert.True(window.TryRunDownloadsDockPlacement(bottom ? MediaPanelKeys.PlacementBottomCommandId : MediaPanelKeys.PlacementRightCommandId));
+            else
+                window.PlatformImpl!.Resize(new Size(bottom ? 950 : 1920, 1080), WindowResizeReason.User);
             downloads.Layout();
-            Assert.Equal(width == 950 ? 2 : 0, Grid.GetRow(dock));
+            downloads.Layout();
+            Assert.Equal(bottom ? 2 : 0, Grid.GetRow(dock));
             Assert.True(stage.IsEffectivelyVisible && stage.IsFocused);
+            Assert.Same(selected, media.PreviewSelection);
             Assert.Same(player, window.InspectorMediaStageVideo.Player);
             Assert.True(player.IsPlaybackRequested);
-            cycles.AssertNoCycles($"Downloads playback at {width} DIP");
+            cycles.AssertNoCycles($"Downloads playback after redocking, manual={manual}, bottom={bottom}");
         }
     }, videoOnNewestPost: true, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
-        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.DownloadsDetailsDockSize = manual ? DetailsDockSize.Compact : DetailsDockSize.Large;
     });
 
     [Fact]
@@ -2543,12 +2615,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         downloads.SelectInspectorTab("InspectorMediaTab");
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
         await UntilAsync(downloads, () => media.ItemCount == 6, "the Media tab");
         media.SelectAndReveal(1);
         await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }, "the Media stage");
         ReaderMediaSidebar stage = window.InspectorMediaStage!;
         AssertNoEditor();
-        Assert.Equal(2, Grid.GetColumn(media));
+        Assert.Equal(bottom ? 2 : 0, Grid.GetColumn(media));
+        Assert.Equal(bottom ? 0 : 2, Grid.GetColumn(stageHost));
         Assert.True(stage.Details.IsEffectivelyVisible);
         stage.InfoToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(stage.Details.IsEffectivelyVisible);
@@ -2557,6 +2631,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         int index = media.PreviewIndex;
         RateAndTagWindowFixture.PressR(window);
         await WaitForFlyoutAsync();
+        Assert.Same(stage, QuickTagPopover.Current!.Anchor);
+        Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
         Press(window, Key.Right);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null && media.PreviewIndex == index + 1,
             "the next medium and closed flyout");
@@ -2564,11 +2640,23 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(stage.Focus());
         Press(window, Key.T, OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift);
         await WaitForFlyoutAsync();
+        Assert.Same(stage, QuickTagPopover.Current!.Anchor);
+        Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the dismissed flyout");
-        var bar = Assert.Single(downloads.Find<Grid>("InspectorMediaStageHost").GetVisualDescendants().OfType<InspectorStageBar>());
+        var bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
         await ClickStageControlAsync(window, downloads, bar.RateAndTag);
         await WaitForFlyoutAsync();
+        Assert.Same(stage, QuickTagPopover.Current!.Anchor);
+        Assert.Equal(bottom ? PlacementMode.RightEdgeAlignedTop : PlacementMode.LeftEdgeAlignedTop, QuickTagPopover.Current.Flyout.Placement);
+        QuickTagPopover open = QuickTagPopover.Current!;
+        Assert.True(window.TryRunDownloadsDockPlacement(bottom ? MediaPanelKeys.PlacementRightCommandId : MediaPanelKeys.PlacementBottomCommandId));
+        downloads.Layout();
+        downloads.Layout();
+        Assert.Equal(bottom ? 0 : 2, Grid.GetRow(inspector));
+        Assert.Same(open, QuickTagPopover.Current);
+        Assert.True(open.IsOpen && open.Surface?.IsKeyboardFocusWithin == true);
+        Assert.Same(stage, open.Anchor);
         Press(window, Key.Escape);
         AssertNoEditor();
         cycles.AssertNoCycles("Downloads Media rating flyout");
@@ -2585,6 +2673,263 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.DownloadsInspectorDockWidth = 880;
         config.DownloadsDetailsDockSize = DetailsDockSize.Large;
         config.InspectorSplitMode = InspectorSplitMode.On;
+    });
+
+    [Fact]
+    public Task WideRightDockPlacesStageOnRightMirrorsOrderAndDividerAndPreservesVideoAcrossRedock() =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            string profile = window.SessionHost.ProfileDirectory;
+            window.PlatformImpl!.Resize(new Size(1920, 920), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            Border dock = downloads.Find<Border>("WorkspaceInspector");
+            Grid mediaContent = downloads.Find<Grid>("InspectorMediaContent");
+            Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            PanelResizeGrip grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => Grid.GetRow(dock) == 0 && media.ItemCount == 7,
+                "the wide right dock media grid");
+
+            media.SelectAndReveal(2);
+            await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }
+                && stageHost.IsEffectivelyVisible && grip.IsEffectivelyVisible
+                && stageHost.Bounds.Width > 0 && media.Bounds.Width > 0,
+                "the wide right dock stage beside the grid");
+            ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+
+            // Wide right dock (>= 640 DIP): grid on the left (Col 0), divider (Col 1), stage on the right (Col 2).
+            Assert.Equal(0, Grid.GetRow(media));
+            Assert.Equal(0, Grid.GetColumn(media));
+            Assert.Equal(0, Grid.GetRow(grip));
+            Assert.Equal(1, Grid.GetColumn(grip));
+            Assert.Equal(0, Grid.GetRow(stageHost));
+            Assert.Equal(2, Grid.GetColumn(stageHost));
+            Assert.Equal(Orientation.Vertical, grip.Orientation);
+            Rect mediaRightBounds = BoundsIn(media, mediaContent);
+            Rect gripRightBounds = BoundsIn(grip, mediaContent);
+            Rect stageRightBounds = BoundsIn(stageHost, mediaContent);
+            Assert.True(stageRightBounds.X > mediaRightBounds.X,
+                $"Expected stage to the right of grid in wide right dock: stage={stageRightBounds}, grid={mediaRightBounds}");
+            Assert.True(mediaRightBounds.Right <= gripRightBounds.Left + 1 && gripRightBounds.Right <= stageRightBounds.Left + 1,
+                $"Grid, divider and stage overlapped in wide right dock: grid={mediaRightBounds}, grip={gripRightBounds}, stage={stageRightBounds}");
+
+            // Children, screenreader (AutomationPeer) and Tab order follow left-to-right: grid -> grip -> stage.
+            Assert.Equal(new Control[] { media, grip, stageHost }, mediaContent.Children.ToArray());
+            AutomationPeer contentPeer = ControlAutomationPeer.CreatePeerForElement(mediaContent);
+            AutomationPeer mediaPeer = ControlAutomationPeer.CreatePeerForElement(media);
+            AutomationPeer gripPeer = ControlAutomationPeer.CreatePeerForElement(grip);
+            AutomationPeer stageHostPeer = ControlAutomationPeer.CreatePeerForElement(stageHost);
+            Assert.Equal(new[] { mediaPeer, gripPeer, stageHostPeer }, contentPeer.GetChildren().ToArray());
+
+            await UntilAsync(downloads, () => media.ContainerFromIndex(2) is ListBoxItem { IsEffectivelyVisible: true },
+                "the selected tile for right-dock tab order");
+            ListBoxItem selectedTile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(2));
+            Assert.True(selectedTile.Focus(NavigationMethod.Tab));
+            Press(window, Key.Tab);
+            Assert.True(grip.IsFocused, "Tab from the left-side grid did not move to the divider.");
+            Press(window, Key.Tab);
+            Assert.True(stageHost.IsKeyboardFocusWithin, "Tab from the divider did not enter the right-side stage.");
+
+            // Left/Right arrows on the stage still step to the previous/next medium.
+            Assert.True(stage.Focus());
+            Press(window, Key.Right);
+            Assert.Equal(3, media.PreviewIndex);
+            Press(window, Key.Left);
+            Assert.Equal(2, media.PreviewIndex);
+
+            // Stored InspectorStageRightPercent controls the stage column (Col 2), and divider keys/drag act in the visible direction.
+            Assert.Equal(Config.InspectorStageRightPercentDefault, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            Assert.Equal(100 - Config.InspectorStageRightPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            double initialStageWidth = stageHost.Bounds.Width;
+
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            int expectedWider = Config.InspectorStageRightPercentDefault + 4;
+            Assert.Equal(expectedWider, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            Assert.Equal(100 - expectedWider, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            await UntilAsync(downloads, () => stageHost.Bounds.Width > initialStageWidth,
+                "the widened right-side stage after Left arrow");
+            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageRightPercent == expectedWider,
+                "the persisted widened right stage share");
+
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            int expectedNarrower = expectedWider - 6;
+            Assert.Equal(expectedNarrower, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            await UntilAsync(downloads, () => stageHost.Bounds.Width < initialStageWidth,
+                "the narrowed right-side stage after Right arrow");
+
+            double beforeDragWidth = stageHost.Bounds.Width;
+            grip.ResizeStarted!();
+            grip.ResizeMoved!(-100);
+            grip.ResizeCompleted!();
+            downloads.Layout();
+            Assert.True(stageHost.Bounds.Width > beforeDragWidth, "Dragging left must widen the right-side stage.");
+            Assert.True(window.SessionHost.Config.InspectorStageRightPercent > expectedNarrower);
+
+            double afterLeftDragWidth = stageHost.Bounds.Width;
+            int afterLeftDragPercent = window.SessionHost.Config.InspectorStageRightPercent;
+            grip.ResizeStarted!();
+            grip.ResizeMoved!(100);
+            grip.ResizeCompleted!();
+            downloads.Layout();
+            Assert.True(stageHost.Bounds.Width < afterLeftDragWidth, "Dragging right must narrow the right-side stage.");
+            Assert.True(window.SessionHost.Config.InspectorStageRightPercent < afterLeftDragPercent);
+
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
+            Assert.Equal(Config.InspectorStagePercentMaximum, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End });
+            Assert.Equal(Config.InspectorStagePercentMinimum, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Assert.Equal(Config.InspectorStageRightPercentDefault, mediaContent.ColumnDefinitions[2].Width.Value, 0);
+            downloads.Layout();
+
+            // Start video playback, scroll the grid, focus the stage, and switch right -> bottom -> right without recreation.
+            GalleryEntry videoEntry = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
+            media.SelectedItem = videoEntry;
+            await UntilAsync(downloads, () => window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true, CanSeekNow: true },
+                "the playing video on the right-side stage");
+            GalleryVideoPlayer player = Assert.IsType<GalleryVideoPlayer>(window.InspectorMediaStageVideo!.Player);
+
+            ScrollViewer viewer = media.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            await UntilAsync(downloads, () => viewer.Extent.Height > viewer.Viewport.Height + 200,
+                "scrollable vertical extent in the wide right dock");
+            viewer.Offset = new Vector(0, Math.Min(560, viewer.Extent.Height - viewer.Viewport.Height));
+            downloads.Layout();
+            Assert.True(viewer.Offset.Y > 100);
+
+            int stageDetaches = 0, gridDetaches = 0;
+            stage.DetachedFromVisualTree += (_, _) => stageDetaches++;
+            media.DetachedFromVisualTree += (_, _) => gridDetaches++;
+            Assert.True(stage.Focus(NavigationMethod.Tab));
+
+            // Switch to bottom dock: stage returns to the left (X < grid X), keeping video, selection, scroll and focus.
+            window.PlatformImpl!.Resize(new Size(950, 920), WindowResizeReason.User);
+            await UntilAsync(downloads, () => Grid.GetRow(dock) == 2 && stageHost.IsEffectivelyVisible
+                && Grid.GetColumn(stageHost) == 0 && Grid.GetColumn(media) == 2,
+                "the bottom dock showing stage on the left and grid on the right");
+            Rect stageBottomBounds = BoundsIn(stageHost, mediaContent);
+            Rect mediaBottomBounds = BoundsIn(media, mediaContent);
+            Assert.True(stageBottomBounds.X < mediaBottomBounds.X,
+                $"Expected stage to the left of grid in bottom dock: stage={stageBottomBounds}, grid={mediaBottomBounds}");
+            Assert.Equal(new Control[] { stageHost, grip, media }, mediaContent.Children.ToArray());
+            Assert.Equal(new[] { stageHostPeer, gripPeer, mediaPeer }, contentPeer.GetChildren().ToArray());
+            Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            Assert.Same(stage, window.InspectorMediaStage);
+            Assert.Same(player, window.InspectorMediaStageVideo.Player);
+            Assert.True(player.IsPlaybackRequested);
+            Assert.Same(videoEntry, media.PreviewSelection);
+            Assert.True(stage.IsFocused);
+            Assert.True(viewer.Offset.Y > 0, "Switching right -> bottom reset the grid scroll position.");
+            Assert.Equal(0, stageDetaches);
+            Assert.Equal(0, gridDetaches);
+            cycles.AssertNoCycles("Downloads media stage right -> bottom");
+
+            // Bottom dock Tab order and divider direction stay stage-on-left.
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            Press(window, Key.Tab);
+            Assert.True(media.IsKeyboardFocusWithin, "Tab from the bottom-dock divider did not enter the right-side grid.");
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            Press(window, Key.Tab, KeyModifiers.Shift);
+            Assert.True(stageHost.IsKeyboardFocusWithin, "Shift+Tab from the bottom-dock divider did not enter the left-side stage.");
+
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            double initialBottomStageWidth = stageHost.Bounds.Width;
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            Assert.Equal(Config.InspectorStageBottomPercentDefault - 2, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            await UntilAsync(downloads, () => stageHost.Bounds.Width < initialBottomStageWidth,
+                "the narrowed bottom-dock stage after Left arrow");
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            Assert.Equal(Config.InspectorStageBottomPercentDefault + 2, mediaContent.ColumnDefinitions[0].Width.Value, 0);
+            await UntilAsync(downloads, () => stageHost.Bounds.Width > initialBottomStageWidth,
+                "the widened bottom-dock stage after Right arrow");
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            downloads.Layout();
+
+            // Switch back to wide right dock: stage returns to the right (X > grid X), keeping video, selection, scroll and focus.
+            Assert.True(stage.Focus(NavigationMethod.Tab));
+            window.PlatformImpl!.Resize(new Size(1920, 920), WindowResizeReason.User);
+            await UntilAsync(downloads, () => Grid.GetRow(dock) == 0 && stageHost.IsEffectivelyVisible
+                && Grid.GetColumn(media) == 0 && Grid.GetColumn(stageHost) == 2,
+                "the wide right dock restored with stage on the right");
+            Assert.True(BoundsIn(stageHost, mediaContent).X > BoundsIn(media, mediaContent).X);
+            Assert.Equal(new Control[] { media, grip, stageHost }, mediaContent.Children.ToArray());
+            Assert.Equal(new[] { mediaPeer, gripPeer, stageHostPeer }, contentPeer.GetChildren().ToArray());
+            Assert.Same(stage, window.InspectorMediaStage);
+            Assert.Same(player, window.InspectorMediaStageVideo.Player);
+            Assert.True(player.IsPlaybackRequested);
+            Assert.Same(videoEntry, media.PreviewSelection);
+            Assert.True(stage.IsFocused);
+            Assert.True(viewer.Offset.Y > 0, "Switching bottom -> right reset the grid scroll position.");
+            Assert.Equal(0, stageDetaches);
+            Assert.Equal(0, gridDetaches);
+            cycles.AssertNoCycles("Downloads media stage bottom -> right");
+
+            // Narrow right dock (< 640 DIP) stays stacked with the stage above the grid.
+            downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(480);
+            await UntilAsync(downloads, () => grip.Orientation == Orientation.Horizontal
+                && Grid.GetRow(stageHost) == 0 && Grid.GetRow(media) == 2
+                && Grid.GetColumn(stageHost) == 0 && Grid.GetColumn(media) == 0,
+                "the narrow right dock stacked with stage above grid");
+            Assert.True(BoundsIn(stageHost, mediaContent).Y < BoundsIn(media, mediaContent).Y);
+            Assert.Equal(new Control[] { stageHost, grip, media }, mediaContent.Children.ToArray());
+            Assert.Equal(new[] { stageHostPeer, gripPeer, mediaPeer }, contentPeer.GetChildren().ToArray());
+            Assert.Same(stage, window.InspectorMediaStage);
+            Assert.Same(player, window.InspectorMediaStageVideo.Player);
+            Assert.Equal(0, stageDetaches);
+            Assert.Equal(0, gridDetaches);
+
+            static Rect BoundsIn(Control child, Control parent) =>
+                new(child.TranslatePoint(default, parent)!.Value, child.Bounds.Size);
+        }, videoOnNewestPost: true, extraMedia: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+            config.DownloadsInspectorDockWidth = 880;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.Animations = MotionPolicy.On;
+            config.InspectorTileMinimumEdge = 220;
+            config.InspectorTileMaximumEdge = 260;
+        });
+
+    [Fact]
+    public Task WideRightDockPlacesTheStageOutsideInPostsAndMedia() => RunAsync(async (window, downloads, recent) =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the wide Posts split");
+        var dock = downloads.Find<Border>("WorkspaceInspector");
+        Assert.Equal(2, Grid.GetColumn(dock));
+        Assert.Equal(0, Grid.GetRow(dock));
+        Assert.Equal(1000, dock.Bounds.Width, 0);
+
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage picture");
+        AssertOrder(recent, downloads.Find<Control>("InspectorSplitGrip"), downloads.Find<Grid>("InspectorSplitPane"));
+
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the wide Media raster");
+        media.SelectAndReveal(2);
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null, "the Media stage picture");
+        AssertOrder(media, downloads.Find<Control>("InspectorMediaStageGrip"), downloads.Find<Grid>("InspectorMediaStageHost"));
+        cycles.AssertNoCycles("Downloads wide right dock in Posts and Media");
+
+        static void AssertOrder(Control list, Control grip, Control stage)
+        {
+            Assert.True(list.IsEffectivelyVisible && grip.IsEffectivelyVisible && stage.IsEffectivelyVisible);
+            Assert.True(list.Bounds.Width > 0 && grip.Bounds.Width > 0 && stage.Bounds.Width > 0);
+            Assert.True(list.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= stage.Bounds.Left);
+        }
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.DownloadsInspectorDockWidth = 1000;
     });
 
     [Fact]
@@ -2607,6 +2952,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         ListBoxItem post = Row(recent, "105");
         Assert.True(post.Focus());
+        var selectedPost = Assert.IsType<InspectorRecentPost>(recent.SelectedItem);
         GalleryEntryKey selected = window.InspectorSplitCurrent!.EntryKey;
         Button action = Assert.Single(sidebar.HeaderRow.GetVisualDescendants().OfType<Button>(),
             button => button.Name == "InspectorSplitRateAndTag");
@@ -2634,6 +2980,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
         await UntilAsync(downloads, () => Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")) == 0 && recent.SplitMode,
             "the same split in the right dock");
+        Assert.Same(selectedPost, recent.SelectedItem);
         Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
         Assert.True(post.IsFocused);
         Assert.False(sidebar.UsesHorizontalContentLayout);
@@ -2670,7 +3017,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ActionLabelRow actions = Assert.Single(pane.Children.OfType<ActionLabelRow>());
         Assert.True(actions.IsEffectivelyVisible);
         Assert.True(actions.Bounds.Top >= sidebar.Bounds.Bottom);
-        Assert.True(pane.Bounds.Right <= recent.Bounds.Left);
+        Assert.True(recent.Bounds.Right <= pane.Bounds.Left);
         var collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
         collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         downloads.Layout();
@@ -2749,6 +3096,258 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Kind == SavedMediaKind.Image, "the next post’s image");
         Assert.False(window.InspectorSplitVideo.IsOffered);
     }, videoOnNewestPost: true);
+
+    [Theory]
+    [InlineData(false, 320)]
+    [InlineData(false, 380)]
+    [InlineData(true, 320)]
+    [InlineData(true, 380)]
+    public Task StageGoToPostInNarrowDocksRightAndBottomRevealsPostWithRepliesAndReturnsOnEscape(bool bottom, int dockWidth) =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            window.PlatformImpl!.Resize(bottom
+                ? new Size(dockWidth == 320 ? 590 : 900, 920)
+                : new Size(1380, 850), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            if (!bottom)
+                downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(dockWidth);
+            downloads.CallWindow("UpdateWorkspaceLayout");
+
+            Border inspector = downloads.Find<Border>("WorkspaceInspector");
+            TabControl previewTabs = downloads.Find<TabControl>("InspectorPreviewTabs");
+            TabItem postTab = downloads.Find<TabItem>("InspectorPostTab");
+            TabItem mediaTab = downloads.Find<TabItem>("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+            ContentControl reader = downloads.Find<ContentControl>("ReaderHost");
+            ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+
+            await UntilAsync(downloads, () => Grid.GetRow(inspector) == (bottom ? 2 : 0)
+                && (bottom || Math.Abs(inspector.Bounds.Width - dockWidth) <= 1)
+                && media.ItemCount == 6,
+                "the narrow Downloads media grid");
+
+            int expectedIndex = media.Items.OfType<GalleryEntry>().ToList()
+                .FindIndex(entry => entry.Post?.PostId == "102" && entry.Attachment?.Position == 2);
+            Assert.True(expectedIndex >= 0);
+            GalleryEntry expected = Assert.IsType<GalleryEntry>(media.Items[expectedIndex]);
+            media.SelectAndReveal(expectedIndex);
+            await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible
+                && window.InspectorMediaStage is { IsEffectivelyVisible: true, Shown: not null },
+                "the narrow stage showing the second attachment of post 102");
+
+            ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+            InspectorStageBar bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
+            Assert.Equal(Texts.T("media.fact.goToPost"), AutomationProperties.GetName(bar.Reader));
+
+            if (bar.OnRow(bar.Reader))
+                await ClickStageControlAsync(window, downloads, bar.Reader);
+            else
+            {
+                ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
+                await ClickStageControlAsync(window, downloads, more);
+                MenuItem show = StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "gallery.show-in-thread");
+                Assert.True(show.Command!.CanExecute(null));
+                show.Command.Execute(null);
+            }
+
+            await AssertPostRevealedAndFocusedAsync();
+            ListBoxItem postRow = Row(recent, "102");
+            WrapPanel replies = Part<WrapPanel>(postRow, "RecentPostReplies");
+            await UntilAsync(downloads, () => replies.IsVisible && replies.Children.OfType<Button>().Any(),
+                "the expanded incoming replies on post 102");
+            Button replyButton = Assert.Single(replies.Children.OfType<Button>());
+            Assert.Equal(">>103", replyButton.Content);
+
+            // Opening an inline answer folds on the first Escape before the next Escape returns to the stage.
+            replyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Border nested = Part<Border>(postRow, "RecentPostNested");
+            await UntilAsync(downloads, () => nested.IsVisible, "the inline quoted answer >>103");
+            Press(window, Key.Escape);
+            Assert.False(nested.IsVisible);
+            Assert.Same(postTab, previewTabs.SelectedItem);
+            Assert.True(recent.IsPostExpanded("102"));
+            Assert.True(postRow.IsFocused);
+
+            Press(window, Key.Escape);
+            await AssertReturnedToStageAsync();
+
+            // Shortcut T from the focused stage follows the exact same dock route and Escape return.
+            Assert.True(stage.Focus(NavigationMethod.Tab));
+            KeyGesture showGesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture("gallery.show-in-thread"));
+            Press(window, showGesture.Key, showGesture.KeyModifiers);
+            await AssertPostRevealedAndFocusedAsync();
+            Press(window, Key.Escape);
+            await AssertReturnedToStageAsync();
+
+            cycles.AssertNoCycles($"Downloads narrow Go to post (bottom={bottom}, width={dockWidth})");
+
+            async Task AssertPostRevealedAndFocusedAsync()
+            {
+                await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
+                    && !recent.SplitMode
+                    && recent.ItemCount == 6
+                    && recent.IsPostExpanded("102")
+                    && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
+                    && Media(row).Current?.EntryKey == expected.EntryKey
+                    && IsVisibleInPostViewport(recent, row),
+                    "the revealed and focused post 102 in the narrow Posts tab");
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                Assert.False(reader.IsVisible);
+                Assert.False(gallery.IsVisible);
+            }
+
+            async Task AssertReturnedToStageAsync()
+            {
+                await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, mediaTab)
+                    && stageHost.IsEffectivelyVisible
+                    && media.SelectedIndex == expectedIndex
+                    && media.PreviewIndex == expectedIndex
+                    && ReferenceEquals(media.PreviewSelection, expected)
+                    && window.InspectorMediaStage is { IsEffectivelyVisible: true, IsFocused: true, Shown: not null },
+                    "Escape returning from Posts to the stage on the same tile");
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                Assert.False(reader.IsVisible);
+                Assert.False(gallery.IsVisible);
+            }
+        }, openingHasMedia: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
+            config.DownloadsInspectorDockWidth = dockWidth;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.InspectorStartupTab = InspectorDetailTab.Media;
+            if (bottom && dockWidth == 380)
+            {
+                config.InspectorSplitMode = InspectorSplitMode.Off;
+                config.InspectorStageBottomPercent = 45;
+            }
+        });
+
+    [Fact]
+    public Task StageGoToPostAcross1920And1380And900PausesStageVideoWithoutLeakAndPreservesSelectionOnEscape() =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            using DockLayoutCycleProbe cycles = new();
+            string originalLanguage = Texts.Language;
+            try
+            {
+                downloads.CallWindow("OpenWorkspaceDetails");
+                Border inspector = downloads.Find<Border>("WorkspaceInspector");
+                TabControl previewTabs = downloads.Find<TabControl>("InspectorPreviewTabs");
+                TabItem postTab = downloads.Find<TabItem>("InspectorPostTab");
+                TabItem mediaTab = downloads.Find<TabItem>("InspectorMediaTab");
+                InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+                Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+                ContentControl reader = downloads.Find<ContentControl>("ReaderHost");
+                ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+                ColumnDefinition rightDockColumn = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
+
+                await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid with a video");
+                int videoIndex = media.Items.OfType<GalleryEntry>().ToList()
+                    .FindIndex(entry => entry.Kind == SavedMediaKind.Video);
+                Assert.True(videoIndex >= 0);
+                GalleryEntry videoEntry = Assert.IsType<GalleryEntry>(media.Items[videoIndex]);
+                string postId = Assert.IsType<CapturedPost>(videoEntry.Post).PostId;
+                ReaderInlineVideoController controller = Assert.IsType<ReaderInlineVideoController>(recent.VideoController);
+
+                foreach ((int width, int height, int dockWidth, bool expectBottom, bool expectSplit) in new[]
+                {
+                    (1920, 1080, 860, false, true),
+                    (1380, 850, 380, false, false),
+                    (900, 920, 380, true, true)
+                })
+                {
+                    window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+                    if (!expectBottom) rightDockColumn.Width = new GridLength(dockWidth);
+                    downloads.CallWindow("UpdateWorkspaceLayout");
+                    await UntilAsync(downloads, () => Grid.GetRow(inspector) == (expectBottom ? 2 : 0)
+                        && ReferenceEquals(previewTabs.SelectedItem, mediaTab),
+                        $"the {width}x{height} Downloads Media dock");
+
+                    media.SelectAndReveal(videoIndex);
+                    await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible
+                        && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true, CanSeekNow: true },
+                        $"the playing stage video at {width}x{height}");
+
+                    InspectorStageBar bar = Assert.Single(stageHost.GetVisualDescendants().OfType<InspectorStageBar>());
+                    if (width == 1920)
+                    {
+                        foreach (string code in Texts.Languages.Select(language => language.Code))
+                        {
+                            Texts.SetLanguage(code);
+                            Dispatcher.UIThread.RunJobs();
+                            Assert.Equal(Texts.T("media.fact.goToPost"), AutomationProperties.GetName(bar.Reader));
+                            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(bar.Reader)));
+                        }
+                        Texts.SetLanguage(originalLanguage);
+                        Dispatcher.UIThread.RunJobs();
+                        downloads.Layout();
+                    }
+
+                    long createdBefore = controller.Created;
+                    Assert.True(createdBefore > controller.Released);
+
+                    if (bar.OnRow(bar.Reader))
+                        await ClickStageControlAsync(window, downloads, bar.Reader);
+                    else
+                    {
+                        ToggleButton more = Assert.IsType<ToggleButton>(bar.Actions.More);
+                        await ClickStageControlAsync(window, downloads, more);
+                        MenuItem show = StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "gallery.show-in-thread");
+                        Assert.True(show.Command!.CanExecute(null));
+                        show.Command.Execute(null);
+                    }
+
+                    await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
+                        && recent.SplitMode == expectSplit
+                        && recent.IsPostExpanded(postId)
+                        && recent.ContainerFromIndex(Index(recent, postId)) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
+                        && IsVisibleInPostViewport(recent, row)
+                        && window.InspectorMediaStageVideo?.Player == null
+                        && window.InspectorMediaStageVideo?.Below.IsEffectivelyVisible == false,
+                        $"switching to Posts and retiring stage video at {width}x{height}");
+                    await controller.WhenReleasedAsync();
+                    Assert.Equal(0, controller.LiveCount);
+                    Assert.True(controller.Created >= createdBefore);
+                    Assert.Equal(controller.Created, controller.Released);
+                    Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                    Assert.False(reader.IsVisible);
+                    Assert.False(gallery.IsVisible);
+                    if (expectSplit)
+                        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.EntryKey == videoEntry.EntryKey
+                            && window.InspectorSplitVideo.IsOffered,
+                            $"the split video offered without auto-leaking playback at {width}x{height}");
+
+                    Press(window, Key.Escape);
+                    await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, mediaTab)
+                        && stageHost.IsEffectivelyVisible
+                        && media.SelectedIndex == videoIndex
+                        && media.PreviewIndex == videoIndex
+                        && ReferenceEquals(media.PreviewSelection, videoEntry)
+                        && window.InspectorMediaStage is { IsEffectivelyVisible: true, IsFocused: true }
+                        && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true },
+                        $"Escape returning to the stage video and selection at {width}x{height}");
+                    Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+                    Assert.False(reader.IsVisible);
+                    Assert.False(gallery.IsVisible);
+                    cycles.AssertNoCycles($"Downloads stage Go to post and Escape return at {width}x{height}");
+                }
+            }
+            finally { Texts.SetLanguage(originalLanguage); }
+        }, videoOnNewestPost: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.InspectorStartupTab = InspectorDetailTab.Media;
+            config.Animations = MotionPolicy.On;
+        });
+
+    private static bool IsVisibleInPostViewport(InspectorRecentPostList recent, ListBoxItem row) =>
+        recent.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(viewer => viewer.Name == "PART_ScrollViewer") is { } scroll
+        && row.TranslatePoint(default, scroll) is { } top
+        && top.Y < scroll.Viewport.Height - 1
+        && top.Y + row.Bounds.Height > 1;
 
     private static int Index(ListBox recent, string id) => recent.Items.OfType<InspectorRecentPost>().ToList().FindIndex(post => post.Id == id);
 

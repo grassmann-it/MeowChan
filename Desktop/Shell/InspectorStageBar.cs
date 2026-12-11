@@ -75,7 +75,7 @@ internal sealed class InspectorStageBar : Panel
         Reader.IsVisible = entry?.Post != null;
         string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
         Queue.IsEnabled = entry != null && blocked == null;
-        InspectorPreviewActions.Localize(Reader, InspectorPreviewAction.Reader, shortText: Texts.T("workview.overview.page.reader"));
+        InspectorPreviewActions.Localize(Reader, InspectorPreviewAction.Reader, labelOverride: Texts.T("media.fact.goToPost"));
         InspectorPreviewActions.Localize(Gallery, InspectorPreviewAction.Gallery, shortText: Texts.T("workview.overview.page.gallery"));
         InspectorPreviewActions.Localize(Queue, InspectorPreviewAction.Queue, blocked);
         Actions.RefreshOverflowLabel();

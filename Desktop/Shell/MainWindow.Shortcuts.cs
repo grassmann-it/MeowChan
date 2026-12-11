@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -42,6 +43,13 @@ public partial class MainWindow
                 && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
             () => _booruPage?.View.CanFindSimilarCursor() == true, () => _booruPage?.View.TryFindSimilarCursor(),
             Priority: 100));
+        foreach (string id in MediaPanelKeys.PlacementCommandIds)
+        {
+            if (DownloadsPlacementFor(id) == null) continue;
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, WorkspaceInspector, () => CanUseDownloadsDockLayout,
+                () => CanRunDownloadsDockPlacement(id), () => TryRunDownloadsDockPlacement(id),
+                () => DownloadsDockPlacementDisabledReason(id), Priority: 100));
+        }
         ShortcutService.Changed += OnShortcutsChanged;
     }
 
@@ -140,6 +148,15 @@ public partial class MainWindow
         _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
+        foreach (string placementCommandId in MeowChan.Desktop.MediaPanelKeys.PlacementCommandIds)
+        {
+            string id = placementCommandId;
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
+                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+                () => media.CanRunPanelPlacementCommand(id),
+                () => { media.TryRunPanelPlacementCommand(id); },
+                () => media.PanelPlacementDisabledReason(id), Priority: 100));
+        }
         _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.CanFindSimilarByShortcut, media.TryFindSimilarByShortcut, Priority: 100));

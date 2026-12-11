@@ -10,18 +10,21 @@ internal static class ThreadPreviewRules
     internal const double SplitAutoWidth = 600;
     internal const double SplitPostsMinimum = 240, SplitMediaMinimum = 300, SplitGrip = 6;
     internal const double ListMinimumWidth = 480;
+    internal const double HardSideWidth = ListMinimumWidth + SplitGrip + Config.DownloadsInspectorDockWidthMinimum;
 
-    internal static ThreadPreviewSlot Resolve(ThreadPreviewPlacement placement, double windowWidth, bool detailsOpen) =>
+    internal static ThreadPreviewSlot Resolve(ThreadPreviewPlacement placement, double windowWidth, bool detailsOpen,
+        bool? wasOnSide = null) =>
         !detailsOpen ? ThreadPreviewSlot.None : placement switch
         {
             ThreadPreviewPlacement.Bottom => ThreadPreviewSlot.Bottom,
             ThreadPreviewPlacement.Right => ThreadPreviewSlot.Right,
-            _ => windowWidth > 0 && windowWidth < NarrowWidth ? ThreadPreviewSlot.Bottom : ThreadPreviewSlot.Right
+            _ => AdaptiveMediaDockRules.FitsOnSide(windowWidth, NarrowWidth, HardSideWidth, wasOnSide)
+                ? ThreadPreviewSlot.Right : ThreadPreviewSlot.Bottom
         };
 
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch
     {
-        InspectorSplitMode.On => previewWidth >= SplitPostsMinimum + SplitGrip + SplitMediaMinimum,
+        InspectorSplitMode.On => previewWidth >= SplitPostsMinimum + DetailsDockRules.Grip + SplitMediaMinimum,
         InspectorSplitMode.Off => false,
         _ => previewWidth >= SplitAutoWidth
     };

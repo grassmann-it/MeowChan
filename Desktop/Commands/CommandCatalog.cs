@@ -387,8 +387,12 @@ public static class CommandCatalog
         new("archive.thread-list.toggle", "command.archive.thread-list.toggle", "Thread list", "Threadliste", "panel-left", null, CommandScope.Archive | CommandScope.Reader, new[] { "reader-toolbar" }),
         new("reader.sidebar.previous-media", "command.reader.sidebar.previous-media", "Previous media of the post", "Voriges Medium des Posts", "chevron-left", "Alt+Shift+Left", CommandScope.Reader, new[] { "reader-media-sidebar" }),
         new("reader.sidebar.next-media", "command.reader.sidebar.next-media", "Next media of the post", "Nächstes Medium des Posts", "chevron-right", "Alt+Shift+Right", CommandScope.Reader, new[] { "reader-media-sidebar" }),
-        // The Media page's media panel (a large medium beside the grid).
+        // The Media page's media panel (a large medium beside or below the grid) and its four placement commands (unbound by default).
         new("media.panel.toggle", "command.media.panel.toggle", "Media sidebar", "Medienleiste", "panel-right", "Primary+Shift+M", CommandScope.Media, new[] { "media-layout-menu", "media-panel", "tagging-page", "booru" }, new[] { "media", "tagging", "booru" }),
+        new("media.panel.placement.left", "media.layout.panelSide.left", "Media sidebar on the left", "Medienleiste links", "columns", null, CommandScope.Media, new[] { "media-layout-menu" }, new[] { "media" }),
+        new("media.panel.placement.right", "media.layout.panelSide.right", "Media sidebar on the right", "Medienleiste rechts", "columns", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
+        new("media.panel.placement.bottom", "media.layout.panelPlacement.bottom", "Media sidebar at the bottom", "Medienleiste unten", "columns", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
+        new("media.panel.placement.auto", "media.layout.panelPlacement.auto", "Media sidebar: automatic", "Medienleiste: automatisch", "columns", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
         // Revision 19: H hides the selected post (ArchivePage.OnPostFilterKeyDown; a text field keeps its letters).
         new("post.hide", "command.post.hide", "Hide post", "Post ausblenden", "eye-off", "H", CommandScope.Reader, new[] { "reader-post-menu" }),
         new("post.unhide", "command.post.unhide", "Show post again", "Post wieder anzeigen", "eye", null, CommandScope.Reader, new[] { "reader-post-menu" }),

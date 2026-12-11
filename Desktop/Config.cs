@@ -1257,6 +1257,13 @@ namespace MeowChan
             get => _mediaLayout;
             set => _mediaLayout = Desktop.MediaPageLayout.Canonical(value);
         }
+        // R76 Paket 2: locks splitter handles, position rows, drag and layout reset on the Media page while keeping reading, flyouts,
+        // sidebar switches and automatic narrow-window adaptation active.
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool MediaLayoutLocked { get; set; }
+        internal const bool MediaPanelDragDefault = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool MediaPanelDrag { get; set; } = MediaPanelDragDefault;
         // R15: the person's toolbar layouts (which actions stand on a bar or under "More", pinned, order, icons or icons and text) as one short JSON text
         // (Desktop/WorkViews/ToolbarLayout.cs). A direct view preference like MediaLayout, exported with the settings; a damaged text reads as far as it can
         // be read, so it never makes the settings file invalid.
@@ -3542,6 +3549,10 @@ namespace MeowChan
                 DownloadsDetailsDockHeight = DownloadsDetailsDockHeight,
                 DownloadsDetailsListRows = DownloadsDetailsListRows,
                 ThreadPreviewPlacement = ThreadPreviewPlacement,
+                DownloadsLayoutLocked = DownloadsLayoutLocked,
+                DownloadsPanelDrag = DownloadsPanelDrag,
+                MediaLayoutLocked = MediaLayoutLocked,
+                MediaPanelDrag = MediaPanelDrag,
                 MediaPanelPlacement = MediaPanelPlacement,
                 MediaPanelDockHeight = MediaPanelDockHeight,
                 ReaderMediaSidebarPlacement = ReaderMediaSidebarPlacement,
@@ -4032,6 +4043,10 @@ namespace MeowChan
             DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
             ThreadPreviewPlacement = source.ThreadPreviewPlacement;
+            DownloadsLayoutLocked = source.DownloadsLayoutLocked;
+            DownloadsPanelDrag = source.DownloadsPanelDrag;
+            MediaLayoutLocked = source.MediaLayoutLocked;
+            MediaPanelDrag = source.MediaPanelDrag;
             MediaPanelPlacement = source.MediaPanelPlacement;
             MediaPanelDockHeight = source.MediaPanelDockHeight;
             ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement;

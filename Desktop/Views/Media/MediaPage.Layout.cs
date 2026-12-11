@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -67,9 +68,16 @@ public sealed partial class MediaPage
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private readonly AdaptiveMediaDockState _panelDockState = new();
     private bool _panelAtBottom, _panelCollapsedByHeight;
+    private bool _layoutLocked;
 
     /// <summary>Saves the layout of the profile (the tag list switch and the rest); null: nothing is saved.</summary>
     internal Func<MediaPageLayout, Task>? SaveLayoutAsync { get; set; }
+    /// <summary>Saves the layout lock state of the profile; null: nothing is saved.</summary>
+    internal Func<bool, Task>? SaveLayoutLockAsync { get; set; }
+    /// <summary>Whether splitter handles, position rows, drag and layout reset are locked.</summary>
+    internal bool IsLayoutLocked => _layoutLocked;
+    /// <summary>Whether layout dragging (splitters and panel drag) is currently permitted.</summary>
+    internal bool CanDragLayout => !_layoutLocked && !_lifetime.IsCancellationRequested;
     /// <summary>The layout as it is now (the tag list switch included).</summary>
     internal MediaPageLayout PageLayout => _layout;
     /// <summary>What the layout shows now (tests and smokes).</summary>
@@ -120,7 +128,7 @@ public sealed partial class MediaPage
     {
         if (_layoutPanelBuilt) return _layoutPanel;
         _layoutPanelBuilt = true;
-        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
+        _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.Content = new ScrollViewer
         {
@@ -137,18 +145,65 @@ public sealed partial class MediaPage
         return _layoutPanel;
     }
 
-    // A row was chosen (flyout, submenu or right-click): the layout it asks for is applied and saved.
+    // A row was chosen (flyout, submenu or right-click): the layout, panel placement and lock state it asks for are applied and saved.
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
-        if (row.Id is MediaLayoutMenu.PanelSideLeftId or MediaLayoutMenu.PanelSideRightId && _panelPlacement == MediaSidebarPlacement.Bottom)
-            ApplyPanelPlacement(MediaSidebarPlacement.Auto);
-        if (MediaLayoutMenu.Apply(row.Id, _layout) is { } next) ApplyLayout(next);
+        ApplyLayoutChoice(row.Id);
+    }
+
+    internal bool ApplyLayoutChoice(string rowId, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested) return false;
+        if (MediaLayoutMenu.Apply(rowId, new MediaPageLayoutChoice(_layout, _panelPlacement, _panelDockHeight, _layoutLocked)) is not { } next)
+            return false;
+        ApplyLayoutChoice(next, save);
+        return true;
+    }
+
+    internal void ApplyLayoutChoice(MediaPageLayoutChoice next, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        MediaPageLayoutChoice normalized = next.Normalized();
+        bool layoutChanged = normalized.Layout != _layout || normalized.Layout.TagList != _booruModeOn;
+        bool placementChanged = normalized.PanelPlacement != _panelPlacement;
+        bool heightChanged = normalized.PanelDockHeight != _panelDockHeight;
+        bool lockChanged = normalized.LayoutLocked != _layoutLocked;
+        if (lockChanged)
+        {
+            _layoutLocked = normalized.LayoutLocked;
+            _panelDockState.ClearDrag();
+            ApplyHandleLockState(restoreGridFocus: true);
+        }
+        if (placementChanged || heightChanged)
+        {
+            _panelPlacement = normalized.PanelPlacement;
+            _panelDockHeight = normalized.PanelDockHeight;
+            _panelDockState.ClearDrag();
+            if (placementChanged)
+            {
+                if (_panelDockState.WasOnSide == false) _panelDockState.WasOnSide = null;
+                if (_panelDockState.WasAtBottom == false) _panelDockState.WasAtBottom = null;
+            }
+        }
+        if (layoutChanged)
+            ApplyLayout(normalized.Layout, save);
+        else if (placementChanged || heightChanged || lockChanged)
+        {
+            if (_panelMountDeferred && normalized.Layout.Panel) MountDeferredPanel();
+            else if (_plan is { } plan) LayoutBody(plan);
+        }
+        else if (_panelMountDeferred && normalized.Layout.Panel)
+            MountDeferredPanel();
+        if (save && (placementChanged || heightChanged))
+            SavePanelDock();
+        if (save && lockChanged)
+            SaveLayoutLock();
     }
 
     // The same rows as menu items (new at every call: a control has one parent, the submenu under More and the context menu each take their own).
     internal IReadOnlyList<Control> LayoutMenuItems() =>
-        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow, MediaLayoutMenu.MenuName).ToModel())?.ItemsSource
+        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow, MediaLayoutMenu.MenuName).ToModel())?.ItemsSource
             is IEnumerable<Control> items ? items.ToArray() : [];
 
     // The entries of the layout menu as a submenu of the toolbar's More ("Layout" while the view or the width keeps the button under it).
@@ -199,7 +254,9 @@ public sealed partial class MediaPage
         _bodyRow = row;
         _bodySurface = surface;
         // The direction sets the resize cursor, which needs the platform: it is set once the handle is shown.
-        _tagHandle.AttachedToVisualTree += (_, _) => _tagHandle.ResizeDirection = GridResizeDirection.Columns;
+        _tagHandle.AttachedToVisualTree += (_, _) => ApplyTagHandleCursor();
+        _tagHandle.AddHandler(PointerPressedEvent, (_, e) => { if (_layoutLocked) e.Handled = true; }, RoutingStrategies.Tunnel);
+        _tagHandle.AddHandler(KeyDownEvent, (_, e) => { if (_layoutLocked) e.Handled = true; }, RoutingStrategies.Tunnel);
         _tagHandle.DragCompleted += (_, _) => CommitTagListWidth();
         _tagHandle.KeyUp += (_, _) => CommitTagListWidth();
         _panelHandle.Width = HandleWidth;
@@ -208,11 +265,17 @@ public sealed partial class MediaPage
             _panelHandle.ResizeDirection = _panelAtBottom ? GridResizeDirection.Rows : GridResizeDirection.Columns;
         _panelHandle.DragCompleted += (_, _) => { if (!_panelAtBottom) CommitPanelWidth(); };
         _panelHandle.KeyUp += (_, _) => { if (!_panelAtBottom) CommitPanelWidth(); };
+        ApplyHandleLockState(restoreGridFocus: false);
         DeferredLayoutUpdate resizeBody = new(() =>
         {
             if (!_lifetime.IsCancellationRequested && _plan is { } plan) LayoutBody(plan);
         });
-        row.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) resizeBody.Request(); };
+        row.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged && !e.HeightChanged) return;
+            CancelPanelDrag();
+            resizeBody.Request();
+        };
         _pageHeader.SizeChanged += (_, e) => { if (e.HeightChanged) resizeBody.Request(); };
         return row;
     }
@@ -268,6 +331,59 @@ public sealed partial class MediaPage
 
     /// <summary>The media tile gap that Settings saved (UIX-13): shown now, nothing saved again.</summary>
     internal void ApplySavedTileGap(int gap) => ApplyLayout(_layout with { TileGap = gap }, save: false);
+
+    /// <summary>The saved layout lock of the profile (the shell, once); nothing is saved back.</summary>
+    internal void RestoreLayoutLock(bool locked)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        _layoutLocked = locked;
+        _panelDockState.ClearDrag();
+        ApplyHandleLockState(restoreGridFocus: false);
+        if (_plan is { } plan) LayoutBody(plan);
+    }
+
+    /// <summary>Locks or unlocks splitter handles, position rows, drag and layout reset, and saves the choice when requested.</summary>
+    internal void ApplyLayoutLock(bool locked, bool save = true)
+    {
+        if (_lifetime.IsCancellationRequested || locked == _layoutLocked) return;
+        _layoutLocked = locked;
+        _panelDockState.ClearDrag();
+        ApplyHandleLockState(restoreGridFocus: true);
+        if (_plan is { } plan) LayoutBody(plan);
+        if (save) SaveLayoutLock();
+    }
+
+    private void SaveLayoutLock()
+    {
+        if (SaveLayoutLockAsync is not { } saveLock || _lifetime.IsCancellationRequested) return;
+        _ = SaveQuietlyAsync(saveLock(_layoutLocked));
+    }
+
+    private void ApplyTagHandleCursor()
+    {
+        if (!_tagHandle.IsAttachedToVisualTree()) return;
+        try
+        {
+            if (_layoutLocked) _tagHandle.Cursor = null;
+            else _tagHandle.ResizeDirection = GridResizeDirection.Columns;
+        }
+        catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
+    }
+
+    private bool ApplyHandleLockState(bool restoreGridFocus)
+    {
+        bool unlocked = !_layoutLocked;
+        bool handleFocusLost = !unlocked && (_tagHandle.IsFocused || _panelHandle.IsFocused);
+        _tagHandle.IsEnabled = unlocked;
+        _tagHandle.Focusable = unlocked;
+        _panelHandle.IsEnabled = unlocked;
+        _panelHandle.Focusable = unlocked;
+        ApplyTagHandleCursor();
+        UpdatePanelDragGrip();
+        if (restoreGridFocus && handleFocusLost && _layoutInstalled)
+            FocusGrid();
+        return handleFocusLost;
+    }
 
     private void SaveLayout()
     {
@@ -349,10 +465,11 @@ public sealed partial class MediaPage
         Avalonia.Controls.Grid.SetColumn(content, contentColumn);
         double width = shown ? panelColumns.TagListWidth : MediaPageLayoutPlan.EffectiveTagListWidth(plan.TagListWidth, bodyWidth);
         _appliedTagListWidth = width;
+        double effectiveTagWidth = width + SidebarMargin;
         ColumnDefinitions columns = row.ColumnDefinitions;
-        columns[listColumn].MinWidth = shown ? Math.Min(MeowChan.Config.MediaTagListWidthMinimum, width) + SidebarMargin : 0;
-        columns[listColumn].MaxWidth = shown ? MediaPanelColumns.MaximumTagListWidth(bodyWidth, panelOnSide, panelColumns.PanelWidth, plan.Toolbar) + SidebarMargin : double.PositiveInfinity;
-        columns[listColumn].Width = new GridLength(shown ? width + SidebarMargin : 0);
+        columns[listColumn].MinWidth = shown ? (_layoutLocked ? effectiveTagWidth : Math.Min(MeowChan.Config.MediaTagListWidthMinimum, width) + SidebarMargin) : 0;
+        columns[listColumn].MaxWidth = shown ? (_layoutLocked ? effectiveTagWidth : MediaPanelColumns.MaximumTagListWidth(bodyWidth, panelOnSide, panelColumns.PanelWidth, plan.Toolbar) + SidebarMargin) : double.PositiveInfinity;
+        columns[listColumn].Width = new GridLength(shown ? effectiveTagWidth : 0);
         columns[1].Width = new GridLength(shown ? HandleWidth : 0);
         columns[contentColumn].MinWidth = 0;
         columns[contentColumn].MaxWidth = double.PositiveInfinity;
@@ -408,15 +525,17 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetRow(_panelHandle, 0);
             Avalonia.Controls.Grid.SetRowSpan(_panelHandle, 2);
             Avalonia.Controls.Grid.SetColumn(_panelHandle, 1);
-            inner[panelColumn].MinWidth = panelOnSide ? Math.Min(MeowChan.Config.MediaPanelWidthMinimum, panelColumns.PanelWidth) + edge : 0;
-            inner[panelColumn].MaxWidth = panelOnSide ? MediaPanelColumns.MaximumPanelWidth(bodyWidth, shown ? width : 0, plan.Toolbar) + edge : double.PositiveInfinity;
-            inner[panelColumn].Width = new GridLength(panelOnSide ? panelColumns.PanelWidth + edge : 0);
+            double effectivePanelWidth = panelColumns.PanelWidth + edge;
+            inner[panelColumn].MinWidth = panelOnSide ? (_layoutLocked ? effectivePanelWidth : Math.Min(MeowChan.Config.MediaPanelWidthMinimum, panelColumns.PanelWidth) + edge) : 0;
+            inner[panelColumn].MaxWidth = panelOnSide ? (_layoutLocked ? effectivePanelWidth : MediaPanelColumns.MaximumPanelWidth(bodyWidth, shown ? width : 0, plan.Toolbar) + edge) : double.PositiveInfinity;
+            inner[panelColumn].Width = new GridLength(panelOnSide ? effectivePanelWidth : 0);
             inner[1].Width = new GridLength(panelOnSide ? HandleWidth : 0);
             inner[surfaceColumn].MinWidth = 0;
             inner[surfaceColumn].MaxWidth = double.PositiveInfinity;
             inner[surfaceColumn].Width = new GridLength(1, GridUnitType.Star);
         }
         ConfigurePanelHandleMode(panelAtBottom);
+        bool handleFocusLost = ApplyHandleLockState(restoreGridFocus: false);
         _panelHandle.IsVisible = panelShown;
         // Tab follows what is seen: panel, handle, grid on the left; grid, handle, panel on the right or bottom.
         bool gridFirst = panelAtBottom || panelRight;
@@ -462,7 +581,10 @@ public sealed partial class MediaPage
                     panelAtBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
                     : panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
             else if (!panelShown && wasVisible)
+            {
+                CancelPanelDrag();
                 MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
+            }
         }
         if (panelShown != _panelShown || (panelShown && !deferPanel && wasDeferredMount))
         {
@@ -492,7 +614,7 @@ public sealed partial class MediaPage
             {
                 if (!_lifetime.IsCancellationRequested) TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
             }, DispatcherPriority.Loaded);
-        if (focusLost || tagFocusLost) FocusGrid();
+        if (focusLost || tagFocusLost || handleFocusLost) FocusGrid();
     }
 
     private void ApplyBodyDensity()
@@ -503,7 +625,7 @@ public sealed partial class MediaPage
     // The drag (or the arrow keys) on the tag list's handle ended: the width of the list as it is now becomes the saved width (one save).
     private void CommitTagListWidth()
     {
-        if (_plan is not { TagList: true } plan || _bodyRow is not { } row || _lifetime.IsCancellationRequested) return;
+        if (_layoutLocked || _plan is not { TagList: true } plan || _bodyRow is not { } row || _lifetime.IsCancellationRequested) return;
         double actual = row.ColumnDefinitions[plan.TagListSide == MediaTagListSide.Right ? 2 : 0].ActualWidth - SidebarMargin;
         if (!double.IsFinite(actual) || actual <= 0) return;
         int width = (int)Math.Round(actual);
@@ -514,7 +636,7 @@ public sealed partial class MediaPage
     // The same for the media panel's handle.
     private void CommitPanelWidth()
     {
-        if (!_panelShown || _panelAtBottom || _contentGrid is not { } content || _plan is not { } plan || _lifetime.IsCancellationRequested) return;
+        if (_layoutLocked || !_panelShown || _panelAtBottom || _contentGrid is not { } content || _plan is not { } plan || _lifetime.IsCancellationRequested) return;
         double actual = content.ColumnDefinitions[plan.PanelSide == MediaPanelSide.Right ? 2 : 0].ActualWidth - _panelEdge;
         if (!double.IsFinite(actual) || actual <= 0) return;
         int width = Math.Clamp((int)Math.Round(actual), MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum);

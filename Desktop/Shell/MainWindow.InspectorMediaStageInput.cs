@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -87,7 +88,7 @@ public partial class MainWindow
         if (CommandBindings.Matches(e, "media.queue.add") && TagQueueActions.BlockedReason(entry) == null)
             return Run(() => AddGalleryEntryToTagQueueAsync(entry), "media.queue.add");
         if (CommandBindings.Matches(e, "gallery.show-in-thread") && entry.Post != null)
-            return Run(() => TryInspectMediaPost(entry) ? Task.CompletedTask
+            return Run(() => TryInspectMediaPost(entry, fromStage) ? Task.CompletedTask
                 : RunInspectorTileActionAsync(InspectorPreviewAction.Reader, entry, origin, current), "gallery.show-in-thread");
         return false;
 
@@ -117,10 +118,16 @@ public partial class MainWindow
             if (index >= 0 && (uint)next < (uint)_inspectorMediaEntries.Length)
                 InspectorMediaGrid.SelectAndReveal(next);
         }
-        return OpenArchiveMediaTagPopoverAsync(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
+        bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
+            && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
+        Control target = fromStage ? InspectorMediaStage! : anchor;
+        PlacementMode? placement = !_downloadsDetailsAtBottom
+            ? PlacementMode.LeftEdgeAlignedTop
+            : fromStage ? PlacementMode.RightEdgeAlignedTop : null;
+        return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _inspectorMediaEntries, null),
             Current, new RateAndTagRequest(FocusFallback: method => InspectorMediaStage?.Focus(method) == true
                 || InspectorMediaGrid.FocusCursorContainer(method), ColorLabelCurrent: Current,
-                Placement: _downloadsDetailsAtBottom ? null : PlacementMode.LeftEdgeAlignedTop, Step: Step));
+                Placement: placement, Step: Step, DockHeader: InspectorHeader));
     }
 
     private Task WriteInspectorStageFavoriteAsync(GalleryEntry entry, FavoriteKeyAction action) =>

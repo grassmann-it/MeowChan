@@ -106,9 +106,10 @@ public partial class MainWindow
     {
         // The splitter changes Width for pointer drags and keyboard resizing. Layout can also
         // change it when hiding the dock, so ignore changes made by UpdateWorkspaceLayout.
-        if (e.Property != ColumnDefinition.WidthProperty || _updatingWorkspaceLayout || _workspaceNarrowLayout
+        if (e.Property != ColumnDefinition.WidthProperty || _updatingWorkspaceLayout || _config.DownloadsLayoutLocked
             || !WorkspaceInspectorSplitter.IsEffectivelyVisible || sender is not ColumnDefinition column
             || !column.Width.IsAbsolute || !double.IsFinite(column.Width.Value) || column.Width.Value <= 0) return;
+        _keepDownloadsDockContent = false;
         _workspaceInspectorWidth = Math.Clamp(column.Width.Value, Config.DownloadsInspectorDockWidthMinimum,
             Config.DownloadsInspectorDockWidthMaximum);
         _pendingInspectorDockWidth = _workspaceInspectorWidth;
@@ -209,6 +210,7 @@ public partial class MainWindow
             // A synchronous rejection never entered the host's retained draft. Keep these deltas
             // locally as well, so a later corrected preference can retry every independent field.
             _pendingInspectorDockWidth ??= inspectorDockWidth;
+            _pendingDownloadsDetailsDock ??= detailsDock;
             foreach (var mode in columns)
             {
                 if (!_pendingColumnWidths.TryGetValue(mode.Key, out var pending))

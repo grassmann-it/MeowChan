@@ -710,7 +710,7 @@
                                 <Setter Property="BorderThickness" Value="3,1,1,1" />
                             </Style>
                         </Grid.Styles>
-                        <Grid x:Name="InspectorHeader" ColumnDefinitions="*,Auto" Margin="12,0,8,0" MinHeight="34"
+                        <Grid x:Name="InspectorHeader" Background="Transparent" ColumnDefinitions="*,Auto" Margin="12,0,8,0" MinHeight="34"
                               AutomationProperties.Name="{Binding #InspectorHeading.Text}">
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized visually-hidden" Text="Details" />
                             <StackPanel Grid.Column="1" x:Name="InspectorHeaderButtons" Orientation="Horizontal" VerticalAlignment="Top">
@@ -722,6 +722,7 @@
                                 <Button x:Name="DownloadsDetailsCollapse" Classes="ghost icon-square" Click="OnDownloadsDetailsCollapse" />
                                 <Button x:Name="DownloadsDetailsFull" Classes="ghost icon-square" Click="OnDownloadsDetailsFull" />
                             </StackPanel>
+                                <Button x:Name="DownloadsDockLayoutButton" Classes="ghost icon-square" />
                                 <Button x:Name="InspectorCloseButton" Classes="ghost icon-square" Click="OnDetailsToggleClick" />
                             </StackPanel>
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
@@ -868,9 +869,6 @@
                                                 </controls:HeaderBar>
                                                 <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                                     <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                                        <TextBlock x:Name="InspectorPreviewPlacementLabel" Classes="localized workspace-meta" Tag="detail.previewPlacement" />
-                                                        <ComboBox x:Name="InspectorPreviewPlacementChoice" HorizontalAlignment="Stretch"
-                                                                  SelectionChanged="OnInspectorDockPlacementChoiceChanged" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPreviewPlacementLabel}" />
                                                         <StackPanel x:Name="InspectorDockSizeSettings" Spacing="{StaticResource Workspace.Space.8}">
                                                             <TextBlock x:Name="InspectorDockSizeLabel" Classes="workspace-meta" />
                                                             <ComboBox x:Name="InspectorDockSizeChoice" HorizontalAlignment="Stretch"
@@ -1071,13 +1069,14 @@
                                       RowSpacing="{StaticResource Workspace.Space.4}" Margin="12,4,12,8" IsVisible="False">
                                     <TextBlock x:Name="InspectorPostNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="0,0,*" IsVisible="False">
-                                        <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Column="2" Classes="inspector-recent-posts"
+                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" IsVisible="False">
+                                        <controls:InspectorRecentPostList x:Name="InspectorRecentList" Classes="inspector-recent-posts"
                                                  KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
+                                                                 DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
-                                        <Grid x:Name="InspectorSplitPane" IsVisible="False" ClipToBounds="True" />
+                                        <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
                                         <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" />
                                     </Grid>
                                 </Grid>

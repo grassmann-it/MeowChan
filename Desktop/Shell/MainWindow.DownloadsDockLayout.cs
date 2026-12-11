@@ -1,0 +1,309 @@
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Localization;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private const string DownloadsPanelDragRow = "detail.dock.drag";
+    private PanelDockDrag? _downloadsDockDrag;
+    private LayoutMenuPanel? _downloadsDockLayoutMenu;
+    private Cursor? _downloadsDockDragCursor;
+    private bool? _downloadsAutoOnSide;
+    private bool _keepDownloadsDockContent;
+    private ((int Index, double Offset) Anchor, int Visit)? _downloadsDockAnchor;
+
+    // Reserve room for the grip, tabs and a stacked header before the destination is measured.
+    private const double DownloadsDockChromeHeight = DetailsDockRules.Chrome + 48;
+    private const double DownloadsDockChromeWidth = 24;
+    private bool DownloadsStageOpen => ActiveInspectorTab == InspectorDetailTab.Media && _inspectorStagedEntry != null
+        && InspectorMediaStageHost.IsEffectivelyVisible;
+    private bool DownloadsSplitInUse => ActiveInspectorTab == InspectorDetailTab.Posts && InspectorSplitPane.IsEffectivelyVisible
+        && (InspectorSplitVideo.IsLive || QuickTagPopover.Current is { IsOpen: true } tags
+            && InspectorSplitPane.IsVisualAncestorOf(tags.Anchor));
+
+    private double DownloadsActivePreviewMinimumHeight(bool bottom) => DownloadsStageOpen
+        ? (bottom ? Config.InspectorStageBottomMinimumHeight : Config.InspectorStageRightMinimumHeight) + DownloadsDockChromeHeight
+        : DownloadsSplitInUse ? DetailsDockRules.SplitMinimumContentHeight + DownloadsDockChromeHeight : 0;
+
+    private double DownloadsActivePreviewMinimumWidth(bool bottom) => DownloadsStageOpen
+        ? bottom ? Config.InspectorStageBottomMinimumWidth : Config.InspectorStageRightMinimumWidth
+        : DownloadsSplitInUse ? ThreadPreviewRules.SplitAutoWidth + DownloadsDockChromeWidth : 0;
+
+    private double DownloadsDockAvailableHeight => Math.Max(0, WorkspaceBody.Bounds.Height - DownloadsIntakeSection.Bounds.Height
+        - DownloadsIntakeSection.Margin.Bottom);
+
+    private bool CanUseDownloadsDockLayout => _workspaceInitialized && !_isClosing && _selectedPage == WorkspacePage.Downloads
+        && WorkspaceInspector.IsEffectivelyVisible && !_largeReaderOpen && (_gallery == null || _gallerySuspended);
+
+    private bool CanDragDownloadsDock => CanUseDownloadsDockLayout && _config.DownloadsPanelDrag && !_config.DownloadsLayoutLocked;
+
+    private void InitializeDownloadsDockLayout()
+    {
+        InspectorHeader.AttachedToVisualTree += (_, _) => UpdateDownloadsDockDragAffordance();
+        _downloadsDockDrag = new PanelDockDrag(InspectorHeader, WorkspaceInspector, () => WorkspaceContentGrid,
+            () => CanDragDownloadsDock, DownloadsPlacementRoom, id => TryRunDownloadsDockPlacement(id),
+            includeLeft: false, namePrefix: "DownloadsPanelDrag",
+            exclude: hit => WorkspaceDrag.Part<SelectableTextBlock>(hit, InspectorHeader) is { } text
+                && text.SelectionStart != text.SelectionEnd);
+
+        var menu = new LayoutMenuPanel("DownloadsDockLayoutMenu", DownloadsDockLayoutRows, ApplyDownloadsDockLayoutRow);
+        _downloadsDockLayoutMenu = menu;
+        var scroller = new ScrollViewer
+        {
+            Content = menu, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        var flyout = new Flyout
+        {
+            Content = scroller, Placement = PlacementMode.BottomEdgeAlignedRight, FlyoutPresenterClasses = { "gallery-overflow" }
+        };
+        DownloadsDockLayoutButton.Focusable = true;
+        DownloadsDockLayoutButton.Content = CommandBindings.NamedIcon("columns");
+        PopupToggle.BindFlyout(DownloadsDockLayoutButton, flyout);
+        menu.CloseRequested += () => flyout.Hide();
+        menu.AddHandler(KeyDownEvent, (_, e) => { if (menu.HandleMenuKey(e)) e.Handled = true; }, RoutingStrategies.Tunnel);
+        flyout.Opening += (_, _) =>
+        {
+            scroller.MaxHeight = Math.Max(120, Bounds.Height - 72);
+            menu.Refresh();
+        };
+        flyout.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (flyout.IsOpen) menu.FocusFirst(WorkspaceFocusInput.Current);
+        }, DispatcherPriority.Loaded);
+        flyout.Closed += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            var focused = FocusManager?.GetFocusedElement();
+            if (!flyout.IsOpen && CanUseDownloadsDockLayout
+                && (focused is null or TopLevel || focused is Control control && !control.IsAttachedToVisualTree()))
+                DownloadsDockLayoutButton.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+        ApplyDownloadsDockLock();
+    }
+
+    private MediaPanelPlacementRoom DownloadsPlacementRoom()
+    {
+        var (sideFits, minimumWidth) = DownloadsRightPlacementRoom(overlay: Bounds.Width < ThreadPreviewRules.NarrowWidth);
+        double bottomHeight = _downloadsDetailsListMinimum + Math.Max(DetailsDockRules.CompactHeight, DownloadsActivePreviewMinimumHeight(bottom: true));
+        return new MediaPanelPlacementRoom(sideFits && DownloadsDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false),
+            minimumWidth, (DownloadsDockAvailableHeight <= 0 || DownloadsDockAvailableHeight >= bottomHeight)
+                && WorkspaceContentGrid.Bounds.Width >= DownloadsActivePreviewMinimumWidth(bottom: true), Math.Ceiling(bottomHeight));
+    }
+
+    private (bool Fits, double MinimumWidth) DownloadsRightPlacementRoom(bool overlay)
+    {
+        double needed = DownloadsActivePreviewMinimumWidth(bottom: false);
+        double minimumWidth = needed + (overlay ? 0 : ThreadPreviewRules.ListMinimumWidth + ThreadPreviewRules.SplitGrip);
+        return (needed == 0 || WorkspaceContentGrid.Bounds.Width >= minimumWidth, minimumWidth);
+    }
+
+    private bool DownloadsActivePreviewFits(bool bottom)
+    {
+        if (bottom)
+            return DownloadsPlacementRoom().BottomFits;
+        return DownloadsRightPlacementRoom(overlay: false).Fits
+            && DownloadsDockAvailableHeight >= DownloadsActivePreviewMinimumHeight(bottom: false);
+    }
+
+    internal bool TryCancelDownloadsDockDrag() => _downloadsDockDrag?.TryCancel() == true;
+
+    private void BeginDownloadsDockMove()
+    {
+        _downloadsDockDrag?.Cancel();
+        CaptureDownloadsDockViewport();
+        _keepDownloadsDockContent = DownloadsStageOpen || DownloadsSplitInUse;
+        _inspectorMediaDockPlacementPending = true;
+        _inspectorStageDragging = false;
+        QueueInspectorContentLayout();
+    }
+
+    private void CaptureDownloadsDockViewport()
+    {
+        if (_inspectorMediaDockPlacementPending) return;
+        if (InspectorRecentList.IsEffectivelyVisible && InspectorRecentList.SavePostPlacement().Anchor is { } posts)
+            InspectorRecentList.RestoreDockViewport(posts);
+        if (InspectorMediaGrid.IsEffectivelyVisible && InspectorMediaGrid.CaptureScrollAnchor() is { } media)
+            _downloadsDockAnchor = (media, _inspectorMediaVisit);
+    }
+
+    private void RestoreDownloadsDockViewport()
+    {
+        var anchor = _downloadsDockAnchor;
+        _downloadsDockAnchor = null;
+        if (anchor is not { } saved || saved.Visit != _inspectorMediaVisit || !InspectorMediaGrid.IsEffectivelyVisible) return;
+        if (_inspectorStageTransitionQueued) _inspectorStagePendingAnchor = saved.Anchor;
+        else QueueInspectorStageTransitionSync(saved.Anchor, revealSelection: false, returnFocus: false);
+    }
+
+    private string? DownloadsDockPlacementDisabledReason(string id)
+    {
+        if (_config.DownloadsLayoutLocked) return Texts.T("media.layout.lockedReason");
+        string row = MediaLayoutMenu.RowIdForCommand(id) ?? id;
+        double height = DownloadsActivePreviewMinimumHeight(bottom: false);
+        if (row == MediaLayoutMenu.PanelSideRightId && height > DownloadsDockAvailableHeight)
+            return Texts.T("media.layout.panelPlacement.needsHeight", Math.Ceiling(height));
+        double width = DownloadsActivePreviewMinimumWidth(bottom: true);
+        if (row == MediaLayoutMenu.PanelPlacementBottomId && width > WorkspaceContentGrid.Bounds.Width)
+            return Texts.T("media.layout.panelPlacement.needsWidth", Math.Ceiling(width));
+        return MediaLayoutMenu.PlacementRoomDisabledReason(row, DownloadsPlacementRoom());
+    }
+
+    private static ThreadPreviewPlacement? DownloadsPlacementFor(string command) => command switch
+    {
+        MediaPanelKeys.PlacementRightCommandId => ThreadPreviewPlacement.Right,
+        MediaPanelKeys.PlacementBottomCommandId => ThreadPreviewPlacement.Bottom,
+        MediaPanelKeys.PlacementAutoCommandId => ThreadPreviewPlacement.Auto,
+        _ => null
+    };
+
+    private bool CanRunDownloadsDockPlacement(string id) => CanUseDownloadsDockLayout
+        && DownloadsPlacementFor(id) != null && DownloadsDockPlacementDisabledReason(id) == null;
+
+    internal bool TryRunDownloadsDockPlacement(string id)
+    {
+        if (!CanRunDownloadsDockPlacement(id) || DownloadsPlacementFor(id) is not { } placement) return false;
+        if (_config.ThreadPreviewPlacement == placement) return true;
+        SetDownloadsDockPlacement(placement);
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = placement),
+            "downloads.dock.placement");
+        return true;
+    }
+
+    private void SetDownloadsDockPlacement(ThreadPreviewPlacement placement)
+    {
+        _downloadsDockDrag?.Cancel();
+        _config.ThreadPreviewPlacement = placement;
+        if (placement == ThreadPreviewPlacement.Auto) _downloadsAutoOnSide = null;
+        UpdateWorkspaceLayout();
+    }
+
+    private LayoutMenuModel DownloadsDockLayoutRows()
+    {
+        MediaSidebarPlacement placement = _config.ThreadPreviewPlacement switch
+        {
+            ThreadPreviewPlacement.Right => MediaSidebarPlacement.Right,
+            ThreadPreviewPlacement.Bottom => MediaSidebarPlacement.Bottom,
+            _ => MediaSidebarPlacement.Auto
+        };
+        List<LayoutMenuRow> rows = new(MediaLayoutMenu.PlacementRows(placement, MediaPanelSide.Right,
+            DownloadsDockPlacementDisabledReason, includeLeft: false));
+        rows.Add(new(LayoutMenuRowKind.Separator, "detail.dock.layout.separator", string.Empty));
+        rows.Add(MediaLayoutMenu.LockRow(_config.DownloadsLayoutLocked));
+        rows.Add(new(LayoutMenuRowKind.Toggle, DownloadsPanelDragRow, Texts.T(DownloadsPanelDragRow))
+        {
+            Checked = _config.DownloadsPanelDrag
+        });
+        rows.Add(MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked));
+        return new(Texts.T("detail.previewPlacement"), rows);
+    }
+
+    private void ApplyDownloadsDockLayoutRow(LayoutMenuRow row)
+    {
+        if (!CanUseDownloadsDockLayout || !row.Enabled) return;
+        if (row.CommandId is { } command)
+        {
+            TryRunDownloadsDockPlacement(command);
+            return;
+        }
+
+        switch (row.Id)
+        {
+            case MediaLayoutMenu.LockId:
+                bool locked = _config.DownloadsLayoutLocked = !_config.DownloadsLayoutLocked;
+                ApplyDownloadsDockLock();
+                UpdateWorkspaceLayout();
+                OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsLayoutLocked = locked),
+                    "downloads.dock.lock");
+                break;
+            case DownloadsPanelDragRow:
+                bool drag = _config.DownloadsPanelDrag = !_config.DownloadsPanelDrag;
+                UpdateDownloadsDockDragAffordance();
+                OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsPanelDrag = drag),
+                    "downloads.dock.drag");
+                break;
+            case MediaLayoutMenu.ResetId when !_config.DownloadsLayoutLocked:
+                ResetDownloadsDockLayout();
+                break;
+        }
+    }
+
+    private void ApplyDownloadsDockLock()
+    {
+        bool editable = !_config.DownloadsLayoutLocked;
+        WorkspaceInspectorSplitter.IsEnabled = DownloadsDetailsGrip.IsEnabled = editable;
+        InspectorMediaStageGrip.IsEnabled = InspectorSplitGrip.IsEnabled = editable;
+        InspectorDockSizeSettings.IsEnabled = InspectorSplitModeChoice.IsEnabled = InspectorSplitShare.IsEnabled = editable;
+        DownloadsDetailsCollapse.IsEnabled = DownloadsDetailsFull.IsEnabled = editable;
+        if (!editable)
+        {
+            _downloadsDetailsDrag = null;
+            _inspectorStageDragging = false;
+        }
+        UpdateDownloadsDockDragAffordance();
+    }
+
+    private void LocalizeDownloadsDockLayout()
+    {
+        string title = Texts.T("detail.previewPlacement");
+        AutomationProperties.SetName(DownloadsDockLayoutButton, title);
+        SetInspectorTip(DownloadsDockLayoutButton, title);
+        UpdateDownloadsDockDragAffordance();
+        if (DownloadsDockLayoutButton.Flyout?.IsOpen == true) _downloadsDockLayoutMenu?.Refresh();
+    }
+
+    private void UpdateDownloadsDockDragAffordance()
+    {
+        bool enabled = _config.DownloadsPanelDrag && !_config.DownloadsLayoutLocked;
+        if (!enabled) _downloadsDockDrag?.Cancel();
+        InspectorHeader.Cursor = enabled && InspectorHeader.IsAttachedToVisualTree()
+            ? _downloadsDockDragCursor ??= new Cursor(StandardCursorType.SizeAll) : null;
+        string? hint = enabled ? Texts.T("detail.dock.dragHint") : null;
+        AutomationProperties.SetHelpText(InspectorHeader, hint);
+        ToolTip.SetTip(InspectorHeader, hint);
+    }
+
+    private void ResetDownloadsDockLayout()
+    {
+        string profile = _config.WorkspaceMode;
+        void ResetGeometry(Config config)
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+            config.DownloadsInspectorDockWidth = Config.DownloadsInspectorDockWidthDefault;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Half;
+            config.DownloadsDetailsDockHeight = Config.DownloadsDetailsDockHeightDefault;
+            config.DownloadsDetailsListRows = Config.DownloadsDetailsListRowsDefault;
+            config.GetLayoutProfile(profile).InspectorSplitModeOverride = null;
+            config.InspectorSplitPostsPercent = Config.InspectorSplitPostsPercentDefault;
+            config.InspectorStageRightPercent = Config.InspectorStageRightPercentDefault;
+            config.InspectorStageBottomPercent = Config.InspectorStageBottomPercentDefault;
+        }
+
+        // A pending splitter save must not reapply the dimensions that were just reset.
+        _pendingInspectorDockWidth = null;
+        _pendingDownloadsDetailsDock = null;
+        _workspaceInspectorWidth = Config.DownloadsInspectorDockWidthDefault;
+        _downloadsDetailsLastExpanded = DetailsDockSize.Half;
+        _downloadsDetailsDrag = null;
+        _downloadsDetailsFullHeight = false;
+        _inspectorStageDragging = false;
+        _keepDownloadsDockContent = DownloadsStageOpen || DownloadsSplitInUse;
+        ResetGeometry(_config);
+        SetDownloadsDockPlacement(ThreadPreviewPlacement.Auto);
+        QueueInspectorContentLayout();
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(ResetGeometry), "downloads.dock.reset");
+    }
+}

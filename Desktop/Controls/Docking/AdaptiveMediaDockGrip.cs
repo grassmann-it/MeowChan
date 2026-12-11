@@ -27,13 +27,15 @@ internal static class AdaptiveMediaDockGrip
         string sideLabelKey,
         bool sideToolTip = true,
         double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight,
-        Func<double>? readContentMinimumHeight = null)
+        Func<double>? readContentMinimumHeight = null,
+        Func<bool>? canResize = null)
     {
         if (grip.AdaptiveDockBottomMode == atBottom && (!atBottom || grip.ResizeMoved != null))
             return;
         grip.AdaptiveDockBottomMode = atBottom;
         if (atBottom)
         {
+            bool CanResize() => canResize?.Invoke() ?? true;
             double ContentMinimum() => readContentMinimumHeight?.Invoke() ?? contentMinimumHeight;
             grip.Orientation = Orientation.Horizontal;
             grip.ResizeDirection = GridResizeDirection.Rows;
@@ -43,18 +45,21 @@ internal static class AdaptiveMediaDockGrip
             grip.VerticalAlignment = VerticalAlignment.Stretch;
             grip.ResizeStarted = () =>
             {
+                if (!CanResize()) return;
                 AdaptiveMediaDockState state = readState();
                 state.DragOrigin = state.CurrentBottomHeight(readSavedBottomHeight());
             };
             grip.ResizeMoved = delta =>
             {
                 AdaptiveMediaDockState state = readState();
+                if (!CanResize()) { state.ClearDrag(); return; }
                 state.DragBottomHeight = state.DragOrigin - delta;
                 onDragMoved();
             };
             grip.ResizeCompleted = () =>
             {
                 AdaptiveMediaDockState state = readState();
+                if (!CanResize()) { state.ClearDrag(); return; }
                 if (state.DragBottomHeight is not { } raw) return;
                 state.ClearDrag();
                 double available = readAvailableHeight();
@@ -62,10 +67,14 @@ internal static class AdaptiveMediaDockGrip
                     AdaptiveMediaDockRules.EffectiveBottomHeight(raw, available, ContentMinimum()));
                 commitBottomHeight(committed);
             };
-            grip.ResetRequested = () => commitBottomHeight(AdaptiveMediaDockRules.BottomHeightDefault);
+            grip.ResetRequested = () =>
+            {
+                if (!CanResize()) return;
+                commitBottomHeight(AdaptiveMediaDockRules.BottomHeightDefault);
+            };
             grip.ResizeKey = key =>
             {
-                if (!canResizeByKey()) return false;
+                if (!CanResize() || !canResizeByKey()) return false;
                 AdaptiveMediaDockKeyStep? step = key switch
                 {
                     Key.Enter => AdaptiveMediaDockKeyStep.Default,

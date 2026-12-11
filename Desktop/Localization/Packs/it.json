@@ -1601,6 +1601,8 @@
     "detail.dock.size.full": "Altezza intera",
     "detail.dock.size.custom": "Personalizzata",
     "detail.dock.close": "Chiudi i dettagli",
+    "detail.dock.drag": "Trascina il pannello dei dettagli",
+    "detail.dock.dragHint": "Trascina l’intestazione per spostare il pannello dei dettagli. Premi Esc per annullare.",
     "detail.dock.collapse": "Riduci i dettagli a una barra",
     "detail.dock.expand": "Espandi i dettagli",
     "detail.dock.maximize": "Dettagli ad altezza intera",
@@ -8805,6 +8807,16 @@
     "media.sidebar.placement": "Posizione della barra laterale",
     "media.sidebar.dock.resize": "Ridimensiona l’altezza della barra laterale multimediale",
     "media.sidebar.dock.resizeHint": "Trascina o usa i tasti freccia su/giù. Il doppio clic ripristina l’altezza predefinita.",
-    "reader.sidebar.collapsedHeight": "Nascosta finché né la larghezza del lettore né l’altezza ({0} px) bastano per la barra laterale multimediale."
+    "reader.sidebar.collapsedHeight": "Nascosta finché né la larghezza del lettore né l’altezza ({0} px) bastano per la barra laterale multimediale.",
+    "media.layout.panelPlacement.bottom": "Barra laterale dei media in basso",
+    "media.layout.panelPlacement.auto": "Barra laterale dei media: automatica",
+    "media.layout.panelPlacement.needsPanel": "Attiva la barra laterale dei media per scegliere la sua posizione.",
+    "media.layout.panelDrag.hint": "Trascina l’intestazione per spostare la barra laterale dei media. Premi Esc per annullare.",
+    "media.layout.panelPlacement.needsWidth": "Richiede almeno {0} DIP di larghezza della pagina.",
+    "media.layout.panelPlacement.needsHeight": "Richiede almeno {0} DIP di altezza.",
+    "media.layout.lock": "Blocca disposizione",
+    "media.layout.lockHelp": "Mantieni fisse le dimensioni dei divisori e la posizione delle barre laterali.",
+    "media.layout.lockedReason": "Sblocca la disposizione per cambiare le posizioni.",
+    "media.layout.reset.locked": "Sblocca la disposizione per ripristinarla."
   }
 }

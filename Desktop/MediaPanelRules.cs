@@ -53,6 +53,18 @@ internal static class MediaPanelKeys
 {
     /// <summary>The panel's switch (Primary+Shift+M by default, like the reader's media sidebar): the Layout menu row and the panel's ×.</summary>
     internal const string ToggleCommandId = "media.panel.toggle";
+    internal const string PlacementLeftCommandId = "media.panel.placement.left";
+    internal const string PlacementRightCommandId = "media.panel.placement.right";
+    internal const string PlacementBottomCommandId = "media.panel.placement.bottom";
+    internal const string PlacementAutoCommandId = "media.panel.placement.auto";
+
+    internal static IReadOnlyList<string> PlacementCommandIds { get; } =
+    [
+        PlacementLeftCommandId,
+        PlacementRightCommandId,
+        PlacementBottomCommandId,
+        PlacementAutoCommandId
+    ];
 
     internal static MediaPanelKeyRoute Route(Key key, KeyModifiers modifiers, Func<string, bool> matches, bool panelShown, bool videoOffered,
         bool nativeInput, bool fromPanel)

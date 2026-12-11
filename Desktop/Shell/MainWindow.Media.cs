@@ -120,6 +120,7 @@ public partial class MainWindow
         // the profile's feedback limits; this runs on startup and after every settings save.
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
         _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        _mediaPage?.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _booruPage?.View.RefreshVideoPlaybackSettings();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
@@ -138,6 +139,7 @@ public partial class MainWindow
     {
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
         page.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        page.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         page.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         page.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
@@ -268,6 +270,7 @@ public partial class MainWindow
         // the tag list switch stays in its own key (MediaBooruMode), so both ways of switching it write the same state.
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
         _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
+        _mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
@@ -283,6 +286,7 @@ public partial class MainWindow
             config.MediaPanelPlacement = placement;
             config.MediaPanelDockHeight = dockHeight;
         });
+        _mediaPage.SaveLayoutLockAsync = locked => _session.SaveViewPreferencesAsync(config => config.MediaLayoutLocked = locked);
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) =>
         {

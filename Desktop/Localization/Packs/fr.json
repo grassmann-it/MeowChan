@@ -1887,6 +1887,8 @@
     "detail.dock.size.full": "Pleine hauteur",
     "detail.dock.size.custom": "Personnalisée",
     "detail.dock.close": "Fermer les détails",
+    "detail.dock.drag": "Déplacer le panneau de détails par glissement",
+    "detail.dock.dragHint": "Faites glisser l’en-tête pour déplacer le panneau de détails. Appuyez sur Échap pour annuler.",
     "detail.dock.collapse": "Réduire les détails à une barre",
     "detail.dock.expand": "Développer les détails",
     "detail.dock.maximize": "Détails en pleine hauteur",
@@ -8799,6 +8801,16 @@
     "media.sidebar.placement": "Position du panneau latéral",
     "media.sidebar.dock.resize": "Modifier la hauteur du panneau média",
     "media.sidebar.dock.resizeHint": "Faites glisser ou utilisez les flèches haut et bas. Un double-clic rétablit la hauteur par défaut.",
-    "reader.sidebar.collapsedHeight": "Masqué tant que ni la largeur du lecteur ni la hauteur ({0} px) ne suffisent pour le panneau média."
+    "reader.sidebar.collapsedHeight": "Masqué tant que ni la largeur du lecteur ni la hauteur ({0} px) ne suffisent pour le panneau média.",
+    "media.layout.panelPlacement.bottom": "Panneau des médias en bas",
+    "media.layout.panelPlacement.auto": "Panneau des médias : automatique",
+    "media.layout.panelPlacement.needsPanel": "Active le panneau des médias pour choisir sa position.",
+    "media.layout.panelDrag.hint": "Faites glisser l’en-tête pour déplacer la barre latérale des médias. Appuyez sur Échap pour annuler.",
+    "media.layout.panelPlacement.needsWidth": "Nécessite une largeur de page d’au moins {0} DIP.",
+    "media.layout.panelPlacement.needsHeight": "Nécessite une hauteur d’au moins {0} DIP.",
+    "media.layout.lock": "Verrouiller la disposition",
+    "media.layout.lockHelp": "Conserver la taille des séparateurs et la position des panneaux.",
+    "media.layout.lockedReason": "Déverrouillez la disposition pour changer les positions.",
+    "media.layout.reset.locked": "Déverrouillez la disposition pour la réinitialiser."
   }
 }

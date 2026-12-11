@@ -47,6 +47,11 @@ internal class PanelResizeGrip : GridSplitter
 
     private void ApplyCursor(bool force = false)
     {
+        if (!IsEnabled)
+        {
+            Cursor = null;
+            return;
+        }
         if (!force && Cursor != null) return;
         try
         {
@@ -58,6 +63,7 @@ internal class PanelResizeGrip : GridSplitter
     internal bool? AdaptiveDockBottomMode { get; set; }
     internal bool AllowShiftDrag { get; set; }
     internal bool ShiftDown { get; private set; }
+    public bool DrawHandleOnly { get; set; }
     internal Action? ResizeStarted { get; set; }
     internal Action<double>? ResizeMoved { get; set; }
     internal Action? ResizeCompleted { get; set; }
@@ -76,20 +82,27 @@ internal class PanelResizeGrip : GridSplitter
     public override void Render(DrawingContext context)
     {
         base.Render(context);
+        if (DrawHandleOnly && !IsEffectivelyEnabled) return;
+
         string token = IsFocused ? "Workspace.FocusRing"
             : IsPointerOver ? "Workspace.DividerStrong"
             : "Workspace.Divider";
+        if (DrawHandleOnly)
+            token = IsPointerOver || _dragOrigin.HasValue ? "Workspace.Accent" : "Workspace.Line.Strong";
         if (!this.TryFindResource(token, ActualThemeVariant, out object? value) || value is not IBrush brush) return;
 
         bool horizontal = Orientation == Orientation.Horizontal;
         double length = horizontal ? Bounds.Width : Bounds.Height;
         double thickness = horizontal ? Bounds.Height : Bounds.Width;
-        double line = IsFocused ? 2 : 1;
-        context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
+        if (!DrawHandleOnly)
+        {
+            double line = IsFocused ? 2 : 1;
+            context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
+        }
 
         double pillLength = Math.Min(WorkspaceMetrics.InputHeight, Math.Max(0, length - WorkspaceMetrics.Space16));
         if (pillLength <= 0) return;
-        double pillThickness = IsFocused ? 3 : 2;
+        double pillThickness = IsFocused && !DrawHandleOnly ? 3 : 2;
         double along = (length - pillLength) / 2;
         double across = (thickness - pillThickness) / 2;
         Rect pill = horizontal ? new Rect(along, across, pillLength, pillThickness) : new Rect(across, along, pillThickness, pillLength);
@@ -99,11 +112,19 @@ internal class PanelResizeGrip : GridSplitter
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsFocusedProperty || change.Property == IsPointerOverProperty) InvalidateVisual();
+        if (change.Property == IsEnabledProperty)
+        {
+            if (!IsEnabled) _dragOrigin = null;
+            if (this.IsAttachedToVisualTree()) ApplyCursor(force: true);
+            else Cursor = null;
+            InvalidateVisual();
+        }
+        else if (change.Property == IsFocusedProperty || change.Property == IsPointerOverProperty) InvalidateVisual();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnKeyDown(e); return; }
         if (e.KeyModifiers == KeyModifiers.None && IsFocused && !_dragOrigin.HasValue && ResizeKey?.Invoke(e.Key) == true)
             e.Handled = true;
@@ -111,6 +132,7 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
             || e.KeyModifiers != KeyModifiers.None && !(AllowShiftDrag && e.KeyModifiers == KeyModifiers.Shift)) return;
         ShiftDown = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
@@ -126,19 +148,23 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         ShiftDown = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         base.OnPointerMoved(e);
     }
 
     protected override void OnDragStarted(VectorEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnDragStarted(e); return; }
         _dragOrigin = Offset();
+        if (DrawHandleOnly) InvalidateVisual();
         if (_dragOrigin.HasValue) ResizeStarted?.Invoke();
     }
 
     protected override void OnDragDelta(VectorEventArgs e)
     {
+        if (!IsEffectivelyEnabled) return;
         if (ResizeMoved == null) { base.OnDragDelta(e); return; }
         if (_dragOrigin is not { } origin || Offset() is not { } offset) return;
         // Thumb measures from its original press in local coordinates. Compensate when layout moves the grip.
@@ -147,9 +173,11 @@ internal class PanelResizeGrip : GridSplitter
 
     protected override void OnDragCompleted(VectorEventArgs e)
     {
+        if (!IsEffectivelyEnabled) { _dragOrigin = null; return; }
         if (ResizeMoved == null) { base.OnDragCompleted(e); return; }
         if (!_dragOrigin.HasValue) return;
         _dragOrigin = null;
+        if (DrawHandleOnly) InvalidateVisual();
         ResizeCompleted?.Invoke();
     }
 

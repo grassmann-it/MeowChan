@@ -73,9 +73,10 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="ColorLabelCurrent">The lifetime of a single color-label editor target, including the presenting row and selection.</param>
 /// <param name="Placement">An optional edge of the anchor to open beside.</param>
 /// <param name="Step">Changes the selected medium after a Left or Right key closes the flyout.</param>
+/// <param name="DockHeader">The dock header that can still be grabbed while the flyout is open.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
     Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null,
-    PlacementMode? Placement = null, Action<int>? Step = null);
+    PlacementMode? Placement = null, Action<int>? Step = null, Control? DockHeader = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -113,6 +114,7 @@ internal sealed record QuickTagPopoverOptions
     internal Func<NavigationMethod, bool>? FocusFallback { get; init; }
     internal NavigationMethod? OpenMethod { get; init; }
     internal PlacementMode? Placement { get; init; }
+    internal Control? DockHeader { get; init; }
     /// <summary>Base name of the controls (<c>QuickTagPopoverInput</c>, …).</summary>
     internal string Name { get; init; } = "QuickTagPopover";
     /// <summary>
@@ -209,6 +211,7 @@ internal sealed class QuickTagPopover
         _decisionRow = decisionRow;
         _options = options;
         if (options.Placement is { } placement) _flyout.Placement = placement;
+        if (options.DockHeader is { } header) _flyout.OverlayInputPassThroughElement = header;
         Surface = surface;
         if (surface != null) surface.VerifyBeforeWriteAsync = _verifySidebarImage;
         _session = session;
@@ -989,6 +992,12 @@ internal sealed class QuickTagPopover
         if (Surface?.FieldHasComposition == true)
         {
             _compositionKey = e;
+            return;
+        }
+        if (_options.DockHeader != null && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+            && TopLevel.GetTopLevel(_anchor) is MainWindow downloads && downloads.TryCancelDownloadsDockDrag())
+        {
+            e.Handled = true;
             return;
         }
         // A separate native popup root does not tunnel keys through MainWindow.

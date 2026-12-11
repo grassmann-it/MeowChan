@@ -1858,6 +1858,8 @@
     "detail.dock.size.full": "最大の高さ",
     "detail.dock.size.custom": "カスタム",
     "detail.dock.close": "詳細を閉じる",
+    "detail.dock.drag": "詳細パネルをドラッグして移動",
+    "detail.dock.dragHint": "ヘッダーをドラッグすると詳細パネルを移動できます。Esc キーでキャンセルします。",
     "detail.dock.collapse": "詳細をバーに折りたたむ",
     "detail.dock.expand": "詳細を展開",
     "detail.dock.maximize": "詳細を最大の高さにする",
@@ -8657,6 +8659,16 @@
     "media.sidebar.placement": "サイドバーの位置",
     "media.sidebar.dock.resize": "メディアサイドバーの高さを変更",
     "media.sidebar.dock.resizeHint": "ドラッグするか上下キーを使用します。ダブルクリックで高さをリセットします。",
-    "reader.sidebar.collapsedHeight": "リーダーの幅も高さ（{0} px）もメディアサイドバーに足りない間は非表示です。"
+    "reader.sidebar.collapsedHeight": "リーダーの幅も高さ（{0} px）もメディアサイドバーに足りない間は非表示です。",
+    "media.layout.panelPlacement.bottom": "メディアサイドバーを下に表示",
+    "media.layout.panelPlacement.auto": "メディアサイドバー: 自動",
+    "media.layout.panelPlacement.needsPanel": "位置を選ぶには、メディアサイドバーをオンにしてください。",
+    "media.layout.panelDrag.hint": "ヘッダーをドラッグしてメディアサイドバーを移動します。Esc キーでキャンセルします。",
+    "media.layout.panelPlacement.needsWidth": "ページ幅が少なくとも {0} DIP 必要です。",
+    "media.layout.panelPlacement.needsHeight": "高さが少なくとも {0} DIP 必要です。",
+    "media.layout.lock": "レイアウトをロック",
+    "media.layout.lockHelp": "分割バーのサイズとサイドバーの位置を固定します。",
+    "media.layout.lockedReason": "位置を変更するにはレイアウトのロックを解除してください。",
+    "media.layout.reset.locked": "リセットするにはレイアウトのロックを解除してください。"
   }
 }
