@@ -209,6 +209,7 @@ if not args.inner:
         settings['StatusPageSegment'] = 'performance'
     if args.idle_page:
         settings['CloseToTray'] = False
+        settings['LastWorkspacePage'] = args.idle_page
     settings['DownloadPath'] = str(corpus if args.synthetic_corpus else out / 'downloads')
     settings_path.write_text(json.dumps(settings, indent=2))
     clean_env = {key: value for key, value in os.environ.items()
@@ -422,6 +423,8 @@ with (out / 'app.log').open('w') as log:
         hash_path = None
         log_tail = ''
         platform_reported = False
+        idle_page_promoted = False
+        shell_ready = False
         with (out / 'proc.tsv').open('w', buffering=1) as counter, (out / 'app.log').open(errors='replace') as app_log:
             writer = csv.writer(counter, delimiter='\t')
             writer.writerow(['uptime_s', 'phase', 'role', 'pid', 'start_ticks', 'cpu_s', 'rss_kib',
@@ -444,6 +447,9 @@ with (out / 'app.log').open('w') as log:
                         event('startup_failed', failure)
                         raise RuntimeError(failure)
                 platform_reported |= 'Platform MeowChan' in new_log
+                shell_ready |= 'shell-session-ready' in new_log
+                if args.idle_page:
+                    idle_page_promoted |= f'live-promoted:{args.idle_page} at ' in new_log
                 log_tail = new_log[-80:]
                 children = set(descendants(app.pid))
                 eligible = [pid for pid in children if process_name(pid) == 'MeowChan']
@@ -509,11 +515,13 @@ with (out / 'app.log').open('w') as log:
                             recovered = True
                             event('profile_ready', str(manifest))
                             break
-                if args.idle_page and recovered and idle_started is None:
-                    cli('xdotool', 'windowactivate', '--sync', main_window)
-                    key = 'ctrl+shift+e' if args.idle_page == 'media' else 'ctrl+shift+d'
-                    cli('xdotool', 'key', key)
+                if args.idle_page and recovered and shell_ready and idle_page_promoted and idle_started is None:
+                    current_window = window(app_pid)
+                    if not current_window:
+                        continue
+                    cli('xdotool', 'windowactivate', '--sync', current_window)
                     cli('xdotool', 'mousemove', '2', '2')
+                    shot(f'{args.idle_page}-idle-start')
                     idle_started = time.monotonic() - started
                     next_sample = idle_started
                     event('idle_page', args.idle_page)
