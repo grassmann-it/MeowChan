@@ -237,8 +237,8 @@ internal static class ThemeTokens
             ["ButtonSolidDisabledBackground"] = "Workspace.Raised",
             ["ButtonSolidDisabledForeground"] = "Workspace.Muted",
             ["DataGridRowPointeroverBackground"] = "Workspace.Hover",
-            ["DataGridRowSelectedBackground"] = "Workspace.AccentSurface",
-            ["DataGridRowSelectedPointeroverBackground"] = "Workspace.AccentSurface",
+            ["DataGridRowSelectedBackground"] = "Workspace.SelectionSurface",
+            ["DataGridRowSelectedPointeroverBackground"] = "Workspace.SelectionSurface",
             ["DataGridCellFocusBorderBrush"] = "Workspace.Accent",
             ["DataGridLineBrush"] = "Workspace.Border",
             ["TextBoxDefaultBorderBrush"] = "Workspace.ControlBorder",
@@ -280,8 +280,8 @@ internal static class ThemeTokens
             ["ComboBoxSelectorPressedBackground"] = "Workspace.AccentSurface",
             ["ComboBoxItemSelectedBackground"] = "Workspace.AccentSurface",
             ["ComboBoxItemSelectedPointeroverBackground"] = "Workspace.AccentSurface",
-            ["ListBoxItemSelectedBackground"] = "Workspace.AccentSurface",
-            ["ListBoxItemSelectedPointeroverBackground"] = "Workspace.AccentSurface",
+            ["ListBoxItemSelectedBackground"] = "Workspace.SelectionSurface",
+            ["ListBoxItemSelectedPointeroverBackground"] = "Workspace.SelectionSurface",
             ["MenuItemForeground"] = "Workspace.Text",
             ["MenuItemPointeroverForeground"] = "Workspace.Text",
             ["ComboBoxItemForeground"] = "Workspace.Text",
@@ -291,7 +291,7 @@ internal static class ThemeTokens
             ["ComboBoxItemSelectedForeground"] = "Workspace.Text",
             ["ListBoxItemPointeroverForeground"] = "Workspace.Text",
             ["ListBoxItemPressedForeground"] = "Workspace.Text",
-            ["ListBoxItemSelectedForeground"] = "Workspace.Text",
+            ["ListBoxItemSelectedForeground"] = "Workspace.SelectionForeground",
             ["MenuItemInputGestureTextForeground"] = "Workspace.Muted",
             ["MenuItemDisabledForeground"] = "Workspace.Muted",
             ["MenuItemDisabledInputGestureTextForeground"] = "Workspace.Muted",
@@ -425,11 +425,13 @@ internal static class ThemeTokens
             ["DataGridDropLocationIndicatorBackground"] = ThemeTokenVariation.AccentPreview,
         };
 
+        mirrors.Add("ScrollBarThumbForeground", "Workspace.ControlBorder");
+        if (!light)
+            mirrors.Add("ScrollBarThumbPointeroverForeground", "Workspace.Muted");
         if (light)
         {
             // These overrides exist only in Light. Dark inherits Semi/Ursa defaults;
             // absence is NOT permission to invent the corresponding Dark overrides.
-            mirrors.Add("ScrollBarThumbForeground", "Workspace.ControlBorder");
             mirrors.Add("TextBoxPlaceholderForeground", "Workspace.Muted");
             mirrors.Add("ComboBoxSelectorPlaceHolderForeground", "Workspace.Muted");
             mirrors.Add("CheckBoxDisabledForeground", "Workspace.Muted");

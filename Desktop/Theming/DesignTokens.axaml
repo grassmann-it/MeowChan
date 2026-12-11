@@ -135,6 +135,9 @@
 
     <!-- TileHoverTint is applied as opacity to the current Workspace.Text brush. -->
     <x:Double x:Key="Workspace.Media.TileHoverTint">0.05</x:Double>
+    <x:Double x:Key="Workspace.Media.BadgeSize">20</x:Double>
+    <x:Double x:Key="Workspace.Media.BadgeInset">6</x:Double>
+    <x:Double x:Key="Workspace.Media.BadgeIconSize">12</x:Double>
     <x:Double x:Key="Workspace.Media.FilmstripDimOpacity">0.55</x:Double>
     <x:Double x:Key="Workspace.DropZone.IdleOpacity">0.82</x:Double>
     <x:Double x:Key="Workspace.ViewerBackdrop.SmallStageFactor">0.75</x:Double>

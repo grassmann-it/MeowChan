@@ -116,19 +116,21 @@ public partial class MainWindow
         double diskGap = twoLine && (layout.NetGraph || layout.NetValue) ? BlockGap : 0;
         TransferDiskGraph.Margin = new Thickness(diskGap, 0, 0, 0);
         TransferDiskText.Margin = new Thickness(layout.DiskGraph ? TextGap : diskGap, 0, 0, 0);
-        _graphDescription = null; // the sentence names only the values that are shown
+        _graphDescription = null; // refresh the accessible description for the current meter settings
         if (!refreshDisplays) return;
         ApplyHeaderMonitorVisibility();
         if (_ioStats != null) ApplyIoSnapshot(force: true);
     }
 
+    internal const double CompactTitleBarMaxWidth = 900;
+
     internal static IoStatsDisplay.HeaderLayout ResolveTitleBarLayout(Config config, double width)
     {
         var layout = IoStatsDisplay.ResolveHeaderLayout(config.StatsHeaderGraph, width);
         bool network = config.ShowTitleBarNetwork && layout.NetValue;
-        bool disk = config.ShowTitleBarDisk && layout.DiskValue;
+        bool disk = width > CompactTitleBarMaxWidth && config.ShowTitleBarDisk && layout.DiskValue;
         bool netGraph = config.ShowTitleBarGraph && layout.NetGraph;
-        bool diskGraph = config.ShowTitleBarGraph && layout.DiskGraph;
+        bool diskGraph = width > CompactTitleBarMaxWidth && config.ShowTitleBarGraph && layout.DiskGraph;
         return layout with
         {
             NetValue = network, DiskValue = disk, NetGraph = netGraph, DiskGraph = diskGraph,
@@ -189,8 +191,8 @@ public partial class MainWindow
         {
             // The button uses 2 DIP padding on each side inside the fixed title band.
             const double room = WorkspaceMetrics.TitleBarHeight - 4;
-            double compact = type.HeaderCompactLineHeightDip;
             double normal = type.Caption.LineHeightDip;
+            double compact = Math.Min(normal, room / 2);
             bool both = layout.NetValue && layout.DiskValue;
             if (layout.TwoLineLabels) return new(compact, compact, 0, 3 * compact <= room);
             if (both && 2 * normal + 2 > room) return new(compact, compact, 0, false);
@@ -486,7 +488,7 @@ public partial class MainWindow
         if (_selectedPage == WorkspacePage.Status) _statusPage?.ApplyRates(snapshot.Rate);
         if (!HeaderIoShown) return;
         // Set the name and tip only when the sentence changes: no live region, so nothing is read out every second.
-        IoStatsDisplay.HeaderLayout tipLayout = headerFull ? _headerLayout : ResolveTitleBarLayout(_config, double.PositiveInfinity);
+        IoStatsDisplay.HeaderLayout tipLayout = ResolveTitleBarLayout(_config, double.PositiveInfinity);
         string description = IoStatsDisplay.GraphDescription(snapshot.Rate, snapshot.Activity,
             tipLayout.NetValue || tipLayout.NetGraph, tipLayout.DiskValue || tipLayout.DiskGraph);
         if (!string.Equals(description, _graphDescription, StringComparison.Ordinal))

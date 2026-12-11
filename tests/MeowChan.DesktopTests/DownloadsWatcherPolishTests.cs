@@ -623,8 +623,8 @@ public sealed class DownloadsWatcherPolishTests
                 window.UpdateLayout();
 
                 Assert.False(NewMark(Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0))).IsVisible);
-                static TextBlock NewMark(Control tile) => tile.GetVisualDescendants().OfType<TextBlock>()
-                    .Single(block => block.Name == "InspectorMediaTileNew");
+                static Avalonia.Controls.Shapes.Ellipse NewMark(Control tile) =>
+                    tile.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single(dot => dot.Name == "InspectorMediaTileNew");
             }
             finally
             {
@@ -746,7 +746,7 @@ public sealed class DownloadsWatcherPolishTests
                     "empty watcher list state");
                 Assert.False(listState.IsVisible);
                 Assert.Equal(Texts.T("emptyState.watchers.title"), empty.Title);
-                Assert.NotNull(empty.Mascot);
+                Assert.Equal(48d, Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon")).Width);
                 Assert.Contains(WorkspaceEmptyState.TextClass, empty.Sentence!.Classes);
                 Assert.Equal(HorizontalAlignment.Center, empty.Sentence.HorizontalAlignment);
                 Assert.Equal(TextAlignment.Center, empty.Sentence.TextAlignment);

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -9,12 +10,11 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
 using MeowChan.Storage;
-using Ursa.Controls;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// Motion-aware, scroll-quiet Ursa 2.3.1 <see cref="Shimmer"/> loading skeletons for gallery and media tiles.
+/// Motion-aware opacity pulses for gallery and media loading skeletons.
 /// </summary>
 [Collection("Avalonia global state")]
 public sealed class TileLoadingSkeletonTests
@@ -22,7 +22,7 @@ public sealed class TileLoadingSkeletonTests
     private static readonly DateTimeOffset Day = new(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void ScrollQuietDelayPreventsShimmerStartupForFastLoadsOrRecycledTiles() => BooruComponentDispatcher.Run(() =>
+    public void ScrollQuietDelayPreventsPulseStartupForFastLoadsOrRecycledTiles() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(MotionPolicy.On);
@@ -33,21 +33,21 @@ public sealed class TileLoadingSkeletonTests
             window.Show();
             window.UpdateLayout();
             Assert.False(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
             Assert.False(skeleton.IsHitTestVisible);
 
-            // Fast load or rapid scroll out: static skeleton shows immediately, shimmer stays inactive until Delay elapses.
+            // Fast load or rapid scroll out: static skeleton shows immediately, pulse stays inactive until Delay elapses.
             skeleton.IsLoading = true;
             window.UpdateLayout();
             Assert.True(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
 
             skeleton.IsLoading = false;
             window.UpdateLayout();
             Assert.False(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
 
-            // Pumping past the original delay confirms the cancelled timer never activates Shimmer.
+            // Pumping past the original delay confirms the cancelled timer never activates Pulse.
             DateTime until = DateTime.UtcNow + TimeSpan.FromMilliseconds(260);
             while (DateTime.UtcNow < until)
             {
@@ -55,7 +55,7 @@ public sealed class TileLoadingSkeletonTests
                 Thread.Sleep(5);
             }
             Assert.False(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
         }
         finally
         {
@@ -64,7 +64,7 @@ public sealed class TileLoadingSkeletonTests
     });
 
     [Fact]
-    public void ShimmerActivatesAfterSettleDelayFollowsLiveMotionPolicyThemeAndDetach() => BooruComponentDispatcher.Run(() =>
+    public void PulseActivatesAfterSettleDelayFollowsLiveMotionPolicyThemeAndDetach() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(MotionPolicy.On);
@@ -76,47 +76,49 @@ public sealed class TileLoadingSkeletonTests
             window.UpdateLayout();
 
             skeleton.IsLoading = true;
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "tile loading shimmer activation");
-            Assert.True(Shimmer.GetIsActive(skeleton));
-            Color? darkBase = Shimmer.GetBaseColor(skeleton);
-            Color? darkHighlight = Shimmer.GetHighlightColor(skeleton);
-            Assert.NotNull(darkBase);
-            Assert.NotNull(darkHighlight);
-            Assert.NotEqual(darkBase, darkHighlight);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "tile loading pulse activation");
+            BooruComponentDispatcher.WaitUntil(() => skeleton.Opacity < 0.9, "pulse changes opacity");
+            Assert.InRange(skeleton.Opacity, 0.6, 1);
+            Color darkFill = Assert.IsAssignableFrom<ISolidColorBrush>(skeleton.Background).Color;
+            Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(ThemeVariant.Dark, "Workspace.Raised")).Color, darkFill);
+            Assert.Equal(new CornerRadius(2), skeleton.CornerRadius);
+            Assert.Equal(new Size(skeleton.Width, skeleton.Height), skeleton.Bounds.Size);
 
-            // Switching the Animations setting off stops Shimmer live while keeping the quiet static skeleton visible.
+            // Switching the Animations setting off stops Pulse live while keeping the quiet static skeleton visible.
             MotionPolicy.SetSetting(MotionPolicy.Off);
             Dispatcher.UIThread.RunJobs();
             Assert.True(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
-            Assert.False(Shimmer.GetIsActive(skeleton));
+            Assert.False(skeleton.IsPulseActive);
+            Assert.Equal(1d, skeleton.Opacity);
 
             // Re-enabling motion resumes on the quiet-period poll.
             MotionPolicy.SetSetting(MotionPolicy.On);
-            Assert.False(skeleton.IsShimmerActive);
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "tile loading shimmer resumes after motion is enabled");
-            Assert.True(Shimmer.GetIsActive(skeleton));
+            Assert.False(skeleton.IsPulseActive);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "tile loading pulse resumes after motion is enabled");
+            Assert.InRange(skeleton.Opacity, 0.6, 1);
 
-            // Window-level motion-off class also suppresses Shimmer live.
+            // Window-level motion-off class also suppresses Pulse live.
             window.Classes.Add(MotionPolicy.OffClass);
             Dispatcher.UIThread.RunJobs();
             Assert.True(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
 
             window.Classes.Remove(MotionPolicy.OffClass);
-            Assert.False(skeleton.IsShimmerActive);
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "tile loading shimmer resumes after motion-off class is removed");
+            Assert.False(skeleton.IsPulseActive);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "tile loading pulse resumes after motion-off class is removed");
 
-            // Theme changes update Shimmer's base and highlight colors from workspace tokens.
+            // Theme changes update the placeholder fill from the active Raised token.
             window.RequestedThemeVariant = ThemeVariant.Light;
             Dispatcher.UIThread.RunJobs();
-            Assert.NotEqual(darkBase, Shimmer.GetBaseColor(skeleton));
+            Color lightFill = Assert.IsAssignableFrom<ISolidColorBrush>(skeleton.Background).Color;
+            Assert.NotEqual(darkFill, lightFill);
+            Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(ThemeVariant.Light, "Workspace.Raised")).Color, lightFill);
 
-            // Detaching from the visual tree (container recycled or hidden page) stops Shimmer immediately.
+            // Detaching from the visual tree (container recycled or hidden page) stops Pulse immediately.
             window.Content = null;
             window.UpdateLayout();
-            Assert.False(skeleton.IsShimmerActive);
-            Assert.False(Shimmer.GetIsActive(skeleton));
+            Assert.False(skeleton.IsPulseActive);
+            Assert.Equal(1d, skeleton.Opacity);
         }
         finally
         {
@@ -149,26 +151,26 @@ public sealed class TileLoadingSkeletonTests
                 viewer.Offset = new Avalonia.Vector(0, offset);
                 window.UpdateLayout();
                 Dispatcher.UIThread.RunJobs();
-                Assert.False(skeleton.IsShimmerActive);
+                Assert.False(skeleton.IsPulseActive);
                 Thread.Sleep(10);
             }
             Assert.True(skeleton.IsVisible);
 
-            // Scroll rest: shimmer starts only after the quiet period.
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer after scroll rest");
+            // Scroll rest: pulse starts only after the quiet period.
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse after scroll rest");
 
             // A new extent at the same offset does not restart the quiet period.
             tail.Height += 100;
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(offset, viewer.Offset.Y);
-            Assert.True(skeleton.IsShimmerActive);
+            Assert.True(skeleton.IsPulseActive);
 
             // Scrolling again stops it immediately.
             viewer.Offset = new Avalonia.Vector(0, offset + 40);
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
         }
         finally
         {
@@ -177,7 +179,7 @@ public sealed class TileLoadingSkeletonTests
     });
 
     [Fact]
-    public void HidingParentViewStopsShimmerAndShowingRestartsAfterDelay() => BooruComponentDispatcher.Run(() =>
+    public void HidingParentViewStopsPulseAndShowingRestartsAfterDelay() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(MotionPolicy.On);
@@ -189,13 +191,13 @@ public sealed class TileLoadingSkeletonTests
             window.Show();
             window.UpdateLayout();
             skeleton.IsLoading = true;
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer activation");
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse activation");
 
             parent.IsVisible = false;
-            BooruComponentDispatcher.WaitUntil(() => !skeleton.IsShimmerActive, "shimmer stops when parent hidden");
+            BooruComponentDispatcher.WaitUntil(() => !skeleton.IsPulseActive, "pulse stops when parent hidden");
 
             parent.IsVisible = true;
-            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer resumes when parent shown");
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse resumes when parent shown");
         }
         finally
         {
@@ -207,7 +209,7 @@ public sealed class TileLoadingSkeletonTests
     [InlineData("setting-off")]
     [InlineData("env-off")]
     [InlineData("window-class")]
-    public void ReducedMotionKeepsSkeletonStaticWithoutActivatingShimmer(string reason) => BooruComponentDispatcher.Run(() =>
+    public void ReducedMotionKeepsSkeletonStaticWithoutActivatingPulse(string reason) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using IDisposable motion = EnterMotionScope(
@@ -226,7 +228,7 @@ public sealed class TileLoadingSkeletonTests
             window.UpdateLayout();
 
             Assert.True(skeleton.IsVisible);
-            Assert.False(skeleton.IsShimmerActive);
+            Assert.False(skeleton.IsPulseActive);
             Assert.True(skeleton.IsMotionOff());
         }
         finally
@@ -261,13 +263,13 @@ public sealed class TileLoadingSkeletonTests
                 archiveWindow.UpdateLayout();
                 BooruComponentDispatcher.WaitUntil(() => archiveTile.LoadingSkeleton.IsLoading, "archive tile async loading skeleton");
                 Assert.True(archiveTile.LoadingSkeleton.IsVisible);
-                Assert.True(archiveTile.LoadingSkeleton.IsShimmerActive);
+                Assert.True(archiveTile.LoadingSkeleton.IsPulseActive);
 
                 pendingDecode.SetResult(CreateTestBitmap());
                 BooruComponentDispatcher.WaitUntil(() => archiveTile.HasThumbnail, "archive tile decoded bitmap");
                 Assert.False(archiveTile.LoadingSkeleton.IsLoading);
                 Assert.False(archiveTile.LoadingSkeleton.IsVisible);
-                Assert.False(archiveTile.LoadingSkeleton.IsShimmerActive);
+                Assert.False(archiveTile.LoadingSkeleton.IsPulseActive);
 
                 // Switching to a failing row clears the loading skeleton once the failure settles.
                 archiveTile.ThumbnailDecoder = (_, _) => Task.FromException<Bitmap?>(new IOException("unreadable"));
@@ -277,7 +279,7 @@ public sealed class TileLoadingSkeletonTests
                     "archive tile failure message");
                 Assert.False(archiveTile.LoadingSkeleton.IsLoading);
                 Assert.False(archiveTile.LoadingSkeleton.IsVisible);
-                Assert.False(archiveTile.LoadingSkeleton.IsShimmerActive);
+                Assert.False(archiveTile.LoadingSkeleton.IsPulseActive);
             }
             finally
             {
@@ -285,7 +287,7 @@ public sealed class TileLoadingSkeletonTests
                 archiveWindow.Close();
             }
 
-            // 2. MediaLibraryTileView: synchronous cache hit never activates the loading skeleton or Shimmer.
+            // 2. MediaLibraryTileView: synchronous cache hit never activates the loading skeleton or Pulse.
             using Bitmap cachedBitmap = CreateTestBitmap();
             MediaLibraryEntry entry = new(
                 new ResourceId("s", "b", "1"), "T1", 1, Day, Day, "1", 1, null, 0, "att-v1:" + new string('a', 64),
@@ -308,7 +310,7 @@ public sealed class TileLoadingSkeletonTests
                 Assert.True(mediaTile.ThumbnailWasCached);
                 Assert.False(mediaTile.LoadingSkeleton.IsLoading);
                 Assert.False(mediaTile.LoadingSkeleton.IsVisible);
-                Assert.False(mediaTile.LoadingSkeleton.IsShimmerActive);
+                Assert.False(mediaTile.LoadingSkeleton.IsPulseActive);
             }
             finally
             {

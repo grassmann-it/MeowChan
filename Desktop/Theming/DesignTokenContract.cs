@@ -308,6 +308,9 @@ internal static class DesignTokenKeys
     internal const string AccentFocusRingWidth = "Workspace.AccentRole.FocusRingWidth";
 
     internal const string MediaTileHoverTint = "Workspace.Media.TileHoverTint";
+    internal const string MediaBadgeSize = "Workspace.Media.BadgeSize";
+    internal const string MediaBadgeInset = "Workspace.Media.BadgeInset";
+    internal const string MediaBadgeIconSize = "Workspace.Media.BadgeIconSize";
     internal const string MediaFilmstripDimOpacity = "Workspace.Media.FilmstripDimOpacity";
     internal const string DropZoneIdleOpacity = "Workspace.DropZone.IdleOpacity";
     internal const string ViewerBackdropSmallStageFactor = "Workspace.ViewerBackdrop.SmallStageFactor";
@@ -367,7 +370,7 @@ internal static class DesignTokenKeys
         LayoutBandTitleBar, LayoutBandFooter, LayoutBandStatusBar, LayoutMediaGridGap,
         AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth,
         AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment, AccentSelectionBarCard,
-        MediaTileHoverTint, MediaFilmstripDimOpacity, DropZoneIdleOpacity, ViewerBackdropSmallStageFactor, ViewerBackdropSmallStageMaxWidth
+        MediaTileHoverTint, MediaBadgeSize, MediaBadgeInset, MediaBadgeIconSize, MediaFilmstripDimOpacity, DropZoneIdleOpacity, ViewerBackdropSmallStageFactor, ViewerBackdropSmallStageMaxWidth
     }.ToFrozenSet(StringComparer.Ordinal);
 }
 
@@ -753,6 +756,9 @@ internal sealed record AccentRoleTokens(
 
 internal sealed record WorkspaceComponentTokens(
     double TileHoverTint,
+    double BadgeSize,
+    double BadgeInset,
+    double BadgeIconSize,
     double FilmstripDimOpacity,
     double DropZoneIdleOpacity,
     double SmallStageFactor,
@@ -866,6 +872,9 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.AccentSelectionBarCard] = new Thickness(bar, edge, edge, edge);
 
         target[DesignTokenKeys.MediaTileHoverTint] = Components.TileHoverTint;
+        target[DesignTokenKeys.MediaBadgeSize] = Components.BadgeSize;
+        target[DesignTokenKeys.MediaBadgeInset] = Components.BadgeInset;
+        target[DesignTokenKeys.MediaBadgeIconSize] = Components.BadgeIconSize;
         target[DesignTokenKeys.MediaFilmstripDimOpacity] = Components.FilmstripDimOpacity;
         target[DesignTokenKeys.DropZoneIdleOpacity] = Components.DropZoneIdleOpacity;
         target[DesignTokenKeys.ViewerBackdropSmallStageFactor] = Components.SmallStageFactor;
@@ -976,6 +985,9 @@ internal static class DesignTokenCatalog
 
         WorkspaceComponentTokens components = new(
             TileHoverTint: Double(shared, DesignTokenKeys.MediaTileHoverTint),
+            BadgeSize: Double(shared, DesignTokenKeys.MediaBadgeSize),
+            BadgeInset: Double(shared, DesignTokenKeys.MediaBadgeInset),
+            BadgeIconSize: Double(shared, DesignTokenKeys.MediaBadgeIconSize),
             FilmstripDimOpacity: Double(shared, DesignTokenKeys.MediaFilmstripDimOpacity),
             DropZoneIdleOpacity: Double(shared, DesignTokenKeys.DropZoneIdleOpacity),
             SmallStageFactor: Double(shared, DesignTokenKeys.ViewerBackdropSmallStageFactor),

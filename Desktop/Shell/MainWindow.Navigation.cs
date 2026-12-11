@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using Avalonia.Input.Platform;
@@ -21,6 +20,7 @@ using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Desktop.Theming;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using Serilog;
@@ -989,7 +989,7 @@ public partial class MainWindow
             if (map.ContainsKey(id)) continue;
             map[id] = new Border
             {
-                Name = "FooterSeparatorAfter" + MainPageOrder.ControlStem(id), Width = 1, Height = 18, Margin = new Thickness(4, 0),
+                Name = "FooterSeparatorAfter" + MainPageOrder.ControlStem(id),
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false, IsVisible = false
             };
             map[id].Classes.Add("nav-separator");
@@ -1033,6 +1033,10 @@ public partial class MainWindow
     }
 
     private int MenuToolsAnchor => WorkspaceMenuItem.Items.IndexOf(ManualImportMenuItem) - 1;
+
+    private double FooterMetric(string key) =>
+        this.TryFindResource(key, ActualThemeVariant, out object? value) && value is double metric
+            ? metric : throw new InvalidOperationException($"Missing footer metric: {key}");
 
     private void UpdatePageNavigation()
     {
@@ -1080,59 +1084,29 @@ public partial class MainWindow
             // both are ordinary reading pages outside Barebones (WorkViewPolicy.Shell).
             bool[] direct = destinations.Select(destination => destination.Available && layout.ShowsDirectly(destination.Id, view)).ToArray();
 
-            // Measure the localized labels instead of guessing a breakpoint. Hidden
-            // destinations move into Tools exactly once, including in compact Advanced.
-            CommandBindings.Apply(downloads, "navigation.downloads", iconWithLabel: true);
-            CommandBindings.Apply(settings, "navigation.settings", iconWithLabel: true);
-            CommandBindings.Apply(tools, "navigation.tools-menu", iconWithLabel: true);
-            // Every page button starts each pass with icon and text (an earlier narrow pass may have left icons only).
-            foreach (var destination in destinations.Where(destination => !destination.IsDownloads))
-                CommandBindings.Apply(destination.Button, destination.Id, iconWithLabel: true);
-            Size unconstrained = new(double.PositiveInfinity, double.PositiveInfinity);
-            double Measure(Button button)
-            {
-                // ContentPresenter may still hold the previous command presentation
-                // until layout runs. Measure the new content itself so compacting one
-                // label immediately releases space for the remaining labeled actions.
-                Control content = button.Content as Control ?? new TextBlock { Text = button.Content?.ToString() };
-                TextElement.SetFontFamily(content, button.FontFamily);
-                TextElement.SetFontSize(content, button.FontSize);
-                TextElement.SetFontStyle(content, button.FontStyle);
-                TextElement.SetFontWeight(content, button.FontWeight);
-                TextElement.SetFontStretch(content, button.FontStretch);
-                // A reused root can retain its cached size while a localized child
-                // is already invalid. Visit the current children before deciding fit.
-                content.InvalidateMeasure();
-                content.Measure(unconstrained);
-                return Math.Max(button.MinWidth, content.DesiredSize.Width
-                    + button.Padding.Left + button.Padding.Right
-                    + button.BorderThickness.Left + button.BorderThickness.Right);
-            }
-            double downloadsWidth = Measure(downloads);
-            double settingsWidth = Measure(settings);
-            double toolsWidth = Measure(tools);
-            double[] destinationWidths = destinations.Select(destination => destination.IsDownloads ? 0 : Measure(destination.Button)).ToArray();
-            // Footer groups (Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status): a separator stands behind a shown button whose
-            // next shown button belongs to another group, and behind the last shown one (before More and Settings). With the default layout
-            // this is today's footer; with a layout of the person's own it follows the order they chose, so no two separators meet.
+            double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+            bool compact = width < FooterMetric("Workspace.Footer.Breakpoint");
+            footer.Classes.Set("footer-compact", compact);
+            footer.Classes.Set("footer-narrow", width < FooterMetric("Workspace.Footer.NarrowModeBreakpoint"));
+            double buttonWidth = FooterMetric(compact ? "Workspace.Footer.CompactButtonWidth" : "Workspace.Footer.ButtonWidth");
+            // Keep each localized page label inside its fixed-width slot. IconLabel trims long labels,
+            // and CommandBindings retains the full label in the tooltip and accessible name.
+            foreach (var destination in destinations) destination.Button.Width = buttonWidth;
+            settings.Width = tools.Width = buttonWidth;
+
             int[] groups = destinations.Select(destination => MainPageOrder.Group(destination.Id)).ToArray();
             string[] destinationIds = destinations.Select(destination => destination.Id).ToArray();
             bool[] SeparatorFlags(bool[] visible) => MainPageOrder.FooterSeparatorFlags(destinationIds, visible);
-            double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
-            double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+            double separatorWidth = DesignTokenRuntime.Current(ActualThemeVariant).Layout.SpaceGroupGap;
             Grid layoutGrid = (Grid)panel.Parent!;
             double bandInner = width - footer.Padding.Left - footer.Padding.Right;
-            modes.Measure(unconstrained);
+            modes.Measure(Size.Infinity);
             double available = Math.Max(0, bandInner - modes.DesiredSize.Width - layoutGrid.ColumnSpacing);
-            // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
             bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
-            // FooterFitPlanner measures both presentations before moving pages into More. The visible order is the user's order.
-            static double IconOnlyWidth(Button button) => Math.Max(button.MinWidth, 16 + button.Padding.Left + button.Padding.Right
-                + button.BorderThickness.Left + button.BorderThickness.Right);
             FooterFitButton[] fitPages = destinations.Select((destination, index) => new FooterFitButton(destination.Id,
-                destination.IsDownloads ? downloadsWidth : destinationWidths[index], IconOnlyWidth(destination.Button), direct[index], destination.Available)).ToArray();
-            FooterFitButton settingsFit = new("navigation.settings", settingsWidth, IconOnlyWidth(settings));
-            FooterFitButton toolsFit = new("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools));
+                buttonWidth, buttonWidth, direct[index], destination.Available)).ToArray();
+            FooterFitButton settingsFit = new("navigation.settings", buttonWidth, buttonWidth);
+            FooterFitButton toolsFit = new("navigation.tools-menu", buttonWidth, buttonWidth);
             Func<bool[], int> separatorCount = flags => SeparatorFlags(flags).Count(flag => flag);
             FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
                 settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
@@ -1140,9 +1114,9 @@ public partial class MainWindow
                 if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
             foreach (var destination in destinations.Where(destination => !destination.IsDownloads))
                 CommandBindings.Apply(destination.Button, destination.Id, iconOnly: fit.PagesIconOnly, iconWithLabel: !fit.PagesIconOnly);
-            if (fit.SettingsIconOnly) CommandBindings.Apply(settings, "navigation.settings", iconOnly: true);
-            if (fit.DownloadsIconOnly) CommandBindings.Apply(downloads, "navigation.downloads", iconOnly: true);
-            if (fit.ToolsIconOnly) CommandBindings.Apply(tools, "navigation.tools-menu", iconOnly: true);
+            CommandBindings.Apply(downloads, "navigation.downloads", iconOnly: fit.DownloadsIconOnly, iconWithLabel: !fit.DownloadsIconOnly);
+            CommandBindings.Apply(settings, "navigation.settings", iconOnly: fit.SettingsIconOnly, iconWithLabel: !fit.SettingsIconOnly);
+            CommandBindings.Apply(tools, "navigation.tools-menu", iconOnly: fit.ToolsIconOnly, iconWithLabel: !fit.ToolsIconOnly);
 
             bool hasOverflow = NeedsMore();
             tools.IsVisible = hasOverflow;

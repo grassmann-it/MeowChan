@@ -5,29 +5,21 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
-using Ursa.Controls;
 
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// Quiet loading placeholder for gallery and media tiles using Ursa 2.3.1's <see cref="Shimmer"/>.
-/// Shows a static rounded surface immediately while an asynchronous decode or read is pending, and
-/// activates the shimmer sweep only after <see cref="Delay"/> so fast scrolling, container recycling
-/// and cache hits never pay animation startup or repaint cost. Respects <see cref="MotionPolicy"/>
-/// and the hosting <see cref="TopLevel"/>'s <c>motion-off</c> class live without a restart.
+/// A static tile placeholder that pulses after loading and scrolling have settled.
+/// The shared clock preserves the tile's geometry and stops the pulse under reduced motion.
 /// </summary>
 internal sealed class TileLoadingSkeleton : Border
 {
-    /// <summary>Quiet settle delay before starting the shimmer sweep so fast scrolls and fast local decodes never animate.</summary>
     internal static readonly TimeSpan DefaultDelay = TimeSpan.FromMilliseconds(120);
-    private static readonly TimeSpan SweepDuration = TimeSpan.FromMilliseconds(1500);
-
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(33);
     private static readonly HashSet<TileLoadingSkeleton> Watched = [];
     private static readonly List<TileLoadingSkeleton> TickSnapshot = [];
     private static readonly ConditionalWeakTable<ScrollViewer, ScrollActivity> ScrollActivities = new();
@@ -38,7 +30,9 @@ internal sealed class TileLoadingSkeleton : Border
     private TopLevel? _topLevel;
     private bool _isLoading;
     private bool _attached;
-    private bool _shimmerConfigured;
+    private bool _pulseActive;
+    private double _pulseMinimum;
+    private long _pulseLegMs;
     private bool _delayElapsed;
     private readonly bool _keepLayout;
 
@@ -47,7 +41,6 @@ internal sealed class TileLoadingSkeleton : Border
     internal TileLoadingSkeleton(bool keepLayout = false)
     {
         _keepLayout = keepLayout;
-        Classes.Add("workspace-thumb-placeholder");
         Classes.Add("tile-loading-skeleton");
         IsVisible = keepLayout;
         if (keepLayout) Opacity = 0;
@@ -55,11 +48,10 @@ internal sealed class TileLoadingSkeleton : Border
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
     }
 
-    /// <summary>How long a tile must remain loading before the shimmer sweep starts (zero for panel-level skeletons).</summary>
+    /// <summary>How long a tile must remain loading before the pulse starts (zero for panel-level skeletons).</summary>
     internal TimeSpan Delay { get; set; } = DefaultDelay;
 
-    /// <summary>True while Ursa's shimmer sweep animation is actively running on this placeholder.</summary>
-    internal bool IsShimmerActive => _shimmerConfigured && Shimmer.GetIsActive(this);
+    internal bool IsPulseActive => _pulseActive;
 
     /// <summary>True while this placeholder represents an in-flight asynchronous load.</summary>
     internal bool IsLoading
@@ -80,7 +72,7 @@ internal sealed class TileLoadingSkeleton : Border
             }
             if (_attached) StartObserving();
             if (_keepLayout) Opacity = 1;
-            if (IsVisible) SyncShimmerState();
+            if (IsVisible) SyncPulseState();
             else IsVisible = true;
         }
     }
@@ -95,7 +87,7 @@ internal sealed class TileLoadingSkeleton : Border
         if (!_isLoading) return;
         _quietSinceTicks = Environment.TickCount64;
         StartObserving();
-        SyncShimmerState();
+        SyncPulseState();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -111,6 +103,7 @@ internal sealed class TileLoadingSkeleton : Border
         MotionPolicy.Changed += OnMotionPolicyChanged;
         ActualThemeVariantChanged += OnThemeVariantChanged;
         ThemeRuntime.Applied += OnThemeApplied;
+        ReadPulseTokens();
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged += OnTopLevelClassesChanged;
@@ -125,38 +118,55 @@ internal sealed class TileLoadingSkeleton : Border
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged -= OnTopLevelClassesChanged;
         _topLevel = null;
-        DeactivateShimmer();
+        DeactivatePulse();
         _scrollActivity = null;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsVisibleProperty) SyncShimmerState();
+        if (change.Property == IsVisibleProperty) SyncPulseState();
     }
 
-    private void OnMotionPolicyChanged(object? sender, EventArgs e) => SyncShimmerState();
+    private void OnMotionPolicyChanged(object? sender, EventArgs e) => SyncPulseState();
 
-    private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncShimmerState();
+    private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncPulseState();
 
-    private void OnThemeVariantChanged(object? sender, EventArgs e) => ApplyThemeColors();
+    private void OnThemeVariantChanged(object? sender, EventArgs e) => RefreshPulseTokens();
 
-    private void OnThemeApplied() => ApplyThemeColors();
+    private void OnThemeApplied() => RefreshPulseTokens();
+
+    private void RefreshPulseTokens()
+    {
+        ReadPulseTokens();
+        SyncPulseState();
+    }
+
+    private void ReadPulseTokens()
+    {
+        _pulseLegMs = DesignTokenRuntime.Current(ActualThemeVariant).Motion.SlowMs;
+        _pulseMinimum = this.TryFindResource("Workspace.Media.LoadingPulseMinOpacity", ActualThemeVariant, out object? value)
+            && value is double minimum ? minimum : 1;
+    }
 
     private void OnSharedTick()
     {
-        if (!_isLoading || !_attached || !IsVisible || !IsEffectivelyVisible || IsMotionOff())
+        if (!_isLoading || !_attached || !IsVisible || !IsEffectivelyVisible || IsMotionOff() || _pulseLegMs <= 0)
         {
             _delayElapsed = false;
-            DeactivateShimmer();
+            DeactivatePulse();
             if (!_isLoading || !_attached) Unwatch();
             return;
         }
-        if (_delayElapsed) return;
+        long now = Environment.TickCount64;
         long quietSince = Math.Max(_quietSinceTicks, _scrollActivity?.LastMovement ?? _quietSinceTicks);
-        if (Environment.TickCount64 - quietSince < Delay.TotalMilliseconds) return;
-        _delayElapsed = true;
-        ActivateShimmer();
+        if (!_delayElapsed)
+        {
+            if (now - quietSince < Delay.TotalMilliseconds) return;
+            _delayElapsed = true;
+            ActivatePulse();
+        }
+        ApplyPulse(now);
     }
 
     private void Watch()
@@ -186,19 +196,26 @@ internal sealed class TileLoadingSkeleton : Border
         finally { TickSnapshot.Clear(); }
     }
 
-    private void SyncShimmerState()
+    private void SyncPulseState()
     {
-        if (!_isLoading || !_attached || !IsVisible || !IsEffectivelyVisible || IsMotionOff())
+        if (!_isLoading || !_attached || !IsVisible || IsMotionOff() || _pulseLegMs <= 0)
         {
             _delayElapsed = false;
             Unwatch();
-            DeactivateShimmer();
+            DeactivatePulse();
+            return;
+        }
+        // Keep watching when a parent is hidden so the same tile can resume when it returns.
+        if (!IsEffectivelyVisible)
+        {
+            Watch();
             return;
         }
         if (Delay <= TimeSpan.Zero)
         {
             _delayElapsed = true;
-            ActivateShimmer();
+            ActivatePulse();
+            ApplyPulse(Environment.TickCount64);
             Watch();
             return;
         }
@@ -208,49 +225,33 @@ internal sealed class TileLoadingSkeleton : Border
         Watch();
     }
 
-    private void ActivateShimmer()
+    private void ActivatePulse()
     {
-        if (!_shimmerConfigured)
-        {
-            // Shimmer.IsActiveProperty defaults to true and any property change instantiates ShimmerAnimator eagerly;
-            // explicitly set false first so duration and colors apply before the first animation frame starts.
-            Shimmer.SetIsActive(this, false);
-            Shimmer.SetDuration(this, SweepDuration);
-            _shimmerConfigured = true;
-        }
-        ApplyThemeColors();
-        if (!Shimmer.GetIsActive(this)) Shimmer.SetIsActive(this, true);
-        if (Delay > TimeSpan.Zero) _scrollActivity?.Sweeping.Add(this);
+        _pulseActive = true;
+        _scrollActivity?.Pulsing.Add(this);
     }
 
-    private void DeactivateShimmer()
+    private void DeactivatePulse()
     {
-        if (!_shimmerConfigured) return;
-        _scrollActivity?.Sweeping.Remove(this);
-        if (!Shimmer.GetIsActive(this)) return;
-        Shimmer.SetIsActive(this, false);
-        if (_isLoading && _attached) ApplyThemeColors();
+        if (!_pulseActive) return;
+        _pulseActive = false;
+        _scrollActivity?.Pulsing.Remove(this);
+        Opacity = 1;
     }
 
-    private void ApplyThemeColors()
+    private void ApplyPulse(long time)
     {
-        if (!_shimmerConfigured) return;
-        if ((this.TryFindResource(WorkspaceTokens.LoadingPlaceholder, ActualThemeVariant, out object? baseResource)
-                || this.TryFindResource("Workspace.Raised", ActualThemeVariant, out baseResource))
-            && baseResource is ISolidColorBrush baseSolid)
-            Shimmer.SetBaseColor(this, baseSolid.Color);
-        if ((this.TryFindResource(WorkspaceTokens.LoadingShimmerHighlight, ActualThemeVariant, out object? highlightResource)
-                || this.TryFindResource("Workspace.Hover", ActualThemeVariant, out highlightResource))
-            && highlightResource is ISolidColorBrush highlightSolid)
-            Shimmer.SetHighlightColor(this, highlightSolid.Color);
+        double phase = (time % (2 * _pulseLegMs)) / (double)_pulseLegMs;
+        double distanceFromPeak = Math.Min(phase, 2 - phase);
+        Opacity = 1 - (1 - _pulseMinimum) * distanceFromPeak;
     }
 
     // One observer per scroll owner. During a fling the pending tiles only read the shared
-    // timestamp in their existing poll, and only running sweeps need an immediate update.
+    // timestamp in their existing poll, and only running pulses need an immediate update.
     private sealed class ScrollActivity
     {
         internal long LastMovement { get; private set; }
-        internal HashSet<TileLoadingSkeleton> Sweeping { get; } = [];
+        internal HashSet<TileLoadingSkeleton> Pulsing { get; } = [];
 
         internal ScrollActivity(ScrollViewer viewer) => viewer.PropertyChanged += OnViewerPropertyChanged;
 
@@ -258,11 +259,11 @@ internal sealed class TileLoadingSkeleton : Border
         {
             if (e.Property != ScrollViewer.OffsetProperty) return;
             LastMovement = Environment.TickCount64;
-            // HashSet permits removal during enumeration. Deactivation removes the running sweep.
-            foreach (TileLoadingSkeleton skeleton in Sweeping)
+            // HashSet permits removal during enumeration. Deactivation removes the running pulse.
+            foreach (TileLoadingSkeleton skeleton in Pulsing)
             {
                 skeleton._delayElapsed = false;
-                skeleton.DeactivateShimmer();
+                skeleton.DeactivatePulse();
             }
         }
     }

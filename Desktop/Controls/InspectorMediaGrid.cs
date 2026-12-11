@@ -132,6 +132,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         _dialogItems = true;
         _dialogList = list;
+        Classes.Set("inspector-media-rows", list);
         Classes.Add("inspector-media-grid");
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Once);
         ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Disabled);
@@ -728,22 +729,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         };
         private readonly MediaBadgeView? _findingBadge;
         private readonly MediaBadgeView? _favoriteBadge;
-        private readonly Border _newBadge = new()
+        private readonly Ellipse _newBadge = new()
         {
-            Name = "InspectorMediaTileNewBadge",
+            Name = "InspectorMediaTileNew", Classes = { "tile-new-dot" },
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(WorkspaceMetrics.Space4),
-            Padding = new Thickness(WorkspaceMetrics.Space4, 0),
-            MinHeight = WorkspaceMetrics.Space16,
-            BorderThickness = new Thickness(1),
             IsHitTestVisible = false,
             IsVisible = false
-        };
-        private readonly TextBlock _new = new()
-        {
-            Name = "InspectorMediaTileNew", HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
         private GalleryEntry? _previewEntry;
         private VideoPlayMarkView? _playMark;
@@ -771,16 +763,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 _protectedPreview = new(_image, hint: BooruPreviewHint.Badge) { IsHitTestVisible = false };
                 _findingBadge = new() { FixedSlot = true, Name = "InspectorMediaFindingBadge" };
             }
-            AutomationProperties.SetAccessibilityView(_new, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(_newBadge, AccessibilityView.Raw);
-            Ellipse newDot = new() { Width = WorkspaceMetrics.Space4, Height = WorkspaceMetrics.Space4, IsHitTestVisible = false };
-            newDot[!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent");
-            AutomationProperties.SetAccessibilityView(newDot, AccessibilityView.Raw);
-            _new.Inlines = new InlineCollection { newDot };
-            _newBadge[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.SelectionSurface");
-            _newBadge[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
-            _newBadge[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
-            _newBadge.Child = _new;
             _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
             if (!owner.UseKeyedItems) _frame.Background = Brushes.Transparent;
             if (!owner.UseKeyedItems)
@@ -851,6 +834,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             {
                 tile.Children.Add(_more);
                 Child = tile;
+            }
+            if (!owner._dialogList)
+            {
+                Border selectionFrame = WorkspaceChips.CreateTileFrame();
+                selectionFrame.Classes.Add("tile-container-selection");
+                tile.Children.Add(WorkspaceChips.CreateTileHover());
+                tile.Children.Add(selectionFrame);
             }
             _more.Click += (_, e) =>
             {
@@ -1002,7 +992,6 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             }
             bool isNew = item?.Presentation.IsNew == true;
             _newBadge.IsVisible = isNew;
-            _new.IsVisible = isNew;
             if (item is not null)
             {
                 var state = item.Presentation;

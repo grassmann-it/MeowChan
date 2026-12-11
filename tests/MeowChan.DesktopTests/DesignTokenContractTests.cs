@@ -80,6 +80,9 @@ public sealed class DesignTokenContractTests
         Assert.Equal(new Avalonia.Thickness(3, 1, 1, 1), published[DesignTokenKeys.AccentSelectionBarCard]);
         Assert.Equal(new Avalonia.Thickness(9, 4, 12, 4), published["Workspace.Inset.ListItem"]);
         Assert.Equal(0.05d, published[DesignTokenKeys.MediaTileHoverTint]);
+        Assert.Equal(20d, published[DesignTokenKeys.MediaBadgeSize]);
+        Assert.Equal(6d, published[DesignTokenKeys.MediaBadgeInset]);
+        Assert.Equal(12d, published[DesignTokenKeys.MediaBadgeIconSize]);
         Assert.Equal(0.55d, published[DesignTokenKeys.MediaFilmstripDimOpacity]);
         Assert.Equal(0.82d, published[DesignTokenKeys.DropZoneIdleOpacity]);
         Assert.Equal(0.75d, published[DesignTokenKeys.ViewerBackdropSmallStageFactor]);

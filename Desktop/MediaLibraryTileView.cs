@@ -856,7 +856,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         CancellationTokenSource loading = new();
         _loading = loading;
         _tile.SetLoading(true);
-        _placeholder.Text = Texts.T("archive.loadingThumbnail");
+        _placeholder.Text = string.Empty;
         Interlocked.Increment(ref _pendingLoads);
         return loading;
     }

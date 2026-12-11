@@ -234,9 +234,12 @@ public sealed class MediaBadgeTests : IDisposable
         Assert.Equal(expected, Corners(MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults)));
         // Every corner is the slot's corner (margin from the slot's edge), not the picture's: the badge of a landscape picture lies above it.
         PlacedBadge video = MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults).Badges.Single(placed => placed.Badge.Id == MediaBadgeId.Video);
-        Assert.Equal(slot.Height - MediaBadgeLayout.Margin(20) - 20, video.Bounds.Y, 6);
+        Assert.Equal(slot.Height - 6 - 20, video.Bounds.Y, 6);
         PlacedBadge favorite = MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults).Badges.Single(placed => placed.Badge.Id == MediaBadgeId.Favorite);
-        Assert.Equal(MediaBadgeLayout.Margin(20), favorite.Bounds.Y, 6);
+        Assert.Equal(6d, favorite.Bounds.Y, 6);
+        Assert.Equal(20d, favorite.Bounds.Height);
+        Assert.Equal(12d, MediaBadgeLayout.TileIconSize(favorite.Bounds.Height));
+        Assert.Equal(11d, MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults).FontSize);
         Assert.True(favorite.Bounds.Y < (slot.Height - landscape.Height) / 2);   // outside the picture, over the slot
         // The picture anchor is the contrast: there the same badge hugs the letterboxed picture and its place depends on the picture.
         Assert.NotEqual(Corners(MediaBadgeLayout.Plan(Full, portrait, Everything, Defaults)), Corners(MediaBadgeLayout.Plan(Full, landscape, Everything, Defaults)));

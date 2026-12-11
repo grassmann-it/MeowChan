@@ -299,6 +299,28 @@ internal static class WorkspaceChips
         return mark;
     }
 
+    internal static Border CreateTileFrame(string? name = null)
+    {
+        Border frame = new()
+        {
+            Name = name, Classes = { "tile-selection-ring" }, IsHitTestVisible = false,
+            Child = new Border { Classes = { "tile-selection-gap" } }
+        };
+        AutomationProperties.SetAccessibilityView(frame, AccessibilityView.Raw);
+        return frame;
+    }
+
+    internal static Border CreateTileHover()
+    {
+        Border hover = new()
+        {
+            Classes = { "tile-hover-edge" }, IsHitTestVisible = false,
+            Child = new Border { Classes = { "tile-hover-tint" } }
+        };
+        AutomationProperties.SetAccessibilityView(hover, AccessibilityView.Raw);
+        return hover;
+    }
+
     /// <summary>Shows or hides the selection check and the optional square selection ring with the check's tooltip ("Selected").</summary>
     internal static void ShowSelection(Border check, bool selected, Border? ring = null, bool keepLayout = false)
     {
@@ -314,7 +336,7 @@ internal static class WorkspaceChips
             check.IsHitTestVisible = selected;
         }
         else check.IsVisible = selected;
-        if (ring != null) ring.IsVisible = selected;
+        if (ring != null) ring.Classes.Set("tile-frame-visible", selected);
         ToolTip.SetTip(check, selected ? Texts.T("media.tile.selected") : null);
     }
 

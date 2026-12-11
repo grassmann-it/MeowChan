@@ -123,7 +123,7 @@ public sealed class ArchiveMediaTileView : UserControl
     public ArchiveMediaTileView()
     {
         MediaBadgeView badges = new() { Name = "ArchiveMediaBadges", Options = MediaBadgeOptions.ArchiveTile, IsTabStop = false };
-        MediaTileView grid = _tile = new(_message, _favorite, badges, "ArchiveMediaSelected")
+        MediaTileView grid = _tile = new(_message, _favorite, badges, "ArchiveMediaSelected", selectionRing: true)
         {
             Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4
         };

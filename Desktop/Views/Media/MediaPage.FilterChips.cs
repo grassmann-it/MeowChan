@@ -74,6 +74,11 @@ public sealed partial class MediaPage
         };
         _emptyReset.Click += (_, _) =>
         {
+            if (MediaLibraryFilter.HasText(_nameFilter.Text))
+            {
+                _nameFilter.ClearAndFocus();
+                return;
+            }
             bool focused = _emptyReset.IsFocused;
             ResetFilters();
             if (focused) FocusGrid();
@@ -229,8 +234,11 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_filterResetAll, CommandCatalog.Get("media.filter.reset-all").Icon);
         ToolTip.SetTip(_filterResetAll, Texts.T("media.filter.resetAllHint"));
         AutomationProperties.SetName(_filterResetAll, Texts.T("media.filter.resetAllHint"));
-        _emptyReset.Content = Texts.T("media.filter.reset");
-        CommandBindings.EnsureIconBeforeText(_emptyReset, CommandCatalog.Get("media.filter.reset-all").Icon);
+        bool namedSearch = MediaLibraryFilter.HasText(_nameFilter.Text);
+        string resetLabel = Texts.T(namedSearch ? "viewer.favorites.clearSearch" : "media.filter.reset");
+        _emptyReset.Content = resetLabel;
+        CommandBindings.EnsureIconBeforeText(_emptyReset, namedSearch ? WorkspaceIcons.Close : CommandCatalog.Get("media.filter.reset-all").Icon);
+        AutomationProperties.SetName(_emptyReset, resetLabel);
         List<FilterChip> chips = ActiveFilterChips();
         ActiveFilterCount = chips.Count;
         _filterAdd.IsVisible = ShowFilterAdd; // the work view re-applies it below (media.filter.add)
