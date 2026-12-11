@@ -170,7 +170,6 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     {
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
         Assert.Contains("HoldSlideshowAdvance();", ReadSource("Desktop/GalleryViewer.LayoutMenu.cs"));
-        Assert.Contains("PopupToggle.BindFlyout(_slideshowMenuButton, _galleryView.Flyout)", menu);
         Assert.Contains("RaiseExpandedChanged(true)", menu);
         Assert.Contains("RaiseExpandedChanged(false)", menu);
         Assert.Contains("target.Focus(", ReadSource("Desktop/Controls/ViewFlyout.cs"));

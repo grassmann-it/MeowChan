@@ -222,7 +222,7 @@ public sealed class NavJumpsTests
         Assert.Contains("{ \"reader.history-back\", \"gallery.return\", \"media.return\" }", Source(MediaReturnFile));
         Assert.Contains("_mediaReturn is TaggingPageReturn ? _taggingPage != null : _mediaPage != null", Member(MediaReturnFile, "private bool CanReturnToMedia"));
         Assert.Contains("_mediaReturn is TaggingPageReturn ? \"nav.tagging\" : \"nav.media\"", Member(MediaReturnFile, "private void UpdateMediaReturn"));
-        Assert.Contains("default: ReturnToMedia();", Body(MediaReturnFile, "private void RunBack"));
+        Assert.Contains("default: if (CanReturnToMediaPostDock) CloseLargeReader(); else ReturnToMedia(); break;", Body(MediaReturnFile, "private void RunBack"));
         // The way back selects the jumped row on the Tagging page.
         string tagging = Body("Desktop/Shell/MainWindow.TagQueue.cs", "private void ReturnToTaggingPage");
         Assert.Contains("_taggingPage.SelectKey(key)", tagging);
