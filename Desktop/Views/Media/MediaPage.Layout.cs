@@ -585,11 +585,15 @@ public sealed partial class MediaPage
         ConfigurePanelHandleMode(panelHorizontal);
         bool handleFocusLost = ApplyHandleLockState(restoreGridFocus: false);
         _panelHandle.IsVisible = panelShown;
-        // Below a top dock the side tags, their grip and the grid share one Tab sequence, left to right.
+        // Keep each pane's children together so Tab follows the pane order below the top dock.
         bool gridFirst = panelHorizontal ? !panelAtTop : panelRight;
-        bool tagsBelowDock = ReferenceEquals(_tagSidebar.Parent, content);
-        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : tagsBelowDock && !right ? 4 : 2);
+        bool tagsBelowDock = shown && ReferenceEquals(_tagSidebar.Parent, content);
+        var tabMode = tagsBelowDock ? KeyboardNavigationMode.Local : KeyboardNavigationMode.Continue;
+        KeyboardNavigation.SetTabNavigation(content, tabMode);
+        KeyboardNavigation.SetTabNavigation(surface, tabMode);
+        KeyboardNavigation.SetTabNavigation(_tagSidebar, tabMode);
         KeyboardNavigation.SetTabIndex(_panelHandle, 1);
+        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : tagsBelowDock && !right ? 4 : 2);
         if (_tagHandle.Orientation == Orientation.Vertical)
         {
             KeyboardNavigation.SetTabIndex(_tagSidebar, tagsBelowDock ? right ? 4 : 2 : 0);
@@ -623,6 +627,7 @@ public sealed partial class MediaPage
         else _panelMountDeferred = deferPanel;
         if (_panel is { } panel)
         {
+            KeyboardNavigation.SetTabNavigation(panel, tabMode);
             KeyboardNavigation.SetTabIndex(panel, gridFirst ? 2 : 0);
             bool wasVisible = panel.IsVisible;
             Avalonia.Controls.Grid.SetRow(panel, panelHorizontal ? tracks.Dock : 0);
