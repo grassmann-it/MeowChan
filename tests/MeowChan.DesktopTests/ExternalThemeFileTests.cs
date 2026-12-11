@@ -132,7 +132,7 @@ public sealed class ExternalThemeFileTests
         ThemePreview preview = Preview(imported);
         Assert.Empty(preview.Contrast.Errors);
         Assert.Equal(
-            ["Workspace.ProgressTrack on Workspace.Hover", "Workspace.ProgressTrack on Workspace.Panel"],
+            ["Workspace.Accent on Workspace.AccentSurface", "Workspace.Progress on Workspace.ProgressTrack"],
             WarningPairs(preview));
     }
 
@@ -461,8 +461,8 @@ public sealed class ExternalThemeFileTests
         Assert.Empty(preview.Contrast.Errors);
         Assert.Equal(
             [
-                "Workspace.ProgressTrack on Workspace.Hover",
-                "Workspace.ProgressTrack on Workspace.Panel",
+                "Workspace.Accent on Workspace.AccentSurface",
+                "Workspace.Progress on Workspace.ProgressTrack",
                 "Workspace.ProgressTrack on Workspace.Raised"
             ],
             WarningPairs(preview));
@@ -553,8 +553,6 @@ public sealed class ExternalThemeFileTests
     })]
     [InlineData("base16/ayu-mirage.yaml", true, new string[]
     {
-        "Workspace.ProgressTrack on Workspace.Hover",
-        "Workspace.ProgressTrack on Workspace.Panel",
         "Workspace.ProgressTrack on Workspace.Raised"
     })]
     public async Task SampledReferenceSchemesReportOnlyTheirExpectedContrastWarnings(
