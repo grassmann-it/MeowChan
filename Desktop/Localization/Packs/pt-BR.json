@@ -2395,6 +2395,8 @@
     "export.openFailed": "Não foi possível abrir a pasta de exportação: {0}",
     "export.rememberDirectoryFailed": "Não foi possível salvar a pasta de exportação como último destino: {0}",
     "export.changed": "A exportação selecionada mudou. Feche e reabra este diálogo para revisá-la.",
+    "export.markerTooLarge": "A lista de arquivos da exportação é grande demais. Tente exportar sem mídia.",
+    "export.unsupportedPath": "O formato de exportação não aceita o nome de um arquivo ou pasta. Verifique se há barras invertidas nos nomes.",
     "export.failed": "A exportação não foi concluída. Revise o erro e o caminho de qualquer pasta preservada abaixo.",
     "export.resultsAction": "Exportar todos os {0} resultados",
     "export.resultsScope": "Todos os tópicos correspondentes em todas as páginas de resultados. A seleção da página não muda.",

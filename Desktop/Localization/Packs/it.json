@@ -2395,6 +2395,8 @@
     "export.openFailed": "Impossibile aprire la cartella di esportazione: {0}",
     "export.rememberDirectoryFailed": "Impossibile salvare la cartella di esportazione come ultima destinazione: {0}",
     "export.changed": "L’esportazione selezionata è cambiata. Chiudi e riapri questa finestra per controllarla.",
+    "export.markerTooLarge": "L’elenco dei file da esportare è troppo grande. Prova a esportare senza contenuti multimediali.",
+    "export.unsupportedPath": "Il formato di esportazione non supporta il nome di un file o di una cartella. Verifica se i nomi contengono barre rovesciate.",
     "export.failed": "L’esportazione non è stata completata. Controlla l’errore ed eventuali percorsi di cartelle conservate qui sotto.",
     "export.resultsAction": "Esporta tutti i {0} risultati",
     "export.resultsScope": "Tutti i thread corrispondenti in tutte le pagine di risultati. La selezione della pagina resta invariata.",

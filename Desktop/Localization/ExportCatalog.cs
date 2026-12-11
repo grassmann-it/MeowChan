@@ -70,6 +70,8 @@ internal static class ExportCatalog
         ("export.openFailed", "Could not open the export folder: {0}", "Exportordner konnte nicht geöffnet werden: {0}"),
         ("export.rememberDirectoryFailed", "Could not save the export folder as the last destination: {0}", "Der Exportordner konnte nicht als letztes Ziel gespeichert werden: {0}"),
         ("export.changed", "The selected export changed. Close and reopen this dialog to review it.", "Der gewählte Export hat sich geändert. Dialog schließen und zur erneuten Prüfung öffnen."),
+        ("export.markerTooLarge", "The export file list is too large. Try exporting without media.", "Die Dateiliste des Exports ist zu groß. Versuche es ohne Medien."),
+        ("export.unsupportedPath", "The export format cannot store a file or folder name. Check for backslashes in names.", "Das Exportformat kann einen Datei- oder Ordnernamen nicht speichern. Prüfe die Namen auf Rückschrägstriche."),
         ("export.failed", "Export did not complete. Review the error and any preserved folder path below.", "Export wurde nicht abgeschlossen. Fehler und gegebenenfalls erhaltenen Ordnerpfad unten prüfen.")
     };
 }

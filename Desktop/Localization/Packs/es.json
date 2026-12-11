@@ -2933,6 +2933,8 @@
     "export.openFailed": "No se pudo abrir la carpeta de exportación: {0}",
     "export.rememberDirectoryFailed": "No se pudo guardar la carpeta de exportación como último destino: {0}",
     "export.changed": "La exportación seleccionada cambió. Cierre y vuelva a abrir este diálogo para revisarla.",
+    "export.markerTooLarge": "La lista de archivos de la exportación es demasiado grande. Prueba a exportar sin archivos multimedia.",
+    "export.unsupportedPath": "El formato de exportación no admite un nombre de archivo o carpeta. Comprueba si hay barras invertidas en los nombres.",
     "export.failed": "La exportación no se completó. Revise el error y la ruta de cualquier carpeta conservada a continuación.",
     "export.resultsAction": "Exportar los {0} resultados",
     "export.resultsScope": "Todos los hilos coincidentes de todas las páginas de resultados. La selección de página no cambia.",

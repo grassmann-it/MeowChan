@@ -2933,6 +2933,8 @@
     "export.openFailed": "Impossible d’ouvrir le dossier d’export : {0}",
     "export.rememberDirectoryFailed": "Impossible d’enregistrer le dossier d’export comme dernière destination : {0}",
     "export.changed": "L’export sélectionné a changé. Fermez puis rouvrez cette boîte de dialogue pour le vérifier.",
+    "export.markerTooLarge": "La liste des fichiers à exporter est trop volumineuse. Essayez d’exporter sans les médias.",
+    "export.unsupportedPath": "Le format d’export ne permet pas d’enregistrer un nom de fichier ou de dossier. Vérifiez si les noms contiennent des barres obliques inverses.",
     "export.failed": "L’export ne s’est pas terminé. Vérifiez l’erreur et, le cas échéant, le chemin du dossier conservé ci-dessous.",
     "export.resultsAction": "Exporter les {0} résultats",
     "export.resultsScope": "Tous les fils correspondants, sur toutes les pages de résultats. La sélection de la page reste inchangée.",

@@ -33,6 +33,8 @@ public sealed record ArchiveExportOperationResult(ArchiveHtmlExportResult Export
 public static class ArchiveExportMetadataFile
 {
     public const string Name = "meowchan-export.json";
+    internal const string MarkerSizeError = "Export marker exceeds its size limit.";
+    internal const string InventoryPathError = "Export inventory contains an unsafe relative path.";
     private const int MaxMarkerBytes = 2_000_000;
     private const int MaxFiles = 100_000;
     private const long MaxFileBytes = 4L * 1024 * 1024 * 1024;
@@ -65,16 +67,23 @@ public static class ArchiveExportMetadataFile
             adoptedLegacy ? null : view.Summary.Revision,
             adoptedLegacy ? null : view.PostCount,
             files.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray()) { AdoptedLegacy = adoptedLegacy };
+        await WriteMarkerAsync(stage, metadata, token).ConfigureAwait(false);
+        return metadata;
+    }
+
+    internal static async Task WriteMarkerAsync(string stage, ArchiveExportMetadata metadata, CancellationToken token)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions);
+        if (bytes.Length > MaxMarkerBytes) throw new InvalidDataException(MarkerSizeError);
         string marker = System.IO.Path.Combine(stage, Name);
         string pendingMarker = marker + ".pending-" + Guid.NewGuid().ToString("N");
         try
         {
-            await File.WriteAllTextAsync(pendingMarker, JsonSerializer.Serialize(metadata, JsonOptions), token).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(pendingMarker, bytes, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(pendingMarker, marker);
         }
         finally { if (File.Exists(pendingMarker)) File.Delete(pendingMarker); }
-        return metadata;
     }
 
     public static async Task<ArchiveExportInspection> InspectAsync(string directory, ResourceId? expectedThread = null,
@@ -90,7 +99,7 @@ public static class ArchiveExportMetadataFile
         try
         {
             await using FileStream input = new(marker.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            if (input.Length > MaxMarkerBytes) throw new InvalidDataException("Export marker exceeds its size limit.");
+            if (input.Length > MaxMarkerBytes) throw new InvalidDataException(MarkerSizeError);
             markerBytes = new byte[(int)input.Length];
             await input.ReadExactlyAsync(markerBytes, token).ConfigureAwait(false);
             if (markerBytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, markerBytes.Length);
@@ -241,6 +250,6 @@ public static class ArchiveExportMetadataFile
         if (string.IsNullOrWhiteSpace(path) || System.IO.Path.IsPathRooted(path) || path.Contains('\\') ||
             path.Split('/').Any(part => part is "" or "." or ".." || part.Contains(':') || part.Any(char.IsControl)) ||
             path == Name)
-            throw new InvalidDataException("Export inventory contains an unsafe relative path.");
+            throw new InvalidDataException(InventoryPathError);
     }
 }

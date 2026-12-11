@@ -2785,6 +2785,8 @@
     "export.openFailed": "내보내기 폴더를 열 수 없습니다: {0}",
     "export.rememberDirectoryFailed": "내보내기 폴더를 마지막 대상으로 저장할 수 없습니다: {0}",
     "export.changed": "선택한 내보내기가 변경되었습니다. 검토하려면 이 대화 상자를 닫았다가 다시 여세요.",
+    "export.markerTooLarge": "내보낼 파일 목록이 너무 큽니다. 미디어를 제외하고 내보내 보세요.",
+    "export.unsupportedPath": "내보내기 형식에서 지원하지 않는 파일 또는 폴더 이름이 있습니다. 이름에 역슬래시가 포함되어 있는지 확인하세요.",
     "export.failed": "내보내기를 완료하지 못했습니다. 아래의 오류와 보존된 폴더 경로를 확인하세요.",
     "export.resultsAction": "결과 {0}개 모두 내보내기",
     "export.resultsScope": "모든 결과 페이지에서 일치하는 모든 스레드입니다. 페이지 선택은 바뀌지 않습니다.",

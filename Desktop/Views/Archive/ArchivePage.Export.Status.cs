@@ -28,7 +28,12 @@ public partial class ArchivePage
         }
 
         internal static ArchiveExportStatusText Failed(string detail) =>
-            new(Line.Localized("export.failed"), Line.Raw(detail));
+            new(Line.Localized("export.failed"), detail switch
+            {
+                ArchiveExportMetadataFile.MarkerSizeError => Line.Localized("export.markerTooLarge"),
+                ArchiveExportMetadataFile.InventoryPathError => Line.Localized("export.unsupportedPath"),
+                _ => Line.Raw(detail)
+            });
 
         internal static ArchiveExportStatusText Localized(string key, params object?[] arguments) =>
             new(Line.Localized(key, arguments ?? Array.Empty<object?>()));

@@ -2422,6 +2422,8 @@
     "export.openFailed": "Složku exportu se nepodařilo otevřít: {0}",
     "export.rememberDirectoryFailed": "Složku exportu se nepodařilo uložit jako poslední cíl: {0}",
     "export.changed": "Vybraný export se změnil. Zavřete tento dialog a znovu ho otevřete ke kontrole.",
+    "export.markerTooLarge": "Seznam souborů exportu je příliš velký. Zkuste export bez médií.",
+    "export.unsupportedPath": "Formát exportu nedokáže uložit název souboru nebo složky. Zkontrolujte, zda názvy neobsahují zpětná lomítka.",
     "export.failed": "Export se nedokončil. Zkontrolujte chybu a případnou cestu k zachované složce níže.",
     "export.resultsAction": "Exportovat všechny výsledky ({0})",
     "export.resultsScope": "Všechna odpovídající vlákna napříč všemi stránkami výsledků. Výběr stránky se nemění.",
