@@ -119,7 +119,7 @@ public sealed partial class MediaPage
         if (anchor.IsEffectivelyVisible) _mediaView.Show(anchor);
     }
 
-    private ViewFlyoutModel ReadMediaView()
+    internal ViewFlyoutModel ReadMediaView()
     {
         LayoutMenuModel model = MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked);
         LayoutMenuRow Row(string id) => model.Find(id)!;
@@ -139,7 +139,9 @@ public sealed partial class MediaPage
                 new(Texts.T("media.tagList"), ViewRowKind.Segment,
                 [
                     Short(MediaLayoutMenu.SideLeftId, "media.layout.side.left", "panel-left"),
-                    Short(MediaLayoutMenu.SideRightId, "media.layout.side.right", "panel-right")
+                    Short(MediaLayoutMenu.SideRightId, "media.layout.side.right", "panel-right"),
+                    Short(MediaLayoutMenu.SideTopId, MediaLayoutMenu.SideTopId, PanelDragZones.Icon(PanelDragEdge.Top)),
+                    Short(MediaLayoutMenu.SideBottomId, MediaLayoutMenu.SideBottomId, PanelDragZones.Icon(PanelDragEdge.Bottom))
                 ]),
                 new(Texts.T("media.layout.panel"), ViewRowKind.Segment, PanelPositions()),
                 Toggle(MediaLayoutMenu.LockId)

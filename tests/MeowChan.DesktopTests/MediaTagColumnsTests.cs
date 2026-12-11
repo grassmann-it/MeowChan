@@ -72,7 +72,10 @@ public sealed class MediaTagColumnsTests
                 page.SelectFirstShownMedium();
                 ContextGestures.Settle(window);
                 page.ApplyPanelPlacement(placement, save: false);
-                Assert.True(page.ApplyLayoutChoice(atTop ? MediaLayoutMenu.SideTopId : MediaLayoutMenu.SideBottomId, save: false));
+                string target = atTop ? MediaLayoutMenu.SideTopId : MediaLayoutMenu.SideBottomId;
+                Assert.True(page.ReadMediaView().Find(target)?.Enabled);
+                Assert.True(page.ApplyLayoutChoice(target, save: false));
+                Assert.True(page.ReadMediaView().Find(target)?.Checked);
                 ContextGestures.Settle(window);
 
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
