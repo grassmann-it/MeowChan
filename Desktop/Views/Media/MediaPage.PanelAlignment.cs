@@ -1,4 +1,5 @@
 using Avalonia;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
