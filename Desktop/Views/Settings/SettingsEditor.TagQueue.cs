@@ -95,7 +95,7 @@ public partial class SettingsEditor
     private decimal? _booruResultTagsShown;
     public decimal? BooruResultTagsShown { get => _booruResultTagsShown; set => SetField(ref _booruResultTagsShown, value, nameof(BooruResultTagsShown)); }
     public string BooruResultTagsShownLabel => Texts.T("settings.limits.booruResultTagsShown");
-    public string BooruResultTagsShownHint => Texts.T("settings.limits.booruResultTagsShown.hint") + " " + Texts.T("settings.reader.range", Config.BooruResultTagsShownMinimum, Config.BooruResultTagsShownMaximum);
+    public string BooruResultTagsShownHint => Texts.T("settings.limits.booruResultTagsShown.hint", Config.BooruResultTagsShownDefault) + " " + Texts.T("settings.reader.range", Config.BooruResultTagsShownMinimum, Config.BooruResultTagsShownMaximum);
     public string BooruResultTagsShownHelp => FieldHelp(nameof(BooruResultTagsShownInput), BooruResultTagsShownHint);
 
     // Danbooru search tabs: how many extra tabs the page may hold.

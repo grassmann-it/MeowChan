@@ -18,7 +18,8 @@ public partial class SettingsEditor
     public decimal ShutdownTimeLimitSecondsMinimum => Config.ShutdownTimeLimitSecondsMinimum;
     public decimal ShutdownTimeLimitSecondsMaximum => Config.ShutdownTimeLimitSecondsMaximum;
     public string ShutdownTimeLimitSecondsLabel => Texts.T("settings.shutdownTimeLimit");
-    public string ShutdownTimeLimitSecondsHint => Texts.T("settings.shutdownTimeLimitHint");
+    public string ShutdownTimeLimitSecondsHint => Texts.T("settings.shutdownTimeLimitHint",
+        ResetDefaults.Values.ShutdownTimeLimitSeconds, ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
     public string ShutdownTimeLimitSecondsHelp => FieldHelp(nameof(ShutdownTimeLimitSecondsInput), ShutdownTimeLimitSecondsHint);
 
     private void LoadShutdownLimitDraft(Config config)

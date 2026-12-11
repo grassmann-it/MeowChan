@@ -9,7 +9,8 @@ internal static class GalleryPlaybackCatalog
     internal static string Repeat => Texts.T("settings.galleryPlayback.repeat");
     internal static string Slideshow => Texts.T("settings.galleryPlayback.slideshow");
     internal static string ImageSeconds => Texts.T("settings.galleryPlayback.imageSeconds");
-    internal static string ImageSecondsHelp => Texts.T("settings.galleryPlayback.imageSecondsHelp");
+    internal static string ImageSecondsHelp => Texts.T("settings.galleryPlayback.imageSecondsHelp",
+        new GalleryPlaybackPreferences().ImageSeconds, GalleryPlaybackPreferences.ImageSecondsMinimum, GalleryPlaybackPreferences.ImageSecondsMaximum);
     internal static string ModeHelp => Texts.T("settings.galleryPlayback.modeHelp");
     internal static string MediaFocus => Texts.T("settings.galleryPlayback.mediaFocus");
     internal static string OverlayControls => Texts.T("settings.galleryPlayback.overlayControls");

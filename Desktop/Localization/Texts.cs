@@ -514,21 +514,27 @@ public static class Texts
     private static bool HasHistoricalPlaceholderContract(string key, HashSet<string> placeholders) => key switch
     {
         "budgets.audioCacheEntriesHint" or "budgets.audioCacheMiBHint" or "budgets.booruCatalogHint"
-            or "budgets.clipboardTextHint" or "budgets.clipboardUrlsHint" or "budgets.exportConfirmFilesHint"
-            or "budgets.exportConfirmGiBHint" or "budgets.favoriteEntriesHint" or "budgets.favoriteFileHint"
-            or "budgets.folderSourceCatalogHint" or "budgets.folderSourceFilesHint"
-            or "budgets.folderSourceGalleryWindowHint" or "budgets.folderSourceHashMaxFileHint"
-            or "budgets.folderSourceParallelismHint" or "budgets.folderSourceRescanHint"
-            or "budgets.folderSourceRootsHint" or "budgets.galleryImageCacheMiBHint"
-            or "budgets.galleryPreloadAheadHint" or "budgets.galleryPreloadBehindHint"
+            or "budgets.booruRetryAfterCooldownHint" or "budgets.clipboardTextHint" or "budgets.clipboardUrlsHint"
+            or "budgets.exportConfirmFilesHint" or "budgets.exportConfirmGiBHint" or "budgets.favoriteEntriesHint"
+            or "budgets.favoriteFileHint" or "budgets.filterHeapHint" or "budgets.folderSourceCatalogHint"
+            or "budgets.folderSourceFilesHint" or "budgets.folderSourceGalleryWindowHint"
+            or "budgets.folderSourceHashMaxFileHint" or "budgets.folderSourceParallelismHint"
+            or "budgets.folderSourceRescanHint" or "budgets.folderSourceRootsHint" or "budgets.galleryImageCacheMiBHint"
+            or "budgets.galleryPreloadAheadHint" or "budgets.galleryPreloadBehindHint" or "budgets.idleHint"
             or "budgets.imageTileDiskCacheMiBHint" or "budgets.importBatchGiBHint" or "budgets.importBatchesHint"
             or "budgets.importCatalogMiBHint" or "budgets.importFileMiBHint" or "budgets.importFilesHint"
-            or "budgets.importTagsHint" or "budgets.importTotalHint" or "budgets.mediaIndexEntriesHint"
-            or "budgets.mediaIndexThreadsHint" or "budgets.pixelBufferReleaseSecondsHint" or "budgets.postBookmarksHint"
-            or "budgets.posterCacheFilesHint" or "budgets.posterCacheMiBHint" or "budgets.privateTagFileHint"
-            or "budgets.privateTagsHint" or "budgets.profileRegistryHint" or "budgets.readerGroupsHint"
-            or "budgets.reserveHint" or "budgets.savedSearchesHint" or "budgets.sourcesWatchPreviewRowsHint"
-            or "budgets.thumbnailCacheTilesHint" or "settings.parallelDownloadsPerSourceHint" or "settings.parallelHint" => placeholders.Count == 0,
+            or "budgets.importTagsHint" or "budgets.importTotalHint" or "budgets.journalStartupCacheHint"
+            or "budgets.mediaIndexCacheHint" or "budgets.mediaIndexEntriesHint" or "budgets.mediaIndexThreadsHint"
+            or "budgets.pixelBufferReleaseSecondsHint" or "budgets.postBookmarksHint" or "budgets.posterCacheFilesHint"
+            or "budgets.posterCacheMiBHint" or "budgets.privateTagCustomKindsHint" or "budgets.privateTagFileHint"
+            or "budgets.privateTagParentLimitHint" or "budgets.privateTagsHint" or "budgets.profileRegistryHint"
+            or "budgets.readerGroupsHint" or "budgets.reserveHint" or "budgets.savedMediaFilterLimitHint"
+            or "budgets.savedSearchesHint" or "budgets.sourceHeapHint" or "budgets.sourcesWatchPreviewRowsHint"
+            or "budgets.thumbnailCacheTilesHint" or "budgets.workersHint" or "budgets.writerManifestCacheHint"
+            or "settings.bandwidthHint" or "settings.booruList.TagLines.hint"
+            or "settings.galleryPlayback.imageSecondsHelp" or "settings.limits.booruResultTagsShown.hint"
+            or "settings.parallelDownloadsPerSourceHint" or "settings.parallelHint" or "settings.parallelSafetyHint"
+            or "settings.shutdownTimeLimitHint" or "settings.workViewSwitchNoticeSecondsHint" => placeholders.Count == 0,
         "savedSearch.error" or "savedSearch.readonly" or "readerGroups.loadFailed" or "readerGroups.saveFailed" =>
             placeholders.SetEquals(["{0}"]),
         "readerGroups.futureVersion" or "readerGroups.recoveryAvailable" or "readerGroups.unavailable" =>

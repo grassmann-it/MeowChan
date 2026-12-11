@@ -32,10 +32,10 @@ public partial class SettingsEditor
     public string BackgroundPolicyGroupLabel => Texts.T("budgets.group.backgroundPolicy");
     public string BackgroundPolicyGroupIntro => Texts.T("budgets.group.backgroundPolicyIntro");
     public string MascotGroupLabel => Texts.T("budgets.group.mascot");
-    public string ProductionWorkersHint => Texts.T("budgets.workersHint");
-    public string WorkerIdleMinutesHint => Texts.T("budgets.idleHint");
-    public string SourceHeapMiBHint => Texts.T("budgets.sourceHeapHint");
-    public string FilterHeapMiBHint => Texts.T("budgets.filterHeapHint");
+    public string ProductionWorkersHint => NumberHint("budgets.workersHint", ProductionWorkersInput, ResetDefaults.Values.PluginMaximumProductionWorkers);
+    public string WorkerIdleMinutesHint => NumberHint("budgets.idleHint", WorkerIdleMinutesInput, ResetDefaults.Values.PluginWorkerIdleMinutes);
+    public string SourceHeapMiBHint => NumberHint("budgets.sourceHeapHint", SourceHeapMiBInput, ResetDefaults.Values.PluginSourceHeapMiB);
+    public string FilterHeapMiBHint => NumberHint("budgets.filterHeapHint", FilterHeapMiBInput, ResetDefaults.Values.PluginFilterHeapMiB);
 
     private void InitializeCatalogLimitRows()
     {

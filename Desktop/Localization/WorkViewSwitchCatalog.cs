@@ -20,8 +20,8 @@ internal static class WorkViewSwitchCatalog
         ("workview.switch.details", "Details", "Details"),
         ("workview.switch.overviewUnavailable", "The work-view overview is not connected in this build.", "Die Arbeitsansichten-Übersicht ist in dieser Version noch nicht angebunden."),
         ("settings.workViewSwitchNoticeSeconds", "Work-view switch notice (seconds)", "Hinweis beim Ansichtswechsel (Sekunden)"),
-        ("settings.workViewSwitchNoticeSecondsHint", "Default 8; allowed 0–60. Zero disables the notice and its Undo/Details actions. Information popups must be enabled.",
-            "Standard 8; erlaubt 0–60. Null schaltet den Hinweis und seine Aktionen Rückgängig/Details aus. Informations-Popups müssen eingeschaltet sein."),
+        ("settings.workViewSwitchNoticeSecondsHint", "Default {0}; allowed {1}–{2}. Zero disables the notice and its Undo/Details actions. Information popups must be enabled.",
+            "Standard {0}; erlaubt {1}–{2}. Null schaltet den Hinweis und seine Aktionen Rückgängig/Details aus. Informations-Popups müssen eingeschaltet sein."),
     };
 
     private static readonly IReadOnlyDictionary<string, (string English, string German)> Fallback =

@@ -145,11 +145,12 @@ public sealed class DownloadLimitSettingsTests
                 string bandwidthRange = Texts.T("settings.bandwidthRange", Texts.T("settings.bandwidth"), Config.BandwidthLimiterMaximumMiB);
                 Assert.Contains("100000", bandwidthRange);
                 Assert.DoesNotMatch("[0-9]{7,}", bandwidthRange);
-                Assert.Contains("100000", Texts.T("settings.bandwidthHint"));
-                Assert.Contains("5 MiB/s", Texts.T("settings.bandwidthHint"));
-                Assert.Matches("0[–～~]100000", Texts.T("settings.bandwidthHint"));
+                string bandwidthHint = Texts.T("settings.bandwidthHint", Config.BandwidthLimiterDefaultMiB, Config.BandwidthLimiterMinimumMiB, Config.BandwidthLimiterMaximumMiB);
+                Assert.Contains("100000", bandwidthHint);
+                Assert.Contains("5 MiB/s", bandwidthHint);
+                Assert.Matches("0[–～~]100000", bandwidthHint);
                 Assert.StartsWith("0 = ", Texts.T("settings.bandwidthUnlimited"));
-                Assert.Contains(Texts.T("settings.bandwidthUnlimited"), Texts.T("settings.bandwidthHint"));
+                Assert.Contains(Texts.T("settings.bandwidthUnlimited"), bandwidthHint);
                 Assert.Contains("256", Texts.T("settings.parallelHint", new Config().MaxParallelDownloads, Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum));
                 Assert.Contains("65536", Texts.T("budgets.reserveHint", new Config().MinimumFreeSpaceGiB, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum));
                 Assert.Contains("256", Texts.T("setup.positiveLimits"));

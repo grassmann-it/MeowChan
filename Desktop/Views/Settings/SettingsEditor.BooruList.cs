@@ -103,9 +103,8 @@ public partial class SettingsEditor
                 && configuredMin is { } min && configuredMax is { } max && min <= max)
                 (minimum, maximum) = (min, max);
             string range = Texts.T("settings.reader.range", minimum, maximum);
-            string defaultHint = field.Spec.Name == nameof(BooruListLayoutSettings.TagLines)
-                ? Texts.T(BooruListKey + "TagLines.hint")
-                : Texts.T(BooruListKey + "default", field.Spec.Read(BooruListLayoutSettings.Default));
+            string defaultKey = field.Spec.Name == nameof(BooruListLayoutSettings.TagLines) ? "TagLines.hint" : "default";
+            string defaultHint = Texts.T(BooruListKey + defaultKey, field.Spec.Read(BooruListLayoutSettings.Default));
             field.Hint.Text = defaultHint + " " + range;
             AutomationProperties.SetName(field.Input, field.Label.Text);
         }

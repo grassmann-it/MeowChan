@@ -196,7 +196,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupEmptyState.RefreshAutomation();
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
-        SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint");
+        SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint", Config.BandwidthLimiterDefaultMiB, Config.BandwidthLimiterMinimumMiB, Config.BandwidthLimiterMaximumMiB);
         SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
         SetupParallelSafetyHint.Text = Texts.T("setup.parallelSafetyHint");

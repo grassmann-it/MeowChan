@@ -45,11 +45,15 @@ public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
         Assert.Equal(GalleryPlaybackCatalog.OverlayControls, GalleryPlaybackCatalog.AutoHideControls);
         Assert.Contains("300", GalleryPlaybackCatalog.ImageSecondsHelp);
 
+        static string Format(string suffix, string template) => suffix == "imageSecondsHelp"
+            ? string.Format(Texts.Culture, template, new Config().GallerySlideshowSeconds,
+                GalleryPlaybackPreferences.ImageSecondsMinimum, GalleryPlaybackPreferences.ImageSecondsMaximum)
+            : template;
         if (language is "en" or "de")
         {
             var builtIn = language == "en" ? BuiltInCatalog.English : BuiltInCatalog.German;
             foreach (var (suffix, read) in Labels)
-                Assert.Equal(builtIn["settings.galleryPlayback." + suffix], read());
+                Assert.Equal(Format(suffix, builtIn["settings.galleryPlayback." + suffix]), read());
             return;
         }
 
@@ -63,10 +67,10 @@ public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
             string key = "settings.galleryPlayback." + suffix;
             string expected = strings.GetProperty(key).GetString()!;
             Assert.False(string.IsNullOrWhiteSpace(expected));
-            Assert.Equal(expected, read());
+            Assert.Equal(Format(suffix, expected), read());
             // Spanish Manual is intentionally identical to English.
             if (!(language == "es" && suffix == "manual"))
-                Assert.NotEqual(BuiltInCatalog.English[key], read());
+                Assert.NotEqual(Format(suffix, BuiltInCatalog.English[key]), read());
         }
         Assert.Contains("(Untested)", Texts.Languages.Single(info => info.Code == language).NativeName);
     }

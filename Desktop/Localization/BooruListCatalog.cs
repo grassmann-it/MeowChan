@@ -22,7 +22,7 @@ internal static class BooruListCatalog
         ("settings.booruList.invalid.Height", "Preview heights must stay the same or increase from narrow to wide.", "Die Vorschauhöhe muss von schmal bis breit gleich bleiben oder steigen."),
         ("settings.booruList.invalid.Row", "Allow at least {0} DIP above the preview height for commands and borders.", "Für Aktionen und Rahmen muss die Zeilenhöhe mindestens {0} DIP über der Vorschauhöhe liegen."),
         ("settings.booruList.TagLines", "Booru list: tag lines", "Booru-Liste: Tag-Zeilen"),
-        ("settings.booruList.TagLines.hint", "0 (Automatic, default) fits the tag lines to the available space. Set the tag count separately under “Booru: tags per result”.", "0 (Automatisch, Standard) passt die Tag-Zeilen an den verfügbaren Platz an. Die Anzahl der Tags stellst du unter „Booru: Tags je Treffer“ ein."),
+        ("settings.booruList.TagLines.hint", "{0} (Automatic, default) fits the tag lines to the available space. Set the tag count separately under “Booru: tags per result”.", "{0} (Automatisch, Standard) passt die Tag-Zeilen an den verfügbaren Platz an. Die Anzahl der Tags stellst du unter „Booru: Tags je Treffer“ ein."),
         ("booru.ui.result.short.load", "Download", "Laden"),
         ("booru.ui.result.short.again", "Download again", "Erneut laden"),
         ("booru.ui.result.short.cancel", "Cancel", "Abbrechen"),

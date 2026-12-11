@@ -1597,7 +1597,6 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GallerySlideshowSecondsFieldLabel" Text="{Binding GallerySlideshowSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding GallerySlideshowSecondsDefaultHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GallerySlideshowSecondsHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
