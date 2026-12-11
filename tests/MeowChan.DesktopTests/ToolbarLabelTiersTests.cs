@@ -220,4 +220,45 @@ public sealed class ToolbarLabelTiersTests
         (int Step, bool More, string Overflow) State() => (bar.SpaceStep, bar.More!.IsVisible,
             string.Join(",", bar.OverflowHost!.Children.Select(item => item.Name)));
     });
+
+    [Fact]
+    public void TheMeasuredSlotReusesItsFitWhenAMetricInvalidationKeepsTheSameWidths() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ActionToolBar bar = new() { Width = 950, FillAvailableWidth = true, FitToMeasuredSlot = true };
+            Button action = new() { Width = 40, Content = WorkspaceIcons.Create("info") };
+            ToolBar.SetOverflowMode(action, OverflowMode.Never);
+            bar.Items.Add(action);
+            bar.UseLabelPlan(WorkViewPolicy.DownloadsListLabels);
+            Window window = new() { Width = 1000, Height = 160, Content = bar };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                var host = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);
+                Assert.Contains(action, host.Children);
+                double occupied = bar.ProjectedActionWidth;
+                int fits = host.FitPassCount;
+                long revision = bar.LayoutRevision;
+                long inputs = bar.ActionInputsRevision;
+
+                bar.InvalidateActionMetrics();
+                ContextGestures.Settle(window);
+                Assert.True(bar.LayoutRevision > revision);
+                Assert.Equal(inputs, bar.ActionInputsRevision);
+                Assert.True(host.FitPassCount == fits,
+                    $"Metric-only invalidation at {bar.LabelDecisionWidth:F2} DIP, revision {revision} → {bar.LayoutRevision}, "
+                    + $"inputs {inputs}: {host.FitPassCount - fits} extra fits.");
+                Assert.Contains(action, host.Children);
+                Assert.Equal(occupied, bar.ProjectedActionWidth);
+
+                action.Width = 72;
+                ContextGestures.Settle(window);
+                Assert.True(host.FitPassCount > fits);
+                Assert.Contains(action, host.Children);
+                Assert.Equal(72, action.Bounds.Width, precision: 1);
+            }
+            finally { window.Close(); }
+        });
 }

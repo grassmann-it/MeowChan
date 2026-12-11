@@ -280,7 +280,7 @@ public sealed partial class ActionToolBar
     {
         ProjectedActionWidth = measuredWidth;
         if (_actionWidths is not { } widths || DirectHost is not { } host) return false;
-        bool changed = false;
+        ActionWidth[]? measured = null;
         for (int i = 0; i < widths.Length; i++)
         {
             Control item = GeneratedItems[i];
@@ -290,11 +290,12 @@ public sealed partial class ActionToolBar
             ActionWidth actual = WithMeasuredVariant(item, old);
             if (Math.Abs(actual.Text - old.Text) <= ActionToolBarPanel.SlotTolerance
                 && Math.Abs(actual.Icon - old.Icon) <= ActionToolBarPanel.SlotTolerance) continue;
-            widths[i] = actual;
-            changed = true;
+            measured ??= (ActionWidth[])widths.Clone();
+            measured[i] = actual;
         }
-        if (!changed) return false;
+        if (measured == null) return false;
+        _actionWidths = measured;
         _spacePlanKey = null;
-        return changed;
+        return true;
     }
 }

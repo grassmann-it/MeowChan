@@ -756,7 +756,8 @@ public sealed class ActionToolBarPanel : StackPanel
     private bool[] _plannedShown = Array.Empty<bool>();
     private bool[] _plannedLabels = Array.Empty<bool>();
     private readonly ActionOverflowLayout.FitScratch _fitScratch = new();
-    private (double Width, long Revision, double Scale, double Margin, double MoreWidth)? _lastFit;
+    private (double Width, long Revision, long InputsRevision, double Scale, double Margin, double MoreWidth)? _lastFit;
+    private ActionToolBar.ActionWidth[]? _lastFitWidths;
     private (double Width, double HeaderWidth, long InputsRevision)? _popupFit;
     private readonly List<(Control Item, Rect Slot)> _arrangedActions = new();
     private double _fittedWidth;
@@ -1012,10 +1013,21 @@ public sealed class ActionToolBarPanel : StackPanel
     {
         double scale = TopLevel.GetTopLevel(owner)?.RenderScaling ?? 1;
         long revision = owner.LayoutRevision;
+        long inputsRevision = owner.ActionInputsRevision;
         double hysteresis = owner.OverflowHysteresis;
         if (!correctMetrics && _lastFit is { } previous && SameSlot(previous.Width, width)
-            && previous.Revision == revision && previous.Scale == scale
-            && previous.Margin == hysteresis && previous.MoreWidth == moreWidth) return false;
+            && previous.InputsRevision == inputsRevision && previous.Scale == scale
+            && previous.Margin == hysteresis && previous.MoreWidth == moreWidth)
+        {
+            if (previous.Revision == revision) return false;
+            // Docking can restyle a control without moving it or changing its
+            // inline widths. Keep the existing projection if those inputs agree.
+            if (_lastFitWidths is { } fitted && owner.GetActionWidths(scale).AsSpan().SequenceEqual(fitted))
+            {
+                _lastFit = (previous.Width, revision, inputsRevision, scale, hysteresis, moreWidth);
+                return false;
+            }
+        }
         ActionToolBar.ActionWidth[] widths = owner.GetActionWidths(scale);
         owner.LabelDecisionWidth = width;
         EnsureScratch(items.Length);
@@ -1046,7 +1058,8 @@ public sealed class ActionToolBarPanel : StackPanel
                 _overflowed, _order, _preferred, _returning, margin, _fitScratch);
             RestoreSingleIfFits(items, width, margin);
         }
-        _lastFit = (width, revision, scale, hysteresis, moreWidth);
+        _lastFit = (width, revision, inputsRevision, scale, hysteresis, moreWidth);
+        _lastFitWidths = widths;
         return true;
     }
 
