@@ -61,7 +61,6 @@ public partial class ArchivePage
         int request = ++_exportRequest;
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _exportLookupCancellation?.Cancel();
-        _exportLookupCancellation?.Dispose();
         _exportLookupCancellation = cancellation;
         _exportThread = null; _exportMembers = null; _exportClosed = null;
         _exportOrigin = origin; _exportAllResults = true; _exportResolving = true; _exportLoading = true;
