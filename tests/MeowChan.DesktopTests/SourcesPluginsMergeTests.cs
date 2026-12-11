@@ -263,9 +263,10 @@ public sealed class SourcesPluginsMergeTests
             Assert.True(entry.Safety);
             Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Required, entry.For(view)));
         }
-        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("sources.detail.plugin", WorkView.Barebones));
-        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("sources.detail.plugin", WorkView.Simple));
-        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("sources.detail.plugin", WorkView.Advanced));
+        WorkViewEntry pluginDetails = WorkViewPolicy.Get("sources.detail.plugin");
+        Assert.Equal(WorkViewPage.Sources, pluginDetails.Page);
+        Assert.Equal("plugins.details", pluginDetails.CommandId);
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(pluginDetails.Id, view)));
     }
 
     [Fact]
