@@ -427,8 +427,9 @@ public sealed partial class TaggingPage
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
-            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
+            ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
+        panel.UseQuietEmptyState();
         // r93: the shared stage and bar (no compact head in the picture, no card edge, no row of text buttons). ★ stays empty: the tag editor
         // beside or under the stage is this page's own. Gallery = ⤢; Go to post, folder and copy link are in "…" (the picture's menu).
         MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false);

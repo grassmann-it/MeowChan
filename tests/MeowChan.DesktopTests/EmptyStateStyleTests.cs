@@ -55,12 +55,12 @@ public sealed class EmptyStateStyleTests
     }
 
     [Fact]
-    public void TheThemedFormUsesTheDisplayScaleMascotTokenAndThemeLogo()
+    public void TheThemedFormUsesSubtitleTypographyAndTheThemeLogo()
     {
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateMascot}", Setting("Image.workspace-empty-mascot", "Width"));
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateMascot}", Setting("Image.workspace-empty-mascot", "Height"));
-        Assert.Equal("{DynamicResource Workspace.Text.Display}", Setting("TextBlock.workspace-empty-title", "FontSize"));
-        Assert.Equal("{DynamicResource Workspace.LineHeight.Display}", Setting("TextBlock.workspace-empty-title", "LineHeight"));
+        Assert.Equal("{DynamicResource Workspace.Type.Subtitle.Size}", Setting("TextBlock.workspace-empty-title", "FontSize"));
+        Assert.Equal("{DynamicResource Workspace.Type.Subtitle.LineHeight}", Setting("TextBlock.workspace-empty-title", "LineHeight"));
         Assert.Equal("Horizontal", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "Orientation"));
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateCompactWidth}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "MaxWidth"));
         Assert.Equal("{StaticResource Workspace.Space.4}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact > StackPanel.workspace-empty-compact-content", "Spacing"));
@@ -88,8 +88,17 @@ public sealed class EmptyStateStyleTests
         Assert.Contains("ArchiveNoMediaState.Title =", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs")));
         Assert.Contains("UpdateArchiveSelectHint();", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
         Assert.Contains("_emptyState.Title =", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.cs")));
-        Assert.Contains("panel.UseQuietEmptyState();", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs")));
         Assert.Contains("SetupEmptyState.IsCompact = true;", File.ReadAllText(Root("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
+    }
+
+    [Theory]
+    [InlineData("Desktop/Views/Media/MediaPage.Panel.cs")]
+    [InlineData("Desktop/Views/Tagging/TaggingPage.Panel.cs")]
+    public void MediaAndTaggingUseTheSameQuietEmptyTitle(string path)
+    {
+        string source = File.ReadAllText(Root(path));
+        Assert.Contains("EmptyTitleKey = \"emptyState.media.noPicture\"", source);
+        Assert.Contains("panel.UseQuietEmptyState();", source);
     }
 
     [Fact]
@@ -101,7 +110,6 @@ public sealed class EmptyStateStyleTests
         Assert.Equal("{DynamicResource Workspace.Layout.Space.ControlGap}", Setting(state, "Spacing"));
         Assert.Equal("{DynamicResource Workspace.Raised}", Setting(icon, "Background"));
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateIcon}", Setting(icon, "Width"));
-        Assert.Equal("{DynamicResource Workspace.Type.Subtitle.Size}", Setting(state + " TextBlock.workspace-empty-title", "FontSize"));
         Assert.Equal("{DynamicResource Workspace.Type.BodyStrong.Size}",
             Setting("controls|WorkspaceEmptyState.workspace-empty-quiet TextBlock.workspace-empty-title", "FontSize"));
     }

@@ -410,7 +410,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal void UseQuietEmptyState()
     {
-        _emptyState.IconRole = "image";
+        _emptyState.IconOnly = true;
         _emptyState.Classes.AddRange(["workspace-empty-icon-state", "workspace-empty-quiet"]);
     }
 
@@ -830,7 +830,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void LocalizeEmptyState()
     {
         if (!_emptyState.IsVisible || !_showingEmptySelection) return;
-        string? action = EmptyActionKey == null ? null : Texts.T(EmptyActionKey);
+        string? action = EmptyActionKey == null || _emptyState.Classes.Contains("workspace-empty-quiet")
+            ? null : Texts.T(EmptyActionKey);
         _emptyState.Show(Texts.T(_shownEmptyKey ?? EmptyKey), action == null ? null : _emptyAction,
             Texts.T(_shownEmptyTitleKey ?? EmptyTitleKey));
         _emptyAction.Content = action;

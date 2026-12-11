@@ -203,6 +203,7 @@ public partial class ArchivePage
             IsVisible = false, Focusable = true, IsTabStop = false, DecisionKeyContext = "reader", MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
+        sidebar.UseQuietEmptyState();
         if (_largeReader) ReaderHostingStep("sidebar.created");
         PanelResizeGrip splitter = new PanelResizeGrip
         {

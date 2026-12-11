@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -23,7 +24,7 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
     [Theory]
     [InlineData("Right", false)]
     [InlineData("Left", true)]
-    public void ArchiveAndSidebarShareTypographyAndAMidlineAtBothPanelWidths(string side, bool hideMascots) =>
+    public void ArchiveKeepsTheMascotInTheReaderAndUsesTheQuietStageAtEveryWidth(string side, bool hideMascots) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -61,21 +62,25 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                     Assert.True(Assert.IsType<Button>(centre.Action).IsEffectivelyVisible);
                     Assert.Null(preview.Action);
 
-                    Assert.Equal(24, centre.TitleText!.FontSize);
-                    Assert.Equal(centre.TitleText.FontSize, preview.TitleText!.FontSize);
-                    Assert.Equal(centre.TitleText.LineHeight, preview.TitleText.LineHeight);
-                    Assert.Equal(centre.TitleText.FontWeight, preview.TitleText.FontWeight);
+                    Assert.Equal(15, centre.TitleText!.FontSize);
+                    Assert.Equal(20, centre.TitleText.LineHeight);
+                    Assert.Equal(13, preview.TitleText!.FontSize);
+                    Assert.Equal(18, preview.TitleText.LineHeight);
+                    Assert.Equal(FontWeight.SemiBold, centre.TitleText.FontWeight);
+                    Assert.Equal(FontWeight.SemiBold, preview.TitleText.FontWeight);
                     Assert.Equal(13, centre.Sentence!.FontSize);
                     Assert.Equal(centre.Sentence.FontSize, preview.Sentence!.FontSize);
 
                     bool narrow = width < 280;
                     Assert.Equal(narrow, preview.Classes.Contains(WorkspaceEmptyState.NarrowClass));
-                    Assert.Equal(narrow ? 4 : centre.Spacing, preview.Spacing);
-                    Assert.Equal(narrow ? new Thickness(12) : centre.Margin, preview.Margin);
+                    Assert.Equal(8, preview.Spacing);
+                    Assert.Equal(new Thickness(8), preview.Margin);
                     Assert.Equal(64, centre.Mascot!.Width);
-                    Assert.Equal(narrow ? 32 : centre.Mascot.Width, preview.Mascot!.Width);
                     Assert.Equal(!hideMascots, centre.Mascot.IsEffectivelyVisible);
-                    Assert.Equal(!hideMascots, preview.Mascot.IsEffectivelyVisible);
+                    Assert.False(preview.Mascot.IsEffectivelyVisible);
+                    Border icon = Assert.Single(preview.Children.OfType<Border>());
+                    Assert.True(icon.IsEffectivelyVisible);
+                    Assert.Equal(new Size(40, 40), icon.Bounds.Size);
 
                     double centreY = centre.TranslatePoint(new Point(0, centre.Bounds.Height / 2), pane)!.Value.Y;
                     double previewY = preview.TranslatePoint(new Point(0, preview.Bounds.Height / 2), pane)!.Value.Y;
@@ -98,7 +103,7 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
             int requests = 0;
             ReaderMediaSidebar sidebar = new()
             {
-                ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.title", EmptyKey = "emptyState.media.description",
+                ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", EmptyKey = "emptyState.media.description",
                 EmptyActionKey = "emptyState.media.selectFirst"
             };
             sidebar.EmptyActionRequested += (_, _) => requests++;
@@ -117,7 +122,7 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 Image mascot = Assert.IsType<Image>(state.Mascot);
                 Assert.DoesNotContain(WorkspaceEmptyState.NarrowClass, state.Classes);
                 Assert.Equal(64, mascot.Width);
-                Assert.Equal(Texts.T("emptyState.media.title"), state.Title);
+                Assert.Equal(Texts.T("emptyState.media.noPicture"), state.Title);
                 Assert.Equal(Texts.T("emptyState.media.description"), state.Sentence!.Text);
                 Assert.Equal(Texts.T("emptyState.media.description"), sidebar.StatusText);
 
