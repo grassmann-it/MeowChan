@@ -4311,7 +4311,6 @@
     <Style Selector="Border.workspace-card.booru-cursor, Border.booru-tile.booru-cursor">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector=":is(Control).workspace-drop-target"><Setter Property="Opacity" Value="0.65" /></Style>
     <Style Selector="Button.workspace-drop-target /template/ ContentPresenter, ListBoxItem.workspace-drop-target /template/ ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />

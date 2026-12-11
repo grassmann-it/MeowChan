@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Data;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Xaml.Interactions.DragAndDrop;
@@ -21,7 +22,7 @@ internal static class WorkspaceDrag
 
     internal sealed record Offer(object Value, Func<bool> Current, Action<bool>? State = null,
         Func<Visual, Point, Drop?>? ResolveDrop = null);
-    internal sealed record Drop(Control Highlight, Action Commit);
+    internal sealed record Drop(Control Highlight, Action Commit, bool Dim = true);
 
     internal static void Target(Control control, Func<object, Visual, Drop?> resolve) => Targets.Add(control, resolve);
 
@@ -31,15 +32,21 @@ internal static class WorkspaceDrag
         TopLevel? inputRoot = null;
         Window? window = null;
         Control? highlighted = null;
+        IDisposable? highlightOpacity = null;
         bool active = false;
         ManagedDragDropService drag = ManagedDragDropService.Instance;
 
-        void Paint(Control? next)
+        void Paint(Drop? drop)
         {
+            Control? next = drop?.Highlight;
             if (ReferenceEquals(next, highlighted)) return;
+            highlightOpacity?.Dispose();
+            highlightOpacity = null;
             highlighted?.Classes.Remove(Highlight);
             highlighted = next;
             highlighted?.Classes.Add(Highlight);
+            if (drop is { Dim: true })
+                highlightOpacity = drop.Highlight.SetValue(Visual.OpacityProperty, 0.65, BindingPriority.StyleTrigger);
         }
 
         void Finish()
@@ -100,7 +107,7 @@ internal static class WorkspaceDrag
             }
             e.Handled = true;
             drag.Move(point);
-            Paint(Find(point)?.Highlight);
+            Paint(Find(point));
         }
 
         void Release(object? sender, PointerReleasedEventArgs e)
