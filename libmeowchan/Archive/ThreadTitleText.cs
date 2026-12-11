@@ -24,21 +24,33 @@ internal static class ThreadTitleText
     internal static string? OpeningHtml(ResourceId id, IEnumerable<CapturedPost> posts) => OpeningPost(id, posts)?.Html;
 
     /// <summary>
-    /// The one display title of a thread everywhere (downloads, reader, window, gallery, export, info, palette, notifications):
-    /// subject, else the shortened opening text, else "source /board/ number".
+    /// The display title of a thread: subject, shortened visible opening text, or the post number.
     /// </summary>
-    internal static string Display(ResourceId id, string? subject, string? openingPlainText)
-    {
-        if (!string.IsNullOrWhiteSpace(subject)) return subject;
-        string opening = FromPlainText(openingPlainText);
-        return opening.Length > 0 ? opening : $"{id.Source} /{id.Board}/ {id.Thread}";
-    }
+    internal static string Display(ResourceId id, string? subject, string? openingTitle = null, Func<string, string>? formatNumber = null) =>
+        KnownTitle(subject, openingTitle) ?? formatNumber?.Invoke(id.Thread ?? id.Board) ?? "No. " + (id.Thread ?? id.Board);
+
+    internal static string? KnownTitle(string? subject, string? openingTitle) =>
+        !string.IsNullOrWhiteSpace(subject) ? subject : !string.IsNullOrWhiteSpace(openingTitle) ? openingTitle : null;
+
+    // Keep the established sort and type-ahead values, including the old identity string for missing titles.
+    internal static string LegacyIndexTitle(ResourceId id, string? subject, string openingTitle) =>
+        KnownTitle(subject, openingTitle) ?? $"{id.Source} /{id.Board}/ {id.Thread}";
 
     internal static string Display(ArchivedThreadView view)
     {
         ArgumentNullException.ThrowIfNull(view);
         return Display(view.Summary.Id, view.Summary.Title, string.IsNullOrWhiteSpace(view.Summary.Title)
-            ? ArchiveText.PlainText(view.OpeningHtmlForTitle) : null);
+            ? FromHtml(view.OpeningHtmlForTitle) : null);
+    }
+
+    internal static string FromHtml(string? html, bool showSpoilers = false) =>
+        FromVisiblePlainText(ArchiveText.TitlePlainText(html, showSpoilers));
+
+    internal static string FromVisiblePlainText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        return FromPlainText(string.Join(" ", text.Split(['\r', '\n'])
+            .Where(line => !ArchiveText.IsGreentextLine(line.AsSpan().TrimStart()))));
     }
 
     internal static string FromPlainText(string? text)

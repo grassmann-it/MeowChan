@@ -239,7 +239,7 @@ internal sealed class MediaSizeOverviewWindow : Window
         _details.IsVisible = index >= 0 && index < _ranked.Count;
         if (!_details.IsVisible) { _details.Text = null; return; }
         MediaLibrarySizeContent row = _ranked[index];
-        _details.Text = string.Join(Environment.NewLine, new[] { FileName(row), row.Representative.ThreadTitle,
+        _details.Text = string.Join(Environment.NewLine, new[] { FileName(row), ThreadTitlePresentation.ForEntry(row.Representative),
             Size(row.LogicalBytes), row.Sha256 ?? Texts.T("media.sizes.noHash") }.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 }

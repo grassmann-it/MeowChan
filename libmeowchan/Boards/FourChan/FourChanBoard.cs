@@ -119,7 +119,7 @@ public class FourChanBoard : BaseBoard
                 cancellationToken.ThrowIfCancellationRequested();
                 FourChanThread thread = new FourChanThread(this, FourChanParser.ThreadUri(BoardCode, entry.Id));
                 thread.Title = entry.Title ?? string.Empty;
-                thread.CatalogOpeningText = MeowChan.Archive.ArchiveText.PlainText(entry.Text);
+                thread.SetCatalogOpeningHtml(entry.Text);
                 threads.Add(thread);
             }
             cancellationToken.ThrowIfCancellationRequested();

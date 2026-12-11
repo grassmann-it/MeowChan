@@ -49,12 +49,15 @@ public sealed record ThreadSnapshot(ResourceId Id, string Url, string Title, str
     public Archive.ThreadContentStatus? Content { get; init; }
     public ThreadWorkSnapshot? Work { get; init; }
     internal Boards.Base.ThreadEndgame? Endgame { get; init; }
+    internal ThreadTitleSource? DisplayTitleSource { get; init; }
     /// <summary>The latest completed source check observed by this live watch.</summary>
     internal DateTimeOffset? LastCheckAtUtc { get; init; }
     /// <summary>The monitor's next automatic check, set once per check end; null when it is not scheduled.</summary>
     internal DateTimeOffset? NextCheckAtUtc { get; init; }
     public int SelectedMedia => Math.Max(0, KnownMedia - (Content?.ExcludedMedia ?? 0));
 }
+
+internal sealed record ThreadTitleSource(string Subject, string OpeningText, string OpeningTextWithSpoilers);
 
 /// <summary>Durable source, intent, and media work, also available after automatic completion.</summary>
 public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSourceStateValue Source,

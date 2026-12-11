@@ -122,7 +122,7 @@ public partial class MainWindow
             else _postBookmarksDialog.Activate();
             return;
         }
-        PostBookmarksDialog dialog = new(_session, OpenBookmarkedPostAsync);
+        PostBookmarksDialog dialog = new(_session, OpenBookmarkedPostAsync, CurrentMediaPostReadingOptions);
         _postBookmarksDialog = dialog;
         dialog.Closed += (_, _) =>
         {

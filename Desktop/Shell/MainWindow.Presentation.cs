@@ -607,7 +607,7 @@ public partial class MainWindow
         string title, source, sourceDetail, url, directory;
         if (selected is ThreadRow thread)
         {
-            title = string.IsNullOrWhiteSpace(thread.Title) ? "#" + thread.ThreadId : thread.Title;
+            title = DownloadThreadTitle(thread.Snapshot);
             source = thread.BoardLabel + " · #" + thread.ThreadId;
             sourceDetail = thread.HostName + " · " + thread.BoardName + " · #" + thread.ThreadId;
             (url, directory) = (thread.Url, thread.DownloadDirectory);

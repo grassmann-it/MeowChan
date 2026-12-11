@@ -715,6 +715,7 @@ public sealed partial class TaggingPage
         _panelAnnounceTimer?.Stop();
         _panelThrottle.Reset();
         _panelRow = _panelWanted = null;
+        ResetTaggingThreadTitle();
         _panelMediaKey = null;
         _panelFileAvailable = null;
         _panelResizePending = _panelCursorPending = false;
@@ -901,8 +902,8 @@ public sealed partial class TaggingPage
         panel.Describe(string.Empty, row.Name,
             source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty, OpenGallery != null,
             threadPosition: position, savedBytes: entry.Length, mediumKey: key);
-        panel.DescribeMediaHeader(row.SourceText);
-        panel.SetSourceFacts(row.SourceText, null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,
+        DescribeTaggingThreadTitle(panel, row);
+        panel.SetSourceFacts(TaggingQueueView.SourceText(row.Item, _taggingPanelTitle), null, TimestampText.Detail(entry.PostedAt), entry.Length, null, null,
             provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         RefreshPanelActions();
         return position;

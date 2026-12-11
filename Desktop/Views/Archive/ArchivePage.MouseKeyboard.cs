@@ -41,7 +41,7 @@ public partial class ArchivePage
         // are watched there; the sidebar sits beside the pane in the large reader and watches itself (EnsureMediaSidebar).
         ArchiveReaderPane.AddHandler(PointerPressedEvent, OnPostMediumMiddlePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         ArchiveReaderPane.AddHandler(PointerReleasedEvent, OnPostMediumMiddleReleased, RoutingStrategies.Tunnel);
-        TypeAheadSearch.AttachDataGrid(ArchiveThreadTable, row => (row as ArchiveThreadRow)?.TitleOrId,
+        TypeAheadSearch.AttachDataGrid(ArchiveThreadTable, row => (row as ArchiveThreadRow)?.SortTitle,
             source => MainWindow.IsListCommandSource(source, ArchiveThreadTable), ArchiveListAcceptsQuickInput);
     }
 

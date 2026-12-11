@@ -82,6 +82,7 @@ public partial class ArchivePage
         ResourceId? open = _thread?.Summary.Id;
         bool before = open != null && _postFilter.IsActive(open);
         _postFilter.Update(snapshot);
+        RefreshArchiveTitleRules();
         if (before || open != null && _postFilter.IsActive(open))
         {
             ValidateReaderReference();

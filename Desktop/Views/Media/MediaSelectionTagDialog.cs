@@ -210,7 +210,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     {
         MediaLibraryEntry entry = candidate.Entry;
         string where = Texts.T("media.filter.boardOfSource", entry.Thread.Board, entry.Thread.Source) + " · "
-            + (string.IsNullOrWhiteSpace(entry.ThreadTitle) ? "#" + entry.Thread.Thread : entry.ThreadTitle);
+            + ThreadTitlePresentation.Display(entry.Thread, entry.ThreadTitle);
         string text = (entry.Name ?? entry.MediaId ?? string.Empty) + " · " + where;
         return candidate.Block switch
         {

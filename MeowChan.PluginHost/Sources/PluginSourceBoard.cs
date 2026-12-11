@@ -67,23 +67,25 @@ internal sealed class PluginSourceBoard : BaseBoard
                             || kind != SourceResourceKind.Thread || board != BoardCode || id != reference.Id.ThreadId)
                             throw new PluginWorkerException("invalid_source_result", "Catalog URL does not match its declared thread identity.");
                         string title = reference.Title ?? string.Empty;
-                        string opening = reference.OpeningTextFormat == SourceTextFormat.Html
-                            ? ArchiveText.PlainText(reference.OpeningText) : reference.OpeningText ?? string.Empty;
+                        string? openingHtml = reference.OpeningTextFormat == SourceTextFormat.Html ? reference.OpeningText : null;
+                        string opening = openingHtml == null ? reference.OpeningText ?? string.Empty : ArchiveText.PlainText(openingHtml);
                         // A known reference with identical catalog facts keeps its instance (the 304 path does the
                         // same); a new or changed reference becomes a fresh thread object.
                         PluginSourceThread thread;
                         if (_lastCatalogEntries != null && _lastCatalogEntries.TryGetValue(id, out CatalogEntry known)
-                            && known.Canonical == canonical && known.Title == title && known.OpeningText == opening)
+                            && known.Canonical == canonical && known.Title == title && known.OpeningText == opening
+                            && known.OpeningHtml == openingHtml)
                         {
                             thread = known.Thread;
                             Interlocked.Increment(ref _reusedCatalogThreads);
                         }
                         else
                         {
-                            thread = new PluginSourceThread(this, id, canonical!) { Title = title, CatalogOpeningText = opening };
+                            thread = new PluginSourceThread(this, id, canonical!) { Title = title };
+                            thread.SetCatalogOpeningText(opening, openingHtml);
                             Interlocked.Increment(ref _builtCatalogThreads);
                         }
-                        entries[id] = new CatalogEntry(canonical!, title, opening, thread);
+                        entries[id] = new CatalogEntry(canonical!, title, opening, openingHtml, thread);
                         threads.Add(thread);
                     }
                     _lastCatalogEntries = entries;
@@ -146,7 +148,7 @@ internal sealed class PluginSourceBoard : BaseBoard
         }
     }
 
-    private readonly record struct CatalogEntry(Uri Canonical, string Title, string OpeningText, PluginSourceThread Thread);
+    private readonly record struct CatalogEntry(Uri Canonical, string Title, string OpeningText, string? OpeningHtml, PluginSourceThread Thread);
 
     private static bool SameHttpValidators(SourceValidators? left, SourceValidators right)
         => left is { } reported && (right.EntityTag != null || right.LastModified != null)

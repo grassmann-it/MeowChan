@@ -149,8 +149,8 @@ public sealed partial class MediaPage
             _tagMode.SelectedIndex = tagMatch == ArchiveTagMatch.Any ? 1 : 0;
             _terms.Clear();
             _terms.AddRange(terms.Where(term => term.Field is not (MediaFilterField.Name or MediaFilterField.In)));
-            _threadTitle = thread is null ? null : _snapshot?.Entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle
-                ?? "#" + thread.Thread;
+            _threadTitle = thread is null ? null : ThreadTitlePresentation.Display(thread,
+                _snapshot?.Entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle);
             SyncFilterControls();
         }
         finally { _localizing = false; }

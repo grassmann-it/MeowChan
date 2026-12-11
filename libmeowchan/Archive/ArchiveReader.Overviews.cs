@@ -19,6 +19,7 @@ public sealed record ArchiveThreadPreview(ResourceId Id, string? FirstPostId,
     /// The text of the post whose ID equals the thread ID. A partial archive without that post leaves this empty.
     /// </summary>
     public string OpeningText { get; init; } = string.Empty;
+    internal string VisibleOpeningTitle { get; init; } = string.Empty;
 
     /// <summary>The preview post's attachments by position (ascending); empty when it has none.</summary>
     public IReadOnlyList<CapturedAttachment> Attachments { get; init; } =
@@ -38,22 +39,29 @@ public sealed partial class ArchiveReader
     /// This never reads media directories, manifests, files or the network.
     /// </summary>
     public Task<IReadOnlyDictionary<ResourceId, ArchiveThreadPreview>> ReadThreadPreviewsAsync(
-        IReadOnlyList<ResourceId> ids, CancellationToken cancellationToken = default)
+        IReadOnlyList<ResourceId> ids, CancellationToken cancellationToken = default) =>
+        ReadThreadPreviewsAsync(ids, titleThreads: null, showTitleSpoilers: false, cancellationToken);
+
+    internal Task<IReadOnlyDictionary<ResourceId, ArchiveThreadPreview>> ReadThreadPreviewsAsync(
+        IReadOnlyList<ResourceId> ids, IReadOnlySet<ResourceId>? titleThreads, bool showTitleSpoilers, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ids);
         if (ids.Count > MaximumPreviewCount) throw new ArgumentOutOfRangeException(nameof(ids));
         foreach (ResourceId id in ids) ArchiveValidation.ValidateId(id);
-        return ReadAsync((connection, transaction) => ReadPreviews(connection, transaction, ids, cancellationToken), cancellationToken);
+        return ReadAsync((connection, transaction) => ReadPreviews(connection, transaction, ids, titleThreads,
+            showTitleSpoilers, cancellationToken), cancellationToken);
     }
 
     private static IReadOnlyDictionary<ResourceId, ArchiveThreadPreview> ReadPreviews(
-        SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ResourceId> ids, CancellationToken cancellationToken)
+        SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ResourceId> ids,
+        IReadOnlySet<ResourceId>? titleThreads, bool showTitleSpoilers, CancellationToken cancellationToken)
     {
         Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
         int version = ArchiveSql.GetPragma(connection, "user_version", transaction);
         // Decimal sources can share ordinals across posts. Their text IDs do not sort in numeric order.
         using SqliteCommand postCommand = ArchiveSql.Command(connection, transaction, """
-            SELECT p.post, substr(p.html,1,8192)
+            SELECT p.post, substr(p.html,1,8192),
+                CASE WHEN $title AND p.post=t.thread AND (p.fields & $htmlField) != 0 THEN p.html END
             FROM archive_threads t
             LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread
                 AND p.post=COALESCE(
@@ -67,6 +75,8 @@ public sealed partial class ArchiveReader
         postCommand.Parameters.Add("$source", SqliteType.Text);
         postCommand.Parameters.Add("$board", SqliteType.Text);
         postCommand.Parameters.Add("$thread", SqliteType.Text);
+        postCommand.Parameters.Add("$title", SqliteType.Integer);
+        postCommand.Parameters.AddWithValue("$htmlField", (int)PostFieldPresence.Html);
         postCommand.Prepare();
         using SqliteCommand attachmentCommand = ArchiveSql.Command(connection, transaction, """
             SELECT position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5
@@ -86,12 +96,14 @@ public sealed partial class ArchiveReader
         {
             cancellationToken.ThrowIfCancellationRequested();
             SetId(postCommand, id);
+            postCommand.Parameters["$title"].Value = titleThreads?.Contains(id) == true;
             using SqliteDataReader post = postCommand.ExecuteReader();
             if (!post.Read()) continue;
             string? postId = post.IsDBNull(0) ? null : post.GetString(0);
             string text = post.IsDBNull(1) ? "" : ArchiveText.PlainText(post.GetString(1)).Trim();
             if (text.Length > MaximumPreviewTextLength)
                 text = text[..MaximumPreviewTextLength].TrimEnd();
+            string title = post.IsDBNull(2) ? string.Empty : ThreadTitleText.FromHtml(post.GetString(2), showTitleSpoilers);
             post.Close();
 
             List<CapturedAttachment> attachments = new();
@@ -115,6 +127,7 @@ public sealed partial class ArchiveReader
             }
             previews[id] = new ArchiveThreadPreview(id, postId, text, attachments.Count > 0 ? attachments[0] : null)
                 { Attachments = attachments.ToArray(),
+                    VisibleOpeningTitle = title,
                     OpeningText = postId != null && string.Equals(postId, id.Thread, StringComparison.Ordinal) ? text : string.Empty };
         }
         return new ReadOnlyDictionary<ResourceId, ArchiveThreadPreview>(previews);

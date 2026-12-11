@@ -24,7 +24,18 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
     public bool HasPreviewAttachment => PreviewAttachment != null;
     public string Title => Summary.Title;
-    public string TitleOrId => ThreadTitleText.Display(Summary.Id, Title, OpeningText);
+    public string TitleOrId => ThreadTitlePresentation.Display(Summary.Id, Title, OpeningTitle);
+    public string SortTitle => ThreadTitleText.LegacyIndexTitle(Summary.Id, Title,
+        string.IsNullOrWhiteSpace(Title) ? ThreadTitleText.FromPlainText(OpeningText) : string.Empty);
+    internal string OpeningTitle { get; set; } = string.Empty;
+
+    internal void UpdateOpeningTitle(string? title)
+    {
+        title ??= string.Empty;
+        if (OpeningTitle == title) return;
+        OpeningTitle = title;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TitleOrId)));
+    }
     public string Identity => Summary.Id.Source + " /" + Summary.Id.Board + "/ · " + Summary.Id.Thread;
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")
         : Texts.Count("archive.postsCount", Summary.PostCount);

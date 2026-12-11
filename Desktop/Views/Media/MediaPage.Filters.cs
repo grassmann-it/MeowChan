@@ -575,7 +575,7 @@ public sealed partial class MediaPage
     internal void FilterToThread(ResourceId thread, string title)
     {
         ArgumentNullException.ThrowIfNull(thread);
-        _threadTitle = string.IsNullOrWhiteSpace(title) ? "#" + thread.Thread : title;
+        _threadTitle = ThreadTitlePresentation.Display(thread, title);
         EditTerms(terms => MediaFilterTermSet.With(terms, MediaFilterTerm.InThread(thread)));
     }
 

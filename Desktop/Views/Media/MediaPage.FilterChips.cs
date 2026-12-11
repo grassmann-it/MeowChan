@@ -171,7 +171,7 @@ public sealed partial class MediaPage
                 return (person, null);
             case MediaFilterField.Thread:
                 string title = BooruMediaIdentity.TryGetPostKey(term.Resource, out var post) ? BooruText.SavedPostLabel(post)
-                    : _threadTitle ?? "#" + term.Value;
+                    : _threadTitle ?? Texts.T("reader.postNumber", term.Value);
                 return (Texts.T("media.filter.threadChip", title), null);
             case MediaFilterField.Threads when term.ThreadSet != null:
                 // The results of an Archive search or the threads picked in a list, handed over as a set (MediaPage.ThreadSet.cs).

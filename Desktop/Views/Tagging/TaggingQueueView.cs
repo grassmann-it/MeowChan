@@ -23,13 +23,13 @@ internal sealed record TaggingQueueRow(TagQueueItem Item, int Index, bool Next, 
     internal string SourceText => TaggingQueueView.SourceText(Item);
     internal string StateText => TaggingQueueView.StateText(Item.State);
     /// <summary>All table values, used as the keyboard/screen-reader detail when a narrow cell trims its visible text.</summary>
-    internal string AccessibleDetails(int? tagCount)
+    internal string AccessibleDetails(int? tagCount, string? sourceText = null)
     {
         string tags = tagCount is { } count ? count.ToString("N0", Texts.Culture) : Texts.T("tagging.page.tags.unknown");
         return string.Join(", ",
             Texts.T("tagging.page.col.kind") + ": " + KindText,
             Texts.T("tagging.page.col.name") + ": " + Name,
-            Texts.T("tagging.page.col.source") + ": " + SourceText,
+            Texts.T("tagging.page.col.source") + ": " + (sourceText ?? SourceText),
             Texts.T("tagging.page.col.group") + ": " + GroupText,
             Texts.T("tagging.page.col.tags") + ": " + tags,
             Texts.T("tagging.page.col.state") + ": " + StateText);
@@ -288,13 +288,13 @@ internal static class TaggingQueueView
     });
 
     /// <summary>Own imports and provider media by their name; a chan thread as source · /board/ · thread.</summary>
-    internal static string SourceText(TagQueueItem item)
+    internal static string SourceText(TagQueueItem item, string? loadedTitle = null)
     {
         ResourceId thread = item.Thread;
         if (ManualImportIdentity.IsImportThread(thread)) return Texts.T("import.media.source");
         if (BooruMediaIdentity.IsBooruThread(thread)) return Texts.T("booru.media.source");
         string board = string.IsNullOrEmpty(thread.Board) ? string.Empty : " · /" + thread.Board + "/";
-        string number = string.IsNullOrEmpty(thread.Thread) ? string.Empty : " · " + thread.Thread;
-        return thread.Source + board + number;
+        string title = string.IsNullOrEmpty(thread.Thread) ? string.Empty : " · " + ThreadTitlePresentation.Display(thread, loadedTitle);
+        return thread.Source + board + title;
     }
 }

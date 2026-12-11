@@ -48,7 +48,8 @@ public sealed partial class MediaPage
         MediaOccurrencesWindow window = new(tile, OccurrenceTags, entry => entry.PostId != null && ShowInThread != null,
             entry => OpenActions.Start(() => ShowOccurrenceInThreadAsync(entry), "media.occurrences.thread"), entry => ProviderFindings(catalog, entry),
             FolderVersionNoticeOf, SourceTagsReader(tile), entry =>
-                new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, SafeReadBooruCatalog).Allows(entry));
+                new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, SafeReadBooruCatalog).Allows(entry),
+            readThreadTitle: ReadMediaThreadTitleAsync);
         _occurrences = window;
         window.Closed += (_, _) => { if (ReferenceEquals(_occurrences, window)) _occurrences = null; };
         if (_owner != null) window.Show(_owner); else window.Show();
