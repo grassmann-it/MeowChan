@@ -18,6 +18,7 @@ internal static class ProcessEntry
         if (args is [WorkerSwitch, ..]) return WorkerEntry.RunAsync().GetAwaiter().GetResult();
         if (args is [CompilerSwitch, ..]) return RunCompiler(args[1..]);
         if (args is [VideoToolSwitch, ..]) return YtDlpDownload.RunPosixTool(args[1..]);
+        LinuxMallocPolicy.Apply();
         return Program.Main(args);
     }
 

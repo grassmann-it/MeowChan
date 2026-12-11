@@ -149,6 +149,7 @@ internal static class VideoPosterDecoder
         private VerifiedVideoFile? _nativeFile;
         private Media? _media;
         private MediaPlayer? _player;
+        private readonly VlcEventSubscriptions _playerEvents = new();
         private GCHandle _root;
         private readonly TaskCompletionSource<Frame> _frame = new(TaskCreationOptions.RunContinuationsAsynchronously);
         // Keyed by the aligned pixel address. Retain all formats until player disposal joins
@@ -176,7 +177,11 @@ internal static class VideoPosterDecoder
             _diagnostics = diagnostics;
             _fastSeek = fastSeek;
             _sourcePixels = sourcePixels;
-            if (_diagnostics != null) _diagnostics.ReadCleanup = () => _cleanupWatch.Evidence;
+            if (_diagnostics != null)
+            {
+                VideoCleanupWatch cleanupWatch = _cleanupWatch;
+                _diagnostics.ReadCleanup = () => cleanupWatch.Evidence;
+            }
             _format = Format;
             _cleanup = _ => { }; // Format allocations are released together after native teardown.
             _lock = Lock;
@@ -243,14 +248,21 @@ internal static class VideoPosterDecoder
             if (_start > TimeSpan.Zero)
                 _media.AddOption(":start-time=" + _start.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
             MarkPhase("configure player callbacks");
-            _player = new MediaPlayer(_engine);
+            var player = new MediaPlayer(_engine);
+            _player = player;
             // A root independent of this async call remains until native release joins callbacks.
             _root = GCHandle.Alloc(this);
-            NativeVideoRuntime.SetMemoryVideoCallbacks(_player, _format, _cleanup, _lock, _unlock, _display);
-            _player.EncounteredError += OnError;
-            _player.EndReached += OnEnd;
+            NativeVideoRuntime.SetMemoryVideoCallbacks(player, _format, _cleanup, _lock, _unlock, _display);
+            _playerEvents.Attach<EventArgs>(h => player.EncounteredError += h, h => player.EncounteredError -= h, OnError);
+            _playerEvents.Attach<EventArgs>(h => player.EndReached += h, h => player.EndReached -= h, OnEnd);
             if (durationObserved != null)
-                _player.LengthChanged += (_, e) => { if (e.Length > 0) durationObserved(e.Length); };
+            {
+                EventHandler<MediaPlayerLengthChangedEventArgs> onLength = (_, e) =>
+                {
+                    if (e.Length > 0) durationObserved(e.Length);
+                };
+                _playerEvents.Attach(h => player.LengthChanged += h, h => player.LengthChanged -= h, onLength);
+            }
         }
         internal async Task<Frame> ReadAsync(CancellationToken token)
         {
@@ -412,6 +424,11 @@ internal static class VideoPosterDecoder
                     _cleanupWatch.Phase("native-stop");
                     try { player.Stop(); }
                     catch (Exception) { /* A successful Dispose can still join all callbacks. */ }
+                }
+                _cleanupWatch.Phase("events-detach");
+                _playerEvents.DetachAll();
+                if (player != null)
+                {
                     _cleanupWatch.Phase("player-dispose");
                     player.Dispose(); _player = null;
                 }

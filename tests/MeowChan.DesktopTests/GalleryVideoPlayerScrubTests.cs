@@ -47,7 +47,8 @@ public sealed class GalleryVideoPlayerScrubTests
         Assert.Contains("internal event Action<TimeSpan?>? DurationChanged;", source);
         Assert.Contains("_length = 0; DurationChanged?.Invoke(null); UpdateTime(0);", source);
         Assert.Contains("DurationChanged?.Invoke(TimeSpan.FromMilliseconds(args.Length));", source);
-        Assert.Contains("player.LengthChanged += (_, args) => PostPlayer(() =>", source);
+        Assert.Contains("void OnLengthChanged(object? sender, MediaPlayerLengthChangedEventArgs args) => PostPlayer(() =>", source);
+        Assert.Contains("h => ownedPlayer.LengthChanged += h, h => ownedPlayer.LengthChanged -= h, OnLengthChanged", source);
         Assert.Contains("void PostPlayer(Action update) => Post(generation, () => { if (CurrentPlayer()) update(); });", source);
     }
 

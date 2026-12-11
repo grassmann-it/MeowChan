@@ -470,6 +470,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         VerifiedVideoFile? NativeFile, SoftwareVideoSurface? Surface, CancellationToken Token,
         GalleryEntry Entry, bool Automatic, VideoDecodeFailure? Fallback, uint Codec)
     {
+        internal readonly VlcEventSubscriptions Events = new();
         internal bool MarkerArmed;
         internal volatile bool Retired;
         internal VideoStartupWatch? Probe;
@@ -943,6 +944,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         if (!IsCurrent(generation)) return;
         Stream? stream = null; MediaInput? input = null; Media? media = null; MediaPlayer? player = null;
         VerifiedVideoFile? nativeFile = null; SoftwareVideoSurface? surface = null;
+        Playback? startingPlayback = null;
         bool automatic = false;
         uint codec = 0;
         Media OpenMedia(LibVLC engine, bool isoBaseMedia)
@@ -1049,12 +1051,14 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             }
             _lifetime.Cleanup.Owns("native operation, player/drawable, callback roots, media/input, verified stream, native file, engine");
             MediaPlayer ownedPlayer = player;
+            Playback playback = startingPlayback = new(generation, ownedPlayer, media, input, stream, nativeFile, surface,
+                token, entry, automatic, fallback, codec);
             SoftwareVideoSurface? surfaceForEvents = surface;
             bool CurrentPlayer() => IsCurrentPlayer(ownedPlayer, generation);
             void PostPlayer(Action update) => Post(generation, () => { if (CurrentPlayer()) update(); });
             void PostPlayerIntent(Action<VideoPlaybackIntentStamp> update) =>
                 PostIntent(generation, intent => { if (CurrentPlayer()) update(intent); });
-            player.Playing += (_, _) =>
+            void OnPlaying(object? sender, EventArgs args)
             {
                 if (!CurrentPlayer()) return;
                 // Native pause and resume acknowledgements are ordered on the input
@@ -1077,8 +1081,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     if (!VideoRates.Same(_rate, VideoRates.Normal)) ApplyRate();
                     if (!_hoverPreview) RequestAudioTrackRefresh(generation, ownedPlayer);
                 });
-            };
-            player.Paused += (_, _) =>
+            }
+            void OnPaused(object? sender, EventArgs args)
             {
                 if (!CurrentPlayer() || _intent.Current.Mode != VideoPlaybackMode.Paused) return;
                 surfaceForEvents?.PauseCapture();
@@ -1089,20 +1093,20 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     StopPlaybackTimers();
                     RefreshTransportPresentation();
                 });
-            };
-            player.Stopped += (_, _) => PostPlayerIntent(intent =>
+            }
+            void OnStopped(object? sender, EventArgs args) => PostPlayerIntent(intent =>
             {
                 if (intent.Mode != VideoPlaybackMode.Stopped) return;
                 _isPlaying = false; if (!_ended) UpdateTime(0); RefreshTransportPresentation();
             });
-            player.SeekableChanged += (_, args) => PostPlayer(() =>
+            void OnSeekableChanged(object? sender, MediaPlayerSeekableChangedEventArgs args) => PostPlayer(() =>
             {
                 _knownSeekable |= args.Seekable != 0;
                 _canSeek = args.Seekable != 0 || (_ended && _knownSeekable);
                 _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
                 SeekToInitialPlaybackPosition();
             });
-            player.LengthChanged += (_, args) => PostPlayer(() =>
+            void OnLengthChanged(object? sender, MediaPlayerLengthChangedEventArgs args) => PostPlayer(() =>
             {
                 // The verified local medium has not changed; terminal input teardown may
                 // report zero. Keep its last known duration until the next Show resets it.
@@ -1115,7 +1119,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 RenderTime(); _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
                 SeekToInitialPlaybackPosition();
             });
-            player.TimeChanged += (_, args) =>
+            void OnTimeChanged(object? sender, MediaPlayerTimeChangedEventArgs args)
             {
                 if (_hoverPreview || !CurrentPlayer() || _intent.Current.Mode != VideoPlaybackMode.Playing) return;
                 long revision = _timeline.Revision;
@@ -1130,8 +1134,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     if (_sourceSize == null) RequestNativeSize(generation, ownedPlayer);
                     if (_audioProbe.Tick()) _ = RefreshAudioStateAsync(generation, ownedPlayer);
                 });
-            };
-            void TrackChanged()
+            }
+            void OnTrackChanged(object? sender, EventArgs args)
             {
                 if (_hoverPreview || !CurrentPlayer()) return;
                 // Invalidate before requesting: a probe in flight may have read the old track list.
@@ -1139,10 +1143,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 _ = RefreshAudioStateAsync(generation, ownedPlayer);
                 RequestAudioTrackRefresh(generation, ownedPlayer);
             }
-            player.ESAdded += (_, _) => TrackChanged();
-            player.ESDeleted += (_, _) => TrackChanged();
-            player.ESSelected += (_, _) => TrackChanged();
-            player.EndReached += (_, _) =>
+            void OnEndReached(object? sender, EventArgs args)
             {
                 if (!CurrentPlayer()) return;
                 surfaceForEvents?.StopCapture();
@@ -1175,10 +1176,32 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 if (automatic && (surfaceForEvents == null || surfaceForEvents.CapturedFrames == 0))
                     _ = Task.Run(() => CheckEarlyEndAsync(ownedPlayer, generation, intent, PublishEnd));
                 else PublishEnd();
-            };
-            player.EncounteredError += (_, _) => QueueDecodeFailure(ownedPlayer, generation, VideoDecodeFailure.BackendError);
+            }
+
+            playback.Events.Attach<EventArgs>(
+                h => ownedPlayer.Playing += h, h => ownedPlayer.Playing -= h, OnPlaying);
+            playback.Events.Attach<EventArgs>(
+                h => ownedPlayer.Paused += h, h => ownedPlayer.Paused -= h, OnPaused);
+            playback.Events.Attach<EventArgs>(
+                h => ownedPlayer.Stopped += h, h => ownedPlayer.Stopped -= h, OnStopped);
+            playback.Events.Attach<MediaPlayerSeekableChangedEventArgs>(
+                h => ownedPlayer.SeekableChanged += h, h => ownedPlayer.SeekableChanged -= h, OnSeekableChanged);
+            playback.Events.Attach<MediaPlayerLengthChangedEventArgs>(
+                h => ownedPlayer.LengthChanged += h, h => ownedPlayer.LengthChanged -= h, OnLengthChanged);
+            playback.Events.Attach<MediaPlayerTimeChangedEventArgs>(
+                h => ownedPlayer.TimeChanged += h, h => ownedPlayer.TimeChanged -= h, OnTimeChanged);
+            playback.Events.Attach<MediaPlayerESAddedEventArgs>(
+                h => ownedPlayer.ESAdded += h, h => ownedPlayer.ESAdded -= h, OnTrackChanged);
+            playback.Events.Attach<MediaPlayerESDeletedEventArgs>(
+                h => ownedPlayer.ESDeleted += h, h => ownedPlayer.ESDeleted -= h, OnTrackChanged);
+            playback.Events.Attach<MediaPlayerESSelectedEventArgs>(
+                h => ownedPlayer.ESSelected += h, h => ownedPlayer.ESSelected -= h, OnTrackChanged);
+            playback.Events.Attach<EventArgs>(
+                h => ownedPlayer.EndReached += h, h => ownedPlayer.EndReached -= h, OnEndReached);
+            playback.Events.Attach<EventArgs>(
+                h => ownedPlayer.EncounteredError += h, h => ownedPlayer.EncounteredError -= h,
+                (_, _) => QueueDecodeFailure(ownedPlayer, generation, VideoDecodeFailure.BackendError));
             token.ThrowIfCancellationRequested();
-            Playback playback = new(generation, player, media, input, stream, nativeFile, surface, token, entry, automatic, fallback, codec);
             _playback = playback;
             player = null; media = null; input = null; stream = null; nativeFile = null; surface = null;
             await Dispatcher.UIThread.InvokeAsync(() =>
@@ -1204,7 +1227,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             // Even a partially constructed player retains its verified input until native release returns.
             if (player != null)
             {
-                _playback = new Playback(generation, player, media!, input, stream!, nativeFile, surface, token, entry, automatic, fallback, codec);
+                _playback = startingPlayback ?? new Playback(generation, player, media!, input, stream!, nativeFile, surface,
+                    token, entry, automatic, fallback, codec);
                 await ClearPlaybackAsync(generation).ConfigureAwait(false);
             }
             else
@@ -1357,14 +1381,16 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 void Playing(object? sender, EventArgs args) => ready.TrySetResult();
                 void Error(object? sender, EventArgs args) => ready.TrySetException(new InvalidOperationException("Video seek replay failed."));
-                player.Playing += Playing; player.EncounteredError += Error;
+                var readinessEvents = new VlcEventSubscriptions();
                 try
                 {
+                    readinessEvents.Attach<EventArgs>(h => player.Playing += h, h => player.Playing -= h, Playing);
+                    readinessEvents.Attach<EventArgs>(h => player.EncounteredError += h, h => player.EncounteredError -= h, Error);
                     if (!PlayCurrent(playback, Current)) return;
                     if (!IsCurrent(request.Generation)) return;
                     await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), playback.Token).ConfigureAwait(false);
                 }
-                finally { player.Playing -= Playing; player.EncounteredError -= Error; }
+                finally { readinessEvents.DetachAll(); }
                 if (!IsCurrent(request.Generation)) return;
                 if (_intent.Current.Mode == VideoPlaybackMode.Stopped) { StopNative(playback); return; }
                 if (_intent.Current.Mode == VideoPlaybackMode.Paused) player.SetPause(true);
@@ -1661,6 +1687,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             playback.Player.Stop();
             // A throwing Stop gives no proof that drawable users joined. Retain the owner and
             // fault the shared drain in that case; do not detach or retry release speculatively.
+            _lifetime.Cleanup.Phase("events-detach");
+            playback.Events.DetachAll();
             _lifetime.Cleanup.Phase("drawable-detach");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
