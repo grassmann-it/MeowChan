@@ -6546,7 +6546,7 @@
     "reader.sidebar.compact": "メディア",
     "command.reader.sidebar.previous-media": "投稿の前のメディア",
     "command.reader.sidebar.next-media": "投稿の次のメディア",
-    "reader.sidebar.title": "投稿のメディア",
+    "reader.sidebar.title": "メディアサイドバー",
     "reader.sidebar.close": "メディアサイドバーを閉じる",
     "reader.sidebar.open": "ギャラリーで開く",
     "thread.media.total": "スレッドの添付ファイル：{0} 件",

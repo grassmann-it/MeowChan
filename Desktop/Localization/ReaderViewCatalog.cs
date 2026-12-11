@@ -36,7 +36,7 @@ internal static class ReaderViewCatalog
         ("archive.reader.continue", "Continue in the large reader", "Im großen Reader weiterlesen"),
         ("command.reader.sidebar.previous-media", "Previous media of the post", "Voriges Medium des Posts"),
         ("command.reader.sidebar.next-media", "Next media of the post", "Nächstes Medium des Posts"),
-        ("reader.sidebar.title", "Post media", "Medien des Posts"),
+        ("reader.sidebar.title", "Media sidebar", "Medienleiste"),
         ("reader.sidebar.close", "Close media sidebar", "Medienleiste schließen"),
         ("reader.sidebar.open", "Open in gallery", "In der Galerie öffnen"),
         ("reader.sidebar.position", "{0} of {1}", "{0} von {1}"),

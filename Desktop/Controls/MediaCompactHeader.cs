@@ -128,10 +128,10 @@ internal sealed class MediaCompactHeader : Grid
         _title.Classes.Add("media-post-file-title");
         _title.TextWrapping = TextWrapping.NoWrap;
         _title.TextTrimming = TextTrimming.CharacterEllipsis;
-        _title.VerticalAlignment = VerticalAlignment.Center;
         Meta.TextTrimming = TextTrimming.CharacterEllipsis;
         _metadata.VerticalAlignment = VerticalAlignment.Top;
         Position.IsVisible = false;
+        UpdateStageMetadata();
         ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
         ColumnDefinitions[1].Width = new GridLength(0);
         _title.MinWidth = 0;
@@ -241,6 +241,9 @@ internal sealed class MediaCompactHeader : Grid
         Meta.IsVisible = !string.IsNullOrEmpty(Meta.Text);
         ToolTip.SetTip(Meta, Meta.Text);
         AutomationProperties.SetName(Meta, Meta.Text);
+        bool hasSecondLine = _stageStatus?.IsVisible == true || Meta.IsVisible || _origin.IsVisible;
+        SetRowSpan(_title, hasSecondLine ? 1 : 2);
+        _title.VerticalAlignment = hasSecondLine ? VerticalAlignment.Bottom : VerticalAlignment.Center;
     }
 
     internal void ShowStageStatus(string text)
