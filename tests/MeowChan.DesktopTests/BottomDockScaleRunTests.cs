@@ -22,7 +22,7 @@ namespace MeowChan.DesktopTests;
 /// guard host overhead. The native Downloads scale smoke measures the product path and rendered frames.
 /// </summary>
 [Collection("Localization")]
-public sealed class BottomDockScaleRunTests
+public sealed class BottomDockScaleRunTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const int PostCount = 1_000;
     private const int MediaPerPost = 3;
@@ -32,19 +32,22 @@ public sealed class BottomDockScaleRunTests
     [Fact]
     public void SyntheticHostFirstImageWithin100MsAndScrollLayoutWithin50Ms()
     {
+        Stopwatch cold = Stopwatch.StartNew();
         Show((window, host, run) =>
         {
+            output.WriteLine($"Cold window {cold.Elapsed.TotalMilliseconds:F1} ms");
             run.SetOpenPost("post-0000");
             Stopwatch first = Stopwatch.StartNew();
             host.Open();
             PumpUntil(() => run.Shown > 0, TimeSpan.FromSeconds(5), "the first dock thumbnail");
             double firstImageMs = first.Elapsed.TotalMilliseconds;
-            Assert.True(firstImageMs <= 100, $"Messlatte erstes Bild: {firstImageMs:0.0} ms > 100 ms.");
 
             double worstMs = MeasureScrollRun(window, run.PostsList!, PostCount);
             host.SelectTab("media");
             Settle(window);
             worstMs = Math.Max(worstMs, MeasureScrollRun(window, run.MediaList!, MediaCount));
+            output.WriteLine($"First image {firstImageMs:F1} ms, worst scroll {worstMs:F1} ms");
+            Assert.True(firstImageMs <= 100, $"Messlatte erstes Bild: {firstImageMs:0.0} ms > 100 ms.");
             Assert.True(worstMs <= 50, $"Messlatte Scrollen: {worstMs:0.0} ms > 50 ms.");
         });
     }
