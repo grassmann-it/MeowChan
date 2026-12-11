@@ -31,7 +31,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
     public void ModifiedRowShowsIndicatorAndInlineResetRestoresDefault() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        Config config = new() { RecheckTimer = 180, AdaptiveRecheckEnabled = false };
+        Config config = new() { RecheckTimer = 180 };
         Config defaults = new();
         using SettingsEditor editor = new(config) { IsAvailable = true };
         Window window = new() { Width = 1100, Height = 850, Content = editor, Classes = { MotionPolicy.OffClass } };
@@ -184,7 +184,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
     public void ModifiedOnlyFilterPreservesConditionalRowsAndRefreshesOnLanguageChange() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        Config config = new() { RecheckTimer = 180 };
+        Config config = new() { RecheckTimer = 180, AdaptiveRecheckEnabled = false };
         using SettingsEditor editor = new(config) { IsAvailable = true };
         Window window = new() { Width = 1100, Height = 850, Content = editor, Classes = { MotionPolicy.OffClass } };
         try

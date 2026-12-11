@@ -14,7 +14,8 @@ public sealed class SettingsModifiedCountTests
         {
             using SettingsEditor editor = new(new Config
             {
-                RecheckTimer = 180, AdaptiveRecheckEnabled = false, AdaptiveRecheckStartSeconds = 240,
+                AdaptiveRecheckEnabled = false,
+                AdaptiveRecheckMinimumSeconds = 30, AdaptiveRecheckStartSeconds = 240, AdaptiveRecheckMaximumSeconds = 600,
                 ClipboardUrlLimit = 50
             });
             ToggleButton toggle = editor.GetLogicalDescendants().OfType<ToggleButton>()
@@ -23,6 +24,7 @@ public sealed class SettingsModifiedCountTests
                 .FindLogicalAncestorOfType<Border>()!;
             string label = Texts.T("settings.modified.only");
 
+            // The non-default switch counts once. Its three dependent intervals count only while shown.
             editor.SelectCategory("settings.downloads");
             Assert.Equal(label + " (1)", toggle.Content);
             toggle.IsChecked = true;
