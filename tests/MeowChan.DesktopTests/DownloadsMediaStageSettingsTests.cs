@@ -17,6 +17,15 @@ public sealed class DownloadsMediaStageSettingsTests
         Assert.True(MainWindow.InspectorStageFits(bottom: false, Config.DownloadsInspectorDockWidthMinimum, Config.InspectorStageRightMinimumHeight));
     }
 
+    [Theory]
+    [InlineData(180)]
+    [InlineData(280)]
+    [InlineData(430)]
+    public void WideHorizontalDockKeepsItsPreviewBelowTheHeaderAndTabs(double height)
+    {
+        Assert.True(MainWindow.InspectorStageFits(true, 1900, height - 48 - 40));
+    }
+
     [Fact]
     public void InspectorTabsRememberTheirOwnInfoPanelAndSingleDisclosure()
     {

@@ -16,7 +16,9 @@ public enum DetailsDockSize { Bar, Compact, Half, Large, Custom }
 public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
-    internal const double InspectorStageRightMinimumHeight = 420, InspectorStageBottomMinimumHeight = 240;
+    // A horizontal dock keeps the preview beside the list even in the 180 DIP preset.
+    // The transport overlays the picture when less than 200 DIP remain below the tabs.
+    internal const double InspectorStageRightMinimumHeight = 420, InspectorStageBottomMinimumHeight = 72;
     internal const double InspectorStageMinimumPaneHeight = 140, InspectorStageMinimumPaneWidth = 240;
     private const double InspectorStageHorizontalChrome = 24;
     internal const double InspectorStageRightMinimumWidth = InspectorStageMinimumPaneWidth + InspectorStageHorizontalChrome;
