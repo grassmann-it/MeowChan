@@ -202,6 +202,47 @@ public sealed class DownloadsLayoutPolishTests
         }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
 
     [Fact]
+    public void QueuedAndActiveCellsKeepTheirValuesThroughSelectionAndHorizontalScrolling() =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            DataGrid grid = fixture.Threads;
+            fixture.Window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+            BooruReviewTestPlatform.Resize(fixture.Window, 1380);
+            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(3), ThreadStatusPresenterTests.Entry(4)]);
+            var rows = fixture.Window.VisibleThreads.ToArray();
+            Assert.Equal(2, rows.Length);
+            var columns = new[] { "Queued", "Active" }.Select(key => grid.Columns.Single(column => column.SortMemberPath == key)).ToArray();
+            AssertCells();
+
+            BooruReviewTestPlatform.Resize(fixture.Window, 960);
+            fixture.Layout();
+            foreach (var row in rows)
+            {
+                grid.ScrollIntoView(row, grid.Columns[0]);
+                grid.SelectedItem = row;
+                fixture.Layout();
+                grid.ScrollIntoView(row, columns[^1]);
+                fixture.Layout();
+                AssertCells();
+            }
+            grid.SelectedItem = null;
+            fixture.Layout();
+            AssertCells();
+            return Task.CompletedTask;
+
+            void AssertCells()
+            {
+                foreach (var row in rows)
+                {
+                    string?[] values = columns.Select(column =>
+                        Assert.IsType<TextBlock>(column.GetCellContent(row)).Text).ToArray();
+                    Assert.All(values, value => Assert.False(string.IsNullOrEmpty(value)));
+                    Assert.Equal(new[] { row.QueuedDisplay, row.ActiveDisplay }, values);
+                }
+            }
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+
+    [Fact]
     public void DownloadSearchAlignsWithTheTableAndStatusFiltersStayInTheirFlyout()
     {
         XDocument window = LoadMainWindow();
