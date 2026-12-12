@@ -106,6 +106,11 @@ public partial class ExperimentalActivationDialog : Window
         C<Grid>("ActivationBusyPanel").IsVisible = _busy;
         C<TextBlock>("ActivationBusyStatus").Text = _busy ? Texts.T(_original.RequestsMismatchPermission ? "activation.saving" : "activation.strictSaving") : null;
         string? status = _busy ? null : FailureMessage();
+        // Leave room for the scrollable error above the fixed action row, even with a small owner.
+        double minimum = status == null ? WorkspaceMetrics.DialogContentMinimumHeight
+            : WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Height;
+        if (MaxHeight < minimum) MaxHeight = minimum;
+        MinHeight = minimum;
         C<Border>("DialogFrameErrorStrip").IsVisible = C<Border>("ActivationStatusPanel").IsVisible = status != null;
         C<TextBlock>("ActivationStatus").Text = status;
     }

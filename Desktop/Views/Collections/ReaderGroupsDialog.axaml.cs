@@ -124,7 +124,6 @@ public partial class ReaderGroupsDialog : Window
         C<Grid>("GroupListPane").Children.Insert(0, create);
         _emptyCreate = CreateButton("reader-groups.create");
         _emptyCreate.Name = "GroupEmptyCreate";
-        _emptyCreate.HorizontalAlignment = HorizontalAlignment.Center;
         C<WorkspaceEmptyState>("GroupMembersEmpty").IsCompact = true;
         Control editIcon = CommandBindings.NamedIcon("edit-2", 12);
         editIcon.Margin = new Thickness(4, 0, 8, 0);

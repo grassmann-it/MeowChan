@@ -230,14 +230,14 @@ internal sealed partial class BooruWorkbenchView
 
     private readonly Button _resetLoadFilter = new()
     {
-        Name = "BooruResetLoadFilter", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
+        Name = "BooruResetLoadFilter", Classes = { "primary" }, IsVisible = false
     };
     private WorkspaceEmptyState _emptySearchResults = null!;
 
     // When the content rules hide every hit, the empty state's one action opens them (the shield's command).
     private readonly Button _emptyOpenRules = new()
     {
-        Name = "BooruEmptyOpenRules", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
+        Name = "BooruEmptyOpenRules", Classes = { "primary" }, IsVisible = false
     };
 
     private WorkspaceEmptyState BuildEmptySearchResults()
@@ -249,8 +249,9 @@ internal sealed partial class BooruWorkbenchView
             if (!_closed && _contentRules.IsEffectivelyVisible && _contentRules.IsEffectivelyEnabled
                 && _model.Services.Content is not null) EditContent?.Invoke();
         };
-        StackPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Center, Children = { _resetLoadFilter, _emptyOpenRules } };
+        StackPanel actions = new() { Classes = { "workspace-empty-actions" }, Children = { _resetLoadFilter, _emptyOpenRules } };
         _emptySearchResults = WorkspaceEmptyState.Create("BooruEmptySearchResults", string.Empty, actions);
+        _emptySearchResults.Classes.Add("workspace-empty-icon-state");
         _emptySearchResults.IsVisible = false;
         AutomationProperties.SetLiveSetting(_emptySearchResults.Sentence!, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_resetLoadFilter, "filter", wrapLabel: true);
@@ -317,6 +318,7 @@ internal sealed partial class BooruWorkbenchView
             bool filtered = LoadFilterSummary(view, 0) is not null;
             _emptySearchResults.Title = Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.booru.emptyTitle");
             _emptySearchResults.Sentence!.Text = _statusText.Text;
+            _emptySearchResults.RefreshAutomation();
             _resetLoadFilter.IsVisible = filtered;
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
             // One action: the load filter when it hides the hits, else the content rules when they hide them all.

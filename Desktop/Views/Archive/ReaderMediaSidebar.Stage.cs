@@ -66,6 +66,7 @@ internal sealed partial class ReaderMediaSidebar
         if (!_frameOnly || _stageFacts)
         {
             _header.RemoveInfoAction(InfoToggle);
+            InfoToggle.Classes.Remove("media-header-action");
             DockStageMetrics.SizeAction(InfoToggle, DockStageMetrics.CompactControl);
             InfoToggle.Classes.Add("dock-stage-info");
             _stageInfo = new DockPictureChrome(PictureOverlayAspect) { Child = InfoToggle, ZIndex = 4 };

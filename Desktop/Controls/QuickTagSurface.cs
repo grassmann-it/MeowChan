@@ -679,6 +679,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     private Button? _showSectionField;
+    private Control FieldFocusTarget => _showSectionField is { IsVisible: true } add ? add : _input;
     private HashSet<TagId>? _sectionAssigned;
 
     internal void UseMediaSectionLayout(HashSet<TagId>? seenTags)
@@ -694,9 +695,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         };
         _showSectionField.Click += (_, _) =>
         {
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(_showSectionField);
             _showSectionField.IsVisible = false;
             _fieldRow!.IsVisible = true;
-            FocusField();
+            FocusField(method);
         };
         _fieldRow!.IsVisible = false;
         stack.Children.Insert(2, _showSectionField);
@@ -1397,7 +1399,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _suggestionChips.RemoveAt(index);
             _strip.Children.RemoveAt(index);
         }
-        if (focused) (count > 0 ? (Control)_stripItems[count - 1].Chip.Button : _input).Focus(method);
+        if (focused) (count > 0 ? (Control)_stripItems[count - 1].Chip.Button : FieldFocusTarget).Focus(method);
     }
 
     // Only viewport changes affect capacity, never the growing assigned block. The first fit is immediate; later resizes are debounced.
@@ -2065,7 +2067,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
                 if (FocusedAssigned() is not { } removed) return false;
                 OpenActions.Start(() => RemoveAsync(removed), "tags.quick.remove.key");
                 return true;
-            case QuickTagKeyAction.FocusField: _input.Focus(); return true;
+            case QuickTagKeyAction.FocusField: return FieldFocusTarget.Focus(NavigationMethod.Directional);
             case QuickTagKeyAction.LeaveToPicture: LeaveToPictureRequested?.Invoke(); return true;
             case QuickTagKeyAction.FocusSuggestions:
                 return FocusFirst(_suggestionChips.Select(chip => chip.Button));
@@ -2181,13 +2183,14 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             if (FocusedSuggestion() != null && _suggestionChips.Any(chip => chip.Button.IsKeyboardFocusWithin && chip.Suggestion.Name.Key == key)) return;
             SuggestionChip? same = _suggestionChips.FirstOrDefault(chip => chip.Suggestion.Name.Key == key);
             Button? target = same?.Button ?? (_suggestionChips.Count == 0 ? null : _suggestionChips[Math.Clamp(index, 0, _suggestionChips.Count - 1)].Button);
-            ((Control?)target ?? _input).Focus(method);
+            ((Control?)target ?? FieldFocusTarget).Focus(method);
             return;
         }
         AssignedChip? kept = pending == null ? _assignedChips.FirstOrDefault(chip => chip.Tag == tag) : null;
         int at = pending ?? index;
         Button? next = kept?.Button ?? (_assignedChips.Count == 0 ? null : _assignedChips[Math.Clamp(at, 0, _assignedChips.Count - 1)].Button);
-        ((Control?)next ?? _input).Focus(method);
+        // The section remembers removed tags even when the last assignment's row has collapsed.
+        (next is { IsEffectivelyVisible: true } ? next : FieldFocusTarget).Focus(method);
     }
 
     private void OnStripPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
