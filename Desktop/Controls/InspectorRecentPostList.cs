@@ -1412,8 +1412,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 if (!row._media.IsVisible) return new Size(width, textHeight);
 
                 double viewport = Math.Max(0, row._owner.VisibleHeight - row._postChrome);
-                double mediaHeight = row._beside ? viewport : InspectorPostMediaLayout.StackedMediaRoom(viewport, textHeight + gap);
-                row._media.Measure(new Size(row._mediaWidth, Math.Max(mediaHeight, row._media.InlineChromeHeight)));
+                // Divide the picture and text space only after reserving the stage and transport.
+                // Otherwise those controls can consume the whole stacked half and erase the video.
+                double chrome = row._media.InlineChromeHeight;
+                double pictureRoom = Math.Max(0, viewport - chrome);
+                if (!row._beside) pictureRoom = InspectorPostMediaLayout.StackedMediaRoom(pictureRoom, textHeight + gap);
+                row._media.Measure(new Size(row._mediaWidth, chrome + pictureRoom));
                 if (row._beside)
                     return new Size(availableSize.Width, Math.Max(textHeight, row._media.DesiredSize.Height));
                 return new Size(Math.Max(width, row._media.DesiredSize.Width), textHeight + gap + row._media.DesiredSize.Height);

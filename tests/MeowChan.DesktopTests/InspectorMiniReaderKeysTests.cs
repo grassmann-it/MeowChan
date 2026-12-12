@@ -2947,6 +2947,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     AssertOrder(beside);
                     Assert.Same(post, Row(recent, "105"));
                     Assert.Same(slot, media.ActiveVideoSlot);
+                    Assert.True(picture.Bounds.Width > 0 && picture.Bounds.Height > 0,
+                        $"Picture {picture.Bounds} in {media.Bounds}, controls {media.InlineChromeHeight}, viewport {viewport.Bounds}");
                     Assert.Same(player, slot.Player);
                     Assert.True(player.IsPlaybackRequested);
                     Assert.True(player.PositionMs >= 3000);
