@@ -66,17 +66,17 @@
                 <Grid x:Name="RulesOverviewPanel" wv:WorkViewElement.Id="rules.overview" RowDefinitions="0,Auto,0" IsVisible="{Binding IsOverviewVisible}">
                 <StackPanel x:Name="RulesOverviewStack" Grid.Row="1" Spacing="{StaticResource Workspace.Space.16}">
                     <!-- DS-P3 empty state: icon, headline, one sentence and the one primary action (Start from template is secondary). -->
-                    <controls:WorkspaceEmptyState x:Name="RulesOverviewEmpty" IconRole="list" IsVisible="False">
+                    <controls:WorkspaceEmptyState x:Name="RulesOverviewEmpty" Classes="workspace-empty-icon-state" IconRole="list" IsVisible="False">
                         <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                             <TextBlock x:Name="RulesOverviewEmptyTitle" Classes="section-title" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                             <TextBlock x:Name="RulesOverviewEmptyText" Classes="workspace-empty-text" />
                         </StackPanel>
                         <Button x:Name="RulesStartupStatus" Classes="primary stretch-action" HorizontalAlignment="Stretch"
                                 IsVisible="False" Click="OnRulesStartupStatusClick" />
-                        <WrapPanel x:Name="RulesOverviewEmptyActions" Classes="workspace-toolbar" HorizontalAlignment="Center">
-                            <Button x:Name="CreateFirstRuleButton" Classes="primary" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
+                        <StackPanel x:Name="RulesOverviewEmptyActions" Classes="workspace-empty-actions" Spacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
                             <Button x:Name="StartFromTemplateButton" IsEnabled="{Binding IsEditable}" Click="OnStartFromTemplate" />
-                        </WrapPanel>
+                            <Button x:Name="CreateFirstRuleButton" Classes="primary" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
+                        </StackPanel>
                     </controls:WorkspaceEmptyState>
                     <StackPanel x:Name="RulesOverviewDrafts" wv:WorkViewElement.Id="rules.overview.drafts" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
                     <StackPanel x:Name="RulesOverviewSaved" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False" />

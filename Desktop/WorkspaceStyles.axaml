@@ -1563,6 +1563,11 @@
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
     </Style>
+    <Style Selector="controls|WorkspaceEmptyState#RulesOverviewEmpty controls|IconLabel,
+                     controls|WorkspaceEmptyState#BooruEmptySearchResults controls|IconLabel,
+                     controls|WorkspaceEmptyState#GroupEmptyState controls|IconLabel">
+        <Setter Property="LabelGap" Value="{DynamicResource Workspace.Layout.Space.ControlGap}" />
+    </Style>
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-quiet Border.workspace-empty-icon">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.EmptyStateQuietIcon}" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.EmptyStateQuietIcon}" />
