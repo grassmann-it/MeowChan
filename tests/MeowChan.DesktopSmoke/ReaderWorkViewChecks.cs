@@ -79,7 +79,9 @@ internal static class ReaderWorkViewChecks
                 double returnRoom = Math.Max(toolbar.OverflowHysteresis,
                     needsLabel ? ToolbarLabelTiers.LabelReturnRoom : ToolbarLabelTiers.OverflowReturnRoom);
                 if (width + returnRoom <= inline.Bounds.Width - 0.5)
-                    throw new InvalidOperationException($"{view}: {candidate.Name} fits in the toolbar at {width} DIP: " + describe());
+                    throw new InvalidOperationException($"{view}: {candidate.Name} fits in the toolbar at {width} DIP: " + describe()
+                        + $", slot {inline.Bounds.Width}, reserve {returnRoom}, step {toolbar.SpaceStep}, budget {toolbar.LabelBudget}, "
+                        + string.Join(", ", toolbar.Steps.Select((s, i) => $"{toolbar.GeneratedItems[s.Item].Name} {s.Operation} {toolbar.StepNeeds[i + 1]}")));
             }
             if (racing.Any(item => (Id(item) is "reader.toolbar.gallery" or "reader.toolbar.read") && overflowed.Contains(item))
                 && racing.Any(item => (Id(item) is "reader.toolbar.find" or "reader.toolbar.thread" or "reader.toolbar.settings")

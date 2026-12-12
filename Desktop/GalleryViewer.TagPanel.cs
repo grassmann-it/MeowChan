@@ -671,9 +671,15 @@ internal sealed partial class GalleryViewer
 
     private async Task RateAfterDetailsRefreshAsync(int? rating)
     {
-        // A rating write refreshes metadata for the same entry. Keep a second key pressed during
-        // that refresh bound to the original entry and marks, like a decision made before paging.
-        if (_entry is not { } entry || _tagController is not { } controller || !ReferenceEquals(controller.Entry, entry)) return;
+        if (await WaitForTagTargetAsync() && _decisionRow?.View.Available == true)
+            RequestRating(rating);
+    }
+
+    // A rating write refreshes metadata. Keep a second rating or a pending Done
+    // action bound to the same entry and marks throughout that refresh.
+    private async Task<bool> WaitForTagTargetAsync()
+    {
+        if (_entry is not { } entry || _tagController is not { } controller || !ReferenceEquals(controller.Entry, entry)) return false;
         int request = MediaRequestGeneration;
         GalleryEntry[] targets = controller.DecisionTargets().ToArray();
         bool Current() => !_terminalRetirement && !_metadataSuspended && request == MediaRequestGeneration
@@ -682,11 +688,9 @@ internal sealed partial class GalleryViewer
         {
             Task reading = MediaDetailsTask;
             await reading;
-            if (_detailsPending && ReferenceEquals(reading, MediaDetailsTask)) return;
+            if (_detailsPending && ReferenceEquals(reading, MediaDetailsTask)) return false;
         }
-        if (Current() && _decisionRow?.View.Available == true && AllowsMedia?.Invoke(entry) != false
-            && targets.SequenceEqual(controller.DecisionTargets()))
-            RequestRating(rating);
+        return Current() && AllowsMedia?.Invoke(entry) != false && targets.SequenceEqual(controller.DecisionTargets());
     }
 
     // The button and the effective shortcut toggle the section independently of which field has focus.

@@ -61,7 +61,9 @@ public sealed class ReaderSidebarAlignmentTests
                         if (edge is MediaSidebarPlacement.Left or MediaSidebarPlacement.Right)
                         {
                             Assert.Equal(head.Top, In(sidebar.HeaderRow).Top, 1.0);
-                            Assert.Equal(head.Center.Y, In(sidebar.Title).Center.Y, 1.0);
+                            // The dock title sits against its second line of file facts.
+                            Assert.Equal(head.Bottom, In(sidebar.Title).Bottom, 1.0);
+                            Assert.Equal(head.Center.Y, In(sidebar.Close).Center.Y, 1.0);
                         }
                         if (listShown)
                         {

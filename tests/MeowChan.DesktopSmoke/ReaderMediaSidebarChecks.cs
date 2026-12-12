@@ -370,7 +370,7 @@ internal static class ReaderMediaSidebarChecks
             Program.CaptureWindow(window, $"smoke-reader-full-height-{host.Name}-{Grid.GetColumn(sidebar)}.png");
     }
 
-    internal static bool HeaderControlsReachable(ReaderMediaSidebar sidebar, out string state)
+    internal static bool HeaderControlsReachable(ReaderMediaSidebar sidebar, out string state, Control? readerHeader = null)
     {
         // Fable overlay spec §§1–2: the docked bar starts at the 8 DIP panel inset.
         // An overlay bar starts at the media frame. Both have 4 DIP of inner padding.
@@ -385,11 +385,24 @@ internal static class ReaderMediaSidebarChecks
             ? new Rect(closeOrigin, close.Bounds.Size) : null;
         state = $"barTop={barTop}; headerTop={headerTop}; headerVisible={header?.IsEffectivelyVisible}; "
             + $"close={closeBounds}; sidebar={sidebar.Bounds.Size}.";
-        return header is { IsEffectivelyVisible: true } && barTop.HasValue && headerTop.HasValue
-            && Math.Abs(headerTop.Value - barTop.Value - 4) <= 1
-            && close is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsHitTestVisible: true }
-            && closeBounds is { Width: > 0, Height: > 0 } position
-            && new Rect(sidebar.Bounds.Size).Inflate(1).Contains(position)
+        if (header is not { IsEffectivelyVisible: true } || headerTop == null
+            || close is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsHitTestVisible: true }
+            || closeBounds is not { Width: > 0, Height: > 0 } position
+            || !new Rect(sidebar.Bounds.Size).Inflate(1).Contains(position)) return false;
+        if (readerHeader != null)
+        {
+            // The detached dock stage shares the reader's first row. Its 28 DIP close
+            // button is centred in that row, independent of the old overlay padding.
+            double? rowTop = readerHeader.TranslatePoint(default, sidebar)?.Y;
+            state += $" readerTop={rowTop}, height={header.Bounds.Height}.";
+            return readerHeader.IsEffectivelyVisible && rowTop.HasValue && Math.Abs(rowTop.Value) <= 1
+                && Math.Abs(headerTop.Value - rowTop.Value) <= 1
+                && Math.Abs(header.Bounds.Height - DockStageMetrics.HeaderHeight) <= 1
+                && Math.Abs(readerHeader.Bounds.Height - WorkspaceMetrics.InputHeight) <= 1
+                && Math.Abs(position.Height - DockStageMetrics.CompactControl) <= 1
+                && Math.Abs(position.Center.Y - rowTop.Value - readerHeader.Bounds.Height / 2) <= 1;
+        }
+        return barTop.HasValue && Math.Abs(headerTop.Value - barTop.Value - 4) <= 1
             && Math.Abs(position.Top - barTop.Value - 4) <= 1;
     }
 

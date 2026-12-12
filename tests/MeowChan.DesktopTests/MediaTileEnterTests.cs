@@ -333,11 +333,17 @@ public sealed class MediaTileEnterTests
         internal List<(IReadOnlyList<MediaLibraryEntry> Window, int Start)> Opened { get; } = new();
         internal ListBox Grid => _page.Grid;
 
-        internal Fixture()
+        internal Fixture(bool archiveVideo = false)
         {
             _page = new MediaPage(_ => throw new InvalidOperationException("The tile Enter fixture must not open archive data."));
             // Tile 1 belongs to a post of a thread (show in thread), tile 3 is a missing file (nothing to open).
             Entries = Enumerable.Range(0, 4).Select(index => index == 1 ? Entry("1") with { PostId = "101" } : index == LocalIndex ? Entry("2") with { BooruPostId = null } : Entry(index.ToString(), index == MissingIndex ? MediaLibraryPresence.Missing : MediaLibraryPresence.Present)).ToArray();
+            if (archiveVideo)
+                Entries[1] = Entries[1] with
+                {
+                    Thread = new("offline", "media", "100"), BooruPostId = null, Unassigned = false,
+                    MediaId = "video-101", Kind = SavedMediaKind.Video, Name = "video.webm", Position = 0, PostOrdinal = 1
+                };
             MediaLibraryTile[] tiles = Entries.Select(entry => new MediaLibraryTile(entry, [entry])).ToArray();
             MediaLibraryTileRow[] rows = Rows = tiles.Select((tile, index) => new MediaLibraryTileRow(tile, index)).ToArray();
             _page.OpenGallery = (window, start) => { Opened.Add((window, start)); return Task.CompletedTask; };

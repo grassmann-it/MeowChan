@@ -233,7 +233,8 @@ public partial class MainWindow
                 ?? MediaMenuReasons.Tags(unavailable, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)),
                 new QuickTagPopoverOptions { IsCurrent = isCurrent, Decision = decision, ColorLabelEditor = colorLabel,
                     TooltipKeyContext = keyContext, FocusFallback = request.FocusFallback, Placement = request.Placement, Step = request.Step, DockHeader = request.DockHeader, DockArea = request.DockArea,
-                    MetadataLifetime = request.SidebarToken, UnavailableDelayMs = _config.MediaUnavailableDelayMs, DelayBlockedReason = true });
+                    FocusAfterAnchorShortcut = request.FocusAfterAnchorShortcut, MetadataLifetime = request.SidebarToken,
+                    UnavailableDelayMs = _config.MediaUnavailableDelayMs, DelayBlockedReason = true });
             return;
         }
         _galleryTagDialogOpen = true;
@@ -255,7 +256,7 @@ public partial class MainWindow
             {
                 Decision = decision, ColorLabelEditor = colorLabel, TooltipKeyContext = keyContext,
                 FocusFallback = request.FocusFallback, Placement = request.Placement, PerformersAvailable = true, Step = request.Step,
-                DockHeader = request.DockHeader, DockArea = request.DockArea,
+                DockHeader = request.DockHeader, DockArea = request.DockArea, FocusAfterAnchorShortcut = request.FocusAfterAnchorShortcut,
                 MetadataLifetime = request.SidebarToken,
                 ReadTargetAsync = async token =>
                 {

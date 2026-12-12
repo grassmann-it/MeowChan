@@ -764,6 +764,8 @@ internal static class SettingsChecks
                 wrongThread = true;
         };
         TaskCompletionSource<IReadOnlyList<IStorageFolder>> pending = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception? failureBeforeCleanup = null;
         try
         {
@@ -776,17 +778,23 @@ internal static class SettingsChecks
             await AssertErrorInViewportAsync(window);
 
             provider.CanPickFolder = true;
-            provider.Result = Task.FromResult<IReadOnlyList<IStorageFolder>>(Array.Empty<IStorageFolder>());
+            provider.Result = cancelled.Task;
             Click(browse);
-            Require(!window.Editor.IsBusy && !window.Editor.HasError && window.Editor.DownloadPath == originalPath, "Cancelling the folder picker changed settings or reported an error.");
+            await WaitUntilAsync(() => provider.PickerCalls == 1 && window.Editor.IsBusy);
+            cancelled.SetResult(Array.Empty<IStorageFolder>());
+            await WaitUntilAsync(() => !window.Editor.IsBusy);
+            Require(!window.Editor.HasError && window.Editor.DownloadPath == originalPath && config.DownloadPath == originalPath,
+                "Cancelling the folder picker changed settings or reported an error.");
 
             provider.Result = Task.FromException<IReadOnlyList<IStorageFolder>>(new IOException("Synthetic folder picker failure."));
             Click(browse);
+            await WaitUntilAsync(() => !window.Editor.IsBusy);
             Require(window.Editor.HasError && !window.Editor.IsBusy && window.Editor.DownloadPath == originalPath, "Folder picker failure was not shown without changing the path.");
             await AssertErrorInViewportAsync(window);
 
             provider.Result = pending.Task;
             Click(browse);
+            await WaitUntilAsync(() => provider.PickerCalls == 3);
             Require(window.Editor.IsBusy && !browse.IsEffectivelyEnabled, "Pending folder picker did not disable the form.");
             int calls = provider.PickerCalls;
             Click(browse);
@@ -802,11 +810,12 @@ internal static class SettingsChecks
             FixtureStorageFolder remote = new FixtureStorageFolder(new Uri("content://fixture/nonlocal"));
             provider.Result = Task.FromResult<IReadOnlyList<IStorageFolder>>(new IStorageFolder[] { remote });
             Click(browse);
+            await WaitUntilAsync(() => !window.Editor.IsBusy);
             Require(window.Editor.HasError && window.Editor.DownloadPath == selectedPath && remote.Disposed, "Nonlocal folder was accepted or not disposed.");
             // A provider response after the editor lifetime ends must still be disposed.
-            var late = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
             provider.Result = late.Task;
             Click(browse);
+            await WaitUntilAsync(() => provider.PickerCalls == 5);
             window.Editor.Dispose();
             var ignored = new FixtureStorageFolder(new Uri(Path.Combine(profile, "late ignored")));
             late.SetResult(new IStorageFolder[] { ignored });
@@ -821,7 +830,9 @@ internal static class SettingsChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
+                cancelled.TrySetCanceled();
                 pending.TrySetCanceled();
+                late.TrySetCanceled();
                 if (window.IsVisible)
                 {
                     await WaitUntilAsync(() => !window.Editor.IsBusy);
