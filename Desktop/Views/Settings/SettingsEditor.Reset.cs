@@ -484,7 +484,6 @@ public partial class SettingsEditor
         SelectedIconPack = Choice(IconPackChoices, defaults.IconPreference);
         LoadEffectsDraft(defaults, captureBaseline: false);
         LoadWindowMaterialDraft(defaults);
-        LoadSettingsColumnsWidth(defaults);
         LoadPlatformMannersDraft(defaults);
         LoadDesignEffectsDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();
@@ -850,6 +849,7 @@ public partial class SettingsEditor
     private void ResetBehaviorDraft(Config? source = null)
     {
         Config defaults = source ?? ResetDefaults.Values;
+        LoadSettingsColumnsWidth(defaults);
         SaveUrlsOnExit = defaults.SaveUrlsOnExit;
         ShowBoardAdmissionWizard = defaults.ShowBoardAdmissionWizard;
         LoadBoardSuggestionDraft(defaults);

@@ -93,6 +93,19 @@ All measurements are in device-independent pixels (DIP). Read the base values in
   In Archive, center “Filters and sorting” across the list. Keep number fields short,
   right-aligned on one axis (`Workspace.Size.NumberFieldWidth`, 120).
 
+Settings forms use stacked label and input pairs, with a 400 DIP ceiling for choice and
+text fields. Number fields sit at the label's leading edge and keep right-aligned
+digits in the 120 DIP field. Switches use a 12 DIP gap after a label cell capped at
+440 DIP. Related actions use their content width, a minimum height of 32 DIP and an
+8 DIP wrap gap. Folder pickers keep their path and file actions together across the
+form width.
+
+Compact lists use up to 600 DIP. A long form may use two independently stacked
+columns with a 24 DIP gutter when its measured single-column height exceeds the
+viewport and the configured width allows two columns. Preserve declared reading
+and tab order by splitting at a block boundary. On resize the width threshold
+has 24 DIP of hysteresis and the height threshold has 16 DIP of hysteresis.
+
 ### Panels and navigation
 
 Offer **Left → Right → Top → Bottom**, then Auto where supported. Apply the same order and

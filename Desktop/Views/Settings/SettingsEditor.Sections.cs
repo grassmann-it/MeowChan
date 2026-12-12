@@ -239,8 +239,7 @@ public partial class SettingsEditor
             PinnedSection("settings.interface", InterfaceTitle, SettingsInterfaceHeading),
             PinnedSection("settings.reading-media", ReadingMediaTitle, SettingsReadingMediaHeading),
             PinnedSection("settings.downloads", DownloadsTitle, SettingsDownloadsHeading),
-            PinnedSection("settings.worker-budgets", StorageLimitsLabel, SettingsWorkerBudgetsPageTitle,
-                () => { SettingsLimitsGroup.IsExpanded = true; SettingsWorkerBudgetsHeading.IsExpanded = true; }),
+            PinnedSection("settings.worker-budgets", StorageLimitsLabel, SettingsWorkerBudgetsPageTitle),
             PinnedSection("settings.updates", UpdatesTitle, SettingsUpdatesHeading)
         };
         if (_booruAccountSource != null)
@@ -273,7 +272,7 @@ public partial class SettingsEditor
         }
 
         // The form starts at the scroll target while focus goes to the heading above the viewport.
-        SectionDescriptor PinnedSection(string id, string title, Control heading, Action? open = null) =>
-            new(id, title, () => SettingsContent, () => { SelectCategory(id); open?.Invoke(); }, () => heading);
+        SectionDescriptor PinnedSection(string id, string title, Control heading) =>
+            new(id, title, () => SettingsContent, () => SelectCategory(id), () => heading);
     }
 }

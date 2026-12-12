@@ -2,64 +2,205 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 
 namespace MeowChan;
 
-/// <summary>Keeps settings in their declared tab order, packing visible fields across each row.</summary>
+/// <summary>Balances consecutive blocks into independently stacked columns in declared tab order.</summary>
 public sealed class SettingsFormRows : StackPanel
 {
-    private static readonly double Gap = WorkspaceMetrics.Space24;
-    private readonly List<(Control Field, Rect Slot)> _slots = [];
-    private bool _twoColumns;
+    internal const double ReadingWidth = 600;
+    private const double MinimumColumnWidth = 440;
+    private const double HeightHysteresis = 16;
+    private const double Gap = WorkspaceMetrics.Space24;
 
-    internal bool TwoColumns
-    {
-        get => _twoColumns;
-        set
-        {
-            if (_twoColumns == value) return;
-            _twoColumns = value;
-            InvalidateMeasure();
-        }
-    }
+    internal static readonly AttachedProperty<(bool Wide, double Viewport)> LayoutProperty =
+        AvaloniaProperty.RegisterAttached<SettingsFormRows, Control, (bool, double)>("Layout", inherits: true);
+
+    private readonly List<(Control Field, Rect Slot)> _slots = [];
+    private readonly Dictionary<(int Start, int End), int> _splits = [];
+    private (double Width, double Viewport, bool Wide, int Structure) _lastMeasure;
+    private bool _canSplit;
+    private bool _hasColumns;
+    private bool _arrangedWithColumns;
+
+    static SettingsFormRows() => AffectsMeasure<SettingsFormRows>(LayoutProperty);
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (!TwoColumns || !double.IsFinite(availableSize.Width)) return base.MeasureOverride(availableSize);
+        if (!double.IsFinite(availableSize.Width))
+        {
+            _hasColumns = false;
+            _slots.Clear();
+            return base.MeasureOverride(availableSize);
+        }
+
+        double width = availableSize.Width;
+        double readingWidth = Math.Min(width, ReadingWidth);
+        var (wide, viewport) = GetValue(LayoutProperty);
+        HashCode structure = new();
+        foreach (Control field in Children)
+        {
+            structure.Add(field);
+            if (!StaysWithPrevious(field)) structure.Add(field.IsVisible);
+            if (field is Expander expander) structure.Add(expander.IsExpanded);
+        }
+
+        // Conditional rows and inline errors can grow without moving either column's blocks.
+        var measure = (Width: width, Viewport: viewport, Wide: wide, Structure: structure.ToHashCode());
+        if (measure != _lastMeasure)
+        {
+            if (width != _lastMeasure.Width || measure.Structure != _lastMeasure.Structure || wide != _lastMeasure.Wide)
+                _splits.Clear();
+            _lastMeasure = measure;
+            _canSplit = wide && width >= 2 * MinimumColumnWidth + Gap && viewport > 0
+                && MeasureStack(readingWidth) > viewport + (_canSplit ? 0 : HeightHysteresis);
+        }
+
         _slots.Clear();
-        double cell = Math.Max(0, (availableSize.Width - Gap) / 2);
-        double y = 0, rowHeight = 0;
-        bool right = false;
+        _hasColumns = false;
+        double columnWidth = Math.Min(readingWidth, (width - Gap) / 2);
+        double y = 0;
+        int start = 0;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            Control field = Children[i];
+            if (!field.IsVisible || !SpansColumns(field)) continue;
+            AddBand(start, i);
+            AddField(field, 0, width, ref y);
+            start = i + 1;
+        }
+        AddBand(start, Children.Count);
+        return new Size(width, Math.Max(0, y - Spacing));
+
+        void AddBand(int from, int to)
+        {
+            if (from >= to) return;
+            if (!_canSplit || to - from < 2)
+            {
+                AddStack(from, to, 0, readingWidth, ref y);
+                return;
+            }
+
+            if (!_splits.TryGetValue((from, to), out int split))
+            {
+                split = FindSplit(from, to, columnWidth);
+                _splits[(from, to)] = split;
+            }
+            if (split == to)
+            {
+                AddStack(from, to, 0, readingWidth, ref y);
+                return;
+            }
+
+            _hasColumns = true;
+            double right = y;
+            AddStack(from, split, 0, columnWidth, ref y);
+            AddStack(split, to, columnWidth + Gap, columnWidth, ref right);
+            y = Math.Max(y, right);
+        }
+    }
+
+    private double MeasureStack(double width)
+    {
+        double height = 0;
         foreach (Control field in Children)
         {
             if (!field.IsVisible) continue;
-            bool pair = field is Border { Child: Grid row } && field.Classes.Contains("settings-divider")
-                && row.Classes.Contains("settings-row");
-            if (!pair && right)
-            {
-                y += rowHeight;
-                rowHeight = 0;
-                right = false;
-            }
-            double width = pair ? cell : availableSize.Width;
             field.Measure(new Size(width, double.PositiveInfinity));
-            _slots.Add((field, new Rect(right ? cell + Gap : 0, y, width, field.DesiredSize.Height)));
-            rowHeight = Math.Max(rowHeight, field.DesiredSize.Height);
-            if (!pair || right)
-            {
-                y += rowHeight;
-                rowHeight = 0;
-            }
-            right = pair && !right;
+            height += field.DesiredSize.Height + Spacing;
         }
-        return new Size(availableSize.Width, y + rowHeight);
+        return Math.Max(0, height - Spacing);
+    }
+
+    private int FindSplit(int start, int end, double width)
+    {
+        double total = 0;
+        for (int i = start; i < end; i++)
+        {
+            Control field = Children[i];
+            if (!field.IsVisible) continue;
+            field.Measure(new Size(width, double.PositiveInfinity));
+            total += field.DesiredSize.Height + Spacing;
+        }
+
+        double left = 0;
+        double best = double.PositiveInfinity;
+        int split = end;
+        bool keepSections = Classes.Contains("settings-keep-sections");
+        for (int i = start + 1; i < end; i++)
+        {
+            Control previous = Children[i - 1];
+            Control next = Children[i];
+            if (previous.IsVisible) left += previous.DesiredSize.Height + Spacing;
+            if (left <= 0 || left >= total || !next.IsVisible || KeepsNext(previous) || StaysWithPrevious(next))
+                continue;
+            if (keepSections && !IsHeading(next)) continue;
+
+            // Prefer a new subsection if it fits almost as evenly.
+            double difference = Math.Abs(total - 2 * left) + (IsHeading(next) ? 0 : Gap);
+            if (difference < best)
+            {
+                best = difference;
+                split = i;
+            }
+        }
+        return split;
+    }
+
+    private static bool IsHeading(Control field) => field.Classes.Contains("settings-subheading")
+        || field.Classes.Contains("settings-group-header") || field.Classes.Contains("settings-subsection");
+
+    private static bool KeepsNext(Control field) => IsHeading(field) || field.Classes.Contains("settings-keep-next");
+
+    private static bool StaysWithPrevious(Control field) => field.Classes.Contains("settings-conditional")
+        || field.Classes.Contains("settings-keep-previous");
+
+    private static bool SpansColumns(Control field) => field.Classes.Contains("settings-wide")
+        || field is SettingsFormRows or Expander { IsExpanded: true, Content: SettingsFormRows };
+
+    private void AddStack(int start, int end, double x, double width, ref double y)
+    {
+        for (int i = start; i < end; i++)
+            if (Children[i].IsVisible) AddField(Children[i], x, width, ref y);
+    }
+
+    private void AddField(Control field, double x, double width, ref double y)
+    {
+        field.Measure(new Size(width, double.PositiveInfinity));
+        double height = field.DesiredSize.Height;
+        _slots.Add((field, new Rect(x, y, width, height)));
+        y += height + Spacing;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (!TwoColumns) return base.ArrangeOverride(finalSize);
+        if (_slots.Count == 0) return base.ArrangeOverride(finalSize);
+        if (_hasColumns != _arrangedWithColumns)
+            PreserveVisibleFocus();
+        _arrangedWithColumns = _hasColumns;
         foreach (var (field, slot) in _slots) field.Arrange(slot);
         return finalSize;
+    }
+
+    private void PreserveVisibleFocus()
+    {
+        TopLevel? owner = TopLevel.GetTopLevel(this);
+        if (owner?.FocusManager?.GetFocusedElement() is not Control input || !this.IsVisualAncestorOf(input))
+            return;
+        if (this.FindAncestorOfType<ScrollContentPresenter>() is not { } viewport
+            || viewport.FindAncestorOfType<ScrollViewer>() is not { } scroll
+            || input.TranslatePoint(default, viewport) is not { } before
+            || before.Y >= viewport.Bounds.Height || before.Y + input.Bounds.Height <= 0)
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (owner.FocusManager?.GetFocusedElement() == input && input.TranslatePoint(default, viewport) is { } after)
+                scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + after.Y - before.Y);
+        }, DispatcherPriority.Loaded);
     }
 }

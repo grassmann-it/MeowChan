@@ -229,8 +229,11 @@ namespace MeowChan
         private System.Text.Json.Nodes.JsonObject? _importedFormBaseline;
         private bool _saveButtonPendingApplied;
         private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
-        private readonly Dictionary<string, Grid[]> _categorySettingsRows = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, bool> _appliedCategoryNarrow = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _compactCategories = new(StringComparer.Ordinal);
+        private const double FormWidthHysteresis = 24;
+        private const double FormFieldWidth = 400;
+        private const double FormSwitchLabelWidth = 440;
+        private bool _formWide;
         private double _lastContentWidth = double.NaN;
         private bool? _lastLayoutNarrow;
         private string? _statusMessage;
@@ -1272,8 +1275,15 @@ namespace MeowChan
             if (ReferenceEquals(e.Source, SettingsScrollViewer) &&
                 (e.ViewportDelta.X != 0 || e.ViewportDelta.Y != 0 || e.ExtentDelta.X != 0 || e.ExtentDelta.Y != 0))
             {
+                if (e.ViewportDelta.Y != 0) UpdateFormViewport();
                 RevealErrorAfterLayout();
             }
+        }
+
+        private void UpdateFormViewport()
+        {
+            if (CategoryPages().FirstOrDefault(item => item.Id == _selectedCategoryId).Page is SettingsFormRows form)
+                form.SetValue(SettingsFormRows.LayoutProperty, (_formWide, SettingsScrollViewer.Viewport.Height));
         }
 
         private void RevealErrorAfterLayout()
@@ -1518,10 +1528,10 @@ namespace MeowChan
             SettingsFormLayout.ColumnSpacing = navigationGap;
             Grid.SetColumn(SettingsContentColumn, categories ? 1 : 0);
             Grid.SetColumnSpan(SettingsContentColumn, categories ? 1 : 2);
-            bool twoColumns = editorWidth >= (double)(_settingsColumnsWidth ?? _config.SettingsColumnsWidth);
-            double sharedWidth = Math.Min(twoColumns ? 1800 : 1088, Math.Max(0, editorWidth - 40));
-            foreach (var (_, page) in CategoryPages())
-                if (page is SettingsFormRows rows) rows.TwoColumns = twoColumns;
+            double threshold = (double)(_settingsColumnsWidth ?? _config.SettingsColumnsWidth);
+            _formWide = editorWidth >= threshold - (_formWide ? FormWidthHysteresis : 0);
+            double sharedWidth = Math.Min(_formWide ? 1800 : 1088, Math.Max(0, editorWidth - 40));
+            UpdateFormViewport();
             SettingsFormLayout.Width = sharedWidth;
             SettingsHeader.Width = sharedWidth;
             SettingsFooter.Width = sharedWidth;
@@ -1530,7 +1540,7 @@ namespace MeowChan
             if (presentationChanged && navigationFocus && focusOwner != null)
                 QueueSectionNavigationFocus(focusOwner, focusOrigin, categories, selectedSection);
             PositionSearchPanelLater();
-            bool narrow = width < 700 || twoColumns;
+            bool narrow = width < 700;
             _lastContentWidth = width;
             _lastLayoutNarrow = narrow;
             ApplyCategoryRowLayout(_selectedCategoryId, narrow, width);
@@ -1548,43 +1558,42 @@ namespace MeowChan
         {
             if (_isClosed || _lastLayoutNarrow is not { } narrow || double.IsNaN(_lastContentWidth)) return;
             ApplyCategoryRowLayout(_selectedCategoryId, narrow, _lastContentWidth);
+            UpdateFormViewport();
         }
 
         private void ApplyCategoryRowLayout(string categoryId, bool narrow, double width)
         {
-            if (!_appliedCategoryNarrow.TryGetValue(categoryId, out bool appliedNarrow) || appliedNarrow != narrow)
+            if (_compactCategories.Add(categoryId)
+                && CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page is { } page)
             {
-                Control? page = CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page;
-                if (page != null)
+                foreach (Grid row in page.GetLogicalDescendants().OfType<Grid>()
+                    .Where(row => row.Classes.Contains("settings-row")))
                 {
-                    if (!_categorySettingsRows.TryGetValue(categoryId, out Grid[]? rows))
+                    Control editor = row.Children[1];
+                    bool inline = editor is ToggleSwitch;
+                    row.ColumnDefinitions[0].MaxWidth = inline ? FormSwitchLabelWidth : double.PositiveInfinity;
+                    row.ColumnDefinitions[1].Width = inline ? GridLength.Auto : new GridLength(0);
+                    row.RowSpacing = inline ? 0 : WorkspaceTokens.Space(8);
+                    row.ColumnSpacing = inline ? WorkspaceTokens.Space(12) : 0;
+                    Grid.SetColumn(editor, inline ? 1 : 0);
+                    Grid.SetRow(editor, inline ? 0 : 1);
+                    foreach (Control input in editor.GetSelfAndLogicalDescendants().OfType<Control>())
                     {
-                        rows = page.GetLogicalDescendants().OfType<Grid>()
-                            .Where(row => row.Classes.Contains("settings-row")).ToArray();
-                        _categorySettingsRows[categoryId] = rows;
+                        if (input is ComboBox or TextBox)
+                        {
+                            input.MaxWidth = Math.Min(input.MaxWidth, FormFieldWidth);
+                            input.HorizontalAlignment = HorizontalAlignment.Left;
+                        }
+                        else if (ReferenceEquals(input, editor) && input is Button)
+                            input.HorizontalAlignment = HorizontalAlignment.Left;
                     }
-                    foreach (Grid row in rows)
-                    {
-                        Control editor = row.Children[1];
-                        // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
-                        bool inline = editor is ToggleSwitch;
-                        bool below = narrow && !inline;
-                        if (below && row.RowDefinitions.Count < 2)
-                            row.RowDefinitions = new RowDefinitions("Auto,Auto");
-                        double editorWidth = 340;
-                        row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
-                        row.RowSpacing = below ? WorkspaceTokens.Space(8) : 0;
-                        row.ColumnSpacing = below ? 0 : WorkspaceTokens.Space(narrow ? 12 : 24);
-                        Grid.SetColumn(editor, below ? 0 : 1);
-                        Grid.SetRow(editor, below ? 1 : 0);
-                        row.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
-                    }
-                    _appliedCategoryNarrow[categoryId] = narrow;
                 }
             }
             switch (categoryId)
             {
                 case "settings.downloads":
+                    ExportFilenameTemplateInput.MaxWidth = FormFieldWidth;
+                    ExportFilenameTemplateInput.HorizontalAlignment = HorizontalAlignment.Left;
                     ApplyFolderRowLayout(DownloadPathRow, DownloadPathInput, DownloadPathActions);
                     break;
                 case "settings.reading-media":
@@ -1598,8 +1607,10 @@ namespace MeowChan
                 double actionsWidth = Math.Min(width, 340);
                 double gap = WorkspaceTokens.Space(8);
                 double browseWidth = Math.Max(0, (actionsWidth - gap) / 2);
-                row.ColumnDefinitions[1].Width = new GridLength(actions == DownloadPathActions
-                    ? actionsWidth : Math.Min(actionsWidth, browseWidth + gap + WorkspaceMetrics.InputHeight));
+                double actionColumn = actions == DownloadPathActions
+                    ? actionsWidth : Math.Min(actionsWidth, browseWidth + gap + WorkspaceMetrics.InputHeight);
+                row.ColumnDefinitions[1].Width = new GridLength(actionColumn);
+                row.Width = Math.Min(width, narrow ? FormFieldWidth : FormFieldWidth + gap + actionColumn);
                 row.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
                 Grid.SetColumnSpan(input, narrow ? 2 : 1);
                 Grid.SetRow(actions, narrow ? 1 : 0);

@@ -17,7 +17,7 @@ public sealed class SettingsUiH5Tests
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void AllSettingsRowsUseUniform340ColumnAndThemeButtonsDoNotWrap(string language) => BooruComponentDispatcher.Run(() =>
+    public void FormFieldsAndThemeActionsStayCompact(string language) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -38,16 +38,11 @@ public sealed class SettingsUiH5Tests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            // Every settings row uses the uniform *,340 column (no theme-actions-row exception).
-            foreach (Grid row in editor.GetLogicalDescendants().OfType<Grid>().Where(row => row.Classes.Contains("settings-row")))
-            {
-                Assert.Equal(2, row.ColumnDefinitions.Count);
-                Assert.True(row.ColumnDefinitions[0].Width.IsStar);
-                Assert.True(row.ColumnDefinitions[1].Width.IsAbsolute);
-                Assert.Equal(340, row.ColumnDefinitions[1].Width.Value);
-            }
+            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
+                .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
+            Assert.NotEmpty(rows);
+            Assert.All(rows, AssertCompactRow);
 
-            // Both library actions fill the same column as the colour editor.
             Button colors = editor.FindControl<Button>("ThemeColorsButton")!;
             Button create = editor.FindControl<Button>("CreateThemeButton")!;
             Button import = editor.FindControl<Button>("ImportThemeButton")!;
@@ -56,12 +51,9 @@ public sealed class SettingsUiH5Tests
             Assert.True(import.IsEffectivelyVisible);
 
             Rect colorsBox = Box(colors, window), createBox = Box(create, window), importBox = Box(import, window);
-            foreach (Rect action in new[] { createBox, importBox })
-            {
-                Assert.Equal(colorsBox.Left, action.Left, precision: 1);
-                Assert.Equal(colorsBox.Right, action.Right, precision: 1);
-            }
-            Assert.Equal(8d, importBox.Top - createBox.Bottom, precision: 1);
+            Assert.Equal(colorsBox.Left, createBox.Left, precision: 1);
+            Assert.Equal(createBox.Top, importBox.Top, precision: 1);
+            Assert.Equal(8d, importBox.Left - createBox.Right, precision: 1);
 
             // Import label is fully inside the button (no wrap).
             TextBlock importLabel = Assert.Single(import.GetVisualDescendants().OfType<TextBlock>(),
@@ -79,6 +71,25 @@ public sealed class SettingsUiH5Tests
 
         static Rect Box(Control control, Window window) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
     });
+
+    private static void AssertCompactRow(Grid row)
+    {
+        Assert.Equal(2, row.ColumnDefinitions.Count);
+        Assert.True(row.ColumnDefinitions[0].Width.IsStar);
+        Control input = row.Children[1];
+        if (input is ToggleSwitch)
+        {
+            Assert.True(row.ColumnDefinitions[1].Width.IsAuto);
+            Assert.Equal(12, row.ColumnSpacing);
+            Assert.Equal(1, Grid.GetColumn(input));
+        }
+        else
+        {
+            Assert.Equal(0, Grid.GetColumn(input));
+            Assert.Equal(1, Grid.GetRow(input));
+            Assert.Equal(8, row.RowSpacing);
+        }
+    }
 
     [Fact]
     public void FirstFooterUpButtonIsDisabledForPinnedDownloads() => BooruComponentDispatcher.Run(() =>
@@ -122,15 +133,10 @@ public sealed class SettingsUiH5Tests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            // No settings-row may fall back to 280 DIP.
-            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>().Where(row => row.Classes.Contains("settings-row")).ToArray();
+            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
+                .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
             Assert.NotEmpty(rows);
-            Assert.All(rows, row =>
-            {
-                Assert.Equal(2, row.ColumnDefinitions.Count);
-                Assert.True(row.ColumnDefinitions[1].Width.IsAbsolute);
-                Assert.Equal(340, row.ColumnDefinitions[1].Width.Value);
-            });
+            Assert.All(rows, AssertCompactRow);
 
             // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
             TextBlock windowMaterialHeading = editor.FindControl<TextBlock>("SettingsWindowMaterialEffectsHeading")!;

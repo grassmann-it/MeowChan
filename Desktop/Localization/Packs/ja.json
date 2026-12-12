@@ -5,7 +5,7 @@
   "strings": {
     "media.copy-md5": "MD5 をコピー",
     "settings.form.columnsWidth": "フォームを2列にする幅",
-    "settings.form.columnsWidth.hint": "ウィンドウがこの幅以上になるとフォームを2列で表示します。既定値 {0} DIP。最小 {1} DIP。最大 {2} DIP。",
+    "settings.form.columnsWidth.hint": "ウィンドウがこの幅以上の場合、長いフォームを2列で表示できます。既定値 {0} DIP。最小値 {1} DIP。最大値 {2} DIP。",
     "media.menu.group.copy": "コピー",
     "media.menu.group.show": "開く・表示",
     "media.menu.group.search": "検索",

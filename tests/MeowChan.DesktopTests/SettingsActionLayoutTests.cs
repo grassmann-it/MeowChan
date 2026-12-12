@@ -72,6 +72,46 @@ public sealed class SettingsActionLayoutTests
         static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
     });
 
+    [Fact]
+    public void IndependentColumnsKeepTheirSplitWhenAnInlineRowGrows() => BooruComponentDispatcher.Run(() =>
+    {
+        Border parent = new() { Height = 120 };
+        Border conditional = new() { Height = 30, Classes = { "settings-conditional" } };
+        Border next = new() { Height = 100 };
+        Border otherColumn = new() { Height = 130 };
+        Border last = new() { Height = 70 };
+        var form = new SettingsFormRows { Children = { parent, conditional, next, otherColumn, last } };
+
+        Layout(300);
+        Assert.Equal(parent.Bounds.X, conditional.Bounds.X);
+        Assert.Equal(parent.Bounds.X, next.Bounds.X);
+        Assert.Equal(parent.Bounds.Bottom, conditional.Bounds.Top);
+        Assert.Equal(parent.Bounds.Top, otherColumn.Bounds.Top);
+        Assert.Equal(otherColumn.Bounds.Bottom, last.Bounds.Top);
+        Assert.True(otherColumn.Bounds.X > next.Bounds.X);
+
+        conditional.Height = 130;
+        Layout(300);
+        Assert.Equal(parent.Bounds.X, next.Bounds.X);
+        Assert.Equal(conditional.Bounds.Bottom, next.Bounds.Top);
+        Assert.Equal(parent.Bounds.Top, otherColumn.Bounds.Top);
+        Assert.Same(next, form.Children[2]);
+
+        Layout(560);
+        Assert.Equal(parent.Bounds.X, otherColumn.Bounds.X);
+        Layout(545);
+        Assert.Equal(parent.Bounds.X, otherColumn.Bounds.X);
+        Layout(530);
+        Assert.True(otherColumn.Bounds.X > parent.Bounds.X);
+
+        void Layout(double viewport)
+        {
+            form.SetValue(SettingsFormRows.LayoutProperty, (true, viewport));
+            form.Measure(new Size(1240, double.PositiveInfinity));
+            form.Arrange(new Rect(0, 0, 1240, form.DesiredSize.Height));
+        }
+    });
+
     [Theory]
     // At 800 the navigation is above the form. At 820 it moves beside it,
     // leaving less than 700 DIP for the fields again.
@@ -109,7 +149,7 @@ public sealed class SettingsActionLayoutTests
             Assert.True(manage.IsEffectivelyVisible);
             Rect manageBounds = Box(manage.Name!);
             AssertAligned(downloadsRow.Left, manageBounds.Left);
-            AssertAligned(downloadsRow.Right, manageBounds.Right);
+            Assert.True(manageBounds.Right < downloadsRow.Right);
             IconLabel manageLabel = Assert.Single(manage.GetVisualDescendants().OfType<IconLabel>());
             double contentCenter = manageLabel.TranslatePoint(default, window)!.Value.X + manageLabel.Bounds.Width / 2;
             AssertAligned(manageBounds.Center.X, contentCenter);
@@ -148,7 +188,7 @@ public sealed class SettingsActionLayoutTests
     [InlineData(800)]
     [InlineData(1380)]
     [InlineData(1920)]
-    public void NumberFieldIsCompactAndItsSpinnerAlignsWithTheSelectors(double width) => BooruComponentDispatcher.Run(() =>
+    public void NumberFieldIsCompactAndStartsAtItsLabel(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -161,11 +201,12 @@ public sealed class SettingsActionLayoutTests
             editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
             ContextGestures.Settle(window);
             NumericUpDown number = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
-            ComboBox selector = editor.FindControl<ComboBox>("ReadingFontSizeInput")!;
+            var label = Assert.IsType<TextBlock>(AutomationProperties.GetLabeledBy(number));
             Button spinner = Assert.Single(number.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "PART_IncreaseButton");
             Assert.Equal(120d, number.Bounds.Width, precision: 1);
-            Assert.InRange(Right(spinner) - Right(selector), -1, 1);
+            Assert.InRange(Left(number) - Left(label), -1, 1);
+            Assert.InRange(Right(spinner), Left(number), Right(number) + 1);
 
             editor.SelectCategory("settings.downloads");
             NumericUpDown bandwidth = editor.FindControl<NumericUpDown>("BandwidthInput")!;
@@ -179,7 +220,8 @@ public sealed class SettingsActionLayoutTests
         }
         finally { window.Close(); }
 
-        double Right(Control control) => control.TranslatePoint(default, window)!.Value.X + control.Bounds.Width;
+        double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
+        double Right(Control control) => Left(control) + control.Bounds.Width;
     });
 
     [Fact]
@@ -224,7 +266,7 @@ public sealed class SettingsActionLayoutTests
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void SectionResetStaysAboveTheViewportAndAlignsWithTheControlColumn(double width) => BooruComponentDispatcher.Run(() =>
+    public void SectionResetStaysAboveTheViewportWhenTheFormScrolls(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -258,8 +300,8 @@ public sealed class SettingsActionLayoutTests
                 Assert.True(resetBounds.Top >= Box(header).Top + gap - 1);
                 Assert.True(resetBounds.Bottom <= Box(scroll).Top - gap + 1);
                 AssertAligned(Box(theme).Left, Box(color).Left);
-                AssertAligned(Box(theme).Right, Box(resetColor).Right);
-                AssertAligned(Box(theme).Right, resetBounds.Right);
+                Assert.InRange(Box(theme).Width, 1, 400);
+                Assert.True(resetBounds.Left >= Box(header).Left && resetBounds.Right <= Box(header).Right);
                 AssertAligned(gap, Box(resetColor).Left - Box(color).Right);
                 AssertAligned(Box(color).Center.Y, Box(resetColor).Center.Y);
 
@@ -294,7 +336,7 @@ public sealed class SettingsActionLayoutTests
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void ThemeActionsFillTheirColumnAndKeepBothLabelsVisible(string language) => BooruComponentDispatcher.Run(() =>
+    public void ThemeActionsFlowAtContentWidthAndKeepBothLabelsVisible(string language) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -327,12 +369,14 @@ public sealed class SettingsActionLayoutTests
                 Rect colorBounds = Box(colors);
                 Assert.True(create.IsEffectivelyVisible && import.IsEffectivelyVisible);
                 Rect createBounds = Box(create), importBounds = Box(import);
-                foreach (Rect action in new[] { createBounds, importBounds })
+                Assert.Equal(colorBounds.X, createBounds.X, precision: 1);
+                if (Math.Abs(importBounds.Top - createBounds.Top) <= 1)
+                    Assert.Equal(8d, importBounds.Left - createBounds.Right, precision: 1);
+                else
                 {
-                    Assert.Equal(colorBounds.X, action.X, precision: 1);
-                    Assert.Equal(colorBounds.Right, action.Right, precision: 1);
+                    Assert.Equal(createBounds.X, importBounds.X, precision: 1);
+                    Assert.Equal(8d, importBounds.Top - createBounds.Bottom, precision: 1);
                 }
-                Assert.Equal(8d, importBounds.Top - createBounds.Bottom, precision: 1);
                 AssertLabel(colors, editor.ThemeColorsOpenLabel);
                 AssertLabel(create, editor.CreateThemeLabel);
                 AssertLabel(import, editor.ImportThemeLabel);
@@ -343,7 +387,7 @@ public sealed class SettingsActionLayoutTests
             editor.FindControl<ComboBox>("ThemeInput")!.SelectedItem =
                 editor.ThemeChoices.Single(choice => choice.Value == customTheme!.Preference);
             Settle();
-            AssertPair(export, remove);
+            Assert.True(export.IsEffectivelyVisible && remove.IsEffectivelyVisible);
             AssertLabel(export, editor.ExportThemeLabel);
             AssertLabel(remove, editor.RemoveThemeLabel);
 
@@ -390,6 +434,7 @@ public sealed class SettingsActionLayoutTests
             TextBlock label = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.IsEffectivelyVisible && text.Text == expected);
             Point origin = label.TranslatePoint(default, button)!.Value;
+            Assert.All(label.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
             Assert.InRange(origin.X + label.TextLayout.Width, 0, button.Bounds.Width + 1);
             Assert.InRange(origin.Y + label.TextLayout.Height, 0, button.Bounds.Height + 1);
         }

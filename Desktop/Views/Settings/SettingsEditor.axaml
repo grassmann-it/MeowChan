@@ -86,11 +86,18 @@
         <Style Selector="TextBlock.settings-search-hit">
             <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         </Style>
+        <Style Selector="WrapPanel.settings-action-group">
+            <Setter Property="ItemSpacing" Value="{StaticResource Workspace.Space.8}" />
+            <Setter Property="LineSpacing" Value="{StaticResource Workspace.Space.8}" />
+        </Style>
+        <Style Selector="WrapPanel.settings-action-group > Button">
+            <Setter Property="MinHeight" Value="32" />
+        </Style>
         <!-- Keyboard focus enters the template's text box, so it needs the field semantics too. -->
         <!-- Numbers are right-aligned in their field (the unit is named by the label and the help text). -->
         <Style Selector="NumericUpDown">
             <Setter Property="Width" Value="{StaticResource Workspace.Size.NumberFieldWidth}" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="TextAlignment" Value="Right" />
         </Style>
         <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox">
@@ -190,7 +197,7 @@
                 <ContentControl x:Name="SettingsWorkViewOverviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </Grid>
             <StackPanel x:Name="SettingsContent" Grid.Row="1" Spacing="{StaticResource Workspace.Space.16}">
-                <local:SettingsFormRows x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
+                <local:SettingsFormRows x:Name="SettingsInterfacePage" Classes="settings-keep-sections" Spacing="0" IsEnabled="{Binding IsEditable}">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -213,22 +220,6 @@
                             <ComboBox x:Name="LanguageInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=LanguageFieldLabel}" AutomationProperties.Name="{Binding LanguageLabel}" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding LanguageChoices}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}">
                                 <ComboBox.ItemTemplate><DataTemplate x:DataType="localization:LanguageInfo"><TextBlock Text="{Binding NativeName}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
                             </ComboBox>
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="SettingsColumnsWidthFieldLabel" Text="{Binding SettingsColumnsWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding SettingsColumnsWidthHelp}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Classes="settings-control" Grid.Column="1">
-                                <desktop:SettingsNumberInput x:Name="SettingsColumnsWidthInput" Value="{Binding SettingsColumnsWidth, Mode=TwoWay}"
-                                     Minimum="{Binding SettingsColumnsWidthMinimum}" Maximum="{Binding SettingsColumnsWidthMaximum}" Increment="20"
-                                     AutomationProperties.LabeledBy="{Binding ElementName=SettingsColumnsWidthFieldLabel}"
-                                     AutomationProperties.Name="{Binding SettingsColumnsWidthLabel}" AutomationProperties.HelpText="{Binding SettingsColumnsWidthHelp}" />
-                                <TextBlock x:Name="SettingsColumnsWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False"
-                                           AutomationProperties.LiveSetting="Assertive" />
-                            </StackPanel>
                         </Grid>
                     </Border>
                     <TextBlock Text="{Binding AppearanceLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -264,8 +255,8 @@
                                 <TextBlock Text="{Binding AccentColorHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock x:Name="AccentColorContrastText" Text="{Binding AccentColorContrast}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasAccentColorContrast}" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <Button x:Name="AccentColorPickerButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
+                            <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <Button x:Name="AccentColorPickerButton" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
                                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                         <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Shape.Radius.Micro}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="AccentColorHexLabel" Grid.Column="1" Text="{Binding AccentColorHex}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -301,7 +292,7 @@
                                 <TextBlock x:Name="ThemeColorsFieldLabel" Text="{Binding ThemeColorsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ThemeColorsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Button x:Name="ThemeColorsButton" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Content="{Binding ThemeColorsOpenLabel}" AutomationProperties.Name="{Binding ThemeColorsOpenLabel}" AutomationProperties.HelpText="{Binding ThemeColorsHint}" Click="OnThemeColorsClick" IsEnabled="{Binding IsEditable}" />
+                            <Button x:Name="ThemeColorsButton" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{Binding ThemeColorsOpenLabel}" AutomationProperties.Name="{Binding ThemeColorsOpenLabel}" AutomationProperties.HelpText="{Binding ThemeColorsHint}" Click="OnThemeColorsClick" IsEnabled="{Binding IsEditable}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider" x:Name="UserThemes">
@@ -310,17 +301,15 @@
                                 <TextBlock Text="{Binding UserThemesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UserThemesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="{StaticResource Workspace.Space.8}">
-                                <Button x:Name="CreateThemeButton" Classes="settings-action-text" Content="{Binding CreateThemeLabel}" AutomationProperties.Name="{Binding CreateThemeLabel}" Click="OnCreateThemeClick" HorizontalAlignment="Stretch" />
-                                <Button x:Name="ImportThemeButton" Classes="settings-action-text" Content="{Binding ImportThemeLabel}" AutomationProperties.Name="{Binding ImportThemeLabel}" Click="OnImportThemeClick" HorizontalAlignment="Stretch" />
-                                <Button x:Name="ImportDesktopThemeButton" Classes="settings-action-text" Content="{Binding ImportDesktopThemeLabel}" AutomationProperties.Name="{Binding ImportDesktopThemeLabel}" Click="OnImportDesktopThemeClick" IsVisible="{Binding CanImportDesktopTheme}" HorizontalAlignment="Stretch" />
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*" IsVisible="{Binding HasSelectedUserTheme}">
-                                    <Button x:Name="ExportThemeButton" Classes="settings-action-text" Content="{Binding ExportThemeLabel}" AutomationProperties.Name="{Binding ExportThemeLabel}" Click="OnExportThemeClick" />
-                                    <Button x:Name="RemoveThemeButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding RemoveThemeLabel}" AutomationProperties.Name="{Binding RemoveThemeLabel}" Click="OnRemoveThemeClick" />
-                                </Grid>
+                            <WrapPanel Grid.Column="1" Classes="settings-action-group">
+                                <Button x:Name="CreateThemeButton" Classes="settings-action-text" Content="{Binding CreateThemeLabel}" AutomationProperties.Name="{Binding CreateThemeLabel}" Click="OnCreateThemeClick" />
+                                <Button x:Name="ImportThemeButton" Classes="settings-action-text" Content="{Binding ImportThemeLabel}" AutomationProperties.Name="{Binding ImportThemeLabel}" Click="OnImportThemeClick" />
+                                <Button x:Name="ImportDesktopThemeButton" Classes="settings-action-text" Content="{Binding ImportDesktopThemeLabel}" AutomationProperties.Name="{Binding ImportDesktopThemeLabel}" Click="OnImportDesktopThemeClick" IsVisible="{Binding CanImportDesktopTheme}" />
+                                <Button x:Name="ExportThemeButton" Classes="settings-action-text" Content="{Binding ExportThemeLabel}" AutomationProperties.Name="{Binding ExportThemeLabel}" Click="OnExportThemeClick" IsVisible="{Binding HasSelectedUserTheme}" />
+                                <Button x:Name="RemoveThemeButton" Classes="settings-action-text" Content="{Binding RemoveThemeLabel}" AutomationProperties.Name="{Binding RemoveThemeLabel}" Click="OnRemoveThemeClick" IsVisible="{Binding HasSelectedUserTheme}" />
                                 <Button x:Name="ExportThemePackButton" Classes="settings-action-text" IsVisible="{Binding CanPackageStandaloneTheme}"
                                         Content="{Binding ExportThemePackLabel}" AutomationProperties.Name="{Binding ExportThemePackLabel}" Click="OnExportThemePackClick" />
-                            </StackPanel>
+                            </WrapPanel>
                         </Grid>
                     </Border>
                     <TextBlock x:Name="SettingsWindowMaterialEffectsHeading" Text="{Binding WindowMaterialEffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -468,21 +457,15 @@
                                 <TextBlock Text="{Binding MascotPicturesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock x:Name="MascotImportStatus" Text="{Binding MascotStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="{StaticResource Workspace.Space.8}">
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="MascotLightButton" Classes="settings-action-text" Content="{Binding MascotChooseLightLabel}" AutomationProperties.Name="{Binding MascotChooseLightLabel}" Click="OnMascotLightClick" />
-                                    <Button x:Name="MascotDarkButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseDarkLabel}" AutomationProperties.Name="{Binding MascotChooseDarkLabel}" Click="OnMascotDarkClick" />
-                                </Grid>
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="MascotSingleButton" Classes="settings-action-text" Content="{Binding MascotChooseSingleLabel}" AutomationProperties.Name="{Binding MascotChooseSingleLabel}" Click="OnMascotSingleClick" />
-                                    <Button x:Name="MascotSepiaButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseSepiaLabel}" AutomationProperties.Name="{Binding MascotChooseSepiaLabel}" Click="OnMascotSepiaClick" />
-                                </Grid>
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="MascotTrayLightButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayLightLabel}" AutomationProperties.Name="{Binding MascotChooseTrayLightLabel}" Click="OnMascotTrayLightClick" />
-                                    <Button x:Name="MascotTrayDarkButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseTrayDarkLabel}" AutomationProperties.Name="{Binding MascotChooseTrayDarkLabel}" Click="OnMascotTrayDarkClick" />
-                                </Grid>
+                            <WrapPanel Grid.Column="1" Classes="settings-action-group">
+                                <Button x:Name="MascotLightButton" Classes="settings-action-text" Content="{Binding MascotChooseLightLabel}" AutomationProperties.Name="{Binding MascotChooseLightLabel}" Click="OnMascotLightClick" />
+                                <Button x:Name="MascotDarkButton" Classes="settings-action-text" Content="{Binding MascotChooseDarkLabel}" AutomationProperties.Name="{Binding MascotChooseDarkLabel}" Click="OnMascotDarkClick" />
+                                <Button x:Name="MascotSingleButton" Classes="settings-action-text" Content="{Binding MascotChooseSingleLabel}" AutomationProperties.Name="{Binding MascotChooseSingleLabel}" Click="OnMascotSingleClick" />
+                                <Button x:Name="MascotSepiaButton" Classes="settings-action-text" Content="{Binding MascotChooseSepiaLabel}" AutomationProperties.Name="{Binding MascotChooseSepiaLabel}" Click="OnMascotSepiaClick" />
+                                <Button x:Name="MascotTrayLightButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayLightLabel}" AutomationProperties.Name="{Binding MascotChooseTrayLightLabel}" Click="OnMascotTrayLightClick" />
+                                <Button x:Name="MascotTrayDarkButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayDarkLabel}" AutomationProperties.Name="{Binding MascotChooseTrayDarkLabel}" Click="OnMascotTrayDarkClick" />
                                 <Button x:Name="MascotResetButton" Classes="settings-action-text" Content="{Binding MascotResetLabel}" AutomationProperties.Name="{Binding MascotResetLabel}" Click="OnMascotResetClick" IsEnabled="{Binding HasOwnMascot}" />
-                            </StackPanel>
+                            </WrapPanel>
                         </Grid>
                     </Border>
                     <TextBlock Text="{Binding EffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -507,7 +490,7 @@
                         </controls:LabelHelpPanel>
                         <TextBlock Text="{Binding FooterLayoutHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                     </StackPanel>
-                    <ContentControl x:Name="FooterLayoutHost" HorizontalContentAlignment="Stretch" Margin="0,8,0,8" />
+                    <ContentControl x:Name="FooterLayoutHost" Classes="settings-keep-previous" HorizontalContentAlignment="Stretch" Margin="0,8,0,8" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -518,7 +501,7 @@
                         </Grid>
                     </Border>
                     <Expander x:Name="SettingsInterfaceMoreGroup" wv:WorkViewElement.Id="settings.group.interface-more" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
-                        <StackPanel x:Name="SettingsInterfaceMoreBody" Spacing="0" Margin="0,8,0,0">
+                        <local:SettingsFormRows x:Name="SettingsInterfaceMoreBody" Spacing="0" Margin="0,8,0,0">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -673,16 +656,12 @@
                                 <TextBlock x:Name="PersonalAppearanceResetFieldLabel" Text="{Binding PersonalAppearanceResetLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding PersonalAppearanceResetHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="{StaticResource Workspace.Space.8}">
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="PersonalShapeResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetShapeLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetShapeLabel}" Click="OnResetPersonalShapeClick" IsEnabled="{Binding CanResetPersonalShape}" />
-                                    <Button x:Name="PersonalDensityResetButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding PersonalAppearanceResetDensityLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetDensityLabel}" Click="OnResetPersonalDensityClick" IsEnabled="{Binding CanResetPersonalDensity}" />
-                                </Grid>
-                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="PersonalFontResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetFontLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetFontLabel}" Click="OnResetPersonalFontClick" IsEnabled="{Binding CanResetPersonalFont}" />
-                                    <Button x:Name="PersonalReaderResetButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding PersonalAppearanceResetReaderLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetReaderLabel}" Click="OnResetPersonalReaderClick" IsEnabled="{Binding CanResetPersonalReader}" />
-                                </Grid>
-                            </StackPanel>
+                            <WrapPanel Grid.Column="1" Classes="settings-action-group">
+                                <Button x:Name="PersonalShapeResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetShapeLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetShapeLabel}" Click="OnResetPersonalShapeClick" IsEnabled="{Binding CanResetPersonalShape}" />
+                                <Button x:Name="PersonalDensityResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetDensityLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetDensityLabel}" Click="OnResetPersonalDensityClick" IsEnabled="{Binding CanResetPersonalDensity}" />
+                                <Button x:Name="PersonalFontResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetFontLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetFontLabel}" Click="OnResetPersonalFontClick" IsEnabled="{Binding CanResetPersonalFont}" />
+                                <Button x:Name="PersonalReaderResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetReaderLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetReaderLabel}" Click="OnResetPersonalReaderClick" IsEnabled="{Binding CanResetPersonalReader}" />
+                            </WrapPanel>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
@@ -897,7 +876,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                        </StackPanel>
+                        </local:SettingsFormRows>
                     </Expander>
                     <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="{Binding LanguagePacksLabel}" Margin="0,4,0,0">
                         <TextBlock Text="{Binding LanguagePacksHint}" Classes="workspace-help" Margin="0,8,0,0" />
@@ -905,7 +884,7 @@
                 </local:SettingsFormRows>
                 <local:SettingsFormRows x:Name="SettingsReadingMediaPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Expander x:Name="SettingsReadingMediaGroup" wv:WorkViewElement.Id="settings.group.reading-media" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                        <StackPanel x:Name="SettingsReadingMediaBody" Spacing="0" Margin="0,8,0,0">
+                        <local:SettingsFormRows x:Name="SettingsReadingMediaBody" Spacing="0" Margin="0,8,0,0">
                             <TextBlock x:Name="ReaderDisplayHeading" Text="{Binding ReaderDisplayTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -1762,7 +1741,7 @@
                     </Border>
                     <StackPanel Classes="workspace-field settings-wide" Margin="{StaticResource Workspace.Inset.Vertical4}">
                         <TextBlock x:Name="GalleryFrameDirectoryFieldLabel" Text="{Binding GalleryFrameDirectoryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                        <Grid x:Name="GalleryFrameDirectoryRow" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                        <Grid x:Name="GalleryFrameDirectoryRow" HorizontalAlignment="Left" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                             <TextBox x:Name="GalleryFrameDirectoryInput" Text="{Binding GalleryFrameDirectory, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryFrameDirectoryFieldLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryLabel}" AutomationProperties.HelpText="{Binding GalleryFrameDirectoryHelp}" />
                             <Grid x:Name="GalleryFrameDirectoryActions" Grid.Column="1" Classes="settings-actions" ColumnDefinitions="*,Auto">
                                 <Button x:Name="GalleryFrameDirectoryBrowseButton" Content="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}" Click="OnBrowseGalleryFrameDirectoryClick" IsEnabled="{Binding IsEditable}" />
@@ -2389,13 +2368,13 @@
                             </Grid>
                         </Border>
                     </StackPanel>
-                        </StackPanel>
+                        </local:SettingsFormRows>
                     </Expander>
                 </local:SettingsFormRows>
                 <local:SettingsFormRows x:Name="SettingsDownloadsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,0,0,12">
                         <TextBlock x:Name="DownloadPathFieldLabel" Text="{Binding DownloadPathLabel}" Classes="workspace-field-label" />
-                        <Grid x:Name="DownloadPathRow" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                        <Grid x:Name="DownloadPathRow" HorizontalAlignment="Left" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                             <TextBox x:Name="DownloadPathInput" AutomationProperties.LabeledBy="{Binding ElementName=DownloadPathFieldLabel}" AutomationProperties.Name="{Binding DownloadPathLabel}" AutomationProperties.HelpText="{Binding DownloadPathHelp}" Text="{Binding DownloadPath, Mode=TwoWay}" />
                             <Grid x:Name="DownloadPathActions" Classes="settings-actions" Grid.Column="1" ColumnDefinitions="*,*">
                                 <Button x:Name="BrowseButton" Click="OnBrowseButtonClick" />
@@ -2408,7 +2387,7 @@
                         <TextBlock x:Name="DestinationCheckStatus" Text="{Binding DestinationStatusText}" IsVisible="{Binding HasDestinationStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock Text="{Binding DestinationCleanupWarning}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                         <TextBlock x:Name="DownloadPathInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        <Button x:Name="ManageDownloadStorageButton" Classes="stretch-action" AutomationProperties.AutomationId="ManageDownloadStorageButton"
+                        <Button x:Name="ManageDownloadStorageButton" HorizontalAlignment="Left" HorizontalContentAlignment="Center" AutomationProperties.AutomationId="ManageDownloadStorageButton"
                                 Content="{Binding ManageDownloadStorageLabel}" IsVisible="{Binding HasDownloadStorage}"
                                 Click="OnManageDownloadStorageClick" />
                     </StackPanel>
@@ -2436,9 +2415,9 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="ParallelEffectiveLine" Margin="0,2,0,0" Text="{Binding ParallelEffectiveText}" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="ParallelEffectiveLine" Classes="settings-keep-previous" Margin="0,2,0,0" Text="{Binding ParallelEffectiveText}" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
                     <Expander x:Name="SettingsDownloadsMoreGroup" wv:WorkViewElement.Id="settings.group.downloads-more" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
-                        <StackPanel x:Name="SettingsDownloadsMoreBody" Spacing="0" Margin="0,8,0,0">
+                        <local:SettingsFormRows x:Name="SettingsDownloadsMoreBody" Spacing="0" Margin="0,8,0,0">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2663,7 +2642,7 @@
                             </Border>
                         </StackPanel>
                     </Expander>
-                        </StackPanel>
+                        </local:SettingsFormRows>
                     </Expander>
                 </local:SettingsFormRows>
                 <local:SettingsFormRows x:Name="SettingsWorkerBudgetsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
@@ -2691,12 +2670,12 @@
                     </Border>
                     <!-- Media folders (read-only folder sources, moved here from the Plugins page 14.11.2026): heading and explanation are the
                          search entry "MediaFolders"; the list below is built by the shell's folder services (SettingsEditor.MediaFolders.cs). -->
-                    <StackPanel x:Name="MediaFolders" Spacing="{StaticResource Workspace.Space.4}" Margin="0,8,0,0">
+                    <StackPanel x:Name="MediaFolders" Classes="settings-keep-next" Spacing="{StaticResource Workspace.Space.4}" Margin="0,8,0,0">
                         <TextBlock x:Name="MediaFoldersHeading" Text="{Binding MediaFoldersLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding MediaFoldersHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding MediaFoldersLimitsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     </StackPanel>
-                    <ContentControl x:Name="MediaFoldersHost" HorizontalContentAlignment="Stretch" />
+                    <ContentControl x:Name="MediaFoldersHost" Classes="settings-keep-previous" HorizontalContentAlignment="Stretch" />
                     <Border x:Name="MarketplaceSettingsRow" Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2706,7 +2685,7 @@
                         </Grid>
                     </Border>
                     <Expander x:Name="SettingsLimitsGroup" wv:WorkViewElement.Id="settings.group.limits" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                        <StackPanel x:Name="SettingsLimitsBody" Spacing="0" Margin="0,8,0,0">
+                        <local:SettingsFormRows x:Name="SettingsLimitsBody" Spacing="0" Margin="0,8,0,0">
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsCatalogsHeading" Text="{Binding CatalogsGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsCatalogsGroupResetButton" Tag="settings.group-reset.limits-catalogs" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetCatalogsGroupLabel}" ToolTip.Tip="{Binding ResetCatalogsGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
@@ -4026,7 +4005,7 @@
                             </Border>
                         </StackPanel>
                     </Expander>
-                        </StackPanel>
+                        </local:SettingsFormRows>
                     </Expander>
                 </local:SettingsFormRows>
                 <StackPanel x:Name="SettingsBooruAccountsPage" Spacing="12" IsEnabled="{Binding IsEditable}" IsVisible="False">
@@ -4076,11 +4055,11 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" ToolTip.Tip="{Binding UpdateDisabledTooltip}" AutomationProperties.HelpText="{Binding UpdateDisabledTooltip}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="UpdateDisabledText" Classes="settings-keep-previous" Text="{Binding UpdateDisabledReason}" ToolTip.Tip="{Binding UpdateDisabledTooltip}" AutomationProperties.HelpText="{Binding UpdateDisabledTooltip}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
                 </local:SettingsFormRows>
                 <local:SettingsFormRows x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding ToastSettingsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help settings-keep-next" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ToastSettingsHint}" Classes="workspace-help settings-keep-next" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4194,7 +4173,7 @@
                         </Grid>
                     </Border>
                     <Expander x:Name="SettingsSystemNotificationsGroup" wv:WorkViewElement.Id="settings.group.system-notifications" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
-                        <StackPanel x:Name="SettingsSystemNotificationsBody" Spacing="0" Margin="0,8,0,0">
+                        <local:SettingsFormRows x:Name="SettingsSystemNotificationsBody" Spacing="0" Margin="0,8,0,0">
                             <TextBlock x:Name="SettingsSystemNotificationsHeading" Text="{Binding SystemNotificationsHeading}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding SystemNotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Border Classes="settings-divider">
@@ -4278,12 +4257,28 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                        </StackPanel>
+                        </local:SettingsFormRows>
                     </Expander>
                     </local:SettingsFormRows>
                 <local:SettingsFormRows x:Name="SettingsBehaviorPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Expander x:Name="SettingsBehaviorGroup" wv:WorkViewElement.Id="settings.group.behavior" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                        <StackPanel x:Name="SettingsBehaviorBody" Spacing="0" Margin="0,8,0,0">
+                        <local:SettingsFormRows x:Name="SettingsBehaviorBody" Spacing="0" Margin="0,8,0,0">
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="SettingsColumnsWidthFieldLabel" Text="{Binding SettingsColumnsWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SettingsColumnsWidthHelp}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Classes="settings-control" Grid.Column="1">
+                                <desktop:SettingsNumberInput x:Name="SettingsColumnsWidthInput" Value="{Binding SettingsColumnsWidth, Mode=TwoWay}"
+                                     Minimum="{Binding SettingsColumnsWidthMinimum}" Maximum="{Binding SettingsColumnsWidthMaximum}" Increment="20"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=SettingsColumnsWidthFieldLabel}"
+                                     AutomationProperties.Name="{Binding SettingsColumnsWidthLabel}" AutomationProperties.HelpText="{Binding SettingsColumnsWidthHelp}" />
+                                <TextBlock x:Name="SettingsColumnsWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False"
+                                           AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4596,7 +4591,7 @@
                             </Grid>
                         </Border>
                     </StackPanel>
-                        </StackPanel>
+                        </local:SettingsFormRows>
                     </Expander>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

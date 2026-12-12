@@ -5,7 +5,7 @@
   "strings": {
     "media.copy-md5": "MD5 복사",
     "settings.form.columnsWidth": "양식 두 열 표시 기준 너비",
-    "settings.form.columnsWidth.hint": "창 너비가 이 값 이상이면 양식을 두 열로 표시합니다. 기본값 {0} DIP. 최솟값 {1} DIP. 최댓값 {2} DIP.",
+    "settings.form.columnsWidth.hint": "창이 이 너비 이상이면 긴 양식을 두 열로 표시할 수 있습니다. 기본값 {0} DIP. 최솟값 {1} DIP. 최댓값 {2} DIP.",
     "media.menu.group.copy": "복사",
     "media.menu.group.show": "열기 / 표시",
     "media.menu.group.search": "검색",

@@ -5,7 +5,7 @@
   "strings": {
     "media.copy-md5": "Copier le MD5",
     "settings.form.columnsWidth": "Seuil pour les formulaires à deux colonnes",
-    "settings.form.columnsWidth.hint": "Utilise deux colonnes à partir de cette largeur de fenêtre. Par défaut {0} DIP. Minimum {1} DIP. Maximum {2} DIP.",
+    "settings.form.columnsWidth.hint": "À partir de cette largeur de fenêtre, les formulaires longs peuvent utiliser deux colonnes. Par défaut : {0} DIP. Minimum : {1} DIP. Maximum : {2} DIP.",
     "media.menu.group.copy": "Copier",
     "media.menu.group.show": "Ouvrir / afficher",
     "media.menu.group.search": "Rechercher",

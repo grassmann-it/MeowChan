@@ -72,6 +72,7 @@ public partial class SettingsEditor
 
     private static readonly string[] HitClasses = { "settings-search-hit" };
     private long _searchMarkRevision;
+    private long _searchJumpRevision;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
         Justification = "CancelTemporaryHighlightClear disposes this timer from MarkSearchTarget and EndSearchVisit (called by Dispose).")]
     private IDisposable? _temporaryHighlightTimer;
@@ -544,23 +545,25 @@ public partial class SettingsEditor
             _conditionalReveal.Reveal(target.Element);
         }
         finally { _searchJumping = false; }
-        MarkSearchTarget(target.Element);
-        long revision = _searchMarkRevision;
         void Reveal()
         {
-            if (_isClosed) return;
+            TopLevel.GetTopLevel(target.Element)?.UpdateLayout();
+            MarkSearchTarget(target.Element);
             target.Element.BringIntoView();
             if (focus) FocusSearchTarget(target.Element, inputName);
         }
         // The group may have just become visible: scrolling and focus need its layout.
+        long jump = ++_searchJumpRevision;
         Dispatcher.UIThread.Post(() =>
         {
+            if (_isClosed || jump != _searchJumpRevision) return;
             Reveal();
+            long revision = _searchMarkRevision;
             Dispatcher.UIThread.Post(() =>
             {
-                if (_isClosed) return;
+                if (_isClosed || _searchMarkRevision != revision) return;
                 target.Element.BringIntoView();
-                if (temporaryHighlight && _searchMarkRevision == revision)
+                if (temporaryHighlight)
                     ArmTemporaryHighlightClear(target.Element, revision);
             }, DispatcherPriority.Background);
         }, DispatcherPriority.Loaded);
@@ -609,6 +612,7 @@ public partial class SettingsEditor
     {
         CancelTemporaryHighlightClear();
         _searchMarkRevision++;
+        if (element == null) _searchJumpRevision++;
         if (ReferenceEquals(_searchMarked, element)) return;
         _searchMarked?.Classes.Remove(HitClasses[0]);
         _searchMarked = element;
