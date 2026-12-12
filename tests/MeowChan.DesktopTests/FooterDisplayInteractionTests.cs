@@ -29,7 +29,7 @@ public sealed class FooterDisplayInteractionTests
     [InlineData("Auto")]
     [InlineData("Always")]
     [InlineData("Off")]
-    public async Task LegacyFooterFieldsAreIgnoredOnLoadAndImportAndDroppedOnSave(string placement)
+    public async Task LegacyFooterFieldsStayInLocalSettingsButAreIgnoredAndExcludedFromTransfer(string placement)
     {
         using TempDirectory profile = new();
         string file = Path.Combine(profile.Path, "settings.json");
@@ -81,9 +81,16 @@ public sealed class FooterDisplayInteractionTests
         Assert.Equal(expected, FooterDisplayPreferences.FromConfig(Config.LoadConfig(profile.Path)));
         using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(file));
         Assert.Equal(Config.CurrentPreferenceDefaultsRevision, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
+        using JsonDocument original = JsonDocument.Parse(json);
+        Config portable = SettingsTransfer.CreatePortableSnapshot(loaded);
         foreach (string key in new[] { "ShowFooterNetwork", "ShowFooterDisk", "FooterIoMode", "ShowFooterStatus",
             "FooterStatisticsDetailed", "FooterStatusMinWidth" })
-            Assert.False(saved.RootElement.TryGetProperty(key, out _), key);
+        {
+            // Config preserves unrecognized profile fields verbatim across local saves.
+            Assert.Equal(original.RootElement.GetProperty(key).GetRawText(), saved.RootElement.GetProperty(key).GetRawText());
+            Assert.False(portable.UnrecognizedSettings?.ContainsKey(key) == true, key);
+            Assert.False(imported.Settings!.UnrecognizedSettings?.ContainsKey(key) == true, key);
+        }
     }
 
     [Fact]
