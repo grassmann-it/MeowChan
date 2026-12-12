@@ -232,7 +232,7 @@ switch. In Media and Tagging, review `MediaTileView` and `TaggingQueueTileView` 
 | A small editor or details near a control | Anchored flyout | Quick tags, file facts or other occurrences |
 | Commands on an object | `ContextMenuBuilder` and [MenuItemTemplate](../Desktop/MenuItemTemplate.axaml) | Icon, action, effective shortcut on the right |
 | Actions in the toolbar | Toolbar More | Commands for this page or selection |
-| Actions on the picture | Bar More and picture context menu | Same `MediaMenuComposition`, including overflow and video actions |
+| Actions on the picture | Bar More and picture context menu | Same `MediaMenuComposition` and slot order, including overflow and video actions |
 | Panel position | Header More | This panel’s placement, layout lock and access to more view options |
 | Immediate display changes | Visible View button | Page-specific presentation settings |
 | A separate task or decision | `DialogWindow`, `DialogFrame`, `DialogFooter` | One title, task content and a predictable exit |
@@ -244,6 +244,20 @@ gap. Open above when space below runs out. Keep the header and tabs free. Use
 [DockFlyoutPlacement](../Desktop/Controls/Docking/DockFlyoutPlacement.cs) for docked
 flyouts (tags 320, facts 280, occurrences 340). Constrain to the available area and
 let content scroll so the final action remains reachable.
+
+
+**Context menus.**
+
+1. A context menu acts on the object it was opened on, or on the frozen selection. For a selection it shows the count on top.
+2. Frequently used commands and core workflow commands with their own key have direct rows.
+3. Aim for 12 to 14 rows. The limit is 18 rows excluding separators and notes. The menu must fit at 960 × 700 without scrolling.
+4. Submenus group related commands under Copy, Search, Tags, and on specific surfaces File, Order and group, View, Selection and Video. Each submenu holds at least three visible commands when it opens. One or two stand directly in the menu.
+5. Object menus have no “More” group. A command without a declared slot stays on the top level and fails the layout test.
+6. Arrange actions in this order: playback, open and mark, the surface’s own workflow, file, thread and post, groups, then destructive commands. Use the same command name, icon and position across surfaces.
+7. Mark each block with a separator. Remove from queue, Stop watching, Move to trash and Delete permanently… use the danger style in the last block, with permanent deletion last.
+8. Show the effective shortcut on its row at every depth. A key runs the same command on the same target as its row.
+9. Include commands that apply to the surface. Disable temporarily unavailable commands and show their reason.
+10. Offer the same commands on the picture and its bar. Merge bar overflow actions when they already have a row for the same target. Keep page-wide commands in the toolbar.
 
 ### View
 

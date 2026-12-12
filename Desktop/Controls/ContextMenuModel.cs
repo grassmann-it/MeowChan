@@ -35,7 +35,7 @@ internal sealed record ContextMenuEntry(ContextMenuEntryKind Kind, string Id, st
 /// </summary>
 internal sealed class ContextMenuModel
 {
-    /// <summary>The most entries one section should hold (a documented ceiling of the menu design, not a setting): longer groups become a submenu or a dialog.</summary>
+    /// <summary>The section budget in docs/design.md §5.</summary>
     internal const int MaxEntriesPerSection = 9;
 
     internal ContextMenuModel(IReadOnlyList<IReadOnlyList<ContextMenuEntry>> sections) => Sections = sections;
