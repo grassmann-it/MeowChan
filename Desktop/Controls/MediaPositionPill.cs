@@ -19,6 +19,7 @@ internal sealed class MediaPositionPill : Border
     private readonly Path _check = WorkspaceIcons.CreatePath(WorkspaceIcons.Check, inheritForeground: false);
     private readonly ColumnDefinition _markColumn = new(GridLength.Auto);
     private string? _short, _bare;
+    private GalleryTagPanelPosition? _position;
     internal string? Bare => _bare;
     internal bool HasPosition => _short != null;
 
@@ -46,8 +47,16 @@ internal sealed class MediaPositionPill : Border
 
     internal void ReserveMarkSlot() => _markColumn.Width = new GridLength(MarkSlotWidth);
 
+    // A language change may arrive while the next selection's details are pending.
+    // Translate only the already displayed position, without publishing that selection.
+    internal void Localize()
+    {
+        if (HasPosition) Show(_position, _check.IsVisible);
+    }
+
     internal void Show(GalleryTagPanelPosition? position, bool marked = false)
     {
+        _position = position;
         string? text = MediaPositionText.Long(position, marked);
         _short = MediaPositionText.Short(position);
         _bare = MediaPositionText.Bare(position);

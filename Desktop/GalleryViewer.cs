@@ -761,6 +761,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         PresentLayoutButton();
         RefreshFileOnlyText();
         UpdateHelpButtonTooltip();
+        if (!ReferenceEquals(sender, this)) _sidePanel?.Position.Localize();
         UpdateContext(refreshMediaDetails: !ReferenceEquals(sender, this));
         UpdateQuality(); UpdateHelp();
         RefreshPlaybackControls();

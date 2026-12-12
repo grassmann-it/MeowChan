@@ -139,6 +139,14 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.Equal("No. 4 / 27", label.Text);
         Assert.Equal("Medium 4 of 27", AutomationProperties.GetName(counter));
         Assert.Equal("Medium 4 of 27", ToolTip.GetTip(counter));
+        Texts.SetLanguage("de");
+        counter.Localize();
+        Assert.Equal("Nr. 4 / 27", label.Text);
+        Assert.Equal("Medium 4 von 27", AutomationProperties.GetName(counter));
+        Texts.SetLanguage("en");
+        counter.Localize();
+        Assert.Equal("No. 4 / 27", label.Text);
+        Assert.Equal("Medium 4 of 27", ToolTip.GetTip(counter));
         Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(counter));
         Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(label));
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(label));
