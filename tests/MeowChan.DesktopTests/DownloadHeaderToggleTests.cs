@@ -1246,6 +1246,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData(1920)]
     public void ViewButtonAlignsWithTheDownloadsDetailsToggle(int width) => RunWithGrid(fixture =>
     {
+        fixture.ShowThreads([Thread(1), Thread(2)]);
+        fixture.Select(1);
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         fixture.Layout();
         Button view = fixture.Find<Button>("DownloadsColumnsButton");

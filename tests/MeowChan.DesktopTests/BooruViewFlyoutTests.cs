@@ -28,7 +28,8 @@ public sealed class BooruViewFlyoutTests
             Open();
             var fit = Editor<ToggleButton>("booru.tiles.fit.letterbox");
             var crop = Editor<ToggleButton>("booru.tiles.fit.crop");
-            Assert.True(fit.Bounds.Right <= crop.Bounds.Left);
+            Assert.True(fit.TranslatePoint(new Avalonia.Point(fit.Bounds.Width, 0), window)!.Value.X
+                <= crop.TranslatePoint(default, window)!.Value.X);
             Assert.Equal(new Config().BooruTileFit == "Crop", crop.IsChecked);
             ContextGestures.Click(fit);
             Assert.True(fit.IsChecked);

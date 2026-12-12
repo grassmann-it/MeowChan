@@ -70,6 +70,7 @@ public partial class MainWindow
             || (snapshot.IsVisible && (previous.Label != snapshot.Label || previous.IsError != snapshot.IsError)))
         {
             indicator.InvalidateMeasure();
+            WorkspaceHeaderTools.InvalidateMeasure();
             ApplyHeaderMonitorVisibility();
         }
     }

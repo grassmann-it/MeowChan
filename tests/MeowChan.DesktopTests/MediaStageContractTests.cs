@@ -36,8 +36,9 @@ public sealed class MediaStageContractTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void DisabledMenuLabelsAndStageArrowsKeepTheirContrast(bool dark) => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+    public void DisabledMenuLabelsAndStageArrowsKeepTheirContrast(bool dark) => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaStageBar stage = new("ContrastStage");
         Button anchor = new() { Content = "Menu" };
         MenuItem active = new() { Header = "Active" };
@@ -384,8 +385,9 @@ public sealed class MediaStageContractTests
 
     [Fact]
     public void TheCurrentRatingHasTheSameRestingBackgroundAndKeepsKeyboardFocus()
-        => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaStageBar bar = new("RatingBackground");
         bar.EnableRating();
         Window window = new() { Content = bar, Width = 620, Height = 400 };

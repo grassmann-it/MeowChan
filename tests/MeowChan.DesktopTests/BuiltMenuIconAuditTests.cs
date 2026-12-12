@@ -147,6 +147,7 @@ public sealed class BuiltMenuIconAuditTests
             row => ControlAutomationPeer.CreatePeerForElement(row)?.GetAutomationId() == "ThemeMenuItem");
         Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
         window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+        ContextGestures.Settle(window);
         appMenu.IsSubMenuOpen = true;
         ContextGestures.Settle(window);
         Popup appPopup = Assert.Single(appMenu.GetVisualDescendants().OfType<Popup>(), popup => popup.Name == "PART_Popup");

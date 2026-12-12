@@ -317,8 +317,11 @@ public sealed class NarrowShellLayoutTests : IDisposable
         XDocument main = XDocument.Parse(Source("Desktop/Shell/MainWindow.axaml"));
         XElement header = Named(main, "WorkspaceHeader");
         Assert.Equal("True", (string?)header.Attribute("ClipToBounds")); // nothing paints over the window controls
-        foreach (string part in new[] { "WorkspaceBrand", "WorkspaceHeaderTools", "WorkspaceMenuBar" })
+        foreach (string part in new[] { "WorkspaceBrand", "WorkspaceHeaderTools" })
             Assert.Same(header, Named(main, part).Parent);
+        XElement title = Named(main, "WorkspaceTitleBar");
+        Assert.Same(title, Named(main, "WorkspaceMenuBar").Parent);
+        Assert.Same(title, Named(main, "WindowCaptionButtons").Parent);
     }
 
     // ---- the shell rows in the XAML -------------------------------------------------------------------------------
