@@ -44,7 +44,7 @@ internal sealed partial class GalleryViewer
 
     private (int Request, GalleryEntryKey Entry, HashSet<TagId> Tags)? _sectionSeenTags;
     private MediaInfoSection? _galleryTagsSection, _galleryPostSection, _galleryFileSection;
-    internal MediaSectionPreferences PostSectionPreferences { get; set; } = new();
+    internal MediaSectionPreferences PostSectionPreferences { get; set; } = MediaSectionPreferences.GalleryDefaults;
     internal Action<MediaSectionPreferences>? SavePostSectionPreferences { get; init; }
     internal MediaSelectionTagServices? PostSectionTagServices { get; init; }
     internal Func<GalleryEntry, string?, Task>? WritePostSectionLabel { get; init; }

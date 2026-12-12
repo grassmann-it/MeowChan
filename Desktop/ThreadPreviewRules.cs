@@ -9,8 +9,9 @@ internal enum ThreadPreviewSlot { None, Right, Bottom, Left, Top }
 internal static class ThreadPreviewRules
 {
     internal const double NarrowWidth = 1120;
-    internal const double SplitAutoWidth = 600;
-    internal const double SplitPostsMinimum = 240, SplitMediaMinimum = 300, SplitGrip = WorkspaceMetrics.Space8;
+    // Widths for enabling the separate preview in short docks. It can still stack above the posts.
+    internal const double SplitAutoWidth = 600, SplitOnWidth = 548;
+    internal const double SplitPostsMinimum = 320, SplitMediaMinimum = 360, SplitGrip = WorkspaceMetrics.Space8;
     internal const double ListMinimumWidth = 480;
     internal const double HardSideWidth = ListMinimumWidth + SplitGrip + Config.DownloadsInspectorDockWidthMinimum;
 
@@ -28,9 +29,11 @@ internal static class ThreadPreviewRules
             _ => PanelDockAvailability.Allows(PanelDragEdge.Bottom) ? ThreadPreviewSlot.Bottom : ThreadPreviewSlot.None
         };
 
+    internal static bool FitsBeside(double width) => width >= Config.InspectorStageRightSideBySideMinimumWidth;
+
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch
     {
-        InspectorSplitMode.On => previewWidth >= SplitPostsMinimum + DetailsDockRules.Grip + SplitMediaMinimum,
+        InspectorSplitMode.On => previewWidth >= SplitOnWidth,
         InspectorSplitMode.Off => false,
         _ => previewWidth >= SplitAutoWidth
     };

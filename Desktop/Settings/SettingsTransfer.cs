@@ -313,6 +313,7 @@ public static class SettingsTransfer
         nameof(Config.LastInspectorTab),
         nameof(Config.LastWatcherInspectorTab),
         nameof(Config.InspectorStageRightPercent),
+        nameof(Config.InspectorStageStackedPercent),
         nameof(Config.InspectorStageBottomPercent),
         nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),

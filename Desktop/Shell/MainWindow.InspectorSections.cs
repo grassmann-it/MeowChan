@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Media;
 using MeowChan.Archive;
@@ -16,8 +15,6 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private MediaInfoSection? _inspectorSplitPostSection;
-
     private void ConfigureInspectorSections(ReaderMediaSidebar view, bool posts)
     {
         view.ConfigureStageSections(posts ? _config.DownloadPostSections : _config.DownloadMediaSections, preferences =>
@@ -35,16 +32,27 @@ public partial class MainWindow
         { return (false, null); }
     }
 
-    private void PresentInspectorSections(ReaderMediaSidebar view, MediaInfoSection? postSection, GalleryEntry entry, Func<bool> current)
+    private void RefreshInspectorTags()
+    {
+        if (InspectorSplitCurrent is { } post && InspectorSplitIsCurrent(post))
+            PresentInspectorTags(InspectorSplitMedia, post, () => InspectorSplitIsCurrent(post));
+        if (_inspectorStagedEntry is { } media && InspectorMediaStage is { } view && InspectorStageIsCurrent(media))
+            PresentInspectorTags(view, media, () => InspectorStageIsCurrent(media));
+    }
+
+    private void PresentInspectorTags(ReaderMediaSidebar view, GalleryEntry entry, Func<bool> current)
     {
         MediaTagSubject? subject = MediaTagSubjects.Of(entry);
         view.SetTags(subject == null ? null : _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject)
             .Select(tag => tag.Name.Display).ToArray(), null);
         FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
         var (known, color) = PublishedSectionLabel(key);
-        view.SetSectionTagTarget(subject, _session.SelectionTagServices(_session.AllowsLocalMediaSubjects), current,
-            known ? () => view.CreateSectionLabels(color, current,
-                next => current() ? SetMediaLabelAsync(key, next) : Task.CompletedTask) : null);
+        view.SetSectionTagTarget(current, known ? color : null);
+    }
+
+    private void PresentInspectorSections(ReaderMediaSidebar view, MediaInfoSection? postSection, GalleryEntry entry, Func<bool> current)
+    {
+        PresentInspectorTags(view, entry, current);
         view.SetSectionExposureCallback(exposed =>
         {
             if (postSection == null) return;

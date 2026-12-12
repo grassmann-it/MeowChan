@@ -23,10 +23,10 @@ internal sealed partial class ReaderMediaSidebar
     private MediaSectionPreferences _sectionPreferences = new();
     private Action<MediaSectionPreferences>? _saveSections;
     private bool _sectionsObscured, _sectionRefreshQueued;
-    private Func<Control>? _buildSectionTags;
+    private MediaStageBar? _sectionBar;
+    private string? _sectionColor;
     private Func<bool>? _sectionTagsCurrent;
     private Action<bool>? _sectionExposure;
-    private HashSet<TagId> _sectionSeenTags = new();
     private int _sectionTagPresentationRevision = -1;
     private string? _sectionTagAnnouncement;
     private (string Dimensions, long? Bytes, TimeSpan? Duration, long? SourceBytes)? _sectionFacts;
@@ -42,6 +42,7 @@ internal sealed partial class ReaderMediaSidebar
         _sections = post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
         foreach (MediaInfoSection section in _sections.Sections)
         {
+            section.HideWhenClosed = true;
             section.ExpandedChanged = expanded =>
             {
                 _sectionPreferences = section.Kind switch
@@ -59,7 +60,10 @@ internal sealed partial class ReaderMediaSidebar
 
     internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null)
     {
-        _sectionLayout = new MediaStageLayout(picture, bar, CreateStageSections(post)) { Horizontal = _isBottomDock };
+        _sectionBar = bar;
+        var sections = CreateStageSections(post);
+        bar.AttachDetails(sections);
+        _sectionLayout = new MediaStageLayout(picture, bar, sections) { Horizontal = _isBottomDock };
         _sectionLayout.PictureWidthChanged = width =>
         {
             _sectionPreferences = _sectionPreferences with { PictureWidth = width };
@@ -139,43 +143,19 @@ internal sealed partial class ReaderMediaSidebar
         RefreshStageSections();
     }
 
-    internal void SetSectionTagTarget(MediaTagSubject? subject, MediaSelectionTagServices? services = null,
-        Func<bool>? current = null, Func<Control?>? label = null)
+    internal void SetSectionTagTarget(Func<bool> current, string? color)
     {
         if (_tagsSection == null) return;
         _sectionTagsCurrent = current;
+        _sectionColor = color;
         _sectionTagPresentationRevision = _mediumRevision;
-        _buildSectionTags = null;
-        if (subject != null && services?.Load() is { State: PrivateTagLoadState.Ready, Snapshot: { } snapshot })
-        {
-            int revision = _mediumRevision;
-            _buildSectionTags = () =>
-            {
-                SectionTagEditor editor = new();
-                bool Current() => revision == _mediumRevision && CanExposeStageSections
-                    && current?.Invoke() != false && editor.IsEffectivelyVisible && editor.IsAttachedToVisualTree();
-                editor.Initialize(MediaTagSession.Prepare(subject, snapshot), services, Current,
-                    token => Current() ? VerifyImageActionAsync(token) : Task.FromResult(false), _decision.KeyContext, label?.Invoke(),
-                    TopLevel.GetTopLevel(this) is MainWindow window ? window.FilterFromOwnedTag : null, _sectionSeenTags);
-                return editor;
-            };
-        }
-        else if (label != null)
-        {
-            _buildSectionTags = () => new StackPanel
-            {
-                Spacing = WorkspaceMetrics.Space4,
-                Children = { label()!, ReadOnlySectionTags(_tags, _tagsBlocked) }
-            };
-        }
         RefreshStageSections();
     }
 
     private void InvalidateSectionTagTarget()
     {
-        _buildSectionTags = null;
+        _sectionColor = null;
         _sectionTagsCurrent = null;
-        _sectionSeenTags = new();
         ClearStageSectionContent();
     }
 
@@ -203,6 +183,7 @@ internal sealed partial class ReaderMediaSidebar
             }
             bool tagsCurrent = _sectionTagPresentationRevision == _mediumRevision && _sectionTagsCurrent?.Invoke() != false;
             IReadOnlyList<string>? currentNames = tagsCurrent ? _tags : null;
+            _sectionBar?.PresentTags(currentNames?.Count, tagsCurrent ? _sectionColor : null);
             string? currentBlock = tagsCurrent ? _tagsBlocked : null;
             if (!ReferenceEquals(currentNames, _sectionTagNames) || currentBlock != _sectionTagsBlocked || _buildReadOnlyTags == null)
             {
@@ -211,7 +192,7 @@ internal sealed partial class ReaderMediaSidebar
                 _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
             }
             if (tagsCurrent)
-                _tagsSection!.Present(_buildSectionTags ?? _buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
+                _tagsSection!.Present(_buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
             else
                 _tagsSection!.Clear();
             TimeSpan? duration = _videoDuration;
@@ -235,6 +216,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ClearStageSectionContent()
     {
         if (_sections == null) return;
+        _sectionBar?.PresentTags(null, null);
         foreach (MediaInfoSection section in _sections.Sections) section.Clear();
         if (_sectionTagAnnouncement != null && _live.Text == _sectionTagAnnouncement) _live.Text = null;
         _sectionTagAnnouncement = null;
@@ -258,13 +240,6 @@ internal sealed partial class ReaderMediaSidebar
         foreach (string name in names)
             row.Children.Add(WorkspaceChips.CreateBadge("MediaSectionTagBadge", name, compact: true));
         return row;
-    }
-
-    internal Control CreateSectionLabels(string? selected, Func<bool> current, Func<string?, Task> write)
-    {
-        int revision = _mediumRevision;
-        return SectionLabels.Create(this, selected, () => revision == _mediumRevision && CanExposeStageSections && current(),
-            VerifyImageActionAsync, write);
     }
 
     internal static MediaFactGrid BuildFileFacts(string dimensions, long? bytes, TimeSpan? duration, long? sourceBytes)

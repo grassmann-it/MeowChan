@@ -883,9 +883,7 @@ public sealed partial class MediaPage
                 readFailed: !alternate && entry.Presence == MediaLibraryPresence.Present && !ratingKnown);
             panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, alternate ? MediaMenuReasons.Unavailable : TagsBlockedReason(entry, state));
             Func<bool> captured = CapturePanelCommandTarget(panel, row);
-            panel.SetSectionTagTarget(state?.CanEditMediaTags == true ? MediaTagSubjects.Of(entry) : null,
-                TagServices, captured, labelKnown ? () => panel.CreateSectionLabels(rowState?.Label, LabelCurrent,
-                    color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent)) : null);
+            panel.SetSectionTagTarget(captured, labelKnown ? rowState?.Label : null);
 
             Func<bool> actionsCurrent = CapturePanelCommandTarget(panel, row);
             Func<Task>? post = entry.PostId != null && ShowInThread is { } show

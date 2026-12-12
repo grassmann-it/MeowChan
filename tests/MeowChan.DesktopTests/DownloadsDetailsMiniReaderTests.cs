@@ -312,11 +312,15 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         {
             width.Width = new GridLength(320);
             fixture.Layout();
-            // r93: too narrow for the stage beside the posts: the same stage stands over the list (no column split, no grip).
+            // The same divider now resizes the stage above the posts.
             Assert.Equal(GridLength.Star, recent.ColumnDefinitions[0].Width);
             Assert.Equal(new GridLength(0), recent.ColumnDefinitions[2].Width);
-            Assert.False(grip.IsEffectivelyVisible);
-            Assert.Equal(list.SplitMode, window.InspectorSplitStacked);
+            Assert.True(list.SplitMode);
+            Assert.True(grip.IsEffectivelyVisible && window.InspectorSplitStacked);
+            Assert.Equal(1, Grid.GetRow(grip));
+            Assert.Equal(2, Grid.GetRow(postsHost));
+            Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
+            Assert.True(media.Bounds.Height - DockStageMetrics.BandHeight >= recent.Bounds.Height * 0.70);
             width.Width = new GridLength(880);
             fixture.Layout();
         }
@@ -334,9 +338,10 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         fixture.Layout();
         Assert.Equal(320, fixture.Find<Border>("WorkspaceInspector").Bounds.Width);
         Assert.False(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter").IsVisible);
-        // r93: at 320 DIP the Posts stage is never beside the list; if the height allows it stands over the list.
-        Assert.False(grip.IsEffectivelyVisible);
-        Assert.Equal(list.SplitMode, window.InspectorSplitStacked);
+        Assert.True(list.SplitMode);
+        Assert.True(grip.IsEffectivelyVisible && window.InspectorSplitStacked);
+        Assert.Equal(0, Grid.GetColumn(grip));
+        Assert.Equal(1, Grid.GetRow(grip));
         cycles.AssertNoCycles("Downloads Posts split sizing");
 
         void PressGripKey(Key key)

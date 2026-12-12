@@ -46,7 +46,7 @@ internal sealed class MediaStagePostSection : Decorator
     internal MediaPostRepliesView Replies { get; }
     internal DisclosureButton Disclosure => _post.Header;
     internal Action<bool>? ExpandedChanged { get; set; }
-    internal bool HasPost => _number != null && _post.IsVisible;
+    internal bool HasPost => _number != null && _post.HasContent;
     internal bool IsExpanded => _post.Expanded;
     internal bool IsPostFocused => _post.IsKeyboardFocusWithin;
     internal bool OwnsPostSource(object? source) => source is Visual visual && _post.IsVisualAncestorOf(visual);

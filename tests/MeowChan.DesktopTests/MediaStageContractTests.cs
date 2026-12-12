@@ -145,17 +145,21 @@ public sealed class MediaStageContractTests
                 Assert.Equal(barFirst, Bounds(bar, window));
                 Assert.Equal(postFirst, Bounds(post.Header, window));
                 Assert.Equal(0, detached);
-                ScrollViewer scroll = (ScrollViewer)stage.Child!;
+                ScrollViewer scroll = post.FindAncestorOfType<ScrollViewer>()!;
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
                 scroll.Offset = new Vector(0, 40);
                 ContextGestures.Settle(window);
+                Assert.Equal(40, scroll.Offset.Y);
+                Assert.Equal(barFirst, Bounds(bar, window));
                 post.Clear();
                 ContextGestures.Settle(window);
-                Assert.Equal(40, scroll.Offset.Y);
+                Assert.Equal(410, picture.Bounds.Height);
 
                 stage.Horizontal = true;
                 ReaderMediaSidebarLayoutTests.Layout(stage, new Size(1900, 382));
-                Assert.Equal(382, picture.Bounds.Height);
+                Assert.Equal(342, picture.Bounds.Height);
+                Assert.Equal(1900, picture.Bounds.Width);
+                Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Top);
                 Assert.Equal(0, detached);
             }
             finally { window.Close(); }
@@ -308,7 +312,7 @@ public sealed class MediaStageContractTests
 
             MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
             MediaStageBar bar = dock.StageBar;
-            Assert.True(dock.IsExpanded);
+            Assert.False(dock.IsExpanded);
             // Exercise the video fitting decorator with a known poster and aspect. The native run exercises playback.
             bool video = media == "video";
             if (!video)
@@ -322,7 +326,7 @@ public sealed class MediaStageContractTests
                     await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == index && page.PanelTask.IsCompleted
                         && !panel.IsShowingStalePicture && dock.HasPost, "the next Media picture and its post");
                     ContextGestures.Settle(window);
-                    Assert.True(dock.IsExpanded);
+                    Assert.False(dock.IsExpanded);
                     Assert.Equal(index == selected, page.PanelRow!.Entry.PostId == firstPost);
                     Assert.Equal(before, Bounds(bar, panel));
                 }
@@ -350,7 +354,7 @@ public sealed class MediaStageContractTests
                     Assert.Equal(bottom, panel.IsBottomDock);
                     Assert.Equal(edge == "unten", page.IsPanelAtBottom);
                     Assert.True(dock.HasPost);
-                    bool expanded = preference ?? true;
+                    bool expanded = preference ?? false;
                     Assert.Equal(expanded, dock.IsExpanded);
                     if (video)
                     {
@@ -367,7 +371,7 @@ public sealed class MediaStageContractTests
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Null(bar[MediaStageSlot.Post]);
-                    Assert.True(dock.Disclosure.IsEffectivelyVisible);
+                    Assert.Equal(expanded, dock.Disclosure.IsEffectivelyVisible);
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
@@ -375,22 +379,33 @@ public sealed class MediaStageContractTests
                     Rect card = Bounds(panel.Card, panel);
                     Rect barRect = Bounds(bar, panel);
                     Rect picture = Bounds(video ? panel.Frame : panel.Picture, panel);
-                    Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
                     Assert.InRange(card.Top - header.Bottom, -0.5, 0.5);
-                    Assert.Equal(DockStageMetrics.SectionHeaderHeight, dock.Disclosure.Bounds.Height);
+                    Assert.InRange(card.Bottom - barRect.Top, -0.5, 0.5);
+                    Assert.Equal(card.Width, barRect.Width, 0.5);
                     Assert.True(card.Height > 0);
-                    if (bottom)
+                    double available = dock.Bounds.Height - DockStageMetrics.BandHeight;
+                    if (expanded)
                     {
-                        Assert.InRange(barRect.Left - card.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
-                        Assert.InRange(barRect.Top - card.Top, -0.5, 0.5);
-                        Assert.Equal(dock.Bounds.Height, card.Height, 0.5);
+                        Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
+                        Assert.Equal(DockStageMetrics.SectionHeaderHeight, dock.Disclosure.Bounds.Height);
+                        if (bottom)
+                        {
+                            Assert.InRange(post.Left - card.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
+                            Assert.Equal(available, card.Height, 0.5);
+                        }
+                        else
+                        {
+                            Assert.True(post.Top >= barRect.Bottom - 0.5);
+                            Assert.Equal(available - Math.Round(available * 0.4), card.Height, 0.5);
+                        }
                     }
                     else
                     {
-                        Assert.Equal(DockStageMetrics.StageSlotHeight(dock.Bounds.Width, dock.Bounds.Height), card.Height, 0.5);
-                        Assert.InRange(card.Bottom - barRect.Top, -0.5, 0.5);
+                        Assert.Equal(available, card.Height, 0.5);
+                        Assert.True(card.Height >= dock.Bounds.Height * 0.70);
+                        Assert.Equal(dock.Bounds.Width, card.Width, 0.5);
+                        Assert.Null(panel.SectionFocusTarget);
                     }
-                    Assert.True(post.Top >= barRect.Bottom - 0.5);
                     Assert.True(picture.Width > 0 && picture.Height > 0 && card.Inflate(0.5).Contains(picture),
                         $"{state}: picture {picture} must be inside stage {card}");
                     double fitted = Math.Min(card.Width / pictureWidth, card.Height / pictureHeight);

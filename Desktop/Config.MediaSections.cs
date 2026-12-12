@@ -10,7 +10,7 @@ namespace MeowChan
         public MediaSectionPreferences ReaderSections { get; set; } = new();
         public MediaSectionPreferences DownloadPostSections { get; set; } = new();
         public MediaSectionPreferences DownloadMediaSections { get; set; } = new();
-        public MediaSectionPreferences GallerySections { get; set; } = new();
+        public MediaSectionPreferences GallerySections { get; set; } = MediaSectionPreferences.GalleryDefaults;
     }
 }
 
@@ -18,9 +18,11 @@ namespace MeowChan.Desktop.Controls
 {
     public sealed record MediaSectionPreferences
     {
-        public bool TagsExpanded { get; init; } = true;
-        public bool PostExpanded { get; init; } = true;
-        public bool FileExpanded { get; init; } = true;
+        internal static MediaSectionPreferences GalleryDefaults { get; } = new() { TagsExpanded = true, PostExpanded = true, FileExpanded = true };
+
+        public bool TagsExpanded { get; init; }
+        public bool PostExpanded { get; init; }
+        public bool FileExpanded { get; init; }
 
         internal const int PictureWidthDefault = 0, PictureWidthMinimum = 160, PictureWidthMaximum = 1200;
         private int _pictureWidth;

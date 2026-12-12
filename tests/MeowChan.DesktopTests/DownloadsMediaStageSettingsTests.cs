@@ -24,6 +24,8 @@ public sealed class DownloadsMediaStageSettingsTests
         Assert.Equal(Config.InspectorStageRightPercentDefault, defaults.InspectorStagePercent(bottom: false));
         Assert.Equal(Config.InspectorStageBottomPercentDefault, defaults.InspectorStagePercent(bottom: true));
 
+        Assert.Equal(70, defaults.InspectorStagePercent(bottom: false, stacked: true));
+
         Config config = new()
         {
             InspectorStageRightPercent = 1,
@@ -34,21 +36,25 @@ public sealed class DownloadsMediaStageSettingsTests
 
         config.SetInspectorStagePercent(bottom: false, 62);
         config.SetInspectorStagePercent(bottom: true, 34);
+        config.SetInspectorStagePercent(bottom: false, 48, stacked: true);
         Config clone = config.Clone();
         Config copied = new();
         copied.CopyFrom(clone);
         Assert.Equal(62, copied.InspectorStageRightPercent);
         Assert.Equal(34, copied.InspectorStageBottomPercent);
+        Assert.Equal(48, copied.InspectorStageStackedPercent);
 
         Config restored = JsonSerializer.Deserialize(
             JsonSerializer.Serialize(clone, ConfigJsonContext.Default.Config),
             ConfigJsonContext.Default.Config)!;
         Assert.Equal(62, restored.InspectorStageRightPercent);
         Assert.Equal(34, restored.InspectorStageBottomPercent);
+        Assert.Equal(48, restored.InspectorStageStackedPercent);
 
         var portable = SettingsTransfer.Export(clone, "1.2.0");
         Assert.Null(portable[nameof(Config.InspectorStageRightPercent)]);
         Assert.Null(portable[nameof(Config.InspectorStageBottomPercent)]);
+        Assert.Null(portable[nameof(Config.InspectorStageStackedPercent)]);
     }
 
     [Fact]

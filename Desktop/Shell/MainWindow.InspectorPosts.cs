@@ -508,7 +508,7 @@ public partial class MainWindow
             if (thread == null || !CurrentInspectorPost(result, token)) return null;
             ReaderQuoteGraph graph = await InspectorReads.ReadQuoteGraphAsync(generation, thread, token);
             return await Task.Run(() => InspectorQuoteTargets.Replies(thread, graph,
-                result.Complete ? result.Verdicts : null, postId, limit, token, result.Stamp.DateStyle, result.Stamp.Spoilers), token);
+                result.Complete ? result.Verdicts : null, postId, limit, token, result.Stamp.Spoilers), token);
         }
         catch (OperationCanceledException) { return null; }
     }

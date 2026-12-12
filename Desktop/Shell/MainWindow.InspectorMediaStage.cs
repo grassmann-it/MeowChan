@@ -89,7 +89,7 @@ public partial class MainWindow
             _inspectorStageDragging = true;
             _inspectorStageDragBeside = _inspectorStageBeside;
             _inspectorStageDragOnRight = _inspectorStageOnRight;
-            _inspectorStageDragStartPercent = _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
+            _inspectorStageDragStartPercent = _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
         };
         InspectorMediaStageGrip.ResizeMoved = delta =>
         {
@@ -101,7 +101,7 @@ public partial class MainWindow
             if (total <= 0) return;
             double signedDelta = _inspectorStageDragOnRight ? -delta : delta;
             SetInspectorStagePercent(bottom, InspectorDividerPercent(_inspectorStageDragStartPercent, signedDelta, total));
-            _inspectorStageDragPercent = _config.InspectorStagePercent(bottom);
+            _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
         };
         InspectorMediaStageGrip.ResizeCompleted = () =>
         {
@@ -170,7 +170,7 @@ public partial class MainWindow
         ApplyInspectorStageShare(beside: true, split: beside);
 
         rows[0].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
-        rows[2].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
+        rows[2].MinHeight = above ? DockStageMetrics.StackedListMinimum(InspectorMediaContent.Bounds.Height) : 0;
         rows[1].Height = new GridLength(above ? DetailsDockRules.Grip : 0);
         ApplyInspectorStageShare(beside: false, split: above);
 
@@ -242,7 +242,7 @@ public partial class MainWindow
 
     private void SetInspectorStagePercent(bool bottom, int percent)
     {
-        _config.SetInspectorStagePercent(bottom, percent);
+        _config.SetInspectorStagePercent(bottom, percent, !_inspectorStageBeside);
         if (InspectorMediaStageGrip.IsVisible && _downloadsDetailsAtBottom == bottom)
             ApplyInspectorStageShare(_inspectorStageBeside, split: true);
     }
@@ -265,7 +265,8 @@ public partial class MainWindow
 
     private void ApplyInspectorStageShare(bool beside, bool split)
     {
-        int percent = _config.InspectorStagePercent(_downloadsDetailsAtBottom);
+        int share = _config.InspectorStagePercent(_downloadsDetailsAtBottom, !beside);
+        double percent = beside ? share : DockStageMetrics.StackedStageWeight(InspectorMediaContent.Bounds.Height, share);
         GridLength stage = split ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
         GridLength tiles = split ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
         if (beside)
@@ -283,13 +284,14 @@ public partial class MainWindow
 
     private void SaveInspectorStagePercent(bool bottom)
     {
-        int percent = _config.InspectorStagePercent(bottom);
+        bool stacked = !_inspectorStageBeside;
+        int percent = _config.InspectorStagePercent(bottom, stacked);
         // r87: the Posts divider mirrors the stage share (one remembered width for both tabs).
         int posts = Math.Clamp(100 - percent, Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
         _config.InspectorSplitPostsPercent = posts;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
-            config.SetInspectorStagePercent(bottom, percent);
+            config.SetInspectorStagePercent(bottom, percent, stacked);
             config.InspectorSplitPostsPercent = posts;
         }), "inspector.media-stage-share");
     }
@@ -297,7 +299,7 @@ public partial class MainWindow
     private bool ResizeInspectorStageWithKey(Key key)
     {
         bool bottom = _downloadsDetailsAtBottom;
-        int current = _config.InspectorStagePercent(bottom);
+        int current = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
         double span = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
         int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, span)));
         int percent = key switch
@@ -308,12 +310,12 @@ public partial class MainWindow
             Key.Down when !_inspectorStageBeside => current + step,
             Key.Home => _inspectorStageOnRight ? Config.InspectorStagePercentMaximum : Config.InspectorStagePercentMinimum,
             Key.End => _inspectorStageOnRight ? Config.InspectorStagePercentMinimum : Config.InspectorStagePercentMaximum,
-            Key.Enter => Config.InspectorStagePercentDefault(bottom),
+            Key.Enter => Config.InspectorStagePercentDefault(bottom, !_inspectorStageBeside),
             _ => -1
         };
         if (percent < 0) return false;
         SetInspectorStagePercent(bottom, percent);
-        if (_config.InspectorStagePercent(bottom) != current)
+        if (_config.InspectorStagePercent(bottom, !_inspectorStageBeside) != current)
             SaveInspectorStagePercent(bottom);
         return true;
     }

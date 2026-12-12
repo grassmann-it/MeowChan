@@ -1,3 +1,5 @@
+using MeowChan.Desktop.Controls;
+
 namespace MeowChan.DesktopTests;
 
 public sealed class ThreadPreviewRulesTests
@@ -13,6 +15,28 @@ public sealed class ThreadPreviewRulesTests
     public void PlacementFollowsThePreferenceWhenDetailsAreOpen(ThreadPreviewPlacement placement,
         double width, bool open, string slot) =>
         Assert.Equal(slot, ThreadPreviewRules.Resolve(placement, width, open).ToString());
+
+    [Theory]
+    [InlineData(420, false)]
+    [InlineData(560, false)]
+    [InlineData(687.99, false)]
+    [InlineData(688, true)]
+    [InlineData(690, true)]
+    [InlineData(1900, true)]
+    public void PostsBesidePictureRequiresBothMinimumWidthsAndGrip(double width, bool beside) =>
+        Assert.Equal(beside, ThreadPreviewRules.FitsBeside(width));
+
+    [Theory]
+    [InlineData(420)]
+    [InlineData(560)]
+    [InlineData(792)]
+    [InlineData(1080)]
+    public void StackedDefaultReservesSeventyPercentForPictureBeforeAddingControls(int bodyHeight)
+    {
+        double weight = DockStageMetrics.StackedStageWeight(bodyHeight, new Config().InspectorStageStackedPercent);
+        double stage = Math.Round((bodyHeight - DetailsDockRules.Grip) * weight / 100);
+        Assert.InRange(DockStageMetrics.StageSlotHeight(stage), bodyHeight * 0.7, bodyHeight * 0.7 + 1);
+    }
 
     [Fact]
     public void AutomaticPlacementUsesTheMediaHysteresisAndFixedPlacementWins()

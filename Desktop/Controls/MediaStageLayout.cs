@@ -1,21 +1,21 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>Keeps the picture, transport and action bar mounted while laying out the dock contents.</summary>
-internal sealed class MediaStageLayout : Decorator
+internal sealed class MediaStageLayout : Panel
 {
-    private readonly ScrollViewer _scroll;
-    private readonly StageContent _content;
+    private readonly MediaInfoSections _sections;
+    private readonly Control _picture;
+    private readonly MediaStageBar _bar;
     private readonly PanelResizeGrip _grip = new()
     {
         Name = "MediaStagePictureGrip", Orientation = Orientation.Vertical, DrawHandleOnly = true,
@@ -24,27 +24,19 @@ internal sealed class MediaStageLayout : Decorator
     private bool _horizontal;
     private int _pictureWidth;
     private double _dragStart;
-    private double _sideOffset;
-    private bool _restoringOffset, _columnsApplied;
 
     internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections sections)
     {
-        _content = new StageContent(picture, bar, sections, _grip);
-        _scroll = new ScrollViewer
-        {
-            Name = "MediaStageScroll",
-            Content = _content,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            BringIntoViewOnFocusChange = true,
-            Focusable = false
-        };
-        Child = _scroll;
-        _scroll.ScrollChanged += (_, e) =>
-        {
-            if (!ReferenceEquals(e.Source, _scroll) || _columnsApplied || _restoringOffset || e.OffsetDelta.Y == 0) return;
-            _sideOffset = _scroll.Offset.Y;
-            _content.SetMinimumOffset(_sideOffset);
-        };
+        _picture = picture;
+        _bar = bar;
+        _sections = sections;
+        _grip.IsVisible = false;
+        Children.AddRange([picture, bar, _grip, sections]);
+        foreach (MediaInfoSection section in sections.Sections)
+            section.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty) InvalidateMeasure();
+            };
         _grip.ResizeStarted = () => _dragStart = picture.Bounds.Width;
         _grip.ResizeMoved = delta => SetPictureWidth(_dragStart + delta);
         _grip.ResizeCompleted = () => PictureWidthChanged?.Invoke(_pictureWidth);
@@ -98,105 +90,47 @@ internal sealed class MediaStageLayout : Decorator
         PictureWidthChanged?.Invoke(PictureWidth);
     }
 
-    protected override Size MeasureOverride(Size availableSize)
+    private (Rect Picture, Rect Bar, Rect Sections, Rect Grip) BoundsFor(Size size)
     {
-        bool columns = Horizontal && availableSize.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
-        if (_columnsApplied != columns)
+        double band = _bar.IsVisible ? DockStageMetrics.BandHeight : 0;
+        double height = DockStageMetrics.StageSlotHeight(size.Height, band);
+        if (!_sections.Horizontal)
         {
-            _columnsApplied = columns;
-            _restoringOffset = true;
-            Dispatcher.UIThread.Post(() =>
-            {
-                _scroll.Offset = _columnsApplied ? default : new Vector(0, _sideOffset);
-                _restoringOffset = false;
-            }, DispatcherPriority.Loaded);
+            double info = _sections.IsVisible ? Math.Round(height * 0.4) : 0;
+            height -= info;
+            return (new Rect(0, 0, size.Width, height), new Rect(0, height, size.Width, band),
+                new Rect(0, height + band, size.Width, info), default);
         }
-        _content.Configure(availableSize, columns, PictureWidth);
-        _scroll.VerticalScrollBarVisibility = columns ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Visible;
-        return base.MeasureOverride(availableSize);
+        double picture = DockStageMetrics.StagePictureWidth(size.Width, height, PictureWidth);
+        double split = Math.Min(PanelResizeGrip.DockGap, Math.Max(0, size.Width - picture));
+        double left = picture + split;
+        return (new Rect(0, 0, picture, height), new Rect(0, height, picture, band),
+            new Rect(left, 0, Math.Max(0, size.Width - left), size.Height),
+            new Rect(picture, 0, split, size.Height));
     }
 
-    private sealed class StageContent : Panel
+    protected override Size MeasureOverride(Size availableSize)
     {
-        private readonly Control _picture;
-        private readonly MediaStageBar _bar;
-        private readonly MediaInfoSections _sections;
-        private readonly PanelResizeGrip _grip;
-        private Size _viewport;
-        private bool _horizontal;
-        private int _preferredWidth;
-        private double _minimumOffset;
+        Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
+            double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
+        _sections.IsVisible = _sections.Sections.Any(section => section.IsVisible);
+        _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
+            && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
+        var bounds = BoundsFor(size);
+        _picture.Measure(bounds.Picture.Size);
+        _bar.Measure(bounds.Bar.Size);
+        _grip.Measure(bounds.Grip.Size);
+        _sections.Measure(bounds.Sections.Size);
+        return size;
+    }
 
-        internal StageContent(Control picture, MediaStageBar bar, MediaInfoSections sections, PanelResizeGrip grip)
-        {
-            _picture = picture;
-            _bar = bar;
-            _sections = sections;
-            _grip = grip;
-            _grip.IsVisible = false;
-            Children.AddRange([picture, bar, grip, sections]);
-        }
-
-        internal void SetMinimumOffset(double offset)
-        {
-            if (_minimumOffset == offset) return;
-            _minimumOffset = offset;
-            InvalidateMeasure();
-        }
-
-        internal void Configure(Size viewport, bool horizontal, int preferredWidth)
-        {
-            viewport = new Size(double.IsFinite(viewport.Width) ? viewport.Width : 0,
-                double.IsFinite(viewport.Height) ? viewport.Height : 0);
-            if (_viewport == viewport && _horizontal == horizontal && _preferredWidth == preferredWidth) return;
-            _viewport = viewport;
-            _horizontal = horizontal;
-            _preferredWidth = preferredWidth;
-            _grip.IsVisible = horizontal;
-            _sections.Horizontal = horizontal;
-            InvalidateMeasure();
-        }
-
-        private (Rect Picture, Rect Bar, Rect Sections, Rect Grip) BoundsFor(double width)
-        {
-            double band = _bar.IsVisible ? DockStageMetrics.BandHeight : 0;
-            if (!_horizontal)
-            {
-                double height = DockStageMetrics.StageSlotHeight(_viewport.Width, _viewport.Height);
-                return (new Rect(0, 0, width, height), new Rect(0, height, width, band),
-                    new Rect(0, height + band, width, 0), default);
-            }
-            double picture = DockStageMetrics.StagePictureWidth(width, _viewport.Height, _preferredWidth);
-            double split = Math.Min(PanelResizeGrip.DockGap, Math.Max(0, width - picture));
-            double left = picture + split;
-            double remaining = Math.Max(0, width - left);
-            return (new Rect(0, 0, picture, _viewport.Height), new Rect(left, 0, remaining, band),
-                new Rect(left, band, remaining, Math.Max(0, _viewport.Height - band)),
-                new Rect(picture, 0, split, _viewport.Height));
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 0;
-            var bounds = BoundsFor(width);
-            _picture.Measure(bounds.Picture.Size);
-            _bar.Measure(bounds.Bar.Size);
-            _grip.Measure(bounds.Grip.Size);
-            _sections.Measure(new Size(bounds.Sections.Width, _horizontal ? bounds.Sections.Height : double.PositiveInfinity));
-            double height = _horizontal ? _viewport.Height : Math.Max(bounds.Sections.Top + _sections.DesiredSize.Height,
-                _viewport.Height + _minimumOffset);
-            return new Size(width, height);
-        }
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            var bounds = BoundsFor(finalSize.Width);
-            _picture.Arrange(bounds.Picture);
-            _bar.Arrange(bounds.Bar);
-            _grip.Arrange(bounds.Grip);
-            _sections.Arrange(_horizontal ? bounds.Sections :
-                new Rect(bounds.Sections.Position, new Size(bounds.Sections.Width, _sections.DesiredSize.Height)));
-            return finalSize;
-        }
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var bounds = BoundsFor(finalSize);
+        _picture.Arrange(bounds.Picture);
+        _bar.Arrange(bounds.Bar);
+        _grip.Arrange(bounds.Grip);
+        _sections.Arrange(bounds.Sections);
+        return finalSize;
     }
 }

@@ -1017,10 +1017,25 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private int ThumbnailSize => _owner.CompactReplies ? CompactThumbnailSize : WorkspaceMetrics.PostThumbnailEdge;
         private const double Space2 = WorkspaceMetrics.Space2;
         private readonly InspectorRecentPostList _owner;
-        private readonly TextBlock _metadata = new() { Classes = { "workspace-meta", "inspector-recent-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _date = DateText();
+        private static TextBlock DateText() => new()
+        {
+            Classes = { "workspace-meta", "media-post-small", "tnum" },
+            TextWrapping = TextWrapping.NoWrap, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, IsVisible = false
+        };
+
+        private static void ShowDate(TextBlock date, string? text, string? full)
+        {
+            date.Text = text;
+            date.IsVisible = !string.IsNullOrEmpty(text);
+            ToolTip.SetTip(date, string.IsNullOrEmpty(full) ? null : full);
+        }
+
+        private readonly TextBlock _metadata = new() { TextWrapping = TextWrapping.NoWrap, Classes = { "workspace-meta", "inspector-recent-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly InlineLinkText _number = new()
         {
-            Name = "RecentPostNumber", Classes = { "workspace-status-active", "media-post-small" }, FontWeight = FontWeight.SemiBold
+            Name = "RecentPostNumber", TextWrapping = TextWrapping.NoWrap, MaxLines = 1, Classes = { "workspace-status-active", "media-post-small" }, FontWeight = FontWeight.SemiBold
         };
         private readonly TextBlock _replyHeading = new()
         {
@@ -1101,8 +1116,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _excerpt.Classes.Add("workspace-body-text");
                 _body.Classes.Add("workspace-body-text");
                 if (owner.CompactReplies) _media.AutoplayOnSwap = false;
-                Grid meta = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
-                    Children = { _number, _metadata } };
+                Grid meta = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
+                    Children = { _number, _metadata, _date } };
+                Grid.SetColumn(_date, 2);
                 Grid.SetColumn(_metadata, 1);
                 summaryMeta = meta;
             }
@@ -1379,7 +1395,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
             private double Inset(Control child) =>
                 row._beside || ReferenceEquals(child, row._media) || ReferenceEquals(child, row._actions)
-                    || ReferenceEquals(child, row._replyHeading) ? 0 : row._textInset;
+                    || ReferenceEquals(child, row._replyHeading)
+                    || ReferenceEquals(child, row._replies) && row._textWidth < ThreadPreviewRules.SplitPostsMinimum
+                    ? 0 : row._textInset;
 
             protected override Size MeasureOverride(Size availableSize)
             {
@@ -1464,7 +1482,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool separateSummaryNumber = _owner.Classes.Contains("downloads-posts");
             PresentPostNumber();
-            _metadata.Text = separateSummaryNumber && post?.SummaryMeta != null ? post.SummaryMeta
+            ShowDate(_date, separateSummaryNumber ? post?.SummaryDate : null, post?.PostedFull);
+            _metadata.Text = separateSummaryNumber && post?.SummaryAuthor != null ? post.SummaryAuthor
                 : _owner.CompactReplies || post == null ? post?.Metadata : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
             _excerpt.MaxLines = _owner._excerptLines;
@@ -1559,16 +1578,19 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 TextBlock number = new()
                 {
-                    Text = "#" + reply.Id, Classes = { "media-post-small", "tnum" }, FontWeight = FontWeight.SemiBold,
+                    Text = "#" + reply.Id, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, Classes = { "media-post-small", "tnum" }, FontWeight = FontWeight.SemiBold,
                     [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent")
                 };
                 TextBlock meta = new()
                 {
-                    Text = reply.Metadata, Classes = { "media-post-small", "workspace-meta" },
+                    Text = reply.Metadata, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, Classes = { "media-post-small", "workspace-meta" },
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 Grid.SetColumn(meta, 1);
-                Grid header = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { number, meta } };
+                TextBlock date = DateText();
+                ShowDate(date, reply.Posted, reply.PostedFull);
+                Grid.SetColumn(date, 2);
+                Grid header = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { number, meta, date } };
                 TextBlock excerpt = new()
                 {
                     Text = reply.Excerpt, IsVisible = reply.Excerpt.Length > 0, Classes = { "workspace-body-text" },

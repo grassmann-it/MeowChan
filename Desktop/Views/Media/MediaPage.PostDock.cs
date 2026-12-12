@@ -39,7 +39,7 @@ public sealed partial class MediaPage
     internal MediaStagePostSection? PostDock => _postDock;
     internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
     internal Action<MediaPostCapture, Control>? ReadPanelPost { get; set; }
-    private bool PanelPostExpanded => _panelPostExpanded ?? _mediaSections?.PostExpanded ?? true;
+    private bool PanelPostExpanded => _panelPostExpanded ?? _mediaSections?.PostExpanded ?? false;
     private MediaSectionPreferences? _mediaSections;
 
     private MediaSectionPreferences CurrentPanelSections =>
@@ -245,7 +245,8 @@ public sealed partial class MediaPage
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
         dock.Disclosure.IsChecked = !dock.IsExpanded;
         NavigationMethod method = WorkspaceFocusInput.Current;
-        dock.Disclosure.Focus(method);
+        if (dock.IsExpanded) dock.Disclosure.Focus(method);
+        else dock.StageBar.More?.Focus(method);
     }
 
     internal bool TryRoutePanelPostKey(KeyEventArgs e, bool escapeOnly = false)

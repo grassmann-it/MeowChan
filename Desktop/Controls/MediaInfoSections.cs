@@ -57,6 +57,9 @@ internal sealed class MediaInfoSection : StackPanel
 
     internal MediaInfoSectionKind Kind { get; }
     internal DisclosureButton Header { get; }
+    internal bool HasContent => _build != null;
+    internal bool HideWhenClosed { get; set; }
+    internal string Title => Texts.T(_titleKey);
     internal bool Expanded => Header.IsChecked == true;
     internal Action<bool>? ExpandedChanged { get; set; }
 
@@ -69,11 +72,10 @@ internal sealed class MediaInfoSection : StackPanel
 
     internal void Present(Func<Control> build, string? suffix = null)
     {
-        if (ReferenceEquals(_build, build) && _suffix == suffix && IsVisible) return;
+        if (ReferenceEquals(_build, build) && _suffix == suffix) return;
         if (!ReferenceEquals(_build, build)) ReleaseBody();
         _build = build;
         _suffix = suffix;
-        IsVisible = true;
         Localize();
         RefreshBody();
     }
@@ -92,7 +94,7 @@ internal sealed class MediaInfoSection : StackPanel
     internal void Localize()
     {
         if (_build == null) return;
-        string title = Texts.T(_titleKey);
+        string title = Title;
         string name = _suffix is { Length: > 0 } ? title + " · " + _suffix : title;
         if (_chevron.Parent is Panel old) old.Children.Remove(_chevron);
         Header.Content = new StackPanel
@@ -114,6 +116,7 @@ internal sealed class MediaInfoSection : StackPanel
 
     private void RefreshBody()
     {
+        IsVisible = HasContent && (!HideWhenClosed || Expanded);
         _chevron.Role = Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         if (Expanded && _build != null)
             _body.Child ??= _build();
@@ -138,6 +141,7 @@ internal sealed class MediaInfoSections : Panel
     private readonly MediaInfoSection[] _sections;
     private int _columnCount;
     private bool _horizontal;
+    private int _visibleMask;
 
     internal MediaInfoSections(params MediaInfoSection[] sections)
     {
@@ -147,6 +151,7 @@ internal sealed class MediaInfoSections : Panel
         {
             Content = stack,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             BringIntoViewOnFocusChange = true,
             Focusable = false
         }).ToArray();
@@ -168,13 +173,19 @@ internal sealed class MediaInfoSections : Panel
 
     private void ConfigureColumns(int count)
     {
-        ScrollBarVisibility visibility = Horizontal ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        foreach (ScrollViewer column in _columns) column.VerticalScrollBarVisibility = visibility;
-        if (_columnCount == count) return;
-        _columnCount = count;
-        foreach (StackPanel stack in _stacks) stack.Children.Clear();
+        int mask = 0;
         for (int index = 0; index < _sections.Length; index++)
-            _stacks[Math.Min(index, count - 1)].Children.Add(_sections[index]);
+            if (_sections[index].IsVisible) mask |= 1 << index;
+        if (_columnCount == count && (count == 1 || _visibleMask == mask)) return;
+        _columnCount = count;
+        _visibleMask = mask;
+        foreach (StackPanel stack in _stacks) stack.Children.Clear();
+        int column = 0;
+        foreach (MediaInfoSection section in _sections)
+        {
+            _stacks[Math.Min(column, count - 1)].Children.Add(section);
+            if (section.IsVisible) column++;
+        }
         for (int index = 0; index < _columns.Length; index++)
             _columns[index].IsVisible = index < count;
     }
@@ -185,7 +196,7 @@ internal sealed class MediaInfoSections : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        ConfigureColumns(Horizontal ? DockStageMetrics.InfoColumnCount(availableSize.Width, _sections.Length) : 1);
+        ConfigureColumns(Horizontal ? DockStageMetrics.InfoColumnCount(availableSize.Width, Math.Max(1, _sections.Count(section => section.IsVisible))) : 1);
         double width = ColumnWidth(availableSize.Width);
         double height = 0;
         for (int index = 0; index < _columnCount; index++)

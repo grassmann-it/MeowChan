@@ -97,9 +97,10 @@ public sealed class DockedMediaFlyoutTests
             }, "the Media dock with two occurrences");
 
             ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-            Button anchor = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaStageOccurrences");
-            // r87: ⧉ is the Occurrences slot of the shared stage bar (shown at 300 DIP and wider).
-            Assert.Same(anchor, page.PostDock!.StageBar.Occurrences);
+            MediaStageBar bar = page.PostDock!.StageBar;
+            Button anchor = Assert.IsType<Button>(bar.More);
+            Assert.True(bar.IsOverflowed(MediaStageSlot.Occurrences));
+            Assert.False(bar.Occurrences!.IsHitTestVisible);
             Assert.True(anchor.IsHitTestVisible && anchor.Opacity > 0);
             var menu = Open();
             LayoutMenuRow other = Assert.Single(menu.Model!.Interactive, row => row.Kind == LayoutMenuRowKind.Choice && !row.Checked);
@@ -114,6 +115,9 @@ public sealed class DockedMediaFlyoutTests
             LayoutMenuPanel Open()
             {
                 ContextGestures.Click(anchor);
+                MenuItem locations = Assert.Single(anchor.ContextMenu!.Items.OfType<MenuItem>(),
+                    item => Equals(item.Tag, "media.stage.overflow.Occurrences"));
+                ContextGestures.ClickMenuItem(locations, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(locations)));
                 FlyoutPresenter presenter = Assert.IsAssignableFrom<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
                 Border frame = Assert.IsType<Border>(presenter.Content);
                 AssertDockPopup(frame, anchor, sidebar, sidebar.PopupHeader, 340);

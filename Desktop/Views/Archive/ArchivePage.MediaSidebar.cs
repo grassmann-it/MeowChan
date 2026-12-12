@@ -200,7 +200,6 @@ public partial class ArchivePage
     internal MediaSectionPreferences? ArchiveSectionPreferences { get; set; }
     internal MediaSectionPreferences? ReaderSectionPreferences { get; set; }
     internal Func<FavoriteAssetKey, (bool Known, string? Color)>? SidebarSectionLabel { get; set; }
-    internal Func<FavoriteAssetKey, string?, Task>? SaveSidebarSectionLabel { get; set; }
 
     private ReaderMediaSidebar EnsureMediaSidebar()
     {
@@ -1351,7 +1350,7 @@ public partial class ArchivePage
             }
             else sidebar.ConfigureRating(null, null, null, readFailed: result == null);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
-            PresentSidebarSectionTags(sidebar, result?.Subject, saved, resource, Current);
+            PresentSidebarSectionTags(sidebar, saved, resource, Current);
             ConfigureArchiveBottomMedia(sidebar, thread, post.Id, saved?.Asset, Current);
             sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
                 saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
@@ -1373,17 +1372,11 @@ public partial class ArchivePage
             });
     }
 
-    private void PresentSidebarSectionTags(ReaderMediaSidebar sidebar, MediaTagSubject? subject,
-        ArchiveAssetRow? saved, ResourceId thread, Func<bool> current)
+    private void PresentSidebarSectionTags(ReaderMediaSidebar sidebar, ArchiveAssetRow? saved, ResourceId thread, Func<bool> current)
     {
-        Func<Control?>? label = null;
-        if (saved != null && SaveSidebarSectionLabel is { } write)
-        {
-            FavoriteAssetKey key = FavoriteAssetKey.From(thread, saved.Asset);
-            if (SidebarSectionLabel?.Invoke(key) is (true, var color))
-                label = () => sidebar.CreateSectionLabels(color, current, next => current() ? write(key, next) : Task.CompletedTask);
-        }
-        sidebar.SetSectionTagTarget(subject, MediaTagServices, current, label);
+        string? color = saved != null && SidebarSectionLabel?.Invoke(FavoriteAssetKey.From(thread, saved.Asset)) is (true, var label)
+            ? label : null;
+        sidebar.SetSectionTagTarget(current, color);
     }
 
     private void ConfigureArchiveBottomMedia(ReaderMediaSidebar sidebar, ArchivedThreadView thread, string? postId,

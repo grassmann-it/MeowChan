@@ -11,6 +11,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -47,6 +49,51 @@ internal sealed class MediaStageBar : Panel
     private bool _positionExposed = true;
     private string? _positionDescription;
     private double _lastPositionWidth;
+    private const double TagActionWidth = 52;
+    private MediaInfoSections? _details;
+    private Ellipse? _labelDot;
+    private TextBlock? _tagCount;
+
+    internal void AttachDetails(MediaInfoSections sections)
+    {
+        _details = sections;
+        if (RateAndTag is { } tags) AddTagIndicator(tags);
+    }
+
+    private void AddTagIndicator(Button button)
+    {
+        _labelDot = new Ellipse
+        {
+            Name = _part + "ColorLabel", Width = 11, Height = 11, StrokeThickness = 1,
+            [!Ellipse.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted"),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
+        };
+        _tagCount = new TextBlock
+        {
+            Name = _part + "TagCount", FontSize = 10, FontWeight = FontWeight.SemiBold, MaxLines = 1,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(1, 0, 0, 0)
+        };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Height = 24, IsHitTestVisible = false,
+            Children = { _labelDot, CommandBindings.NamedIcon("tag"), _tagCount }
+        };
+        MenuIcons.Record(content, "tag");
+        button.Width = TagActionWidth;
+        button.Content = content;
+        PresentTags(null, null);
+    }
+
+    internal void PresentTags(int? count, string? color)
+    {
+        if (_labelDot == null || _tagCount == null || RateAndTag is not { } button) return;
+        _labelDot.Fill = color == null ? Brushes.Transparent : MediaLabelText.Brush(this, color);
+        _labelDot.StrokeThickness = color == null ? 1 : 0;
+        _tagCount.Text = count is > 99 ? "99+" : count?.ToString(Texts.Culture);
+        string? help = count.HasValue ? Texts.T("media.sections.tags") + " · " + count.Value.ToString("N0", Texts.Culture) : null;
+        if (color != null) help = (help == null ? string.Empty : help + " · ") + MediaLabelText.Name(color);
+        AutomationProperties.SetItemStatus(button, help ?? string.Empty);
+    }
 
     internal Button Previous { get; }
     internal Button Next { get; }
@@ -157,6 +204,7 @@ internal sealed class MediaStageBar : Panel
                 button.Content = CommandBindings.NamedIcon("tag");
         }
         _slots[slot] = control;
+        if (slot == MediaStageSlot.Rate && _details != null && control is Button tagButton) AddTagIndicator(tagButton);
         Children.Insert(NavigationParts + Order.TakeWhile(candidate => candidate != slot).Count(_slots.ContainsKey), control);
         InvalidateMeasure();
     }
@@ -453,6 +501,23 @@ internal sealed class MediaStageBar : Panel
             };
             items.Add(item);
         }
+        if (_details != null)
+        {
+            foreach (MediaInfoSection section in _details.Sections)
+            {
+                if (!section.HasContent) continue;
+                MenuItem item = new()
+                {
+                    Tag = "media.stage.section." + section.Kind, Header = section.Title,
+                    ToggleType = MenuItemToggleType.CheckBox, IsChecked = section.Expanded
+                };
+                item.Click += (_, _) =>
+                {
+                    if (current() && section.HasContent) section.Header.IsChecked = !section.Expanded;
+                };
+                items.Add(item);
+            }
+        }
         return items;
     }
 
@@ -472,6 +537,7 @@ internal sealed class MediaStageBar : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (_details != null) CompactNavigation = availableSize.Width < 400;
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
         if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
         double width = NavigationOnly ? 2 * Inset + NavigationWidth + PositionWidth()
@@ -484,13 +550,14 @@ internal sealed class MediaStageBar : Panel
         + (Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot)) ? GroupGap : 0);
 
     private bool IsOffered(MediaStageSlot slot) => this[slot]?.IsVisible == true;
-    private double PositionWidth() => Math.Max(_compactNavigation ? 42 : DockStageMetrics.PositionWidth, _lastPositionWidth);
+    private double PositionWidth() => Math.Max(_compactNavigation && _details == null ? 42 : DockStageMetrics.PositionWidth, _lastPositionWidth);
     private double NavigationWidth => 2 * NavigationButtonWidth;
     private double LeftGroupGap(double gap) => Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot) && !_overflow.Contains(slot)) ? gap : 0;
 
     private double SlotWidth(MediaStageSlot slot, double starWidth) => slot switch
     {
         MediaStageSlot.Rating => _stars.Length * starWidth,
+        MediaStageSlot.Rate when _details != null => TagActionWidth,
         MediaStageSlot.View or MediaStageSlot.Save => Math.Max(DockStageMetrics.StagePrimaryActionMinimumWidth,
             Math.Max(this[MediaStageSlot.View]?.DesiredSize.Width ?? 0, this[MediaStageSlot.Save]?.DesiredSize.Width ?? 0)),
         _ => Control
@@ -502,14 +569,15 @@ internal sealed class MediaStageBar : Panel
         double width = Math.Max(0, finalSize.Width - 2 * Inset);
         double top = (finalSize.Height - Control) / 2;
         double positionWidth = PositionWidth();
-        double starWidth = finalSize.Width < DockStageMetrics.CompactStageWidth ? WorkspaceMetrics.IconNormal : DockStageMetrics.StarHitWidth;
-        double actions = Order.Where(IsOffered).Sum(slot => SlotWidth(slot, starWidth));
+        double starWidth = finalSize.Width < (_details == null ? DockStageMetrics.CompactStageWidth : 360) ? WorkspaceMetrics.IconNormal : DockStageMetrics.StarHitWidth;
+        if (_details != null && IsOffered(MediaStageSlot.Occurrences)) _overflow.Add(MediaStageSlot.Occurrences);
+        double actions = Order.Where(slot => IsOffered(slot) && !_overflow.Contains(slot)).Sum(slot => SlotWidth(slot, starWidth));
         double gap = GroupGap;
         const double minGap = WorkspaceMetrics.Space4;
         if (NavigationWidth + positionWidth + actions + LeftGroupGap(gap) > width) gap = minGap;
         foreach (MediaStageSlot slot in OverflowOrder)
         {
-            if (!IsOffered(slot)) continue;
+            if (!IsOffered(slot) || _overflow.Contains(slot)) continue;
             bool compactOccurrences = slot == MediaStageSlot.Occurrences && finalSize.Width < DockStageMetrics.StageFullActionsWidth
                 && (IsOffered(MediaStageSlot.Rating) && IsOffered(MediaStageSlot.Rate) && IsOffered(MediaStageSlot.Enlarge)
                     || IsOffered(MediaStageSlot.View) && IsOffered(MediaStageSlot.Save));

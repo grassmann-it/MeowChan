@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using MeowChan.Boards.Base;
 using MeowChan.Models;
 using MeowChan.Desktop;
+using MediaSectionPreferences = MeowChan.Desktop.Controls.MediaSectionPreferences;
 using MeowChan.Desktop.Theming;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -138,7 +139,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 8;
+        internal const int CurrentPreferenceDefaultsRevision = 9;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1730,6 +1731,20 @@ namespace MeowChan
                 if (InspectorStartupTab == InspectorDetailTab.Info) InspectorStartupTab = InspectorDetailTab.Posts;
                 if (LastInspectorTab == InspectorDetailTab.Info) LastInspectorTab = InspectorDetailTab.Posts;
             }
+            if (PreferenceDefaultsRevision < 9)
+            {
+                // R55 stored the always-open defaults as explicit choices. Keep the user's divider sizes.
+                static MediaSectionPreferences Closed(MediaSectionPreferences? prior) =>
+                    new() { PictureWidth = prior?.PictureWidth ?? 0 };
+                MediaSections = Closed(MediaSections);
+                ArchiveSections = Closed(ArchiveSections);
+                ReaderSections = Closed(ReaderSections);
+                DownloadPostSections = Closed(DownloadPostSections);
+                DownloadMediaSections = Closed(DownloadMediaSections);
+                MediaSidebarPostExpanded = null;
+                if (InspectorStageRightPercent != InspectorStageRightPercentDefault)
+                    InspectorStageStackedPercent = InspectorStageRightPercent;
+            }
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -3071,6 +3086,7 @@ namespace MeowChan
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 InspectorTileCount = InspectorTileCount,
                 InspectorStageRightPercent = InspectorStageRightPercent,
+                InspectorStageStackedPercent = InspectorStageStackedPercent,
                 InspectorStageBottomPercent = InspectorStageBottomPercent,
                 InspectorTileSize = InspectorTileSize,
                 InspectorTileMinimumEdge = InspectorTileMinimumEdge,
@@ -3707,6 +3723,7 @@ namespace MeowChan
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
             InspectorStageRightPercent = source.InspectorStageRightPercent;
+            InspectorStageStackedPercent = source.InspectorStageStackedPercent;
             InspectorStageBottomPercent = source.InspectorStageBottomPercent;
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;

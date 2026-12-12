@@ -947,7 +947,11 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout?.Localize();
         if (_sections != null)
             foreach (MediaInfoSection section in _sections.Sections) section.Localize();
-        CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
+        if (_sectionBar?.RateAndTag == _rateAndTagButton)
+            CommandBindings.ObservePresentation(_rateAndTagButton,
+                () => MediaStageBar.LabelTags(_rateAndTagButton, _decision.KeyContext ?? "media"));
+        else
+            CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
         string menu = Texts.T(_mediaPostDock == null && _sectionLayout == null ? "media.sidebar.settings" : "media.layout.name");
         if (StageBar?.RateAndTag == _rateAndTagButton) MediaStageBar.LabelTags(_rateAndTagButton, _decision.KeyContext ?? "media");
         ToolTip.SetTip(SettingsButton, menu);

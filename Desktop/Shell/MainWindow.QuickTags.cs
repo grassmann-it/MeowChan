@@ -275,6 +275,7 @@ public partial class MainWindow
         finally { Release(); }
         if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && isCurrent())
             await EditGalleryMediaTagsAsync(entry, origin, isCurrent, request.SidebarToken, reason == QuickTagPopoverCloseReason.Performers);
+        if (!_isClosing && request.DockArea != null && isCurrent()) RefreshInspectorTags();
     }
 
     private MediaColorLabelEditor CreateArchivePopoverLabelEditor(GalleryEntry entry, Func<bool> current, CancellationToken token)
