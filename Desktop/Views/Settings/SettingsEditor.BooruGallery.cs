@@ -17,7 +17,7 @@ public partial class SettingsEditor
     public int BooruVideoAutoplayMaxMiBMaximum => Config.BooruVideoAutoplayMaxMiBMaximum;
     public string BooruVideoAutoplayMaxMiBLabel => Texts.T("settings.limits.booruVideoAutoplayMaxMiB");
     public string BooruVideoAutoplayMaxMiBHint => Texts.T("settings.limits.booruVideoAutoplayMaxMiB.hint") + " "
-        + Texts.T("settings.reader.range", BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum);
+        + DefaultAndRange(ResetDefaults.Values.BooruVideoAutoplayMaxMiB, BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum, "MiB");
     public string BooruVideoAutoplayMaxMiBHelp => FieldHelp(nameof(BooruVideoAutoplayMaxMiBInput), BooruVideoAutoplayMaxMiBHint);
 
     private decimal? _booruGalleryMaximumPixels;
@@ -26,7 +26,7 @@ public partial class SettingsEditor
     public int BooruGalleryMaximumPixelsMaximum => Config.BooruGalleryMaximumPixelsMaximum;
     public string BooruGalleryMaximumPixelsLabel => Texts.T("settings.limits.booruGalleryMaximumPixels");
     public string BooruGalleryMaximumPixelsHint => Texts.T("settings.limits.booruGalleryMaximumPixels.hint") + " "
-        + Texts.T("settings.reader.range", BooruGalleryMaximumPixelsMinimum, BooruGalleryMaximumPixelsMaximum);
+        + DefaultAndRange(ResetDefaults.Values.BooruGalleryMaximumPixels, BooruGalleryMaximumPixelsMinimum, BooruGalleryMaximumPixelsMaximum);
     public string BooruGalleryMaximumPixelsHelp => FieldHelp(nameof(BooruGalleryMaximumPixelsInput), BooruGalleryMaximumPixelsHint);
 
     private decimal? _booruGalleryMaximumWidth;
@@ -35,7 +35,7 @@ public partial class SettingsEditor
     public int BooruGalleryMaximumWidthMaximum => Config.BooruGalleryMaximumWidthMaximum;
     public string BooruGalleryMaximumWidthLabel => Texts.T("settings.limits.booruGalleryMaximumWidth");
     public string BooruGalleryMaximumWidthHint => Texts.T("settings.limits.booruGalleryMaximumWidth.hint") + " "
-        + Texts.T("settings.reader.range", BooruGalleryMaximumWidthMinimum, BooruGalleryMaximumWidthMaximum);
+        + DefaultAndRange(ResetDefaults.Values.BooruGalleryMaximumWidth, BooruGalleryMaximumWidthMinimum, BooruGalleryMaximumWidthMaximum);
     public string BooruGalleryMaximumWidthHelp => FieldHelp(nameof(BooruGalleryMaximumWidthInput), BooruGalleryMaximumWidthHint);
 
     private decimal? _booruGalleryTimeoutSeconds;
@@ -44,7 +44,7 @@ public partial class SettingsEditor
     public int BooruGalleryTimeoutSecondsMaximum => Config.BooruGalleryTimeoutSecondsMaximum;
     public string BooruGalleryTimeoutSecondsLabel => Texts.T("settings.limits.booruGalleryTimeoutSeconds");
     public string BooruGalleryTimeoutSecondsHint => Texts.T("settings.limits.booruGalleryTimeoutSeconds.hint") + " "
-        + Texts.T("settings.reader.range", BooruGalleryTimeoutSecondsMinimum, BooruGalleryTimeoutSecondsMaximum);
+        + DefaultAndRange(ResetDefaults.Values.BooruGalleryTimeoutSeconds, BooruGalleryTimeoutSecondsMinimum, BooruGalleryTimeoutSecondsMaximum);
     public string BooruGalleryTimeoutSecondsHelp => FieldHelp(nameof(BooruGalleryTimeoutSecondsInput), BooruGalleryTimeoutSecondsHint);
 
     private decimal? _booruGalleryDockHeight;

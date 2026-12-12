@@ -76,7 +76,7 @@ public partial class SettingsEditor
     private decimal? _readerThumbnailWidth;
     public decimal? ReaderThumbnailWidth { get => _readerThumbnailWidth; set => SetField(ref _readerThumbnailWidth, value, nameof(ReaderThumbnailWidth)); }
     public string ReaderThumbnailWidthLabel => Texts.T("settings.reader.thumbnailWidth");
-    public string ReaderThumbnailWidthHint => Texts.T("settings.reader.thumbnailWidth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum);
+    public string ReaderThumbnailWidthHint => Texts.T("settings.reader.thumbnailWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderThumbnailWidth, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum);
     public string ReaderThumbnailWidthHelp => FieldHelp(nameof(ReaderThumbnailWidthInput), ReaderThumbnailWidthHint);
 
     private decimal? _archiveThreadPreviewSize;
@@ -90,27 +90,27 @@ public partial class SettingsEditor
     private decimal? _readerFoldLines;
     public decimal? ReaderFoldLines { get => _readerFoldLines; set => SetField(ref _readerFoldLines, value, nameof(ReaderFoldLines)); }
     public string ReaderFoldLinesLabel => Texts.T("settings.reader.foldLines");
-    public string ReaderFoldLinesHint => Texts.T("settings.reader.foldLines.hint") + " " + Texts.T("settings.reader.range", Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum);
+    public string ReaderFoldLinesHint => Texts.T("settings.reader.foldLines.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderFoldLines, Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum);
     public string ReaderFoldLinesHelp => FieldHelp(nameof(ReaderFoldLinesInput), ReaderFoldLinesHint);
     private decimal? _readerPreviewLines;
     public decimal? ReaderPreviewLines { get => _readerPreviewLines; set => SetField(ref _readerPreviewLines, value, nameof(ReaderPreviewLines)); }
     public string ReaderPreviewLinesLabel => Texts.T("settings.reader.previewLines");
-    public string ReaderPreviewLinesHint => Texts.T("settings.reader.previewLines.hint") + " " + Texts.T("settings.reader.range", Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum);
+    public string ReaderPreviewLinesHint => Texts.T("settings.reader.previewLines.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderPreviewLines, Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum);
     public string ReaderPreviewLinesHelp => FieldHelp(nameof(ReaderPreviewLinesInput), ReaderPreviewLinesHint);
     private decimal? _readerPreviewDelayMs;
     public decimal? ReaderPreviewDelayMs { get => _readerPreviewDelayMs; set => SetField(ref _readerPreviewDelayMs, value, nameof(ReaderPreviewDelayMs)); }
     public string ReaderPreviewDelayMsLabel => Texts.T("settings.reader.previewDelay");
-    public string ReaderPreviewDelayMsHint => Texts.T("settings.reader.previewDelay.hint") + " " + Texts.T("settings.reader.range", Config.ReaderPreviewDelayMsMinimum, Config.ReaderPreviewDelayMsMaximum);
+    public string ReaderPreviewDelayMsHint => Texts.T("settings.reader.previewDelay.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderPreviewDelayMs, Config.ReaderPreviewDelayMsMinimum, Config.ReaderPreviewDelayMsMaximum);
     public string ReaderPreviewDelayMsHelp => FieldHelp(nameof(ReaderPreviewDelayMsInput), ReaderPreviewDelayMsHint);
     private decimal? _readerReplyStep;
     public decimal? ReaderReplyStep { get => _readerReplyStep; set => SetField(ref _readerReplyStep, value, nameof(ReaderReplyStep)); }
     public string ReaderReplyStepLabel => Texts.T("settings.reader.replyStep");
-    public string ReaderReplyStepHint => Texts.T("settings.reader.replyStep.hint") + " " + Texts.T("settings.reader.range", Config.ReaderReplyStepMinimum, Config.ReaderReplyStepMaximum);
+    public string ReaderReplyStepHint => Texts.T("settings.reader.replyStep.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderReplyStep, Config.ReaderReplyStepMinimum, Config.ReaderReplyStepMaximum);
     public string ReaderReplyStepHelp => FieldHelp(nameof(ReaderReplyStepInput), ReaderReplyStepHint);
     private decimal? _readerReplyLines;
     public decimal? ReaderReplyLines { get => _readerReplyLines; set => SetField(ref _readerReplyLines, value, nameof(ReaderReplyLines)); }
     public string ReaderReplyLinesLabel => Texts.T("settings.reader.replyLines");
-    public string ReaderReplyLinesHint => Texts.T("settings.reader.replyLines.hint") + " " + Texts.T("settings.reader.range", Config.ReaderReplyLinesMinimum, Config.ReaderReplyLinesMaximum);
+    public string ReaderReplyLinesHint => Texts.T("settings.reader.replyLines.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderReplyLines, Config.ReaderReplyLinesMinimum, Config.ReaderReplyLinesMaximum);
     public string ReaderReplyLinesHelp => FieldHelp(nameof(ReaderReplyLinesInput), ReaderReplyLinesHint);
     private bool _readerExpandReplies;
     public bool ReaderExpandReplies { get => _readerExpandReplies; set => SetField(ref _readerExpandReplies, value, nameof(ReaderExpandReplies)); }
@@ -119,17 +119,17 @@ public partial class SettingsEditor
     private decimal? _readerThreadingDepth;
     public decimal? ReaderThreadingDepth { get => _readerThreadingDepth; set => SetField(ref _readerThreadingDepth, value, nameof(ReaderThreadingDepth)); }
     public string ReaderThreadingDepthLabel => Texts.T("settings.reader.threadingDepth");
-    public string ReaderThreadingDepthHint => Texts.T("settings.reader.threadingDepth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderThreadingDepthMinimum, Config.ReaderThreadingDepthMaximum);
+    public string ReaderThreadingDepthHint => Texts.T("settings.reader.threadingDepth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderThreadingDepth, Config.ReaderThreadingDepthMinimum, Config.ReaderThreadingDepthMaximum);
     public string ReaderThreadingDepthHelp => FieldHelp(nameof(ReaderThreadingDepthInput), ReaderThreadingDepthHint);
     private decimal? _galleryFitMaxUpscalePercent;
     public decimal? GalleryFitMaxUpscalePercent { get => _galleryFitMaxUpscalePercent; set => SetField(ref _galleryFitMaxUpscalePercent, value, nameof(GalleryFitMaxUpscalePercent)); }
     public string GalleryFitMaxUpscalePercentLabel => Texts.T("settings.gallery.fitUpscalePercent");
-    public string GalleryFitMaxUpscalePercentHint => Texts.T("settings.gallery.fitUpscalePercent.hint") + " " + Texts.T("settings.reader.range", Config.GalleryFitMaxUpscalePercentMinimum, Config.GalleryFitMaxUpscalePercentMaximum);
+    public string GalleryFitMaxUpscalePercentHint => Texts.T("settings.gallery.fitUpscalePercent.hint") + " " + DefaultAndRange(ResetDefaults.Values.GalleryFitMaxUpscalePercent, Config.GalleryFitMaxUpscalePercentMinimum, Config.GalleryFitMaxUpscalePercentMaximum);
     public string GalleryFitMaxUpscalePercentHelp => FieldHelp(nameof(GalleryFitMaxUpscalePercentInput), GalleryFitMaxUpscalePercentHint);
     private decimal? _galleryMaxZoomPercent;
     public decimal? GalleryMaxZoomPercent { get => _galleryMaxZoomPercent; set => SetField(ref _galleryMaxZoomPercent, value, nameof(GalleryMaxZoomPercent)); }
     public string GalleryMaxZoomPercentLabel => Texts.T("settings.gallery.maxZoom");
-    public string GalleryMaxZoomPercentHint => Texts.T("settings.gallery.maxZoom.hint") + " " + Texts.T("settings.reader.range", Config.GalleryMaxZoomPercentMinimum, Config.GalleryMaxZoomPercentMaximum);
+    public string GalleryMaxZoomPercentHint => Texts.T("settings.gallery.maxZoom.hint") + " " + DefaultAndRange(ResetDefaults.Values.GalleryMaxZoomPercent, Config.GalleryMaxZoomPercentMinimum, Config.GalleryMaxZoomPercentMaximum);
     public string GalleryMaxZoomPercentHelp => FieldHelp(nameof(GalleryMaxZoomPercentInput), GalleryMaxZoomPercentHint);
     private decimal? _postFilterRuleLimit;
     public decimal? PostFilterRuleLimit { get => _postFilterRuleLimit; set => SetField(ref _postFilterRuleLimit, value, nameof(PostFilterRuleLimit)); }
@@ -138,7 +138,7 @@ public partial class SettingsEditor
     public string PostFilterRuleLimitHint => (_enabledPostFilterRules is int count
             ? Texts.T("settings.limits.postFilterRules.active", count) + " "
             : CanEditDraft && !CanApplySettings ? SettingsStatusEarlyCatalog.T("settings.early.postFiltersLoading") + " " : string.Empty)
-        + Texts.T("settings.limits.postFilterRules.hint") + " " + Texts.T("settings.reader.range", Config.PostFilterRuleLimitMinimum, Config.PostFilterRuleLimitMaximum);
+        + Texts.T("settings.limits.postFilterRules.hint") + " " + DefaultAndRange(ResetDefaults.Values.PostFilterRuleLimit, Config.PostFilterRuleLimitMinimum, Config.PostFilterRuleLimitMaximum);
     public string PostFilterRuleLimitHelp => FieldHelp(nameof(PostFilterRuleLimitInput), PostFilterRuleLimitHint);
 
     internal void UpdatePostFilterRules(PostFilterSnapshot? snapshot)
@@ -153,27 +153,27 @@ public partial class SettingsEditor
     private decimal? _hiddenPostLimit;
     public decimal? HiddenPostLimit { get => _hiddenPostLimit; set => SetField(ref _hiddenPostLimit, value, nameof(HiddenPostLimit)); }
     public string HiddenPostLimitLabel => Texts.T("settings.limits.hiddenPosts");
-    public string HiddenPostLimitHint => Texts.T("settings.limits.hiddenPosts.hint") + " " + Texts.T("settings.reader.range", Config.HiddenPostLimitMinimum, Config.HiddenPostLimitMaximum);
+    public string HiddenPostLimitHint => Texts.T("settings.limits.hiddenPosts.hint") + " " + DefaultAndRange(ResetDefaults.Values.HiddenPostLimit, Config.HiddenPostLimitMinimum, Config.HiddenPostLimitMaximum);
     public string HiddenPostLimitHelp => FieldHelp(nameof(HiddenPostLimitInput), HiddenPostLimitHint);
     private decimal? _readingHistoryLimit;
     public decimal? ReadingHistoryLimit { get => _readingHistoryLimit; set => SetField(ref _readingHistoryLimit, value, nameof(ReadingHistoryLimit)); }
     public string ReadingHistoryLimitLabel => Texts.T("settings.reader.historyLimit");
-    public string ReadingHistoryLimitHint => Texts.T("settings.reader.historyLimit.hint") + " " + Texts.T("settings.reader.range", Config.ReadingHistoryLimitMinimum, Config.ReadingHistoryLimitMaximum);
+    public string ReadingHistoryLimitHint => Texts.T("settings.reader.historyLimit.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReadingHistoryLimit, Config.ReadingHistoryLimitMinimum, Config.ReadingHistoryLimitMaximum);
     public string ReadingHistoryLimitHelp => FieldHelp(nameof(ReadingHistoryLimitInput), ReadingHistoryLimitHint);
     private decimal? _readingHistoryMenuEntries;
     public decimal? ReadingHistoryMenuEntries { get => _readingHistoryMenuEntries; set => SetField(ref _readingHistoryMenuEntries, value, nameof(ReadingHistoryMenuEntries)); }
     public string ReadingHistoryMenuEntriesLabel => Texts.T("settings.reader.historyMenuEntries");
-    public string ReadingHistoryMenuEntriesHint => Texts.T("settings.reader.historyMenuEntries.hint") + " " + Texts.T("settings.reader.range", Config.ReadingHistoryMenuEntriesMinimum, Config.ReadingHistoryMenuEntriesMaximum);
+    public string ReadingHistoryMenuEntriesHint => Texts.T("settings.reader.historyMenuEntries.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReadingHistoryMenuEntries, Config.ReadingHistoryMenuEntriesMinimum, Config.ReadingHistoryMenuEntriesMaximum);
     public string ReadingHistoryMenuEntriesHelp => FieldHelp(nameof(ReadingHistoryMenuEntriesInput), ReadingHistoryMenuEntriesHint);
     private decimal? _readerTextlessMediaWidth;
     public decimal? ReaderTextlessMediaWidth { get => _readerTextlessMediaWidth; set => SetField(ref _readerTextlessMediaWidth, value, nameof(ReaderTextlessMediaWidth)); }
     public string ReaderTextlessMediaWidthLabel => Texts.T("settings.reader.textlessWidth");
-    public string ReaderTextlessMediaWidthHint => Texts.T("settings.reader.textlessWidth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderTextlessMediaWidthMinimum, Config.ReaderTextlessMediaWidthMaximum);
+    public string ReaderTextlessMediaWidthHint => Texts.T("settings.reader.textlessWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderTextlessMediaWidth, Config.ReaderTextlessMediaWidthMinimum, Config.ReaderTextlessMediaWidthMaximum);
     public string ReaderTextlessMediaWidthHelp => FieldHelp(nameof(ReaderTextlessMediaWidthInput), ReaderTextlessMediaWidthHint);
     private decimal? _readerFocusedMediaScalePercent;
     public decimal? ReaderFocusedMediaScalePercent { get => _readerFocusedMediaScalePercent; set => SetField(ref _readerFocusedMediaScalePercent, value, nameof(ReaderFocusedMediaScalePercent)); }
     public string ReaderFocusedMediaScalePercentLabel => Texts.T("settings.reader.focusedScale");
-    public string ReaderFocusedMediaScalePercentHint => Texts.T("settings.reader.focusedScale.hint") + " " + Texts.T("settings.reader.range", Config.ReaderFocusedMediaScalePercentMinimum, Config.ReaderFocusedMediaScalePercentMaximum);
+    public string ReaderFocusedMediaScalePercentHint => Texts.T("settings.reader.focusedScale.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderFocusedMediaScalePercent, Config.ReaderFocusedMediaScalePercentMinimum, Config.ReaderFocusedMediaScalePercentMaximum);
     public string ReaderFocusedMediaScalePercentHelp => FieldHelp(nameof(ReaderFocusedMediaScalePercentInput), ReaderFocusedMediaScalePercentHint);
 
     private decimal? _readerFocusedPostTopPaddingPercent;
@@ -184,17 +184,17 @@ public partial class SettingsEditor
     }
     public string ReaderFocusedPostTopPaddingPercentLabel => Texts.T("settings.reader.focusedTopPadding");
     public string ReaderFocusedPostTopPaddingPercentHint => Texts.T("settings.reader.focusedTopPadding.hint") + " "
-        + Texts.T("settings.reader.range", Config.ReaderFocusedPostTopPaddingPercentMinimum, Config.ReaderFocusedPostTopPaddingPercentMaximum);
+        + DefaultAndRange(ResetDefaults.Values.ReaderFocusedPostTopPaddingPercent, Config.ReaderFocusedPostTopPaddingPercentMinimum, Config.ReaderFocusedPostTopPaddingPercentMaximum);
     public string ReaderFocusedPostTopPaddingPercentHelp => FieldHelp(nameof(ReaderFocusedPostTopPaddingPercentInput), ReaderFocusedPostTopPaddingPercentHint);
     private decimal? _readerHoverEnlargeSize;
     public decimal? ReaderHoverEnlargeSize { get => _readerHoverEnlargeSize; set => SetField(ref _readerHoverEnlargeSize, value, nameof(ReaderHoverEnlargeSize)); }
     public string ReaderHoverEnlargeSizeLabel => Texts.T("settings.reader.hoverSize");
-    public string ReaderHoverEnlargeSizeHint => Texts.T("settings.reader.hoverSize.hint") + " " + Texts.T("settings.reader.range", Config.ReaderHoverEnlargeSizeMinimum, Config.ReaderHoverEnlargeSizeMaximum);
+    public string ReaderHoverEnlargeSizeHint => Texts.T("settings.reader.hoverSize.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderHoverEnlargeSize, Config.ReaderHoverEnlargeSizeMinimum, Config.ReaderHoverEnlargeSizeMaximum);
     public string ReaderHoverEnlargeSizeHelp => FieldHelp(nameof(ReaderHoverEnlargeSizeInput), ReaderHoverEnlargeSizeHint);
     private decimal? _readerHoverEnlargeDelayMs;
     public decimal? ReaderHoverEnlargeDelayMs { get => _readerHoverEnlargeDelayMs; set => SetField(ref _readerHoverEnlargeDelayMs, value, nameof(ReaderHoverEnlargeDelayMs)); }
     public string ReaderHoverEnlargeDelayMsLabel => Texts.T("settings.reader.hoverDelay");
-    public string ReaderHoverEnlargeDelayMsHint => Texts.T("settings.reader.hoverDelay.hint") + " " + Texts.T("settings.reader.range", Config.ReaderHoverEnlargeDelayMsMinimum, Config.ReaderHoverEnlargeDelayMsMaximum);
+    public string ReaderHoverEnlargeDelayMsHint => Texts.T("settings.reader.hoverDelay.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderHoverEnlargeDelayMs, Config.ReaderHoverEnlargeDelayMsMinimum, Config.ReaderHoverEnlargeDelayMsMaximum);
     public string ReaderHoverEnlargeDelayMsHelp => FieldHelp(nameof(ReaderHoverEnlargeDelayMsInput), ReaderHoverEnlargeDelayMsHint);
     private bool _readerTextlessLargeImages;
     public bool ReaderTextlessLargeImages { get => _readerTextlessLargeImages; set => SetField(ref _readerTextlessLargeImages, value, nameof(ReaderTextlessLargeImages)); }
@@ -261,18 +261,18 @@ public partial class SettingsEditor
     private decimal? _readerMediaSidebarWidth;
     public decimal? ReaderMediaSidebarWidth { get => _readerMediaSidebarWidth; set => SetField(ref _readerMediaSidebarWidth, value, nameof(ReaderMediaSidebarWidth)); }
     public string ReaderMediaSidebarWidthLabel => Texts.T("settings.reader.mediaSidebarWidth");
-    public string ReaderMediaSidebarWidthHint => Texts.T("settings.reader.mediaSidebarWidth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum);
+    public string ReaderMediaSidebarWidthHint => Texts.T("settings.reader.mediaSidebarWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderMediaSidebarWidth, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum);
     public string ReaderMediaSidebarWidthHelp => FieldHelp(nameof(ReaderMediaSidebarWidthInput), ReaderMediaSidebarWidthHint);
     private decimal? _readerMediaSidebarMinimumWidth;
     public decimal? ReaderMediaSidebarMinimumWidth { get => _readerMediaSidebarMinimumWidth; set => SetField(ref _readerMediaSidebarMinimumWidth, value, nameof(ReaderMediaSidebarMinimumWidth)); }
     public string ReaderMediaSidebarMinimumWidthLabel => Texts.T("settings.reader.mediaSidebarMinimumWidth");
-    public string ReaderMediaSidebarMinimumWidthHint => Texts.T("settings.reader.mediaSidebarMinimumWidth.hint") + " " + Texts.T("settings.reader.range", Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum);
+    public string ReaderMediaSidebarMinimumWidthHint => Texts.T("settings.reader.mediaSidebarMinimumWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderMediaSidebarMinimumWidth, Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum);
     public string ReaderMediaSidebarMinimumWidthHelp => FieldHelp(nameof(ReaderMediaSidebarMinimumWidthInput), ReaderMediaSidebarMinimumWidthHint);
 
     private decimal? _readerContentMinimumWidth;
     public decimal? ReaderContentMinimumWidth { get => _readerContentMinimumWidth; set => SetField(ref _readerContentMinimumWidth, value, nameof(ReaderContentMinimumWidth)); }
     public string ReaderContentMinimumWidthLabel => Texts.T("settings.reader.contentMinimumWidth");
-    public string ReaderContentMinimumWidthHint => Texts.T("settings.reader.contentMinimumWidth.hint") + " " + Texts.T("settings.reader.range", ReaderContentMinimumWidthMinimum, ReaderContentMinimumWidthMaximum);
+    public string ReaderContentMinimumWidthHint => Texts.T("settings.reader.contentMinimumWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderContentMinimumWidth, ReaderContentMinimumWidthMinimum, ReaderContentMinimumWidthMaximum);
     public string ReaderContentMinimumWidthHelp => FieldHelp(nameof(ReaderContentMinimumWidthInput), ReaderContentMinimumWidthHint);
     // "Clicking a medium" (R10, merged with the old inline video switch): the sidebar, the post (videos play, images expand) or the gallery.
     private SettingsChoice? _selectedReaderMediaClick;
@@ -317,12 +317,12 @@ public partial class SettingsEditor
     private decimal? _readerInlineVideoMaxPlayers;
     public decimal? ReaderInlineVideoMaxPlayers { get => _readerInlineVideoMaxPlayers; set => SetField(ref _readerInlineVideoMaxPlayers, value, nameof(ReaderInlineVideoMaxPlayers)); }
     public string ReaderInlineVideoMaxPlayersLabel => Texts.T("settings.reader.inlineVideoPlayers");
-    public string ReaderInlineVideoMaxPlayersHint => Texts.T("settings.reader.inlineVideoPlayers.hint") + " " + Texts.T("settings.reader.range", Config.ReaderInlineVideoMaxPlayersMinimum, Config.ReaderInlineVideoMaxPlayersMaximum);
+    public string ReaderInlineVideoMaxPlayersHint => Texts.T("settings.reader.inlineVideoPlayers.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderInlineVideoMaxPlayers, Config.ReaderInlineVideoMaxPlayersMinimum, Config.ReaderInlineVideoMaxPlayersMaximum);
     public string ReaderInlineVideoMaxPlayersHelp => FieldHelp(nameof(ReaderInlineVideoMaxPlayersInput), ReaderInlineVideoMaxPlayersHint);
     private decimal? _readerInlineVideoMaxFileMiB;
     public decimal? ReaderInlineVideoMaxFileMiB { get => _readerInlineVideoMaxFileMiB; set => SetField(ref _readerInlineVideoMaxFileMiB, value, nameof(ReaderInlineVideoMaxFileMiB)); }
     public string ReaderInlineVideoMaxFileMiBLabel => Texts.T("settings.reader.inlineVideoMaxFile");
-    public string ReaderInlineVideoMaxFileMiBHint => Texts.T("settings.reader.inlineVideoMaxFile.hint") + " " + Texts.T("settings.reader.range", Config.ReaderInlineVideoMaxFileMiBMinimum, Config.ReaderInlineVideoMaxFileMiBMaximum);
+    public string ReaderInlineVideoMaxFileMiBHint => Texts.T("settings.reader.inlineVideoMaxFile.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderInlineVideoMaxFileMiB, Config.ReaderInlineVideoMaxFileMiBMinimum, Config.ReaderInlineVideoMaxFileMiBMaximum, "MiB");
     public string ReaderInlineVideoMaxFileMiBHelp => FieldHelp(nameof(ReaderInlineVideoMaxFileMiBInput), ReaderInlineVideoMaxFileMiBHint);
     // Posts with several files (R11): the sidebar strip's size and the two-column grid of the inline layout.
     private decimal? _sidebarPreviewMaximumMegapixels;
@@ -344,7 +344,7 @@ public partial class SettingsEditor
     private decimal? _readerMediaStripLimit;
     public decimal? ReaderMediaStripLimit { get => _readerMediaStripLimit; set => SetField(ref _readerMediaStripLimit, value, nameof(ReaderMediaStripLimit)); }
     public string ReaderMediaStripLimitLabel => Texts.T("settings.reader.mediaStripLimit");
-    public string ReaderMediaStripLimitHint => Texts.T("settings.reader.mediaStripLimit.hint") + " " + Texts.T("settings.reader.range", Config.ReaderMediaStripLimitMinimum, Config.ReaderMediaStripLimitMaximum);
+    public string ReaderMediaStripLimitHint => Texts.T("settings.reader.mediaStripLimit.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderMediaStripLimit, Config.ReaderMediaStripLimitMinimum, Config.ReaderMediaStripLimitMaximum);
     public string ReaderMediaStripLimitHelp => FieldHelp(nameof(ReaderMediaStripLimitInput), ReaderMediaStripLimitHint);
     private bool _readerMediaGrid;
     public bool ReaderMediaGrid { get => _readerMediaGrid; set => SetField(ref _readerMediaGrid, value, nameof(ReaderMediaGrid)); }
@@ -353,18 +353,18 @@ public partial class SettingsEditor
     private decimal? _readerMediaGridTextLimit;
     public decimal? ReaderMediaGridTextLimit { get => _readerMediaGridTextLimit; set => SetField(ref _readerMediaGridTextLimit, value, nameof(ReaderMediaGridTextLimit)); }
     public string ReaderMediaGridTextLimitLabel => Texts.T("settings.reader.mediaGridText");
-    public string ReaderMediaGridTextLimitHint => Texts.T("settings.reader.mediaGridText.hint") + " " + Texts.T("settings.reader.range", Config.ReaderMediaGridTextLimitMinimum, Config.ReaderMediaGridTextLimitMaximum);
+    public string ReaderMediaGridTextLimitHint => Texts.T("settings.reader.mediaGridText.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderMediaGridTextLimit, Config.ReaderMediaGridTextLimitMinimum, Config.ReaderMediaGridTextLimitMaximum);
     public string ReaderMediaGridTextLimitHelp => FieldHelp(nameof(ReaderMediaGridTextLimitInput), ReaderMediaGridTextLimitHint);
     // Stable previews: how far ahead previews are decoded, and how many preview sizes the session remembers.
     private decimal? _readerPreviewPrefetchPosts;
     public decimal? ReaderPreviewPrefetchPosts { get => _readerPreviewPrefetchPosts; set => SetField(ref _readerPreviewPrefetchPosts, value, nameof(ReaderPreviewPrefetchPosts)); }
     public string ReaderPreviewPrefetchPostsLabel => Texts.T("settings.reader.previewPrefetch");
-    public string ReaderPreviewPrefetchPostsHint => Texts.T("settings.reader.previewPrefetch.hint") + " " + Texts.T("settings.reader.range", Config.ReaderPreviewPrefetchPostsMinimum, Config.ReaderPreviewPrefetchPostsMaximum);
+    public string ReaderPreviewPrefetchPostsHint => Texts.T("settings.reader.previewPrefetch.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderPreviewPrefetchPosts, Config.ReaderPreviewPrefetchPostsMinimum, Config.ReaderPreviewPrefetchPostsMaximum);
     public string ReaderPreviewPrefetchPostsHelp => FieldHelp(nameof(ReaderPreviewPrefetchPostsInput), ReaderPreviewPrefetchPostsHint);
     private decimal? _readerPreviewSizeMemory;
     public decimal? ReaderPreviewSizeMemory { get => _readerPreviewSizeMemory; set => SetField(ref _readerPreviewSizeMemory, value, nameof(ReaderPreviewSizeMemory)); }
     public string ReaderPreviewSizeMemoryLabel => Texts.T("settings.reader.previewSizeMemory");
-    public string ReaderPreviewSizeMemoryHint => Texts.T("settings.reader.previewSizeMemory.hint") + " " + Texts.T("settings.reader.range", Config.ReaderPreviewSizeMemoryMinimum, Config.ReaderPreviewSizeMemoryMaximum);
+    public string ReaderPreviewSizeMemoryHint => Texts.T("settings.reader.previewSizeMemory.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderPreviewSizeMemory, Config.ReaderPreviewSizeMemoryMinimum, Config.ReaderPreviewSizeMemoryMaximum);
     public string ReaderPreviewSizeMemoryHelp => FieldHelp(nameof(ReaderPreviewSizeMemoryInput), ReaderPreviewSizeMemoryHint);
 
     private void RefreshMediaClickChoices(string click)

@@ -83,8 +83,10 @@ public partial class SettingsEditor
     public int BooruTabWidthMaximum => Config.BooruTabWidthMaximum;
     public string BooruTabMinWidthLabel => Texts.T("settings.booru.tabMinWidth");
     public string BooruTabMaxWidthLabel => Texts.T("settings.booru.tabMaxWidth");
-    public string BooruTabMinWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMinWidthDefault);
-    public string BooruTabMaxWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMaxWidthDefault);
+    public string BooruTabMinWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMinWidthDefault) + " "
+        + Texts.T("settings.reader.range", BooruTabWidthMinimum, BooruTabWidthMaximum);
+    public string BooruTabMaxWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMaxWidthDefault) + " "
+        + Texts.T("settings.reader.range", BooruTabWidthMinimum, BooruTabWidthMaximum);
     public string BooruTabMinWidthHelp => FieldHelp(nameof(BooruTabMinWidthInput), BooruTabMinWidthHint);
     public string BooruTabMaxWidthHelp => FieldHelp(nameof(BooruTabMaxWidthInput), BooruTabMaxWidthHint);
 

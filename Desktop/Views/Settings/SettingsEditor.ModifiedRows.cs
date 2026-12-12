@@ -37,6 +37,7 @@ public partial class SettingsEditor
         public Button? ResetButton;
         public bool IsModified;
         public required bool FeatureEnabled;
+        public required string Category;
     }
 
     private sealed class ModifiedRefreshBatchScope(SettingsEditor owner) : IDisposable
@@ -59,7 +60,7 @@ public partial class SettingsEditor
     }
 
     private readonly List<ModifiedRowSlot> _modifiedRows = new();
-    private readonly Dictionary<Control, ModifiedRowSlot> _modifiedRowsByContainer = new();
+    private readonly Dictionary<Control, ModifiedRowSlot[]> _modifiedRowsByContainer = new();
     private readonly Dictionary<Control, IDisposable> _modifiedFilterHidden = new();
     private readonly Dictionary<Expander, bool> _modifiedSavedExpanders = new();
     private readonly List<(Control Control, EventHandler<AvaloniaPropertyChangedEventArgs> Handler)> _modifiedInputSubscriptions = new();
@@ -72,9 +73,9 @@ public partial class SettingsEditor
     internal bool IsModifiedFilterActive => _modifiedOnlyToggle?.IsChecked == true;
     internal int ModifiedSettingsCount => _modifiedCount;
 
-    private readonly record struct IndexedInputMeta(Control Input, Border? DividerRow, StackPanel? WideRow, bool FeatureEnabled);
+    private readonly record struct IndexedInputMeta(string Category, Control Input, Border? DividerRow, StackPanel? WideRow, bool FeatureEnabled);
 
-    private void CollectModifiedRowInputs(ILogical node, Border? dividerRow, StackPanel? wideRow, bool underLocalTagger, bool underMarketplace,
+    private void CollectModifiedRowInputs(string category, ILogical node, Border? dividerRow, StackPanel? wideRow, bool underLocalTagger, bool underMarketplace,
         Dictionary<string, IndexedInputMeta> inputsByName, Dictionary<Border, StackPanel> dividerLabelHosts)
     {
         if (node is Control control)
@@ -94,11 +95,11 @@ public partial class SettingsEditor
             if (!string.IsNullOrEmpty(control.Name) && IsSettingInput(control))
             {
                 bool featureEnabled = (_localTaggerEnabled || !underLocalTagger) && (_marketplaceEnabled || !underMarketplace);
-                inputsByName.TryAdd(control.Name, new IndexedInputMeta(control, dividerRow, wideRow, featureEnabled));
+                inputsByName.TryAdd(control.Name, new IndexedInputMeta(category, control, dividerRow, wideRow, featureEnabled));
             }
         }
         foreach (ILogical child in node.GetLogicalChildren())
-            CollectModifiedRowInputs(child, dividerRow, wideRow, underLocalTagger, underMarketplace, inputsByName, dividerLabelHosts);
+            CollectModifiedRowInputs(category, child, dividerRow, wideRow, underLocalTagger, underMarketplace, inputsByName, dividerLabelHosts);
     }
 
     private void InitializeModifiedRows()
@@ -108,7 +109,7 @@ public partial class SettingsEditor
         foreach ((string id, Control page) in CategoryPages())
         {
             if (id == "settings.workviews" || page is ShortcutEditor) continue;
-            CollectModifiedRowInputs(page, null, null, underLocalTagger: false, underMarketplace: false, inputsByName, dividerLabelHosts);
+            CollectModifiedRowInputs(id, page, null, null, underLocalTagger: false, underMarketplace: false, inputsByName, dividerLabelHosts);
         }
 
         foreach (DefaultSetting setting in DefaultSettings().Values)
@@ -135,10 +136,10 @@ public partial class SettingsEditor
                 Row = row,
                 LabelHost = labelHost,
                 InsertAfterFieldLabel = insertAfterFieldLabel,
+                Category = meta.Category,
                 FeatureEnabled = meta.FeatureEnabled
             };
             _modifiedRows.Add(slot);
-            _modifiedRowsByContainer.TryAdd(row, slot);
         }
 
         void SubscribeDirectInput(Control input, AvaloniaProperty first, AvaloniaProperty? second = null)
@@ -151,6 +152,14 @@ public partial class SettingsEditor
             };
             input.PropertyChanged += handler;
             _modifiedInputSubscriptions.Add((input, handler));
+        }
+
+        // Some rows contain several settings. The filter and its counter both operate on rows.
+        foreach (var group in _modifiedRows.GroupBy(slot => slot.Row))
+        {
+            _modifiedRowsByContainer.Add(group.Key, group.ToArray());
+            if (SettingsConditional.IsConditionalRow(group.Key))
+                SubscribeDirectInput(group.Key, SettingsConditional.WhenProperty, SettingsConditional.RevealedProperty);
         }
 
         foreach (LimitRow row in _catalogLimitRows) SubscribeDirectInput(row.Input, NumericUpDown.ValueProperty, NumericUpDown.TextProperty);
@@ -338,12 +347,22 @@ public partial class SettingsEditor
         return SettingsFieldId.FromInputName(slot.Setting.Input) ?? slot.Setting.Input;
     }
 
+    private static bool MatchesModifiedFilter(Control row, ModifiedRowSlot[] slots) =>
+        slots.Any(slot => slot.FeatureEnabled && slot.IsModified)
+        && (!SettingsConditional.IsConditionalRow(row)
+            || SettingsConditional.IsShown(SettingsConditional.GetWhen(row), SettingsConditional.GetRevealed(row)));
+
     private void UpdateModifiedTogglePresentation()
     {
         if (_modifiedOnlyToggle == null) return;
+        _modifiedOnlyToggle.IsVisible = _selectedCategoryId != "settings.workviews";
+        int matches = _selectedCategoryId == "settings.shortcuts"
+            ? ShortcutsEditor.Session.CustomCount + (ShortcutsEditor.Draft.SingleKeyShortcuts ? 0 : 1)
+            : _modifiedRowsByContainer.Count(pair => pair.Value[0].Category == _selectedCategoryId
+                && MatchesModifiedFilter(pair.Key, pair.Value));
         string baseLabel = Texts.T("settings.modified.only");
-        string label = _modifiedCount > 0
-            ? baseLabel + " (" + _modifiedCount.ToString(CultureInfo.CurrentCulture) + ")"
+        string label = matches > 0
+            ? baseLabel + " (" + matches.ToString(CultureInfo.CurrentCulture) + ")"
             : baseLabel;
         if (!Equals(_modifiedOnlyToggle.Content, label))
             _modifiedOnlyToggle.Content = label;
@@ -370,8 +389,9 @@ public partial class SettingsEditor
 
     private void RefreshModifiedFilterOnCategoryChanged()
     {
-        if (_isClosed || !_modifiedFilterActive) return;
-        ApplyModifiedFilter();
+        if (_isClosed) return;
+        UpdateModifiedTogglePresentation();
+        RefreshModifiedFilter();
     }
 
     private void RefreshModifiedFilter()
@@ -483,13 +503,11 @@ public partial class SettingsEditor
                 continue;
             }
 
-            if (_modifiedRowsByContainer.TryGetValue(child, out ModifiedRowSlot? slot))
+            if (_modifiedRowsByContainer.TryGetValue(child, out ModifiedRowSlot[]? slots))
             {
                 inGroupHeaderIntro = false;
                 seenAnyContent = true;
-                bool rowVisibleWhenUnfiltered = !SettingsConditional.IsConditionalRow(child)
-                    || SettingsConditional.IsShown(SettingsConditional.GetWhen(child), SettingsConditional.GetRevealed(child));
-                if (slot.IsModified && rowVisibleWhenUnfiltered)
+                if (MatchesModifiedFilter(child, slots))
                 {
                     UnhideFromFilter(child);
                     anyModified = true;

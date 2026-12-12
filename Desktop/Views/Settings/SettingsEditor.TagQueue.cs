@@ -53,91 +53,91 @@ public partial class SettingsEditor
     private decimal? _tagQueueLimit;
     public decimal? TagQueueLimit { get => _tagQueueLimit; set => SetField(ref _tagQueueLimit, value, nameof(TagQueueLimit)); }
     public string TagQueueLimitLabel => Texts.T("settings.limits.tagQueue");
-    public string TagQueueLimitHint => Texts.T("settings.limits.tagQueue.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueLimitMinimum, Config.TagQueueLimitMaximum);
+    public string TagQueueLimitHint => Texts.T("settings.limits.tagQueue.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueLimit, Config.TagQueueLimitMinimum, Config.TagQueueLimitMaximum);
     public string TagQueueLimitHelp => FieldHelp(nameof(TagQueueLimitInput), TagQueueLimitHint);
 
     private decimal? _tagQueueFileLimitMiB;
     public decimal? TagQueueFileLimitMiB { get => _tagQueueFileLimitMiB; set => SetField(ref _tagQueueFileLimitMiB, value, nameof(TagQueueFileLimitMiB)); }
     public string TagQueueFileLimitMiBLabel => Texts.T("settings.limits.tagQueueFile");
-    public string TagQueueFileLimitMiBHint => Texts.T("settings.limits.tagQueueFile.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueFileLimitMiBMinimum, Config.TagQueueFileLimitMiBMaximum);
+    public string TagQueueFileLimitMiBHint => Texts.T("settings.limits.tagQueueFile.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueFileLimitMiB, Config.TagQueueFileLimitMiBMinimum, Config.TagQueueFileLimitMiBMaximum, "MiB");
     public string TagQueueFileLimitMiBHelp => FieldHelp(nameof(TagQueueFileLimitMiBInput), TagQueueFileLimitMiBHint);
 
     private decimal? _tagQueueHistory;
     public decimal? TagQueueHistory { get => _tagQueueHistory; set => SetField(ref _tagQueueHistory, value, nameof(TagQueueHistory)); }
     public string TagQueueHistoryLabel => Texts.T("settings.limits.tagQueueHistory");
-    public string TagQueueHistoryHint => Texts.T("settings.limits.tagQueueHistory.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueHistoryMinimum, Config.TagQueueHistoryMaximum);
+    public string TagQueueHistoryHint => Texts.T("settings.limits.tagQueueHistory.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueHistory, Config.TagQueueHistoryMinimum, Config.TagQueueHistoryMaximum);
     public string TagQueueHistoryHelp => FieldHelp(nameof(TagQueueHistoryInput), TagQueueHistoryHint);
 
     private decimal? _tagQueueGroupLimit;
     public decimal? TagQueueGroupLimit { get => _tagQueueGroupLimit; set => SetField(ref _tagQueueGroupLimit, value, nameof(TagQueueGroupLimit)); }
     public string TagQueueGroupLimitLabel => Texts.T("settings.limits.tagQueueGroups");
-    public string TagQueueGroupLimitHint => Texts.T("settings.limits.tagQueueGroups.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueGroupLimitMinimum, Config.TagQueueGroupLimitMaximum);
+    public string TagQueueGroupLimitHint => Texts.T("settings.limits.tagQueueGroups.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueGroupLimit, Config.TagQueueGroupLimitMinimum, Config.TagQueueGroupLimitMaximum);
     public string TagQueueGroupLimitHelp => FieldHelp(nameof(TagQueueGroupLimitInput), TagQueueGroupLimitHint);
 
     private decimal? _tagQueueGroupNameLimit;
     public decimal? TagQueueGroupNameLimit { get => _tagQueueGroupNameLimit; set => SetField(ref _tagQueueGroupNameLimit, value, nameof(TagQueueGroupNameLimit)); }
     public string TagQueueGroupNameLimitLabel => Texts.T("settings.limits.tagQueueGroupName");
-    public string TagQueueGroupNameLimitHint => Texts.T("settings.limits.tagQueueGroupName.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueGroupNameLimitMinimum, Config.TagQueueGroupNameLimitMaximum);
+    public string TagQueueGroupNameLimitHint => Texts.T("settings.limits.tagQueueGroupName.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueGroupNameLimit, Config.TagQueueGroupNameLimitMinimum, Config.TagQueueGroupNameLimitMaximum);
     public string TagQueueGroupNameLimitHelp => FieldHelp(nameof(TagQueueGroupNameLimitInput), TagQueueGroupNameLimitHint);
 
     private decimal? _tagQueueConfirmAbove;
     public decimal? TagQueueConfirmAbove { get => _tagQueueConfirmAbove; set => SetField(ref _tagQueueConfirmAbove, value, nameof(TagQueueConfirmAbove)); }
     public string TagQueueConfirmAboveLabel => Texts.T("settings.limits.tagQueueConfirm");
-    public string TagQueueConfirmAboveHint => Texts.T("settings.limits.tagQueueConfirm.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueConfirmAboveMinimum, Config.TagQueueConfirmAboveMaximum);
+    public string TagQueueConfirmAboveHint => Texts.T("settings.limits.tagQueueConfirm.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueConfirmAbove, Config.TagQueueConfirmAboveMinimum, Config.TagQueueConfirmAboveMaximum);
     public string TagQueueConfirmAboveHelp => FieldHelp(nameof(TagQueueConfirmAboveInput), TagQueueConfirmAboveHint);
 
     // MP4: the top-N of each group of the media page's Booru-mode tag list.
     private decimal? _mediaTagListTop;
     public decimal? MediaTagListTop { get => _mediaTagListTop; set => SetField(ref _mediaTagListTop, value, nameof(MediaTagListTop)); }
     public string MediaTagListTopLabel => Texts.T("settings.limits.mediaTagListTop");
-    public string MediaTagListTopHint => Texts.T("settings.limits.mediaTagListTop.hint") + " " + Texts.T("settings.reader.range", Config.MediaTagListTopMinimum, Config.MediaTagListTopMaximum);
+    public string MediaTagListTopHint => Texts.T("settings.limits.mediaTagListTop.hint") + " " + DefaultAndRange(ResetDefaults.Values.MediaTagListTop, Config.MediaTagListTopMinimum, Config.MediaTagListTopMaximum);
     public string MediaTagListTopHelp => FieldHelp(nameof(MediaTagListTopInput), MediaTagListTopHint);
 
     // E2: how many tag chips a Danbooru result of the list shows before "+N more".
     private decimal? _booruResultTagsShown;
     public decimal? BooruResultTagsShown { get => _booruResultTagsShown; set => SetField(ref _booruResultTagsShown, value, nameof(BooruResultTagsShown)); }
     public string BooruResultTagsShownLabel => Texts.T("settings.limits.booruResultTagsShown");
-    public string BooruResultTagsShownHint => Texts.T("settings.limits.booruResultTagsShown.hint") + " " + Texts.T("settings.reader.range", Config.BooruResultTagsShownMinimum, Config.BooruResultTagsShownMaximum);
+    public string BooruResultTagsShownHint => Texts.T("settings.limits.booruResultTagsShown.hint", Config.BooruResultTagsShownDefault) + " " + Texts.T("settings.reader.range", Config.BooruResultTagsShownMinimum, Config.BooruResultTagsShownMaximum);
     public string BooruResultTagsShownHelp => FieldHelp(nameof(BooruResultTagsShownInput), BooruResultTagsShownHint);
 
     // Danbooru search tabs: how many extra tabs the page may hold.
     private decimal? _booruSearchTabs;
     public decimal? BooruSearchTabs { get => _booruSearchTabs; set => SetField(ref _booruSearchTabs, value, nameof(BooruSearchTabs)); }
     public string BooruSearchTabsLabel => Texts.T("settings.limits.booruSearchTabs");
-    public string BooruSearchTabsHint => Texts.T("settings.limits.booruSearchTabs.hint") + " " + Texts.T("settings.reader.range", Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum);
+    public string BooruSearchTabsHint => Texts.T("settings.limits.booruSearchTabs.hint") + " " + DefaultAndRange(ResetDefaults.Values.BooruSearchTabs, Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum);
     public string BooruSearchTabsHelp => FieldHelp(nameof(BooruSearchTabsInput), BooruSearchTabsHint);
 
     private decimal? _booruSavedTabs;
     public decimal? BooruSavedTabs { get => _booruSavedTabs; set => SetField(ref _booruSavedTabs, value, nameof(BooruSavedTabs)); }
     public string BooruSavedTabsLabel => Texts.T("settings.limits.booruSavedTabs");
-    public string BooruSavedTabsHint => Texts.T("settings.limits.booruSavedTabs.hint") + " " + Texts.T("settings.reader.range", Config.BooruSavedTabsMinimum, Config.BooruSavedTabsMaximum);
+    public string BooruSavedTabsHint => Texts.T("settings.limits.booruSavedTabs.hint") + " " + DefaultAndRange(ResetDefaults.Values.BooruSavedTabs, Config.BooruSavedTabsMinimum, Config.BooruSavedTabsMaximum);
     public string BooruSavedTabsHelp => FieldHelp(nameof(BooruSavedTabsInput), BooruSavedTabsHint);
 
     private decimal? _booruSavedResultsPerTab;
     public decimal? BooruSavedResultsPerTab { get => _booruSavedResultsPerTab; set => SetField(ref _booruSavedResultsPerTab, value, nameof(BooruSavedResultsPerTab)); }
     public string BooruSavedResultsPerTabLabel => Texts.T("settings.limits.booruSavedResultsPerTab");
-    public string BooruSavedResultsPerTabHint => Texts.T("settings.limits.booruSavedResultsPerTab.hint") + " " + Texts.T("settings.reader.range", Config.BooruSavedResultsPerTabMinimum, Config.BooruSavedResultsPerTabMaximum);
+    public string BooruSavedResultsPerTabHint => Texts.T("settings.limits.booruSavedResultsPerTab.hint") + " " + DefaultAndRange(ResetDefaults.Values.BooruSavedResultsPerTab, Config.BooruSavedResultsPerTabMinimum, Config.BooruSavedResultsPerTabMaximum);
     public string BooruSavedResultsPerTabHelp => FieldHelp(nameof(BooruSavedResultsPerTabInput), BooruSavedResultsPerTabHint);
 
     // Danbooru gallery: largest image (MiB).
     private decimal? _booruGallerySampleMiB;
     public decimal? BooruGallerySampleMiB { get => _booruGallerySampleMiB; set => SetField(ref _booruGallerySampleMiB, value, nameof(BooruGallerySampleMiB)); }
     public string BooruGallerySampleMiBLabel => Texts.T("settings.limits.booruGallerySampleMiB");
-    public string BooruGallerySampleMiBHint => Texts.T("settings.limits.booruGallerySampleMiB.hint") + " " + Texts.T("settings.reader.range", Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum);
+    public string BooruGallerySampleMiBHint => Texts.T("settings.limits.booruGallerySampleMiB.hint") + " " + DefaultAndRange(ResetDefaults.Values.BooruGallerySampleMiB, Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum, "MiB");
     public string BooruGallerySampleMiBHelp => FieldHelp(nameof(BooruGallerySampleMiBInput), BooruGallerySampleMiBHint);
 
     // Danbooru gallery: image memory (MiB).
     private decimal? _booruGalleryCacheMiB;
     public decimal? BooruGalleryCacheMiB { get => _booruGalleryCacheMiB; set => SetField(ref _booruGalleryCacheMiB, value, nameof(BooruGalleryCacheMiB)); }
     public string BooruGalleryCacheMiBLabel => Texts.T("settings.limits.booruGalleryCacheMiB");
-    public string BooruGalleryCacheMiBHint => Texts.T("settings.limits.booruGalleryCacheMiB.hint") + " " + Texts.T("settings.reader.range", Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum);
+    public string BooruGalleryCacheMiBHint => Texts.T("settings.limits.booruGalleryCacheMiB.hint") + " " + DefaultAndRange(ResetDefaults.Values.BooruGalleryCacheMiB, Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum, "MiB");
     public string BooruGalleryCacheMiBHelp => FieldHelp(nameof(BooruGalleryCacheMiBInput), BooruGalleryCacheMiBHint);
 
     // P-081: Booru search thumbnails kept in memory (MiB, 0 keeps none).
     private decimal? _booruPreviewCacheMiB;
     public decimal? BooruPreviewCacheMiB { get => _booruPreviewCacheMiB; set => SetField(ref _booruPreviewCacheMiB, value, nameof(BooruPreviewCacheMiB)); }
     public string BooruPreviewCacheMiBLabel => Texts.T("settings.limits.booruPreviewCacheMiB");
-    public string BooruPreviewCacheMiBHint => Texts.T("settings.limits.booruPreviewCacheMiB.hint") + " " + Texts.T("settings.reader.range", Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum);
+    public string BooruPreviewCacheMiBHint => Texts.T("settings.limits.booruPreviewCacheMiB.hint") + " " + DefaultAndRange(ResetDefaults.Values.BooruPreviewCacheMiB, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum, "MiB");
     public string BooruPreviewCacheMiBHelp => FieldHelp(nameof(BooruPreviewCacheMiBInput), BooruPreviewCacheMiBHint);
 
     // MP5: the width (dip) of the tag list. It lives in the saved media layout (MediaLayout), next to the other parts of that layout; this field
@@ -146,14 +146,14 @@ public partial class SettingsEditor
     private int _initialMediaTagListWidth = Config.MediaTagListWidthDefault; // as loaded (start, discard, after a save): the merge compares the box with it (M1)
     public decimal? MediaTagListWidth { get => _mediaTagListWidth; set => SetField(ref _mediaTagListWidth, value, nameof(MediaTagListWidth)); }
     public string MediaTagListWidthLabel => Texts.T("settings.limits.mediaTagListWidth");
-    public string MediaTagListWidthHint => Texts.T("settings.limits.mediaTagListWidth.hint") + " " + Texts.T("settings.reader.range", Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum);
+    public string MediaTagListWidthHint => Texts.T("settings.limits.mediaTagListWidth.hint") + " " + DefaultAndRange(Config.MediaTagListWidthDefault, Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum);
     public string MediaTagListWidthHelp => FieldHelp(nameof(MediaTagListWidthInput), MediaTagListWidthHint);
 
     private decimal? _mediaTagListHeight;
     private int _initialMediaTagListHeight = Config.MediaTagListHeightDefault;
     public decimal? MediaTagListHeight { get => _mediaTagListHeight; set => SetField(ref _mediaTagListHeight, value, nameof(MediaTagListHeight)); }
     public string MediaTagListHeightLabel => Texts.T("settings.limits.mediaTagListHeight");
-    public string MediaTagListHeightHint => Texts.T("settings.limits.mediaTagListHeight.hint") + " " + Texts.T("settings.reader.range", Config.MediaTagListHeightMinimum, Config.MediaTagListHeightMaximum);
+    public string MediaTagListHeightHint => Texts.T("settings.limits.mediaTagListHeight.hint") + " " + DefaultAndRange(Config.MediaTagListHeightDefault, Config.MediaTagListHeightMinimum, Config.MediaTagListHeightMaximum);
     public string MediaTagListHeightHelp => FieldHelp(nameof(MediaTagListHeightInput), MediaTagListHeightHint);
 
     // The media panel beside the grid: its width lives in the saved media layout like the tag list's (the drag handle on its edge sets the same
@@ -162,7 +162,7 @@ public partial class SettingsEditor
     private int _initialMediaPanelWidth = Config.MediaPanelWidthDefault;
     public decimal? MediaPanelWidth { get => _mediaPanelWidth; set => SetField(ref _mediaPanelWidth, value, nameof(MediaPanelWidth)); }
     public string MediaPanelWidthLabel => Texts.T("settings.limits.mediaPanelWidth");
-    public string MediaPanelWidthHint => Texts.T("settings.limits.mediaPanelWidth.hint") + " " + Texts.T("settings.reader.range", Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
+    public string MediaPanelWidthHint => Texts.T("settings.limits.mediaPanelWidth.hint") + " " + DefaultAndRange(Config.MediaPanelWidthDefault, Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
     public string MediaPanelWidthHelp => FieldHelp(nameof(MediaPanelWidthInput), MediaPanelWidthHint);
 
     // UIX-13: the gap between media tiles lives in the saved media layout like the two sidebar widths.
@@ -170,13 +170,13 @@ public partial class SettingsEditor
     private int _initialMediaTileGap = Config.MediaTileGapDefault;
     public decimal? MediaTileGap { get => _mediaTileGap; set => SetField(ref _mediaTileGap, value, nameof(MediaTileGap)); }
     public string MediaTileGapLabel => Texts.T("settings.limits.mediaTileGap");
-    public string MediaTileGapHint => Texts.T("settings.limits.mediaTileGap.hint") + " " + Texts.T("settings.reader.range", Config.MediaTileGapMinimum, Config.MediaTileGapMaximum);
+    public string MediaTileGapHint => Texts.T("settings.limits.mediaTileGap.hint") + " " + DefaultAndRange(Config.MediaTileGapDefault, Config.MediaTileGapMinimum, Config.MediaTileGapMaximum);
     public string MediaTileGapHelp => FieldHelp(nameof(MediaTileGapInput), Texts.T("settings.unitDip") + ". " + MediaTileGapHint);
 
     private decimal? _mediaPanelMinimumPageWidth;
     public decimal? MediaPanelMinimumPageWidth { get => _mediaPanelMinimumPageWidth; set => SetField(ref _mediaPanelMinimumPageWidth, value, nameof(MediaPanelMinimumPageWidth)); }
     public string MediaPanelMinimumPageWidthLabel => Texts.T("settings.limits.mediaPanelMinimumPageWidth");
-    public string MediaPanelMinimumPageWidthHint => Texts.T("settings.limits.mediaPanelMinimumPageWidth.hint") + " " + Texts.T("settings.reader.range", Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum);
+    public string MediaPanelMinimumPageWidthHint => Texts.T("settings.limits.mediaPanelMinimumPageWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.MediaPanelMinimumPageWidth, Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum);
     public string MediaPanelMinimumPageWidthHelp => FieldHelp(nameof(MediaPanelMinimumPageWidthInput), MediaPanelMinimumPageWidthHint);
 
     /// <summary>

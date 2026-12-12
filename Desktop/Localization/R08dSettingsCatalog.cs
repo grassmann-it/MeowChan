@@ -132,7 +132,7 @@ internal static class R08dSettingsCatalog
         ("settings.galleryPlayback.repeat", "Repeat current video", "Aktuelles Video wiederholen"),
         ("settings.galleryPlayback.slideshow", "Slideshow · images & videos", "Diashow · Bilder & Videos"),
         ("settings.galleryPlayback.imageSeconds", "Image duration (seconds)", "Bilddauer (Sekunden)"),
-        ("settings.galleryPlayback.imageSecondsHelp", "Whole seconds, from 1 to 300. What videos do is set below.", "Ganze Sekunden von 1 bis 300. Was Videos tun, steht darunter."),
+        ("settings.galleryPlayback.imageSecondsHelp", "Default: {0}. Whole seconds, from {1} to {2}. What videos do is set below.", "Standard: {0}. Ganze Sekunden von {1} bis {2}. Was Videos tun, steht darunter."),
         ("settings.galleryPlayback.videoSecondsHint", "Default {0} s, from {1} to {2} s.", "Standard {0} s, von {1} bis {2} s."),
         ("settings.galleryPlayback.videoRepeatsHint", "Default {0}, from {1} to {2} passes.", "Standard {0}, von {1} bis {2} Durchläufen."),
         ("settings.controlsIdleHide", "Hide controls after", "Steuerung ausblenden nach"),

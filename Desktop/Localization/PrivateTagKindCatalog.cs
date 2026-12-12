@@ -15,7 +15,7 @@ internal static class PrivateTagKindCatalog
         ("privateTagKind.unassigned", "Unassigned", "Nicht zugeordnet"),
         ("privateTagKind.unknown", "Unknown tag kind", "Unbekannte Tag-Art"),
         ("budgets.privateTagCustomKinds", "Custom tag kind limit", "Grenze für eigene Tag-Arten"),
-        ("budgets.privateTagCustomKindsHint", "Maximum number of custom tag kinds in this profile. Lowering the limit keeps existing kinds. Default: 16. Allowed: 1 to 128.", "Höchstzahl eigener Tag-Arten in diesem Profil. Beim Senken bleiben vorhandene Arten erhalten. Standard: 16. Erlaubt: 1 bis 128.")
+        ("budgets.privateTagCustomKindsHint", "Maximum number of custom tag kinds in this profile. Lowering the limit keeps existing kinds. Default: {0}. Allowed: {1} to {2}.", "Höchstzahl eigener Tag-Arten in diesem Profil. Beim Senken bleiben vorhandene Arten erhalten. Standard: {0}. Erlaubt: {1} bis {2}.")
     ];
 
     /// <summary>Private-kind presentation for future pickers and lists. Use Label as the accessible name, not the icon.</summary>

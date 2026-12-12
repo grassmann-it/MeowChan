@@ -18,7 +18,8 @@ public partial class SettingsEditor
     public decimal WorkViewSwitchNoticeSecondsMinimum => Config.WorkViewSwitchNoticeSecondsMinimum;
     public decimal WorkViewSwitchNoticeSecondsMaximum => Config.WorkViewSwitchNoticeSecondsMaximum;
     public string WorkViewSwitchNoticeSecondsLabel => WorkViewSwitchCatalog.T("settings.workViewSwitchNoticeSeconds");
-    public string WorkViewSwitchNoticeSecondsHint => WorkViewSwitchCatalog.T("settings.workViewSwitchNoticeSecondsHint");
+    public string WorkViewSwitchNoticeSecondsHint => WorkViewSwitchCatalog.T("settings.workViewSwitchNoticeSecondsHint",
+        ResetDefaults.Values.WorkViewSwitchNoticeSeconds, WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
     public string WorkViewSwitchNoticeSecondsHelp =>
         FieldHelp(nameof(WorkViewSwitchNoticeSecondsInput), WorkViewSwitchNoticeSecondsHint);
 

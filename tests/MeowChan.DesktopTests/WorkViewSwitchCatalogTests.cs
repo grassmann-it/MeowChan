@@ -114,7 +114,10 @@ public sealed class WorkViewSwitchCatalogTests
         Assert.Contains(entries, e => e.Key == "workview.switch.undo" && e.German == "Rückgängig");
         Assert.Contains(entries, e => e.Key == "workview.switch.details" && e.English == "Details");
         Assert.Contains(entries, e => e.Key == "workview.switch.overviewUnavailable");
-        Assert.Contains(entries, e => e.Key == "settings.workViewSwitchNoticeSecondsHint"
-            && e.English.Contains("0–60", StringComparison.Ordinal) && e.German.Contains("Standard 8", StringComparison.Ordinal));
+        var notice = Assert.Single(entries, e => e.Key == "settings.workViewSwitchNoticeSecondsHint");
+        string Format(string text) => string.Format(CultureInfo.InvariantCulture, text, new Config().WorkViewSwitchNoticeSeconds,
+            Config.WorkViewSwitchNoticeSecondsMinimum, Config.WorkViewSwitchNoticeSecondsMaximum);
+        Assert.Contains("0–60", Format(notice.English), StringComparison.Ordinal);
+        Assert.Contains("Standard 8", Format(notice.German), StringComparison.Ordinal);
     }
 }

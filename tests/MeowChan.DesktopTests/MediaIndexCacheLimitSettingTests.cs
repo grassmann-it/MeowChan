@@ -68,7 +68,8 @@ public sealed class MediaIndexCacheLimitSettingTests
             foreach (string language in Languages)
             {
                 Texts.SetLanguage(language);
-                string label = Texts.T("budgets.mediaIndexCache"), hint = Texts.T("budgets.mediaIndexCacheHint");
+                string label = Texts.T("budgets.mediaIndexCache"), hint = Texts.T("budgets.mediaIndexCacheHint",
+                    Config.MediaIndexCacheDefaultLimitMiB, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
                 Assert.NotEqual("budgets.mediaIndexCache", label);
                 Assert.NotEqual("budgets.mediaIndexCacheHint", hint);
                 Assert.Contains(Config.MediaIndexCacheMinimumLimitMiB.ToString(), hint);

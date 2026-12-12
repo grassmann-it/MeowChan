@@ -18,7 +18,8 @@ public partial class SettingsEditor
     public decimal ReaderTagQuickSuggestionLimitMinimum => Config.ReaderTagQuickSuggestionLimitMinimum;
     public decimal ReaderTagQuickSuggestionLimitMaximum => Config.ReaderTagQuickSuggestionLimitMaximum;
     public string ReaderTagQuickSuggestionLimitLabel => Texts.T("tags.quickLimit");
-    public string ReaderTagQuickSuggestionLimitHint => Texts.T("tags.quickLimitHint");
+    public string ReaderTagQuickSuggestionLimitHint => Texts.T("tags.quickLimitHint") + " "
+        + DefaultAndRange(ResetDefaults.Values.ReaderTagQuickSuggestionLimit, ReaderTagQuickSuggestionLimitMinimum, ReaderTagQuickSuggestionLimitMaximum);
     public string ReaderTagQuickSuggestionLimitHelp => FieldHelp(nameof(ReaderTagQuickSuggestionLimitInput), ReaderTagQuickSuggestionLimitHint);
 
     private void LoadReaderTagQuickSuggestionDraft(Config config)

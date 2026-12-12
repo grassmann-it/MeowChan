@@ -203,10 +203,11 @@ public sealed class StoreLimitSettingsTests
             foreach (string language in Languages)
             {
                 Texts.SetLanguage(language);
-                foreach ((_, _, int minimum, int maximum, string key) in Limits)
+                foreach ((_, int fallback, int minimum, int maximum, string key) in Limits)
                 {
                     string label = Texts.T("budgets." + key);
-                    string hint = Texts.T("budgets." + key + "Hint");
+                    string hint = Texts.T("budgets." + key + "Hint", fallback, minimum, maximum);
+                    Assert.Contains(fallback.ToString(), hint);
                     Assert.NotEqual("budgets." + key, label);
                     Assert.NotEqual("budgets." + key + "Hint", hint);
                     Assert.Contains(minimum.ToString(), hint);
@@ -248,8 +249,11 @@ public sealed class StoreLimitSettingsTests
             foreach ((string language, string budget, string unit, string separator) in expected)
             {
                 Texts.SetLanguage(language);
-                string hint = Texts.T("budgets.thumbnailCacheTilesHint");
-                Assert.Equal(Texts.Own("budgets.thumbnailCacheTilesHint"), hint);
+                string hint = Texts.T("budgets.thumbnailCacheTilesHint", Config.ThumbnailCacheTilesDefault,
+                    Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum);
+                string template = Assert.IsType<string>(Texts.Own("budgets.thumbnailCacheTilesHint"));
+                Assert.Equal(string.Format(Texts.Culture, template, Config.ThumbnailCacheTilesDefault,
+                    Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum), hint);
                 Assert.Contains(budget, hint, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains(Config.ThumbnailCacheTilesMinimum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);
                 Assert.Contains(Config.ThumbnailCacheTilesMaximum.ToString(System.Globalization.CultureInfo.InvariantCulture), hint);

@@ -58,7 +58,8 @@ public partial class SettingsEditor
     public string PerfCpuOneCoreLabel => Texts.T("perf.settings.oneCore");
     public IReadOnlyList<string> PerfCpuDisplayChoices => new[] { PerfCpuAllCoresLabel, PerfCpuOneCoreLabel };
     public string PerfGraphMinutesLabel => Texts.T("perf.settings.graphMinutes");
-    public string PerfGraphMinutesHint => Texts.T("perf.settings.graphMinutes.hint");
+    public string PerfGraphMinutesHint => Texts.T("perf.settings.graphMinutes.hint") + " "
+        + DefaultAndRange(ResetDefaults.Values.PerfGraphMinutes, Config.PerfGraphMinutesMinimum, Config.PerfGraphMinutesMaximum);
     public string PerfGraphOneMinuteLabel => GraphPresetLabel(1);
     public string PerfGraphSixMinutesLabel => GraphPresetLabel(6);
     public string PerfGraphThirtyMinutesLabel => GraphPresetLabel(30);
@@ -119,22 +120,32 @@ public partial class SettingsEditor
     public string PerfUnattributedReadThresholdMiBLabel => Texts.T("perf.settings.unattributedRead");
     public string PerfUnattributedReadMinutesLabel => Texts.T("perf.settings.unattributedReadMinutes");
 
-    public string StatsSampleIntervalMsHint => Texts.T("stats.settings.sampleIntervalHint", Config.StatsSampleIntervalMsMinimum, Config.StatsSampleIntervalMsMaximum);
-    public string StatsHistorySamplesHint => Texts.T("stats.settings.historySamplesHint", Config.StatsHistorySamplesMinimum, Config.StatsHistorySamplesMaximum);
-    public string StatsBackgroundIntervalMsHint => Texts.T("stats.settings.backgroundIntervalHint", Config.StatsBackgroundIntervalMsMinimum, Config.StatsBackgroundIntervalMsMaximum);
+    public string StatsSampleIntervalMsHint => Texts.T("stats.settings.sampleIntervalHint", Config.StatsSampleIntervalMsMinimum, Config.StatsSampleIntervalMsMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsSampleIntervalMs);
+    public string StatsHistorySamplesHint => Texts.T("stats.settings.historySamplesHint", Config.StatsHistorySamplesMinimum, Config.StatsHistorySamplesMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsHistorySamples);
+    public string StatsBackgroundIntervalMsHint => Texts.T("stats.settings.backgroundIntervalHint", Config.StatsBackgroundIntervalMsMinimum, Config.StatsBackgroundIntervalMsMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsBackgroundIntervalMs);
     public string StatsTrayTooltipHint => IoStatsSettingsTexts.TrayTooltipHint(OperatingSystem.IsLinux());
     public string StatsTrayMenuHint => Texts.T("stats.settings.trayMenuHint");
     public string StatsPersistHint => Texts.T("stats.settings.persistHint");
-    public string StatsRetentionDaysHint => Texts.T("stats.settings.retentionDaysHint", Config.StatsRetentionDaysMinimum, Config.StatsRetentionDaysMaximum);
-    public string StatsPersistIntervalMinutesHint => Texts.T("stats.settings.persistIntervalHint", Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum);
-    public string StatsMaxSourcesHint => Texts.T("stats.settings.maxSourcesHint", Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum);
-    public string PerfSampleIntervalMsHint => Texts.T("perf.settings.sampleInterval.hint");
+    public string StatsRetentionDaysHint => Texts.T("stats.settings.retentionDaysHint", Config.StatsRetentionDaysMinimum, Config.StatsRetentionDaysMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsRetentionDays);
+    public string StatsPersistIntervalMinutesHint => Texts.T("stats.settings.persistIntervalHint", Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsPersistIntervalMinutes);
+    public string StatsMaxSourcesHint => Texts.T("stats.settings.maxSourcesHint", Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsMaxSources);
+    public string PerfSampleIntervalMsHint => Texts.T("perf.settings.sampleInterval.hint") + " "
+        + DefaultAndRange(ResetDefaults.Values.PerfSampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum);
     public string PerfBackgroundIntervalSecondsHint => Texts.T("perf.settings.backgroundInterval.hint",
         Config.PerfBackgroundIntervalSecondsDefault, Config.PerfBackgroundIntervalSecondsMinimum, Config.PerfBackgroundIntervalSecondsMaximum);
     public string PerfRecordInBackgroundHint => Texts.T("perf.settings.recordInBackground.hint");
-    public string PerfHistorySamplesHint => Texts.T("perf.settings.historySamples.hint");
-    public string PerfExportMinutesHint => Texts.T("perf.settings.exportMinutes.hint");
-    public string PerfUnattributedReadThresholdMiBHint => Texts.T("perf.settings.unattributedRead.hint");
+    public string PerfHistorySamplesHint => Texts.T("perf.settings.historySamples.hint") + " "
+        + DefaultAndRange(ResetDefaults.Values.PerfHistorySamples, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum);
+    public string PerfExportMinutesHint => Texts.T("perf.settings.exportMinutes.hint") + " "
+        + DefaultAndRange(ResetDefaults.Values.PerfExportMinutes, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum);
+    public string PerfUnattributedReadThresholdMiBHint => Texts.T("perf.settings.unattributedRead.hint") + " "
+        + DefaultAndRange(ResetDefaults.Values.PerfUnattributedReadThresholdMiB, Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum, "MiB/min");
     public string PerfUnattributedReadMinutesHint => Texts.T("perf.settings.unattributedReadMinutes.hint",
         Config.PerfUnattributedReadMinutesDefault, Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum);
 

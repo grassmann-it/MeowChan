@@ -149,9 +149,9 @@ public sealed class PrivateTagLimitSettingsTests
                 // The fixed-limit message names the fixed assignment limits, the setting and its maximum.
                 Assert.Contains("50000", Texts.T("tags.error.capacity"));
                 Assert.Contains("20000", Texts.T("tags.error.capacity"));
-                Assert.Contains("256", Texts.T("budgets.privateTagsHint"));
-                Assert.Contains("20000", Texts.T("budgets.privateTagsHint"));
-                Assert.Contains("128", Texts.T("budgets.privateTagFileHint"));
+                Assert.Contains("256", Texts.T("budgets.privateTagsHint", new Config().PrivateTagLimit, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit));
+                Assert.Contains("20000", Texts.T("budgets.privateTagsHint", new Config().PrivateTagLimit, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit));
+                Assert.Contains("128", Texts.T("budgets.privateTagFileHint", new Config().PrivateTagFileLimitMiB, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB));
             }
         }
         finally { Texts.SetLanguage(previous); }
