@@ -356,6 +356,9 @@ public sealed class TaggingPageShellTests
                     letter == '_' ? KeyModifiers.Shift : KeyModifiers.None);
             Assert.Equal("orange_circle", panel.Input.DraftText);
 
+            // Reproduce pressing Done while the rating refresh still owns the tag target.
+            Assert.True(viewer.RefreshMediaDetails());
+            Assert.False(panel.CanEditTarget!.Invoke());
             viewer.TaggingDoneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitAsync(window, () => session.GetTagQueue()!.Items.Single(item => item.Key == queueKey).State == TagQueueState.Done,
                 "the queued picture marked done");

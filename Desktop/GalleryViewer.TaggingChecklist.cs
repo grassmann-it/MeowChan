@@ -31,6 +31,13 @@ internal sealed partial class GalleryViewer
             }
             if (_tagSurface is { } surface && HasPendingTagDraft(surface.Input))
             {
+                if (_tagPanelOpen && !surface.Input.IsComposing && _detailsPending)
+                {
+                    string? draft = surface.Input.DraftText;
+                    if (!await WaitForTagTargetAsync() || !StillCurrent() || !_tagPanelOpen
+                        || !ReferenceEquals(surface, _tagSurface) || surface.Input.DraftText != draft
+                        || HasPendingTagDraft(_threadSection?.Input)) return;
+                }
                 if (_tagPanelOpen && !surface.Input.IsComposing && surface.Session.Ready)
                 {
                     IQuickTagTarget target = surface.Session.Target;
