@@ -225,21 +225,32 @@ public sealed class MediaFocusModeTests : IDisposable
             await page.PresentTask;
             Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
             await page.PresentTask;
-            page.Grid.SelectedIndex = 0;
-            var tile = Assert.Single(page.SelectedTiles);
+            page.ApplyLayout(page.PageLayout with { StatusLine = true }, save: false);
+            page.Grid.SelectedIndex = -1;
             var terms = page.FilterTerms.ToArray();
             Assert.NotEmpty(terms);
             var controls = page.GetVisualDescendants().OfType<Control>().ToArray();
             var error = controls.OfType<TextBlock>().Single(c => c.Name == "MediaFilterError");
             var summary = controls.Single(c => c.Name == "MediaHeaderStatus");
             var selection = controls.Single(c => c.Name == "MediaSelectionRow");
+            foreach (bool on in new[] { false, true, false })
+            {
+                page.SetFocusMode(on);
+                ContextGestures.Settle(window);
+                Assert.Empty(page.SelectedTiles);
+                Assert.Equal(!on, summary.IsEffectivelyVisible);
+            }
+
+            // Selection actions replace a normal status line, even outside focus mode.
+            page.Grid.SelectedIndex = 0;
+            var tile = Assert.Single(page.SelectedTiles);
             error.Text = "Filter unavailable";
             error.IsVisible = true;
             foreach (bool on in new[] { false, true, false })
             {
                 page.SetFocusMode(on);
                 ContextGestures.Settle(window);
-                Assert.Equal(!on, summary.IsEffectivelyVisible);
+                Assert.False(summary.IsEffectivelyVisible);
                 Assert.True(selection.IsEffectivelyVisible);
                 Assert.True(error.IsEffectivelyVisible);
                 Assert.Equal("Filter unavailable", page.FilterError);
