@@ -14,11 +14,13 @@ public sealed partial class ArchiveReader
             using var command = ArchiveSql.Command(connection, transaction, """
                 SELECT t.revision,t.title,p.html
                 FROM archive_threads t
-                LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread AND p.post=CASE WHEN $byNumber THEN t.thread ELSE
-                    (SELECT op.post FROM archive_posts op
-                     WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread
-                     ORDER BY op.ordinal,op.post LIMIT 1) END
-                    AND (p.post=t.thread OR p.ordinal=0)
+                LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread
+                    AND p.post=COALESCE(
+                        (SELECT op.post FROM archive_posts op
+                         WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
+                        (SELECT first.post FROM archive_posts first
+                         WHERE NOT $byNumber AND first.source=t.source AND first.board=t.board AND first.thread=t.thread
+                             AND first.ordinal=0 ORDER BY first.post LIMIT 1))
                     AND (p.fields & $htmlField) != 0
                 WHERE t.source=$source AND t.board=$board AND t.thread=$thread
                 """);

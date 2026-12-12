@@ -96,7 +96,7 @@ public sealed class ArchivePreviewTests
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
         ResourceId id = new("2ch", "gg", "649638");
         DateTimeOffset captured = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
-        await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://example.test/gg/res/649638.html", "Pinned thread",
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://example.test/gg/res/649638.html", "",
             ThreadSourceState.Archived, captured, directory.Path,
             [
                 new CapturedPost("649638", 0, PostFieldPresence.PostedAt | PostFieldPresence.Html | PostFieldPresence.Attachments,
@@ -109,6 +109,8 @@ public sealed class ArchivePreviewTests
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
         ArchiveThreadPreview preview = Assert.Single(await reader.ReadThreadPreviewsAsync([id])).Value;
 
+        var title = await reader.ReadThreadTitleAsync(id, false, default);
+        Assert.Equal("opening post", title!.Value.OpeningText);
         Assert.Equal("649638", preview.FirstPostId);
         Assert.Equal("opening post", preview.FirstCapturedText);
         Assert.Equal("opening post", preview.OpeningText);

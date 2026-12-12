@@ -67,7 +67,7 @@ public sealed partial class ArchiveReader
             LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread
                 AND p.post=COALESCE(
                     (SELECT op.post FROM archive_posts op
-                        WHERE $byNumber AND op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
+                        WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
                     (SELECT first.post FROM archive_posts first
                         WHERE first.source=t.source AND first.board=t.board AND first.thread=t.thread
                         ORDER BY first.ordinal,first.post LIMIT 1))
