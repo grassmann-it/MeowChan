@@ -213,7 +213,11 @@ internal sealed class ToolbarSpacePlan
         {
             if (_steps[step - 1].Operation != ToolbarSpaceOperation.Show)
                 margin = Math.Max(margin, ToolbarLabelTiers.LabelReturnRoom);
-            if (_needs[step] + margin <= width) best = step;
+            if (_needs[step] + margin > width) continue;
+            best = step;
+            // The prefix now includes every label whose clearance was required.
+            // A subsequent icon needs only its own return margin, as on a second fit.
+            margin = overflowReturnRoom;
         }
         return best;
     }

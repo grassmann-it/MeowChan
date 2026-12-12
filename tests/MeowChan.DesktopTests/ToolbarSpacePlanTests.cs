@@ -21,6 +21,7 @@ public sealed class ToolbarSpacePlanTests
         {
             int nextGrowing = plan.Resolve(width, growing);
             int nextShrinking = plan.Resolve(2300 - width, shrinking);
+            Assert.Equal(nextGrowing, plan.Resolve(width, nextGrowing));
             Assert.True(nextGrowing >= growing);
             Assert.True(nextShrinking <= shrinking);
             AssertPrefix(nextGrowing);

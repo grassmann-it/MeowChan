@@ -63,8 +63,11 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
         status.Present(1L, new(ThreadStatusKind.Watching, ThreadStatusTone.Quiet, ThreadStatusPresenter.Dot, "Watching", "64 of 64 saved"));
         ReaderHeaderDetails row = new() { Children = { favorite, title, metadata, status } };
         Size available = new(200, 32);
-        row.Measure(available);
-        row.Arrange(new Rect(available));
+        // ThreadStatus hosts a templated button. Measure it with the workspace theme attached.
+        using TestWindows windows = TestWindows.Enter();
+        Window host = new() { Content = row, Width = available.Width, Height = available.Height };
+        host.Show();
+        host.UpdateLayout();
 
         Assert.Equal(24, favorite.Bounds.Width);
         Assert.Equal(28, title.Bounds.Left);
@@ -122,6 +125,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             ToggleButton threads = Find<ToggleButton>("ArchiveThreadListToggle");
             ToggleButton sidebar = Find<ToggleButton>("ReaderMediaSidebarToggle");
             Button fullscreen = Find<Button>("ArchiveReaderFullscreen");
+            Button view = Find<Button>("ReaderSettingsOpen");
             Button back = Find<Button>("ArchiveBackButton");
 
             Assert.Equal(Texts.T("archive.posts"), posts.Header);
@@ -189,7 +193,9 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Assert.Equal(panelWidth.Value, groupBox.Width, precision: 1);
                 Assert.False(panels.ShowLabels);
                 Assert.Equal(toolbar.Bounds.Width, groupBox.Right, precision: 1);
-                Assert.InRange(groupBox.Left - Within(fullscreen, toolbar).Right,
+                Assert.InRange(Within(view, toolbar).Left - Within(fullscreen, toolbar).Right,
+                    ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
+                Assert.InRange(groupBox.Left - Within(view, toolbar).Right,
                     ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
                 Assert.Contains("segment-first", threads.Classes);
                 Assert.Contains("segment-last", sidebar.Classes);
@@ -220,7 +226,9 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Assert.InRange(Within(media, pane).Right, pane.Bounds.Width - 1, pane.Bounds.Width + 1);
                 Rect groupBox = Within(panels, toolbar);
                 Assert.InRange(groupBox.Right, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
-                Assert.InRange(groupBox.Left - Within(fullscreen, toolbar).Right,
+                Assert.InRange(Within(view, toolbar).Left - Within(fullscreen, toolbar).Right,
+                    ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
+                Assert.InRange(groupBox.Left - Within(view, toolbar).Right,
                     ActionToolBarPanel.ItemGap - 1, ActionToolBarPanel.ItemGap + 1);
                 if (width == 1920)
                 {
@@ -258,7 +266,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             Assert.False(title.IsTrimmed);
             Assert.StartsWith("Fixture", Assert.IsType<string>(ToolTip.GetTip(title)));
             Assert.True(headerDetails.MetadataFits);
-            Assert.InRange(Within(metadata, header).Left - Within(title, header).Right, 7, 9);
+            Assert.InRange(Within(metadata, header).Left - Within(title, header).Right, WorkspaceMetrics.Space4 - 1, WorkspaceMetrics.Space4 + 1);
             Assert.True(Within(status, header).Left >= Within(metadata, header).Right);
             title.Text = subject;
 
