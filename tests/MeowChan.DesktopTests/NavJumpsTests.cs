@@ -196,7 +196,7 @@ public sealed class NavJumpsTests
         Assert.Contains("\"reader.history-back\" => (_gallery == null || _gallerySuspended) && _archivePage?.CanGoHistoryBack == true", canRun);
         // The other two already wait for the gallery: its own return is offered only while it is suspended, Media's only without one.
         Assert.Contains("\"gallery.return\" => _archivePage?.CanReturnToGallery == true", canRun);
-        Assert.Contains("_gallery == null", Member(MediaReturnFile, "private bool CanReturnToMedia"));
+        Assert.Contains("_gallery == null", Member(MediaReturnFile, "private bool CanReturnToMedia =>"));
         // F1's help lists the back commands by the same answer.
         Assert.Contains("foreach (string id in BackCommands) if (CanRunBack(id))", Source("Desktop/Shell/MainWindow.Fullscreen.cs"));
     }
@@ -220,7 +220,7 @@ public sealed class NavJumpsTests
         Assert.True(close < ret.IndexOf("NavigateWorkspace(WorkspacePage.Media)", StringComparison.Ordinal));
         // One command, one gesture slot: the Back gesture reaches it as media.return, innermost first.
         Assert.Contains("{ \"reader.history-back\", \"gallery.return\", \"media.return\" }", Source(MediaReturnFile));
-        Assert.Contains("_mediaReturn is TaggingPageReturn ? _taggingPage != null : _mediaPage != null", Member(MediaReturnFile, "private bool CanReturnToMedia"));
+        Assert.Contains("_mediaReturn is TaggingPageReturn ? _taggingPage != null : _mediaPage != null", Member(MediaReturnFile, "private bool CanReturnToMedia =>"));
         Assert.Contains("_mediaReturn is TaggingPageReturn ? \"nav.tagging\" : \"nav.media\"", Member(MediaReturnFile, "private void UpdateMediaReturn"));
         Assert.Contains("default: if (CanReturnToMediaPostDock) CloseLargeReader(); else ReturnToMedia(); break;", Body(MediaReturnFile, "private void RunBack"));
         // The way back selects the jumped row on the Tagging page.
