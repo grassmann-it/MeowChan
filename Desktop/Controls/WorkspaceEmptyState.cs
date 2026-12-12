@@ -23,6 +23,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
     internal const string MascotName = "WorkspaceEmptyStateMascot";
     internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
     internal const double MascotMinimumEdge = 32;
+    private const double CompactStyleWidth = 240;
     private const double CompactCopyMinimumWidth = 120;
     private double _availableHeight, _graphicWidth, _copyWidth, _copyHeight;
     private bool _horizontal;
@@ -116,7 +117,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
         _availableHeight = height;
         _roomForMascot = !IconOnly && width >= MascotMinimumEdge + Margin.Left + Margin.Right
             && height >= MascotMinimumEdge + Margin.Top + Margin.Bottom;
-        Classes.Set("workspace-empty-small", !_roomForMascot);
+        Classes.Set("workspace-empty-small", !_roomForMascot || width < CompactStyleWidth);
         RefreshGraphic();
         return base.MeasureCore(availableSize);
     }
