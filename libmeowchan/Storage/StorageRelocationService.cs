@@ -753,7 +753,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         token.ThrowIfCancellationRequested();
         if (RegularProfileFile.TryGetIdentity(targetFile) != expected.Target) throw VerifiedFileChanged(targetPath);
         if (RegularProfileFile.TryGetIdentity(sourceFile) != expected.Source) throw VerifiedFileChanged(path);
-        LegacyMediaWindowsFile.DeleteVerifiedHandle(sourceFile.SafeFileHandle);
+        LegacyMediaWindowsFile.DeleteVerifiedHandle(sourceFile.SafeFileHandle, token);
     }
 
     private static RegularProfileFileIdentity ReadReleaseIdentity(ProfileCopyOperation operation, SafeFileHandle directory,
