@@ -796,7 +796,7 @@
     "booru.facts.score": "スコア",
     "booru.panel.saved": "保存済み",
     "booru.panel.archiveFile": "アーカイブ内 · 1 ファイル",
-    "booru.panel.tagGestures": "クリックで追加 · Shift で除外 · 右クリックでその他の操作",
+    "booru.panel.tagGestures": "クリックで追加・削除 · Shift で除外 · 右クリックでその他の操作",
     "booru.panel.tagAddGesture": "クリック",
     "booru.panel.tagExcludeGesture": "Shift+クリック",
     "booru.panel.tagCategoryCount": "{0} · {1}",

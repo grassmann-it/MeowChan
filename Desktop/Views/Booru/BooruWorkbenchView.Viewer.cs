@@ -91,10 +91,9 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         return true;
     }
 
-    private WrapPanel CreateResultViewerActions(ResultActions result)
+    private Button CreateListGalleryButton(ResultActions result)
     {
         string postId = result.PostId;
-        WrapPanel actions = new() { Name = "BooruViewerActions:" + postId, ItemSpacing = 4, LineSpacing = 4 };
         Button open = new() { Name = "BooruView:" + postId, Content = CommandCatalog.Label("gallery.open"), HorizontalAlignment = HorizontalAlignment.Left,
             Focusable = false, IsTabStop = false };
         open.Classes.Add("ghost");
@@ -116,8 +115,36 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
             if (result.IsCurrent() && result.CurrentRow() is { } current && PreviewTreatment(current.Post) != BooruPreviewTreatment.Hide)
                 OpenGallery(postId);
         };
-        CheckBox select = new() { Name = "BooruSelect:" + postId, IsChecked = _selectedResults.Contains(postId) };
         AutomationProperties.SetAutomationId(open, open.Name);
+        return open;
+    }
+
+    private Button CreateTileSaveButton(BooruResultRowView row, ResultActions result)
+    {
+        ResultCommand load = result.LoadCommand(row);
+        Button save = new()
+        {
+            Name = load.Prefix + result.PostId, Content = load.Label, Classes = { "ghost" },
+            Focusable = false, IsTabStop = false, IsEnabled = result.IsAvailable(ResultAction.Load, row)
+        };
+        CompactAction(save, load.Icon);
+        AutomationProperties.SetAutomationId(save, save.Name);
+        AutomationProperties.SetName(save, load.Name);
+        AutomationProperties.SetHelpText(save, load.Reason);
+        ToolTip.SetTip(save, load.Tip);
+        ToolTip.SetShowOnDisabled(save, true);
+        save.Click += (_, _) =>
+        {
+            if (result.IsCurrent() && result.CurrentRow() is { } current && PreviewTreatment(current.Post) != BooruPreviewTreatment.Hide)
+                result.Run(ResultAction.Load);
+        };
+        return save;
+    }
+
+    private CheckBox CreateHitSelection(ResultActions result)
+    {
+        string postId = result.PostId;
+        CheckBox select = new() { Name = "BooruSelect:" + postId, IsChecked = _selectedResults.Contains(postId) };
         AutomationProperties.SetAutomationId(select, select.Name);
         AutomationProperties.SetName(select, Texts.T("media.tile.selected") + ": " + Texts.T("booru.ui.post.title", postId));
         SizeCompactAction(select);
@@ -127,8 +154,6 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
             if (!result.IsCurrent()) return;
             ToggleHitSelection(postId);
         };
-        actions.Children.Add(open);
-        actions.Children.Add(select);
-        return actions;
+        return select;
     }
 }

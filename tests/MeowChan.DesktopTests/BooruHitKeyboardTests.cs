@@ -148,6 +148,33 @@ public sealed class BooruHitKeyboardTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExportSavesOnlyTheFocusedHitAndLeavesTheSearchFieldAlone(bool grid) =>
+        BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
+        {
+            harness.Serve(pages: 1, perPage: 3);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            view.SetResultView(grid ? BooruResultView.Grid : BooruResultView.List, save: false);
+            BooruMediaSidebarTests.Search(model, view);
+            BooruComponentDispatcher.WaitUntil(() => model.Search.View.Rows[1].CanLoad, "the second original");
+            var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+            void Export(Control target)
+            {
+                Assert.True(target.Focus(NavigationMethod.Tab));
+                GridRowNavigationAssertions.Press(window, PhysicalKey.E, primary);
+            }
+
+            Export(Field<SearchBox>(view, "_input"));
+            Export(BooruMediaSidebarTests.Hit(view, "101"));
+            Assert.Empty(harness.Queue.Loads);
+            Export(BooruMediaSidebarTests.Hit(view, "102"));
+            BooruComponentDispatcher.WaitUntil(() => harness.Queue.Loads.Count == 1, "the focused original");
+            Assert.Equal("102", Assert.Single(harness.Queue.Loads).PostId);
+            Assert.Equal(grid ? BooruResultView.Grid : BooruResultView.List, view.ResultView);
+        });
+
     [Fact]
     public void EnterAndDoubleClickOpenTheExactHitWhetherItIsSavedOrRemote() => OnDispatcher(async () =>
     {
@@ -408,12 +435,13 @@ public sealed class BooruHitKeyboardTests
             model.Search.SetInput(string.Empty);
 
             ContextMenuModel menu = TagMenu(view, "cat");
-            // UX §1 Z1: "direkt unter ‚Zur Suche hinzufügen‘ und ‚Aus der Suche ausschließen‘".
-            Assert.Equal(new[] { BooruWorkbenchView.MenuTagAdd, BooruWorkbenchView.MenuTagExclude, BooruWorkbenchView.MenuTagOpenWiki, BooruWorkbenchView.MenuTagRemove,
+            Assert.Equal(new[] { BooruWorkbenchView.MenuTagAdd, BooruWorkbenchView.MenuTagExclude, BooruWorkbenchView.MenuTagNewTab,
+                BooruWorkbenchView.MenuTagOpenWiki, BooruWorkbenchView.MenuTagRemove,
                 FilterChipMenu.CopyName }, menu.Entries.Select(entry => entry.Id));
             Assert.All(menu.Entries, entry => Assert.True(entry.Available));
             Assert.Equal("Add to search", Entries(menu)[0].Label);
             Assert.Equal("Exclude from search", Entries(menu)[1].Label);
+            Assert.Equal("Search in new tab", Entries(menu)[2].Label);
 
             // Add, then exclude another tag: "-tag" is the provider's exclusion; nothing is requested.
             int requests = harness.ProviderRequests;

@@ -796,7 +796,7 @@
     "booru.facts.score": "评分",
     "booru.panel.saved": "已保存",
     "booru.panel.archiveFile": "在存档中 · 1 个文件",
-    "booru.panel.tagGestures": "点击添加 · Shift 排除 · 右键查看更多",
+    "booru.panel.tagGestures": "点击添加或移除 · Shift 排除 · 右键查看更多",
     "booru.panel.tagAddGesture": "点击",
     "booru.panel.tagExcludeGesture": "Shift+点击",
     "booru.panel.tagCategoryCount": "{0} · {1}",

@@ -123,13 +123,14 @@ internal sealed partial class BooruWorkbenchView
             MediaMenuTarget target = entry != null ? MediaMenuTarget.Of(entry)
                 : new(BooruMediaIdentity.Thread(post), null, null, post.PostId, null, null, null, null);
             ContextMenu built = MediaSurfaceMenu.Build(MediaMenuSurface.Booru, target, Current, handlers,
-                present: MediaFileActions.IsPresent(entry), extraItems: extra, hasProviderPost: providerPost,
+                present: MediaFileActions.IsPresent(entry), extraItems: saved ? null : extra, hasProviderPost: providerPost,
                 configure: facts => (entry != null ? shell!.ResolvedMediaMenuFacts(facts, entry) : facts) with
                 {
                     GalleryUsesRemotePreview = CanPreview(),
                     FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
                 }, exclude: action => !saved && action is not (MediaMenuAction.Open
                     or MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost), existingMenu: existing);
+            if (saved) GroupSavedFileActions(built, extra);
             Avalonia.Automation.AutomationProperties.SetName(built, Texts.T("booru.ui.post.title", result.PostId));
             return built;
         }
@@ -139,6 +140,34 @@ internal sealed partial class BooruWorkbenchView
             MediaSurfaceMenu.ResolveWhenOpened(context, CanUseLocal, token => shell!.ResolveBooruMenuOriginalAsync(post, token),
                 entry => Build(entry, resolving: false, existing: context));
         return context;
+    }
+
+    // Keep the shared menu's commands and guards, including when the local lookup refreshes the open popup.
+    private static void GroupSavedFileActions(ContextMenu menu, IReadOnlyList<Control>? extra)
+    {
+        List<Control> items = [];
+        List<Control> file = [];
+        bool separate = false;
+        foreach (Control row in menu.Items.OfType<Control>())
+        {
+            if (row is MenuItem { Tag: "gallery.open" or MenuOpenPost or MenuCopyLink }) items.Add(row);
+            else if (row is Separator) separate = file.Count > 0;
+            else
+            {
+                if (separate) file.Add(new Separator());
+                separate = false;
+                file.Add(row);
+            }
+        }
+        if (extra is { Count: > 0 })
+        {
+            items.Add(new Separator());
+            items.AddRange(extra);
+        }
+        items.Add(new Separator());
+        items.AddRange(new ContextMenuBuilder().GroupHeading("booru.menu.saved-file", Texts.T("media.fact.saved")).ComposeItems());
+        items.AddRange(file);
+        menu.ItemsSource = items;
     }
 
     private static void AddResultItem(ContextMenuBuilder menu, ResultActions result, ResultCommand command, string id, Func<bool>? current = null) =>

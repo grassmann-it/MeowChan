@@ -563,21 +563,22 @@ internal sealed partial class BooruWorkbenchView
             BooruGalleryPanel.ApplyOverlaySurface(attributionHost);
             details.Children.Add(attributionHost);
         }
-        WrapPanel actions = CreateResultViewerActions(result);
-        actions.Classes.Add("booru-tile-actions");
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        actions.VerticalAlignment = VerticalAlignment.Top;
-        actions.Margin = new Thickness(0, 4, 4, 0);
-        Button open = (Button)actions.Children[0];
-        CheckBox select = (CheckBox)actions.Children[1];
+        Button save = CreateTileSaveButton(row, result);
+        CheckBox select = CreateHitSelection(result);
         select.Focusable = select.IsTabStop = false;
+        WrapPanel actions = new()
+        {
+            Name = "BooruViewerActions:" + postId, ItemSpacing = 4, LineSpacing = 4, Classes = { "booru-tile-actions" },
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 4, 4, 0), Children = { save, select }
+        };
         Border bar = new()
         {
             Name = "BooruTileBar:" + postId, Classes = { "booru-tile-bar" }, Width = BooruTileMetrics.SelectionBar,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false
         };
         AutomationProperties.SetAccessibilityView(bar, AccessibilityView.Raw);
-        ResultTile tile = new(postId, details, caption, bar, open, select)
+        ResultTile tile = new(postId, details, caption, bar, save, select)
         {
             Name = "BooruResult:" + postId,
             Child = new Panel { Children = { preview, details, bar, actions } },
@@ -639,7 +640,7 @@ internal sealed partial class BooruWorkbenchView
         return caption;
     }
 
-    private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button open, CheckBox select) : Border
+    private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button save, CheckBox select) : Border
     {
         private string? _facts, _name, _help;
         private BooruTileInfo _info;
@@ -677,14 +678,7 @@ internal sealed partial class BooruWorkbenchView
             _treatment = treatment;
             bool exposed = treatment == BooruPreviewTreatment.Show;
             details.IsVisible = exposed;
-            open.IsVisible = treatment != BooruPreviewTreatment.Hide;
-            open.IsEnabled = open.IsVisible;
-            if (open.IsVisible)
-            {
-                ToolTip.SetTip(open, AutomationProperties.GetName(open));
-                ToolTip.SetShowOnDisabled(open, false);
-                AutomationProperties.SetHelpText(open, null);
-            }
+            save.IsVisible = treatment != BooruPreviewTreatment.Hide;
             AutomationProperties.SetName(this, exposed ? _name : Texts.T("booru.ui.post.title", PostId));
             AutomationProperties.SetHelpText(this, exposed ? _help : null);
             RefreshToolTip();

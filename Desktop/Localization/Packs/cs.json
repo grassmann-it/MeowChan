@@ -828,7 +828,7 @@
     "booru.facts.score": "Skóre",
     "booru.panel.saved": "Uloženo",
     "booru.panel.archiveFile": "V archivu · 1 soubor",
-    "booru.panel.tagGestures": "Kliknutí přidá · Shift vyloučí · Pravé kliknutí zobrazí další možnosti",
+    "booru.panel.tagGestures": "Kliknutí přidá nebo odebere · Shift vyloučí · Pravé kliknutí zobrazí další možnosti",
     "booru.panel.tagAddGesture": "Kliknutí",
     "booru.panel.tagExcludeGesture": "Shift+kliknutí",
     "booru.panel.tagCategoryCount": "{0} · {1}",

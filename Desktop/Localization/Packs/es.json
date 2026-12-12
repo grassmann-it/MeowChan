@@ -816,7 +816,7 @@
     "booru.facts.score": "Puntuación",
     "booru.panel.saved": "Guardado",
     "booru.panel.archiveFile": "En el archivo · 1 archivo",
-    "booru.panel.tagGestures": "Clic para añadir · Mayús para excluir · Clic derecho para más opciones",
+    "booru.panel.tagGestures": "Clic para añadir o quitar · Mayús para excluir · Clic derecho para más opciones",
     "booru.panel.tagAddGesture": "Clic",
     "booru.panel.tagExcludeGesture": "Mayús+clic",
     "booru.panel.tagCategoryCount": "{0} · {1}",

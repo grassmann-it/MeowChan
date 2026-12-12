@@ -71,7 +71,8 @@ internal sealed partial class BooruWorkbenchView
     private ResultCommand[] _sidebarActionCommands = [];
     private int _savingSidebarSections;
     private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, int MaximumPixels)? _sidebarContent;
-    private (BooruResultTarget Target, string Language, BooruInputMode Mode, string Input)? _sidebarTagContent;
+    private (BooruResultTarget Target, string Language, (BooruTag Tag, BooruTagDraftState State)[] States)? _sidebarTagContent;
+    private (BooruInputMode Mode, string Input)? _sidebarTagDraft;
     private bool _mediaSidebarOpen;
     private bool _sidebarShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _sidebarPreviewTarget;
@@ -238,6 +239,13 @@ internal sealed partial class BooruWorkbenchView
             if (_closed || CurrentSidebarResult()?.PostId != postId) return;
             if (_resultView == BooruResultView.Gallery) _gallery.SelectionToggled?.Invoke(postId);
             else ToggleHitSelection(postId);
+        };
+        _mediaSidebar.TagFilter.QueryChanged += (_, _) =>
+        {
+            if (_closed || !_mediaSidebar.TagFilter.IsVisible || _sidebarContent is not { } content
+                || CurrentSidebarResult() is not { } result) return;
+            _sidebarTagDraft = null;
+            RenderSidebarTags(content.Row, result, _model.Search.View);
         };
         _mediaSidebar.TagsToggled = () =>
         {
@@ -705,20 +713,7 @@ internal sealed partial class BooruWorkbenchView
                 _mediaSidebar.Tags.Content = null;
             }
         }
-        else if (_mediaSidebar.Tags.Content == null || _sidebarTagContent != (target, Texts.Language, view.Mode, view.Input))
-        {
-            // An unfinished query word usually changes no post tag. Keep the buttons,
-            // their menus and keyboard focus until an included/excluded state changes.
-            bool reuse = _mediaSidebar.Tags.Content != null && _sidebarTagContent is { } previousTags
-                && (previousTags.Target, previousTags.Language, previousTags.Mode) == (target, Texts.Language, view.Mode)
-                && SameSidebarTagStates(row, view, previousTags.Input);
-            if (!reuse)
-            {
-                ReleaseSidebarTags();
-                _mediaSidebar.Tags.Content = BuildSidebarTags(row, result, view);
-            }
-            _sidebarTagContent = (target, Texts.Language, view.Mode, view.Input);
-        }
+        else RenderSidebarTags(row, result, view);
         if (requestSample && cursor >= 0 && !gallery)
             _mediaSidebar.RequestSample(_model.Search.Samples, target, ReadGallerySampleSettings,
                 () => SidebarResultIsCurrent(result), () =>
@@ -1315,32 +1310,43 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.Actions.Children.Clear();
     }
 
-    private bool SameSidebarTagStates(BooruResultRowView row, BooruSearchView view, string previousInput)
+    private void RenderSidebarTags(BooruResultRowView row, ResultActions result, BooruSearchView view)
     {
-        if (view.Mode != BooruInputMode.Tags || row.Post.Tags.IsEmpty) return true;
-        var profile = _model.Search.ProfileFor(view);
-        var previous = BooruInput.ReadTagDraft(previousInput, out _, view.ProviderId, profile);
-        var current = BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, profile);
-        return row.Post.Tags.All(tag => BooruTagDraft.State(previous, tag.Name) == BooruTagDraft.State(current, tag.Name));
+        var previous = _mediaSidebar.Tags.Content != null && _sidebarTagContent is { } shown
+            && shown.Target == result.Target && shown.Language == Texts.Language ? shown.States : null;
+        if (previous != null && _sidebarTagDraft == (view.Mode, view.Input)) return;
+
+        // Compare in provider order, including collapsed tags that may move to the front.
+        var draft = view.Mode == BooruInputMode.Tags
+            ? BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, _model.Search.ProfileFor(view)) : null;
+        string filter = _mediaSidebar.TagFilter.Text?.Trim() ?? string.Empty;
+        var states = row.Post.Tags.Where(tag => tag.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .Select(tag => (Tag: tag, State: BooruTagDraft.State(draft, tag.Name))).ToArray();
+        if (previous == null || !states.AsSpan().SequenceEqual(previous))
+        {
+            ReleaseSidebarTags();
+            _sidebarTagContent = (result.Target, Texts.Language, states);
+            _mediaSidebar.Tags.Content = BuildSidebarTags(row, result, states);
+        }
+        _sidebarTagDraft = (view.Mode, view.Input);
     }
 
-    private Control BuildSidebarTags(BooruResultRowView row, ResultActions result, BooruSearchView view)
+    private Control BuildSidebarTags(BooruResultRowView row, ResultActions result,
+        (BooruTag Tag, BooruTagDraftState State)[] states)
     {
-        if (row.Post.Tags.IsEmpty)
+        if (states.Length == 0)
             return new TextBlock
             {
-                Text = Texts.T(row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags)
+                Text = Texts.T(!row.Post.Tags.IsEmpty ? "emptyState.filtered.title"
+                    : row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags)
                     ? "booru.media.tags.none" : "booru.tags.notProvided"),
                 Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
             };
-        var draft = view.Mode == BooruInputMode.Tags
-            ? BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, _model.Search.ProfileFor(view)) : null;
         string hint = Texts.T("booru.panel.tagGestures");
         SidebarTagColumns groups = new();
         foreach (BooruTagCategory category in ListTagOrder)
         {
-            var tags = row.Post.Tags.Where(tag => tag.Category == category)
-                .Select(tag => (Tag: tag, State: BooruTagDraft.State(draft, tag.Name)))
+            var tags = states.Where(item => item.Tag.Category == category)
                 .OrderBy(item => item.State == BooruTagDraftState.Absent).ToArray();
             if (tags.Length == 0) continue;
             string label = Texts.T("booru.ui.tagCategory." + category);
@@ -1391,15 +1397,22 @@ internal sealed partial class BooruWorkbenchView
                 AutomationProperties.SetName(chip, name);
                 AutomationProperties.SetHelpText(chip, hint);
                 ToolTip.SetTip(chip, hint);
+                bool clickRemoves = state == BooruTagDraftState.Included;
                 chip.Click += (_, _) =>
                 {
                     if (!SidebarResultIsCurrent(result)) return;
-                    EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
-                        CaptureResultLink(result.Target));
+                    if (chip.NewTabOnClick)
+                    {
+                        SearchTagInNewTab(tag.Name, CaptureResultLink(result.Target));
+                        return;
+                    }
+                    var action = chip.ExcludeOnClick ? BooruTagDraftAction.Exclude
+                        : clickRemoves ? BooruTagDraftAction.Remove : BooruTagDraftAction.Include;
+                    EditTagDraft(tag.Name, action, CaptureResultLink(result.Target));
                     FocusSidebarHit(result.PostId);
                 };
                 _sidebarTagMenus.Add(new ContextMenuHost(chip,
-                    () => SidebarResultIsCurrent(result) ? ComposeTagMenu(tag.Name, result.Target,
+                    () => SidebarResultIsCurrent(result) ? ComposeTagMenu(tag.Name, result.Target, clickRemoves: clickRemoves,
                         afterDraftEdit: () => { if (SidebarResultIsCurrent(result)) FocusSidebarHit(result.PostId); }) : null,
                     () => { if (SidebarResultIsCurrent(result)) FocusSidebarHit(result.PostId); }));
                 chips.Children.Add(chip);
@@ -1480,6 +1493,7 @@ internal sealed partial class BooruWorkbenchView
     {
         foreach (ContextMenuHost menu in _sidebarTagMenus) menu.Dispose();
         _sidebarTagMenus.Clear();
+        _sidebarTagDraft = null;
         _sidebarTagContent = null;
     }
 

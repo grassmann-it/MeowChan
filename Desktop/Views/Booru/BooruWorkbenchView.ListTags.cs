@@ -94,9 +94,10 @@ internal sealed partial class BooruWorkbenchView
                 Texts.T("media.breakdown.summary", label, tag.Name) + Environment.NewLine + hint));
             chip.Click += (_, _) =>
             {
-                if (chip.Focusable && result.IsCurrent())
-                    EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
-                        CaptureResultLink(result.Target));
+                if (!chip.Focusable || !result.IsCurrent()) return;
+                if (chip.NewTabOnClick) SearchTagInNewTab(tag.Name, CaptureResultLink(result.Target));
+                else EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
+                    CaptureResultLink(result.Target));
             };
             _resultTagChips.Add((chip, outline, tag, label));
             ContextMenuHost menu = new(chip,

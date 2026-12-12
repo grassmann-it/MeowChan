@@ -30,7 +30,7 @@ internal static class BooruGalleryCatalog
         ("booru.tags.notProvided", "Tags not provided", "Keine Tag-Angaben vom Anbieter"),
         ("booru.panel.saved", "Saved", "Gespeichert"),
         ("booru.panel.archiveFile", "In archive · 1 file", "Im Archiv · 1 Datei"),
-        ("booru.panel.tagGestures", "Click adds · Shift excludes · Right-click: more", "Klick fügt hinzu · Umschalt schließt aus · Rechtsklick für mehr"),
+        ("booru.panel.tagGestures", "Click to add or remove · Shift excludes · Right-click: more", "Klick zum Hinzufügen oder Entfernen · Umschalt schließt aus · Rechtsklick für mehr"),
         ("booru.panel.tagAddGesture", "Click", "Klick"),
         ("booru.panel.tagExcludeGesture", "Shift+click", "Umschalt+Klick"),
         ("booru.panel.tagCategoryCount", "{0} · {1}", "{0} · {1}"),

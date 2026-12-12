@@ -162,11 +162,13 @@ public sealed class BooruTagDraftTests
         ContextMenu popup = fixture.OpenMenu(solo);
         MenuItem stale = BooruResultActionsTests.Item(popup, BooruWorkbenchView.MenuTagRemove);
         MenuItem staleWiki = WikiItem(popup);
+        MenuItem staleNewTab = BooruResultActionsTests.Item(popup, BooruWorkbenchView.MenuTagNewTab);
         fixture.Select(fixture.View.SearchTabs.Ids[0]);
         Assert.Equal("other", fixture.Input.Text);
         Assert.False(popup.IsOpen);
         Assert.False(stale.Command!.CanExecute(null));
         Assert.False(staleWiki.Command!.CanExecute(null));
+        Assert.False(staleNewTab.Command!.CanExecute(null));
         Assert.Empty(fixture.Harness.Links.Opened);
         Assert.False(fixture.Note.IsVisible);
         Assert.Equal("-1Boy -solo", fixture.View.SearchTabs.ViewOf(origin)!.Input);
@@ -198,6 +200,74 @@ public sealed class BooruTagDraftTests
         else fixture.Click(fixture.Find<Button>(BooruWorkbenchView.SubmitName));
         Assert.Equal("other", Assert.Single(fixture.Harness.Search.Searches).Query);
     });
+
+    [Theory]
+    [InlineData("primary")]
+    [InlineData("middle")]
+    [InlineData("menu")]
+    public void TagSearchOpensOneNewTabAndKeepsTheOriginalPostDraft(string gesture) => Run(() =>
+    {
+        using Fixture fixture = new();
+        fixture.Harness.Serve(pages: 1, perPage: 1);
+        fixture.Seed(BooruInputMode.Post, "101");
+        int origin = Assert.Single(fixture.View.SearchTabs.Ids);
+        fixture.View.SearchTabs.MarkActiveAsSafebooru();
+        Button chip = fixture.Chip("solo");
+        if (gesture == "menu") fixture.UseMenu(chip, BooruWorkbenchView.MenuTagNewTab);
+        else if (gesture == "middle") fixture.Click(chip, button: MouseButton.Middle);
+        else fixture.Click(chip, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+
+        Assert.Equal(2, fixture.View.SearchTabs.Ids.Count);
+        Assert.NotEqual(origin, fixture.View.SearchTabs.ActiveId);
+        Assert.True(fixture.View.SearchTabs.ActiveIsSafebooru);
+        Assert.Equal(BooruInputMode.Tags, fixture.View.Model.Search.View.Mode);
+        Assert.Equal("solo", fixture.Input.Text);
+        Assert.Equal(("solo", 1), Assert.Single(fixture.Harness.Search.Searches));
+        Assert.Empty(fixture.Harness.Links.Opened);
+        fixture.Select(origin);
+        Assert.Equal(BooruInputMode.Post, fixture.View.Model.Search.View.Mode);
+        Assert.Equal("101", fixture.Input.Text);
+    });
+
+    [Fact]
+    public void CrossedMiddleClickInvalidTagAndTabLimitLeaveTheDraftUntouched() => Run(() =>
+    {
+        using Fixture fixture = new();
+        fixture.View.SearchTabsLimit = () => 2;
+        fixture.Seed(draft: "first");
+        Assert.True(fixture.View.TryShowQueryInNewTab("sky"));
+        fixture.Seed(draft: "sky");
+        int? origin = fixture.View.SearchTabs.ActiveId;
+        ContextGestures.Press(fixture.Chip("solo"), MouseButton.Middle);
+        ContextGestures.Release(fixture.Chip("1boy"), MouseButton.Middle);
+        Assert.False(fixture.Find<TextBlock>(BooruWorkbenchView.TabLimitNoticeName).IsEffectivelyVisible);
+        fixture.Click(fixture.Chip("name_(series)"), button: MouseButton.Middle);
+        Assert.Equal(Texts.T("booru.ui.tags.unusable", "name_(series)"), fixture.Note.Text);
+        fixture.Click(fixture.Chip("solo"), button: MouseButton.Middle);
+        Assert.True(fixture.Find<TextBlock>(BooruWorkbenchView.TabLimitNoticeName).IsEffectivelyVisible);
+        Assert.Equal(origin, fixture.View.SearchTabs.ActiveId);
+        Assert.Equal("sky", fixture.Input.Text);
+        Assert.Equal(0, fixture.Harness.ProviderRequests);
+        Assert.Empty(fixture.Harness.Links.Opened);
+    });
+
+    [Fact]
+    public void SidebarMiddleClickSearchesOnlyTheTagEvenWhenAlreadyIncluded() =>
+        BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
+        {
+            harness.Serve(pages: 1, perPage: 1);
+            view.SetResultView(BooruResultView.Grid, save: false);
+            BooruMediaSidebarTests.Search(model, view);
+            int origin = Assert.Single(view.SearchTabs.Ids);
+            model.Search.SetInput("cat blue_eyes");
+            Button chip = BooruMediaSidebarTests.SourceTag(BooruMediaSidebarTests.Sidebar(view), "blue_eyes");
+            ContextGestures.MiddleClick(chip);
+            Assert.Equal(2, view.SearchTabs.Ids.Count);
+            Assert.NotEqual(origin, view.SearchTabs.ActiveId);
+            Assert.Equal("cat blue_eyes", view.SearchTabs.ViewOf(origin)!.Input);
+            Assert.Equal("blue_eyes", model.Search.View.Input);
+            Assert.Equal(new[] { "cat", "blue_eyes" }, harness.Search.Searches.Select(item => item.Query));
+        });
 
     [Theory]
     [InlineData("en", "Open tag wiki in browser")]

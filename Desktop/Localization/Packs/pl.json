@@ -827,7 +827,7 @@
     "booru.facts.score": "Punktacja",
     "booru.panel.saved": "Zapisano",
     "booru.panel.archiveFile": "W archiwum · 1 plik",
-    "booru.panel.tagGestures": "Kliknięcie dodaje · Shift wyklucza · Prawy przycisk otwiera więcej opcji",
+    "booru.panel.tagGestures": "Kliknięcie dodaje lub usuwa · Shift wyklucza · Prawy przycisk otwiera więcej opcji",
     "booru.panel.tagAddGesture": "Kliknięcie",
     "booru.panel.tagExcludeGesture": "Shift+kliknięcie",
     "booru.panel.tagCategoryCount": "{0} · {1}",
