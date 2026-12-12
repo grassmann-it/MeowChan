@@ -587,7 +587,15 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(File.Exists(files.Single(file => file != parked.OriginalPath)));
     }
 
-    [Fact]
+    private sealed class WindowsTrashFactAttribute : FactAttribute
+    {
+        public WindowsTrashFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires the native Windows trash backend and NTFS permissions.";
+        }
+    }
+
+    [WindowsTrashFact]
     public async Task WindowsRetentionDeletesAnExpiredUnprotectedPayloadAndKeepsTheFavorite()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -1060,7 +1068,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(Directory.Exists(profile));
     }
 
-    [Fact]
+    [WindowsTrashFact]
     public async Task WindowsPurgeRefusesAStageThatGainedAnotherWriter()
     {
         if (!OperatingSystem.IsWindows()) return;
