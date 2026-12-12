@@ -600,7 +600,10 @@ internal sealed class QuickTagPopover
         if (_dockArea != null && _anchor is Button) _anchor.Classes.Add("dock-rating-open");
         AttachKeyGuard();
         // Run after the flyout has attached and laid out its field. Reuse the same focus contract when Tab repairs a lost focus.
-        Dispatcher.UIThread.Post(() => FocusInside(_openMethod), DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_options.ColorLabelEditor?.IsKeyboardFocusWithin != true) FocusInside(_openMethod);
+        }, DispatcherPriority.Input);
         if (_options.IsCurrent != null)
         {
             _guard = new DispatcherTimer(GuardInterval, DispatcherPriority.Background, (_, _) => CheckCurrent());
@@ -654,6 +657,7 @@ internal sealed class QuickTagPopover
                 surface.AwaitingFirstTarget = false;
                 surface.Retarget(result?.Target ?? new GalleryTagUnavailableTarget(null), surface.TargetLabel);
             }
+            if (_focusLabel && TryFocusLabel()) return;
             if (focusRating) _decisionRow?.FocusRating(_openMethod);
             if (Surface is { Input.IsEnabled: true } ready && _decisionRow?.IsRatingFocused != true
                 && (ready.CloseButton.IsFocused || !ready.IsKeyboardFocusWithin))
@@ -869,16 +873,21 @@ internal sealed class QuickTagPopover
     internal static bool IsModifierKey(Key key) => key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
         or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin;
 
+    private bool TryFocusLabel()
+    {
+        if (Surface == null || _options.ColorLabelEditor?.DockChoices() is not StackPanel labels) return false;
+        var choices = labels.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>();
+        var label = choices.FirstOrDefault(choice => choice.IsChecked == true) ?? choices.FirstOrDefault();
+        if (label?.Focus(NavigationMethod.Tab) != true) return false;
+        _focusLabel = false;
+        return true;
+    }
+
     // General entry and focus repair prefer the tag field. An explicit star request, or no field, uses the stars; otherwise ×.
     private void FocusInside(NavigationMethod method)
     {
         if (_closed) return;
-        if (_focusLabel && Surface != null && _options.ColorLabelEditor?.DockChoices() is StackPanel labels
-            && labels.Children.FirstOrDefault()?.Focus(method) == true)
-        {
-            _focusLabel = false;
-            return;
-        }
+        if (_focusLabel && TryFocusLabel()) return;
         if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating(method) == true) return;
         if (Surface is { } surface)
         {

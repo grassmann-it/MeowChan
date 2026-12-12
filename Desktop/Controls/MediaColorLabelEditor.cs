@@ -158,7 +158,7 @@ internal sealed class MediaColorLabelEditor : Button
             var choice = new Avalonia.Controls.Primitives.ToggleButton
             {
                 Classes = { "ghost" }, Width = 32, Height = 32, MinWidth = 0, MinHeight = 0,
-                Padding = default, Name = item.Name + "Choice",
+                Padding = default, Focusable = true, IsTabStop = true, Name = item.Name + "Choice",
                 Content = color == null ? CommandBindings.Icon("media.label.clear") :
                     new Ellipse { Width = 18, Height = 18, Fill = MediaLabelText.Brush(this, color) }
             };
