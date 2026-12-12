@@ -163,7 +163,7 @@ public sealed class BooruMediaHostTests : IDisposable
             }.SaveConfig(temp.Path);
             WriteContentChoice(temp.Path);
             await SeedAsync(temp.Path);
-            BooruUiHarness harness = new();
+            MeowChan.Tests.Shared.BooruUiHarness harness = new();
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("123"))));
             harness.Queue.States["123"] = BooruLocalState.Loaded;

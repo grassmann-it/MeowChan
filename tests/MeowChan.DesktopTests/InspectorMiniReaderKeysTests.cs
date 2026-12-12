@@ -1801,7 +1801,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         if (!page.IsPanelShown) page.TogglePanelByShortcut();
         page.Grid.SelectedIndex = 0;
         await UntilAsync(downloads, () => page.CanTogglePanelPost, "the selected image's post dock");
-        MediaPostDock dock = page.PostDock!;
+        MediaStagePostSection dock = page.PostDock!;
         page.RestorePanelPost(expanded: true);
         await UntilAsync(downloads, () => dock.Replies.Opening is not null, "the post and its replies");
         var opening = dock.Replies.Opening!;

@@ -213,9 +213,9 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
                 foreach (string pane in new[] { "MediaConflictActive", "MediaConflictCandidate" })
                 {
                     var comparison = Find<Canvas>(dialog, pane);
-                    Image preview = Assert.Single(comparison.Children.OfType<Image>());
-                    Assert.NotNull(preview.Source);
-                    MediaPictureHoverTests.AssertPictureSurvivesHover(dialog, preview);
+                    Image panePreview = Assert.Single(comparison.Children.OfType<Image>());
+                    Assert.NotNull(panePreview.Source);
+                    MediaPictureHoverTests.AssertPictureSurvivesHover(dialog, panePreview);
                 }
 
                 for (int index = 0; index < rows.Length; index++)

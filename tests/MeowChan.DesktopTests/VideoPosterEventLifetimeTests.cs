@@ -70,7 +70,7 @@ public sealed class VideoPosterEventLifetimeTests
             return (new WeakReference(session), null);
         }
         if (observeLength)
-            subscriptions.Attach(length.Add, length.Remove, (_, _) => GC.KeepAlive(session));
+            subscriptions.Attach<MediaPlayerLengthChangedEventArgs>(length.Add, length.Remove, (_, _) => GC.KeepAlive(session));
 
         VideoPosterDecoder.Frame? frame = outcome == "invalid clip" ? null : new(new byte[4], 1, 1, 4);
         type.GetField("_last", members)!.SetValue(session, frame);

@@ -1968,12 +1968,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 MediaSidebarPlacement previousPlacement = page.PanelPlacement;
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
                 Settle(window, 1920, 900);
-                Control stageGrip = Assert.IsAssignableFrom<Control>(panel.BottomStageGrip);
-                Assert.True(stageGrip.IsEffectivelyEnabled && stageGrip.IsTabStop);
+                Control lockedStageGrip = Assert.IsAssignableFrom<Control>(panel.BottomStageGrip);
+                Assert.True(lockedStageGrip.IsEffectivelyEnabled && lockedStageGrip.IsTabStop);
                 page.SetPanelLayoutLock(true, save: false);
                 Settle(window, 1920, 900);
-                Assert.False(stageGrip.IsEffectivelyEnabled);
-                Assert.False(stageGrip.IsTabStop);
+                Assert.False(lockedStageGrip.IsEffectivelyEnabled);
+                Assert.False(lockedStageGrip.IsTabStop);
                 page.SetPanelLayoutLock(false, save: false);
                 page.ApplyPanelPlacement(previousPlacement, save: false);
                 page.SetPanelLayoutLock(true, save: false);
