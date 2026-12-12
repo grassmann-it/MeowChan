@@ -2381,6 +2381,9 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <Style Selector="ToggleButton.dock-stage-info:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+    </Style>
     <Style Selector="ToggleButton.dock-stage-info:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.dock-stage-info:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
