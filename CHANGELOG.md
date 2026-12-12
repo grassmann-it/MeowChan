@@ -15,11 +15,13 @@
   unavailable in 1.2.0.
 - **Offline photo similarity**
   Choose **Find similar…** on a saved original photo in Media or Gallery.
-  Enable the local similarity index in Settings and compare matches side by side.
+  Enable the local similarity index in Settings and compare matches side by side
+  in **Find similar**.
 - **Fewer checks of unchanged media**
   Retain the archive index and verification receipts across restarts. Recheck
   saved media from ended threads when changes are detected or an export needs
-  verification. Restored watches stagger their first check.
+  verification. **Check ended threads only when files change** is on by default
+  under **Settings → Downloads**. Restored watches stagger their first check.
 
 ### Added
 
@@ -38,7 +40,17 @@
 - Move eligible originals to **Trash**. Restore multiple files with progress
   and cancellation, or confirm **Delete permanently** or **Empty trash…**.
   The confirmation shows protected files and warns about other known profiles
-  that may use the folder.
+  that may use the folder. When emptying Trash, tick **Also delete protected
+  files (n)** to include protected files.
+- Set **Maximum trash size (GiB)** and **Trash size warning (%)** under
+  **Settings → Storage and limits**. Back up files in Trash separately from
+  your profile.
+- Choose **Add to album…** on selected media. Use **Albums…** to reorder or
+  remove items and open them in the Gallery in album order. Album membership
+  protects files in Trash.
+- Choose **Quote in reply draft** to collect several posts or text selections
+  in a local draft. Copy it to the clipboard from the Reader. Each thread’s
+  draft stays in memory for the session.
 - Choose **Archive → Clean up archive…** to review media from small archived
   threads and move selected files to Trash while keeping the saved posts.
 - See defaults and allowed ranges on numeric settings. Use **Modified only**
@@ -62,8 +74,9 @@
 ### Improved
 
 - Open the thread status in Reader or Downloads to see the last and next
-  checks, check now, retry missing media or jump to Downloads. See source and
-  storage details in **Info** and failed checks in **Problems**.
+  checks and use **Check now**, **Retry missing media**, **Resume all downloads
+  and checks** or **Show in downloads**. See source and storage details in
+  **Info** and failed checks in **Problems**.
 - Search within a thread with filters or regular expressions. Use **Jump to
   day…**, follow plain-text replies such as `>>123`, and preview supported
   saved videos on hover. Threads without a subject can use the opening post
@@ -99,9 +112,39 @@
 ### Platforms
 
 - Upgrading from 1.1.x creates a separate working profile and a verified
-  pre-upgrade snapshot. Returning to 1.1.3 requires a pre-upgrade copy.
+  pre-upgrade snapshot. The working folder replaces the old entry in
+  **Switch profile… → Known profiles**. Keep the 1.1.3 folder because MeowChan
+  may still use media stored there. Use **Return to 1.1.3…** under
+  **Settings → Profile backups** to restore the snapshot to a new folder.
 - See the [1.2.0 release notes](docs/releases/v1.2.0.md) for downloads,
   platform requirements, upgrade details and the full changes.
+
+### Deutsch
+
+- Öffne **Ähnliche finden…** für ein lokal gespeichertes Originalfoto.
+  Vergleiche Treffer nebeneinander im Fenster **Ähnliche finden**.
+- **Beendete Threads nur bei Dateiänderungen prüfen** ist unter
+  **Einstellungen → Downloads** standardmäßig an.
+- Im Thread-Status findest du **Jetzt prüfen**, **Fehlende Medien laden**,
+  **Alle Downloads und Prüfungen fortsetzen** und **In Downloads zeigen**.
+- Mit **Auch geschützte Dateien löschen (n)** schließt du beim Leeren des
+  Papierkorbs geschützte Dateien ein. **Maximale Papierkorbgröße (GiB)** und
+  **Warnschwelle für Papierkorbgröße (%)** stehen unter **Einstellungen →
+  Speicher und Grenzen**. Sichere Papierkorbdateien separat vom Profil.
+- Füge markierte Medien mit **Zu Album hinzufügen…** zu einem Album hinzu.
+  Unter **Alben…** kannst du Einträge umsortieren, entfernen und in
+  Albumreihenfolge in der Galerie öffnen. Die Albumzuordnung schützt Dateien
+  im Papierkorb.
+- Sammle mehrere Beiträge oder Textauswahlen mit **Im Antwortentwurf zitieren**
+  in einem lokalen Entwurf und kopiere ihn aus dem Reader. Jeder Thread behält
+  seinen Entwurf für die Sitzung im Arbeitsspeicher.
+- Beim Upgrade ersetzt der neue Arbeitsordner den alten Eintrag unter
+  **Profil wechseln… → Bekannte Profile**. Behalte den 1.1.3-Profilordner.
+  MeowChan kann weiterhin Medien daraus verwenden. Mit **Zu 1.1.3
+  zurückkehren…** unter **Einstellungen → Profilsicherungen** stellst du den
+  Upgrade-Snapshot in einem neuen Ordner wieder her.
+- Die [deutschen Release-Notes](docs/releases/v1.2.0.md#deutsch) enthalten die
+  vollständigen Änderungen, Downloads und Upgrade-Hinweise.
 
 ## 1.1.3 — 2026-11-26
 
