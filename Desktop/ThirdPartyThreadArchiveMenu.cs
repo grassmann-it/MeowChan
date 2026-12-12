@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop;
 
@@ -45,7 +46,7 @@ internal static class ThirdPartyThreadArchiveMenu
         return target;
     }
 
-    internal static void Present(ContextMenu menu, Uri? target) => Present(menu.Items.OfType<MenuItem>(), target);
+    internal static void Present(ContextMenu menu, Uri? target) => Present(MediaMenuBuilder.MenuItems(menu), target);
 
     internal static void Present(IEnumerable<MenuItem> items, Uri? target)
     {

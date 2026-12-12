@@ -257,11 +257,11 @@ public partial class ArchivePage
                 dangerous: id == "watch.remove", keyContext: "archive");
             disabledReasons.Add(() => !Enabled() && Reason() is string why ? CommandCatalog.Label(id) + ": " + why : null);
         }
-        Add("thread.favorite-toggle", async () => await ToggleThreadFavoriteAsync(lead.Summary.Id),
-            () => CanToggleThreadFavorite(lead.Summary.Id), _threadFavoriteLoadError ?? Texts.T("archive.command.busy"),
-            actionLabel: () => ThreadFavoriteText.Action(_threadFavoriteIds.Contains(lead.Summary.Id)));
-        Add("thread.read", () => OpenActions.Start(() => OpenReaderOnThreadAsync(lead.Summary.Id, () => OpenReaderRequested?.Invoke(origin)), "archive.menu.read"),
-            () => ids.Length == 1, Texts.T("archive.command.singleRead"));
+        bool watched = ids.Any(id => CanRemoveWatch?.Invoke(id) == true);
+        if (ids.Length > 1)
+            builder.Note(Texts.Count("archive.command.selectionCount", ids.Length));
+        else
+            Add("thread.read", () => OpenActions.Start(() => OpenReaderOnThreadAsync(lead.Summary.Id, () => OpenReaderRequested?.Invoke(origin)), "archive.menu.read"));
         // RH1: the one "continue reading" command with the place of this thread; its shortcut opens the newest place, so none is shown here.
         string? continueTip = null;
         if (ids.Length == 1 && ReadingPlaceFor?.Invoke(lead.Summary.Id) is { } readingPlace && ResumeReadingPlace is { } resumeReading)
@@ -273,6 +273,9 @@ public partial class ArchivePage
             continueTip = ReadingHistoryMenu.EntryTip(readingPlace);
         }
         Add("gallery.open", () => { if (OpenGallery is { } open) OpenActions.Start(() => open(lead.Summary.Id, null, origin), "archive.menu.gallery"); });
+        Add("thread.favorite-toggle", async () => await ToggleThreadFavoriteAsync(lead.Summary.Id),
+            () => CanToggleThreadFavorite(lead.Summary.Id), _threadFavoriteLoadError ?? Texts.T("archive.command.busy"),
+            actionLabel: () => ThreadFavoriteText.Action(_threadFavoriteIds.Contains(lead.Summary.Id)));
         Add("thread.details", async () => await ShowArchiveDetailsAsync(lead));
         // QW-A #7: from a thread to its media (the thread: chip of the Media page); several selected threads open as one thread set.
         if (ids.Length == 1)
@@ -283,12 +286,13 @@ public partial class ArchivePage
                 () => ShowThreadsInMediaRequested != null, null, count: () => ids.Length);
         if (ids.Length == 1)
         {
-            Add("thread.tags", async () => await OpenThreadTagsAsync(lead.Summary.Id));
-            builder.Section();
-            AddThreadMediaCommands(builder, lead.Summary.Id, origin, () => IsArchiveMenuOpening(menu, refresh), disabledReasons);
-            builder.Section();
+            ContextMenuBuilder tagsMenu = new();
+            tagsMenu.Command("thread.tags", () => OpenActions.Start(() => OpenThreadTagsAsync(lead.Summary.Id), "thread.tags"),
+                Ready(), Texts.T("archive.command.busy"), availableWhen: Ready, keyContext: "archive");
+            AddThreadMediaCommands(tagsMenu, lead.Summary.Id, origin, () => IsArchiveMenuOpening(menu, refresh), disabledReasons);
+            AddThreadTagFilterItems(tagsMenu, lead.Summary.Id);
+            builder.Section().Submenu("media.sections.tags", Texts.T("media.sections.tags"), tagsMenu.ToModel(), icon: "tag");
         }
-        if (ids.Length == 1) AddThreadTagFilterSubmenu(builder, lead.Summary.Id);
         builder.Section();
         Add("export.open-html-dialog", async () => await OpenExportForThreadsAsync(ids, origin, offerResults: true), count: () => ids.Length);
         if (ids.Length == 1)
@@ -303,29 +307,16 @@ public partial class ArchivePage
             ? ThirdPartyThreadArchiveMenu.Add(builder, lead.Summary.Id, openArchive, Ready)
             : null;
         builder.Section();
-        Add("watch.check", async () => await CheckArchiveTargetsAsync(ids, false),
-            () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, false).Length > 0, Texts.T("archive.command.noCheck"), count: () => EligibleArchiveWatches(ids, false).Length);
-        Add("watch.retry-media", async () => await CheckArchiveTargetsAsync(ids, true),
-            () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, true).Length > 0, Texts.T("archive.command.noRetry"), count: () => EligibleArchiveWatches(ids, true).Length);
+        if (watched)
+        {
+            Add("watch.check", async () => await CheckArchiveTargetsAsync(ids, false),
+                () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, false).Length > 0, Texts.T("archive.command.noCheck"), count: () => EligibleArchiveWatches(ids, false).Length);
+            Add("watch.retry-media", async () => await CheckArchiveTargetsAsync(ids, true),
+                () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, true).Length > 0, Texts.T("archive.command.noRetry"), count: () => EligibleArchiveWatches(ids, true).Length);
+        }
         Add("rules.edit-scope", () => RunArchiveLeadAction(lead, "rules"),
             () => CanRemoveWatch?.Invoke(lead.Summary.Id) == true && SelectionLeadAction != null, Texts.T("archive.command.noWatch"));
-        builder.Section();
-        Add("watch.remove", async () =>
-        {
-            ResourceId[] eligible = ids.Where(id => CanRemoveWatch?.Invoke(id) == true).ToArray();
-            if (eligible.Length > 0 && RemoveSelectedWatches != null) await RemoveSelectedWatches(eligible);
-        }, () => RemoveSelectedWatches != null && ids.Any(id => CanRemoveWatch?.Invoke(id) == true), Texts.T("archive.command.noWatch"),
-            count: () => ids.Count(id => CanRemoveWatch?.Invoke(id) == true));
 
-        if (ids.Length > 1)
-        {
-            string count = Texts.Count("archive.command.selectionCount", ids.Length);
-            MenuItem info = new() { Header = new TextBlock { Text = count, TextWrapping = TextWrapping.Wrap, MaxWidth = 280 }, Icon = CommandBindings.Icon("thread.details") };
-            info.Click += (_, _) => Message(count);
-            AutomationProperties.SetName(info, count);
-            // Appended through the builder: Populate makes the menu one ItemsSource, so Items.Add afterwards would throw.
-            builder.Append(new Separator(), info);
-        }
         string explanation = string.Empty;
         MenuItem unavailable = new() { Header = Texts.T("archive.command.unavailable"), Icon = CommandBindings.Icon("thread.details") };
         void UpdateExplanation()
@@ -336,12 +327,28 @@ public partial class ArchivePage
             ToolTip.SetTip(unavailable, explanation);
             AutomationProperties.SetHelpText(unavailable, explanation);
         }
+        unavailable.Tag = "archive.command.unavailable";
+        AutomationProperties.SetAutomationId(unavailable, "archive.command.unavailable");
         unavailable.Click += (_, _) => Message(explanation);
-        builder.Append(unavailable);
         UpdateExplanation();
-        builder.Populate(menu);
+        List<Control> items = [.. builder.ComposeItems(), unavailable];
+        if (watched)
+        {
+            builder = new ContextMenuBuilder();
+            Add("watch.remove", async () =>
+            {
+                ResourceId[] eligible = ids.Where(id => CanRemoveWatch?.Invoke(id) == true).ToArray();
+                if (eligible.Length > 0 && RemoveSelectedWatches != null) await RemoveSelectedWatches(eligible);
+            }, () => RemoveSelectedWatches != null && ids.Any(id => CanRemoveWatch?.Invoke(id) == true), Texts.T("archive.command.noWatch"),
+                count: () => ids.Count(id => CanRemoveWatch?.Invoke(id) == true));
+            items.Add(new Separator());
+            items.AddRange(builder.ComposeItems());
+        }
+        ContextMenuBuilder.Clear(menu);
+        menu.ItemsSource = items;
+        AutomationProperties.SetName(menu, Texts.T("nav.archive"));
         ThirdPartyThreadArchiveMenu.Present(menu, thirdPartyArchive);
-        MenuItem? tags = menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "thread.tags"));
+        MenuItem? tags = MediaMenuBuilder.MenuItems(menu).FirstOrDefault(item => Equals(item.Tag, "thread.tags"));
         if (tags != null)
         {
             tags.ToggleType = MenuItemToggleType.CheckBox;
@@ -355,7 +362,7 @@ public partial class ArchivePage
         }
         refresh.Tick += (_, _) =>
         {
-            foreach (MenuItem item in menu.Items.OfType<MenuItem>()) CommandBindings.Refresh(item);
+            foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu)) CommandBindings.Refresh(item);
             if (tags != null) tags.IsChecked = ShowsThreadTags(lead.Summary.Id);
             UpdateExplanation();
         };
@@ -475,7 +482,7 @@ public partial class ArchivePage
         builder.Populate(menu);
         refresh.Tick += (_, _) =>
         {
-            foreach (MenuItem item in menu.Items.OfType<MenuItem>()) CommandBindings.Refresh(item);
+            foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu)) CommandBindings.Refresh(item);
         };
         menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
         if (anchor is Button opener) PopupToggle.Track(opener, menu);

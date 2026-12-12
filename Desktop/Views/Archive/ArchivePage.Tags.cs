@@ -417,20 +417,19 @@ public partial class ArchivePage
         await ApplySearchAsync();
     }
 
-    // A thread row's menu: its own tags as a submenu that searches the archive for the one chosen (one thread only; a thread without own tags gets none).
-    private void AddThreadTagFilterSubmenu(MeowChan.Desktop.Controls.ContextMenuBuilder menu, ResourceId thread)
+    // Include own-tag filters in the Tags group of the frozen thread.
+    private void AddThreadTagFilterItems(MeowChan.Desktop.Controls.ContextMenuBuilder menu, ResourceId thread)
     {
         PrivateTagDefinition[] tags = _privateTags?.TagsOf(thread).ToArray() ?? Array.Empty<PrivateTagDefinition>();
         if (tags.Length == 0) return;
         bool ready = CanFilterArchiveByTag;
-        MeowChan.Desktop.Controls.ContextMenuBuilder children = new();
+        menu.Section().GroupHeading("archive.filter-by-tag", Texts.T("tags.filter.label"));
         foreach (PrivateTagDefinition tag in tags)
         {
             TagId id = tag.Id;
-            children.Item("archive.tag-filter." + id.Value.ToString("N"), tag.Name.Display, () => _ = FilterArchiveByTagAsync(id), ready,
+            menu.Item("archive.tag-filter." + id.Value.ToString("N"), tag.Name.Display, () => _ = FilterArchiveByTagAsync(id), ready,
                 ready ? null : Texts.T("archive.command.busy"), icon: "tag");
         }
-        menu.Submenu("archive.filter-by-tag", Texts.T("tags.filter.label"), children.ToModel(), ready, ready ? null : Texts.T("archive.command.busy"), icon: "filter");
     }
 
     private IReadOnlyList<PrivateTagName> ThreadTagSuggestions(ArchivedThreadView thread)
