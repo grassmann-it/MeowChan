@@ -184,6 +184,20 @@ public sealed partial class MediaPage
             menu.Items.Add(new MenuItem
             {
                 Header = choice.Label, ToggleType = MenuItemToggleType.Radio, GroupName = "MediaSort",
+                Classes = { "menu-choice-icon" },
+                Icon = CommandBindings.NamedIcon(choice.Value switch
+                {
+                    MediaLibrarySort.Captured => "save",
+                    MediaLibrarySort.Newest => "calendar",
+                    MediaLibrarySort.Random => "shuffle",
+                    MediaLibrarySort.Name => "file-text",
+                    MediaLibrarySort.NaturalName => "list",
+                    MediaLibrarySort.Size => "hard-drive",
+                    MediaLibrarySort.References => "link",
+                    MediaLibrarySort.TagCount => "tag",
+                    MediaLibrarySort.Rating => "star",
+                    _ => "list"
+                }),
                 IsChecked = choice.Value == VisibleSort(Sort),
                 Command = new DelegateCommand(() => _sort.SelectedItem = choice, () => CanSort)
             });
@@ -201,6 +215,8 @@ public sealed partial class MediaPage
             menu.Items.Add(new MenuItem
             {
                 Header = Texts.T(label), ToggleType = MenuItemToggleType.Radio, GroupName = "MediaSortDirection",
+                Classes = { "menu-choice-icon" },
+                Icon = CommandBindings.NamedIcon(descending ? "arrow-down" : "arrow-up"),
                 IsChecked = descending == SortDescending,
                 Command = new DelegateCommand(() =>
                 {
