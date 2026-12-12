@@ -65,6 +65,7 @@ public partial class SettingsEditor
     private readonly Dictionary<Expander, bool> _modifiedSavedExpanders = new();
     private readonly List<(Control Control, EventHandler<AvaloniaPropertyChangedEventArgs> Handler)> _modifiedInputSubscriptions = new();
     private ToggleButton? _modifiedOnlyToggle;
+    private ToggleButton? _modifiedOnlyWidthReserve;
     private WorkspaceEmptyState? _modifiedEmptyState;
     private bool _modifiedFilterActive;
     private bool _suppressModifiedRefresh;
@@ -180,12 +181,25 @@ public partial class SettingsEditor
         CommandBindings.EnsureIconBeforeText(_modifiedOnlyToggle, "sliders");
         _modifiedOnlyToggle.IsCheckedChanged += OnModifiedOnlyToggleChanged;
 
-        // Keep SettingsSearchHost flush left (column 0) and SettingsMoreButton flush right (column 2).
+        // Keep the search field steady as the count changes or Work views hides the filter.
+        _modifiedOnlyWidthReserve = new ToggleButton
+        {
+            Classes = { "subtle", "filter-toggle" },
+            Opacity = 0,
+            IsHitTestVisible = false,
+            Focusable = false,
+            IsTabStop = false,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        AutomationProperties.SetAccessibilityView(_modifiedOnlyWidthReserve, AccessibilityView.Raw);
+        CommandBindings.EnsureIconBeforeText(_modifiedOnlyWidthReserve, "sliders");
+        Grid filterSlot = new() { Children = { _modifiedOnlyWidthReserve, _modifiedOnlyToggle } };
+
         SettingsSearchActions.ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto");
         Grid.SetColumn(SettingsSearchHost, 0);
-        Grid.SetColumn(_modifiedOnlyToggle, 1);
+        Grid.SetColumn(filterSlot, 1);
         Grid.SetColumn(SettingsMoreButton, 2);
-        SettingsSearchActions.Children.Insert(1, _modifiedOnlyToggle);
+        SettingsSearchActions.Children.Insert(1, filterSlot);
 
         _modifiedEmptyState = WorkspaceEmptyState.Create("SettingsModifiedEmpty", Texts.T("settings.modified.empty"));
         AutomationProperties.SetAutomationId(_modifiedEmptyState, "SettingsModifiedEmpty");
@@ -361,6 +375,9 @@ public partial class SettingsEditor
             : _modifiedRowsByContainer.Count(pair => pair.Value[0].Category == _selectedCategoryId
                 && MatchesModifiedFilter(pair.Key, pair.Value));
         string baseLabel = Texts.T("settings.modified.only");
+        string reservedLabel = baseLabel + " (888)";
+        if (_modifiedOnlyWidthReserve is { } reserve && !Equals(reserve.Content, reservedLabel))
+            reserve.Content = reservedLabel;
         string label = matches > 0
             ? baseLabel + " (" + matches.ToString(CultureInfo.CurrentCulture) + ")"
             : baseLabel;
