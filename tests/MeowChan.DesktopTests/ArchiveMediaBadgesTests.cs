@@ -337,7 +337,8 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
                 missing = Assert.Single(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
                 Assert.True(check.Bounds.Right < missing.Bounds.Left);
             }
-            double insetWithBadge = check.Bounds.Right;
+            LetterboxPanel slot = Assert.IsType<LetterboxPanel>(tile.Badges.GetVisualParent());
+            double insetWithBadge = slot.MarksBounds.Right - check.Bounds.Right;
             tile.DataContext = available;
             finishDecode.SetResult();
             Image preview = Assert.Single(tile.Badges.GetVisualParent()!.GetVisualChildren().OfType<Image>());
@@ -345,7 +346,8 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
             window.UpdateLayout();
             Assert.DoesNotContain(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
             Assert.True(check.IsVisible);
-            Assert.True(check.Bounds.Right > insetWithBadge);
+            Assert.Equal(WorkspaceMetrics.Space4, slot.MarksBounds.Right - check.Bounds.Right, 1d);
+            Assert.True(slot.MarksBounds.Right - check.Bounds.Right < insetWithBadge);
         }
         finally { window.Close(); }
     });
