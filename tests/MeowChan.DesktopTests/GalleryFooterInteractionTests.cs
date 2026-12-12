@@ -281,10 +281,18 @@ public sealed class GalleryFooterInteractionTests
                     ContextGestures.KeyStroke(viewer.OverflowButton, Key.Space, PhysicalKey.Space);
                     Assert.True(viewer.IsOverflowOpen);
                     TopLevel popup = TopLevel.GetTopLevel(row)!;
-                    popup.UpdateLayout();
+                    row.BringIntoView();
+                    ContextGestures.Settle(popup);
+                    Assert.Same(host, MenuLayout.HostTopLevel(row));
+                    // A drag is only offered in the active owner, including a native popup.
+                    host.PlatformImpl!.Activated?.Invoke();
                     Point start = Center(row, popup);
+                    popup.MouseMove(start);
+                    Assert.True(host.IsActive);
+                    Assert.Contains(row, Assert.IsAssignableFrom<Visual>(popup.InputHitTest(start)).GetSelfAndVisualAncestors());
                     popup.MouseDown(start, MouseButton.Left);
-                    popup.MouseMove(start + new Vector(8, 0), RawInputModifiers.LeftMouseButton);
+                    Assert.True(row.IsPressed);
+                    popup.MouseMove(start + new Vector(WorkspaceMetrics.DragStartDistance + 2, 0), RawInputModifiers.LeftMouseButton);
                     popup.UpdateLayout();
                     Button drop = Assert.Single(viewer.OverflowMenuContent.GetVisualDescendants().OfType<Button>(),
                         button => button.Name == "GalleryCollectionMenuDrop");

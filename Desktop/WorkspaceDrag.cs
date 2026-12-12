@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Data;
@@ -30,6 +31,7 @@ internal static class WorkspaceDrag
     {
         (IPointer Pointer, Point Start, Offer Offer)? pending = null;
         TopLevel? inputRoot = null;
+        InputElement? route = null;
         Window? window = null;
         Control? highlighted = null;
         IDisposable? highlightOpacity = null;
@@ -54,13 +56,14 @@ internal static class WorkspaceDrag
             var previous = pending;
             pending = null;
             if (window is { } owner) owner.Deactivated -= Cancel;
-            if (inputRoot is { } root)
+            if (route is { } root)
             {
                 root.RemoveHandler(InputElement.PointerMovedEvent, Move);
                 root.RemoveHandler(InputElement.PointerReleasedEvent, Release);
                 root.RemoveHandler(InputElement.KeyDownEvent, KeyDown);
             }
             inputRoot = null;
+            route = null;
             window = null;
             if (!active) return;
             active = false;
@@ -143,9 +146,13 @@ internal static class WorkspaceDrag
             inputRoot = root;
             window = owner;
             owner.Deactivated += Cancel;
-            root.AddHandler(InputElement.PointerMovedEvent, Move, RoutingStrategies.Tunnel, handledEventsToo: true);
-            root.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
-            root.AddHandler(InputElement.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+            // Flyout input can bypass the visual root, even for an in-window overlay.
+            // Track the pressed button on that route and keep hit-testing in root coordinates.
+            route = control is Button && (root is PopupRoot || control.FindAncestorOfType<OverlayPopupHost>() != null)
+                ? control : root;
+            route.AddHandler(InputElement.PointerMovedEvent, Move, RoutingStrategies.Tunnel, handledEventsToo: true);
+            route.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
+            route.AddHandler(InputElement.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         }, RoutingStrategies.Tunnel);
         control.AddHandler(InputElement.PointerCaptureLostEvent, (_, e) =>
         {
