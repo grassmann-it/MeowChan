@@ -1334,7 +1334,7 @@
         <x:Double x:Key="Workspace.Icon.Slot.Chevron">14</x:Double>
         <x:Double x:Key="Workspace.Layout.Space.IconText.Compact">4</x:Double>
         <Thickness x:Key="Workspace.Inset.ChevronBefore">6,0,0,0</Thickness>
-        <Thickness x:Key="Workspace.Inset.ExpanderChevronColumn">0,0,20,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.ExpanderChevronColumn">0,0,22,0</Thickness>
         <x:Double x:Key="Workspace.Size.Input">32</x:Double>
         <x:Double x:Key="Workspace.Size.TableHeader">32</x:Double>
         <x:Double x:Key="Workspace.Size.TableRow">32</x:Double>
@@ -3806,7 +3806,7 @@
         <Setter Property="FontSize" Value="1" /><Setter Property="IsHitTestVisible" Value="False" /><Setter Property="TextTrimming" Value="CharacterEllipsis" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Top" />
     </Style>
-    <Style Selector="controls|IconGlyph.chevron">
+    <Style Selector="controls|IconGlyph.chevron:not(#PART_ExpandIcon)">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector=":is(Button):pointerover:not(:disabled) controls|IconGlyph.chevron:not(#WorkspaceExpanderChevron), ListBoxItem:pointerover:not(:disabled) controls|IconGlyph.chevron:not(#WorkspaceExpanderChevron)">
