@@ -342,6 +342,72 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
 
     [Fact]
+    public void TagFilterSharesTheMeasuredHeaderAndKeepsItsTextWhenTheDockReflows() =>
+        InWindow((harness, model, view, window) =>
+        {
+            var tags = Enumerable.Range(1, 121).Select(i => new BooruTag($"tag_{i}", BooruTagCategory.General)).ToArray();
+            BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with { Tags = tags[..count] });
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, Post("101", 121), Post("102", 59))));
+            window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+            Search(model, view);
+            var sidebar = Sidebar(view);
+            Panel header = Assert.IsAssignableFrom<Panel>(sidebar.TagFilter.Parent);
+            Assert.True(Array.IndexOf(header.Children.ToArray(), sidebar.TagsHeader)
+                < Array.IndexOf(header.Children.ToArray(), sidebar.TagFilter));
+            sidebar.TagFilter.SetTextSilently("tag_1");
+            Texts.SetLanguage("en");
+            foreach (var (placement, width) in new[]
+            {
+                (MediaSidebarPlacement.Right, 360), (MediaSidebarPlacement.Left, 480),
+                (MediaSidebarPlacement.Bottom, 480), (MediaSidebarPlacement.Top, 480)
+            })
+            {
+                view.RestoreMediaSidebarDock(placement, 280);
+                header.Width = width;
+                Settle(window);
+                CheckInline();
+                Assert.Equal("tag_1", sidebar.TagFilter.Text);
+            }
+            view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, 280);
+            header.Width = 319;
+            Settle(window);
+            Assert.True(sidebar.TagFilter.Bounds.Top >= sidebar.TagsHeader.Bounds.Bottom);
+            double twoLines = header.Bounds.Height;
+            header.Width = 320;
+            Settle(window);
+            CheckInline();
+            Assert.Equal(40, twoLines - header.Bounds.Height);
+            foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Distinct())
+            {
+                Texts.SetLanguage(language);
+                Settle(window);
+                TextBlock heading = ById<TextBlock>(sidebar, "BooruMediaTagsCount");
+                Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
+                if (sidebar.TagFilter.Bounds.Top == sidebar.TagsHeader.Bounds.Top)
+                {
+                    CheckInline();
+                    double width = heading.Bounds.Width;
+                    heading.Measure(Size.Infinity);
+                    Assert.True(heading.DesiredSize.Width <= width + 1);
+                }
+                else Assert.True(sidebar.TagFilter.Bounds.Top >= sidebar.TagsHeader.Bounds.Bottom);
+                Assert.Equal("tag_1", sidebar.TagFilter.Text);
+            }
+            ContextGestures.Click(sidebar.Navigation.Next);
+            Settle(window);
+            Assert.False(sidebar.TagFilter.IsVisible);
+
+            void CheckInline()
+            {
+                Assert.True(sidebar.TagFilter.IsEffectivelyVisible);
+                Assert.Equal(sidebar.TagsHeader.Bounds.Top, sidebar.TagFilter.Bounds.Top);
+                Assert.True(sidebar.TagFilter.Bounds.Left >= sidebar.TagsHeader.Bounds.Right);
+                Assert.True(sidebar.TagFilter.Bounds.Width >= 140);
+            }
+        });
+
+    [Fact]
     public void SourceTagsKeepTheFirstCategoriesAndRememberExpandedGroupsAcrossPosts() =>
         InWindow((harness, model, view, window) =>
         {

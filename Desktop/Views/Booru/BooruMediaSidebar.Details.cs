@@ -28,6 +28,8 @@ internal sealed partial class BooruMediaSidebar
     private const double ActionWidth = WorkspaceMetrics.InputHeight;
     private const double SaveWidth = 104;
     private const double CompactSaveWidth = 88;
+    private const double DisclosureIconWidth = 16;
+    private const double DisclosureIconGap = WorkspaceMetrics.Space4;
 
     private readonly ScrollViewer _contentScroll = DetailsScroll("BooruMediaContentScroll");
     private readonly ScrollViewer _bottomDetailsScroll = DetailsScroll("BooruMediaBottomDetailsScroll");
@@ -82,7 +84,7 @@ internal sealed partial class BooruMediaSidebar
     internal ContentControl Facts { get; } = SectionContent("BooruMediaFacts");
     internal SearchBox TagFilter { get; } = new()
     {
-        Name = "BooruMediaTagFilter", Margin = new Thickness(12, 0, 12, 8),
+        Name = "BooruMediaTagFilter",
         Debounce = TimeSpan.FromMilliseconds(150), Height = WorkspaceMetrics.InputHeight
     };
     internal ContentControl Tags { get; } = SectionContent("BooruMediaTags");
@@ -186,7 +188,7 @@ internal sealed partial class BooruMediaSidebar
         _bottomInfoHeading.Padding = new Thickness(12, 8, 12, 0);
         _factsScroll.Content = new StackPanel { Children = { Facts, _archive } };
         _infoSection.Children.AddRange([Info, _bottomInfoHeading, _factsScroll]);
-        _tagsSection.Children.AddRange([TagsHeader, TagFilter, Tags]);
+        _tagsSection.Children.AddRange([new TagHeadingLayout(TagsHeader, _tagsHeading, TagFilter), Tags]);
         _contentScroll.Content = _tagsSection;
         _sections.Children.AddRange([_contentScroll, _infoSection]);
         _actionLine.Children.AddRange([Navigation, Actions]);
@@ -208,12 +210,12 @@ internal sealed partial class BooruMediaSidebar
 
     private static Grid DisclosureHeading(IconGlyph chevron, TextBlock heading, TextBlock? hint = null)
     {
-        chevron.Width = chevron.Height = 16;
+        chevron.Width = chevron.Height = DisclosureIconWidth;
         chevron.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(heading, 1);
         Grid content = new()
         {
-            ColumnDefinitions = new(hint is null ? "16,*" : "16,Auto,*"), ColumnSpacing = 4,
+            ColumnDefinitions = new(hint is null ? "16,*" : "16,Auto,*"), ColumnSpacing = DisclosureIconGap,
             Children = { chevron, heading }
         };
         if (hint is not null)
@@ -222,6 +224,56 @@ internal sealed partial class BooruMediaSidebar
             content.Children.Add(hint);
         }
         return content;
+    }
+
+    private sealed class TagHeadingLayout : Panel
+    {
+        private readonly DisclosureButton _heading;
+        private readonly TextBlock _label;
+        private readonly SearchBox _filter;
+        private double _inlineHeadingWidth;
+
+        internal TagHeadingLayout(DisclosureButton heading, TextBlock label, SearchBox filter)
+        {
+            _heading = heading;
+            _label = label;
+            _filter = filter;
+            Children.AddRange([heading, filter]);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            const double inlineMinimumWidth = 320;
+            const double inputMinimumWidth = 140;
+            _inlineHeadingWidth = 0;
+            if (_filter.IsVisible && availableSize.Width >= inlineMinimumWidth)
+            {
+                _heading.ApplyTemplate();
+                _label.Measure(Size.Infinity);
+                double chrome = _heading.Padding.Left + _heading.Padding.Right + _heading.BorderThickness.Left
+                    + _heading.BorderThickness.Right + DisclosureIconWidth + DisclosureIconGap;
+                double headingWidth = Math.Ceiling(_label.DesiredSize.Width + chrome) + WorkspaceMetrics.Space4;
+                if (availableSize.Width - headingWidth - WorkspaceMetrics.Space12 >= inputMinimumWidth)
+                    _inlineHeadingWidth = headingWidth;
+            }
+            _heading.Measure(new Size(_inlineHeadingWidth > 0 ? _inlineHeadingWidth : availableSize.Width, availableSize.Height));
+            _filter.Margin = _inlineHeadingWidth > 0 ? new Thickness(0, 0, WorkspaceMetrics.Space12, 0)
+                : new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+            _filter.Measure(new Size(Math.Max(0, availableSize.Width - _inlineHeadingWidth), availableSize.Height));
+            double height = _inlineHeadingWidth > 0 ? Math.Max(_heading.DesiredSize.Height, _filter.DesiredSize.Height)
+                : _heading.DesiredSize.Height + _filter.DesiredSize.Height;
+            return new Size(Math.Max(_heading.DesiredSize.Width, _inlineHeadingWidth + _filter.DesiredSize.Width), height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            double height = _heading.DesiredSize.Height;
+            bool inline = _inlineHeadingWidth > 0;
+            _heading.Arrange(new Rect(0, 0, inline ? _inlineHeadingWidth : finalSize.Width, height));
+            _filter.Arrange(new Rect(_inlineHeadingWidth, inline ? 0 : height,
+                Math.Max(0, finalSize.Width - _inlineHeadingWidth), _filter.DesiredSize.Height));
+            return finalSize;
+        }
     }
 
     private void DescribeSections(BooruPostView post)
