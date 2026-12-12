@@ -535,7 +535,8 @@ public partial class ArchivePage
         host.IsVisible = false;
         QuotePreviewContent.Measure(new Size(QuotePreviewMediaRules.TextOnlyMaxWidth - chrome.Width, double.PositiveInfinity));
         double text = Math.Max(QuotePreviewContent.DesiredSize.Height, 48);
-        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(viewport, viewport, anchor, text, chrome);
+        // The placement also keeps a gap between the quote and the preview.
+        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(viewport, viewport, anchor, text + ViewportToolTip.Gap, chrome);
         if (!placed.HasRoom) return;
         host.IsVisible = true;
         card.MaxHeight = double.PositiveInfinity; // the width follows the medium's frame (FrameSized)
