@@ -1173,8 +1173,11 @@ public sealed class LegacyTrashWindowTests
         {
             Task shown = dialog.ShowDialog(owner);
             Button restore = Find<Button>(dialog, "LegacyTrashRestore");
-            await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled && restore.IsEffectivelyVisible, "trash entry selected");
+            await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled && restore.IsEffectivelyVisible, "trash list loaded");
             var list = Find<ListBox>(dialog, "LegacyTrashEntries");
+            list.SelectedItems!.Clear();
+            list.SelectedIndex = 0;
+            ContextGestures.Settle(dialog);
             var scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
             var details = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
             Rect InDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);

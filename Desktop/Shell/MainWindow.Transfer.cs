@@ -334,6 +334,8 @@ public partial class MainWindow
         double fixedParts = WorkspaceBrand.DesiredSize.Width + WorkspaceMenuBar.DesiredSize.Width + tools
             + WorkspaceHeaderTools.Spacing * Math.Max(0, toolCount - 1)
             + WorkspaceHeader.ColumnSpacing * Math.Max(0, WorkspaceHeader.ColumnDefinitions.Count - 1);
+        if (_startupVerificationIndicator?.IsVisible == true || WorkspaceStoreWarningButton.IsVisible)
+            fixedParts += WorkspaceMetrics.Space8;
         if (ContinueReadingGroup.IsVisible) fixedParts += ReadingHeaderDragRoom;
         return (room, fixedParts, toolCount > 0 ? WorkspaceHeaderTools.Spacing : 0);
     }

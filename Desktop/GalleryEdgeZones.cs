@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
@@ -87,7 +88,7 @@ internal static class GalleryEdgeMotion
 
 /// <summary>
 /// AX-03: what the two gallery edge handles (<c>GalleryControlsEdgeIndicator</c>, <c>GalleryPostEdgeIndicator</c>) look like at rest and while the
-/// keyboard has focus. At rest a handle is only a faint chevron (a hint for the pointer). Keyboard focus adds a round, nearly opaque dark disc with a
+/// keyboard has focus. At rest a handle is only a faint chevron (a hint for the pointer). Keyboard focus adds a nearly opaque dark surface with a
 /// white ring and a white chevron, as the favourite badge does over the picture. The standard accent ring of <c>Workspace.FocusAdorner</c> cannot be
 /// used here: it sits on an arbitrary picture, and one accent colour is under 3:1 on a white or a black one. The disc and the ring are the two tones of
 /// the indicator: on a light picture the dark disc is the contrast, on a dark picture the white ring is; the white chevron reads on the disc in both.
@@ -98,8 +99,6 @@ internal static class GalleryEdgeHandleVisual
 {
     internal const string FocusVisiblePseudoClass = ":focus-visible";
     internal const double RingThickness = 2;
-    // Half of the 44 dip handle: the focus face is a circle that fills the whole target.
-    internal const double DiscRadius = 22;
 
     /// <summary>The faint hint chevron at rest (39 % grey); not a focus indicator.</summary>
     internal const string RestGlyph = "Workspace.Media.EdgeHint";
@@ -109,8 +108,8 @@ internal static class GalleryEdgeHandleVisual
     internal const string FocusRing = "Workspace.Media.FocusRing";
 
     /// <summary>
-    /// The template content of a handle: a transparent square (the native hit surface) that holds the focus face, a circle that is empty at rest and
-    /// draws the disc and ring while the button has <c>:focus-visible</c>, with the chevron on it. The chevron is drawn in the shared icon slot.
+    /// The template content of a handle: a transparent square (the native hit surface) that holds the focus face, empty at rest, which
+    /// draws the focus surface and ring while the button has <c>:focus-visible</c>, with the chevron on it.
     /// </summary>
     internal static Border Compose(Button button, IconGlyph chevron)
     {
@@ -118,7 +117,8 @@ internal static class GalleryEdgeHandleVisual
         ArgumentNullException.ThrowIfNull(chevron);
         var face = new Border
         {
-            CornerRadius = new CornerRadius(DiscRadius), BorderThickness = new Thickness(0), IsHitTestVisible = false, Child = chevron
+            BorderThickness = new Thickness(0), IsHitTestVisible = false, Child = chevron,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         // Keep the complete transparent handle in the native hit-test map (a bare Path owns only its stroked pixels).
         var root = new Border { Background = Brushes.Transparent, Child = face };

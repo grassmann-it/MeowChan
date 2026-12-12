@@ -26,6 +26,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class LegacyTrashWindow : Window, IDisposable
 {
+    private const double MaxDetailHeight = 280;
     internal sealed record Actions(
         Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Read,
         Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Recover,
@@ -152,7 +153,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         {
             Name = "LegacyTrashDetailScroll",
             ClipToBounds = true,
-            MaxHeight = 280,
+            MaxHeight = MaxDetailHeight,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new StackPanel
@@ -168,14 +169,28 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             Children = { detailScroll, entryActions }
         };
         Grid listHost = new() { Children = { _entries, _pending, _emptyState } };
+        StackPanel summary = new() { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } };
         Grid.SetRow(listHost, 1);
         Grid.SetRow(_detailCard, 2);
         Grid body = new()
         {
             RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), _detailRow },
             RowSpacing = WorkspaceMetrics.Space8,
-            Children = { new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } }, listHost, _detailCard }
+            Children = { summary, listHost, _detailCard }
         };
+        void FitDetails()
+        {
+            double height = body.Bounds.Height;
+            if (height <= 0) return;
+            double cardChrome = _detailCard.Padding.Top + _detailCard.Padding.Bottom
+                + _detailCard.BorderThickness.Top + _detailCard.BorderThickness.Bottom + WorkspaceMetrics.Space8;
+            double available = height - summary.Bounds.Height - entryActions.Bounds.Height - cardChrome
+                - 2 * body.RowSpacing - 3 * WorkspaceMetrics.InputHeight;
+            detailScroll.MaxHeight = Math.Clamp(available, 0, MaxDetailHeight);
+        }
+        body.SizeChanged += (_, _) => FitDetails();
+        summary.SizeChanged += (_, _) => FitDetails();
+        entryActions.SizeChanged += (_, _) => FitDetails();
         DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(
             _close, [_cancelRestore], status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), DialogFrame.ErrorStrip(_error),
             fillBody: true), modal: true);

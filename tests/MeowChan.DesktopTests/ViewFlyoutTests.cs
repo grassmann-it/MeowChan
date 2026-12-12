@@ -29,7 +29,7 @@ public sealed class ViewFlyoutTests
         try
         {
             var tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, new(ShapeScale: scale)).Tokens!;
-            window.Resources[DesignTokenKeys.ShapeRadiusOverlay] = tokens.Shape.Overlay;
+            window.Resources[DesignTokenKeys.ShapeRadiusOverlay] = (tokens.Shape with { OverlayDip = 8 * scale }).Overlay;
             window.Show();
             Open();
             var presenter = Assert.IsType<FlyoutPresenter>(view.Surface.FindAncestorOfType<FlyoutPresenter>());
