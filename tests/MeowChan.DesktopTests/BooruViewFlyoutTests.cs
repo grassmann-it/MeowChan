@@ -28,8 +28,9 @@ public sealed class BooruViewFlyoutTests
             Open();
             var fit = Editor<ToggleButton>("booru.tiles.fit.letterbox");
             var crop = Editor<ToggleButton>("booru.tiles.fit.crop");
-            Assert.True(fit.TranslatePoint(new Avalonia.Point(fit.Bounds.Width, 0), window)!.Value.X
-                <= crop.TranslatePoint(default, window)!.Value.X);
+            Control surface = Assert.IsAssignableFrom<Control>(flyout.Content);
+            Assert.True(fit.TranslatePoint(new Avalonia.Point(fit.Bounds.Width, 0), surface)!.Value.X
+                <= crop.TranslatePoint(default, surface)!.Value.X);
             Assert.Equal(new Config().BooruTileFit == "Crop", crop.IsChecked);
             ContextGestures.Click(fit);
             Assert.True(fit.IsChecked);

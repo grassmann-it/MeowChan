@@ -208,8 +208,13 @@ public sealed class DownloadsLayoutPolishTests
             DataGrid grid = fixture.Threads;
             fixture.Window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
             BooruReviewTestPlatform.Resize(fixture.Window, 1380);
-            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(3) with { WatchId = 3 },
-                ThreadStatusPresenterTests.Entry(4) with { WatchId = 4 }]);
+            var other = DownloadWindowFixture.Thread(2);
+            var waiting = ThreadStatusPresenterTests.Entry(4);
+            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(3), waiting with
+            {
+                WatchId = other.WatchId,
+                Snapshot = waiting.Snapshot with { Id = other.Snapshot.Id, Url = other.Snapshot.Url }
+            }]);
             var rows = fixture.Window.VisibleThreads.ToArray();
             Assert.Equal(2, rows.Length);
             var columns = new[] { "Queued", "Active" }.Select(key => grid.Columns.Single(column => column.SortMemberPath == key)).ToArray();

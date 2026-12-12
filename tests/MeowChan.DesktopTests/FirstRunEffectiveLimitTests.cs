@@ -113,15 +113,22 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
+    [InlineData("cs")]
     [InlineData("es")]
     [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("pl")]
+    [InlineData("pt-BR")]
     [InlineData("ru")]
+    [InlineData("zh-Hans")]
     public void EveryNewKeyIsIntegratedAndPreviewUsesActiveLanguage(string code)
     {
         Texts.SetLanguage(code);
         Assert.Equal(code, Texts.Language);
         Dictionary<string, string> pack = new();
-        if (code is "es" or "fr" or "ru")
+        if (code is not ("en" or "de"))
         {
             using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
