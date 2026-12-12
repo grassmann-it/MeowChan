@@ -89,6 +89,7 @@
                         </Border>
                         <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
                                Placement="RightEdgeAlignedTop" VerticalOffset="-4"
+                               ShouldUseOverlayLayer="True" PlacementConstraintAdjustment="FlipX,SlideX,SlideY,ResizeX,ResizeY"
                                InheritsTransform="True" IsLightDismissEnabled="False" WindowManagerAddShadowHint="False">
                             <Border Margin="8" Padding="{DynamicResource MenuFlyoutPadding}"
                                     MinWidth="{DynamicResource MenuFlyoutMinWidth}" MaxWidth="{DynamicResource MenuFlyoutMaxWidth}"
@@ -193,6 +194,7 @@
                             IsOpen="{TemplateBinding IsSubMenuOpen,Mode=TwoWay}"
                             OverlayInputPassThroughElement="{Binding $parent[Menu]}"
                             Placement="BottomEdgeAlignedLeft"
+                            ShouldUseOverlayLayer="True" PlacementConstraintAdjustment="FlipY,SlideX,SlideY,ResizeX,ResizeY"
                             VerticalOffset="-4"
                             WindowManagerAddShadowHint="False">
                             <Border

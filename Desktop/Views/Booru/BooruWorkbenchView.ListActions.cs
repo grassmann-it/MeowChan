@@ -87,7 +87,7 @@ internal sealed partial class BooruWorkbenchView
                 Texts.T("booru.ui.tile.local") + " · " + Size(bytes),
             BooruRowLoad.AlreadyLoaded => Texts.T("booru.ui.tile.local"),
             BooruRowLoad.Idle when row.Post.IsDeleted || row.Post.IsBanned || row.Post.OriginalAccess != BooruOriginalAccess.Available =>
-                BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId),
+                string.Empty,
             _ => BooruText.LocalLoad(row) ?? BooruResultActionRow.ShortLabel("idle")
         };
         TextBlock status = new()
@@ -324,7 +324,7 @@ internal sealed class BooruResultActionRow : Panel
         }
         Place(_entries.Count, _more.IsVisible ? Math.Min(rowHeight, Math.Max(0, width - x)) : 0);
         x += StatusGap - Gap;
-        Place(_entries.Count + 1, width - x >= StatusMinimumWidth ? width - x : 0);
+        Place(_entries.Count + 1, !string.IsNullOrEmpty(_status.Text) && width - x >= StatusMinimumWidth ? width - x : 0);
         return new Size(width, rowHeight);
 
         void HideEntries(bool extras)

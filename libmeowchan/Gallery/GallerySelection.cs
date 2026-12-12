@@ -19,6 +19,7 @@ public sealed record GalleryEntry(GalleryAssetKey Key, MediaAssetSnapshot Manife
     public SavedMediaKind Kind => SavedMediaTypes.Classify(Asset.PreviewFileName);
     public GalleryEntryKey EntryKey => new(Key, Post?.PostId, Attachment?.Position);
     public string ThreadUrl { get; init; } = string.Empty;
+    internal string? SourceTitle { get; init; }
     public ResolvedMediaAttachment? AttachmentResolution { get; init; }
 
     internal bool IsDifferentSavedVersion => AttachmentResolution?.IsDifferentSavedVersion == true;
@@ -108,7 +109,7 @@ public static class GallerySelection
                 continue;
             GalleryAssetKey key = new(thread.Summary.Id, manifest.Directory, asset.AssetId);
             if (represented.Add(key)) entries.Add(new GalleryEntry(key, manifest, asset, null, null,
-                !asset.IsCurrent, true) { ThreadUrl = thread.Summary.Url });
+                !asset.IsCurrent, true) { SourceTitle = thread.Summary.Title, ThreadUrl = thread.Summary.Url });
         }
         // A file shown bound to a post version anywhere in this thread belongs to the bound tag namespace;
         // its other (legacy) views must not open a second, local namespace for the same manifest asset.
@@ -165,7 +166,7 @@ public static class GallerySelection
                 represented.Add(key);
                 // The same bytes may have several exact post bindings; retain each binding's provenance.
                 entries.Add(new GalleryEntry(key, match.Snapshot, match.Asset, post, attachment,
-                    !match.Asset.IsCurrent, false) { ThreadUrl = thread.Summary.Url, AttachmentResolution = match });
+                    !match.Asset.IsCurrent, false) { SourceTitle = thread.Summary.Title, ThreadUrl = thread.Summary.Url, AttachmentResolution = match });
             }
         }
     }

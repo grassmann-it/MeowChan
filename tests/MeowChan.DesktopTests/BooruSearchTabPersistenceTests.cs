@@ -53,6 +53,8 @@ public sealed class BooruSearchTabPersistenceTests
             int id = Assert.Single(tabs.Ids);
             Assert.Equal("Wolves", tabs.CustomTitleOf(id));
             Assert.Equal("wolf rating:g", reopened.Model.Search.View.Input);
+            Assert.Equal("wolf rating:g", Assert.Single(reopened.View.Header.GetVisualDescendants().OfType<TextBox>(),
+                input => input.Name == BooruWorkbenchView.InputName).Text);
             Assert.True(tabs.Rename(id, "  "));
             Assert.Equal("Safe: New search", tabs.Title(id, config, "New search", postId => postId));
         }

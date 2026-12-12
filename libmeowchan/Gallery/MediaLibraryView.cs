@@ -294,8 +294,8 @@ internal static class MediaLibraryGallery
         foreach (MediaLibraryEntry entry in entries)
         {
             if (entry.BooruPostId != null) { if (booru.TryGetValue(entry, out GalleryEntry? provider)) result.Add(provider); continue; }
-            if (entry.ImportItemId != null) { if (imported.TryGetValue(entry, out GalleryEntry? import)) result.Add(import); continue; }
-            if (entry.FolderItemId != null) { if (folders.TryGetValue(entry, out GalleryEntry? folder)) result.Add(folder); continue; }
+            if (entry.ImportItemId != null) { if (imported.TryGetValue(entry, out GalleryEntry? import)) result.Add(import with { SourceTitle = entry.ThreadTitle }); continue; }
+            if (entry.FolderItemId != null) { if (folders.TryGetValue(entry, out GalleryEntry? folder)) result.Add(folder with { SourceTitle = entry.ThreadTitle }); continue; }
             if (entry.Presence == MediaLibraryPresence.Present && entry.Directory != null && entry.AssetId != null
                 && found.TryGetValue((entry.Thread, entry.Directory, entry.AssetId, entry.PostId, entry.Position), out GalleryEntry? match))
                 result.Add(match);

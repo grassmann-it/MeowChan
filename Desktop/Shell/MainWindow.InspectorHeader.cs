@@ -71,7 +71,8 @@ public partial class MainWindow
         Add("gallery.open", () => OpenActions.Start(() => OpenGalleryAsync(target.Lead, origin: origin), "gallery.open"));
         Add("thread.show-in-media", () => ShowThreadInMedia(target.Lead, title));
         menu.Section();
-        menu.Item("media.link.copyTitle", Texts.T("media.link.copyTitle"), OriginLinkMenus.Guard(current, () => OriginLinkMenus.Copy(origin, title)));
+        menu.Item("media.link.copyTitle", Texts.T("media.link.copyTitle"),
+            OriginLinkMenus.Guard(current, () => OriginLinkMenus.Copy(origin, title)), icon: "copy");
         Add("selection.copy-links", () => OpenActions.Start(() => CopyUrlsAsync(target.Urls), "selection.copy-links"), target.Urls.Length > 0);
         Add("location.open-folder", () => OpenWatchFolders(target.Lead, target.Folder), !string.IsNullOrEmpty(target.Folder));
         Add("location.open-source", () => OpenTarget(target.Url), OriginLinkMenus.WebAddress(target.Url) != null);

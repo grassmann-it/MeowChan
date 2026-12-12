@@ -40,6 +40,7 @@ internal sealed class TileHoverPreview
     private double _maximumEdge = MaximumEdge;
 
     internal bool Enabled { get; private set; }
+    internal Control? Viewport { get; set; }
     internal bool IsShowing => _layer != null;
     internal bool IsKeyboardPreview => _keyboard && IsShowing;
     // The values Configure(bool, int, int) accepted after clamping (tests and shell introspection).
@@ -167,9 +168,12 @@ internal sealed class TileHoverPreview
             }
         }
         Bitmap? bitmap = _readThumbnail?.Invoke();
+        Rect viewport = new(layer.Bounds.Size);
+        if (Viewport is { } surface && surface.TranslatePoint(default, layer) is { } offset)
+            viewport = viewport.Intersect(new Rect(offset, surface.Bounds.Size));
         if (anchor.TranslatePoint(default, layer) is not { } origin
             || (bitmap is null && _showMotion is null)
-            || Placement(new Rect(origin, anchor.Bounds.Size), layer.Bounds.Size, bitmap?.Size ?? anchor.Bounds.Size, _maximumEdge) is not { } area)
+            || Placement(new Rect(origin, anchor.Bounds.Size), viewport, bitmap?.Size ?? anchor.Bounds.Size, _maximumEdge) is not { } area)
         {
             Clear();
             return;
@@ -211,6 +215,9 @@ internal sealed class TileHoverPreview
     }
 
     internal static Rect? Placement(Rect anchor, Size window, Size picture) => Placement(anchor, window, picture, MaximumEdge);
+
+    internal static Rect? Placement(Rect anchor, Rect viewport, Size picture, double maximumEdge) =>
+        Placement(anchor.Translate(new Vector(-viewport.X, -viewport.Y)), viewport.Size, picture, maximumEdge)?.Translate(new Vector(viewport.X, viewport.Y));
 
     internal static Rect? Placement(Rect anchor, Size window, Size picture, double maximumEdge)
     {

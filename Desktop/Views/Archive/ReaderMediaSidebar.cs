@@ -731,8 +731,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         Grid.SetRow(_live, 1);
         _layout.Children.Add(_card);
         _layout.Children.Add(_live);
-        // Centre across the whole pane, including the rows reserved for media controls.
-        Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count);
+        // Centre in the content beneath the dock header, including the space reserved for media controls.
+        Grid.SetRow(_emptyState, 1);
+        Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count - 1);
         _layout.Children.Add(_emptyState);
         Child = _layout;
         if (!_frameOnly || _stageFacts) InitializeInfo();
@@ -1485,7 +1486,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateFrameCursor();
         Load.Showed(mediumKey, bitmap.PixelSize, source);
         RefreshStageSections();
-        RefreshStageHeaderExposure();
+        RefreshDecisions();
         if (_dockStage && _videoFrame?.Aspect != null && DockPosterAspect == null && bitmap.PixelSize.Height > 0)
         {
             double aspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;

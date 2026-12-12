@@ -131,7 +131,7 @@ public sealed class WorkspaceEmptyStateThemedTests
     [InlineData("search", 400, 199)]
     [InlineData("image", 180, 160)]
     [InlineData("clock", 400, 120)]
-    public void AShortOrNarrowSurfaceShowsTheSharedCompactMascot(string role, double width, double height) =>
+    public void AShortOrNarrowSurfaceKeepsTheMascotInsideTheAvailableHeight(string role, double width, double height) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -145,9 +145,46 @@ public sealed class WorkspaceEmptyStateThemedTests
 
                 Assert.True(state.Mascot.IsEffectivelyVisible);
                 Assert.Same(ThemeLogo.BitmapFor(state.Mascot.ActualThemeVariant), state.Mascot.Source);
-                Assert.Contains("workspace-empty-small", state.Classes);
+                var mascot = new Rect(state.Mascot.TranslatePoint(default, window)!.Value, state.Mascot.Bounds.Size);
+                Assert.True(new Rect(window.ClientSize).Contains(mascot));
                 Assert.True(state.Sentence!.IsEffectivelyVisible);
                 Assert.True(state.Bounds.Height <= height);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void TheMeasuredVerticalHeightDeterminesWhenTheMascotMovesBesideTheCopy() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Button action = new() { Content = "Select first image" };
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("Empty", "Choose a saved image to preview here.", action);
+            state.Title = "No picture selected";
+            Grid area = new() { Width = 520, Height = 300, Children = { state } };
+            Window window = new() { Width = 640, Height = 400, Content = area };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                double cutoff = state.Bounds.Height + state.Margin.Top + state.Margin.Bottom;
+                Assert.True(state.Mascot.Bounds.Bottom <= state.TitleText!.Bounds.Top);
+
+                area.Height = Math.Ceiling(cutoff) - 2;
+                ContextGestures.Settle(window);
+                Rect mascot = new(state.Mascot.TranslatePoint(default, area)!.Value, state.Mascot.Bounds.Size);
+                Rect title = new(state.TitleText.TranslatePoint(default, area)!.Value, state.TitleText.Bounds.Size);
+                Rect sentence = new(state.Sentence!.TranslatePoint(default, area)!.Value, state.Sentence.Bounds.Size);
+                Rect button = new(action.TranslatePoint(default, area)!.Value, action.Bounds.Size);
+                Assert.Contains("workspace-empty-horizontal", state.Classes);
+                Assert.True(new Rect(area.Bounds.Size).Contains(mascot));
+                Assert.True(mascot.Right <= title.Left && mascot.Right <= sentence.Left && mascot.Right <= button.Left);
+                Assert.True(title.Bottom <= sentence.Top && sentence.Bottom <= button.Top);
+
+                area.Height = Math.Ceiling(cutoff) + 2;
+                ContextGestures.Settle(window);
+                Assert.DoesNotContain("workspace-empty-horizontal", state.Classes);
+                Assert.True(state.Mascot.Bounds.Bottom <= state.TitleText.Bounds.Top);
             }
             finally { window.Close(); }
         });
@@ -167,7 +204,8 @@ public sealed class WorkspaceEmptyStateThemedTests
                 window.Show();
                 window.UpdateLayout();
                 Assert.True(state.Mascot.IsEffectivelyVisible);
-                Assert.Contains("workspace-empty-small", state.Classes);
+                var mascot = new Rect(state.Mascot.TranslatePoint(default, window)!.Value, state.Mascot.Bounds.Size);
+                Assert.True(new Rect(window.ClientSize).Contains(mascot));
                 scroll.Height = 300;
                 window.UpdateLayout();
                 Assert.True(state.Mascot.IsEffectivelyVisible);

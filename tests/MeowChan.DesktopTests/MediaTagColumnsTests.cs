@@ -19,11 +19,11 @@ public sealed class MediaTagColumnsTests
         MediaPageLayout layout = MediaPageLayout.Parse($"side={edge};width=283;tagheight={height}", tagList: true);
         Assert.True(layout.TagListAtHorizontalEdge);
         Assert.Equal(283, layout.TagListWidth);
-        Assert.Equal(height, layout.TagListHeight);
+        Assert.Equal(height, layout.TagListFixedHeight);
         Assert.Equal(layout, MediaPageLayout.Parse(layout.Format(), tagList: true));
         Assert.Equal(Config.MediaTagListHeightDefault, MediaPageLayout.Parse("side=right;width=283", true).TagListHeight);
-        Assert.Equal(Config.MediaTagListHeightMaximum, MediaPageLayout.Parse($"side={edge};tagheight=900", true).TagListHeight);
-        Assert.Equal(Config.MediaTagListHeightMinimum, MediaPageLayout.Parse($"side={edge};tagheight=10", true).TagListHeight);
+        Assert.Equal(Config.MediaTagListHeightMaximum, MediaPageLayout.Parse($"side={edge};tagheight=900", true).TagListFixedHeight);
+        Assert.Equal(Config.MediaTagListHeightMinimum, MediaPageLayout.Parse($"side={edge};tagheight=10", true).TagListFixedHeight);
 
         string rowId = edge == "top" ? MediaLayoutMenu.SideTopId : MediaLayoutMenu.SideBottomId;
         Assert.True(Assert.Single(MediaLayoutMenu.Rows(layout).Rows, row => row.Id == rowId).Checked);
@@ -42,7 +42,7 @@ public sealed class MediaTagColumnsTests
         MediaPageLayout merged = MediaPageLayout.Parse(live.MediaLayout, true);
         Assert.Equal(MediaTagListSide.Bottom, merged.TagListSide);
         Assert.Equal(310, merged.TagListWidth);
-        Assert.Equal(224, merged.TagListHeight);
+        Assert.Equal(224, merged.TagListFixedHeight);
     }
 
     [Theory]
@@ -84,7 +84,9 @@ public sealed class MediaTagColumnsTests
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect tags = In(page.TagSidebar), grid = In(page.Grid), media = In(panel), grip = In(page.TagListHandle);
                 Assert.Equal(page.Bounds.Width - 2 * MediaPage.SidebarMargin, tags.Width, 0.5);
-                Assert.Equal(Config.MediaTagListHeightDefault, tags.Height, 0.5);
+                var (chrome, width) = page.TagSidebar.HorizontalExtent(tags.Width);
+                Assert.InRange(Math.Abs(tags.Height - MediaPage.TagStripHeight(width, page.TagSidebar.Items.Count, chrome,
+                    Config.MediaTagListHeightDefault, null, Config.MediaTagListHeightMaximum)), 0, 1);
                 Assert.True(atTop ? tags.Bottom <= grip.Top + .5 && grip.Bottom <= grid.Top + .5
                     : grid.Bottom <= grip.Top + .5 && grip.Bottom <= tags.Top + .5);
                 Assert.True(placement switch

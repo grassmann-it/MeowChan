@@ -33,9 +33,17 @@ public sealed partial class MediaPage
         }
 
         // On very short windows the media dock can collapse. Keep room for the tag header and rows and the tile grid.
-        const double compactHeight = 112;
+        const double compactHeight = Config.MediaTagListHeightMinimum;
         double maximum = Math.Max(besideGrid, Math.Min(Config.MediaTagListHeightMinimum, room - 96 - AdaptiveMediaDockRules.GripHeight));
         return maximum < compactHeight ? 0 : Math.Min(maximum, Config.MediaTagListHeightMaximum);
+    }
+
+    internal static double TagStripHeight(double width, int entries, double header, int autoLimit, int? fixedHeight, double room)
+    {
+        int columns = MediaTagColumnsPanel.ColumnCount(width);
+        int rows = Math.Max(1, (int)Math.Ceiling((double)entries / columns));
+        double automatic = Math.Clamp(header + rows * MediaTagColumnsPanel.MinimumRowHeight, Config.MediaTagListHeightMinimum, autoLimit);
+        return Math.Min(fixedHeight ?? automatic, room);
     }
 
     private void ApplyTagStrip(LayoutGrid body, LayoutGrid content, double height, double maximum)
@@ -69,10 +77,10 @@ public sealed partial class MediaPage
         if (_tagStripShown != shown)
         {
             _tagStripShown = shown;
-            _tagSidebar.SetHorizontal(shown);
             _tagHandle.Orientation = shown ? Orientation.Horizontal : Orientation.Vertical;
             LocalizeTagListHandle();
         }
+        _tagSidebar.SetHorizontal(shown);
         _appliedTagStripHeight = height;
         KeyboardNavigation.SetTabIndex(_tagSidebar, shown ? atTop ? -20 : 20 : 0);
         KeyboardNavigation.SetTabIndex(_tagHandle, shown ? atTop ? -19 : 19 : 0);

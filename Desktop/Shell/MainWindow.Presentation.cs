@@ -379,7 +379,7 @@ public partial class MainWindow
                         nameof(ThreadRow.Completion) => 140,
                         _ => 96
                     };
-                    column.MinWidth = Math.Max(minimum, Math.Ceiling(label.DesiredSize.Width) + 52);
+                    column.MinWidth = Math.Max(minimum, Math.Ceiling(label.DesiredSize.Width) + 2 * DesignTokenRuntime.Current(ActualThemeVariant).Layout.SpacePageInset + 28);
                 }
             }
         }
@@ -786,8 +786,8 @@ public partial class MainWindow
             // Keep the shared footer's height and padding from XAML in every view.
             Grid body = WorkspaceBody;
             double sideInset = retainedErrorLayout && barebones ? density.SpaceControlGap : density.SpacePageInset;
-            body.Margin = new Thickness(sideInset, density.SpacePageInset, sideInset,
-                retainedErrorLayout ? density.SpaceControlGap : density.SpacePageInset);
+            body.Margin = retainedErrorLayout ? new Thickness(sideInset, density.SpacePageInset, sideInset, density.SpaceControlGap)
+                : density.PageInset;
             UpdateDownloadsIntakeLayout();
             ArrangeDownloadsTabsHeader();
             double headerHeight = density.TableHeaderHeight(tokens.Typography);

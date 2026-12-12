@@ -1400,7 +1400,7 @@
         <Thickness x:Key="Workspace.Inset.DialogTop">0,16,0,0</Thickness>
         <Thickness x:Key="Workspace.Inset.DialogError">16,0,16,8</Thickness>
         <Thickness x:Key="Workspace.Inset.Message">12</Thickness>
-        <Thickness x:Key="Workspace.Inset.EmptyState">28</Thickness>
+        <Thickness x:Key="Workspace.Inset.EmptyState">28,8</Thickness>
         <Thickness x:Key="Workspace.Inset.EmptyStateIcon">8</Thickness>
         <x:Double x:Key="Workspace.Size.EmptyStateIcon">48</x:Double>
         <x:Double x:Key="Workspace.Size.EmptyStateQuietIcon">40</x:Double>
@@ -1432,6 +1432,7 @@
         <Thickness x:Key="Workspace.Inset.VolumePopup">0,12</Thickness>
         <!-- Page margin of every work view (Downloads, Sources, Plugins, Diagnostics, Statistics, Media, Archive). -->
         <Thickness x:Key="Workspace.Inset.Page">12</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageSide">12,0</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeader">12,12,12,0</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeading">12,12,12,8</Thickness>
         <Thickness x:Key="Workspace.Inset.PageTop">0,12,0,0</Thickness>
@@ -1610,6 +1611,14 @@
     </Style>
     <Style Selector="controls|WorkspaceEmptyState.workspace-empty-compact TextBlock.workspace-empty-title, controls|WorkspaceEmptyState.workspace-empty-compact TextBlock.workspace-empty-text">
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="TextAlignment" Value="Left" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-horizontal TextBlock.workspace-empty-title,
+                     controls|WorkspaceEmptyState.workspace-empty-horizontal TextBlock.workspace-empty-text,
+                     controls|WorkspaceEmptyState.workspace-empty-horizontal SelectableTextBlock.workspace-empty-text">
+        <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="TextAlignment" Value="Left" />
+    </Style>
+    <Style Selector="controls|WorkspaceEmptyState.workspace-empty-horizontal > Button">
+        <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
     <Style Selector="TextBlock.brand"><Setter Property="FontSize" Value="19" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <!-- A page title wraps when its column runs out (narrow-window sweep 16.11.2026): a long title in a narrow window or a long language
@@ -1891,6 +1900,13 @@
     <Style Selector="Menu"><Setter Property="ItemContainerTheme" Value="{DynamicResource Workspace.TopLevelMenuItem}" /></Style>
     <!-- CM1: every popup menu measures to its widest row (MenuLayout); both kinds of popup menu, from code and from XAML, take part. -->
     <Style Selector="ContextMenu, MenuFlyoutPresenter"><Setter Property="controls:MenuLayout.IsManaged" Value="True" /></Style>
+    <Style Selector="ContextMenu">
+        <Setter Property="PlacementConstraintAdjustment" Value="FlipY,SlideX,SlideY,ResizeX,ResizeY" />
+        <Setter Property="WindowManagerAddShadowHint" Value="False" />
+    </Style>
+    <Style Selector="ContextMenu.media-action-menu.compact-menu-rows MenuItem">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+    </Style>
     <Style Selector="ContextMenu /template/ ScrollViewer, MenuFlyoutPresenter /template/ ScrollViewer, FlyoutPresenter /template/ ScrollViewer">
         <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
     </Style>

@@ -179,7 +179,7 @@ internal sealed partial class BooruWorkbenchView
         // The page's margins (12 + 12): the drop rules speak of page widths, the layout gets the toolbar width.
         private const double PageInset = 24;
         private const double FieldMinimum = 320;
-        private const double CompactFieldMinimum = 96;
+        private const double CompactFieldMinimum = MinimumQueryWidth;
         private const double NarrowPage = 1000;
         private const double TightGapPage = 900;
         private const double WrapPage = 640;
@@ -314,15 +314,15 @@ internal sealed partial class BooruWorkbenchView
             _view._itemStepper.SyncCompact(_height);
             _view._pageStepper.SyncCompact(_height);
             double center = Reserve(Math.Max(_view._itemStepper.NaturalCenter(), _view._pageStepper.NaturalCenter()));
-            double navigation = 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: true) + _itemGap;
+            double Navigation(int tier) => 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: tier < CompactTier) + _itemGap;
 
             Slots SlotsFor(int tier) => new(
-                Source: !hasSource ? 0 : Reserve(tier == 0 ? sourceNatural : tier >= ShortSourceTier ? 96 : 144),
+                Source: !hasSource ? 0 : Reserve(tier == 0 ? sourceNatural : Math.Min(sourceNatural, 180)),
                 Mode: tier >= ModeTier ? 0 : Reserve(136),
                 Submit: tier >= IconSearchTier ? h : submitText,
                 Filter: tier >= IconSearchTier ? compactFilter : filterText,
                 Refresh: h,
-                Navigation: navigation,
+                Navigation: Navigation(tier),
                 Chip: Reserve(tier >= CompactTier ? 56 : 80),
                 View: ViewWidth(tier),
                 Details: tier >= IconDetailsTier ? h : detailsText,
@@ -339,7 +339,7 @@ internal sealed partial class BooruWorkbenchView
             _searchTier = ToolbarLabelTiers.Resolve(width, _searchTier, needs);
             Slots narrowest = SlotsFor(ShortSourceTier);
             _wrap = hasResultTools
-                ? page < WrapPage || width < narrowest.Fixed - (hasSource ? narrowest.Source - h : 0) + CompactFieldMinimum
+                ? page < WrapPage || width < narrowest.Fixed + CompactFieldMinimum
                 : page < WrapPage;
             Slots slots = SlotsFor(_searchTier);
             if (_searchTier >= ShortSourceTier && hasSource)
@@ -349,7 +349,7 @@ internal sealed partial class BooruWorkbenchView
                 double searchWidth = _wrap ? width : width - trailing;
                 double queryMinimum = page < NarrowPage && !_wrap && hasResultTools ? CompactFieldMinimum : MinimumQueryWidth;
                 double sourceBudget = Snap(searchWidth - queryMinimum - slots.Submit - slots.Filter - 3 * _itemGap);
-                slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(h, slots.Source), slots.Source) };
+                slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(120, slots.Source), slots.Source) };
             }
             bool showMode = slots.Mode > 0;
             _groupGap = slots.Gap;
@@ -375,6 +375,7 @@ internal sealed partial class BooruWorkbenchView
             }
 
             // The result slots keep their widths whatever they show, so a view switch or the first mark moves nothing.
+            _view._itemStepper.ShowGroupIcon = _view._pageStepper.ShowGroupIcon = _searchTier < CompactTier;
             _view._itemStepper.CenterWidth = center;
             _view._pageStepper.CenterWidth = center;
             _view._resultSlots.Spacing = slots.Gap;

@@ -15,6 +15,9 @@ namespace MeowChan.Desktop;
 internal sealed class MediaTagColumnsPanel : VirtualizingPanel
 {
     internal const double MinimumRowHeight = 28;
+
+    internal static int ColumnCount(double width) =>
+        Math.Clamp((int)Math.Round(width / 200), 1, Math.Max(1, (int)(width / 180)));
     private readonly MountedContainers _mounted;
     private Rect _viewport;
     private int _columns = 1, _rowsPerColumn = 1;
@@ -41,11 +44,31 @@ internal sealed class MediaTagColumnsPanel : VirtualizingPanel
 
     private double RowHeight => _bandHeight / _rowsPerColumn;
 
+    private bool IsSingleBand => Items.Count <= BandSize;
+    private int ShortColumnRows => Items.Count / _columns;
+    private int LongColumns => Items.Count % _columns;
+
+    private (int Column, int Row) SingleBandCell(int index)
+    {
+        int longRows = ShortColumnRows + 1;
+        int longItems = LongColumns * longRows;
+        return index < longItems ? (index / longRows, index % longRows)
+            : (LongColumns + (index - longItems) / ShortColumnRows, (index - longItems) % ShortColumnRows);
+    }
+
+    private int SingleBandIndex(int column, int row)
+    {
+        if (column < 0 || column >= _columns) return -1;
+        int rows = ShortColumnRows + (column < LongColumns ? 1 : 0);
+        if (rows == 0) return -1;
+        return column * ShortColumnRows + Math.Min(column, LongColumns) + Math.Min(row, rows - 1);
+    }
+
     private (int Rows, double Height) MeasureBand()
     {
         double height = double.IsFinite(_viewport.Height) ? Math.Max(MinimumRowHeight, _viewport.Height) : MinimumRowHeight;
         // Fill the viewport with whole rows so the next band starts below the clip.
-        return ((int)(height / MinimumRowHeight), height);
+        return (Math.Max(1, (int)Math.Floor((height + 0.01) / MinimumRowHeight)), height);
     }
 
     private (int First, int Last) VisibleRange()
@@ -67,7 +90,7 @@ internal sealed class MediaTagColumnsPanel : VirtualizingPanel
         try
         {
             double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Math.Max(0, _viewport.Width);
-            _columns = Math.Clamp((int)Math.Round(width / 200), 1, Math.Max(1, (int)(width / 180)));
+            _columns = ColumnCount(width);
             (_rowsPerColumn, _bandHeight) = MeasureBand();
             (_first, _last) = VisibleRange();
             _focused = _mounted.RecycleOutside(owner, null, _first, _last);
@@ -78,7 +101,8 @@ internal sealed class MediaTagColumnsPanel : VirtualizingPanel
             _mounted.Trim(owner.PoolVisible ? 2 : 0);
 
             int lastBand = (Items.Count - 1) / BandSize;
-            int lastRows = Math.Min(Items.Count - lastBand * BandSize, _rowsPerColumn);
+            int lastRows = IsSingleBand ? ShortColumnRows + (LongColumns > 0 ? 1 : 0)
+                : Math.Min(Items.Count - lastBand * BandSize, _rowsPerColumn);
             return new Size(width, lastBand * _bandHeight + lastRows * RowHeight);
         }
         finally { _measuring = false; }
@@ -95,8 +119,9 @@ internal sealed class MediaTagColumnsPanel : VirtualizingPanel
 
     private Rect CellRect(int index, double width)
     {
-        int column = index % BandSize / _rowsPerColumn;
-        double top = index / BandSize * _bandHeight + index % _rowsPerColumn * RowHeight;
+        (int column, int row) = IsSingleBand ? SingleBandCell(index)
+            : (index % BandSize / _rowsPerColumn, index % _rowsPerColumn);
+        double top = index / BandSize * _bandHeight + row * RowHeight;
         double cellWidth = width / _columns;
         return new Rect(column * cellWidth, top, cellWidth, RowHeight);
     }
@@ -121,9 +146,31 @@ internal sealed class MediaTagColumnsPanel : VirtualizingPanel
         if (Items.Count == 0 || index < 0 && direction is not (NavigationDirection.First or NavigationDirection.Last))
             return null;
 
+        int target = IsSingleBand && index >= 0
+            ? NavigateSingleBand(direction, index) : NavigateBands(direction, index);
+        if (wrap && direction is NavigationDirection.Next or NavigationDirection.Previous)
+            target = (target + Items.Count) % Items.Count;
+        return ScrollIntoView(target);
+    }
+
+    private int NavigateSingleBand(NavigationDirection direction, int index)
+    {
+        (int column, int row) = SingleBandCell(index);
+        return direction switch
+        {
+            NavigationDirection.Up => row > 0 ? index - 1 : -1,
+            NavigationDirection.Down => row + 1 < ShortColumnRows + (column < LongColumns ? 1 : 0) ? index + 1 : -1,
+            NavigationDirection.Left => SingleBandIndex(column - 1, row),
+            NavigationDirection.Right => SingleBandIndex(column + 1, row),
+            _ => NavigateBands(direction, index)
+        };
+    }
+
+    private int NavigateBands(NavigationDirection direction, int index)
+    {
         int column = index % BandSize / _rowsPerColumn;
         int row = index % _rowsPerColumn;
-        int target = direction switch
+        return direction switch
         {
             NavigationDirection.First => 0,
             NavigationDirection.Last => Items.Count - 1,
@@ -137,9 +184,6 @@ internal sealed class MediaTagColumnsPanel : VirtualizingPanel
             NavigationDirection.PageDown => Math.Min(Items.Count - 1, index + BandSize),
             _ => -1
         };
-        if (wrap && direction is NavigationDirection.Next or NavigationDirection.Previous)
-            target = (target + Items.Count) % Items.Count;
-        return ScrollIntoView(target);
     }
 
     protected override Control? ContainerFromIndex(int index) => _mounted.At(index);

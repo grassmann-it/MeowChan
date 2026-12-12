@@ -639,6 +639,7 @@ public sealed partial class MediaPage
         _pendingPanelSelection = null;
         if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
         if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+        if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
         if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted)) RequestPanel(pick);
     }
 
@@ -857,7 +858,8 @@ public sealed partial class MediaPage
         {
             token.ThrowIfCancellationRequested();
             return Task.FromResult(new PanelMetadata(rowState));
-        }, result => alternate || result.State is { RatingKnown: true, CanEditMediaTags: true }, Current, result =>
+        }, result => alternate || result.State is { Favorite: not MediaLibraryFlag.Unknown }
+            || result.State is { RatingKnown: true } || result.State?.CanEditMediaTags == true, Current, result =>
         {
             MediaLibraryEntryState? state = _panelMetadata = result?.State;
             panel.ConfigureFavorite(() => Current() && PanelFavoriteAvailable(),

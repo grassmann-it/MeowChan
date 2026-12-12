@@ -3,6 +3,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -21,8 +22,10 @@ internal sealed class WorkspaceEmptyState : StackPanel
     internal const string TitleName = "WorkspaceEmptyStateTitle";
     internal const string MascotName = "WorkspaceEmptyStateMascot";
     internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
-    private const double MascotMinimumWidth = 240;
-    private const double MascotMinimumHeight = 200;
+    internal const double MascotMinimumEdge = 32;
+    private const double CompactCopyMinimumWidth = 120;
+    private double _availableHeight, _graphicWidth, _copyWidth, _copyHeight;
+    private bool _horizontal;
 
     private readonly Image _mascot = new()
     {
@@ -110,10 +113,71 @@ internal sealed class WorkspaceEmptyState : StackPanel
             if (double.IsPositiveInfinity(width)) width = scroll.Viewport.Width;
             if (double.IsPositiveInfinity(height)) height = scroll.Viewport.Height;
         }
-        _roomForMascot = width > 0 && height > 0;
-        Classes.Set("workspace-empty-small", IconOnly || width < MascotMinimumWidth || height < MascotMinimumHeight);
+        _availableHeight = height;
+        _roomForMascot = !IconOnly && width >= MascotMinimumEdge + Margin.Left + Margin.Right
+            && height >= MascotMinimumEdge + Margin.Top + Margin.Bottom;
+        Classes.Set("workspace-empty-small", !_roomForMascot);
         RefreshGraphic();
         return base.MeasureCore(availableSize);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (IsCompact) return base.MeasureOverride(availableSize);
+        double height = double.IsFinite(availableSize.Height) ? availableSize.Height
+            : Math.Max(0, _availableHeight - Margin.Top - Margin.Bottom);
+        double width = availableSize.Width;
+        double fullHeight = _mascot.Height;
+        if (_mascot.IsVisible)
+        {
+            foreach (Control child in Children)
+            {
+                if (ReferenceEquals(child, _mascot) || !child.IsVisible) continue;
+                child.Measure(new Size(width, double.PositiveInfinity));
+                fullHeight += Spacing + child.DesiredSize.Height;
+            }
+        }
+        _horizontal = _mascot.IsVisible && fullHeight > height;
+        Classes.Set("workspace-empty-horizontal", _horizontal);
+        if (!_horizontal)
+        {
+            _mascot.MaxWidth = _mascot.MaxHeight = double.PositiveInfinity;
+            return base.MeasureOverride(availableSize);
+        }
+
+        double graphic = Math.Min(Math.Min(_mascot.Width, height), width - CompactCopyMinimumWidth - Spacing);
+        graphic = graphic >= MascotMinimumEdge ? graphic : 0;
+        _mascot.MaxWidth = _mascot.MaxHeight = graphic;
+        _mascot.Measure(new Size(graphic, graphic));
+        _graphicWidth = graphic > 0 ? graphic + Spacing : 0;
+        double copyRoom = Math.Max(0, width - _graphicWidth);
+        _copyWidth = _copyHeight = 0;
+        foreach (Control child in Children)
+        {
+            if (ReferenceEquals(child, _mascot) || !child.IsVisible) continue;
+            child.Measure(new Size(copyRoom, double.PositiveInfinity));
+            if (_copyHeight > 0) _copyHeight += WorkspaceMetrics.Space4;
+            _copyHeight += child.DesiredSize.Height;
+            _copyWidth = Math.Max(_copyWidth, child.DesiredSize.Width);
+        }
+        return new Size(_graphicWidth + _copyWidth, Math.Max(graphic, _copyHeight));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_horizontal || IsCompact) return base.ArrangeOverride(finalSize);
+        double left = Math.Max(0, (finalSize.Width - _graphicWidth - _copyWidth) / 2);
+        double edge = _mascot.MaxHeight;
+        _mascot.Arrange(new Rect(left, Math.Max(0, (finalSize.Height - edge) / 2), edge, edge));
+        double y = Math.Max(0, (finalSize.Height - _copyHeight) / 2);
+        foreach (Control child in Children)
+        {
+            if (ReferenceEquals(child, _mascot) || !child.IsVisible) continue;
+            double height = Math.Min(child.DesiredSize.Height, Math.Max(0, finalSize.Height - y));
+            child.Arrange(new Rect(left + _graphicWidth, y, child.DesiredSize.Width, height));
+            y += height + WorkspaceMetrics.Space4;
+        }
+        return finalSize;
     }
 
     private void OnScrollHostChanged(object? sender, AvaloniaPropertyChangedEventArgs change)

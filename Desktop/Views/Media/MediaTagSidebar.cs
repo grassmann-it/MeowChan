@@ -83,6 +83,19 @@ internal sealed class MediaTagSidebar : UserControl
     internal Func<int> Top { get; set; } = () => MeowChan.Config.MediaTagListTopDefault;
 
     internal event Action? CloseRequested;
+    internal event Action? HorizontalExtentChanged;
+
+    internal (double ChromeHeight, double ContentWidth) HorizontalExtent(double width)
+    {
+        Thickness padding = _body.Padding;
+        double contentWidth = Math.Max(0, width - padding.Left - padding.Right);
+        Size max = new(contentWidth, double.PositiveInfinity);
+        _head.Measure(max);
+        _status.Measure(max);
+        double gap = ((Grid)_body.Child!).RowSpacing;
+        return (padding.Top + padding.Bottom + _head.DesiredSize.Height + 2 * gap
+            + (_status.IsVisible ? _status.DesiredSize.Height : 0), contentWidth);
+    }
 
     internal ListBox List => _list;
     internal Control HeaderRow => _head;
@@ -323,6 +336,7 @@ internal sealed class MediaTagSidebar : UserControl
         _items = items;
         _list.ItemsSource = items;
         UpdateEmptyState();
+        HorizontalExtentChanged?.Invoke();
         if (selected == null) return;
         int index = IndexOf(selected);
         if (index < 0) return;
@@ -346,7 +360,12 @@ internal sealed class MediaTagSidebar : UserControl
         bool empty = _items.Count == 0;
         string? text = _counting ? Texts.T("media.tags.counting") : null;
         _status.Text = text;
-        _status.IsVisible = !empty && text != null;
+        bool status = !empty && text != null;
+        if (_status.IsVisible != status)
+        {
+            _status.IsVisible = status;
+            HorizontalExtentChanged?.Invoke();
+        }
         _empty.IsVisible = empty;
         _empty.IconRole = _counting ? "clock" : "tag";
         if (empty) _empty.Sentence!.Text = text ?? Texts.T("media.tags.none");

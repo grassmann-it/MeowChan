@@ -251,86 +251,64 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(inspector));
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
         Grid postsHost = fixture.Find<Grid>("InspectorPostListHost");
-        Assert.Equal(0, Grid.GetColumn(postsHost));
-        Assert.Equal(1, Grid.GetColumn(grip));
-        Assert.Equal(2, Grid.GetColumn(media));
-        Rect postsBounds = new(list.TranslatePoint(default, recent)!.Value, list.Bounds.Size);
-        Assert.Equal(postsHost.Bounds.Height, list.Bounds.Height, 1);
-        Assert.True(postsBounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
-        Assert.Equal(8, grip.Bounds.Width, 0);
-        // r87: Posts and Media share one divider; the Posts share mirrors the stage share of the current edge.
+        AssertStageAbovePosts();
         bool bottom = placement == ThreadPreviewPlacement.Bottom;
-        int startPercent = Math.Clamp(100 - config.InspectorStagePercent(bottom),
-            Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
-        Assert.Equal(startPercent, recent.ColumnDefinitions[0].Width.Value);
-        Assert.Equal(100 - startPercent, recent.ColumnDefinitions[2].Width.Value);
-        double available = recent.Bounds.Width - grip.Bounds.Width;
-        Assert.InRange(list.Bounds.Width, available * startPercent / 100 - 1, available * startPercent / 100 + 1);
-        Assert.InRange(media.Bounds.Width, available * (100 - startPercent) / 100 - 1, available * (100 - startPercent) / 100 + 1);
+        int startPercent = 100 - config.InspectorStagePercent(bottom, stacked: true);
+        double available = recent.Bounds.Height - grip.Bounds.Height;
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        Point end = start + new Vector(available * .06, 0);
+        Point end = start + new Vector(0, -available * .06);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
         Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
-        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(bottom));
-        Assert.InRange(list.Bounds.Width, available * (startPercent + 6) / 100 - 1, available * (startPercent + 6) / 100 + 1);
+        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(bottom, stacked: true));
+        AssertStageAbovePosts();
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(startPercent + 6, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
-        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom));
+        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom, stacked: true));
 
         Assert.True(grip.Focus());
-        double gripPosition = grip.Bounds.Left;
-        double mediaWidth = media.Bounds.Width;
-        PressGripKey(Key.Left);
-        Assert.Equal(startPercent + 5, config.InspectorSplitPostsPercent);
-        Assert.True(grip.Bounds.Left < gripPosition && media.Bounds.Width > mediaWidth);
-        if (placement == ThreadPreviewPlacement.Right)
-            Assert.InRange(gripPosition - grip.Bounds.Left, 7, 9);
-        PressGripKey(Key.Right);
-        Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
-        Assert.InRange(grip.Bounds.Left, gripPosition - 1, gripPosition + 1);
-        Assert.InRange(media.Bounds.Width, mediaWidth - 1, mediaWidth + 1);
-        foreach ((Key key, int expected) in new[] { (Key.Home, 30), (Key.End, 70), (Key.Enter, 42), (Key.Right, 43) })
+        int before = config.InspectorSplitPostsPercent;
+        PressGripKey(Key.Down);
+        Assert.True(config.InspectorSplitPostsPercent < before);
+        PressGripKey(Key.Up);
+        Assert.Equal(before, config.InspectorSplitPostsPercent);
+        foreach ((Key key, int expected) in new[]
+                 {
+                     (Key.Home, Config.InspectorSplitPostsPercentMinimum), (Key.End, Config.InspectorSplitPostsPercentMaximum),
+                     (Key.Enter, 100 - Config.InspectorStageStackedPercentDefault)
+                 })
         {
             PressGripKey(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
-            Assert.Equal(100 - expected, config.InspectorStagePercent(bottom));
+            Assert.Equal(100 - expected, config.InspectorStagePercent(bottom, stacked: true));
         }
-        await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(43, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
-        Assert.Equal(57, Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom));
 
         fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.True(fixture.Find<Grid>("InspectorLayout").RowDefinitions[3].Height.IsStar);
         Assert.False(grip.IsEffectivelyVisible);
         fixture.SelectInspectorTab("InspectorPostTab");
-
-        if (placement == ThreadPreviewPlacement.Right)
-        {
-            width.Width = new GridLength(320);
-            fixture.Layout();
-            // The same divider now resizes the stage above the posts.
-            Assert.Equal(GridLength.Star, recent.ColumnDefinitions[0].Width);
-            Assert.Equal(new GridLength(0), recent.ColumnDefinitions[2].Width);
-            Assert.True(list.SplitMode);
-            Assert.True(grip.IsEffectivelyVisible && window.InspectorSplitStacked);
-            Assert.Equal(1, Grid.GetRow(grip));
-            Assert.Equal(2, Grid.GetRow(postsHost));
-            Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
-            Assert.True(media.Bounds.Height - DockStageMetrics.BandHeight >= recent.Bounds.Height * 0.70);
-            width.Width = new GridLength(880);
-            fixture.Layout();
-        }
         await BooruTestSupport.WaitAsync(() =>
         {
             fixture.Layout();
-            return grip.IsEffectivelyVisible && recent.ColumnDefinitions[0].Width.Value == 43;
-        }, "the remembered Posts share after reopening the split");
-        Assert.Equal(57, recent.ColumnDefinitions[2].Width.Value);
-        Assert.InRange(list.Bounds.Width, available * .43 - 1, available * .43 + 1);
+            return grip.IsEffectivelyVisible;
+        }, "the remembered Posts height after reopening the split");
+        AssertStageAbovePosts();
+
+        BooruReviewTestPlatform.Resize(window, 1380);
+        fixture.Layout();
+        AssertStageAbovePosts();
+        Assert.Equal(Config.InspectorStageStackedPercentDefault, config.InspectorStagePercent(bottom, stacked: true));
+
+        void AssertStageAbovePosts()
+        {
+            Assert.True(list.SplitMode);
+            Assert.Equal(recent.Bounds.Width, media.Bounds.Width, 0.5);
+            Assert.Equal(recent.Bounds.Width, postsHost.Bounds.Width, 0.5);
+            Assert.InRange(grip.Bounds.Height, 7.5, 8.5);
+            Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
+        }
 
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, 800);

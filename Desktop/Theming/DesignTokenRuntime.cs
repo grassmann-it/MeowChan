@@ -141,6 +141,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.Layout.ListRowHeightAdjustment"] =
             layout.ActiveRowHeight - DesignTokenCatalog.BuiltIn(tokens.Theme).Layout.RowHeightNormal;
         resources[WorkspaceTokens.InsetPage] = layout.PageInset;
+        resources["Workspace.Inset.PageSide"] = new Thickness(layout.SpacePageInset, 0);
         resources[WorkspaceTokens.InsetPageHeader] = layout.PageHeaderInset;
         resources[WorkspaceTokens.InsetPageHeading] = layout.PageHeadingInset;
         resources[WorkspaceTokens.InsetPageTop] = new Thickness(0, layout.SpacePageInset, 0, 0);

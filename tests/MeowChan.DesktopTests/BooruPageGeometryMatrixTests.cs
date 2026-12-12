@@ -152,17 +152,23 @@ public sealed class BooruPageGeometryMatrixTests
                         page.View.ViewToggle.First, page.View.ViewToggle.Second, page.View.ViewToggle.Third, details
                     ];
                     var row = fixedControls.Where(control => control.IsEffectivelyVisible)
-                        .Select(control => (Control: control, Bounds: Bounds(control))).OrderBy(entry => entry.Bounds.Left).ToArray();
+                        .Select(control => (Control: control, Bounds: Bounds(control)))
+                        .OrderBy(entry => Math.Round(entry.Bounds.Center.Y)).ThenBy(entry => entry.Bounds.Left).ToArray();
                     Assert.True(input.IsEffectivelyVisible, context);
                     Rect inputBounds = Bounds(input);
+                    if (width <= 960)
+                    {
+                        Assert.True(inputBounds.Width >= 159, context);
+                        Assert.True(Bounds(Find<Control>("BooruSourcePicker")).Width >= 119, context);
+                    }
                     for (int i = 0; i < row.Length; i++)
                     {
                         var (control, bounds) = row[i];
                         string part = $"{context}, {control.Name ?? control.GetType().Name}";
                         Assert.True(bounds.Width > 0 && bounds.Height > 0, part);
                         Near(inputBounds.Height, bounds.Height, 0.5, part);
-                        Near(inputBounds.Center.Y, bounds.Center.Y, 0.5, part);
-                        if (i > 0)
+                        if (width > 960) Near(inputBounds.Center.Y, bounds.Center.Y, 0.5, part);
+                        if (i > 0 && Math.Abs(row[i - 1].Bounds.Center.Y - bounds.Center.Y) < 1)
                         {
                             var (previousControl, previousBounds) = row[i - 1];
                             bool joined = ReferenceEquals(previousControl.Parent, page.View.ViewToggle)

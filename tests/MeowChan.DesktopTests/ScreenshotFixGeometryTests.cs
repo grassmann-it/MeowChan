@@ -1,0 +1,127 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class ScreenshotFixGeometryTests
+{
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(4, 0, false)]
+    [InlineData(4, -1, false)]
+    [InlineData(5, 5, false)]
+    [InlineData(6, 5, false)]
+    [InlineData(0, 5, true)]
+    [InlineData(2, 5, true)]
+    public void TransferTrackUsesTheSameBandForAllIncompleteRows(int done, int total, bool visible)
+    {
+        var areas = DownloadTransferBar.Rectangles(new Size(126, 3), done, total);
+        Assert.Equal(visible, areas.HasValue);
+        if (areas is { } bars)
+        {
+            Assert.Equal(new Rect(0, 0, 126, 3), bars.Track);
+            Assert.Equal(new Rect(0, 0, 126d * done / total, 3), bars.Fill);
+        }
+    }
+
+    [Theory]
+    [InlineData(1380, 560)]
+    [InlineData(1920, 1000)]
+    public void PostsStageUsesTheDockWidthAndRespectsItsHeightLimit(double windowWidth, double dockWidth)
+    {
+        double width = ThreadPreviewRules.DefaultDockWidth(windowWidth);
+        Assert.Equal(dockWidth, width);
+        const double availableHeight = 840;
+        double height = DockStageMetrics.PostsStageHeight(width, availableHeight, 58, 2);
+        Rect stage = new(0, 0, width, height);
+        Rect posts = new(0, stage.Bottom + DetailsDockRules.Grip, width, availableHeight - stage.Bottom - DetailsDockRules.Grip);
+        Assert.Equal(width, stage.Width);
+        Assert.True(posts.Top > stage.Bottom);
+        Assert.True(height <= Math.Ceiling(availableHeight * .58) + DockStageMetrics.BandHeight);
+        Assert.Equal(Math.Min(Math.Ceiling(width / 2), Math.Ceiling(availableHeight * .58)), height - DockStageMetrics.BandHeight);
+    }
+
+    [Theory]
+    [InlineData(1380, 8, 7, 112)]
+    [InlineData(1380, 40, 7, 200)]
+    [InlineData(1380, 300, 7, 200)]
+    [InlineData(1920, 8, 9, 84)]
+    [InlineData(1920, 40, 9, 196)]
+    [InlineData(1920, 300, 9, 200)]
+    public void TagStripFillsTheAvailableColumnsAndPreservesSavedHeight(int windowWidth, int count, int columns, int height)
+    {
+        double contentWidth = windowWidth - 48;
+        Assert.Equal(columns, MediaTagColumnsPanel.ColumnCount(contentWidth));
+        Assert.Equal(height, MediaPage.TagStripHeight(contentWidth, count, 56, 200, null, 300));
+        Assert.Equal(173, MediaPage.TagStripHeight(contentWidth, count, 56, 200, 173, 300));
+    }
+
+    [Fact]
+    public void PublishedPictureRefreshesTheFavoriteAndRatingAfterTheOldPicture()
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ReaderMediaSidebar sidebar = new();
+        sidebar.AttachStageBar("FixRoundStage");
+        using RenderTargetBitmap first = new(new PixelSize(100, 100));
+        using RenderTargetBitmap second = new(new PixelSize(100, 100));
+        Window window = new() { Content = sidebar, Width = 600, Height = 580 };
+        try
+        {
+            window.Show();
+            sidebar.Describe("", "first.png", "", true, mediumKey: "first");
+            sidebar.SetImageVerification(true);
+            sidebar.ShowPicture(first, _ => { }, false, 100, 100, "first");
+            sidebar.Describe("", "second.png", "", true, mediumKey: "second");
+            sidebar.ConfigureFavorite(() => true, () => true, () => Task.CompletedTask);
+            sidebar.ConfigureRating(() => true, () => 5, _ => Task.CompletedTask);
+            Assert.True(sidebar.IsShowingStalePicture);
+            Assert.False(sidebar.FavoriteButton.IsChecked);
+            sidebar.ShowPicture(second, _ => { }, false, 100, 100, "second");
+            Assert.True(sidebar.FavoriteButton.IsChecked);
+            Assert.Equal(5, sidebar.DecisionRow.View.Rating);
+        }
+        finally { sidebar.ReleasePicture(); window.Close(); }
+    });
+
+    [Fact]
+    public void GalleryScopeUsesTheCurrentSourceTitle()
+    {
+        Assert.Contains("Alpine dawn", MainWindow.GallerySourceScope(new ResourceId("4chan", "wg", "123"), "Alpine dawn"));
+        Assert.Contains("/wg/", MainWindow.GallerySourceScope(new ResourceId("4chan", "wg", "123"), null));
+        var folder = new ResourceId("meowchan-folder", "4749ff75638d47e18ad3839673105690", "4749ff75638d47e18ad3839673105690");
+        Assert.Contains("Landscapes", MainWindow.GallerySourceScope(folder, "Landscapes"));
+    }
+
+    [Theory]
+    [InlineData(true, "heart-filled")]
+    [InlineData(false, "heart")]
+    public void FavoriteMenuItemUsesTheSameHeartAsTheTile(bool isFavorite, string glyph)
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaMenuFacts facts = new(MediaMenuSurface.MediaPage, null) { Favorite = isFavorite ? MediaMenuFavorite.On : MediaMenuFavorite.Off };
+        MediaMenuSession session = new(MediaMenuSurface.MediaPage, null, () => true);
+        ContextMenu menu = MediaMenuBuilder.Build(session, MediaMenuComposition.Compose(facts),
+            new Dictionary<MediaMenuAction, Func<Task>>(), action => action());
+        MenuItem heart = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "favorites.toggle"));
+        Assert.Equal(MenuItemToggleType.None, heart.ToggleType);
+        Assert.Equal(glyph, MenuIcons.KeyOf(heart));
+    });
+
+    [Fact]
+    public void HoverPreviewStaysInsideTheVisibleGrid()
+    {
+        Rect viewport = new(12, 168, 936, 400);
+        Rect tile = new(12, 168, 140, 180);
+        Rect preview = TileHoverPreview.Placement(tile, viewport, new Size(140, 180), 480)!.Value;
+        Assert.True(viewport.Contains(preview));
+        Assert.False(tile.Intersects(preview));
+    }
+}

@@ -47,6 +47,14 @@ internal static class DockStageMetrics
         return System.Math.Min(100, 100 * (System.Math.Ceiling(bodyHeight * percent / 100) + BandHeight) / span);
     }
 
+    internal static double PostsStageHeight(double width, double bodyHeight, int percent, double? aspect)
+    {
+        double room = System.Math.Max(0, bodyHeight - DetailsDockRules.Grip - StackedListMinimum(bodyHeight));
+        double preferred = aspect is > 0 ? System.Math.Ceiling(width / aspect.Value) : double.PositiveInfinity;
+        double picture = System.Math.Min(preferred, System.Math.Ceiling(bodyHeight * percent / 100));
+        return System.Math.Min(room, picture + BandHeight);
+    }
+
     internal static double StackedListMinimum(double bodyHeight) =>
         System.Math.Min(Config.InspectorStageMinimumPaneHeight, bodyHeight * 0.18);
 

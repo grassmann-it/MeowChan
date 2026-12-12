@@ -102,7 +102,7 @@ internal static class CommandLabelCatalog
         ("command.archive.back-to-list", "Back to thread list", "Zurück zur Threadliste"),
         ("command.archive.capture-toggle", "Start / stop post capture", "Post-Erfassung starten / stoppen"),
         ("command.reader.close", "Close reader", "Reader schließen"),
-        ("command.reader.expand", "Reader", "Reader"),
+        ("command.reader.expand", "Reader", "Leseansicht"),
         ("command.reader.history-back", "Back in quote history", "Im Zitatverlauf zurück"),
         ("command.reader.history-forward", "Forward in quote history", "Im Zitatverlauf vor"),
         ("command.reader.thread-info", "Thread overview", "Thread-Übersicht"),
@@ -274,7 +274,7 @@ internal static class CommandLabelCatalog
 
         // Short visible labels; full titles remain the tooltip/accessibility labels.
         ("command.reader.close.compact", "Close", "Schließen"),
-        ("command.reader.expand.compact", "Reader", "Reader"),
+        ("command.reader.expand.compact", "Reader", "Leseansicht"),
         ("command.gallery.open.compact", "Gallery", "Galerie"),
         ("command.window.fullscreen.compact", "Full screen", "Vollbild"),
         ("command.reader.history-back.compact", "Back", "Zurück"),

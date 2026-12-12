@@ -57,6 +57,7 @@ internal sealed record MediaPageLayout
     /// <summary>The width of the tag list in dip (<see cref="MeowChan.Config.MediaTagListWidthMinimum"/> to <see cref="MeowChan.Config.MediaTagListWidthMaximum"/>).</summary>
     internal int TagListWidth { get; init; } = MeowChan.Config.MediaTagListWidthDefault;
     internal int TagListHeight { get; init; } = MeowChan.Config.MediaTagListHeightDefault;
+    internal int? TagListFixedHeight { get; init; }
     internal bool TagListAtHorizontalEdge => TagListSide is MediaTagListSide.Top or MediaTagListSide.Bottom;
     internal bool HasSideTagList => TagList && !TagListAtHorizontalEdge;
     /// <summary>The row of the active filters (chips, "+ Filter", "Reset all").</summary>
@@ -82,6 +83,8 @@ internal sealed record MediaPageLayout
     {
         TagListWidth = Math.Clamp(TagListWidth, MeowChan.Config.MediaTagListWidthMinimum, MeowChan.Config.MediaTagListWidthMaximum),
         TagListHeight = Math.Clamp(TagListHeight, MeowChan.Config.MediaTagListHeightMinimum, MeowChan.Config.MediaTagListHeightMaximum),
+        TagListFixedHeight = TagListFixedHeight is { } fixedHeight
+            ? Math.Clamp(fixedHeight, MeowChan.Config.MediaTagListHeightMinimum, MeowChan.Config.MediaTagListHeightMaximum) : null,
         Caption = Caption & MediaTileCaption.All,
         TagListSide = Enum.IsDefined(TagListSide) ? TagListSide : MediaTagListSide.Left,
         TileSize = Enum.IsDefined(TileSize) ? TileSize : MediaTileSize.Medium,
@@ -103,19 +106,19 @@ internal sealed record MediaPageLayout
         {
             MediaLayoutPreset.BooruView => new MediaPageLayout
             {
-                TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, FilterChips = true, StatusLine = true,
+                TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TagListFixedHeight = own.TagListFixedHeight, FilterChips = true, StatusLine = true,
                 Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small, TileGap = own.TileGap,
                 Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             MediaLayoutPreset.GridWithSidebar => new MediaPageLayout
             {
-                TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, FilterChips = false,
+                TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TagListFixedHeight = own.TagListFixedHeight, FilterChips = false,
                 StatusLine = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium, TileGap = own.TileGap,
                 Panel = true, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             _ => Standard with
             {
-                TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TileGap = own.TileGap,
+                TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TagListFixedHeight = own.TagListFixedHeight, TileGap = own.TileGap,
                 Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             }
         };
@@ -171,7 +174,9 @@ internal sealed record MediaPageLayout
             SizeKey + "=" + self.TileSize switch { MediaTileSize.Small => "s", MediaTileSize.Large => "l", _ => "m" }
         };
         if (self.TagListHeight != MeowChan.Config.MediaTagListHeightDefault)
-            parts.Add(TagHeightKey + "=" + self.TagListHeight.ToString(CultureInfo.InvariantCulture));
+            parts.Add("tagmax=" + self.TagListHeight.ToString(CultureInfo.InvariantCulture));
+        if (self.TagListFixedHeight is { } fixedHeight)
+            parts.Add(TagHeightKey + "=" + fixedHeight.ToString(CultureInfo.InvariantCulture));
         if (!self.Panel) parts.Add(PanelKey + "=0");
         if (self.PanelSide != MediaPanelSide.Right) parts.Add(PanelSideKey + "=left");
         if (self.PanelWidth != MeowChan.Config.MediaPanelWidthDefault) parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
@@ -212,7 +217,10 @@ internal sealed record MediaPageLayout
                 case WidthKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int width):
                     layout = layout with { TagListWidth = Math.Clamp(width, MeowChan.Config.MediaTagListWidthMinimum, MeowChan.Config.MediaTagListWidthMaximum) };
                     break;
-                case TagHeightKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int height):
+                case TagHeightKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int fixedHeight):
+                    layout = layout with { TagListFixedHeight = Math.Clamp(fixedHeight, MeowChan.Config.MediaTagListHeightMinimum, MeowChan.Config.MediaTagListHeightMaximum) };
+                    break;
+                case "tagmax" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int height):
                     layout = layout with { TagListHeight = Math.Clamp(height, MeowChan.Config.MediaTagListHeightMinimum, MeowChan.Config.MediaTagListHeightMaximum) };
                     break;
                 case ChipsKey when TryBit(value, out bool chips): layout = layout with { FilterChips = chips }; break;

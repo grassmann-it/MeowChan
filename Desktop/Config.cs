@@ -719,7 +719,7 @@ namespace MeowChan
         internal const int MediaTagListWidthMinimum = 180;
         internal const int MediaTagListWidthMaximum = 480;
         internal const int MediaTagListHeightDefault = 200;
-        internal const int MediaTagListHeightMinimum = 160;
+        internal const int MediaTagListHeightMinimum = 72;
         internal const int MediaTagListHeightMaximum = 240;
         /// <summary>
         /// The media panel of the Media page (large medium beside the grid): its width in dip, set by dragging its edge or in Settings

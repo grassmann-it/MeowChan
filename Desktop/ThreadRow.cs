@@ -178,6 +178,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         ? Texts.T("status.catalogEndgameDetails", endgame.LastPage, TimestampText.Detail(endgame.ObservedAtUtc))
         : null;
     public double Completion { get; private set; }
+    public bool TransferPaused => _isPaused || Snapshot.Activity == ThreadActivity.Stopped;
     public int Queued { get; private set; }
     public int Active { get; private set; }
     public string QueuedDisplay => IsHistorical ? "—" : Queued.ToString(Texts.Culture);

@@ -341,7 +341,7 @@ internal static class BuiltInCatalog
         ("detail.boardSelection", "Selected boards ({0})", "Ausgewählte Boards ({0})"),
         ("detail.post", "Post", "Post"),
         ("detail.previewTabs", "Detail tabs", "Detailreiter"),
-        ("detail.postsTab", "Posts", "Posts"),
+        ("detail.postsTab", "Posts", "Beiträge"),
         ("detail.mediaTab", "Media", "Medien"),
         ("detail.recentPosts", "Recent posts", "Letzte Posts"),
         // MR-04: the keys of a reply's row and images (Space, Enter, Esc, Left, Right) are the {0}…{4} of these texts (InspectorPostKeys),

@@ -29,7 +29,7 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     /// <summary>The space the tag list keeps from the page edge (the sidebar's own margin); the column is this much wider than the list.</summary>
-    internal const double SidebarMargin = WorkspaceMetrics.Space8;
+    internal const double SidebarMargin = WorkspaceMetrics.Space12;
     /// <summary>The width of the drag handle between the tag list and the grid.</summary>
     internal const double HandleWidth = PanelResizeGrip.DockGap;
 
@@ -293,6 +293,15 @@ public sealed partial class MediaPage
         _tagHandle.AddHandler(PointerPressedEvent, (_, e) => { if (_layoutLocked) e.Handled = true; }, RoutingStrategies.Tunnel);
         _tagHandle.AddHandler(KeyDownEvent, (_, e) => { if (_layoutLocked) e.Handled = true; }, RoutingStrategies.Tunnel);
         _tagHandle.DragCompleted += (_, _) => CommitTagListSize();
+        _tagHandle.ResetRequested = () =>
+        {
+            if (!_layoutLocked && _tagStripShown && _layout.TagListFixedHeight.HasValue)
+                ApplyLayout(_layout with { TagListFixedHeight = null });
+        };
+        _tagSidebar.HorizontalExtentChanged += () =>
+        {
+            if (_layout.TagListAtHorizontalEdge && _plan is { TagList: true } plan) LayoutBody(plan);
+        };
         _tagHandle.KeyUp += (_, _) => CommitTagListSize();
         _panelHandle.Width = HandleWidth;
         _panelHandle.Orientation = Orientation.Vertical;
@@ -481,8 +490,14 @@ public sealed partial class MediaPage
             _layout.Panel && ShowPanelEmptyState && (_panelPlacement is MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom
                 || _panelPlacement == MediaSidebarPlacement.Auto
                     && !AdaptiveMediaDockRules.FitsOnSide(bodyWidth, nominalSideWidth, hardMinSideWidth, _panelDockState.WasOnSide)));
-        double tagStripHeight = plan.TagList && tagAtHorizontalEdge
-            ? Math.Min(_layout.TagListHeight, tagStripMaximum) : 0;
+        double tagStripHeight = 0;
+        if (plan.TagList && tagAtHorizontalEdge && tagStripMaximum > 0)
+        {
+            _tagSidebar.SetHorizontal(true);
+            var (header, tagContentWidth) = _tagSidebar.HorizontalExtent(bodyWidth - 2 * SidebarMargin);
+            tagStripHeight = TagStripHeight(tagContentWidth, _tagSidebar.Items.Count, header, _layout.TagListHeight,
+                _layout.TagListFixedHeight, tagStripMaximum);
+        }
         if (tagStripHeight > 0) availableVertical = Math.Max(1, availableVertical - tagStripHeight - AdaptiveMediaDockRules.GripHeight);
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
             panelEnabled: _layout.Panel,
@@ -552,14 +567,14 @@ public sealed partial class MediaPage
         _tagSidebar.Classes.Set(ToastHost.TopBarClass, _tagStripShown && plan.TagListSide == MediaTagListSide.Top);
         _tagSidebar.Classes.Set(ToastHost.BottomBarClass, _tagStripShown && plan.TagListSide == MediaTagListSide.Bottom);
         _tagSidebar.Margin = tagAtHorizontalEdge ? new Thickness(SidebarMargin, 0, SidebarMargin, 0)
-            : right ? new Thickness(0, 0, SidebarMargin, density.MediaGridGap)
-            : new Thickness(SidebarMargin, 0, 0, density.MediaGridGap);
+            : right ? new Thickness(0, 0, SidebarMargin, density.PageInset.Bottom)
+            : new Thickness(SidebarMargin, 0, 0, density.PageInset.Bottom);
 
         bool panelRight = PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right);
         int panelColumn = panelHorizontal ? 0 : (panelRight ? 2 : 0);
         int surfaceColumn = panelAtTop && !tagAtHorizontalEdge ? contentColumn : panelHorizontal ? 0 : (panelRight ? 0 : 2);
         // The handle owns the gap when the tag list adjoins the panel.
-        double edge = sideTagsShown && right == panelRight ? 0 : density.SpaceControlGap;
+        double edge = sideTagsShown && right == panelRight ? 0 : density.PageInset.Right;
         _panelEdge = edge;
         _appliedPanelWidth = panelOnSide ? panelColumns.PanelWidth : plan.PanelWidth;
 
@@ -567,14 +582,16 @@ public sealed partial class MediaPage
         HorizontalDockRows tracks = default;
         if (panelHorizontal)
         {
-            _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
+            double dockHeight = dockPlan.IsBottom && _panelWanted == null && _grid.Selection.Count == 0
+                ? Math.Min(dockPlan.BottomHeight, AdaptiveMediaDockRules.BottomHeightMinimum) : dockPlan.BottomHeight;
+            _panelDockState.AppliedBottomHeight = dockHeight;
             double minimum = Math.Min(contentMinimumHeight,
-                Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
-            if (panelAtTop) tracks = HorizontalDockRows.ApplyAbove(contentRows, 1, dockPlan.BottomHeight, minimum);
+                Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockHeight));
+            if (panelAtTop) tracks = HorizontalDockRows.ApplyAbove(contentRows, 1, dockHeight, minimum);
             else
             {
                 HorizontalDockRows.Restore(contentRows, 1);
-                tracks = HorizontalDockRows.Apply(contentRows, 1, atTop: false, dockPlan.BottomHeight, minimum);
+                tracks = HorizontalDockRows.Apply(contentRows, 1, atTop: false, dockHeight, minimum);
             }
         }
         else if (contentRows.Count > 2)
@@ -635,12 +652,12 @@ public sealed partial class MediaPage
         }
         // The handle supplies the whole gap between panes. Only the outside edges get an inset.
         bool leftBlock = sideTagsShown && !right || panelOnSide && !panelRight, rightBlock = sideTagsShown && right || panelOnSide && panelRight;
-        double leftInset = leftBlock ? 0 : density.SpaceControlGap;
-        double rightInset = rightBlock ? 0 : density.SpaceControlGap;
+        double leftInset = leftBlock ? 0 : density.PageInset.Left;
+        double rightInset = rightBlock ? 0 : density.PageInset.Right;
         Thickness dockMargin = panelAtTop
             ? new(SidebarMargin, density.SpacePageInset, SidebarMargin, 0)
-            : new(leftInset, 0, rightInset, density.SpaceControlGap);
-        surface.Margin = new Thickness(leftInset, 0, rightInset, panelHorizontal && !panelAtTop ? 0 : density.SpaceControlGap);
+            : new(leftInset, 0, rightInset, density.PageInset.Bottom);
+        surface.Margin = new Thickness(leftInset, 0, rightInset, panelHorizontal && !panelAtTop ? 0 : density.PageInset.Bottom);
         _panelAtBottom = panelHorizontal;
         _panelAtTop = panelAtTop;
         _panelCollapsed = dockPlan.CollapsedByWidth && !dockPlan.IsShown;
@@ -761,7 +778,7 @@ public sealed partial class MediaPage
             RowDefinition band = tagHost.RowDefinitions[Avalonia.Controls.Grid.GetRow(_tagSidebar)];
             int height = (int)Math.Round(band.Height.Value);
             if (Math.Abs(height - _appliedTagStripHeight) >= 1)
-                ApplyLayout(_layout with { TagListHeight = height });
+                ApplyLayout(_layout with { TagListFixedHeight = height });
             return;
         }
         double actual = tagHost.ColumnDefinitions[plan.TagListSide == MediaTagListSide.Right ? 2 : 0].ActualWidth - SidebarMargin;

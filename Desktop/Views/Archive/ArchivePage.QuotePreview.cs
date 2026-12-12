@@ -248,6 +248,18 @@ public partial class ArchivePage
         }
         // Another tab (Posts, Media, References) closes the preview of the one left.
         ArchiveContentTabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, ArchiveContentTabs)) CloseQuotePreview(); };
+        QuotePreviewPopup.Placement = PlacementMode.Custom;
+        QuotePreviewPopup.CustomPopupPlacementCallback = placement =>
+        {
+            if (_quotePreviewRow is not { } current || TopLevel.GetTopLevel(ReaderContentSurface) is not { } top
+                || ReaderContentSurface.TransformToVisual(top) is not { } transform) return;
+            Rect bounds = new Rect(ReaderContentSurface.Bounds.Size).TransformToAABB(transform)
+                .Intersect(ViewportToolTip.OverlayArea(top)).Deflate(new Thickness(QuotePreviewMediaRules.WindowMargin));
+            ViewportToolTip.PlacePassivePopup(placement, () =>
+            {
+                if (ReferenceEquals(_quotePreviewRow, current)) CloseQuotePreview();
+            }, bounds);
+        };
         Border card = QuotePreviewCard;
         // Keep the entire card hit-testable before its popup joins the resource tree.
         // SetCurrentValue preserves the dynamic theme binding for attachment/theme changes.
@@ -497,7 +509,6 @@ public partial class ArchivePage
         Panel host = QuotePreviewMediaHost;
         card.MaxWidth = QuotePreviewMediaRules.TextOnlyMaxWidth;
         card.MaxHeight = QuotePreviewMediaRules.TextOnlyMaxHeight;
-        QuotePreviewPopup.Placement = PlacementMode.Bottom;
         host.IsVisible = false;
         if (_quotePreviewMedia is not { } media) return;
         media.Clear();
@@ -509,12 +520,12 @@ public partial class ArchivePage
             media.ShowNote(Texts.T("archive.notSaved"));
             return;
         }
-        if (TopLevel.GetTopLevel(target) is not { } top || target.TranslatePoint(_quotePreviewArea.Width > 0 ? _quotePreviewArea.TopLeft : default, top) is not Point origin)
+        if (TopLevel.GetTopLevel(target) is not { } top
+            || target.TranslatePoint(_quotePreviewArea.Width > 0 ? _quotePreviewArea.TopLeft : default, ReaderContentSurface) is not Point origin)
         {
             host.IsVisible = false;
             return;
         }
-        Size window = top.ClientSize;
         Size viewport = ReaderContentSurface.Bounds.Size;
         Rect anchor = new(origin, _quotePreviewArea.Width > 0 ? _quotePreviewArea.Size : target.Bounds.Size);
         Thickness padding = card.Padding, border = card.BorderThickness;
@@ -524,11 +535,10 @@ public partial class ArchivePage
         host.IsVisible = false;
         QuotePreviewContent.Measure(new Size(QuotePreviewMediaRules.TextOnlyMaxWidth - chrome.Width, double.PositiveInfinity));
         double text = Math.Max(QuotePreviewContent.DesiredSize.Height, 48);
-        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(viewport, window, anchor, text, chrome);
+        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(viewport, viewport, anchor, text, chrome);
         if (!placed.HasRoom) return;
         host.IsVisible = true;
         card.MaxHeight = double.PositiveInfinity; // the width follows the medium's frame (FrameSized)
-        QuotePreviewPopup.Placement = placed.Below ? PlacementMode.Bottom : PlacementMode.Top;
         ArchiveAttachmentRow row = CreateAttachmentRow(_thread.Summary.Id, first, post, _mediaRead);
         media.Autoplay = QuotePreviewVideoAutoplay;
         media.Muted = QuotePreviewVideoMuted;

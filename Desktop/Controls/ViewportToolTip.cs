@@ -25,8 +25,8 @@ internal static class ViewportToolTip
     };
     public static readonly CustomPopupPlacementCallback PlaceInViewport = placement => Position(placement, limitToViewport: true);
 
-    internal static void PlacePassivePopup(CustomPopupPlacement placement, Action close) =>
-        Position(placement, preferAbove: true, close: close);
+    internal static void PlacePassivePopup(CustomPopupPlacement placement, Action close, Rect? bounds = null) =>
+        Position(placement, preferAbove: bounds == null, preferBeside: bounds != null, close: close, bounds: bounds);
 
     internal static Rect OverlayArea(TopLevel root) =>
         new Rect(root.ClientSize).Deflate(root.InsetsManager?.SafeAreaPadding ?? default);
@@ -90,13 +90,13 @@ internal static class ViewportToolTip
     }
 
     private static void Position(CustomPopupPlacement placement, bool preferAbove = false, bool preferBeside = false,
-        bool limitToViewport = false, Action? close = null)
+        bool limitToViewport = false, Action? close = null, Rect? bounds = null)
     {
         if (placement.Target is not Control target
             || TopLevel.GetTopLevel(target) is not { } root)
             return;
 
-        Rect area = AvailableArea(target, root);
+        Rect area = bounds ?? AvailableArea(target, root);
         if (limitToViewport && target.FindAncestorOfType<ScrollContentPresenter>() is { } viewport
             && viewport.TransformToVisual(root) is { } transform)
             area = area.Intersect(new Rect(viewport.Bounds.Size).TransformToAABB(transform));
@@ -127,7 +127,7 @@ internal static class ViewportToolTip
         placement.Offset = new Point(x - anchor.Center.X + placement.Deflate.Left + size.Deflate(placement.Deflate).Width / 2,
             y - anchor.Top + placement.Deflate.Top);
 
-        if (!fits || visibleAnchor.Width <= 0 || visibleAnchor.Height <= 0 || (limitToViewport && size.Width > area.Width))
+        if (!fits || visibleAnchor.Width <= 0 || visibleAnchor.Height <= 0 || ((limitToViewport || bounds != null) && size.Width > area.Width))
         {
             // The popup is in the middle of positioning. Close it after that call returns.
             Dispatcher.UIThread.Post(close ?? (() => ToolTip.SetIsOpen(target, false)), DispatcherPriority.Render);

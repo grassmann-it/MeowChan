@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
@@ -55,8 +56,8 @@ public sealed class DownloadsLayoutPolishTests
 
         XElement transfer = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Completion");
         Assert.Equal("{StaticResource Downloads.Table.NumericHeading}", (string?)transfer.Attribute("HeaderTemplate"));
-        XElement transferStack = transfer.Descendants(A + "StackPanel").First();
-        Assert.Equal("{StaticResource Workspace.Space.2}", (string?)transferStack.Attribute("Spacing"));
+        XElement transferBands = transfer.Descendants(A + "Grid").First();
+        Assert.Equal("5,Auto,2,3", (string?)transferBands.Attribute("RowDefinitions"));
 
         XElement threadId = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "ThreadNumber");
         Assert.Equal("112", (string?)threadId.Attribute("MinWidth"));
@@ -172,11 +173,19 @@ public sealed class DownloadsLayoutPolishTests
             }
             if (sort == "Completion")
             {
-                ProgressBar bar = Assert.Single(cell.GetVisualDescendants().OfType<ProgressBar>());
+                DownloadTransferBar bar = Assert.Single(cell.GetVisualDescendants().OfType<DownloadTransferBar>());
                 double barTop = bar.TranslatePoint(default, row)!.Value.Y;
                 double numbersBottom = numbers[0].TranslatePoint(new Point(0, numbers[0].Bounds.Height), row)!.Value.Y;
                 Assert.InRange(barTop - numbersBottom, 1, 3);
-                Assert.Equal(4, bar.Bounds.Height);
+                Assert.Equal(3, bar.Bounds.Height);
+                var (track, _) = DownloadTransferBar.Rectangles(bar.Bounds.Size, 1, 2)!.Value;
+                Point barRight = bar.TranslatePoint(track.BottomRight, grid)!.Value;
+                Point countRight = numbers[^1].TranslatePoint(new Point(numbers[^1].Bounds.Width, 0), grid)!.Value;
+                Assert.InRange(barRight.X - countRight.X, -1, 1);
+                var tableCell = bar.GetVisualAncestors().OfType<DataGridCell>().First();
+                Rect band = new(bar.TranslatePoint(default, tableCell)!.Value, bar.Bounds.Size);
+                Assert.InRange(band.Left, 11, 13);
+                Assert.InRange(tableCell.Bounds.Width - band.Right, 11, 13);
             }
         }
     });

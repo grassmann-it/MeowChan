@@ -217,7 +217,12 @@ internal sealed partial class BooruWorkbenchView
 
     internal void ConfigureTileHoverPreview(bool enabled, int delayMilliseconds = Config.TileHoverDelayMillisecondsDefault,
         int maximumEdgePixels = Config.TileHoverMaximumEdgePixelsDefault)
-        => _tileHoverPreview.Configure(enabled, delayMilliseconds, maximumEdgePixels);
+    {
+        _tileHoverPreview.Viewport = _resultScroll;
+        _tileHoverPreview.Configure(enabled, delayMilliseconds, maximumEdgePixels);
+        foreach (Control card in ResultCards)
+            if (card is ResultTile tile) tile.RefreshToolTip();
+    }
     internal void DismissTileHoverPreview() => _tileHoverPreview.Clear();
 
     /// <summary>The shell saves the view the person picked (the profile's <c>BooruPageView</c>).</summary>
@@ -565,7 +570,7 @@ internal sealed partial class BooruWorkbenchView
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false
         };
         AutomationProperties.SetAccessibilityView(bar, AccessibilityView.Raw);
-        ResultTile tile = new(postId, details, caption, bar, save, select)
+        ResultTile tile = new(postId, details, caption, bar, save, select, () => _tileHoverPreview.Enabled)
         {
             Name = "BooruResult:" + postId,
             Child = new Panel { Children = { preview, details, bar, actions } },
@@ -627,7 +632,7 @@ internal sealed partial class BooruWorkbenchView
         return caption;
     }
 
-    private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button save, CheckBox select) : Border
+    private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button save, CheckBox select, Func<bool> pictureHover) : Border
     {
         private string? _facts, _name, _help;
         private BooruTileInfo _info;
@@ -649,6 +654,7 @@ internal sealed partial class BooruWorkbenchView
             _name = name;
             _help = help;
             ViewportToolTip.SetLazyText(this, facts);
+            RefreshToolTip();
         }
 
         internal void SetInfo(BooruTileInfo info)
@@ -671,10 +677,11 @@ internal sealed partial class BooruWorkbenchView
             RefreshToolTip();
         }
 
-        private void RefreshToolTip()
+        internal void RefreshToolTip()
         {
             ToolTip.SetIsOpen(this, false);
-            ToolTip.SetTip(this, _info != BooruTileInfo.Off && _treatment == BooruPreviewTreatment.Show ? _facts : null);
+            string? tip = !pictureHover() && _info != BooruTileInfo.Off && _treatment == BooruPreviewTreatment.Show ? _facts : null;
+            ToolTip.SetTip(this, tip);
         }
     }
 

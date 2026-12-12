@@ -327,6 +327,9 @@
                 <Style Selector="TabControl.downloads-line-tabs TabItem:selected, TabControl.downloads-line-tabs TabItem:selected:pointerover">
                     <Setter Property="Background" Value="Transparent" />
                 </Style>
+                <Style Selector="DataGrid.downloads-table DataGridCell">
+                    <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.PageSide}" />
+                </Style>
                 <Style Selector="DataGrid.downloads-table DataGridColumnHeader:not(:pointerover):not(:pressed)">
                     <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
                     <Setter Property="BorderThickness" Value="0" />
@@ -358,9 +361,6 @@
                     <Setter Property="Fill" Value="{DynamicResource Workspace.Error}" />
                 </Style>
                 <Style Selector="TextBlock.downloads-status-text.error">
-                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
-                </Style>
-                <Style Selector="ProgressBar.downloads-transfer.error">
                     <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
                 </Style>
             </Grid.Styles>
@@ -576,10 +576,8 @@
                                                     Width="{StaticResource Downloads.Table.TransferWidth}" MinWidth="{StaticResource Downloads.Table.TransferMinWidth}" SortMemberPath="Completion">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.2}" ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
-                                            <!-- Balance the progress bar so the counters sit on the row's centre line. -->
-                                            <Border Height="{StaticResource Workspace.Space.4}" />
-                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                        <Grid RowDefinitions="5,Auto,2,3" VerticalAlignment="Center" ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
+                                            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <TextBlock Text="{Binding CompactStatus}" IsVisible="{Binding ShowCompactStatus}" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" Classes="muted compact-work-status" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding CompactStatus}" />
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center" ToolTip.Tip="{Binding Progress}" AutomationProperties.Name="{Binding SavedProgress}">
                                                     <TextBlock Text="{Binding CompletedMedia}" Classes="tnum" />
@@ -587,8 +585,11 @@
                                                     <TextBlock Text="{Binding SelectedMedia}" Classes="tnum" />
                                                 </StackPanel>
                                             </Grid>
-                                            <ProgressBar Classes="downloads-transfer" Classes.error="{Binding StatusDotError}" AutomationProperties.Name="{Binding Progress}" Value="{Binding Completion}" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
-                                        </StackPanel>
+                                            <controls:DownloadTransferBar Grid.Row="3" Name="DownloadsTransferBar" IsHitTestVisible="False"
+                                                                          AutomationProperties.AccessibilityView="Raw"
+                                                                          Done="{Binding CompletedMedia}" Total="{Binding SelectedMedia}" Paused="{Binding TransferPaused}"
+                                                                          Accent="{DynamicResource Workspace.Accent}" Muted="{DynamicResource Workspace.Muted}" />
+                                        </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -810,7 +811,7 @@
                                 <Setter Property="BorderThickness" Value="3,1,1,1" />
                             </Style>
                         </Grid.Styles>
-                        <Grid x:Name="InspectorHeader" Background="Transparent" ColumnDefinitions="*,Auto" Margin="12,0,8,0" MinHeight="34"
+                        <Grid x:Name="InspectorHeader" Background="Transparent" ColumnDefinitions="*,Auto" Margin="12,4,12,0" MinHeight="34"
                               AutomationProperties.Name="{Binding #InspectorHeading.Text}">
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized visually-hidden" Text="Details" />
                             <StackPanel Grid.Column="1" x:Name="InspectorHeaderButtons" Orientation="Horizontal" VerticalAlignment="Top">
@@ -1167,17 +1168,17 @@
                                 <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*" IsVisible="False">
                                     <TextBlock x:Name="InspectorPostNotice" Margin="12,4" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0" IsVisible="False">
-                                        <Grid x:Name="InspectorPostListHost" RowDefinitions="Auto,*">
+                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" RowDefinitions="0,0,*" IsVisible="False">
+                                        <Grid x:Name="InspectorPostListHost" Grid.Row="2" RowDefinitions="Auto,*">
                                             <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts downloads-posts"
                                                      KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
                                         </Grid>
-                                        <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
+                                        <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Row="1" Orientation="Horizontal" ResizeDirection="Rows"
                                                                  DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
-                                        <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
-                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" Grid.RowSpan="3" Grid.ColumnSpan="3" />
+                                        <Grid x:Name="InspectorSplitPane" IsVisible="False" ClipToBounds="True" />
+                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" Grid.RowSpan="3" />
                                     </Grid>
                                     <ItemsControl x:Name="InspectorPostLoading" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                                   Margin="12,8" AutomationProperties.AccessibilityView="Raw">
@@ -1336,7 +1337,7 @@
         <ContentControl Grid.Row="2" x:Name="SourcesPageHost" IsVisible="False" />
         <ContentControl Grid.Row="2" x:Name="TaggingPageHost" IsVisible="False" ClipToBounds="True" />
         </Grid>
-        <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar workspace-band footer-band" Padding="{StaticResource Workspace.Inset.WorkAreaSide}" Focusable="True">
+        <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar workspace-band footer-band" Padding="{DynamicResource Workspace.Inset.PageSide}" Focusable="True">
             <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
             <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Orientation="Horizontal"
                                               Spacing="{StaticResource Workspace.Space.4}" UseLayoutRounding="False" ClipToBounds="True"

@@ -544,7 +544,8 @@ public partial class MainWindow
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
         bool editGeometry = !_config.DownloadsLayoutLocked;
-        bool bottom = _downloadsDetailsAtBottom, stacked = InspectorSettingsStacked;
+        bool bottom = _downloadsDetailsAtBottom;
+        const bool stacked = true;
         bool editBottom = editGeometry && _config.ThreadPreviewPlacement is not (ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left);
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
         InspectorDetailTab startup = (InspectorDetailTab)InspectorStartupTabChoice.SelectedIndex;

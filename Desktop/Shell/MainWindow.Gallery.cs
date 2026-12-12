@@ -59,7 +59,7 @@ public partial class MainWindow
     private bool _galleryStartMissing;
     private bool _galleryAllVersions;
     private int _galleryResolvingRequest = -1;
-    private bool _galleryResultsScope;
+    private bool _galleryResultsScope, _galleryProviderScope;
     private readonly List<string> _galleryWarnings = new();
     private bool _gallerySuspended;
     // True while the gallery overlay actually covers the shell content (open, visible, not suspended for the reader).
@@ -360,7 +360,10 @@ public partial class MainWindow
         _gallery.AssociationRequested += entry =>
         {
             int position = _galleryEntries.FindIndex(item => item.EntryKey == entry.EntryKey);
-            if (position >= 0) { _galleryIndex = position; UpdateGalleryPosition(); }
+            if (position < 0 || _gallery is not { } gallery) return;
+            _galleryIndex = position;
+            UpdateGalleryPosition();
+            PresentGalleryEntryScope(gallery, entry);
         };
         _gallery.SavedVersionRequested += (previous, version) =>
         {
@@ -575,11 +578,13 @@ public partial class MainWindow
 
     private void UpdateGalleryScope()
     {
-        ResourceId? thread = _galleryThreads.FirstOrDefault() ?? _galleryEntries.FirstOrDefault()?.Key.Thread;
+        GalleryEntry? first = _galleryEntries.FirstOrDefault();
+        ResourceId? thread = first?.Key.Thread ?? _galleryThreads.FirstOrDefault();
         HashSet<BooruPostKey> providerPosts = new();
         if (!_galleryResultsScope)
             foreach (GalleryEntry entry in _galleryEntries)
                 if (BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var post)) providerPosts.Add(post);
+        _galleryProviderScope = providerPosts.Count > 0;
         int threadCount = providerPosts.Count == 0 ? 0 : _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count();
         // Downloaded provider posts are no chan thread: a window of them is named by its source, a mixed one is a result list.
         string scope = providerPosts.Count > 0
@@ -588,11 +593,28 @@ public partial class MainWindow
                 : Texts.T("gallery.results") + " · " + threadCount + " " + Texts.T("gallery.threads")
             : _galleryResultsScope
             ? Texts.T("gallery.results") + " · " + _galleryThreads.Count + " " + Texts.T("gallery.threads")
-            : Texts.T("gallery.thread") + " · " + (thread == null ? string.Empty
-                : thread.Source + " /" + thread.Board + "/ · " + thread.Thread);
-        if (_galleryThreadPositions is { Unavailable: > 0 } media)
-            scope += " · " + Texts.T("thread.media.unavailable", media.Unavailable);
-        _gallery?.SetScope(scope);
+            : GallerySourceScope(thread, first?.SourceTitle);
+        _gallery?.SetScope(scope + GalleryUnavailableScopeSuffix());
+    }
+
+    private void PresentGalleryEntryScope(GalleryViewer viewer, GalleryEntry entry)
+    {
+        if (!_galleryResultsScope && !_galleryProviderScope && !BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+            viewer.SetScope(GallerySourceScope(entry.Key.Thread, entry.SourceTitle) + GalleryUnavailableScopeSuffix());
+    }
+
+    private string GalleryUnavailableScopeSuffix() => _galleryThreadPositions is { Unavailable: > 0 } media
+        ? " · " + Texts.T("thread.media.unavailable", media.Unavailable) : string.Empty;
+
+    internal static string GallerySourceScope(ResourceId? thread, string? title)
+    {
+        if (thread == null) return string.Empty;
+        if (MeowChan.FolderSources.FolderSourceIdentity.IsFolderThread(thread))
+            return string.IsNullOrWhiteSpace(title) ? Texts.T("folderSource.media.unknown") : Texts.T("folderSource.media.board", title);
+        if (MeowChan.Import.ManualImportIdentity.IsImportThread(thread))
+            return string.IsNullOrWhiteSpace(title) ? string.Empty : Texts.T("import.media.tile", title);
+        return Texts.T("gallery.thread") + " · " + ThreadTitlePresentation.WithBoard(thread,
+            ThreadTitlePresentation.Display(thread, title));
     }
 
     private async Task ReadEmptyGalleryPostsAsync()
@@ -659,6 +681,7 @@ public partial class MainWindow
         UpdateGalleryPosition();
         CancelGalleryPreload(); // the user moved on: whatever was decoding around the previous image stops
         GalleryEntry entry = _galleryEntries[_galleryIndex];
+        PresentGalleryEntryScope(viewer, entry);
         Task showing = viewer.ShowAsync(entry, _galleryEntries, _galleryAssociationsRevision, _galleryCancellation.Token);
         // Stage the published favorite state with the rest of the selected medium’s metadata.
         if (ReferenceEquals(_gallery, viewer) && _galleryIndex < _galleryEntries.Count && _galleryEntries[_galleryIndex].EntryKey == entry.EntryKey)

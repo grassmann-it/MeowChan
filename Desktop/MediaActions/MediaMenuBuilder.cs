@@ -81,6 +81,7 @@ internal static class MediaMenuBuilder
             items.Add(info);
         }
         ContextMenu menu = existingMenu ?? (keyboard ? new(new KeyboardMenuInteraction()) : new());
+        menu.Classes.Add("media-action-menu");
         menu.ItemsSource = items;
         session.Invalidated += () =>
         {
@@ -156,7 +157,9 @@ internal static class MediaMenuBuilder
         item.Click += (_, _) => RetireIfStale(session);
         // A disabled item must still say why, so its tooltip is shown on the disabled control as well.
         ToolTip.SetShowOnDisabled(item, true);
-        if (entry.Checked is { } isChecked)
+        if (entry.Action == MediaMenuAction.Favorite)
+            item.Icon = CommandBindings.IconFromKey(entry.Checked == true ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart);
+        else if (entry.Checked is { } isChecked)
         {
             item.ToggleType = MenuItemToggleType.CheckBox;
             item.IsChecked = isChecked;
