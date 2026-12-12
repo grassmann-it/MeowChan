@@ -32,6 +32,7 @@ internal static class PopupToggle
 
     internal static void Present(Button button, bool open)
     {
+        if (open && ToolTip.GetIsOpen(button)) ToolTip.SetIsOpen(button, false);
         button.Classes.Set("popup-open", open);
         AutomationProperties.SetItemStatus(button, Texts.T(open ? "shortcuts.group.expanded" : "shortcuts.group.collapsed"));
     }

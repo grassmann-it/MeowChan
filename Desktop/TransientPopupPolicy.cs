@@ -47,6 +47,13 @@ internal static class TransientPopupPolicy
         {
             if (Tips.TryGetValue(anchor, out var previous)) { Tips.Remove(anchor); previous.Dispose(); }
             if (!change.GetNewValue<bool>() || !ToolTip.GetIsOpen(anchor)) return;
+            // Some buttons also use popup-open for an active filter with its flyout closed.
+            if (anchor.Classes.Contains("popup-open") && TopLevel.GetTopLevel(anchor)?.OpenedPopups.Any(popup =>
+                    popup.IsOpen && popup.Child is not ToolTip && ReferenceEquals(popup.PlacementTarget, anchor)) == true)
+            {
+                ToolTip.SetIsOpen(anchor, false);
+                return;
+            }
             // These anchors can use Avalonia's tooltip service, but cannot take a TransientHover lease.
             if (!anchor.IsEffectivelyEnabled || TopLevel.GetTopLevel(anchor) is PopupRoot
                 || anchor.FindAncestorOfType<OverlayPopupHost>() != null) return;
