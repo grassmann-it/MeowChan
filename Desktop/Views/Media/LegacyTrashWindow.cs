@@ -152,6 +152,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         {
             Name = "LegacyTrashDetailScroll",
             ClipToBounds = true,
+            MaxHeight = 280,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new StackPanel
@@ -249,7 +250,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         }
         _pendingHint.IsVisible = _showPending && _pending.SelectedItem != null;
         _detailCard.IsVisible = entry != null || _purgeUnavailable.IsVisible || _pendingHint.IsVisible;
-        _detailRow.Height = _detailCard.IsVisible ? GridLength.Star : new GridLength(0);
+        _detailRow.Height = _detailCard.IsVisible ? GridLength.Auto : new GridLength(0);
         UpdatePreviewForSelection(entry);
         UpdateActions();
     }
