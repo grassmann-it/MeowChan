@@ -209,6 +209,9 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(star);
         QuickTagPopover popup = await ReadyAsync();
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popup.Surface);
+        Assert.False(string.IsNullOrWhiteSpace(surface.TargetLabel));
+        Assert.Contains(surface.TargetLabel.Trim(), surface.Title.Text);
+        Assert.Equal(surface.Title.Text, ToolTip.GetTip(surface.Title));
         if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
         {
             AssertDockPopup(popup.Frame, star, sidebar, sidebar.PopupHeader, 320);

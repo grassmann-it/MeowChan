@@ -62,6 +62,45 @@ public sealed class MediaStageContractTests
             Assert.True(bar.RateAndTag!.IsTabStop);
             Assert.True(bar.RateAndTag.Bounds.Width >= 28);
             Assert.Contains(MediaLabelText.Name("blue"), Avalonia.Automation.AutomationProperties.GetItemStatus(bar.RateAndTag));
+            bar.RateAndTag.IsVisible = false;
+            Assert.False(bar[MediaStageSlot.ColorLabel]!.IsVisible);
+        });
+
+    [Fact]
+    public void SideAccordionRestoresOnlyItsLastChoiceAfterHorizontalInfoAndHiding() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            ReaderMediaSidebar sidebar = new();
+            MediaSectionPreferences saved = new() { TagsExpanded = true, FileExpanded = true };
+            sidebar.ConfigureStageSections(saved, value => saved = value);
+            var picture = new Border();
+            var bar = new MediaStageBar("Accordion");
+            var stage = sidebar.PlaceStageSections(picture, bar, sidebar.CreatePostSection());
+            var sections = stage.Sections.Sections;
+            foreach (var section in sections) section.Present(() => new Border { Height = 64 });
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1080 - DockStageMetrics.HeaderHeight));
+            Assert.Equal(992, picture.Bounds.Height);
+            Assert.False(stage.Sections.IsVisible);
+            sidebar.ToggleInfoPanel();
+            Assert.DoesNotContain(sections, s => s.Expanded);
+            foreach (var section in sections)
+            {
+                section.Header.IsChecked = true;
+                Assert.Same(section, Assert.Single(sections, s => s.Expanded));
+                Assert.Equal(section.Kind, saved.OpenSection);
+            }
+            stage.Horizontal = true;
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(1900, 382));
+            Assert.All(sections, s => Assert.True(s.Expanded));
+            Assert.Equal(MediaInfoSectionKind.File, saved.OpenSection);
+            stage.Horizontal = false;
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1032));
+            Assert.Equal(575, picture.Bounds.Height);
+            sidebar.ToggleInfoPanel();
+            Assert.False(saved.InfoVisible);
+            Assert.DoesNotContain(sections, s => s.Expanded);
+            sidebar.ToggleInfoPanel();
+            Assert.Equal(MediaInfoSectionKind.File, Assert.Single(sections, s => s.Expanded).Kind);
         });
 
     [Fact]

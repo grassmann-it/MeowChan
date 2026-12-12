@@ -889,6 +889,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal void UseStageEditor(Control? labels)
     {
         _stageEditor = true;
+        RefreshTexts();
         Input.PlaceholderText = Texts.T("tags.filter.add");
         var body = (Grid)_flow.Content!;
         body.Children.Remove(_upper);
@@ -1499,7 +1500,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         TagCoverage coverage = _session.Coverage();
         if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
         else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
-        _title.Text = _dockChrome ? QuickTagPopover.DockHeading : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
+        _title.Text = _dockChrome && !_stageEditor ? QuickTagPopover.DockHeading
+            : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         bool hasSuggestions = _shown.Count > 0;
         _stripEmpty.IsVisible = _showSectionField == null && !hasSuggestions && !AwaitingFirstTarget;

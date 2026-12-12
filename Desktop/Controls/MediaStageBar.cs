@@ -81,6 +81,7 @@ internal sealed class MediaStageBar : Panel
         });
         _colorButton.Content = _labelDot;
         _colorButton.Bind(IsEnabledProperty, button.GetObservable(IsEnabledProperty));
+        _colorButton.Bind(IsVisibleProperty, button.GetObservable(IsVisibleProperty));
         Attach(MediaStageSlot.ColorLabel, _colorButton);
         _colorButton.Width = DockStageMetrics.CompactControl;
         button.AddHandler(PointerPressedEvent, (_, _) => FocusLabel = false, RoutingStrategies.Tunnel);
