@@ -395,6 +395,7 @@ public partial class MainWindow
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
+        FitPausedThreadStatus(_session.Projection.IsPaused, relocalize: true);
         FitThreadCounters(ThreadsDataGrid.Bounds.Width);
         LocalizeDownloadsColumnsButton();
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
@@ -502,6 +503,30 @@ public partial class MainWindow
     }
 
     private bool _statusColumnVisible;
+
+    private bool? _statusWidthPaused;
+    private double _statusMinimum;
+
+    // The grid measures Auto against its empty header before the restored rows arrive.
+    // Reserve the common pause message until the session resumes, even on a cold start.
+    private void FitPausedThreadStatus(bool paused, bool relocalize = false)
+    {
+        if (!relocalize && _statusWidthPaused == paused) return;
+        var column = ThreadsDataGrid.Columns.FirstOrDefault(c => c.SortMemberPath == nameof(ThreadRow.Status));
+        if (column == null) return;
+        if (_statusWidthPaused == null) _statusMinimum = column.MinWidth;
+        _statusWidthPaused = paused;
+        double minimum = _statusMinimum;
+        if (paused && column.Width.IsAuto)
+        {
+            TextBlock label = new() { Text = Texts.T("work.watching") + " · " + Texts.T("work.paused"),
+                FontSize = ThreadsDataGrid.FontSize, FontFamily = ThreadsDataGrid.FontFamily };
+            label.Measure(Size.Infinity);
+            // Cell padding, dot and icon/text gap.
+            minimum = Math.Clamp(Math.Ceiling(label.DesiredSize.Width) + 40, minimum, column.MaxWidth);
+        }
+        column.MinWidth = minimum;
+    }
 
     // The transfer column supplies the status only when the dedicated column is hidden.
     private void InitializeStatusColumnRedundancy()

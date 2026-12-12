@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Localization;
 using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
@@ -100,6 +101,23 @@ public sealed class DownloadsLayoutPolishTests
                 status.ActualWidth - watchingWidth + 1);
             Assert.All(label.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
             Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            return Task.CompletedTask;
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
+
+    [Theory]
+    [InlineData("de", 1380)]
+    [InlineData("en", 1920)]
+    public void RestoredPausedRowsFitBeforeTheFirstDockResize(string language, double width) =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            BooruReviewTestPlatform.Resize(fixture.Window, width);
+            fixture.SetSessionPaused(true);
+            fixture.ShowThreads([ThreadStatusPresenterTests.Entry(1)]);
+            fixture.Layout();
+            var label = Assert.Single(fixture.Threads.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Classes.Contains("downloads-status-text"));
+            Assert.Contains(Texts.T("work.paused"), label.Text);
+            Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
             return Task.CompletedTask;
         }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
 

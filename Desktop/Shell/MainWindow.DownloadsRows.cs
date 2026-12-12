@@ -55,6 +55,7 @@ public partial class MainWindow
         UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
         RefreshEarlyDownloadsControls();
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
+        FitPausedThreadStatus(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
         RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
