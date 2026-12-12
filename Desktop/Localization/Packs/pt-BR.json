@@ -3,6 +3,13 @@
   "code": "pt-BR",
   "nativeName": "Português (Brasil) (Untested)",
   "strings": {
+    "media.copy-md5": "Copiar MD5",
+    "settings.form.columnsWidth": "Largura mínima para formulários em duas colunas",
+    "settings.form.columnsWidth.hint": "Usa duas colunas a partir desta largura da janela. Padrão {0} DIP. Mínimo {1} DIP. Máximo {2} DIP.",
+    "media.menu.group.copy": "Copiar",
+    "media.menu.group.show": "Abrir / mostrar",
+    "media.menu.group.search": "Pesquisar",
+    "media.menu.group.thread": "Tópico / filtro",
     "mediaTrash.deleteAction": "Excluir permanentemente…",
     "mediaTrash.purgeFile": "Excluir permanentemente {0} ({1})?",
     "mediaTrash.purgeOnlyProtected": "Todos os arquivos verificados estão protegidos.",

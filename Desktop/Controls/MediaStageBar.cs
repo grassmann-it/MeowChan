@@ -55,7 +55,7 @@ internal sealed class MediaStageBar : Panel
     private MediaInfoSections? _details;
     private Ellipse? _labelDot;
     private Ellipse? _compactLabelDot;
-    private TextBlock? _tagCount;
+    private TextBlock? _tagCount, _colorCaption;
 
     internal void AttachDetails(MediaInfoSections sections)
     {
@@ -79,11 +79,21 @@ internal sealed class MediaStageBar : Panel
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
         });
-        _colorButton.Content = _labelDot;
+        _colorCaption = new TextBlock
+        {
+            Name = _part + "ColorLabelText", TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" }
+        };
+        _colorButton.Content = new Grid
+        {
+            ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4,
+            Children = { _labelDot, _colorCaption }
+        };
+        Grid.SetColumn(_colorCaption, 1);
         _colorButton.Bind(IsEnabledProperty, button.GetObservable(IsEnabledProperty));
         _colorButton.Bind(IsVisibleProperty, button.GetObservable(IsVisibleProperty));
         Attach(MediaStageSlot.ColorLabel, _colorButton);
-        _colorButton.Width = DockStageMetrics.CompactControl;
+        _colorButton.Width = 68;
         button.AddHandler(PointerPressedEvent, (_, _) => FocusLabel = false, RoutingStrategies.Tunnel);
         button.AddHandler(KeyDownEvent, (_, _) => FocusLabel = false, RoutingStrategies.Tunnel);
         _tagCount = new TextBlock
@@ -118,8 +128,9 @@ internal sealed class MediaStageBar : Panel
         _labelDot.Fill = _compactLabelDot!.Fill = color == null ? Brushes.Transparent : MediaLabelText.Brush(this, color);
         _labelDot.StrokeThickness = _compactLabelDot.StrokeThickness = color == null ? 1 : 0;
         _tagCount.Text = count is > 0 ? count.Value.ToString(Texts.Culture) : null;
-        string label = Texts.T("media.rating.accessibleValue", Texts.T("media.filter.label"),
-            color == null ? Texts.T("media.label.none") : MediaLabelText.Name(color));
+        string caption = color == null ? Texts.T("media.label.none") : MediaLabelText.Name(color);
+        if (_colorCaption != null) _colorCaption.Text = color == null ? null : caption;
+        string label = Texts.T("media.rating.accessibleValue", Texts.T("media.filter.label"), caption);
         AutomationProperties.SetName(_colorButton!, label);
         ToolTip.SetTip(_colorButton!, label);
         string? help = count.HasValue ? Texts.T("media.sections.tags") + " · " + count.Value.ToString("N0", Texts.Culture) : null;
@@ -581,7 +592,8 @@ internal sealed class MediaStageBar : Panel
             MenuItem info = new()
             {
                 Tag = MediaInfoSections.InfoKey, Header = Texts.T(MediaInfoSections.InfoKey),
-                ToggleType = MenuItemToggleType.CheckBox, IsChecked = _details.InfoVisible
+                ToggleType = MenuItemToggleType.CheckBox, IsChecked = _details.InfoVisible,
+                Icon = CommandBindings.NamedIcon("info")
             };
             info.Click += (_, _) => { if (current()) _details.ToggleInfo(); };
             items.Add(info);
@@ -611,7 +623,8 @@ internal sealed class MediaStageBar : Panel
             bool compactTags = availableSize.Width < 360;
             _compactLabelDot.IsVisible = compactTags;
             _tagCount.IsVisible = !compactTags;
-            tags.Width = compactTags ? Control : TagActionWidth;
+            tags.Width = compactTags ? Control : availableSize.Width < 400 ? 40 : TagActionWidth;
+            if (_colorButton != null) _colorButton.Width = availableSize.Width < 480 ? 44 : 68;
         }
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
         if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
@@ -632,8 +645,8 @@ internal sealed class MediaStageBar : Panel
     private double SlotWidth(MediaStageSlot slot, double starWidth) => slot switch
     {
         MediaStageSlot.Rating => _stars.Length * starWidth,
-        MediaStageSlot.ColorLabel => DockStageMetrics.CompactControl + WorkspaceMetrics.Space8,
-        MediaStageSlot.Rate when _details != null => _compactLabelDot?.IsVisible == true ? Control : TagActionWidth,
+        MediaStageSlot.ColorLabel => (_colorButton?.Width ?? DockStageMetrics.CompactControl) + WorkspaceMetrics.Space4,
+        MediaStageSlot.Rate when _details != null => RateAndTag?.Width ?? TagActionWidth,
         MediaStageSlot.View or MediaStageSlot.Save => Math.Max(DockStageMetrics.StagePrimaryActionMinimumWidth,
             Math.Max(this[MediaStageSlot.View]?.DesiredSize.Width ?? 0, this[MediaStageSlot.Save]?.DesiredSize.Width ?? 0)),
         _ => Control
@@ -689,7 +702,7 @@ internal sealed class MediaStageBar : Panel
             double length = SlotWidth(slot, starWidth);
             if (slot < MediaStageSlot.More)
             {
-                double inset = slot == MediaStageSlot.ColorLabel ? WorkspaceMetrics.Space8 : 0;
+                double inset = slot == MediaStageSlot.ColorLabel ? WorkspaceMetrics.Space4 : 0;
                 control.Arrange(new Rect(x + inset, top, length - inset, Control));
                 x += length;
             }

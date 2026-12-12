@@ -3,6 +3,13 @@
   "code": "it",
   "nativeName": "Italiano (Untested)",
   "strings": {
+    "media.copy-md5": "Copia MD5",
+    "settings.form.columnsWidth": "Soglia per i moduli a due colonne",
+    "settings.form.columnsWidth.hint": "Usa due colonne a partire da questa larghezza della finestra. Predefinito {0} DIP. Minimo {1} DIP. Massimo {2} DIP.",
+    "media.menu.group.copy": "Copia",
+    "media.menu.group.show": "Apri / mostra",
+    "media.menu.group.search": "Cerca",
+    "media.menu.group.thread": "Discussione / filtro",
     "mediaTrash.deleteAction": "Elimina definitivamente…",
     "mediaTrash.purgeFile": "Eliminare definitivamente {0} ({1})?",
     "mediaTrash.purgeOnlyProtected": "Tutti i file controllati sono protetti.",

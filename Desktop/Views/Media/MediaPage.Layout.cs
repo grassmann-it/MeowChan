@@ -67,6 +67,7 @@ public sealed partial class MediaPage
     private bool _panelHasItems = true;
     private bool ShowPanelEmptyState => _tiles.Count > 0;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
+    private bool _emptyPanelHeightAdjusted;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private readonly AdaptiveMediaDockState _panelDockState = new();
     private bool _panelAtBottom, _panelCollapsedByHeight;
@@ -494,9 +495,9 @@ public sealed partial class MediaPage
         if (plan.TagList && tagAtHorizontalEdge && tagStripMaximum > 0)
         {
             _tagSidebar.SetHorizontal(true);
-            var (header, tagContentWidth) = _tagSidebar.HorizontalExtent(bodyWidth - 2 * SidebarMargin);
+            var (header, tagContentWidth, tagInset) = _tagSidebar.HorizontalExtent(bodyWidth - 2 * SidebarMargin);
             tagStripHeight = TagStripHeight(tagContentWidth, _tagSidebar.Items.Count, header, _layout.TagListHeight,
-                _layout.TagListFixedHeight, tagStripMaximum);
+                _layout.TagListFixedHeight, tagStripMaximum, tagInset);
         }
         if (tagStripHeight > 0) availableVertical = Math.Max(1, availableVertical - tagStripHeight - AdaptiveMediaDockRules.GripHeight);
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
@@ -578,12 +579,23 @@ public sealed partial class MediaPage
         _panelEdge = edge;
         _appliedPanelWidth = panelOnSide ? panelColumns.PanelWidth : plan.PanelWidth;
 
+        // A horizontal dock keeps its page inset inside the allocated track.
+        double dockWidth = Math.Max(0, bodyWidth - (sideTagsShown && !panelAtTop ? width + SidebarMargin + HandleWidth : 0)
+            - (sideTagsShown && !right ? 0 : density.PageInset.Left)
+            - (sideTagsShown && right ? 0 : density.PageInset.Right));
         RowDefinitions contentRows = content.RowDefinitions;
         HorizontalDockRows tracks = default;
         if (panelHorizontal)
         {
-            double dockHeight = dockPlan.IsBottom && _panelWanted == null && _grid.Selection.Count == 0
-                ? Math.Min(dockPlan.BottomHeight, AdaptiveMediaDockRules.BottomHeightMinimum) : dockPlan.BottomHeight;
+            double dockHeight = dockPlan.BottomHeight;
+            if (_panelWanted == null && _grid.Selection.Count == 0)
+            {
+                double inset = panelAtTop ? density.SpacePageInset : density.PageInset.Bottom;
+                double measured = (_panel?.MeasureEmptyDockHeight(dockWidth) ?? 0) + inset;
+                double compact = Math.Max(AdaptiveMediaDockRules.BottomHeightMinimum, Math.Ceiling(measured));
+                double requested = _emptyPanelHeightAdjusted || _panelDockState.DragBottomHeight.HasValue ? dockHeight : compact;
+                dockHeight = Math.Min(Math.Max(compact, requested), AdaptiveMediaDockRules.MaximumBottomHeight(availableVertical, contentMinimumHeight));
+            }
             _panelDockState.AppliedBottomHeight = dockHeight;
             double minimum = Math.Min(contentMinimumHeight,
                 Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockHeight));
@@ -685,8 +697,7 @@ public sealed partial class MediaPage
             Avalonia.Controls.Grid.SetRowSpan(panel, panelHorizontal ? 1 : 2);
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
             Avalonia.Controls.Grid.SetColumnSpan(panel, panelAtTop ? 3 : 1);
-            double tagListRoom = sideTagsShown && !panelAtTop ? width + SidebarMargin + HandleWidth : 0;
-            panel.SetDockPlacement(panelHorizontal, Math.Max(0, bodyWidth - tagListRoom - leftInset - rightInset));
+            panel.SetDockPlacement(panelHorizontal, dockWidth);
             panel.BorderThickness = default;
             panel.IsVisible = panelShown;
             if (panelShown && !wasVisible)

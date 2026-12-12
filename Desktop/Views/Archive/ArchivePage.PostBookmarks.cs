@@ -16,6 +16,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Persistence;
 
 namespace MeowChan;
@@ -361,7 +362,7 @@ public partial class ArchivePage
                 reason: textAnchor == null ? Texts.T("bookmarks.textSelectionUnavailable") : null);
         }
         AddPostFilterMenuItems(builder, row);
-        return builder.Build()!;
+        return new ContextMenu { ItemsSource = MediaMenuBuilder.GroupRows(builder.ComposeItems()) };
     }
 
     private string? SelectedReaderPostLink() =>

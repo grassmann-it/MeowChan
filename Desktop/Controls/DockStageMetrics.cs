@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 
@@ -38,6 +39,17 @@ internal static class DockStageMetrics
 
     internal static double InfoSlotHeight(double free) =>
         System.Math.Min(free, System.Math.Max(StageSlotMinimum, System.Math.Round(free * StageInfoShare)));
+
+    internal static double UpdateSideAspect(double previous, double? aspect)
+    {
+        if (aspect is not double ratio || !double.IsFinite(ratio) || ratio <= 0) return previous;
+        if (ratio < (previous > 0 ? 1.08 : 1.16)) return 0;
+        return previous > 0 && Math.Abs(ratio / previous - 1) < 0.1 ? previous : ratio;
+    }
+
+    internal static double SidePictureHeight(double width, double available, double landscapeAspect) =>
+        landscapeAspect > 0 ? Math.Clamp(Math.Ceiling(width / landscapeAspect), Math.Min(StageSlotMinimum, available), available)
+            : available;
 
     // A stacked divider stores the picture share of the body below the header.
     // The controls and grip occupy their own space, outside the picture.

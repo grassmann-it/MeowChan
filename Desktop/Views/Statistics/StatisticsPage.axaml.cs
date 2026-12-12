@@ -203,22 +203,23 @@ public partial class StatisticsPage : UserControl, IDisposable
         SetHeader(StatisticsGrid.Columns[2], "stats.col.session");
         SetHeader(StatisticsGrid.Columns[3], "stats.col.today");
         SetRetainedHeader(_last?.RetentionDays ?? Config.StatsRetentionDaysDefault);
-        SetHeader(StatisticsGrid.Columns[5], "stats.col.diskWritten");
-        SetHeader(StatisticsGrid.Columns[6], "stats.col.diskRead");
-        SetHeader(StatisticsGrid.Columns[7], "stats.col.requests");
+        SetHeader(StatisticsGrid.Columns[5], "stats.col.diskWritten", shortKey: "stats.header.write");
+        SetHeader(StatisticsGrid.Columns[6], "stats.col.diskRead", shortKey: "stats.header.read");
+        SetHeader(StatisticsGrid.Columns[7], "stats.col.requests", shortKey: "stats.metric.requests");
         SetHeader(StatisticsGrid.Columns[8], "stats.col.errors");
     }
 
     // The number of days decides the form ("1 day", "30 days").
     private void SetRetainedHeader(int days) => SetHeaderText(StatisticsGrid.Columns[4], Texts.Count("stats.col.retained", days), left: false);
 
-    private static void SetHeader(DataGridColumn column, string key, bool left = false) => SetHeaderText(column, Texts.T(key), left);
+    private static void SetHeader(DataGridColumn column, string key, bool left = false, string? shortKey = null) =>
+        SetHeaderText(column, Texts.T(key), left, shortKey == null ? null : Texts.T(shortKey));
 
-    private static void SetHeaderText(DataGridColumn column, string text, bool left)
+    private static void SetHeaderText(DataGridColumn column, string text, bool left, string? shortText = null)
     {
-        column.Header = new TextBlock
+        column.Header = new TrimTipTextBlock
         {
-            Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Text = shortText ?? text, FixedTip = text,
             TextAlignment = left ? Avalonia.Media.TextAlignment.Left : Avalonia.Media.TextAlignment.Right,
             HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center

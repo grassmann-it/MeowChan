@@ -3,6 +3,13 @@
   "code": "ko",
   "nativeName": "한국어 (Untested)",
   "strings": {
+    "media.copy-md5": "MD5 복사",
+    "settings.form.columnsWidth": "양식 두 열 표시 기준 너비",
+    "settings.form.columnsWidth.hint": "창 너비가 이 값 이상이면 양식을 두 열로 표시합니다. 기본값 {0} DIP. 최솟값 {1} DIP. 최댓값 {2} DIP.",
+    "media.menu.group.copy": "복사",
+    "media.menu.group.show": "열기 / 표시",
+    "media.menu.group.search": "검색",
+    "media.menu.group.thread": "스레드 / 필터",
     "mediaTrash.deleteAction": "영구 삭제…",
     "mediaTrash.purgeFile": "{0}({1})을(를) 영구 삭제할까요?",
     "mediaTrash.purgeOnlyProtected": "검토한 파일은 모두 보호되어 있습니다.",

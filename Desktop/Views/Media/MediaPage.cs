@@ -2322,7 +2322,7 @@ public sealed partial class MediaPage : UserControl
                 or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException) { }
             archivePostReason = archivePost == null ? MediaMenuReasons.ProviderPost : null;
             if (Current() && menu.IsOpen)
-                foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(item => item.Tag is "booru.media.openPost" or "booru.media.copyPost"))
+                foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu).Where(item => item.Tag is "booru.media.openPost" or "booru.media.copyPost"))
                     CommandBindings.Refresh(item);
         }
 
@@ -2341,7 +2341,7 @@ public sealed partial class MediaPage : UserControl
                 or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
             { externalReason = fileReason = MediaMenuReasons.NotSaved; }
             if (Current() && menu.IsOpen)
-                foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+                foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu))
                     if (Equals(item.Tag, "media.open-external") || fileReason != null
                         && model.Items.Any(entry => entry.Group < 3 && Equals(entry.Id, item.Tag)))
                         CommandBindings.Refresh(item);

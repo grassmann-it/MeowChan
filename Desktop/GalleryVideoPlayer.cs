@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -40,7 +41,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private readonly Image _softwareVideo = new() { Name = "GallerySoftwareVideo", MinHeight = NativeMinimumHeight, Stretch = Avalonia.Media.Stretch.Uniform };
     // Status and time belong to the themed transport below the black media viewport.
     private readonly TextBlock _status = new TextBlock { Name = "GalleryVideoStatus", Margin = new Thickness(0, 4, 0, 0), TextWrapping = Avalonia.Media.TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text") }.MetaText();
-    private readonly TextBlock _time = new TextBlock { Name = "GalleryVideoTime", MinWidth = 76, TextAlignment = Avalonia.Media.TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted") }.MetaText();
+    private readonly TextBlock _time = new TextBlock { Name = "GalleryVideoTime", TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted") }.MetaText();
     private readonly Button _playPause = new() { Name = "GalleryVideoPlayPause", Classes = { "media-control", "media-play" }, Width = 32, Height = 32, [!TemplatedControl.CornerRadiusProperty] = PillRadiusExtension.ForControl(), Padding = new Thickness(4) }; // GL5b: 32 like every other control of the bar (was 40)
     private readonly ToggleButton _mute = new() { Name = "GalleryVideoMute", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(8) };
     private readonly ToggleButton _loop = new() { Name = "GalleryVideoLoop", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(8) };
@@ -48,7 +49,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     // 0.25×–4× (VideoRates.Choices). Every medium starts at 1×.
     private readonly Button _speed = new() { Name = "GalleryVideoSpeed", Classes = { "media-control" }, MinWidth = 44, Height = 32,
         Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly GalleryTransportSlider _seek = new() { Name = "GalleryVideoSeek", Classes = { "media-slider" }, Minimum = 0, Maximum = 1000, MinWidth = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
+    private readonly GalleryTransportSlider _seek = new() { Name = "GalleryVideoSeek", Classes = { "media-slider" }, Minimum = 0, Maximum = 1000, Height = 32, VerticalAlignment = VerticalAlignment.Center };
     private readonly GalleryVolumeSlider _volume = new() { Name = "GalleryVideoVolume", Classes = { "media-slider" }, Minimum = 0, Maximum = 100, Value = 70, Width = 80, Height = 32, VerticalAlignment = VerticalAlignment.Center };
     // Opaque backing for both LibVLC's native child and the software path.
     // The native transport overlay remains a separate, transparent top-level.
@@ -594,39 +595,12 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             slider.Resources["SliderThumbWidth"] = 12d;
             slider.Resources["SliderThumbHeight"] = 12d;
         }
-        // One row: ▶ · time · seek (with the A–B marks) · speed · repeat · A·B · next frame · volume · full screen · ⋯.
-        StackPanel secondary = _secondary;
-        secondary.Children.Add(_speed); secondary.Children.Add(_loop); secondary.Children.Add(_abLoopButton);
-        secondary.Children.Add(_frameStep); secondary.Children.Add(_volumeHost);
-        secondary.Children.Add(_fullscreen); secondary.Children.Add(_playerMenuButton);
-        Grid timeline = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
-        timeline.Children.Add(_time);
-        Grid seekTrack = new();
-        seekTrack.Children.Add(_seek); seekTrack.Children.Add(_seekMarks);
-        timeline.Children.Add(seekTrack); Grid.SetColumn(seekTrack, 1);
+        var seekTrack = new Grid { Name = "GalleryVideoTimeline", Children = { _seek, _seekMarks } };
+        _secondary.Children.Add(_volumeHost);
+        _transportBar = new InlineVideoBarPanel(_playPause, _seek, _time, _mute,
+            extras: new(seekTrack, _secondary, _speed, _fullscreen, _playerMenuButton), compactTime: RenderTransportTime) { Name = InlineTransportName };
         InitializeTransportExtras();
-        Grid controls = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
-        controls.Children.Add(_playPause);
-        controls.Children.Add(timeline); Grid.SetColumn(timeline, 1);
-        controls.Children.Add(secondary); Grid.SetColumn(secondary, 2);
-        // A narrow post-context pane gets two deliberate rows, never a loosely
-        // wrapping button pile: the timeline above, ▶ and every other control below.
-        bool compact = false;
-        _transportPanel.SizeChanged += (_, _) =>
-        {
-            bool nextCompact = _transportPanel.Bounds.Width < CompactTransportWidth;
-            if (compact == nextCompact) return;
-            compact = nextCompact;
-            controls.RowDefinitions = new RowDefinitions(compact ? "Auto,Auto" : "Auto");
-            controls.RowSpacing = compact ? 4 : 0;
-            Grid.SetRow(timeline, 0); Grid.SetColumn(timeline, compact ? 0 : 1); Grid.SetColumnSpan(timeline, compact ? 3 : 1);
-            Grid.SetRow(_playPause, compact ? 1 : 0);
-            Grid.SetRow(secondary, compact ? 1 : 0);
-        };
-        StackPanel transport = new();
-        transport.Children.Add(controls);
-        transport.Children.Add(_status);
-        _transportPanel.Child = transport;
+        _transportPanel.Child = new StackPanel { Children = { _transportBar, _status } };
         // Seek, time, volume and playback form one reserved surface. Its dynamic
         // resources follow open-window theme changes without touching playback.
         InitializeViewTransform();
@@ -1335,10 +1309,19 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private void RenderTime()
     {
         long position = _timeline.DisplayPosition;
-        _time.Text = FormatVideoTime(position) + " / " + (_length > 0 ? FormatVideoTime(_length) : "–:––");
+        RenderTransportTime(_transportBar.UsesCompactTime);
         _updatingSeek = true;
         try { _seek.Value = _length > 0 ? Math.Clamp(position * 1000d / _length, 0, 1000) : 0; }
         finally { _updatingSeek = false; }
+    }
+
+    private void RenderTransportTime(bool compact)
+    {
+        string elapsed = FormatVideoTime(_timeline.DisplayPosition);
+        string full = elapsed + " / " + (_length > 0 ? FormatVideoTime(_length) : "–:––");
+        _time.Text = compact ? elapsed : full;
+        AutomationProperties.SetName(_time, full);
+        ToolTip.SetTip(_time, compact ? full : null);
     }
 
     private void SeekToInitialPlaybackPosition()

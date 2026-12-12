@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -147,7 +148,8 @@ public sealed partial class MediaPage
         try
         {
             var dialog = new MediaAlbumsDialog(store, selection, ResolveAlbumAsync, lifetime.Token,
-                readThreadTitle: ReadMediaThreadTitleAsync);
+                readThreadTitle: ReadMediaThreadTitleAsync, tileAppearance: TileAppearance,
+                thumbnail: LoadAlbumThumbnailAsync, privacy: LocalPreviewPolicy.Get(this));
             _activeAlbumDialog = dialog;
             using CancellationTokenRegistration close = lifetime.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {
@@ -190,6 +192,14 @@ public sealed partial class MediaPage
             _activeAlbumDialog = null;
             _albumLifetime = null;
         }
+    }
+
+    internal Task<Avalonia.Media.Imaging.Bitmap?> LoadAlbumThumbnailAsync(MediaLibraryTile tile, CancellationToken token)
+    {
+        if (tile.Entry.Presence != MediaLibraryPresence.Present || BooruPreviewTreatmentForTile(tile) != BooruPreviewTreatment.Show)
+            return Task.FromResult<Avalonia.Media.Imaging.Bitmap?>(null);
+        return Task.Run(async () => AllowsThumbnail(tile, waitForProfile: true) == true
+            ? await LoadThumbnailAsync(tile, token).ConfigureAwait(false) : null, token);
     }
 
     internal async Task<IReadOnlyList<MediaAlbumResolvedMember>> ResolveAlbumAsync(SavedMediaAlbum album, CancellationToken token)

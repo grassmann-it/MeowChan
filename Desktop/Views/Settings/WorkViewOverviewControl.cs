@@ -72,6 +72,8 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         if (IsOverviewLoaded) return;
         _description = Wrap("");
         _description.Classes.Add("workspace-help");
+        _description.MaxWidth = 720;
+        _description.HorizontalAlignment = HorizontalAlignment.Left;
         _pageLabel = Wrap("");
         _pageLabel.Classes.Add("workspace-field-label");
         // Polish 05.12.: a fixed 220 under its label. Stretch with MaxWidth 220 centred the box in its wider star column, 80 dip right of "Page".
@@ -119,7 +121,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         });
         _table.Columns.Add(new DataGridTemplateColumn
         {
-            Width = new DataGridLength(2, DataGridLengthUnitType.Star), MinWidth = 0,
+            Width = new DataGridLength(2, DataGridLengthUnitType.Star), MinWidth = 220,
             Header = T("workview.overview.element"), HeaderTemplate = HeaderTemplate(),
             CellTemplate = new FuncDataTemplate<WorkViewOverview.Row>((row, _) => row == null ? null : new OverviewCell(this, row, null), supportsRecycling: false)
         });
@@ -128,7 +130,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
             var column = new DataGridTemplateColumn
             {
                 Header = WorkViewOverview.ViewLabel(view), HeaderTemplate = HeaderTemplate(),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 0,
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 76,
                 CellTemplate = new FuncDataTemplate<WorkViewOverview.Row>((row, _) => row == null ? null : new OverviewCell(this, row, view), supportsRecycling: false)
             };
             _headers.Add(view, column);
@@ -383,7 +385,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         internal OverviewCell(WorkViewOverviewControl owner, WorkViewOverview.Row row, WorkView? view)
         {
             _owner = owner; _row = row; _view = view;
-            TextWrapping = TextWrapping.Wrap; Margin = new Thickness(WorkspaceMetrics.Space4); MinWidth = 0;
+            TextWrapping = TextWrapping.Wrap; Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4); MinWidth = 0;
             AttachedToVisualTree += (_, _) => { _owner._cells.Add(this); Refresh(); };
             DetachedFromVisualTree += (_, _) => _owner._cells.Remove(this);
             Refresh();

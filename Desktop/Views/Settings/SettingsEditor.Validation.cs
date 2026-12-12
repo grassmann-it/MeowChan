@@ -273,6 +273,8 @@ public partial class SettingsEditor
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> NumericFields()
     {
+        yield return (SettingsColumnsWidthInput, SettingsColumnsWidth, SettingsColumnsWidthLabel, "DIP",
+            Config.SettingsColumnsWidthMinimum, Config.SettingsColumnsWidthMaximum, true);
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
         foreach (var field in ToastNumericFields()) yield return field;
         foreach (var field in SystemNotificationNumericFields()) yield return field;

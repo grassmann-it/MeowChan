@@ -63,6 +63,46 @@ public sealed class MediaAlbumKeyboardTests
             }
         });
 
+    [Fact]
+    public void TheMemberGridVirtualizesFiveHundredEntriesAndKeepsMissingMembersSelectable() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+            MediaAlbumStore store = new(lease);
+            MediaLibraryEntry[] entries = Enumerable.Range(1, 520).Select(index => MediaTagCountsTests.Entry(index)).ToArray();
+            MediaAlbumMemberKey[] keys = entries.Select(entry => MediaAlbumMemberKey.Of(entry)!.Value).ToArray();
+            await store.CreateAsync(await store.ReadAsync(), "Album", keys);
+            var dialog = new MediaAlbumsDialog(store, [],
+                (album, token) => Task.FromResult(MediaAlbumResolver.Resolve(album, entries[1..], token: token)),
+                CancellationToken.None);
+            Window owner = new();
+            owner.Show();
+            try
+            {
+                _ = DialogWindow.ShowActiveDialogAsync<MediaAlbumOpenRequest?>(dialog, owner);
+                ListBox members = dialog.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "MediaAlbumsMembers");
+                await BooruTestSupport.WaitAsync(() => members.ItemCount == keys.Length && members.ContainerFromIndex(0) != null,
+                    "initial members");
+                Assert.IsType<MeowChan.Desktop.MediaTilePanel>(members.ItemsPanelRoot);
+                Assert.InRange(members.GetRealizedContainers().Count(), 1, 60);
+                Assert.Null(Assert.IsType<MediaAlbumResolvedMember>(members.SelectedItem).Tile);
+                members.SelectedIndex = keys.Length - 1;
+                members.ScrollIntoView(members.SelectedIndex);
+                ContextGestures.Settle(dialog);
+                Assert.Equal(keys[^1], Assert.IsType<MediaAlbumResolvedMember>(members.SelectedItem).Key);
+                Assert.NotNull(members.ContainerFromIndex(members.SelectedIndex));
+                Assert.Null(members.ContainerFromIndex(0));
+                Assert.InRange(members.GetRealizedContainers().Count(), 1, 60);
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+                owner.Close();
+            }
+        });
+
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]

@@ -141,6 +141,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         FactsFlyout.Hide();
         _isBottomDock = atBottom;
+        _emptyState.DockHorizontal = atBottom;
         if (_sectionLayout != null) _sectionLayout.Horizontal = atBottom;
         _mediaPostDock?.SetBottom(atBottom);
         _bottomDockWidth = bottomWidth;
@@ -149,6 +150,11 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
         RevealBars();
     }
+
+    internal double MeasureEmptyDockHeight(double width) => _emptyState.MeasureDockHeight(
+        Math.Max(0, width - Padding.Left - Padding.Right - BorderThickness.Left - BorderThickness.Right))
+        + (_dockStageHeader ? DockStageMetrics.HeaderHeight : _dockedHead.Bounds.Height)
+        + Padding.Top + Padding.Bottom + BorderThickness.Top + BorderThickness.Bottom;
 
     internal bool UsesHorizontalContentLayout => _horizontalContentApplied;
 
@@ -211,6 +217,12 @@ internal sealed partial class ReaderMediaSidebar
     internal void ToggleDetails()
     {
         RevealBars();
+        if (_sections != null && CanExposeStageSections && !_isBottomDock && SideStageAspect() is > 1.16)
+        {
+            ToggleInfoPanel();
+            InfoToggle.IsChecked = InfoVisible;
+            return;
+        }
         if (!_postWithoutMedia && _fileName.Length > 0)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
@@ -826,7 +838,9 @@ internal sealed partial class ReaderMediaSidebar
             overlay = ReferenceEquals(_headBar.Parent, _overlayLayer);
         Panel head = overlay ? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
-        Panel foot = _horizontalContentApplied ? _bottomColumns : dockFoot ? _layout : _overlayLayer;
+        MediaStageLayout? sideEditor = _keepInlineEditor && !_isBottomDock && dockFoot ? _sectionLayout : null;
+        Panel foot = _horizontalContentApplied ? _bottomColumns : (Panel?)sideEditor ?? (dockFoot ? _layout : _overlayLayer);
+        if (_keepInlineEditor && _sectionLayout != null) _sectionLayout.SideEditor = sideEditor == null ? null : _details;
         bool moveHead = _headBar.Parent != head;
         bool moveDetails = _details.Parent != foot;
         Control? focused = null;

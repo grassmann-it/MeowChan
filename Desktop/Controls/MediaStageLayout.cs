@@ -14,7 +14,7 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Keeps the picture, transport and action bar mounted while laying out the dock contents.</summary>
 internal sealed class MediaStageLayout : Panel
 {
-    private readonly MediaInfoSections _sections;
+    private readonly MediaInfoSections? _sections;
     private readonly Control _picture;
     private readonly MediaStageBar _bar;
     private readonly PanelResizeGrip _grip = new()
@@ -24,29 +24,36 @@ internal sealed class MediaStageLayout : Panel
     };
     private bool _horizontal;
     private int _pictureWidth;
-    private double _dragStart;
+    private double _dragStart, _sideAspect, _editorHeight;
+    internal Func<double?>? PictureAspect { get; set; }
+    internal Func<bool>? TransportVisible { get; set; }
+    internal Control? SideEditor { get; set; }
 
-    internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections sections)
+    internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null)
     {
         _picture = picture;
         _bar = bar;
         _sections = sections;
         _grip.IsVisible = false;
-        Children.AddRange([picture, _overlayBackground, bar, _grip, sections]);
-        sections.PresentationChanged += InvalidateMeasure;
+        Children.AddRange([picture, _overlayBackground, bar, _grip]);
+        if (sections != null)
+        {
+            Children.Add(sections);
+            sections.PresentationChanged += InvalidateMeasure;
+            sections.PointerEntered += (_, _) => UpdateOverlay();
+            sections.PointerExited += (_, _) => UpdateOverlay();
+            foreach (MediaInfoSection section in sections.Sections)
+                section.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == IsVisibleProperty) InvalidateMeasure();
+                };
+        }
         PointerEntered += (_, _) => UpdateOverlay();
         PointerExited += (_, _) => UpdateOverlay();
-        sections.PointerEntered += (_, _) => UpdateOverlay();
-        sections.PointerExited += (_, _) => UpdateOverlay();
         bar.PropertyChanged += (_, e) =>
         {
             if (e.Property == IsKeyboardFocusWithinProperty) UpdateOverlay();
         };
-        foreach (MediaInfoSection section in sections.Sections)
-            section.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty) InvalidateMeasure();
-            };
         _grip.ResizeStarted = () => _dragStart = picture.Bounds.Width;
         _grip.ResizeMoved = delta => SetPictureWidth(_dragStart + delta);
         _grip.ResizeCompleted = () => PictureWidthChanged?.Invoke(_pictureWidth);
@@ -65,7 +72,7 @@ internal sealed class MediaStageLayout : Panel
         Localize();
     }
 
-    internal MediaInfoSections Sections => _sections;
+    internal MediaInfoSections Sections => _sections!;
     private readonly Border _overlayBackground = new()
     {
         Opacity = 0.8, IsHitTestVisible = false, IsVisible = false,
@@ -81,13 +88,14 @@ internal sealed class MediaStageLayout : Panel
             if (_obscured == value) return;
             _obscured = value;
             UpdateOverlay();
+            InvalidateMeasure();
         }
     }
 
     internal void UpdateOverlay()
     {
         // Opacity preserves the tab sequence even when the pointer leaves the dock.
-        bool visible = !_overlay || !Obscured && (IsPointerOver && !_sections.IsPointerOver
+        bool visible = !_overlay || !Obscured && (IsPointerOver && _sections?.IsPointerOver != true
             || _bar.IsKeyboardFocusWithin || _bar.TagEditorOpen);
         _bar.Opacity = visible ? 1 : 0;
         _bar.IsHitTestVisible = visible;
@@ -133,10 +141,19 @@ internal sealed class MediaStageLayout : Panel
     private (Rect Picture, Rect Bar, Rect Sections, Rect Grip) BoundsFor(Size size)
     {
         double band = _bar.IsVisible ? DockStageMetrics.BandHeight : 0;
-        if (!_sections.Horizontal)
+        if (_sections?.Horizontal != true)
         {
-            double free = DockStageMetrics.StageSlotHeight(size.Height, band);
-            double height = _sections.IsVisible && !_overlay ? DockStageMetrics.InfoSlotHeight(free) : free;
+            double free = _overlay ? size.Height : Math.Max(0, size.Height - band);
+            if (SideEditor?.IsVisible == true)
+            {
+                double available = Math.Max(0, free - Math.Min(_editorHeight, free / 2));
+                double fitted = DockStageMetrics.SidePictureHeight(size.Width, available, _sideAspect);
+                return (new Rect(0, 0, size.Width, fitted), new Rect(0, fitted, size.Width, band),
+                    new Rect(0, fitted + band, size.Width, free - fitted), default);
+            }
+            bool landscape = !Horizontal && _sideAspect > 0;
+            double height = landscape ? DockStageMetrics.SidePictureHeight(size.Width, free, _sideAspect)
+                : _sections?.IsVisible == true && !_overlay ? DockStageMetrics.InfoSlotHeight(free) : free;
             double width = Horizontal ? Math.Min(size.Width, 640) : size.Width;
             double y = _overlay ? Math.Max(0, height - band) : height;
             return (new Rect(0, 0, size.Width, height), new Rect((size.Width - width) / 2, y, width, band),
@@ -159,18 +176,28 @@ internal sealed class MediaStageLayout : Panel
     {
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
-        _overlay = size.Height < DockStageMetrics.StageOverlayBelow;
+        _sideAspect = DockStageMetrics.UpdateSideAspect(_sideAspect, PictureAspect?.Invoke());
+        _overlay = _sections != null && size.Height < DockStageMetrics.StageOverlayBelow && TransportVisible?.Invoke() != true;
         _bar.Classes.Set("stage-overlay", _overlay);
         UpdateOverlay();
-        _sections.IsVisible = _sections.InfoVisible && _bar.IsVisible;
-        _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
-            && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
+        if (_sections != null)
+        {
+            _sections.IsVisible = _bar.IsVisible && (_sections.InfoVisible || !Horizontal && _sideAspect > 0 && !Obscured);
+            _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
+                && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
+        }
+        if (SideEditor is { IsVisible: true } editor)
+        {
+            editor.Measure(new Size(size.Width, double.PositiveInfinity));
+            _editorHeight = editor.DesiredSize.Height;
+        }
         var bounds = BoundsFor(size);
         _picture.Measure(bounds.Picture.Size);
         _overlayBackground.Measure(bounds.Bar.Size);
         _bar.Measure(bounds.Bar.Size);
         _grip.Measure(bounds.Grip.Size);
-        _sections.Measure(bounds.Sections.Size);
+        _sections?.Measure(bounds.Sections.Size);
+        SideEditor?.Measure(bounds.Sections.Size);
         return size;
     }
 
@@ -181,7 +208,8 @@ internal sealed class MediaStageLayout : Panel
         _overlayBackground.Arrange(bounds.Bar);
         _bar.Arrange(bounds.Bar);
         _grip.Arrange(bounds.Grip);
-        _sections.Arrange(bounds.Sections);
+        _sections?.Arrange(bounds.Sections);
+        SideEditor?.Arrange(bounds.Sections);
         return finalSize;
     }
 }

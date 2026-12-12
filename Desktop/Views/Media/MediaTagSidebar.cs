@@ -40,6 +40,7 @@ internal sealed class MediaTagSidebar : UserControl
     /// RU "Количество | Имя") side by side.
     /// </summary>
     private const double SharedHeadWidth = 224;
+    private const double MaximumHorizontalHeadWidth = 320;
 
     // Narrow-window sweep: the title shares the head with the order box in a list that can be 180 dip narrow; trimmed, its full text is the tooltip.
     private readonly TextBlock _title = new TrimTipTextBlock { Name = "MediaTagSidebarTitle", Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center };
@@ -61,6 +62,12 @@ internal sealed class MediaTagSidebar : UserControl
     private readonly Border _searchGap = ToolbarGap();
     private readonly Border _narrowSortGap = ToolbarGap();
     private readonly Border _body;
+    private readonly Grid _layout = new()
+    {
+        RowDefinitions = new RowDefinitions("Auto,Auto,*"),
+        [!Grid.RowSpacingProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutSpaceControlGap)
+    };
+    private readonly Panel _listArea;
     private readonly HashSet<MediaTagGroup> _showAll = new();
     private readonly HashSet<MediaTagGroup> _collapsed = new();
     private MediaTagCountResult? _counts;
@@ -85,16 +92,19 @@ internal sealed class MediaTagSidebar : UserControl
     internal event Action? CloseRequested;
     internal event Action? HorizontalExtentChanged;
 
-    internal (double ChromeHeight, double ContentWidth) HorizontalExtent(double width)
+    internal (double HeadHeight, double ContentWidth, double Inset) HorizontalExtent(double width)
     {
         Thickness padding = _body.Padding;
         double contentWidth = Math.Max(0, width - padding.Left - padding.Right);
-        Size max = new(contentWidth, double.PositiveInfinity);
+        Size max = new(Math.Min(contentWidth, MaximumHorizontalHeadWidth), double.PositiveInfinity);
         _head.Measure(max);
-        _status.Measure(max);
-        double gap = ((Grid)_body.Child!).RowSpacing;
-        return (padding.Top + padding.Bottom + _head.DesiredSize.Height + 2 * gap
-            + (_status.IsVisible ? _status.DesiredSize.Height : 0), contentWidth);
+        _status.Measure(new Size(_head.DesiredSize.Width, double.PositiveInfinity));
+        _close.Measure(new Size(contentWidth, double.PositiveInfinity));
+        double gap = _layout.ColumnSpacing;
+        return (Math.Max(_close.DesiredSize.Height, _head.DesiredSize.Height
+                + (_status.IsVisible ? _layout.RowSpacing + _status.DesiredSize.Height : 0)),
+            Math.Max(0, contentWidth - _head.DesiredSize.Width - _close.DesiredSize.Width - 2 * gap),
+            padding.Top + padding.Bottom);
     }
 
     internal ListBox List => _list;
@@ -148,22 +158,21 @@ internal sealed class MediaTagSidebar : UserControl
         _head.Children.Add(_narrowSortGap);
         _head.Children.Add(_sort);
         _head.Children.Add(_search);
-        Grid.SetColumn(_close, 4);
-        _head.Children.Add(_close);
         _close.Click += (_, _) => CloseRequested?.Invoke();
-        Grid layout = new()
-        {
-            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
-            [!Grid.RowSpacingProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutSpaceControlGap)
-        };
-        layout.Children.Add(_head);
-        layout.Children.Add(_status); Grid.SetRow(_status, 1);
-        Panel listArea = new() { Children = { _list, _empty } };
-        Grid.SetRow(listArea, 2);
-        layout.Children.Add(listArea);
+        _close.VerticalAlignment = VerticalAlignment.Top;
+        _layout.Children.Add(_head);
+        _layout.Children.Add(_status); Grid.SetRow(_status, 1);
+        _listArea = new Panel { Children = { _list, _empty } };
+        Grid.SetRow(_listArea, 2);
+        _layout.Children.Add(_listArea);
+        _layout.Children.Add(_close);
+        KeyboardNavigation.SetTabIndex(_sort, 0);
+        KeyboardNavigation.SetTabIndex(_search, 1);
+        KeyboardNavigation.SetTabIndex(_list, 2);
+        KeyboardNavigation.SetTabIndex(_close, 3);
         _body = new Border
         {
-            Child = layout, Classes = { "workspace-section-flush" },
+            Child = _layout, Classes = { "workspace-section-flush" },
             [!Border.PaddingProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage)
         };
         Content = _body;
@@ -245,28 +254,21 @@ internal sealed class MediaTagSidebar : UserControl
         _list.ItemsPanel = horizontal ? ColumnsPanel : SidePanel;
         _title.Text = Texts.T(horizontal ? "media.toolbar.tagsLabel" : "media.tags.title");
         _close.IsVisible = horizontal;
-        _searchGap.IsVisible = !horizontal;
         _narrowSortGap.IsVisible = false;
+        _head.MaxWidth = horizontal ? MaximumHorizontalHeadWidth : double.PositiveInfinity;
         _head.ColumnDefinitions[0].Width = horizontal ? GridLength.Auto : GridLength.Star;
         _head.ColumnDefinitions[1].Width = GridLength.Auto;
-        if (horizontal)
-        {
-            _head.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(3, GridUnitType.Star)) { MaxWidth = 320 });
-            _head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            _head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        }
-        else
-        {
-            _head.ColumnDefinitions.RemoveAt(4);
-            _head.ColumnDefinitions.RemoveAt(3);
-            _head.ColumnDefinitions.RemoveAt(2);
-        }
+        _search.MinWidth = horizontal ? ColumnWidth : 0;
+        _sort.HorizontalAlignment = HorizontalAlignment.Right;
+        _layout.ColumnDefinitions = horizontal ? new ColumnDefinitions("Auto,*,Auto") : new ColumnDefinitions();
+        _layout.ColumnSpacing = horizontal ? WorkspaceMetrics.Space8 : 0;
+        Grid.SetColumn(_listArea, horizontal ? 1 : 0);
+        Grid.SetRow(_listArea, horizontal ? 0 : 2);
+        Grid.SetRowSpan(_listArea, horizontal ? 3 : 1);
+        Grid.SetColumn(_close, horizontal ? 2 : 0);
         Grid.SetRow(_sort, 0);
         Grid.SetColumn(_sort, 1);
         Grid.SetColumnSpan(_sort, 1);
-        Grid.SetRow(_search, horizontal ? 0 : 2);
-        Grid.SetColumn(_search, horizontal ? 2 : 0);
-        Grid.SetColumnSpan(_search, horizontal ? 1 : 2);
         if (focus != null) RestoreDockFocus(focus);
         else if (_list.SelectedItem is MediaTagListItem selected)
             Dispatcher.UIThread.Post(() =>

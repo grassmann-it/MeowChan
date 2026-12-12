@@ -18,6 +18,13 @@ internal sealed partial class ReaderMediaSidebar
     private bool _keyboardPictureFocus;
     private (string? Medium, double Aspect)? _dockPosterAspect;
 
+    private double? SideStageAspect() =>
+        _sectionsObscured || LocalPreviewPolicy.Get(this)?.IsActive == true
+            || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur
+            || PictureIsStale || _fileName.Length == 0 ? null
+        : _pictureKind == MediaBadgeKind.Video ? _videoSize is { Height: > 0 } video ? (double)video.Width / video.Height : DockPosterAspect
+        : _bitmap is { PixelSize.Height: > 0 } ? BottomPictureAspect() : null;
+
     internal double? DockPosterAspect => _dockPosterAspect is { } poster && poster.Medium == _mediumKey
         ? poster.Aspect : null;
 
@@ -25,6 +32,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_dockStage) return;
         _dockStage = true;
+        Grid.SetRowSpan(_emptyState, 1);
         // The card inset is a dynamic resource binding that a plain value does not end: the theme put the 8 DIP inset back once the
         // stage was attached (the Media stage then began at 56 instead of directly under its 48 DIP header). A new local binding
         // replaces it for good.
@@ -36,6 +44,7 @@ internal sealed partial class ReaderMediaSidebar
         _placeholder.Background = null;
         _card[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         _frame.Background = Brushes.Transparent;
+        _image.StretchDirection = StretchDirection.DownOnly;
         FocusAdorner = _frame.FocusAdorner = null;
         _stageFocus = new DockPictureChrome(() => PictureIsStale ? null : PictureOverlayAspect(), fillPicture: true)
         {
@@ -61,6 +70,10 @@ internal sealed partial class ReaderMediaSidebar
         _videoRow.Margin = new Thickness(WorkspaceMetrics.Space8);
         _videoRow.ZIndex = 3;
         _frame.Children.Add(_videoRow);
+        _videoRow.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) _sectionLayout?.InvalidateMeasure();
+        };
         if (!_frameOnly || _stageFacts)
         {
             _header.RemoveInfoAction(InfoToggle);

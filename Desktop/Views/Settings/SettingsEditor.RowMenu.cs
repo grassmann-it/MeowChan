@@ -98,6 +98,7 @@ public partial class SettingsEditor
     {
             new(VideoHardwareDecodingInput.Name!, config => SelectedVideoDecoding?.Value == config.VideoHardwareDecoding,
                 config => SelectVideoDecoding(config.VideoHardwareDecoding)),
+            Number(SettingsColumnsWidthInput, () => SettingsColumnsWidth, value => SettingsColumnsWidth = value, config => config.SettingsColumnsWidth),
             Number(RecheckTimerInput, () => RecheckTimer, value => RecheckTimer = value, config => config.RecheckTimer),
             Flag(AdaptiveRecheckEnabledInput, () => AdaptiveRecheckEnabled, value => AdaptiveRecheckEnabled = value, config => config.AdaptiveRecheckEnabled),
             Number(AdaptiveRecheckStartSecondsInput, () => AdaptiveRecheckStartSeconds, value => AdaptiveRecheckStartSeconds = value, config => config.AdaptiveRecheckStartSeconds),

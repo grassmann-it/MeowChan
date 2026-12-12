@@ -10,9 +10,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -34,11 +36,8 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> _resolve;
     private readonly CancellationToken _lifetime;
     private readonly bool _membershipOnly;
-    private readonly ListBox _albums = new()
-    {
-        ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((item, _) => Label(item?.Name))
-    };
-    private readonly ListBox _members = new();
+    private readonly ListBox _albums = new();
+    private readonly MountedListBox _members = new();
     private readonly TextBlock _status = Label(null);
     private readonly WorkspaceEmptyState _albumsEmpty = WorkspaceEmptyState.Create("MediaAlbumsEmpty", Texts.T("media.albums.empty"),
         sentenceName: "MediaAlbumsEmptyText");
@@ -87,13 +86,57 @@ internal sealed class MediaAlbumsDialog : Window
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
         CancellationToken lifetime, bool membershipOnly = false,
-        Func<MediaLibraryEntry, CancellationToken, Task<string?>>? readThreadTitle = null)
+        Func<MediaLibraryEntry, CancellationToken, Task<string?>>? readThreadTitle = null,
+        MediaTileAppearance? tileAppearance = null,
+        Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? thumbnail = null,
+        LocalPreviewPolicy? privacy = null)
     {
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
         _membershipOnly = membershipOnly;
+        MediaTileAppearance appearance = tileAppearance ?? MediaTileMetrics.Standard;
+        if (privacy != null)
+        {
+            IDisposable preview = privacy.AttachTo(this);
+            Closed += (_, _) => preview.Dispose();
+        }
+        _albums.ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((album, _) =>
+        {
+            if (album == null) return Label(null);
+            Grid row = new() { ColumnDefinitions = new("64,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+            row.Children.Add(new AlbumThumbnail(48, async token =>
+            {
+                if (thumbnail == null || album.Members.Count == 0) return null;
+                var first = (await _resolve(album with { Members = [album.Members[0]] }, token)).FirstOrDefault();
+                return first is { Tile: { } tile } && CanPlay(first) ? await thumbnail(tile, token) : null;
+            }, _lifetime));
+            TextBlock count = new() { Text = album.Members.Count.ToString("N0", Texts.Culture), Classes = { "workspace-meta", "tnum" } };
+            StackPanel caption = new()
+            {
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Children = { Label(album.Name), count }
+            };
+            Grid.SetColumn(caption, 1);
+            row.Children.Add(caption);
+            return row;
+        });
+        _members.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
+        {
+            ItemHeight = appearance.PreviewHeight + MediaTileMetrics.NameLine + appearance.Gap,
+            ColumnWidth = appearance.CellWidth, FillColumns = true, CacheLength = .125, NavigateAcrossRowEdges = true
+        });
+        ScrollViewer.SetHorizontalScrollBarVisibility(_members, ScrollBarVisibility.Disabled);
         _members.ItemTemplate = new FuncDataTemplate<MediaAlbumResolvedMember>((item, _) =>
         {
-            TextBlock label = Label(item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable"));
+            bool available = item != null && CanPlay(item);
+            TextBlock label = new TrimTipTextBlock
+            {
+                Text = item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable"), MaxLines = 1,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            StackPanel tile = new() { Margin = new Thickness(appearance.Gap / 2) };
+            tile.Children.Add(new AlbumThumbnail(appearance.PreviewHeight,
+                available && thumbnail != null ? token => thumbnail(item!.Tile!, token) : null, _lifetime,
+                unavailable: !available));
+            tile.Children.Add(label);
             if (item?.Tile?.Entry is { SourceKind: MediaSourceKind.Imageboard } entry)
             {
                 var title = new ThreadTitleSlot(label, loaded =>
@@ -104,7 +147,7 @@ internal sealed class MediaAlbumsDialog : Window
                 });
                 title.Bind(readThreadTitle == null ? null : token => readThreadTitle(entry, token));
             }
-            return label;
+            return tile;
         });
         _albumActions = Actions(_create, _add, _albumMore);
         Title = Texts.T("media.albums.title");
@@ -174,6 +217,97 @@ internal sealed class MediaAlbumsDialog : Window
         };
         SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
+    }
+
+    [SuppressMessage("Design", "CA1001", Justification = "Each asynchronous thumbnail read disposes its own cancellation source. Detaching cancels it and releases the shared bitmap lease.")]
+    private sealed class AlbumThumbnail : Grid
+    {
+        private static readonly ThumbnailDecodeGate DecodeGate = new(4);
+        private readonly Image _image = new() { Stretch = Stretch.Uniform, StretchDirection = Avalonia.Media.StretchDirection.DownOnly };
+        private readonly Func<CancellationToken, Task<Bitmap?>>? _read;
+        private readonly CancellationToken _lifetime;
+        private CancellationTokenSource? _request;
+        private LocalPreviewPolicy? _privacy;
+        private Bitmap? _bitmap;
+
+        internal AlbumThumbnail(double height, Func<CancellationToken, Task<Bitmap?>>? read, CancellationToken lifetime,
+            bool unavailable = false)
+        {
+            Height = height;
+            _read = read;
+            _lifetime = lifetime;
+            var placeholder = new IconGlyph { Role = "image", IsHitTestVisible = false };
+            if (unavailable)
+            {
+                string reason = Texts.T("media.albums.unavailable");
+                ToolTip.SetTip(this, reason);
+                AutomationProperties.SetHelpText(this, reason);
+                Children.Add(new StackPanel
+                {
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    Children = { placeholder, Label(reason) }
+                });
+            }
+            else Children.Add(placeholder);
+            Children.Add(_image);
+            AttachedToVisualTree += (_, _) =>
+            {
+                _privacy = LocalPreviewPolicy.Get(this);
+                if (_privacy != null) _privacy.Scope.Changed += Refresh;
+                Refresh();
+            };
+            DetachedFromVisualTree += (_, _) =>
+            {
+                if (_privacy != null) _privacy.Scope.Changed -= Refresh;
+                _privacy = null;
+                Release();
+            };
+        }
+
+        private void Release()
+        {
+            _request?.Cancel();
+            _request = null;
+            _image.Source = null;
+            Children[0].IsVisible = true;
+            if (_bitmap != null) MediaTileThumbnails.Release(_bitmap);
+            _bitmap = null;
+        }
+
+        private void Refresh()
+        {
+            Release();
+            if (_read == null || _lifetime.IsCancellationRequested || _privacy?.IsActive == true) return;
+            OpenActions.Start(LoadAsync, "media.albums.thumbnail");
+        }
+
+        private async Task LoadAsync()
+        {
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+            _request = request;
+            try
+            {
+                Bitmap? bitmap = await DecodeGate.RunAsync(ThumbnailDecodePriority.Image, () => _read!(request.Token), request.Token);
+                if (bitmap == null) return;
+                if (request.IsCancellationRequested || !ReferenceEquals(_request, request) || _privacy?.IsActive == true)
+                {
+                    MediaTileThumbnails.Release(bitmap);
+                    return;
+                }
+                _image.Source = _bitmap = bitmap;
+                Children[0].IsVisible = false;
+            }
+            catch (Exception error) when (IsAlbumError(error))
+            {
+                if (!request.IsCancellationRequested)
+                    Serilog.Log.Debug(error, "Could not load an album thumbnail");
+            }
+            finally
+            {
+                if (ReferenceEquals(_request, request)) _request = null;
+            }
+        }
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>

@@ -3,6 +3,13 @@
   "code": "cs",
   "nativeName": "Čeština (Untested)",
   "strings": {
+    "media.copy-md5": "Kopírovat MD5",
+    "settings.form.columnsWidth": "Šířka pro dva sloupce formuláře",
+    "settings.form.columnsWidth.hint": "Formuláře se od této šířky okna zobrazí ve dvou sloupcích. Výchozí {0} DIP. Minimum {1} DIP. Maximum {2} DIP.",
+    "media.menu.group.copy": "Kopírovat",
+    "media.menu.group.show": "Otevřít / zobrazit",
+    "media.menu.group.search": "Hledat",
+    "media.menu.group.thread": "Vlákno / filtr",
     "mediaTrash.deleteAction": "Trvale odstranit…",
     "mediaTrash.purgeFile": "Trvale odstranit soubor {0} ({1})?",
     "mediaTrash.purgeOnlyProtected": "Všechny zkontrolované soubory jsou chráněné.",

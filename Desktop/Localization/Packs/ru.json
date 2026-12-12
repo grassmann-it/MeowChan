@@ -3,6 +3,13 @@
   "code": "ru",
   "nativeName": "Русский (Untested)",
   "strings": {
+    "media.copy-md5": "Копировать MD5",
+    "settings.form.columnsWidth": "Ширина для форм в два столбца",
+    "settings.form.columnsWidth.hint": "При такой ширине окна и больше формы отображаются в два столбца. По умолчанию {0} DIP. Минимум {1} DIP. Максимум {2} DIP.",
+    "media.menu.group.copy": "Копировать",
+    "media.menu.group.show": "Открыть / показать",
+    "media.menu.group.search": "Поиск",
+    "media.menu.group.thread": "Тема / фильтр",
     "mediaTrash.deleteAction": "Удалить безвозвратно…",
     "mediaTrash.purgeFile": "Удалить {0} ({1}) безвозвратно?",
     "mediaTrash.purgeOnlyProtected": "Все проверенные файлы защищены.",

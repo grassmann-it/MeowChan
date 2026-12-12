@@ -484,6 +484,7 @@ public partial class SettingsEditor
         SelectedIconPack = Choice(IconPackChoices, defaults.IconPreference);
         LoadEffectsDraft(defaults, captureBaseline: false);
         LoadWindowMaterialDraft(defaults);
+        LoadSettingsColumnsWidth(defaults);
         LoadPlatformMannersDraft(defaults);
         LoadDesignEffectsDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();

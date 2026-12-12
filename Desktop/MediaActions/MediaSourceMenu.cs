@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -42,6 +43,7 @@ internal static class MediaSourceMenu
     internal const string SearchId = "media.menu.reverseSearch";
     internal const string CopyId = "media.copy-booru-tags";
     internal const string Md5Id = "media.menu.md5";
+    internal const string CopyMd5Id = "media.copy-md5";
 
     // Service names are trademarks. These are browser URLs and are only passed to the launcher on invocation.
     private static readonly (string Id, string Name, string Address)[] Providers =
@@ -93,6 +95,9 @@ internal static class MediaSourceMenu
             reason: blocked ?? (pending ? Texts.T("reader.sidebar.loading") : unavailable), icon: "search", tooltip: tip,
             configure: pending ? item => OpenActions.Start(() => ResolveAsync(item), "media.sourceMenu.original") : null);
         if (blocked is null && lookup is not null) AddMd5(menu, data.Md5, current, lookup, readMd5);
+        if (BooruMd5Lookup.Query(data.Md5) is { } digest)
+            menu.Item(CopyMd5Id, Texts.T(CopyMd5Id), () => Run(() => copy(digest[4..])),
+                available: blocked == null, reason: blocked, availableWhen: () => blocked == null && current(), icon: "copy");
         if (!includeTagCopy) return;
         string tags = TagText(data.Tags);
         menu.Command(CopyId, () => Run(() => copy(tags)), available: blocked == null && tags.Length > 0,
@@ -105,8 +110,32 @@ internal static class MediaSourceMenu
         Func<Task<string?>>? readMd5 = null)
     {
         ContextMenuBuilder menu = new();
+        Lazy<Task<string?>>? digest = blocked == null && BooruMd5Lookup.Query(data.Md5) == null && readMd5 != null
+            ? new(readMd5) : null;
         AddTo(menu, data, current, text => MenuClipboard.CopyAsync(owner, text, copyFailed), readOriginal: readOriginal,
-            blocked: blocked, lookup: MainWindow.Md5LookupFor(owner), readMd5: readMd5);
+            blocked: blocked, lookup: MainWindow.Md5LookupFor(owner), readMd5: digest == null ? null : () => digest.Value);
+        if (digest != null)
+        {
+            string? copyText = null;
+            MenuItem copy = CommandBindings.CreateMenuItem("post.copy-link",
+                () =>
+                {
+                    if (current() && copyText != null)
+                        OpenActions.Start(() => MenuClipboard.CopyAsync(owner, copyText, copyFailed), "media.copy-md5");
+                },
+                () => current() && copyText != null, label: () => Texts.T(CopyMd5Id), showShortcut: false);
+            copy.Tag = CopyMd5Id;
+            copy.IsVisible = false;
+            AutomationProperties.SetAutomationId(copy, CopyMd5Id);
+            menu.Append(copy);
+            OpenActions.Start(async () =>
+            {
+                if (BooruMd5Lookup.Query(await digest.Value) is not { } query || !current()) return;
+                copyText = query[4..];
+                CommandBindings.Refresh(copy);
+                copy.IsVisible = true;
+            }, "media.copy-md5.read");
+        }
         return menu.ComposeItems();
     }
 

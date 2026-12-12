@@ -252,6 +252,11 @@ public sealed partial class MediaPage
         };
         panel.Localize();
         panel.ShowEmpty();
+        panel.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_lifetime.IsCancellationRequested && _panelAtBottom && _grid.Selection.Count == 0)
+                ApplyLayoutPlan();
+        }, DispatcherPriority.Loaded);
         LocalizePanelHandle();
         DeferredLayoutUpdate resizePreview = new(OnPanelFrameResized);
         panel.Frame.SizeChanged += (_, _) => resizePreview.Request();
@@ -584,6 +589,7 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested || _layoutLocked) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         _panelDockState.ClearDrag();
+        _emptyPanelHeightAdjusted = clamped != AdaptiveMediaDockRules.BottomHeightDefault;
         bool changed = clamped != _panelDockHeight;
         _panelDockHeight = clamped;
         if (_plan is { } plan) LayoutBody(plan);

@@ -216,66 +216,66 @@
                     </controls:WorkspaceEmptyState>
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
-                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="72"
+                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="36"
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Width="*" MinWidth="140">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="96" MaxWidth="220">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <controls:TrimTipTextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="90">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Now}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="90">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Session}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="90">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Today}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="90">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Retained}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="116">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="108">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding DiskWritten}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="116">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="108">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding DiskRead}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="84">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="88">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Requests}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="70">
+                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="76">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <!-- A count above zero leads to the problems of that source in the diagnostics segment (click or Enter). -->
@@ -290,19 +290,19 @@
                         </DataGrid.Columns>
                     </controls:RowFocusDataGrid>
                     <StackPanel x:Name="CompactSources" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                        <Grid ColumnDefinitions="*,90,90,64" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                        <Grid ColumnDefinitions="*,116,116,88" ColumnSpacing="{StaticResource Workspace.Space.8}"
                               Margin="{StaticResource Workspace.Inset.ExpanderChevronColumn}">
-                            <TextBlock x:Name="CompactSourceHeader" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock x:Name="CompactRateHeader" Grid.Column="1" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
-                            <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
-                            <TextBlock x:Name="CompactErrorsHeader" Grid.Column="3" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactSourceHeader" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="CompactRateHeader" Grid.Column="1" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactErrorsHeader" Grid.Column="3" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" />
                         </Grid>
                         <ItemsControl x:Name="StatisticsCompactList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="stats:StatisticsRow">
                                     <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
                                         <Expander.Header>
-                                            <Grid ColumnDefinitions="*,90,90,64" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                            <Grid ColumnDefinitions="*,116,116,88" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Now}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="2" Text="{Binding Session}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />

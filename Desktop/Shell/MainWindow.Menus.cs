@@ -6,6 +6,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan;
 
@@ -175,6 +176,9 @@ public partial class MainWindow
         }
         foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(item => item.Tag is "priority.menuHigh" or "priority.menuNormal"))
             item.Icon = CommandBindings.Icon(Equals(item.Tag, "priority.menuHigh") ? "reader.previous-post" : "reader.next-post");
+        Control[] rows = menu.Items.OfType<Control>().ToArray();
+        ContextMenuBuilder.Clear(menu);
+        menu.ItemsSource = MediaMenuBuilder.GroupRows(rows);
     }
 
     private DownloadMenuTarget? RevalidateDownloadMenu(DownloadMenuTarget frozen)

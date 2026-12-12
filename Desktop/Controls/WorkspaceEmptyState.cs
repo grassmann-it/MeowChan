@@ -25,8 +25,21 @@ internal sealed class WorkspaceEmptyState : StackPanel
     internal const double MascotMinimumEdge = 32;
     private const double CompactStyleWidth = 240;
     private const double CompactCopyMinimumWidth = 120;
-    private double _availableHeight, _graphicWidth, _copyWidth, _copyHeight;
-    private bool _horizontal;
+    private double _availableHeight;
+    private bool _horizontal, _dockHorizontal, _descriptionHidden;
+    private readonly System.Collections.Generic.List<(Control Control, Rect Bounds)> _horizontalChildren = [];
+    private Size _horizontalSize;
+
+    internal bool DockHorizontal
+    {
+        get => _dockHorizontal;
+        set
+        {
+            if (_dockHorizontal == value) return;
+            _dockHorizontal = value;
+            InvalidateMeasure();
+        }
+    }
 
     private readonly Image _mascot = new()
     {
@@ -122,61 +135,140 @@ internal sealed class WorkspaceEmptyState : StackPanel
         return base.MeasureCore(availableSize);
     }
 
+    internal double MeasureDockHeight(double width)
+    {
+        SetDescriptionHidden(false);
+        double copyWidth = Math.Max(0, Math.Min(width - Margin.Left - Margin.Right, MaxWidth));
+        return MeasureHorizontal(copyWidth, double.PositiveInfinity, fit: false).Height + Margin.Top + Margin.Bottom;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
+        SetDescriptionHidden(false);
         if (IsCompact) return base.MeasureOverride(availableSize);
         double height = double.IsFinite(availableSize.Height) ? availableSize.Height
             : Math.Max(0, _availableHeight - Margin.Top - Margin.Bottom);
-        double width = availableSize.Width;
-        double fullHeight = _mascot.Height;
-        if (_mascot.IsVisible)
-        {
-            foreach (Control child in Children)
-            {
-                if (ReferenceEquals(child, _mascot) || !child.IsVisible) continue;
-                child.Measure(new Size(width, double.PositiveInfinity));
-                fullHeight += Spacing + child.DesiredSize.Height;
-            }
-        }
-        _horizontal = _mascot.IsVisible && fullHeight > height;
-        Classes.Set("workspace-empty-horizontal", _horizontal);
-        if (!_horizontal)
-        {
-            _mascot.MaxWidth = _mascot.MaxHeight = double.PositiveInfinity;
-            return base.MeasureOverride(availableSize);
-        }
-
-        double graphic = Math.Min(Math.Min(_mascot.Width, height), width - CompactCopyMinimumWidth - Spacing);
-        graphic = graphic >= MascotMinimumEdge ? graphic : 0;
-        _mascot.MaxWidth = _mascot.MaxHeight = graphic;
-        _mascot.Measure(new Size(graphic, graphic));
-        _graphicWidth = graphic > 0 ? graphic + Spacing : 0;
-        double copyRoom = Math.Max(0, width - _graphicWidth);
-        _copyWidth = _copyHeight = 0;
+        _mascot.MaxWidth = _mascot.MaxHeight = _iconField.MaxWidth = _iconField.MaxHeight = double.PositiveInfinity;
+        double fullHeight = 0;
         foreach (Control child in Children)
         {
-            if (ReferenceEquals(child, _mascot) || !child.IsVisible) continue;
-            child.Measure(new Size(copyRoom, double.PositiveInfinity));
-            if (_copyHeight > 0) _copyHeight += WorkspaceMetrics.Space4;
-            _copyHeight += child.DesiredSize.Height;
-            _copyWidth = Math.Max(_copyWidth, child.DesiredSize.Width);
+            if (!child.IsVisible) continue;
+            child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+            fullHeight += (fullHeight > 0 ? Spacing : 0) + child.DesiredSize.Height;
         }
-        return new Size(_graphicWidth + _copyWidth, Math.Max(graphic, _copyHeight));
+        _horizontal = DockHorizontal || (_mascot.IsVisible || _iconField.IsVisible) && fullHeight > height;
+        Classes.Set("workspace-empty-horizontal", _horizontal);
+        return _horizontal ? MeasureHorizontal(availableSize.Width, height, fit: true) : base.MeasureOverride(availableSize);
+    }
+
+    private Size MeasureHorizontal(double width, double height, bool fit)
+    {
+        Control? graphic = _iconField.IsVisible ? _iconField : _mascot.IsVisible || !fit && !MascotStore.IsHidden ? _mascot : null;
+        double preferred = graphic == _mascot ? _mascot.Width : graphic?.Width ?? 0;
+        double edge = Math.Min(preferred, Math.Max(0, width - CompactCopyMinimumWidth - Spacing));
+        if (graphic == _mascot && edge < MascotMinimumEdge) edge = 0;
+
+        if (!fit)
+        {
+            double gap = edge > 0 ? Spacing : 0;
+            double copyHeight = 0;
+            foreach (Control child in Children.Skip(2))
+            {
+                if (!child.IsVisible) continue;
+                child.Measure(new Size(Math.Max(0, width - edge - gap), double.PositiveInfinity));
+                copyHeight += (copyHeight > 0 ? WorkspaceMetrics.Space4 : 0) + child.DesiredSize.Height;
+            }
+            return new Size(width, Math.Max(edge, copyHeight));
+        }
+
+        Size content = MeasureHorizontalChildren(width, edge, inline: false);
+        if (content.Height > height && graphic == _mascot)
+        {
+            edge = Math.Min(edge, MascotMinimumEdge);
+            content = MeasureHorizontalChildren(width, edge, inline: false);
+        }
+        if (content.Height > height && TitleText != null && Sentence is { IsVisible: true })
+        {
+            SetDescriptionHidden(true);
+            content = MeasureHorizontalChildren(width, edge, inline: false);
+        }
+        if (content.Height > height && Action is { IsVisible: true } && TitleText != null)
+        {
+            if (graphic == _mascot || graphic == _iconField && !IsError) edge = 0;
+            content = MeasureHorizontalChildren(width, edge, inline: true);
+        }
+
+        if (_mascot.IsVisible) _mascot.MaxWidth = _mascot.MaxHeight = graphic == _mascot ? edge : 0;
+        if (_iconField.IsVisible && edge == 0) _iconField.MaxWidth = _iconField.MaxHeight = 0;
+        if (graphic != null && edge > 0)
+        {
+            graphic.MaxWidth = graphic.MaxHeight = edge;
+            graphic.Measure(new Size(edge, edge));
+            _horizontalChildren.Add((graphic, new Rect(0, (content.Height - edge) / 2, edge, edge)));
+        }
+        _horizontalSize = content;
+        return content;
+    }
+
+    private Size MeasureHorizontalChildren(double width, double edge, bool inline)
+    {
+        _horizontalChildren.Clear();
+        double left = edge > 0 ? edge + Spacing : 0;
+        double room = Math.Max(0, width - left);
+        double copyWidth = 0, copyHeight = 0;
+        double gap = WorkspaceMetrics.Space4;
+        if (inline && Action is { } action && TitleText is { } title)
+        {
+            action.Measure(new Size(Math.Max(0, room - CompactCopyMinimumWidth - gap), double.PositiveInfinity));
+            title.Measure(new Size(Math.Max(0, room - action.DesiredSize.Width - gap), double.PositiveInfinity));
+            copyWidth = title.DesiredSize.Width + gap + action.DesiredSize.Width;
+            copyHeight = Math.Max(title.DesiredSize.Height, action.DesiredSize.Height);
+            _horizontalChildren.Add((title, new Rect(left, (copyHeight - title.DesiredSize.Height) / 2, title.DesiredSize.Width, title.DesiredSize.Height)));
+            _horizontalChildren.Add((action, new Rect(left + title.DesiredSize.Width + gap, (copyHeight - action.DesiredSize.Height) / 2,
+                action.DesiredSize.Width, action.DesiredSize.Height)));
+        }
+        else
+        {
+            foreach (Control child in Children.Skip(2))
+            {
+                if (!child.IsVisible) continue;
+                child.Measure(new Size(room, double.PositiveInfinity));
+                if (copyHeight > 0) copyHeight += gap;
+                _horizontalChildren.Add((child, new Rect(left, copyHeight, child.DesiredSize.Width, child.DesiredSize.Height)));
+                copyWidth = Math.Max(copyWidth, child.DesiredSize.Width);
+                copyHeight += child.DesiredSize.Height;
+            }
+        }
+        double height = Math.Max(edge, copyHeight);
+        for (int i = 0; i < _horizontalChildren.Count; i++)
+        {
+            var (control, bounds) = _horizontalChildren[i];
+            _horizontalChildren[i] = (control, bounds.Translate(new Vector(0, (height - copyHeight) / 2)));
+        }
+        return new Size(left + copyWidth, height);
+    }
+
+    private void SetDescriptionHidden(bool hidden)
+    {
+        if (_descriptionHidden == hidden) return;
+        _descriptionHidden = hidden;
+        if (Sentence is { } text)
+        {
+            text.IsVisible = !hidden;
+            ToolTip.SetTip(this, hidden ? text.Text : null);
+        }
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (!_horizontal || IsCompact) return base.ArrangeOverride(finalSize);
-        double left = Math.Max(0, (finalSize.Width - _graphicWidth - _copyWidth) / 2);
-        double edge = _mascot.MaxHeight;
-        _mascot.Arrange(new Rect(left, Math.Max(0, (finalSize.Height - edge) / 2), edge, edge));
-        double y = Math.Max(0, (finalSize.Height - _copyHeight) / 2);
+        var offset = new Vector(Math.Max(0, (finalSize.Width - _horizontalSize.Width) / 2),
+            Math.Max(0, (finalSize.Height - _horizontalSize.Height) / 2));
         foreach (Control child in Children)
         {
-            if (ReferenceEquals(child, _mascot) || !child.IsVisible) continue;
-            double height = Math.Min(child.DesiredSize.Height, Math.Max(0, finalSize.Height - y));
-            child.Arrange(new Rect(left + _graphicWidth, y, child.DesiredSize.Width, height));
-            y += height + WorkspaceMetrics.Space4;
+            int index = _horizontalChildren.FindIndex(entry => entry.Control == child);
+            if (index >= 0) child.Arrange(_horizontalChildren[index].Bounds.Translate(offset));
+            else child.Arrange(default);
         }
         return finalSize;
     }
@@ -271,6 +363,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
             ContentOwner.Children.Insert(CopyStart + (_titleText != null ? 1 : 0), text);
         }
         text.Text = sentence;
+        if (_descriptionHidden) ToolTip.SetTip(this, sentence);
         RefreshAutomation();
         Control? current = Action;
         if (ReferenceEquals(current, action)) return;

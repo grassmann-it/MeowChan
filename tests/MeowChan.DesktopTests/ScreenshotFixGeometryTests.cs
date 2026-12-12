@@ -48,18 +48,18 @@ public sealed class ScreenshotFixGeometryTests
     }
 
     [Theory]
-    [InlineData(1380, 8, 7, 112)]
-    [InlineData(1380, 40, 7, 200)]
-    [InlineData(1380, 300, 7, 200)]
-    [InlineData(1920, 8, 9, 84)]
-    [InlineData(1920, 40, 9, 196)]
-    [InlineData(1920, 300, 9, 200)]
+    [InlineData(1380, 8, 5, 96)]
+    [InlineData(1380, 40, 5, 200)]
+    [InlineData(1380, 300, 5, 200)]
+    [InlineData(1920, 8, 8, 96)]
+    [InlineData(1920, 40, 8, 164)]
+    [InlineData(1920, 300, 8, 200)]
     public void TagStripFillsTheAvailableColumnsAndPreservesSavedHeight(int windowWidth, int count, int columns, int height)
     {
-        double contentWidth = windowWidth - 48;
+        double contentWidth = windowWidth - 368;
         Assert.Equal(columns, MediaTagColumnsPanel.ColumnCount(contentWidth));
-        Assert.Equal(height, MediaPage.TagStripHeight(contentWidth, count, 56, 200, null, 300));
-        Assert.Equal(173, MediaPage.TagStripHeight(contentWidth, count, 56, 200, 173, 300));
+        Assert.Equal(height, MediaPage.TagStripHeight(contentWidth, count, 72, 200, null, 300, 24));
+        Assert.Equal(173, MediaPage.TagStripHeight(contentWidth, count, 72, 200, 173, 300, 24));
     }
 
     [Fact]

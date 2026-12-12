@@ -42,7 +42,8 @@ public partial class MainWindow
         try
         {
             var dialog = new MediaAlbumsDialog(_session.MediaAlbums, [member], page.ResolveAlbumAsync, navigation.Token,
-                membershipOnly: true, readThreadTitle: ReadMediaDialogThreadTitleAsync);
+                membershipOnly: true, readThreadTitle: ReadMediaDialogThreadTitleAsync, tileAppearance: page.TileAppearance,
+                thumbnail: page.LoadAlbumThumbnailAsync, privacy: LocalPreviewPolicy.Get(page));
             using CancellationTokenRegistration close = navigation.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (dialog.IsVisible) dialog.Close();

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
@@ -84,9 +85,15 @@ public sealed class MediaTagColumnsTests
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect tags = In(page.TagSidebar), grid = In(page.Grid), media = In(panel), grip = In(page.TagListHandle);
                 Assert.Equal(page.Bounds.Width - 2 * MediaPage.SidebarMargin, tags.Width, 0.5);
-                var (chrome, width) = page.TagSidebar.HorizontalExtent(tags.Width);
+                var (chrome, width, inset) = page.TagSidebar.HorizontalExtent(tags.Width);
                 Assert.InRange(Math.Abs(tags.Height - MediaPage.TagStripHeight(width, page.TagSidebar.Items.Count, chrome,
-                    Config.MediaTagListHeightDefault, null, Config.MediaTagListHeightMaximum)), 0, 1);
+                    Config.MediaTagListHeightDefault, null, Config.MediaTagListHeightMaximum, inset)), 0, 1);
+                Rect head = In(page.TagSidebar.HeaderRow), list = In(page.TagSidebar.List);
+                var close = page.TagSidebar.GetVisualDescendants().OfType<PanelCloseButton>().Single();
+                Assert.Equal(head.Top, list.Top, 0.5);
+                Assert.True(head.Right <= list.Left);
+                Assert.True(list.Right <= In(close).Left);
+                Assert.True(MediaTagColumnsPanel.ColumnCount(width) >= 2);
                 Assert.True(atTop ? tags.Bottom <= grip.Top + .5 && grip.Bottom <= grid.Top + .5
                     : grid.Bottom <= grip.Top + .5 && grip.Bottom <= tags.Top + .5);
                 Assert.True(placement switch

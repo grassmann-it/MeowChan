@@ -38,11 +38,11 @@ public sealed partial class MediaPage
         return maximum < compactHeight ? 0 : Math.Min(maximum, Config.MediaTagListHeightMaximum);
     }
 
-    internal static double TagStripHeight(double width, int entries, double header, int autoLimit, int? fixedHeight, double room)
+    internal static double TagStripHeight(double width, int entries, double header, int autoLimit, int? fixedHeight, double room, double inset)
     {
         int columns = MediaTagColumnsPanel.ColumnCount(width);
         int rows = Math.Max(1, (int)Math.Ceiling((double)entries / columns));
-        double automatic = Math.Clamp(header + rows * MediaTagColumnsPanel.MinimumRowHeight, Config.MediaTagListHeightMinimum, autoLimit);
+        double automatic = Math.Clamp(inset + Math.Max(header, rows * MediaTagColumnsPanel.MinimumRowHeight), Config.MediaTagListHeightMinimum, autoLimit);
         return Math.Min(fixedHeight ?? automatic, room);
     }
 

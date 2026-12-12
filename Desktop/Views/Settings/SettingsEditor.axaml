@@ -117,7 +117,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto" AutomationProperties.Name="{Binding SettingsTitle}">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center"
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1800" HorizontalAlignment="Center"
                     Spacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
@@ -129,7 +129,7 @@
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
-        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}" Margin="{DynamicResource Workspace.Inset.DialogBody}" MaxWidth="1088" HorizontalAlignment="Center">
+        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}" Margin="{DynamicResource Workspace.Inset.DialogBody}" MaxWidth="1800" HorizontalAlignment="Center">
             <desktop:SectionNavigationControl x:Name="SettingsSections" Grid.ColumnSpan="2" Margin="0,0,0,12" />
             <ScrollViewer x:Name="SettingsCategories" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="False">
                 <StackPanel x:Name="SettingsCategoryLinks" Spacing="{StaticResource Workspace.Space.4}" IsEnabled="{Binding IsEditable}" />
@@ -184,13 +184,13 @@
                 </StackPanel>
         <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" Background="{DynamicResource Workspace.Background}"
                       HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
-            <Grid x:Name="SettingsContentLayout" MaxWidth="880" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
+            <Grid x:Name="SettingsContentLayout" MaxWidth="1600" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
                   RowDefinitions="Auto,Auto">
             <Grid x:Name="SettingsWorkViewsPage" IsVisible="False" IsEnabled="{Binding IsEditable}">
                 <ContentControl x:Name="SettingsWorkViewOverviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </Grid>
             <StackPanel x:Name="SettingsContent" Grid.Row="1" Spacing="{StaticResource Workspace.Space.16}">
-                <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
+                <local:SettingsFormRows x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -213,6 +213,22 @@
                             <ComboBox x:Name="LanguageInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=LanguageFieldLabel}" AutomationProperties.Name="{Binding LanguageLabel}" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding LanguageChoices}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}">
                                 <ComboBox.ItemTemplate><DataTemplate x:DataType="localization:LanguageInfo"><TextBlock Text="{Binding NativeName}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
                             </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="SettingsColumnsWidthFieldLabel" Text="{Binding SettingsColumnsWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SettingsColumnsWidthHelp}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Classes="settings-control" Grid.Column="1">
+                                <desktop:SettingsNumberInput x:Name="SettingsColumnsWidthInput" Value="{Binding SettingsColumnsWidth, Mode=TwoWay}"
+                                     Minimum="{Binding SettingsColumnsWidthMinimum}" Maximum="{Binding SettingsColumnsWidthMaximum}" Increment="20"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=SettingsColumnsWidthFieldLabel}"
+                                     AutomationProperties.Name="{Binding SettingsColumnsWidthLabel}" AutomationProperties.HelpText="{Binding SettingsColumnsWidthHelp}" />
+                                <TextBlock x:Name="SettingsColumnsWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False"
+                                           AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <TextBlock Text="{Binding AppearanceLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -886,8 +902,8 @@
                     <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="{Binding LanguagePacksLabel}" Margin="0,4,0,0">
                         <TextBlock Text="{Binding LanguagePacksHint}" Classes="workspace-help" Margin="0,8,0,0" />
                     </Expander>
-                </StackPanel>
-                <StackPanel x:Name="SettingsReadingMediaPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                </local:SettingsFormRows>
+                <local:SettingsFormRows x:Name="SettingsReadingMediaPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Expander x:Name="SettingsReadingMediaGroup" wv:WorkViewElement.Id="settings.group.reading-media" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsReadingMediaBody" Spacing="0" Margin="0,8,0,0">
                             <TextBlock x:Name="ReaderDisplayHeading" Text="{Binding ReaderDisplayTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -2375,8 +2391,8 @@
                     </StackPanel>
                         </StackPanel>
                     </Expander>
-                </StackPanel>
-                <StackPanel x:Name="SettingsDownloadsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                </local:SettingsFormRows>
+                <local:SettingsFormRows x:Name="SettingsDownloadsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,0,0,12">
                         <TextBlock x:Name="DownloadPathFieldLabel" Text="{Binding DownloadPathLabel}" Classes="workspace-field-label" />
                         <Grid x:Name="DownloadPathRow" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
@@ -2649,8 +2665,8 @@
                     </Expander>
                         </StackPanel>
                     </Expander>
-                </StackPanel>
-                <StackPanel x:Name="SettingsWorkerBudgetsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                </local:SettingsFormRows>
+                <local:SettingsFormRows x:Name="SettingsWorkerBudgetsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <TextBlock x:Name="StorageLimitsIntroText" Text="{Binding StorageLimitsIntro}" Classes="workspace-help" TextWrapping="Wrap" />
                     <StackPanel x:Name="ProfileFolderRow" Classes="workspace-field settings-wide" Spacing="{StaticResource Workspace.Space.4}">
                         <TextBlock x:Name="ProfileFolderFieldLabel" Text="{Binding ProfileFolderLabel}" Classes="workspace-field-label" />
@@ -4012,13 +4028,13 @@
                     </Expander>
                         </StackPanel>
                     </Expander>
-                </StackPanel>
+                </local:SettingsFormRows>
                 <StackPanel x:Name="SettingsBooruAccountsPage" Spacing="12" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <ContentControl x:Name="BooruAccountsHost" />
                     <ContentControl x:Name="DanbooruUserAgentHost" />
                 </StackPanel>
 
-                <StackPanel x:Name="SettingsUpdatesPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                <local:SettingsFormRows x:Name="SettingsUpdatesPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4061,8 +4077,8 @@
                         </Grid>
                     </Border>
                     <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" ToolTip.Tip="{Binding UpdateDisabledTooltip}" AutomationProperties.HelpText="{Binding UpdateDisabledTooltip}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
-                </StackPanel>
-                <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                </local:SettingsFormRows>
+                <local:SettingsFormRows x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding ToastSettingsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
@@ -4264,8 +4280,8 @@
                             </Border>
                         </StackPanel>
                     </Expander>
-                    </StackPanel>
-                <StackPanel x:Name="SettingsBehaviorPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                    </local:SettingsFormRows>
+                <local:SettingsFormRows x:Name="SettingsBehaviorPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Expander x:Name="SettingsBehaviorGroup" wv:WorkViewElement.Id="settings.group.behavior" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsBehaviorBody" Spacing="0" Margin="0,8,0,0">
                     <Border Classes="settings-divider">
@@ -4590,7 +4606,7 @@
                             <Button x:Name="AboutSettingsButton" Click="OnAboutButtonClick" VerticalAlignment="Center" Grid.Column="1" />
                         </Grid>
                     </Border>
-                </StackPanel>
+                </local:SettingsFormRows>
                 <commands:ShortcutEditor x:Name="ShortcutsEditor" IsVisible="False" IsEnabled="{Binding IsEditable}" />
                 <controls:WorkspaceBanner x:Name="SettingsErrorBanner" wv:WorkViewElement.Id="settings.error.banner" Type="Error" IsVisible="{Binding HasError}"><StackPanel Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="SettingsError" Focusable="True" Text="{Binding ErrorMessage}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
@@ -4606,7 +4622,7 @@
             </Grid>
         </Grid>
         <Border Grid.Row="2" Classes="workspace-dialog-footer toast-bottom-bar">
-            <Grid x:Name="SettingsFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" HorizontalAlignment="Center" MaxWidth="1088">
+            <Grid x:Name="SettingsFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" HorizontalAlignment="Center" MaxWidth="1800">
                 <!-- A DockPanel, not a horizontal StackPanel: the stack measured the busy line at infinite width, so a long status never wrapped
                      and ran under the footer's buttons or out of a narrow window. -->
                 <DockPanel x:Name="SettingsFooterStatus" VerticalAlignment="Center">

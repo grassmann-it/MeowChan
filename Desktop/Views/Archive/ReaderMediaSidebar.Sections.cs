@@ -59,7 +59,10 @@ internal sealed partial class ReaderMediaSidebar
         _sectionBar = bar;
         var sections = CreateStageSections(post);
         bar.AttachDetails(sections);
-        _sectionLayout = new MediaStageLayout(picture, bar, sections) { Horizontal = _isBottomDock };
+        _sectionLayout = new MediaStageLayout(picture, bar, sections)
+        {
+            Horizontal = _isBottomDock, PictureAspect = SideStageAspect, TransportVisible = () => _videoRow.IsVisible
+        };
         _sectionLayout.PictureWidthChanged = width =>
         {
             _sectionPreferences = _sectionPreferences with { PictureWidth = width };
@@ -157,6 +160,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void RefreshStageSections()
     {
+        _sectionLayout?.InvalidateMeasure();
         if (_sections == null) return;
         if (!CanExposeStageSections)
         {

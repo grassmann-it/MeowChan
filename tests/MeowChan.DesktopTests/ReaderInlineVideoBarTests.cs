@@ -257,14 +257,14 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
     });
 
     [Fact]
-    public void ThePlayerOfAPostHasNoGhostFileNameAndOnlyTheMinimalBar()
+    public void ThePlayerOfAPostSharesTheTransportAndKeepsTheFileNameOutOfIt()
     {
         string slot = Source("Desktop/ReaderInlineVideoSlot.cs"), inline = Source("Desktop/GalleryVideoPlayer.Inline.cs");
         Assert.Contains("UseMinimalTransport(open)", slot);
         Assert.Contains("ReaderInlineVideoBar", inline);
         Assert.Contains("--no-video-title-show", Source("Desktop/VideoDecodingSession.cs"));
         Assert.Contains("VideoDecodingSession.PlaybackEngineOptions(", Source("Desktop/GalleryVideoPlayer.cs"));
-        // The bar replaces the gallery's transport: the old status line (and its filename) is not part of it.
-        Assert.DoesNotContain("_status", inline.Replace("// _status", string.Empty));
+        Assert.Contains("_minimalBar = _transportBar", inline);
+        Assert.Contains("_status.IsVisible = false", inline);
     }
 }

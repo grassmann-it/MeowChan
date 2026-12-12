@@ -1161,6 +1161,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (await player.ReadTrackDimensionsAsync() is not { } size ||
                 revision != _mediumRevision || !ReferenceEquals(_factPlayer, player)) return;
             _videoSize = size;
+            _sectionLayout?.InvalidateMeasure();
             RefreshFacts();
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -1493,6 +1494,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             _dockPosterAspect = (mediumKey, aspect);
             SetVideoFrameAspect(aspect);
         }
+        _sectionLayout?.InvalidateMeasure();
         _stageInfo?.InvalidateArrange();
         RefreshStageFocus();
         if (_horizontalContentApplied) _bottomColumns.InvalidateMeasure();

@@ -502,6 +502,7 @@ namespace MeowChan
                 [PlatformKeyNames.FooterShortcutsHelp(), Texts.T("settings.footer.booruHint")],
                 []);
             _config = config;
+            LoadSettingsColumnsWidth(config);
             ShortcutsEditor.Load(config.ShortcutBindings);
             ShortcutsEditor.Host = this;
             ShortcutsEditor.DraftEdited += (_, _) =>
@@ -1434,6 +1435,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadSettingsColumnsWidth(_config);
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadAccentEffectsDraft(_config);
@@ -1462,9 +1464,34 @@ namespace MeowChan
             input.Text = value.ToString(CultureInfo.CurrentCulture);
         }
 
-        private void OnEditorSizeChanged(object? sender, SizeChangedEventArgs e)
+        private decimal? _settingsColumnsWidth;
+        public decimal? SettingsColumnsWidth
         {
-            bool categories = SettingsHeaderLayout.ShowsCategories(e.NewSize.Width);
+            get => _settingsColumnsWidth;
+            set
+            {
+                if (_settingsColumnsWidth == value) return;
+                SetField(ref _settingsColumnsWidth, value, nameof(SettingsColumnsWidth));
+                if (Bounds.Width > 0) ApplyEditorWidth(Bounds.Width);
+            }
+        }
+        public int SettingsColumnsWidthMinimum => Config.SettingsColumnsWidthMinimum;
+        public int SettingsColumnsWidthMaximum => Config.SettingsColumnsWidthMaximum;
+        public string SettingsColumnsWidthLabel => Texts.T("settings.form.columnsWidth");
+        public string SettingsColumnsWidthHelp => Texts.T("settings.form.columnsWidth.hint", Config.SettingsColumnsWidthDefault,
+            Config.SettingsColumnsWidthMinimum, Config.SettingsColumnsWidthMaximum);
+
+        private void LoadSettingsColumnsWidth(Config config)
+        {
+            SettingsColumnsWidth = config.SettingsColumnsWidth;
+            ResetNumber(SettingsColumnsWidthInput, config.SettingsColumnsWidth);
+        }
+
+        private void OnEditorSizeChanged(object? sender, SizeChangedEventArgs e) => ApplyEditorWidth(e.NewSize.Width);
+
+        private void ApplyEditorWidth(double editorWidth)
+        {
+            bool categories = SettingsHeaderLayout.ShowsCategories(editorWidth);
             bool presentationChanged = categories != SettingsCategories.IsVisible;
             bool navigationFocus = SettingsCategories.IsKeyboardFocusWithin || SettingsSections.IsKeyboardFocusWithin;
             string? selectedSection = SelectedSectionId;
@@ -1491,7 +1518,10 @@ namespace MeowChan
             SettingsFormLayout.ColumnSpacing = navigationGap;
             Grid.SetColumn(SettingsContentColumn, categories ? 1 : 0);
             Grid.SetColumnSpan(SettingsContentColumn, categories ? 1 : 2);
-            double sharedWidth = Math.Min(1088, Math.Max(0, e.NewSize.Width - 40));
+            bool twoColumns = editorWidth >= (double)(_settingsColumnsWidth ?? _config.SettingsColumnsWidth);
+            double sharedWidth = Math.Min(twoColumns ? 1800 : 1088, Math.Max(0, editorWidth - 40));
+            foreach (var (_, page) in CategoryPages())
+                if (page is SettingsFormRows rows) rows.TwoColumns = twoColumns;
             SettingsFormLayout.Width = sharedWidth;
             SettingsHeader.Width = sharedWidth;
             SettingsFooter.Width = sharedWidth;
@@ -1500,16 +1530,17 @@ namespace MeowChan
             if (presentationChanged && navigationFocus && focusOwner != null)
                 QueueSectionNavigationFocus(focusOwner, focusOrigin, categories, selectedSection);
             PositionSearchPanelLater();
-            bool narrow = width < 700;
+            bool narrow = width < 700 || twoColumns;
             _lastContentWidth = width;
             _lastLayoutNarrow = narrow;
             ApplyCategoryRowLayout(_selectedCategoryId, narrow, width);
             // Use the value column (340 DIP) as the minimum for the equal-width footer buttons.
             SettingsFooterActions.MinWidth = Math.Min(width, 340);
-            Grid.SetColumn(SettingsFooterActions, narrow ? 0 : 1);
-            Grid.SetRow(SettingsFooterActions, narrow ? 1 : 0);
-            Grid.SetColumnSpan(SettingsFooterActions, narrow ? 2 : 1);
-            Grid.SetColumnSpan(SettingsFooter.Children[0], narrow ? 2 : 1);
+            bool narrowFooter = width < 700;
+            Grid.SetColumn(SettingsFooterActions, narrowFooter ? 0 : 1);
+            Grid.SetRow(SettingsFooterActions, narrowFooter ? 1 : 0);
+            Grid.SetColumnSpan(SettingsFooterActions, narrowFooter ? 2 : 1);
+            Grid.SetColumnSpan(SettingsFooter.Children[0], narrowFooter ? 2 : 1);
             RevealErrorAfterLayout();
         }
 
@@ -1603,7 +1634,7 @@ namespace MeowChan
 
                 RefreshChoiceLabels();
                 RefreshProfileBackupText();
-                Raise([nameof(SettingsReturnLabel)]);
+                Raise([nameof(SettingsReturnLabel), nameof(SettingsColumnsWidthLabel), nameof(SettingsColumnsWidthHelp)]);
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {
@@ -2039,6 +2070,8 @@ namespace MeowChan
             candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
             ApplyDesignEffectsDraft(candidate);
             candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
+            candidate.SettingsColumnsWidth = GetInteger(SettingsColumnsWidth, SettingsColumnsWidthLabel,
+                Config.SettingsColumnsWidthMinimum, Config.SettingsColumnsWidthMaximum);
             bool viewChanged = WorkViewSetting.Parse(candidate.WorkspaceMode) != WorkViewSetting.Parse(_initialWorkspaceMode);
             if (CompactDensity != _initialCompactDensity || _importedSettings != null)
                 candidate.CompactDensity = CompactDensity;
@@ -2224,6 +2257,7 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadSettingsColumnsWidth(_config);
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadAccentEffectsDraft(_config);

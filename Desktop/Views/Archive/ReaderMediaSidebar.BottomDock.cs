@@ -125,9 +125,12 @@ internal sealed partial class ReaderMediaSidebar
         _layout.Children.RemoveAt(index);
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
-        Grid.SetRow(bar, 1);
-        Control stage = sections ? PlaceStageSections(_bottomColumns, bar)
-            : new Grid { RowDefinitions = new("*,Auto"), ClipToBounds = true, Children = { _bottomColumns, bar } };
+        MediaStageLayout stage = sections ? PlaceStageSections(_bottomColumns, bar)
+            : _sectionLayout = new MediaStageLayout(_bottomColumns, bar)
+            {
+                Horizontal = _isBottomDock, PictureAspect = _keepInlineEditor ? SideStageAspect : null,
+                ClipToBounds = true
+            };
         stage.Name = name + "Stage";
         Grid.SetRow(stage, 1);
         _layout.Children.Insert(index, stage);
@@ -510,6 +513,7 @@ internal sealed partial class ReaderMediaSidebar
             if (_videoDuration == duration && (_videoSize == size || size == null)) return;
             _videoDuration = duration;
             _videoSize = size ?? _videoSize;
+            _sectionLayout?.InvalidateMeasure();
             RefreshFacts();
         }
     }

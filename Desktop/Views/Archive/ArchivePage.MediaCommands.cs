@@ -430,7 +430,7 @@ public partial class ArchivePage
         // A key that found its medium but not the queue's way (a Danbooru medium, no wiring) says why, as the tagging keys do: never silence.
         if (routed && queue && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "media.queue.add")) is { IsEnabled: false })
             Message(TagQueueActions.BlockedReason(saved: true, BooruMediaIdentity.IsBooruThread(_selectedThread!)) ?? MediaMenuReasons.Unavailable);
-        else if (routed && similar && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, PhotoSimilarityMenu.CommandId)) is { IsEnabled: false })
+        else if (routed && similar && MediaMenuBuilder.MenuItems(menu).FirstOrDefault(item => Equals(item.Tag, PhotoSimilarityMenu.CommandId)) is { IsEnabled: false })
         {
             ArchiveMediaSubject subject = ResolveArchiveMediaSubject(asset, attachment, postId);
             (_, string? similarReason) = PhotoSimilarityMenu.Evaluate(subject.Target, several is { Length: > 1 }, FindSimilarMediaRequested != null);
