@@ -11,6 +11,7 @@ namespace MeowChan.Desktop.Commands;
 internal interface IShortcutDraftHost
 {
     ShortcutDraftSession ShortcutSession { get; }
+    VideoStepLimitOptions VideoSteps { get; }
     /// <summary>Saving would be refused now (the settings are being saved or are unavailable).</summary>
     bool IsShortcutCommitBlocked { get; }
     /// <summary>Validates, persists and publishes <paramref name="draft"/> as the profile's shortcuts, nothing else.</summary>

@@ -317,6 +317,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             .Distinct();
     internal bool TryDismissOverlay()
     {
+        if (_video?.TryCancelSeekGesture() == true) return true;
         if (TryExitPictureOnlySlideshow()) return true;
         if (IsFavoriteConfirmOpen) { CloseFavoriteConfirm(); return true; }
         if (_helpOpen) { SetHelp(false); return true; }
@@ -1416,7 +1417,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 "gallery.close" => CommandBindings.Tooltip(id, visibleLabel: CloseLabel),
                 "gallery.post-overlay-toggle" => PostPanelPlacementHelp(),
                 CommandCatalog.MoveMediaToTrash => CommandBindings.Tooltip(id, keyContext: TrashKeyContext),
-                _ => CommandBindings.Tooltip(id)
+                _ => CommandBindings.Tooltip(id, visibleLabel: Commands.ShortcutHelp.ActionLabel(id, _shortcutContext, VideoSteps))
             }, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         AddTaggingHelp();
         _helpContent.Children.Add(new TextBlock { Text = Texts.T(EscapeHelpKey), Classes = { "workspace-help" } });
@@ -1744,6 +1745,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
+                _video.ConfigureSeekJumps(VideoSteps);
                 _video.ConfigureVolumeWheelStep(_videoVolumeWheelStep);
                 _video.CleanupDiagnostic += message =>
                 {
@@ -2306,6 +2308,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         MoveRequested?.Invoke(delta);
     }
 
+    private bool TryRouteGalleryNavigation(KeyEventArgs e)
+    {
+        if (CommandBindings.Matches(e, "gallery.first")) RouteBoundary(e, "gallery.first", last: false);
+        else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
+        else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
+        else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
+        else return false;
+        e.Handled = true;
+        return true;
+    }
+
     private void RouteBoundary(KeyEventArgs e, string commandId, bool last)
     {
         bool assigned = ShortcutService.CurrentSection is { IsEditable: true } bindings && bindings.HasOverride(commandId);
@@ -2370,12 +2383,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void RouteAdmittedKey(Control routingOwner, KeyEventArgs e)
     {
+        // On the native overlay the gallery sees Escape before the shell does.
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _video?.TryCancelSeekGesture() == true)
+        { e.Handled = true; return; }
         if (IsPictureOnlySlideshow)
         {
             if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None || CommandBindings.Matches(e, "gallery.slideshow-toggle"))
                 e.Handled = TryExitPictureOnlySlideshow();
             else if (e.Key == Key.Tab)
                 e.Handled = true;
+            else if (IsGalleryShortcutInput(e))
+                TryRouteGalleryNavigation(e);
             return;
         }
         // The panel handle owns its arrow keys: the gallery must not page while the splitter resizes the panel.
@@ -2500,11 +2518,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (CommandBindings.Matches(e, "video.pause")) { _ = _video.PauseAsync(); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.stop")) { _ = _video.StopPlaybackAsync(); e.Handled = true; return; }
         }
-        if (CommandBindings.Matches(e, "gallery.first")) RouteBoundary(e, "gallery.first", last: false);
-        else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
-        else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
-        else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
-        else if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
+        if (TryRouteGalleryNavigation(e)) return;
+        if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
         else if (CommandBindings.Matches(e, "gallery.zoom-out")) Zoom(1 / 1.1);
         else if (CommandBindings.Matches(e, "gallery.rotate")) RotateView();
         else if (CanFlipView && CommandBindings.Matches(e, FlipCommandId)) FlipView();

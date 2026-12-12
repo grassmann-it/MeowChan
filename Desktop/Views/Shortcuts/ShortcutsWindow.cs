@@ -29,6 +29,7 @@ internal sealed class ShortcutsWindow : Window
         DialogWindow.Configure(this, DialogSize.L, modal: false);
         Editor = new ShortcutBindingsEditor(host.ShortcutSession)
         {
+            VideoSteps = () => host.VideoSteps,
             SaveHandler = host.CommitShortcutsAsync,
             IsSaveBlocked = () => host.IsShortcutCommitBlocked
         };

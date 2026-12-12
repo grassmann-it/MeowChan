@@ -685,7 +685,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _seek.PointerCaptureLost += (_, _) => EndPointerSeek();
         _seek.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Escape && _timeline.HasGesture) CancelSeekGesture();
+            if (e.Key == Key.Escape) TryCancelSeekGesture();
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         _seek.LostFocus += (_, _) => CancelSeekGesture();
         AttachedToVisualTree += (_, _) =>
@@ -776,6 +776,13 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         SetVolumePopupVisible(false);
         CancelScrubPreviewRequest();
     }
+    internal bool TryCancelSeekGesture()
+    {
+        if (!_timeline.HasGesture) return false;
+        CancelSeekGesture();
+        return true;
+    }
+
     private void CancelSeekGesture()
     {
         _timeline.Cancel();

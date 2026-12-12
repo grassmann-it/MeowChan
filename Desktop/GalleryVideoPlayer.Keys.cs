@@ -32,7 +32,16 @@ internal sealed partial class GalleryVideoPlayer
         RefreshTransportPresentation();
     }
 
-    /// <summary>Position tooltip: the name, then the step keys with their seconds and the Ctrl-arrow seeks (only bound keys are named).</summary>
+    private VideoStepLimitOptions? _videoSteps;
+
+    internal void ConfigureSeekJumps(VideoStepLimitOptions steps)
+    {
+        if (_videoSteps == steps) return;
+        _videoSteps = steps;
+        RefreshSeekTooltip();
+    }
+
+    /// <summary>Position tooltip: the configured step and jumps, with only their effective bindings.</summary>
     private string SeekTooltip()
     {
         string name = Texts.T("viewer.video.position");
@@ -41,7 +50,7 @@ internal sealed partial class GalleryVideoPlayer
         string steps = back != null && forward != null ? name + " · " + Texts.T("viewer.video.seekKeys", back, forward, _seekStepSeconds)
             : back != null ? name + " · " + Texts.T("viewer.video.seekKeyBack", back, _seekStepSeconds)
             : forward != null ? name + " · " + Texts.T("viewer.video.seekKeyForward", forward, _seekStepSeconds) : name;
-        return ShortcutHelp.Append(steps, ShortcutHelp.Commands(ShortcutContext,
+        return ShortcutHelp.Append(steps, ShortcutHelp.Commands(ShortcutContext, System.OperatingSystem.IsMacOS(), ShortcutService.Current, _videoSteps,
             "video.seek-back", "video.seek-forward", "video.seek-back-far", "video.seek-forward-far"));
     }
 

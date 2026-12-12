@@ -14,11 +14,24 @@ internal static class ShortcutHelp
         Commands(context, OperatingSystem.IsMacOS(), ShortcutService.Current, ids);
 
     internal static string Commands(string context, bool macOS, EffectiveShortcutBindings bindings, params string[] ids) =>
+        Commands(context, macOS, bindings, null, ids);
+
+    internal static string Commands(string context, bool macOS, EffectiveShortcutBindings bindings, VideoStepLimitOptions? videoSteps, params string[] ids) =>
         string.Join("\n", ids.Select(id => (Id: id, Keys: CommandCatalog.ShortcutTooltipDisplay(id, macOS, context, bindings)))
             .Where(item => item.Keys != null)
-            .Select(item => ActionLabel(item.Id, context) + " · " + item.Keys));
+            .Select(item => ActionLabel(item.Id, context, videoSteps) + " · " + item.Keys));
 
-    internal static string ActionLabel(string id, string? area) => CommandCatalog.Label(id);
+    internal static string ActionLabel(string id, string? area, VideoStepLimitOptions? videoSteps = null)
+    {
+        string label = CommandCatalog.Label(id);
+        int? seconds = id switch
+        {
+            "video.seek-back" or "video.seek-forward" => videoSteps?.SeekShortSeconds,
+            "video.seek-back-far" or "video.seek-forward-far" => videoSteps?.SeekFarSeconds,
+            _ => null
+        };
+        return seconds is int value ? label + " (" + Texts.T("gallery.slideshow.seconds", value) + ")" : label;
+    }
 
     internal static string? GalleryPostPanelKeys() =>
         CommandCatalog.ShortcutTooltipDisplay("gallery.post-overlay-toggle", "gallery");
