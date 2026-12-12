@@ -230,7 +230,7 @@ public sealed class ReaderToolbarAppearanceTests
         if (!mayBeEmpty) Assert.True(actions.Length > 0, $"No visible flat actions in {name} for {page.ReaderWorkView}.");
         foreach (Button action in actions)
         {
-            bool square = action.Classes.Contains("icon-square");
+            bool square = action.Classes.Contains("icon-square") || action.Classes.Contains("icon-only");
             if (square) Assert.Equal(32, action.Bounds.Width);
             AssertFlatAction(action, square ? default : ActionPadding);
         }

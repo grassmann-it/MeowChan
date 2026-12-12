@@ -518,6 +518,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             List<string> writes = [];
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
             page.QuickSettingsHost = new QuickSettingsHost
             {
                 CurrentConfig = () => config,
