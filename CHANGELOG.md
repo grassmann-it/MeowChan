@@ -115,7 +115,9 @@
   pre-upgrade snapshot. The working folder replaces the old entry in
   **Switch profile… → Known profiles**. Keep the 1.1.3 folder because MeowChan
   may still use media stored there. Use **Return to 1.1.3…** under
-  **Settings → Profile backups** to restore the snapshot to a new folder.
+  **Settings → Profile backups** to restore the snapshot to a new folder. New
+  sources that require a separate opt-in start off. Endchan Magrathea follows
+  the Endchan plugin switch.
 - See the [1.2.0 release notes](docs/releases/v1.2.0.md) for downloads,
   platform requirements, upgrade details and the full changes.
 
@@ -147,7 +149,9 @@
   **Profil wechseln… → Bekannte Profile**. Behalte den 1.1.3-Profilordner.
   MeowChan kann weiterhin Medien daraus verwenden. Mit **Zu 1.1.3
   zurückkehren…** unter **Einstellungen → Profilsicherungen** stellst du den
-  Upgrade-Snapshot in einem neuen Ordner wieder her.
+  Upgrade-Snapshot in einem neuen Ordner wieder her. Neue Quellen, die du
+  eigens aktivieren musst, sind zunächst aus. Für Endchan Magrathea gilt der
+  Schalter des Endchan-Plugins.
 
   Die [deutschen Release-Notes](docs/releases/v1.2.0.md#deutsch) enthalten die
   vollständigen Änderungen, Downloads und Upgrade-Hinweise.
