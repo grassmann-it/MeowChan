@@ -1873,6 +1873,11 @@ public sealed partial class MediaPage : UserControl
         if (_grid.Selection.Count > 1) { await TagSelectionAsync(initialFocus: QuickTagInitialFocus.TagInput); return; }
         if (SelectedRow is not { } row) { ShowSelectionNote(MediaMenuReasons.Unavailable); return; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return; }
+        if (_panelShown && _panel is { CanExposeStageSections: true } panel && PanelOccurrenceIsCurrent(row) && !row.Tile.IsGroup)
+        {
+            await panel.EditTagsFromShortcutAsync();
+            return;
+        }
         bool Current() => !_lifetime.IsCancellationRequested && !IndexActionsBlocked && IsEffectivelyVisible;
         await OpenRateAndTagAsync(row.Entry, row, _grid.ContainerFromItem(row) ?? _grid, Current, initialFocus: QuickTagInitialFocus.TagInput);
     }
