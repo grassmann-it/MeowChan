@@ -1351,6 +1351,7 @@ internal sealed partial class BooruWorkbenchView
                 Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
             };
         string hint = Texts.T("booru.panel.tagGestures");
+        bool untyped = row.Post.Tags.All(tag => tag.Category == BooruTagCategory.Unknown);
         StackPanel groups = new() { Name = "BooruMediaTagGroups", Spacing = 8 };
         WrapPanel credits = new() { Name = "BooruMediaCredits", ItemSpacing = 12, LineSpacing = 6 };
         foreach (BooruTagCategory category in ListTagOrder)
@@ -1379,6 +1380,7 @@ internal sealed partial class BooruWorkbenchView
             int limit = category switch
             {
                 BooruTagCategory.General => 30,
+                BooruTagCategory.Unknown when untyped => 30,
                 BooruTagCategory.Meta or BooruTagCategory.Unknown => 6,
                 _ => tags.Length
             };

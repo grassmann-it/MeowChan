@@ -317,6 +317,30 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Assert.True(In(sidebar.Info, sidebar).Bottom <= sidebar.Bounds.Height);
         });
 
+    [Theory]
+    [InlineData(24, 0, 24, null)]
+    [InlineData(40, 0, 30, "+ 10 more")]
+    [InlineData(12, 12, 6, "+ 6 more")]
+    public void UntypedSourcesShowThirtyTagsBeforePaging(int unknown, int general, int visible, string? more) =>
+        InWindow((harness, model, view, window) =>
+        {
+            Texts.SetLanguage("en");
+            BooruTag[] tags = Enumerable.Range(1, unknown).Select(i => new BooruTag($"unknown_{i}", BooruTagCategory.Unknown))
+                .Concat(Enumerable.Range(1, general).Select(i => new BooruTag($"general_{i}", BooruTagCategory.General))).ToArray();
+            var post = BooruPostView.From(BooruUiFixtures.Post("101").Post with { Tags = tags });
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, post)));
+            Search(model, view);
+            Settle(window);
+            BooruMediaSidebar sidebar = Sidebar(view);
+            Button[] buttons = sidebar.Tags.GetVisualDescendants().OfType<Button>().ToArray();
+            var chips = buttons.Where(button => button.Name?.StartsWith("BooruPanelTag:unknown_", StringComparison.Ordinal) == true);
+            Assert.Equal(visible, chips.Count());
+            Assert.All(chips, chip => Assert.True(chip.Focusable && chip.IsTabStop));
+            var pager = buttons.SingleOrDefault(button => button.Name == "BooruPanelTagLimit:Unknown");
+            Assert.Equal(more, pager?.Content);
+        });
+
     [Fact]
     public void SourceTagsKeepTheFirstCategoriesAndRememberExpandedGroupsAcrossPosts() =>
         InWindow((harness, model, view, window) =>

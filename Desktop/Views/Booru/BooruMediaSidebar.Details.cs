@@ -437,7 +437,7 @@ internal sealed partial class BooruMediaSidebar
             double desired = _stageWidth.Effective(maximum);
             if (desired == 0 && !_stageWidth.IsDragging)
             {
-                desired = Math.Min(height * 4 / 3, width * 0.4);
+                desired = Math.Min(DockStageMetrics.HorizontalPictureWidth(height, StageAspect()), width * 0.4);
             }
             double stageWidth = _showPreview ? Math.Min(maximum, Math.Max(Config.BooruMediaStageWidthMinimum, desired)) : 0;
             GridLength next = new(stageWidth);

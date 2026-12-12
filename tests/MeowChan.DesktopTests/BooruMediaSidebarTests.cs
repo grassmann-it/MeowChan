@@ -386,6 +386,61 @@ public sealed class BooruMediaSidebarTests
         });
 
     [Fact]
+    public void HorizontalDockUsesThePreviewAspectAndItsDetailsThreshold() =>
+        InWindow((harness, model, view, window) =>
+        {
+            double? storedWidth = null;
+            view.ConfigureMediaSidebarStageWidth(() => storedWidth, _ => Task.CompletedTask);
+            byte[] portrait = Png(89, 100), other = Png(90, 100);
+            harness.Previews.OnPreview = post => post.PostId == "101" ? portrait : other;
+            BooruPostView Post(string id, int width) => BooruPostView.From(BooruUiFixtures.Post(id).Post with
+            {
+                Media = BooruUiFixtures.Post(id).Post.Media!.Select(media => media.Role == BooruMediaRole.Preview
+                    ? media with { Width = width, Height = 100 } : media).ToArray()
+            });
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, Post("101", 89), Post("102", 90))));
+            Search(model, view);
+            BooruMediaSidebar sidebar = Sidebar(view);
+
+            foreach (var placement in new[] { MediaSidebarPlacement.Bottom, MediaSidebarPlacement.Top })
+            foreach (int width in new[] { 960, 1380, 1920, 2560 })
+            {
+                window.PlatformImpl!.Resize(new Size(width, 860), WindowResizeReason.User);
+                view.RestoreMediaSidebarDock(placement, 280);
+                SettlePreview(sidebar, window);
+                CheckWidth(0.75);
+                ContextGestures.Click(sidebar.Navigation.Next);
+                SettlePreview(sidebar, window);
+                Assert.Equal("102", view.CursorPostId);
+                CheckWidth(4d / 3);
+                ContextGestures.Click(sidebar.Navigation.Previous);
+                SettlePreview(sidebar, window);
+                Assert.Equal("101", view.CursorPostId);
+            }
+
+            window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+            Settle(window);
+            foreach (int detailsWidth in new[] { 623, 624 })
+            {
+                storedWidth = sidebar.Bounds.Width - 8 - detailsWidth;
+                sidebar.RefreshStageWidth();
+                Settle(window);
+                Assert.Equal(storedWidth.Value, sidebar.PreviewFrameForTests.Bounds.Width);
+                Rect tags = In(sidebar.TagsHeader, sidebar);
+                Rect info = In(ById<TextBlock>(sidebar, "BooruMediaBottomInfoHeading"), sidebar);
+                Assert.Equal(detailsWidth == 624, tags.Top == info.Top);
+            }
+
+            void CheckWidth(double factor)
+            {
+                Rect stage = In(sidebar.PreviewFrameForTests, sidebar);
+                Assert.Equal(Math.Min(sidebar.Bounds.Width * .4, stage.Height * factor), stage.Width, 0);
+                Assert.True(stage.Right < In(sidebar.TagsHeader, sidebar).Left);
+            }
+        });
+
+    [Fact]
     public void SwitchingViewsKeepsInlineTagsAndTheListTagActionIndependent() => InWindow((harness, model, view, window) =>
     {
         view.ResultTagsShown = () => 3;
