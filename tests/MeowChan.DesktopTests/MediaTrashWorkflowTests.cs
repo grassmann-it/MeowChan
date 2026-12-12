@@ -297,6 +297,12 @@ public sealed class MediaTrashWorkflowTests
         Assert.Empty(await host.ReadLegacyTrashAsync());
 
         Click(window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            window.UpdateLayout();
+            return window.GetVisualDescendants().OfType<DataGrid>().Any(control =>
+                control.Name == "SessionFeedbackGrid" && control.IsEffectivelyVisible && control.SelectedItem is SessionFeedback);
+        }, "the expanded diagnostics section with its selected feedback entry");
         var grid = Find<DataGrid>(window, "SessionFeedbackGrid");
         var entry = Assert.IsType<SessionFeedback>(grid.SelectedItem);
         Assert.Equal(MainWindow.MediaTrashMoveFailureOperation, entry.Operation);
