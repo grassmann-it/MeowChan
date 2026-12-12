@@ -101,7 +101,9 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
             CheckProjection(window, bar);
             Assert.All(new[] { unread, skip }, action => Assert.Contains(action, bar.DirectHost!.Children));
             if (width == 1920)
-                Assert.All(new[] { back, forward }, action => Assert.Contains(action, bar.DirectHost!.Children));
+                Assert.All(new[] { back, forward }, action => Assert.True(bar.DirectHost!.Children.Contains(action),
+                    $"{action.Name} missing at {bar.LabelDecisionWidth} DIP, step {bar.SpaceStep}, budget {bar.LabelBudget}. "
+                    + string.Join(", ", bar.Steps.Select((s, i) => $"{bar.GeneratedItems[s.Item].Name} {s.Operation} {bar.StepNeeds[i + 1]}"))));
         });
 
     [Fact]

@@ -406,12 +406,12 @@ public static class CommandBindings
     /// content (a button of <see cref="ApplyLabeled"/>) is not templated.
     /// </summary>
     internal static void ShowIconBeforeText(ContentControl control, string icon, int size = 16, bool closeWhenChecked = false,
-        IObservable<bool>? showLabel = null, bool wrapLabel = false, bool opensMenu = false)
+        IObservable<bool>? showLabel = null, bool wrapLabel = false, bool opensMenu = false, Func<string>? compactLabel = null)
     {
         if (control is Button button) MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
         control.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
-            TextBlock text = new() { Text = content?.ToString() };
+            TextBlock text = new() { Text = compactLabel?.Invoke() ?? content?.ToString() };
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
             Control visual = ButtonIcon(icon, size, text, byKey: true);
             IconGlyph? trailing = opensMenu ? WorkspaceIcons.CreateMenuChevron(text) : null;

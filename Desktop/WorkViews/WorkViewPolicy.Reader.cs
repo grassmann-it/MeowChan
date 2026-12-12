@@ -31,7 +31,10 @@ public static partial class WorkViewPolicy
             "reader.toolbar.media-return", "reader.toolbar.read", "reader.toolbar.gallery", "archive.header.transfer-preview",
             "archive.header.transfer-export", "archive.header.cleanup"],
         ShowAfterLabel: [("reader.toolbar.copy-post-link", "archive.header.post-link")],
-        CoreIcons: ["reader.toolbar.read", "reader.toolbar.gallery", "reader.toolbar.find", "archive.header.post-link"]);
+        // Quote navigation is offered only for a live history. Fit its arrows
+        // before optional captions, after the labelled return actions.
+        CoreIcons: ["reader.toolbar.read", "reader.toolbar.gallery", "reader.toolbar.find", "archive.header.post-link",
+            "reader.toolbar.history-back", "reader.toolbar.history-forward"]);
 
     internal static ToolbarLabelPlan ReaderMediaToolLabels { get; } = new("ReaderMediaTools",
         Core: ["reader.media.sort", "reader.media.version-scope"],

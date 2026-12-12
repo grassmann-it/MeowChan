@@ -130,7 +130,18 @@ public sealed partial class ActionToolBar
         // A reparented item can still have the face measured under More until
         // its inline template has picked up the compact style.
         if (face == null || compact == (face.ShowLabel && face.Label.IsVisible)) return width;
-        return compact ? width with { Icon = actual } : width with { Text = actual };
+        if (compact) return width with { Icon = actual };
+        // A data template can supply the menu chevron only on the first measure.
+        // Include its compact slot before the first move back from the overflow.
+        if (target is Button button && double.IsNaN(button.Width)
+            && face.Children.LastOrDefault() is IconGlyph { Role: WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronUp })
+        {
+            double slot = WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact
+                + button.BorderThickness.Left + button.BorderThickness.Right;
+            width = width with { Icon = Math.Clamp(slot, button.MinWidth, Math.Max(button.MinWidth, button.MaxWidth))
+                + button.Margin.Left + button.Margin.Right };
+        }
+        return width with { Text = actual };
     }
 
     private static IconLabel? InlineLabel(Control item) =>
@@ -255,7 +266,15 @@ public sealed partial class ActionToolBar
         {
             Control face = LabelTarget(GeneratedItems[i]);
             bool compact = _actionWidths![i].Adaptive && !labelled[i];
+            bool changed = IsCompactLabel(face) != compact;
             face.Classes.Set(CompactLabelClass, compact);
+            if (changed && DirectHost?.Children.Contains(GeneratedItems[i]) == true && InlineLabel(face) is { } label)
+            {
+                // Styling hides the nested caption during the toolbar's own measure.
+                // Refresh the entire path now, before recording the new variant's width.
+                for (Visual? node = label; node != null && node != DirectHost; node = node.GetVisualParent())
+                    if (node is Control control) control.InvalidateMeasure();
+            }
             ToolbarBarPresenter.UpdateIconOnlyName(face, compact);
         }
     }

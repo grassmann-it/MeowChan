@@ -1795,8 +1795,12 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         // RL1: "Thread" is file-text (it is "in the thread" everywhere), the gear has the accent dot for an active view filter; the eye is Read's.
         CommandBindings.ShowIconBeforeText(ReaderThreadOpen, "file-text", opensMenu: true);
         InitializeReaderSettingsButton();
-        CommandBindings.ShowIconBeforeText(ReaderUnreadReturn, CommandCatalog.Get("reader.history-back").Icon);
-        CommandBindings.ShowIconBeforeText(ReaderSkipUnavailableGroupMember, CommandCatalog.Get("reader.skip-unavailable-group-member").Icon);
+        // Preserve the full command names and help while keeping these contextual
+        // actions distinct from the two history arrows in a narrow post column.
+        CommandBindings.ShowIconBeforeText(ReaderUnreadReturn, CommandCatalog.Get("reader.history-back").Icon,
+            compactLabel: () => Texts.T("archive.columns.readingPlace"));
+        CommandBindings.ShowIconBeforeText(ReaderSkipUnavailableGroupMember, CommandCatalog.Get("reader.skip-unavailable-group-member").Icon,
+            compactLabel: () => Texts.T("tagging.skip"));
         InitializeToolButtonIcons();
         InitializeReaderLabelPlan();
     }

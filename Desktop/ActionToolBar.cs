@@ -974,10 +974,11 @@ public sealed class ActionToolBarPanel : StackPanel
             bool canFit = !owner.HasLayoutSlot || double.IsFinite(width) && !probing;
             if (canFit && FitActions(owner, items, width, _moreSlot)) ApplyProjection(owner, items);
             Size measured = MeasureProjection(owner, more);
-            if (canFit && owner.RecordInlineActionWidths(measured.Width) && measured.Width > width + SlotTolerance)
+            if (canFit && owner.RecordInlineActionWidths(measured.Width)
+                && (owner.UsesLabelPlan || measured.Width > width + SlotTolerance))
             {
-                // A newly inline control can replace an estimate with its styled width.
-                // Correct the projection here, within the same measure and with the same slot.
+                // A styled face can also be smaller than its estimate after a language
+                // change. Let eligible actions use that room in this same measure.
                 FitActions(owner, items, width, _moreSlot, correctMetrics: true);
                 ApplyProjection(owner, items);
                 measured = MeasureProjection(owner, more);
