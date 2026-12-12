@@ -383,6 +383,41 @@ public sealed class MediaStageContractTests
         });
 
     [Fact]
+    public void TheCurrentRatingHasTheSameRestingBackgroundAndKeepsKeyboardFocus()
+        => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+    {
+        MediaStageBar bar = new("RatingBackground");
+        bar.EnableRating();
+        Window window = new() { Content = bar, Width = 620, Height = 400 };
+        try
+        {
+            window.Show();
+            var stars = bar.VisibleControls().OfType<ToggleButton>().ToArray();
+            Assert.Equal(5, stars.Length);
+            foreach (ThemeVariant theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                window.RequestedThemeVariant = theme;
+                foreach (int rating in new[] { 0, 1, 4, 5 })
+                {
+                    bar.PresentRating(rating == 0 ? null : rating, _ => Task.CompletedTask);
+                    ContextGestures.Settle(window);
+                    Assert.All(stars, star =>
+                    {
+                        var presenter = Assert.Single(star.GetVisualDescendants().OfType<ContentPresenter>(),
+                            part => part.Name == "PART_ContentPresenter");
+                        Assert.Equal(0, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color.A);
+                    });
+                }
+                Assert.True(stars[^1].Focus(NavigationMethod.Tab));
+                ContextGestures.Settle(window);
+                Assert.Contains(":focus-visible", stars[^1].Classes);
+                Assert.NotNull(stars[^1].FocusAdorner);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void ClickingEachStarSetsItsRatingAndClickingItAgainClears() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
