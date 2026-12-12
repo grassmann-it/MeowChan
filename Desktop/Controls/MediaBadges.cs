@@ -410,7 +410,11 @@ internal static class MediaBadgeLayout
         {
             double inset = TileTokens.Components.BadgeInset;
             // Keep the existing adaptive fit for exceptionally small user-configured tiles.
-            if (shorter >= TileTokens.Components.BadgeSize + 2 * inset)
+            // A dense filmstrip also needs room for the play mark in the centre.
+            double centre = options.Density == MediaBadgeDensity.Dense && state.Kind == MediaBadgeKind.Video
+                ? VideoPlayMark.Diameter(picture, VideoPlayMark.DenseRatio) : 0;
+            if (shorter >= TileTokens.Components.BadgeSize + 2 * inset
+                && (centre == 0 || area.Height >= 2 * (TileTokens.Components.BadgeSize + inset) + centre))
             {
                 unit = TileTokens.Components.BadgeSize;
                 margin = inset;
