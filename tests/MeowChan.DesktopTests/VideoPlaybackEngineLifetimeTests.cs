@@ -69,7 +69,7 @@ public sealed class VideoPlaybackEngineLifetimeTests
         CountedVlcEvent<EventArgs>[] events = Enumerable.Range(0, 11).Select(_ => new CountedVlcEvent<EventArgs>()).ToArray();
         var playback = new VlcEventSubscriptions();
         for (int index = 0; index < successfulRegistrations; index++)
-            playback.Attach(events[index].Add, events[index].Remove, (_, _) => { });
+            playback.Attach<EventArgs>(events[index].Add, events[index].Remove, (_, _) => { });
         if (successfulRegistrations < events.Length)
         {
             Assert.Throws<InvalidOperationException>(() => playback.Attach<EventArgs>(
@@ -84,7 +84,7 @@ public sealed class VideoPlaybackEngineLifetimeTests
         // The fallback registers on a new native player. Its bindings are independent of the old attempt.
         var fallback = new VlcEventSubscriptions();
         var fallbackEvent = new CountedVlcEvent<EventArgs>();
-        fallback.Attach(fallbackEvent.Add, fallbackEvent.Remove, (_, _) => { });
+        fallback.Attach<EventArgs>(fallbackEvent.Add, fallbackEvent.Remove, (_, _) => { });
         playback.DetachAll();
         fallbackEvent.Raise(EventArgs.Empty);
         fallback.DetachAll();
@@ -98,8 +98,8 @@ public sealed class VideoPlaybackEngineLifetimeTests
         var playing = new CountedVlcEvent<EventArgs>();
         var stopped = new CountedVlcEvent<EventArgs>();
         var failure = new InvalidOperationException("Synthetic detach failure");
-        playback.Attach(playing.Add, playing.Remove, (_, _) => { });
-        playback.Attach(stopped.Add, h => { stopped.Remove(h); throw failure; }, (_, _) => { });
+        playback.Attach<EventArgs>(playing.Add, playing.Remove, (_, _) => { });
+        playback.Attach<EventArgs>(stopped.Add, h => { stopped.Remove(h); throw failure; }, (_, _) => { });
 
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(playback.DetachAll));
         playback.DetachAll();
