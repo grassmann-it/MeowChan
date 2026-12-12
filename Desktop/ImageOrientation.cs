@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -316,7 +317,7 @@ internal static class ImageOrientation
     internal static SKCodec? CreateCodec(Stream stream, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (!stream.CanSeek) return SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
+        if (!stream.CanSeek) return CreateStreamCodec(stream);
 
         long start = stream.Position;
         Span<byte> header = stackalloc byte[12];
@@ -325,7 +326,7 @@ internal static class ImageOrientation
         if (read != header.Length || !GifFrameDecoder.HasWebpHeader(header))
         {
             stream.Position = start;
-            return SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
+            return CreateStreamCodec(stream);
         }
 
         // Skia m119 dereferences a null SkData when its WebP stream copy gets a short read.
@@ -350,6 +351,10 @@ internal static class ImageOrientation
         token.ThrowIfCancellationRequested();
         return SKCodec.Create(data);
     }
+
+    [SuppressMessage("Reliability", "CA2000", Justification = "SKCodec.Create takes ownership of the wrapper, including when native codec creation returns null. The caller owns the underlying stream.")]
+    private static SKCodec? CreateStreamCodec(Stream stream) =>
+        SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
 
     internal static Bitmap CopyPixels(SKBitmap bitmap) => new(PixelFormats.Bgra8888, AlphaFormat.Premul,
         bitmap.GetPixels(), new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);

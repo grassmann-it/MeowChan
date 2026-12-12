@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -12,6 +13,7 @@ using Serilog;
 namespace MeowChan.Desktop.Effects;
 
 /// <summary>Follows a dock's existing still image or video poster. No decode is started by the background.</summary>
+[SuppressMessage("Design", "CA1001", Justification = "Hiding or detaching the stage cancels the request through the visibility callback. UpdateAsync disposes its own cancellation source in finally.")]
 internal sealed class DockViewerBackdrop
 {
     private readonly Panel _stage;

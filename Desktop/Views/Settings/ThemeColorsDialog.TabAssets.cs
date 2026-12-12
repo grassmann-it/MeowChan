@@ -32,6 +32,7 @@ internal sealed partial class ThemeColorsDialog
         IsHitTestVisible = false
     };
     private static readonly string[] PreviewIconRoles = ["search", "book-open", "settings"];
+    private readonly Bitmap?[] _iconPreviewBitmaps = new Bitmap?[PreviewIconRoles.Length];
     private bool _refreshingAssets;
     private string? _previewedIconPreference;
 
@@ -114,7 +115,8 @@ internal sealed partial class ThemeColorsDialog
         for (int index = 0; index < PreviewIconRoles.Length; index++)
         {
             var sample = (Border)_iconPreview.Children[index];
-            Bitmap? bitmap = IconRuntime.PreviewMask(PreviewIconRoles[index], pack);
+            _iconPreviewBitmaps[index] = IconRuntime.PreviewMask(PreviewIconRoles[index], pack);
+            Bitmap? bitmap = _iconPreviewBitmaps[index];
             sample.OpacityMask = bitmap == null ? null : new ImageBrush(bitmap);
             sample.IsVisible = bitmap != null;
         }
@@ -123,11 +125,12 @@ internal sealed partial class ThemeColorsDialog
 
     private void ClearIconPreview()
     {
-        foreach (Border sample in _iconPreview.Children.OfType<Border>())
+        for (int index = 0; index < _iconPreviewBitmaps.Length; index++)
         {
-            Bitmap? bitmap = (sample.OpacityMask as ImageBrush)?.Source as Bitmap;
+            var sample = (Border)_iconPreview.Children[index];
             sample.OpacityMask = null;
-            bitmap?.Dispose();
+            _iconPreviewBitmaps[index]?.Dispose();
+            _iconPreviewBitmaps[index] = null;
         }
     }
 }
