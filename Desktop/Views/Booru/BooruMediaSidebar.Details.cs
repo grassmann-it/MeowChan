@@ -460,7 +460,7 @@ internal sealed partial class BooruMediaSidebar
                 double minimumDetailsHeight = (DockStageMetrics.SectionHeaderHeight + WorkspaceMetrics.Space16) / InfoMaximumShare;
                 double stageLimit = Math.Min(DockStageMetrics.InfoSlotHeight(remaining),
                     Math.Max(0, remaining - minimumDetailsHeight));
-                Size picture = PictureAspect() is { } aspect
+                Size picture = StageAspect() is { } aspect
                     ? DockStageMetrics.Fit(new Size(width, stageLimit), aspect).Size
                     : new Size(width, Math.Min(stageLimit, DockStageMetrics.StageSlotMinimum));
                 _previewFrame.Width = picture.Width;

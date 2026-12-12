@@ -1468,6 +1468,7 @@ public sealed class BooruMediaSidebarTests
         window.Activate();
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        SettlePreview(sidebar, window);
         TextBlock title = AssertDetailHeader(sidebar);
         Assert.Equal(Texts.T("booru.ui.post.title", "101"), title.Text);
         Assert.Contains("12", ById<TextBlock>(sidebar, "BooruMediaSummary").Text);
@@ -1489,7 +1490,7 @@ public sealed class BooruMediaSidebarTests
 
         if (mode == BooruResultView.Gallery) Assert.True(view.OpenGallery("102"));
         else view.SetCursor("102");
-        Settle(window);
+        SettlePreview(sidebar, window);
         Assert.Equal(Texts.T("booru.ui.post.title", "102"), title.Text);
         Assert.True(sidebar.Facts.IsEffectivelyVisible);
         Assert.Equal("0", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
@@ -1762,10 +1763,18 @@ public sealed class BooruMediaSidebarTests
 
     internal static BooruMediaSidebar Sidebar(BooruWorkbenchView view) => ById<BooruMediaSidebar>(view, "BooruMediaSidebar");
 
+    internal static void SettlePreview(BooruMediaSidebar sidebar, Window window)
+    {
+        Settle(window);
+        BooruComponentDispatcher.Wait(sidebar.PreviewReady);
+        Settle(window);
+    }
+
     internal static void ExpandInfo(BooruMediaSidebar sidebar, Window window)
     {
         if (sidebar.Info.IsEffectivelyVisible && sidebar.Info.IsChecked != true)
         {
+            SettlePreview(sidebar, window);
             sidebar.Info.BringIntoView();
             Settle(window);
             ContextGestures.Click(sidebar.Info);

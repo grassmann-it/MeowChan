@@ -768,6 +768,7 @@ public sealed class BooruPaginationTests
             view.SetResultView(Enum.Parse<BooruResultView>(mode), save: false);
             BooruMediaSidebarTests.Search(model, view);
             var sidebar = BooruMediaSidebarTests.Sidebar(view);
+            BooruMediaSidebarTests.SettlePreview(sidebar, window);
             var bar = sidebar.Navigation;
             Assert.False(bar.Previous.IsEnabled);
             ContextGestures.Click(bar.Next);
@@ -791,8 +792,7 @@ public sealed class BooruPaginationTests
 
             void CrossPage(Button arrow, string postId, int page)
             {
-                BooruMediaSidebarTests.Settle(window);
-                BooruComponentDispatcher.Wait(sidebar.PreviewReady);
+                BooruMediaSidebarTests.SettlePreview(sidebar, window);
                 Rect before = sidebar.Bounds;
                 Control tags = Assert.IsAssignableFrom<Control>(sidebar.Tags.Content);
                 Control[] actions = sidebar.Actions.Children.ToArray();
@@ -822,7 +822,7 @@ public sealed class BooruPaginationTests
                     finishPage = null;
                 }
                 BooruComponentDispatcher.Wait(view.SidebarPageTask);
-                BooruMediaSidebarTests.Settle(window);
+                BooruMediaSidebarTests.SettlePreview(sidebar, window);
                 Assert.False(model.Search.View.IsBusy);
                 Assert.Equal(page, model.Search.View.Page);
                 Assert.Equal(postId, view.CursorPostId);
@@ -917,7 +917,7 @@ public sealed class BooruPaginationTests
             void Search()
             {
                 BooruMediaSidebarTests.Search(page.Model, view);
-                ContextGestures.Settle(window);
+                BooruMediaSidebarTests.SettlePreview(BooruMediaSidebarTests.Sidebar(view), window);
             }
         }
         finally

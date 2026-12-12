@@ -342,6 +342,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Assert.Equal(Texts.T("booru.panel.tagGestures"), ToolTip.GetTip(General()[0]));
             Assert.Equal("+ 44 more", More().Content);
 
+            SettlePreview(sidebar, window);
             More().BringIntoView();
             Settle(window);
             ContextGestures.Click(More());
@@ -352,6 +353,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             ContextGestures.Click(sidebar.Navigation.Next);
             Assert.Equal("102", view.CursorPostId);
             Assert.Equal(74, General().Length);
+            SettlePreview(sidebar, window);
             More().BringIntoView();
             Settle(window);
             ContextGestures.Click(More());
@@ -383,6 +385,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         view.ApplyMediaSidebarWidthForTests(240);
         Settle(window);
         BooruMediaSidebar sidebar = Sidebar(view);
+        SettlePreview(sidebar, window);
         ScrollViewer scroll = sidebar.ContentScroll;
         Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
         Assert.False(sidebar.Facts.IsEffectivelyVisible);

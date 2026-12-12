@@ -700,6 +700,16 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         && InspectorPostMediaLayout.Aspect(playback.Width, playback.Height) is { } aspect
             ? aspect : _bitmap is Bitmap bitmap ? bitmap.Size.Width / bitmap.Size.Height : null;
 
+    private double? StageAspect()
+    {
+        if (PictureAspect() is { } aspect) return aspect;
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide || _row?.Post is not { PreviewUrl: { } url } post)
+            return null;
+        // Reserve the preview's size while its bitmap is still being decoded.
+        BooruMediaVariant? preview = post.Post.Media?.FirstOrDefault(media => media.Role == BooruMediaRole.Preview && media.Url == url);
+        return InspectorPostMediaLayout.Aspect(preview?.Width, preview?.Height);
+    }
+
     private void ObserveVisibility()
     {
         foreach (Visual ancestor in this.GetSelfAndVisualAncestors())
