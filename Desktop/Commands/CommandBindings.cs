@@ -18,6 +18,7 @@ using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop.Commands;
 
@@ -546,13 +547,19 @@ public static class CommandBindings
         return host.GetVisualDescendants().OfType<Control>().Any(c => c.IsVisible && c is Button or MenuItem or ComboBox or TabItem or Expander
             && Actions.TryGetValue(c, out var a) && !CommandRouter.HasExplicitRegistration(a.Id, context) && Matches(e, a.Id));
     }
-    internal static bool RouteMenuAction(ContextMenu menu, KeyEventArgs e)
+    internal static bool RouteMenuAction(ContextMenu menu, KeyEventArgs e, Action<string>? unavailable = null)
     {
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
-        var matches = menu.Items.OfType<MenuItem>().Where(item => Actions.TryGetValue(item, out var a) && Matches(e, a.Id)).ToArray();
+        MenuItem[] matches = MediaMenuBuilder.MenuItems(menu, parent => parent.IsVisible && parent.IsEnabled)
+            .Where(item => item.IsVisible && item.ItemCount == 0 && item.InputGesture != null
+                && Actions.TryGetValue(item, out var action) && Matches(e, action.Id)).ToArray();
         if (matches.Length == 0) return false;
         e.Handled = true;
-        if (matches.Length == 1 && matches[0].IsEnabled) InvokeExistingControl(matches[0]);
+        if (matches is [var item])
+        {
+            if (item.IsEnabled && (item.Command?.CanExecute(item.CommandParameter) ?? true)) InvokeExistingControl(item);
+            else unavailable?.Invoke(AutomationProperties.GetHelpText(item) ?? MediaMenuReasons.Unavailable);
+        }
         return true;
     }
     /// <summary>The catalog command a control presents (Apply/ApplyLabeled/BindExisting), if any.</summary>

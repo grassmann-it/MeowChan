@@ -76,12 +76,13 @@ internal static class MediaMenuBuilder
         return menu;
     }
 
-    internal static IEnumerable<MenuItem> MenuItems(ItemsControl owner)
+    internal static IEnumerable<MenuItem> MenuItems(ItemsControl owner, Func<MenuItem, bool>? enter = null)
     {
         foreach (MenuItem item in owner.Items.OfType<MenuItem>())
         {
             yield return item;
-            foreach (MenuItem child in MenuItems(item)) yield return child;
+            if (enter?.Invoke(item) != false)
+                foreach (MenuItem child in MenuItems(item, enter)) yield return child;
         }
     }
 

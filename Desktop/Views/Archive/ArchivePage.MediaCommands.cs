@@ -426,16 +426,9 @@ public partial class ArchivePage
         MediaMenuSurface surface = attachment != null ? MediaMenuSurface.ArchiveInline
             : ancestors.Any(control => control.Name == "ArchiveMediaTiles") ? MediaMenuSurface.ArchiveTiles : MediaMenuSurface.ArchiveTable;
         ContextMenu menu = BuildArchiveMediaMenu(asset, attachment, origin, postId, surface, several).Menu;
-        bool routed = CommandBindings.RouteMenuAction(menu, e);
-        // A key that found its medium but not the queue's way (a Danbooru medium, no wiring) says why, as the tagging keys do: never silence.
-        if (routed && queue && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "media.queue.add")) is { IsEnabled: false })
-            Message(TagQueueActions.BlockedReason(saved: true, BooruMediaIdentity.IsBooruThread(_selectedThread!)) ?? MediaMenuReasons.Unavailable);
-        else if (routed && similar && MediaMenuBuilder.MenuItems(menu).FirstOrDefault(item => Equals(item.Tag, PhotoSimilarityMenu.CommandId)) is { IsEnabled: false })
-        {
-            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(asset, attachment, postId);
-            (_, string? similarReason) = PhotoSimilarityMenu.Evaluate(subject.Target, several is { Length: > 1 }, FindSimilarMediaRequested != null);
-            Message(similarReason ?? MediaMenuReasons.Unavailable);
-        }
+        bool routed = CommandBindings.RouteMenuAction(menu, e, queue
+            ? _ => Message(TagQueueActions.BlockedReason(saved: true, BooruMediaIdentity.IsBooruThread(_selectedThread!)) ?? MediaMenuReasons.Unavailable)
+            : reason => Message(reason));
         return routed;
     }
 
