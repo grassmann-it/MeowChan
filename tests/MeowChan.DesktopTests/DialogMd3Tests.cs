@@ -108,7 +108,7 @@ public sealed class DialogMd3Tests
     [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml", "DialogSize.L", false, "")]
     [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml", "DialogSize.L", true, "")]
     [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml", "DialogSize.L", true, "")]
-    [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "DialogSize.L", true, ", maximize: false")]
+    [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "size", true, ", maximize: false")]
     [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true, ", heightToContent: true, maximize: true")]
     [InlineData("Desktop/Views/Settings/SettingsWindow.axaml", "DialogSize.XL", false, "")]
     [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml", "DialogSize.M", true, ", heightToContent: true")]
@@ -121,6 +121,8 @@ public sealed class DialogMd3Tests
             Assert.DoesNotContain(window.Elements(), element => element.Name.LocalName == "Window." + property);
         }
         string code = File.ReadAllText(Source(path + ".cs"));
+        if (step == "size")
+            Assert.Contains("DialogSize size = bundledSources is { Count: > 0 } ? DialogSize.XL : DialogSize.L;", code);
         Assert.Contains("DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false") + sizingOptions + ");", code);
         Assert.Contains("DialogEscape.Attach(this", code);
     }
