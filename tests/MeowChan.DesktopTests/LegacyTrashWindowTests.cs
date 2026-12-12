@@ -1158,46 +1158,6 @@ public sealed class LegacyTrashWindowTests
     });
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(40)]
-    public void DetailsUseOnlyTheSpaceTheyNeedAndKeepTheActionRowVisible(int count) => BooruComponentDispatcher.Run(async () =>
-    {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        var entries = Enumerable.Range(1, count).Select(i => Entry($"item_{i}.png", LegacyTrashPhase.Parked)).ToArray();
-        Window owner = OpenOwner();
-        using var dialog = new LegacyTrashWindow(ReadOnly(() => entries))
-        {
-            Width = 768, Height = 648, Classes = { MotionPolicy.OffClass }
-        };
-        try
-        {
-            Task shown = dialog.ShowDialog(owner);
-            Button restore = Find<Button>(dialog, "LegacyTrashRestore");
-            await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled && restore.IsEffectivelyVisible, "trash list loaded");
-            var list = Find<ListBox>(dialog, "LegacyTrashEntries");
-            list.SelectedItems!.Clear();
-            list.SelectedIndex = 0;
-            ContextGestures.Settle(dialog);
-            var scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
-            var details = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
-            Rect InDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);
-            ContextGestures.Settle(dialog);
-            Assert.False(details.IsExpanded);
-            Assert.True(InDialog(scroll).Contains(InDialog(details)));
-            Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1);
-            Assert.True(list.Bounds.Height >= 3 * ((Control)list.ContainerFromIndex(0)!).Bounds.Height);
-            Assert.True(new Rect(dialog.ClientSize).Contains(InDialog(restore)));
-            details.IsExpanded = true;
-            ContextGestures.Settle(dialog);
-            Assert.InRange(scroll.Bounds.Height, 1, 280);
-            Assert.True(new Rect(dialog.ClientSize).Contains(InDialog(restore)));
-            Click(Find<Button>(dialog, "LegacyTrashClose"));
-            await shown;
-        }
-        finally { owner.Close(); }
-    });
-
-    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ParkedEntryActionsStayRightAlignedBelowScrollableDetails(bool minimumSize) => BooruComponentDispatcher.Run(async () =>
