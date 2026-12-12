@@ -232,7 +232,9 @@ public sealed class ReaderToolbarAppearanceTests
         {
             bool square = action.Classes.Contains("icon-square") || action.Classes.Contains("icon-only");
             if (square) Assert.Equal(32, action.Bounds.Width);
-            AssertFlatAction(action, square ? default : ActionPadding);
+            bool compact = action.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass) || action.Classes.Contains("bar-label-compact");
+            if (compact) Assert.True(action.Bounds.Width >= 32, action.Name);
+            AssertFlatAction(action, square || compact ? default : ActionPadding);
         }
         return actions;
     }
