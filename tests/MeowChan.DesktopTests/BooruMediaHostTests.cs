@@ -20,6 +20,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
