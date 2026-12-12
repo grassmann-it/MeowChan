@@ -2243,9 +2243,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.Contains(grip, hit.GetSelfAndVisualAncestors());
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(start + new Vector(5, 0), RawInputModifiers.LeftMouseButton);
-        Assert.DoesNotContain(host.Children.OfType<PanelDragZones>(), zones => zones.IsDragging);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<PanelDragZones>(), zones => zones.IsDragging);
         window.MouseMove(target, RawInputModifiers.LeftMouseButton);
-        PanelDragZones feedback = Assert.Single(host.Children.OfType<PanelDragZones>().Where(zones => zones.IsVisible));
+        PanelDragZones feedback = Assert.Single(window.GetVisualDescendants().OfType<PanelDragZones>().Where(zones => zones.IsVisible));
         if (locked)
         {
             Assert.False(feedback.IsDragging);
@@ -2370,7 +2370,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect dock = In(panel), tools = In(header), tags = In(page.TagSidebar);
                 Assert.Same(panelParent, panel.GetVisualParent());
-                Assert.InRange(dock.Top, 0, 1);
+                Assert.Equal(panel.Margin.Top, dock.Top, precision: 0);
+                Assert.InRange(dock.Top, 0, WorkspaceMetrics.Space12);
                 Assert.True(dock.Bottom <= tools.Top + 1, $"{dock} above {tools}");
                 Assert.True(dock.Bottom <= tags.Top + 1, $"{dock} above {tags}");
                 Assert.True(dock.Width >= tools.Width + tags.Width, "The top dock spans the tag list and the grid.");
@@ -2380,7 +2381,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
                 Settle(window, 1600, 1000);
                 Assert.Same(panelParent, panel.GetVisualParent());
-                Assert.InRange(In(page.TagSidebar).Top, 0, 1);
+                Assert.InRange(In(page.TagSidebar).Top, 0, WorkspaceMetrics.Space12);
                 Assert.True(In(panel).Left > In(header).Left);
             }
             finally

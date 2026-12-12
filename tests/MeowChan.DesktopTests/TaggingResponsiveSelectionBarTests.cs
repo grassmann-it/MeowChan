@@ -24,6 +24,24 @@ namespace MeowChan.DesktopTests;
 public sealed class TaggingResponsiveSelectionBarTests
 {
     [Fact]
+    public void TopDockPrecedesTheTaggingToolbar() => WithConfiguredPage((page, window, _, _) =>
+    {
+        window.Height = 940;
+        page.RestorePanelEnabled(true);
+        page.ShownList.SelectedIndex = 0;
+        ContextGestures.Settle(window);
+        page.ApplyPanelPlacement(MediaSidebarPlacement.Top, save: false);
+        ContextGestures.Settle(window);
+        Control panel = Assert.IsAssignableFrom<Control>(page.PanelForTests);
+        Control header = page.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "TaggingHeader");
+        Rect dock = new(panel.TranslatePoint(default, page)!.Value, panel.Bounds.Size);
+        Rect tools = new(header.TranslatePoint(default, page)!.Value, header.Bounds.Size);
+        Assert.True(panel.IsEffectivelyVisible && header.IsEffectivelyVisible && dock.Height > 0 && tools.Height > 0);
+        Assert.InRange(dock.Top, 0, WorkspaceMetrics.Space12);
+        Assert.True(dock.Bottom <= tools.Top, $"Tagging {dock} above {tools}");
+    }, width: 1380);
+
+    [Fact]
     public void ReturningToOneSelectionRemovesTheCombinedTaggingAccent() => WithConfiguredPage((page, window, _, _) =>
     {
         page.ShownList.Selection.Select(0);

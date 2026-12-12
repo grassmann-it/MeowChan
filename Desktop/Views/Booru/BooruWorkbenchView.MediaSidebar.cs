@@ -544,7 +544,10 @@ internal sealed partial class BooruWorkbenchView
                 if (focusManager?.GetFocusedElement() is Control current && current is not TopLevel
                     && current.IsEffectivelyVisible && !ReferenceEquals(current, focused)) return;
                 TabItem? selected = _tabs.SelectedItem as TabItem;
-                if ((focusedTab == null || ReferenceEquals(focusedTab, selected))
+                // Opening Watchers moves the header back above the results. Keep the newly
+                // selected tab focused even when the opener is still visible after the move.
+                bool openedWatchers = ReferenceEquals(focused, _openWatchers) && ReferenceEquals(selected, _watchersTab);
+                if (!openedWatchers && (focusedTab == null || ReferenceEquals(focusedTab, selected))
                     && focused.IsEffectivelyVisible && focused.Focus(NavigationMethod.Tab)) return;
                 if (selected is { IsEffectivelyVisible: true } && selected.Focus(NavigationMethod.Tab)) return;
                 if (_input.IsEffectivelyVisible) _input.Focus(NavigationMethod.Tab);

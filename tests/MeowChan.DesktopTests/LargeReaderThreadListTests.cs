@@ -167,6 +167,7 @@ public sealed class LargeReaderThreadListTests
                 window.Content = null;
                 page.AttachReader(reader);
                 window.Content = page;
+                ContextGestures.Settle(window);
                 Assert.False(page.IsThreadListVisible);
                 page.ToggleThreadList();
                 Assert.False(saved.ArchiveThreadListHidden);

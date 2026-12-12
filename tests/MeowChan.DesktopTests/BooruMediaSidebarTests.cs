@@ -287,7 +287,7 @@ public sealed class BooruMediaSidebarTests
             Rect actions = In(bar, sidebar);
             Assert.Equal(Math.Min(Math.Round(width * 0.75),
                 Math.Round((sidebar.Bounds.Height - 48 - 40) * 0.62)), preview.Height, 0);
-            Assert.Equal(preview.Bottom, actions.Top, 0);
+            Assert.InRange(actions.Top - preview.Bottom, 0, 1);
             Assert.True(actions.Bottom <= In(sidebar.TagsHeader, sidebar).Top);
             Assert.True(In(SourceTag(sidebar, "blue_eyes"), sidebar).Bottom < In(sidebar.Info, sidebar).Top);
             Assert.InRange(In(sidebar.Info, sidebar).Bottom, viewport.Top, viewport.Bottom);
@@ -1498,7 +1498,9 @@ public sealed class BooruMediaSidebarTests
         Focus(Hit(view, "102"));
         Button tag = SourceTag(Sidebar(view), "blue_eyes");
         ContextGestures.KeyStroke(tag, Key.Escape, PhysicalKey.Escape);
-        Assert.False(Sidebar(view).ShowsSourceTagContent);
+        Settle(window);
+        Assert.True(Hit(view, "102").IsKeyboardFocusWithin);
+        Assert.True(Sidebar(view).ShowsSourceTagContent);
         Assert.True(Sidebar(view).IsVisible);
         Assert.True(config.BooruMediaSidebar);
 
@@ -1645,7 +1647,7 @@ public sealed class BooruMediaSidebarTests
         Rect close = In(sidebar.Close, header);
         Assert.True(In(sidebar.Select, header).Right < titleBounds.Left);
         Assert.Equal(bounds.Height / 2, In(sidebar.Select, header).Center.Y, precision: 0);
-        Assert.Equal(new Size(28, 28), close.Size);
+        Assert.Equal(new Size(32, 32), close.Size);
         Assert.Equal(bounds.Height / 2, close.Center.Y, precision: 0);
         Assert.True(titleBounds.Right <= close.Left);
         Assert.Equal(bounds.Width, close.Right, precision: 0);

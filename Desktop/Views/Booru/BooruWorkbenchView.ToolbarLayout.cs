@@ -393,7 +393,7 @@ internal sealed partial class BooruWorkbenchView
         private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Refresh, double Navigation, double Chip,
             double View, double Details, double Gap, double ItemGap)
         {
-            internal double ResultWidth => Chip + Navigation + View + Gap + Details + 2 * Gap;
+            internal double ResultWidth => Chip + Navigation + View + ItemGap + Details + 2 * Gap;
 
             // Everything of row 2 but the field, including the gaps next to Refresh and Details.
             internal double Fixed => Source + (Source > 0 ? ItemGap : 0) + Mode + (Mode > 0 ? ItemGap : 0) + ItemGap + Submit
