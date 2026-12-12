@@ -1,33 +1,389 @@
-# Medien-Seitenpanels
+# MeowChan design language
 
-Gilt ab MeowChan 1.1.2 für Galerie, Tagging-Galerie, Reader und Media-Detailpanel. Grundlage sind Toms Entscheidungen vom 23. November 2026 und der gleichentags erstellte UX-Audit.
+This is the binding standard for desktop UI work and review from 1.2.0 onward.
+Apply it to new surfaces and changes to existing ones. Use the [review checklist](#8-review-checklist)
+and check the [intentional exceptions](#9-intentional-exceptions) before copying a nearby control.
+The rules describe the target. Some 1.2.0 screens still show earlier designs.
 
-- Der 32-DIP-Kopf hat links die Tabs, danach die gemeinsame Positions-Pill und rechts den Schließen-Knopf. Die Abstände betragen 8 DIP. Die Pill verwendet „No. n / m“, bei weiterer Auflösung mit „+“. Tagging zeigt die Position in der gesamten Queue. Tooltip und zugänglicher Name verwenden die Langform.
-- Die Detailabschnitte folgen in der Reihenfolge Bewertung, Tags, Infos und Aktionen. Zwischen sichtbaren Abschnitten steht je eine Haarlinie. Aktionen sind 32 DIP hoch, links beschriftet und füllen die Inhaltsbreite.
-- Das Bewertungsraster legt Entfernen rechts neben die Sterne, Favorit unter den ersten Stern und den Bewertungswert unter Entfernen. Das Popover verwendet dieselben Achsen mit größeren Sternen. Reader und Media arbeiten mit der Bewertung und den Tags des angezeigten Mediums.
-- Das Faktenraster trennt Labels und Werte typografisch. Die Labelspalte bleibt bei höchstens 120 DIP und 40 Prozent der Rasterbreite. Unter 260 DIP Inhaltsbreite stehen Label und Wert untereinander. Dateinamen kürzen mittig. Tooltip sowie „Kopieren“ geben den vollständigen Namen aus.
-- Der Schließen-Knopf verwendet in allen Panels dieselbe quadratische Darstellung und bleibt auch im Reader ohne Hover sichtbar. Die Tastaturbefehle richten sich nach dem jeweiligen Host.
-- Booru hat ein eigenes laufendes Paket. Hashes und rohe Anbieterwerte bleiben in der Galerie in den explizit geöffneten Mediendetails.
+[Layout](#2-layout-and-spacing) · [Media](#3-media-sidebar-and-stage) ·
+[Lists and tiles](#4-lists-grids-and-tiles) · [Flyouts and dialogs](#5-flyouts-menus-view-and-dialogs) ·
+[Copy](#6-empty-states-copy-and-language) · [Keyboard](#7-keyboard-focus-accessibility-and-macos) ·
+[Open questions](#open-questions-for-tom)
 
-## Wiederholbare Design-Stories
+## 1. Principles
 
-Die kleinen Komponenten-Stories laufen im vorhandenen Desktop-Testharness. Einstieg aus dem Repository-Wurzelverzeichnis mit dem vorgesehenen .NET-SDK:
+| Rule | Why | Do | Don’t | Evidence |
+| --- | --- | --- | --- | --- |
+| Give the picture the available space. | A portrait must still be useful in a narrow dock. | Fit and center it on both axes. | Reserve a fixed 4:3 box for every picture. | Astra 1, Media 01–04 · Stage §2.1 |
+| Keep tools still while paging. | People repeat a decision at the same pointer position. | Size the stage from the panel and keep one action row. | Move the row when video metadata arrives. | Workspace §§2.3–4 · Stage §2 |
+| Keep quick actions visible. | Rating a series should take one click per item. | Show the heart, five stars, color label and tag button. | Bury them in More to make room for a long counter. | Tom · Astra 2 · R51 14, 31 |
+| Edit local tags in a flyout. | An idle editor takes height from every picture. | Anchor the input and suggestions to the tag button. | Stack them under the bar. | Tom · Stage §§2.2–3 |
+| Identify the object before offering an action. | The two hearts change different favorites. | Put the thread heart before its title and the picture heart by the image. | Prefix a filename or Booru post with a heart. | Workspace addendum, 11 Dec 16:50 · Targets §1 |
+| Make links predictable and the way back explicit. | People need to return to the same item. | Open a thread in Reader and label the return with its origin. | Use a navigation link to write or delete data. | Targets §1 · Workspace §2.8 · R51 22 |
+| Show the conversation once. | Repeating the selected post crowds out the picture. | Indent replies beside a fine rule. Offer Post where the thread is absent. | Put another copy below the Reader image. | Astra 4, Downloads 13–17 · R51 03, 05, 11 |
+| Use width where it helps reading. | Tables need comparison space. Prose needs a readable line length. | Stretch search, filters and tables. Offer full-width posts as an option. | Stretch short numeric inputs or default posts to Full. | Review 3, round 4 a01 · R54 b05 |
+| Show what the user is choosing. | Names alone rarely distinguish media. | Give file lists previews and media pickers a grid and stage. | Make people open each file to compare it. | Review 5 · R48 `favorites-overview-stage`, `search-filename-stage` |
+| Keep each tile visually together. | A badge in empty space can look like its neighbor’s. | Center portraits and keep selection, caption and badges with the picture. | Pin a narrow portrait to the far left of its tile. | Finds a02 → R54 a02 · Astra, Media grid · Stage §5 |
+| Align related actions. | Matching edges make groups easy to scan. | Use equal buttons and center icon and text together on a lone stretched action. | Leave the icon at the far left or wrap into uneven rows. | Review 1–2 · R48 `booru-workbench-error`, `saved-searches-list-de` |
+| End a group with its main action. | The next step is easy to find. | Put the accent action at bottom right. | Mix management actions into the exit pair. | Review 4 · R48 `post-filters-dialog` · [DialogFooter](../Desktop/Controls/DialogFooter.cs) |
+| Use the same controls in the same places. | Page changes should preserve learned gestures. | Offer all four panel edges and a visible View button. | Require a right-click to discover layout controls. | Tom · Review R53 · View §2 · Stage §6 |
+| Treat Booru as a browser. | A search result can exist before a local file does. | Put Source tags first and Save on the right. | Offer personal ratings or a local tag editor on the result. | Tom · Browser §§1–5 · Astra 10 |
+| Give every empty and waiting state a mascot. | An empty area needs to explain what is happening. | Use one centered state with a useful next step when possible. | Leave an empty stage above a second empty area. | Tom · R51 08, 17 · R54 a10 · Astra 9 |
+| Expose limits as settings. | Users need to understand and change the boundary. | State the default, minimum, maximum and unit. | Hide a cap or crowd the field with “unlimited”. | Tom · R48 `page-settings-downloads` · R54 b09 |
+| Use binary units consistently. | The same value should compare directly across screens. | Use KiB, MiB, GiB and MiB/s. | Relabel binary values as KB, MB or GB. | Tom · Workspace §2.1 · [Wording guide](development/terminology.md) |
+| Use the shared window frame and theme. | Themes and window controls need to work across the app. | Use square outer corners, the app title bar and semantic tokens. | Draw a second caption or hard-code colors. | Tom · Workspace §§1–2 · View §1 |
+| Show focus on the active element. | A border around a whole region obscures which item will act. | Give the focused item a ring and keep selection visible. | Change row width on selection or rely on hover alone. | Workspace §2.9 · Astra, Reader 27–30 |
+| Check keyboard ownership on every platform. | A shortcut can shadow text input or a macOS command. | Resolve the gesture in its actual context before assigning it. | Assume replacing Ctrl with Command is sufficient. | Tom · Targets §0 · [EffectiveShortcutBindings](../Desktop/Commands/EffectiveShortcutBindings.cs) |
+
+### Evidence key
+
+Tom denotes the project rules restated on 12 December 2026. The following dated design
+notes and swipe records are external review material. The names and case IDs identify
+the evidence without requiring access to a particular checkout.
+
+| Key | Record | Scope |
+| --- | --- | --- |
+| Review | `toms-sichtung-2026-12-10.md` | Tom’s five rules, follow-up rounds and R53 decisions |
+| Workspace | `design-vorgabe-arbeitsplatz-2026-12-11.md` | Workspace design 2 and the thread-heart correction |
+| Targets | `design-klickziele-2026-12-11.md` | Object links, gestures and action ownership |
+| Browser | `design-booru-browser-2026-12-11.md` | Booru search, source data and saving |
+| View | `fable-designsprache-2026-12-11.md` | Token and control inventory, in-place settings |
+| Stage | `design-ux-regress-2026-12-12.md` | Fable’s revised stage, replacing Targets §§2.2–2.4 for local media |
+| Astra | `astra-designsprache-regress-2026-12-12.md` | Ten rules and the Beta 1 to R55 comparisons, including the 360 DIP check |
+
+Swipe IDs refer to `urteile*.json` in `ui-sichtung`, `ui-sichtung-r48`, `ui-sichtung-r51`,
+`ui-sichtung-funde` (Finds) and `ui-sichtung-r54`. The five rounds recorded 159, 20, 32, 35
+and 23 judgments respectively, counting identical dated copies once. A positive swipe
+covers the pictured case only. Review records a01 separately as a decision about post
+width and calls a03, a07, a08, a12 and b08 matters of indifference.
+
+## 2. Layout and spacing
+
+All measurements are in device-independent pixels (DIP). Read the base values in
+[DesignTokens.axaml](../Desktop/Theming/DesignTokens.axaml) and
+[WorkspaceStyles.axaml](../Desktop/WorkspaceStyles.axaml). Use the corresponding
+[WorkspaceMetrics](../Desktop/WorkspaceMetrics.cs) and
+[DockStageMetrics](../Desktop/Controls/DockStageMetrics.cs) in C#.
+
+| Use | DIP | Resource or member |
+| --- | ---: | --- |
+| Tight spacing within a group | 4 | `Workspace.Space.4`, `WorkspaceMetrics.Space4` |
+| Controls, grid cells and panel gaps | 8 | `Workspace.Space.8`, `Workspace.Layout.Space.ControlGap`, `Workspace.Layout.MediaGrid.Gap` |
+| Page inset and group padding | 12 | `Workspace.Space.12`, `Workspace.Layout.Space.PageInset` |
+| Separate groups | 16 | `Workspace.Space.16`, `Workspace.Layout.Space.GroupGap` |
+| Compact header action | 28 | `Workspace.Layout.ControlHeight.Compact`, `DockStageMetrics.CompactControl` |
+| Normal button, field and disclosure row | 32 | `Workspace.Layout.ControlHeight.Normal`, `WorkspaceMetrics.InputHeight`, `DockStageMetrics.SectionHeaderHeight` |
+| Two-line detail header | 48 | `DockStageMetrics.HeaderHeight` |
+| Stage action bar | 40 | `DockStageMetrics.BandHeight`, `MediaStageBar.Height40` |
+| Window title bar and page navigation | 40 | `Workspace.Layout.Band.TitleBar`, `Workspace.Layout.Band.Footer` |
+
+- Build windows with [WindowChrome](../Desktop/WindowChrome.cs) and `WindowChromeBar`.
+  Use `Workspace.Shape.Radius.Outer` and `Workspace.Shape.Radius.Band` (both zero).
+  Inside, use the same family’s `Control` (4), `Card` (6), `Overlay` (8) and `Pill` for chips.
+  Separate `Workspace.Panel` surfaces with gaps showing `Workspace.Background`. Avoid nested outlines.
+- Use `Workspace.Type.Body.Size` and `Workspace.Type.Body.LineHeight` (13/18) for content,
+  `Workspace.Type.BodyStrong.Weight` for titles, `Workspace.Type.Small.Size` (12) for controls
+  and `Workspace.Type.Caption.Size` (11) for secondary facts. Pair `Workspace.Text` with
+  `Workspace.Muted`. Use `IconCatalog` icons, normally 16 DIP, instead of text glyphs.
+- Choose `Button.ghost` for quiet controls, `Button.subtle` for an outlined action,
+  `Button.primary` for the main action and `Button.danger` for a destructive confirmation.
+  `Workspace.Size.ControlCompact` is an older 24 DIP token. Use the 28 DIP token above for new compact buttons.
+- Give peer actions equal height and width. When wrapping, keep equal columns and common edges.
+  A lone action below full-width fields fills the row. Center its `IconLabel` as one unit.
+  In Archive, center “Filters and sorting” across the list. Keep number fields short,
+  right-aligned on one axis (`Workspace.Size.NumberFieldWidth`, 120).
+
+### Panels and navigation
+
+Offer **Left → Right → Top → Bottom**, then Auto where supported. Apply the same order and
+panel-shaped icons to View, panel menus and drag targets. Top must reach the top edge of the
+workspace. Mirror the bottom icon for Top. Tag and thread lists become strips on horizontal edges.
+Keep the panel toggles visible beside View.
+
+Use `PanelDockDrag`, `PanelDragZones` and `PanelResizeGrip`. Drag the header outside its buttons.
+A link activates on release below 6 DIP of travel. At 6 DIP, start dragging. Escape cancels.
+Use an 8 DIP divider and arrow-key steps of 8. Lock layout shows a lock, hides grips, disables
+placement changes and explains how to unlock on a drag attempt.
+
+## 3. Media sidebar and stage
+
+Use one pattern in Media, Archive, the full Reader and both Downloads preview tabs.
+Start with [MediaStageLayout](../Desktop/Controls/MediaStageLayout.cs),
+[MediaStageBar](../Desktop/Controls/MediaStageBar.cs) and `ReaderMediaSidebar`.
+The **stage** is the image or video area. The **bar** is the single action row.
+The **sidebar** is the dockable panel that contains them, even on a horizontal edge.
+
+### Header and targets
+
+Use `MediaCompactHeader` for the 48 DIP header. Put the object title above its origin.
+Keep each to one line, trim the origin first and make full text available on focus and hover.
+At narrow widths keep the close button and panel actions visible. Add action labels at 560 DIP.
+Center a single empty-state title vertically with the buttons.
+
+| Target | Activation |
+| --- | --- |
+| Board link | Filter Media to that board. Preserve the other filters. |
+| Thread title link | Open the full Reader. Middle-click or “Only this thread” shows that thread’s media. |
+| Post number in a preview or reply | Open that post in Reader. In the Reader sidebar, jump to it in place. |
+| Filename in the header | Drag the panel. Offer the full filename in a tooltip. |
+| Position | Edit the number in place. Enter jumps and Escape cancels. Count the same set the arrows traverse. |
+| Picture | Click or Enter enlarges. Space on video controls playback. |
+| Named return button | Return to the originating page, selection and scroll position. Escape does the same after inner layers close. |
+
+Use `InlineLinkText` with `workspace-inline-link` for links in the drag handle.
+Keep the named Thread action discoverable even when the title also links to Reader.
+
+### Geometry and actions
+
+1. **Side dock, Info off by default.** Subtract the header, any tabs and the 40 DIP bar from
+   available height. Give the picture the rest. Use uniform fit on `Workspace.Elevation.E0`.
+   Keep the surrounding surface continuous. Limit the video background to the fitted rectangle.
+   Anchor the 28 DIP info button 8 DIP inside the picture’s top right and video controls inside
+   its bottom edge with `DockPictureChrome`, `Workspace.MediaOverlayScrim` and `Workspace.OnMediaOverlayScrim`.
+2. **One row below the picture.** Previous · position · next · 12 DIP · heart · five stars ·
+   8 DIP · color label · tags with nonzero count · flexible space · More · enlarge.
+   Use `FavoriteStar` with `Workspace.Favorite` and `RatingStar` with `Workspace.Rating`.
+   Each star has a 20 × 32 target. Clicking the current rating clears it. Color opens the
+   label row, Tags opens the input. Put occurrences and secondary commands in More.
+3. **Narrow widths.** At the 360 DIP default keep all four quick actions visible.
+   Move enlarge into More, shorten the position and drop the tag count before sacrificing
+   direct access. Keep navigation, favorite, rating and More reachable without shrinking
+   their targets. Avoid a second row. See the [open question](#open-questions-for-tom) for 320 DIP.
+4. **Info on request.** Offer it through View and the media menu. Remember it per page.
+   In a side dock, Stage §2.1 allocates 58% of the remaining height to the picture
+   (minimum 160). Only the details scroll. Use `MediaInfoSections` as an accordion with
+   at most one section open, initially none. Remember the open section per page.
+   Each `DisclosureButton` spans the width with a left-aligned chevron, title and
+   optional count, 12 DIP inset and no divider.
+5. **Top or bottom dock.** With Info off the picture uses the full width and the row
+   centers beneath it within 640 DIP. With Info on, put the picture left of the remembered
+   divider and the bar above the detail columns on the right. Below 200 DIP of free height
+   after header and tabs, overlay the bar at the lower edge. Reveal it on pointer entry or
+   keyboard focus, including Tab. Respect preview privacy before revealing controls.
+
+Use the section order **Tags → Post → File**. Tags is read-only with a link to the flyout.
+Omit Post in Archive, Reader and Downloads → Posts where the conversation is already visible.
+Keep quick file facts available through `MediaFactsFlyout`. In Downloads → Media reserve
+space for a complete grid row and the divider before sizing the stage.
+
+**Regression check.** Astra’s Media 01 comparison found that a 1000 × 1350 portrait in a
+360-wide dock fell from about 341 × 460 to 200 × 270 rendered pixels at 1×. Check the
+painted picture as well as the slot. With room above the bar it should nearly fill the
+inner width. Page to a 1600 × 1000 landscape and then a video with unknown dimensions.
+The bar must stay still. Repeat with saved panel preferences and with Info open.
+
+### Quick tagging
+
+Use [QuickTagPopover](../Desktop/Controls/QuickTagPopover.cs) and `QuickTagSurface`.
+Show the color choices and clear action, assigned tags, input and numbered suggestions
+1–9 in that order. Keep the flyout anchored while paging, identify the new file and
+revalidate the target before each write. Discard stale responses, including those for
+identical bytes at another post position. Escape restores focus to the trigger.
+
+## 4. Lists, grids and tiles
+
+**Tables.** Allocate space for the localized heading, sort marker, cell padding and value
+before giving flexible space to the title. Align numeric headings over right-aligned
+values with `Workspace.Type.FontFeatures.Tabular` or `tnum`. Show status as a dot plus
+text (`ThreadStatus`). Drop optional columns as a whole under pressure. Check nine-digit
+thread IDs and the Queued and Active counts on first paint, after closing details and
+after restoring saved widths (Astra, Downloads 11–12 and R54 a13).
+
+**Posts.** Keep number, author and short date on one line. Trim the author first and
+offer the full date in a tooltip. Reserve the thumbnail column for text-only posts.
+Use a 2 DIP `Workspace.Line.Strong` rule and 12 DIP inset for reply previews, with 8 DIP
+between them. Keep selected and unselected bounds identical. Reserve the 3 DIP left
+accent inside the row (`Workspace.Accent.SelectionBar.LeftThickness`) and use
+`Workspace.SelectionSurface`. In Downloads → Posts, stack picture above posts below
+688 DIP of **usable inner width**. Side by side needs at least 320 for posts, 8 for
+the divider and 360 for media, even after restoring a split (Stage §3).
+
+**Media.** Reuse `InspectorMediaGrid` and `DialogMediaStage` for selection in dialogs.
+Use the same navigation as Downloads. Keep the chosen item visible through a list/grid
+switch. In Media and Tagging, review `MediaTileView` and `TaggingQueueTileView` together.
+
+- Fit the image in a centered `SlotImage` on a `Workspace.Elevation.E1` tile.
+  Keep the caption left-aligned to the tile edge, with the full filename available.
+- Use the fitted rectangle from `MediaSlotGeometry` for `MediaBadgeLayout`. Put heart,
+  selection check and status badges on picture corners. Below 72 DIP of actual picture
+  width, use the tile corners to avoid collisions (Stage §5).
+- Draw selection inside the tile with a 2 DIP `Workspace.SelectionBorder` and a 1 DIP
+  gap. Dim the outline to `Workspace.Muted` when focus leaves the grid. Test a tall
+  portrait, square and landscape side by side, including long names and several badges.
+  R54 a02 covers the common edge on wide images. It does not settle cropping in Downloads.
+
+## 5. Flyouts, menus, View and dialogs
+
+| Need | Use | Contents |
+| --- | --- | --- |
+| A small editor or details near a control | Anchored flyout | Quick tags, file facts or other occurrences |
+| Commands on an object | `ContextMenuBuilder` and [MenuItemTemplate](../Desktop/MenuItemTemplate.axaml) | Icon, action, effective shortcut on the right |
+| Actions in the toolbar | Toolbar More | Commands for this page or selection |
+| Actions on the picture | Bar More and picture context menu | Same `MediaMenuComposition`, including overflow and video actions |
+| Panel position | Header More | This panel’s placement, layout lock and access to more view options |
+| Immediate display changes | Visible View button | Page-specific presentation settings |
+| A separate task or decision | `DialogWindow`, `DialogFrame`, `DialogFooter` | One title, task content and a predictable exit |
+
+**Flyouts.** Use `Workspace.Overlay`, `Workspace.Elevation.E4.Contour`,
+`Workspace.Shadow.Popup` and the overlay radius. Allow 12 DIP padding for content,
+4 for menus and 32 per menu row. Align the right edge to the trigger with an 8 DIP
+gap. Open above when space below runs out. Keep the header and tabs free. Use
+[DockFlyoutPlacement](../Desktop/Controls/Docking/DockFlyoutPlacement.cs) for docked
+flyouts (tags 320, facts 280, occurrences 340). Constrain to the available area and
+let content scroll so the final action remains reachable.
+
+### View
+
+Put the sliders button on the right of the toolbar before the panel toggles.
+Reuse [ViewFlyout](../Desktop/Controls/ViewFlyout.cs), `ViewFlyoutModel`, `ViewGroup`
+and `ViewRow` with `workspace-view-flyout` (320 wide). Preserve this order and skip
+irrelevant groups (View §2).
+
+1. **Show** controls visible parts such as the thread list, media sidebar and filter chips.
+2. **Arrange** gives each panel an edge selector, followed by Lock layout.
+3. **Tiles, Posts or Rows** controls the current item’s size, captions, columns or reading width.
+4. **Playback** controls options such as autoplay, looping and mute.
+
+Use switches for booleans, segments for 2–5 exclusive choices, a combo box for six or
+more and chips for multiple selections. Align label left and control right on a 32 DIP
+row. Separate groups by 12 DIP. Explain unavailable options in place. Apply and save
+changes immediately, keeping the flyout open and focus in the editor. Finish with
+**Reset view** on the left and **All settings** on the right, linked to the relevant
+section. Keep numeric limits in Settings and temporary Reader filters with Filters.
+
+### Dialog actions
+
+Put the title in the caption once. Use [DialogFooter](../Desktop/Controls/DialogFooter.cs)
+for **management actions → status or progress → Cancel or Close → primary action**.
+The [platform table](../Desktop/PlatformManners.cs) puts the primary action last on
+Windows, Linux and macOS. Leave 8 DIP between actions. Move long status text above
+the actions when narrow. During a running operation, swap Close for Cancel and carry
+focus across. A close-only dialog can use the caption close button alone.
+
+For a destructive decision use `DialogPrompt`. Focus the safe choice first. If a third
+choice is needed, put it before Cancel and leave the explicit confirmation last.
+`DialogEscape` and the caption close button cancel. A stray Enter must be safe.
+
+## 6. Empty states, copy and language
+
+Use [WorkspaceEmptyState](../Desktop/Controls/WorkspaceEmptyState.cs) throughout,
+including an unselected sidebar and every waiting state. Center the mascot
+(`Workspace.Size.EmptyStateMascot`, 64), sentence and optional action in the entire
+available region. Limit the reading column to `Workspace.Size.EmptyStateWidth` (420)
+with 8 DIP gaps. Use the component’s fallback icon when the mascot is disabled or
+cannot fit. Keep the warning glyph for errors.
+
+| State | What to communicate |
+| --- | --- |
+| No entries yet | Say what belongs here and offer one way to add it. |
+| No matches | Explain the active constraint and offer to clear it. |
+| No selection | Prompt for a selection. Where items exist, offer to select the first. |
+| Waiting | Name the operation. Show real progress when known and reserve final thumbnail sizes. Avoid a premature zero count. |
+| Failure | State what failed, what stayed unchanged if known and one recovery action. Keep raw exceptions out of the UI. |
+
+Use sentence case and direct verbs. In German, use informal *du* for guidance and
+infinitives for commands. End full sentences with a period. Use “…” for a command
+that needs further input. Give each concept one name across controls, accessible
+names, help and settings.
+
+| English | German | Meaning |
+| --- | --- | --- |
+| View | Ansicht | Display options on this page |
+| Media sidebar | Medienleiste | Dockable media preview, including on top or bottom |
+| Filters and sorting | Filter und Sortierung | Archive list controls |
+| Source tags | Quelltags | Tags supplied by the provider |
+| Color label | Farblabel | Personal label on a local medium |
+| Watch | Beobachtung | Thread or board monitoring |
+| Search watcher | Suchbeobachtung | Saved Booru search checked for new results |
+| Source / provider | Quelle / Anbieter | Configured source / external operator |
+| Storage and limits | Speicher und Grenzen | Settings section |
+
+For every limit expose a setting with its **default, minimum, maximum and unit**.
+Use the same values for validation and help. For example, [Config](../Desktop/Config.cs)
+defines the media panel width as 360 DIP by default, minimum 240 and maximum 900.
+Explain special values such as “0 = unlimited” in the hint when applicable. Use
+KiB, MiB and GiB for sizes and KiB/s or MiB/s for rates, including the title bar.
+
+Follow the [wording guide](development/terminology.md) and
+[pack glossaries](../Desktop/Localization/Packs/README.md). Update English, German and
+all ten bundled preview packs together. Preserve placeholders, format specifiers and
+each language’s plural forms.
+
+## 7. Keyboard, focus, accessibility and macOS
+
+- Match Tab order to visual order. Make links operable with Enter and section headers
+  with Space or Enter. Let the active field or slider own its arrows. Paging must
+  preserve focus and playback. Tab or F6 deliberately moves focus between areas.
+- Keep local media shortcuts scoped to the current object. The catalog defaults
+  include F for picture favorite, R for quick tagging and Primary+G for a position
+  jump in the stage. Check existing assignments before adding a shortcut. For
+  example, I already opens media details in Media and Gallery.
+- Escape dismisses the innermost editor, menu or flyout first. Return focus to the
+  invoking control, including a bar revealed by keyboard. Provide a keyboard path
+  to context actions, docking and every command exposed on hover.
+- Draw `Workspace.FocusRing` at `Workspace.AccentRole.FocusRingWidth` (2) on the
+  element. Distinguish focus, selection and `Workspace.Hover`. Pair color with text,
+  shape or state. Give every icon button a localized tooltip and accessible name.
+  Name each More button by its scope. Announce full positions and color label names.
+- With reduced motion (`motion-off`), reveal content immediately and keep placeholders
+  still. Under preview privacy, clear protected details, tooltips, accessible text
+  and image-derived backgrounds. Respect spoilers and discard stale content.
+- Register commands in [CommandCatalog](../Desktop/Commands/CommandCatalog.cs).
+  Use `CommandCatalog.ShortcutTooltipDisplay` for labels. Check defaults and saved
+  bindings in overlapping focus contexts via `EffectiveShortcutBindings` on Windows,
+  Linux and macOS. Include [DefaultShortcutInvariantTests](../tests/MeowChan.DesktopTests/DefaultShortcutInvariantTests.cs)
+  in shortcut reviews.
+- On macOS, resolve `Primary` to Command and check `InvalidIssueReason`,
+  `IsMacSystemKey` and `MacMenuModel`. Protect system gestures such as ⌘H, ⌘Q,
+  ⌘Space and Control–Arrow. Keep ⌘W and ⌘M available for their window commands.
+  Check Option text entry in the tag field and Control-click for context menus.
+  Provide an alternative to Fn-only keys. Verify actual input and menu behavior on a Mac.
+
+## 8. Review checklist
+
+Use the applicable checks for each change. Record the surface, state, dimensions,
+theme, language and platform with the evidence.
+
+- [ ] Shared tokens, frame and controls work in light and dark themes without nested borders.
+- [ ] Narrow, normal and wide windows keep labels readable and controls inside their bounds.
+- [ ] Peer actions align when wrapped. A stretched button centers its icon and text together.
+- [ ] All four edges, drag cancellation, keyboard resize, lock and restored panel positions work.
+- [ ] The title, heart, links and named return point to the right object and restore selection.
+- [ ] Portrait, landscape and video keep the bar still at 360 DIP. Also check 320 and 420.
+- [ ] Top and bottom docks work at 180 and 280 DIP high, including Tab and Escape.
+- [ ] Heart, stars, label and tags are easy to reach. Paging cannot apply an edit to the previous file.
+- [ ] Posts appear once. Check the split at 687 and 688 usable DIP and selection without a jump.
+- [ ] Tall tiles, long names and multiple badges still read as one item. Counts survive a cold start.
+- [ ] Booru keeps source data, Save and Info accessible with one artist and many General tags.
+- [ ] View applies changes in place. Reset and All settings reach the intended scope.
+- [ ] Empty, filtered, waiting and failure states have distinct copy and the appropriate mascot.
+- [ ] Limits show default, minimum, maximum and units. All language packs include new strings.
+- [ ] Keyboard and pointer reach the same actions. Focus returns safely after dismissal.
+- [ ] Accessible names, reduced motion and preview privacy work without leaking hidden content.
+- [ ] Shortcut checks cover macOS system, menu and text-entry conflicts as well as Windows and Linux.
+
+### Repeatable design stories
+
+The desktop harness uses `BooruReviewTestPlatform` with headless Avalonia, Skia,
+HarfBuzz, Semi, Ursa and the workspace resources. The [design stories](../tests/MeowChan.DesktopTests/DesignStoryTests.cs)
+measure layout and routed input. [DesignLint](../tests/MeowChan.DesktopTests/DesignLint/red-list.md)
+checks source against a baseline. A tolerated finding is not an approved design exception.
+
+| Story | Check |
+| --- | --- |
+| Dialog actions | At 420 DIP the status moves above wrapped actions. At 760 it fits alongside. Check spacing and primary-last order in actual bounds. |
+| Destructive confirmation | Cancel has initial focus. Escape closes without confirmation and releases the owner. |
+| Filter overlay | `OverlayReveal` under `motion-off` arranges focusable content at full opacity without a transition. |
+| Archive actions | `ActionToolBar` with the installed Ursa template keeps grouped actions, overflow, spacing and bounds stable across widths. |
+
+For a scheduled test run, use the pinned SDK from the repository root.
 
 ```sh
 dotnet test tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj \
   --filter 'FullyQualifiedName~DesignStoryTests|FullyQualifiedName~ActionToolBarRenderedStretchTests|FullyQualifiedName~DesignLintTests'
 ```
 
-| Story | Produktionsbausteine | Prüfbarer Zustand |
-| --- | --- | --- |
-| Dialogaktionen | `DialogFooter` | Bei 420 DIP steht der Status über den umgebrochenen Aktionen. Bei 760 DIP passt er daneben. Die Primäraktion bleibt die letzte Aktion. Tatsächliche Bounds belegen Abstand und Platz. |
-| Destruktive Bestätigung | `DialogPrompt`, `DialogEscape` | Beim Öffnen hat „Cancel“ den Fokus. Eine über die Headless-Eingabe gesendete Escape-Taste beendet das Modal ohne Bestätigung und gibt das Besitzerfenster frei. |
-| Filter-Overlay | `OverlayReveal`, `WorkspaceStyles.axaml` | Bei reduzierter Bewegung wird der sichtbare Inhalt sofort mit voller Deckkraft angeordnet und ist fokussierbar. Der Stil weist keine Transition zu. |
-| Archivaktionen | `ActionToolBar` und die installierte Ursa-Vorlage | Die vorhandenen Geometrietests prüfen gekoppelte Aktionen, Überlauf, Abstände und stabile Bounds beim Wechsel zwischen schmalen und breiten Ansichten. |
-
-Die neuen Stories verwenden `BooruReviewTestPlatform` mit Headless-Avalonia, Skia, HarfBuzz, Semi, Ursa und den Workspace-Ressourcen. Für die reduzierte Bewegung setzen sie die produktive Klasse `motion-off` am Fenster. Die Quellregeln und ihre Baseline bleiben im bestehenden DesignLint. Dessen statische Prüfung ergänzt die tatsächliche Headless-Anordnung.
-
-Für die visuelle Nachprobe im privaten Linux-Display nach Freigabe des seriellen Slots die bestehenden Szenen `dialog-frame` und `action-dynamic` einer passenden Release-Smoke-Assembly verwenden:
+For native review in the allocated Linux display slot, use a matching Release smoke assembly.
 
 ```sh
 python3 scripts/run-desktop-smoke.py \
@@ -36,4 +392,72 @@ python3 scripts/run-desktop-smoke.py \
   --registry --only dialog-frame --only action-dynamic --require-passed
 ```
 
-Bei der Sichtprüfung den sichtbaren Fokus, die Gruppierung im schmalen und breiten Fenster und gegebenenfalls den Bewegungsverlauf als eigene Beobachtungen festhalten. Headless-Fokus und Geometrie sind getrennte Belege von betriebssystemseitiger Eingabe, Animation und Screenreader.
+Record visible focus, narrow and wide grouping, motion, native input and screen-reader
+output separately from headless geometry. See the [render matrix](development/ui-render-matrix.md)
+and [UI performance checklist](development/ui-performance-checklist.md).
+
+## 9. Intentional exceptions
+
+- **macOS window chrome.** `WindowChromeMode.NativeCaptionButtons` keeps native traffic
+  lights, full screen and native corners while using the app caption. The shared
+  system-title-bar fallback remains available for window-manager compatibility.
+- **Footer navigation.** Page buttons follow label width with common padding
+  (`Workspace.Footer.TabInset` 16 down to `Workspace.Footer.TabMinInset` 8) and
+  4 DIP gaps. Keep the active page’s type size and weight stable (Workspace §2.1).
+- **Full Reader.** Start with the thread list hidden. Archive retains its browsing list.
+  Full-width posts remain opt-in in either host (Review a01 and R53).
+- **Tagging and dialogs.** Keep the editor visible during a deliberate tagging pass.
+  Avoid duplicating its stars in the preview bar. `DialogMediaStage` uses the picture
+  and a reduced bar without Info sections (Stage §2.6). Gallery and focus mode retain
+  the configurable viewer background.
+- **Booru.** Use the browser pattern below. Source information belongs in the panel
+  even when local media details would require a flyout.
+- **Existing tabbed detail panels.** Keep the 1.1.2 component rules below wherever
+  those components are still used. New docked previews follow section 3.
+
+### Booru browser
+
+In `BooruMediaSidebar`, show provider rating, score, dimensions, format and size in the
+header as available. Keep the picture and single action row visible while scrolling
+details. Place navigation, copy link, open in browser, More and enlarge before the
+accent **Save** action on the right. Show progress, retry or Saved in the same slot.
+Saved can lead to the verified copy in Media. A provider favorite count is a site statistic.
+Keep local hearts, stars, labels, tag editing and the archive tab out of the browser.
+F, R and digits must never write local data from a Booru result, even a saved one.
+
+Show **Source tags** open before **Info**. Keep Info reachable even with many tags.
+Group Artist, Copyright and Character in a wrapping row, then give General the full
+width, followed by Meta and Unknown. Keep search terms visible when collapsing long
+groups. Use `Workspace.TagCategory.Artist` and its category peers with text labels.
+Click adds to the search draft, Shift-click excludes and right-click opens more actions.
+Show this hint by the tags. Let the user collect terms before searching. Distinguish a
+missing provider field from an empty list. Check the first fact remains visible when
+opening Info (Browser §§1–5 and Astra, Booru 35–39).
+
+### Existing tabbed detail panels
+
+The 23 November 2026 panel rules cover Gallery, tagging Gallery, Reader and Media
+where the following components remain in use.
+
+- `MediaSidebarHeader` uses a 32 DIP row with tabs, `MediaPositionPill` and a visible
+  square close button, separated by 8 DIP. Show “No. n / m” with “+” while resolving
+  more items. Tagging counts the whole queue. Use the long form for the accessible
+  name and tooltip. Honor the host’s keyboard commands.
+- `MediaPanelSections` orders Rating → Tags → Info → Actions with one hairline between
+  visible sections. Its 32 DIP full-width action rows have left-aligned labels.
+  In the rating grid, put Clear to the right of the stars, Favorite below the first
+  star and the value below Clear. Keep those axes for the larger popover stars.
+  Bind ratings and tags to the displayed medium.
+- `MediaSidebarFacts` distinguishes labels from values. Cap labels at 120 DIP and
+  40% of the grid. Stack label over value below 260 DIP of content width. Shorten
+  filenames in the middle and expose the complete name in the tooltip and Copy action.
+  Keep hashes and raw provider values in explicitly opened Gallery details.
+
+### Open questions for Tom
+
+- At 320 DIP, should the color indicator share the tag button to keep both visible?
+  Astra proposes this alternative to the overflow order in Stage §2.2.
+- Should Booru Info initially expand in a side dock? Review R53 asks for both sections
+  open. Browser §1 starts with only Source tags open.
+- Should Downloads → Media keep its current crop or share a Fit/Crop option with
+  Media and Tagging? Stage §5 proposes a shared setting. The a01 decision covers posts only.
