@@ -141,6 +141,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         var entryActions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
             ItemSpacing = WorkspaceMetrics.Space8,
             LineSpacing = WorkspaceMetrics.Space8,
             Children = { _return, _recheck, _restore, _release, _purgeSelected, _keepPending, _parkPending }
@@ -150,6 +151,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         ScrollViewer detailScroll = new()
         {
             Name = "LegacyTrashDetailScroll",
+            ClipToBounds = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new StackPanel
@@ -161,7 +163,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Grid.SetRow(entryActions, 1);
         _detailCard.Child = new Grid
         {
-            RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space4,
+            RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8,
             Children = { detailScroll, entryActions }
         };
         Grid listHost = new() { Children = { _entries, _pending, _emptyState } };
@@ -169,7 +171,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Grid.SetRow(_detailCard, 2);
         Grid body = new()
         {
-            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(new GridLength(3, GridUnitType.Star)), _detailRow },
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), _detailRow },
             RowSpacing = WorkspaceMetrics.Space8,
             Children = { new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } }, listHost, _detailCard }
         };
@@ -247,7 +249,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         }
         _pendingHint.IsVisible = _showPending && _pending.SelectedItem != null;
         _detailCard.IsVisible = entry != null || _purgeUnavailable.IsVisible || _pendingHint.IsVisible;
-        _detailRow.Height = _detailCard.IsVisible ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+        _detailRow.Height = _detailCard.IsVisible ? GridLength.Star : new GridLength(0);
         UpdatePreviewForSelection(entry);
         UpdateActions();
     }

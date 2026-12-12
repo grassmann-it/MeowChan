@@ -1152,6 +1152,71 @@ public sealed class LegacyTrashWindowTests
         finally { owner.Close(); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ParkedEntryActionsStayRightAlignedBelowScrollableDetails(bool minimumSize) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        LegacyTrashEntry parked = ParkedEntryOnDisk(temp.Path, "sample.png", EncodeTestPng(24, 18, SKColors.SteelBlue));
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(ReadOnly(() => [parked])) { Classes = { MotionPolicy.OffClass } };
+        Size size = minimumSize ? new Size(dialog.MinWidth, dialog.MinHeight) : new Size(768, 648);
+        dialog.Width = size.Width;
+        dialog.Height = size.Height;
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            Button restore = Find<Button>(dialog, "LegacyTrashRestore");
+            Button purge = Find<Button>(dialog, "MediaTrashPurgeSelected");
+            await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyVisible && restore.IsEffectivelyEnabled,
+                "parked entry actions available");
+            dialog.UpdateLayout();
+            Assert.Equal(size, dialog.ClientSize);
+
+            var scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
+            var expander = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+            var refresh = Find<Button>(dialog, "LegacyTrashRefresh");
+            Assert.True(scroll.ClipToBounds);
+            AssertActionLayout();
+
+            if (minimumSize)
+            {
+                scroll.ScrollToEnd();
+                dialog.UpdateLayout();
+            }
+            Assert.True(InDialog(scroll).Contains(InDialog(expander)));
+
+            expander.IsExpanded = true;
+            ContextGestures.Settle(dialog);
+            var originalPath = Find<SelectableTextBlock>(expander, "LegacyTrashOriginalPath");
+            originalPath.BringIntoView();
+            ContextGestures.Settle(dialog);
+            Rect pathRect = InDialog(originalPath);
+            Rect viewport = InDialog(scroll);
+            Assert.True(pathRect.Height > 0 && viewport.Contains(pathRect), $"Original path {pathRect} is outside viewport {viewport}.");
+            AssertActionLayout();
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+
+            Rect InDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);
+
+            void AssertActionLayout()
+            {
+                Rect viewport = InDialog(scroll), restoreRect = InDialog(restore), purgeRect = InDialog(purge);
+                Assert.True(viewport.Height > 0 && restoreRect.Height > 0 && purgeRect.Height > 0);
+                Assert.Equal(viewport.Right, purgeRect.Right, 1);
+                Assert.Equal(WorkspaceMetrics.Space8, purgeRect.Left - restoreRect.Right, 1);
+                Assert.Equal(purgeRect.Top, restoreRect.Top, 1);
+                Assert.Equal(WorkspaceMetrics.Space8, restoreRect.Top - viewport.Bottom, 1);
+                Assert.True(Math.Max(restoreRect.Bottom, purgeRect.Bottom) < InDialog(refresh).Top);
+            }
+        }
+        finally { owner.Close(); }
+    });
+
     [Fact]
     public void ProtectedTrashPreviewsNeverOpenThePayloadAndRecheckPrivacyLive() =>
         HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
