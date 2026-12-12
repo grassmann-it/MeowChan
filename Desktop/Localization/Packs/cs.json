@@ -3111,7 +3111,7 @@
     "budgets.booruCatalog": "Limit katalogu Danbooru (MiB)",
     "settings.unitHours": "hodin",
     "budgets.booruCatalogHint": "Místní soubor s příspěvky, nálezy a sledováními z Danbooru. Jakmile dosáhne této velikosti, sledování ani stahování originálů nemohou ukládat nové příspěvky. Výchozí hodnota: {0} MiB. Povoleno: {1} až {2} MiB.",
-    "budgets.booruRetryAfterCooldownHint": "Omezuje pauzu Retry-After požadovanou poskytovatelem na tuto hodnotu. U krátkých čekání zůstává stávající minimum 60 sekund. Povoleno: {1} až {2} hodin; výchozí: {0} hodin.",
+    "budgets.booruRetryAfterCooldownHint": "Omezuje pauzu Retry-After požadovanou poskytovatelem na tuto hodnotu. U krátkých čekání zůstává stávající minimum 60 sekund. Povoleno: {1} až {2}; výchozí: {0}.",
     "budgets.booruRetryAfterCooldown": "Nejdelší čekání Danbooru podle Retry-After (hodiny)",
     "budgets.privateTags": "Limit vlastních štítků",
     "budgets.privateTagsHint": "Kolik vlastních štítků můžete vytvořit. Mnoho štítků zpomaluje dialogy štítků. Výchozí hodnota: {0}. Povoleno: {1} až {2}.",

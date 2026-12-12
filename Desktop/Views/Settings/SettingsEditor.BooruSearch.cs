@@ -77,7 +77,16 @@ public partial class SettingsEditor
 
     private decimal? _booruTabMinWidth;
     private decimal? _booruTabMaxWidth;
-    public decimal? BooruTabMinWidth { get => _booruTabMinWidth; set => SetField(ref _booruTabMinWidth, value, nameof(BooruTabMinWidth)); }
+    public decimal? BooruTabMinWidth
+    {
+        get => _booruTabMinWidth;
+        set
+        {
+            if (_booruTabMinWidth == value) return;
+            SetField(ref _booruTabMinWidth, value, nameof(BooruTabMinWidth));
+            Raise([nameof(BooruTabMaxWidthHint), nameof(BooruTabMaxWidthHelp)]);
+        }
+    }
     public decimal? BooruTabMaxWidth { get => _booruTabMaxWidth; set => SetField(ref _booruTabMaxWidth, value, nameof(BooruTabMaxWidth)); }
     public int BooruTabWidthMinimum => Config.BooruTabWidthMinimum;
     public int BooruTabWidthMaximum => Config.BooruTabWidthMaximum;
@@ -85,8 +94,11 @@ public partial class SettingsEditor
     public string BooruTabMaxWidthLabel => Texts.T("settings.booru.tabMaxWidth");
     public string BooruTabMinWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMinWidthDefault) + " "
         + Texts.T("settings.reader.range", BooruTabWidthMinimum, BooruTabWidthMaximum);
+    private decimal EffectiveTabMinimum =>
+        BooruTabMinWidth is { } min && min >= BooruTabWidthMinimum && min <= BooruTabWidthMaximum
+            ? min : BooruTabWidthMinimum;
     public string BooruTabMaxWidthHint => Texts.T("settings.booru.tabWidth.hint", Config.BooruTabMaxWidthDefault) + " "
-        + Texts.T("settings.reader.range", BooruTabWidthMinimum, BooruTabWidthMaximum);
+        + Texts.T("settings.reader.range", EffectiveTabMinimum, BooruTabWidthMaximum);
     public string BooruTabMinWidthHelp => FieldHelp(nameof(BooruTabMinWidthInput), BooruTabMinWidthHint);
     public string BooruTabMaxWidthHelp => FieldHelp(nameof(BooruTabMaxWidthInput), BooruTabMaxWidthHint);
 
@@ -140,8 +152,7 @@ public partial class SettingsEditor
         yield return (BooruTabMinWidthInput, BooruTabMinWidth, BooruTabMinWidthLabel, string.Empty,
             BooruTabWidthMinimum, BooruTabWidthMaximum, true);
         yield return (BooruTabMaxWidthInput, BooruTabMaxWidth, BooruTabMaxWidthLabel, string.Empty,
-            BooruTabMinWidth is { } min && min >= BooruTabWidthMinimum && min <= BooruTabWidthMaximum
-                ? min : BooruTabWidthMinimum, BooruTabWidthMaximum, true);
+            EffectiveTabMinimum, BooruTabWidthMaximum, true);
     }
 
     private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp),

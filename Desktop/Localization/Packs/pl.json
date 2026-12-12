@@ -3110,7 +3110,7 @@
     "budgets.booruCatalog": "Limit katalogu Danbooru (MiB)",
     "settings.unitHours": "godzin",
     "budgets.booruCatalogHint": "Lokalny plik z postami, znaleziskami i obserwacjami Danbooru. Gdy osiągnie ten rozmiar, obserwacje i pobieranie oryginałów nie mogą zapisywać nowych postów. Domyślnie: {0} MiB. Dozwolone: od {1} do {2} MiB.",
-    "budgets.booruRetryAfterCooldownHint": "Ogranicza przerwę Retry-After wskazaną przez dostawcę do tej wartości. Krótkie przerwy zachowują dotychczasowe minimum 60 sekund. Dozwolone: od {1} do {2} godzin; domyślnie: {0} godziny.",
+    "budgets.booruRetryAfterCooldownHint": "Ogranicza przerwę Retry-After wskazaną przez dostawcę do tej wartości. Krótkie przerwy zachowują dotychczasowe minimum 60 sekund. Dozwolone: od {1} do {2}; domyślnie: {0}.",
     "budgets.booruRetryAfterCooldown": "Maksymalna przerwa Danbooru według Retry-After (godziny)",
     "budgets.privateTags": "Limit własnych tagów",
     "budgets.privateTagsHint": "Ile własnych tagów możesz utworzyć. Wiele tagów spowalnia okna tagów. Domyślnie: {0}. Dozwolone: od {1} do {2}.",
