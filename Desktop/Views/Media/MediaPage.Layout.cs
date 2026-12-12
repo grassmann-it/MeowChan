@@ -157,8 +157,10 @@ public sealed partial class MediaPage
                 ]),
                 new(Texts.T("booru.tiles.fit"), ViewRowKind.Segment,
                 [
-                    new(LayoutMenuRowKind.Choice, "view.fit", Texts.T("view.fit")) { Checked = !GetValue(SlotImage.CropProperty) },
-                    new(LayoutMenuRowKind.Choice, "view.crop", Texts.T("view.crop")) { Checked = GetValue(SlotImage.CropProperty) }
+                    new(LayoutMenuRowKind.Choice, "view.fit", Texts.T("gallery.fit"))
+                        { Checked = !GetValue(SlotImage.CropProperty), Hint = Texts.T("booru.tiles.fit.letterbox") },
+                    new(LayoutMenuRowKind.Choice, "view.crop", Texts.T("view.crop"))
+                        { Checked = GetValue(SlotImage.CropProperty), Hint = Texts.T("booru.tiles.fit.crop") }
                 ]),
                 new(Texts.T("view.caption"), ViewRowKind.Chips,
                 [
