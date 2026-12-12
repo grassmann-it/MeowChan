@@ -3265,6 +3265,7 @@
     "plugins.reason.noDraft": "没有草稿。",
     "plugins.reason.noSource": "没有可用的源代码路径。",
     "plugins.reason.noTest": "请先构建并验证此源代码候选版本。",
+    "plugins.reason.noProbeRoutes": "此插件不支持串或版块的网址。",
     "plugins.reason.noEditorStore": "在此情况下无法保存编辑器偏好。",
     "plugins.reason.noGrant": "没有可撤销的访问权限。",
     "plugins.pending": "已为下次启动保存",

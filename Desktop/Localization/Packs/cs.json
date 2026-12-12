@@ -2927,6 +2927,7 @@
     "plugins.reason.noDraft": "Žádný koncept není k dispozici.",
     "plugins.reason.noSource": "Žádná cesta ke zdrojovému kódu není k dispozici.",
     "plugins.reason.noTest": "Nejprve tohoto kandidáta ze zdrojového kódu sestavte a ověřte.",
+    "plugins.reason.noProbeRoutes": "Tento plugin nepodporuje adresy URL vláken ani boardů.",
     "plugins.reason.noEditorStore": "Předvolby editoru nelze v tomto kontextu uložit.",
     "plugins.reason.noGrant": "Nezbývá žádný přístup k odvolání.",
     "plugins.pending": "Uloženo pro příští spuštění",

@@ -30,7 +30,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly ConcurrentDictionary<string, Task> _serviceTasks = new();
     private readonly Task _reader;
     private readonly Task _exitMonitor;
-    private readonly Task _logs;
+    private readonly Task<bool> _logs;
     private readonly Task _temporaryMonitor;
     private readonly Channel<byte> _temporaryActivity = Channel.CreateBounded<byte>(1);
     private readonly object _temporaryScanGate = new();
@@ -121,7 +121,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         _codec = new(process.StandardOutput.BaseStream, process.StandardInput.BaseStream);
         _log = new(options.MaximumLogBytes);
         _lifetimeToken = _lifetime.Token;
-        _logs = ReadLogsAsync();
+        _logs = ReadLogsAsync(process.StandardError, _log, _lifetimeToken);
         _reader = ReadLoopAsync();
         _exitMonitor = MonitorExitAsync();
         _workspaceWatcher = TryStartWorkspaceWatcher(_workingDirectory);
@@ -500,9 +500,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
                     await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
                     int exitCode = _process.ExitCode;
                     message = FormattableString.Invariant($"{message} (exitCode={exitCode})");
-                    await _logs.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-                    if (exitCode == 72 && _log.Snapshot().Any(line => line.Contains("MEOWCHAN_WORKER_MEMORY_LIMIT", StringComparison.Ordinal)))
-                        code = "memory-limit";
+                    bool memoryLimitReported = await _logs.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                    code = ExitFailureCode(exitCode, memoryLimitReported);
                 }
                 catch (Exception exitFailure) when (exitFailure is TimeoutException or InvalidOperationException) { }
             }
@@ -607,16 +606,32 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private Task ServiceReplyAsync<T>(WireEnvelope request, T response, CancellationToken token) =>
         _codec.WritePayloadAsync(request.WithPayload("serviceResult", response), token, WireJson.PayloadSizeHint(response));
 
-    private async Task ReadLogsAsync()
+    internal static string ExitFailureCode(int exitCode, bool memoryLimitReported) =>
+        exitCode == 72 && memoryLimitReported ? "memory-limit" : "worker-exit";
+
+    internal static async Task<bool> ReadLogsAsync(TextReader stderr, BoundedLog log, CancellationToken token)
     {
-        char[] buffer = new char[2048];
+        const string marker = "MEOWCHAN_WORKER_MEMORY_LIMIT";
+        const int chunkSize = 2048;
+        char[] buffer = new char[chunkSize + marker.Length - 1];
+        int retained = 0;
+        bool found = false;
         try
         {
             int count;
-            while ((count = await _process.StandardError.ReadAsync(buffer, _lifetime.Token).ConfigureAwait(false)) > 0)
-                _log.Add(new string(buffer, 0, count));
+            while ((count = await stderr.ReadAsync(buffer.AsMemory(retained, chunkSize), token).ConfigureAwait(false)) > 0)
+            {
+                log.Add(new string(buffer, retained, count));
+                if (found) continue;
+                // Keep only a possible split marker for the next read, without logging any text twice.
+                int length = retained + count;
+                found = buffer.AsSpan(0, length).Contains(marker, StringComparison.Ordinal);
+                retained = Math.Min(length, marker.Length - 1);
+                buffer.AsSpan(length - retained, retained).CopyTo(buffer);
+            }
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException) { }
+        return found;
     }
     public long GetTemporaryBytes() => Interlocked.Read(ref _observedTemporaryBytes);
     private long ScanTemporaryBytes() => ScanWorkspaceBytes(_workingDirectory, _options.MaximumTemporaryBytes, _lifetimeToken);

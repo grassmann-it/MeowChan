@@ -3511,6 +3511,7 @@
     "plugins.reason.noDraft": "Нет доступного черновика.",
     "plugins.reason.noSource": "Путь исходного кода недоступен.",
     "plugins.reason.noTest": "Сначала соберите и проверьте этот кандидат исходного кода.",
+    "plugins.reason.noProbeRoutes": "Этот плагин не поддерживает URL тредов и досок.",
     "plugins.reason.noEditorStore": "В этом контексте нельзя сохранить предпочтения редактора.",
     "plugins.reason.noGrant": "Не осталось доступа для отзыва.",
     "plugins.pending": "Сохранено для следующего запуска",

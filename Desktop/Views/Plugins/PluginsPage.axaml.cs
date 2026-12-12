@@ -795,6 +795,7 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private void CancelOperation()
     {
+        if (_testStatusKey == "plugins.probing") SetTestStatus(null);
         if (_catalogReadOperation == _operationGeneration) AbandonCatalogRead();
         ++_operationGeneration; _operation?.Cancel(); _operation?.Dispose(); _operation = null; _operationKey = null; _busy = false;
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsLoading = false;
