@@ -304,10 +304,19 @@ internal static class MascotStore
             throw new MascotException(MascotError.Unreadable);
         }
         IStorageFile file = files[0];
-        long length = 0;
-        try { length = (long)((await file.GetBasicPropertiesAsync().ConfigureAwait(false)).Size ?? 0); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException) { }
-        return new MascotPick(file, file.Name, length);
+        try
+        {
+            long length = 0;
+            try { length = (long)((await file.GetBasicPropertiesAsync().ConfigureAwait(false)).Size ?? 0); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException) { }
+            return new MascotPick(file, file.Name, length);
+        }
+        catch
+        {
+            try { file.Dispose(); }
+            catch (Exception cleanup) { Log.Warning("Could not release the selected mascot file ({Reason}).", cleanup.GetType().Name); }
+            throw;
+        }
     }
 
     /// <summary>The picked source picture: its name, its declared length and the stream it authorizes.</summary>
