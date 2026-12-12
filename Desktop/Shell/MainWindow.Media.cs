@@ -127,7 +127,6 @@ public partial class MainWindow
         _booruPage?.View.RefreshVideoPlaybackSettings();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
-        _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
         _booruPage?.View.RefreshMediaSidebarPreferences();
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.RefreshPanelStageWidth();

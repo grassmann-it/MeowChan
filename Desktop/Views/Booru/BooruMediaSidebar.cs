@@ -58,7 +58,6 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     };
     private string _postTitle = "", _provider = "";
     private readonly DockPictureChrome _transportChrome;
-    private DockViewerBackdrop? _backdrop;
     // A local favorite has no meaning for a provider hit (Tom, 25.11. 14:48); the header's first slot selects the post instead
     // (Tom, 07.12.: the check box sits next to "Post #…", the target it names).
     internal CheckBox Select { get; } = new()
@@ -334,7 +333,6 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _postTitle = Texts.T("booru.ui.post.title", post.PostId);
         _title.Text = _postTitle;
         PresentSummary(post);
-        RefreshStageBackdrop();
         AutomationProperties.SetName(_title, _postTitle);
         ToolTip.SetTip(_title, _postTitle);
         DescribeSections(post);
@@ -432,14 +430,13 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         }
         AddFact(Texts.T("booru.facts.score"), score, scoreName, "BooruMediaScore");
         facts.Add(Texts.T("media.fact.dimensions"), dimensions, "BooruMediaDimensions", shortFact: true);
-        (string sourceName, string? sourceDomain) = SplitSourceName(
+        (string sourceName, _) = SplitSourceName(
             string.IsNullOrWhiteSpace(_provider) ? BooruText.ProviderName(post.SourceId) : _provider);
         string source = SzurubooruSource.Host(post.SourceId) ?? sourceName;
-        if (post.Original?.Url is { IsAbsoluteUri: true } url)
-        {
-            string file = Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath));
-            AddWrappedFact(Texts.T("media.fact.file"), DisplayFileName(file, post, sourceName, sourceDomain), "BooruMediaFile", file);
-        }
+        string? file = post.Original?.Url is { IsAbsoluteUri: true } url
+            ? Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath)) : null;
+        string? format = FileFormat(post.Original?.Extension) ?? FileFormat(Path.GetExtension(file));
+        AddWrappedFact(Texts.T("media.fact.file"), format, "BooruMediaFile", file);
         if (CreateSourceLink?.Invoke(source) is { } sourceLink)
             facts.AddControl(Texts.T("booru.facts.source"), sourceLink);
         else
@@ -512,19 +509,11 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         return (provider, null);
     }
 
-    private static string DisplayFileName(string file, BooruPostView post, string sourceName, string? sourceDomain)
+    internal static string? FileFormat(string? extension)
     {
-        string? canonicalHost = BooruPostLinks.Host(post.SourceId, post.Identity.InstanceId);
-        string? postHost = post.PostUrl is { IsAbsoluteUri: true } postUrl ? postUrl.Host : null;
-        string idPrefix = $" - {post.PostId} ";
-        foreach (string? source in new[] { sourceName, sourceDomain, canonicalHost, postHost })
-        {
-            if (string.IsNullOrEmpty(source) || !file.StartsWith(source, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!file.AsSpan(source.Length).StartsWith(idPrefix, StringComparison.Ordinal)) continue;
-            string name = file[(source.Length + idPrefix.Length)..];
-            if (!string.IsNullOrWhiteSpace(name)) return name;
-        }
-        return file;
+        string? value = extension?.Trim().TrimStart('.');
+        return value is { Length: > 0 and <= 10 } && value.All(char.IsAsciiLetterOrDigit)
+            ? value.ToUpperInvariant() : null;
     }
 
     /// <summary>
@@ -559,7 +548,6 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         if (_disposed || _target is not { } target) return;
         _presentation.SetTreatment(TreatmentFor(target.Post), resetReveal: true);
         RefreshArchiveThumbnail();
-        _backdrop?.Refresh();
         UpdateTagsVisibility();
         if (_presentation.Treatment == BooruPreviewTreatment.Hide)
         {
@@ -692,7 +680,6 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _picture = picture;
         RefreshArchiveThumbnail();
         _transportChrome.InvalidateMeasure();
-        RefreshStageBackdrop();
         RefreshPlayback();
         if (image is Bitmap poster && gif is not null)
         {
@@ -705,19 +692,6 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     private double? PictureAspect() => _playback?.IsPresenting == true && _target?.Post.Playback is { } playback
         && InspectorPostMediaLayout.Aspect(playback.Width, playback.Height) is { } aspect
             ? aspect : _bitmap is Bitmap bitmap ? bitmap.Size.Width / bitmap.Size.Height : null;
-
-    internal void ConfigureStageBackdrop(Config config, Func<bool> privacyActive)
-    {
-        ViewerBackdropSettings settings = ViewerBackdropSettings.FromConfig(config);
-        if (_backdrop == null && !ViewerBackdropPolicy.IsConfiguredEnabled(settings)) return;
-        _backdrop ??= new DockViewerBackdrop(_previewInteraction, () => privacyActive()
-            || _presentation.Treatment != BooruPreviewTreatment.Show);
-        _backdrop.Configure(settings);
-        RefreshStageBackdrop();
-    }
-
-    private void RefreshStageBackdrop() =>
-        _backdrop?.Present(_showPreview && _target != null ? _target.Post.Identity.ToString() : null, _bitmap as Bitmap);
 
     private void ObserveVisibility()
     {

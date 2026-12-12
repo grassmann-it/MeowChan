@@ -285,12 +285,11 @@ public sealed class BooruMediaSidebarTests
             Grid bar = ById<Grid>(sidebar, "BooruMediaActionLine");
             Rect preview = In(sidebar.PreviewFrameForTests, sidebar);
             Rect actions = In(bar, sidebar);
-            Assert.Equal(Math.Min(Math.Round(width * 0.75),
-                Math.Round((sidebar.Bounds.Height - 48 - 40) * 0.62)), preview.Height, 0);
+            Assert.Equal(Math.Round((sidebar.Bounds.Height - 48 - 40) * 0.58), preview.Height, 0);
             Assert.Equal(preview.Bottom, actions.Top, 0);
             Assert.True(actions.Bottom <= In(sidebar.TagsHeader, sidebar).Top);
             Assert.True(In(SourceTag(sidebar, "blue_eyes"), sidebar).Bottom < In(sidebar.Info, sidebar).Top);
-            Assert.InRange(In(sidebar.Info, sidebar).Bottom, viewport.Top, viewport.Bottom);
+            Assert.InRange(In(sidebar.Info, sidebar).Bottom, viewport.Bottom, sidebar.Bounds.Height);
             Assert.Empty(sidebar.GetVisualDescendants().OfType<TabControl>());
             Assert.False(ById<TextBlock>(sidebar, "BooruMediaArchiveCount").IsVisible);
             Assert.DoesNotContain(bar.GetVisualDescendants().OfType<Button>(), button =>
