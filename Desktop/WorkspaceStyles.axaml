@@ -2427,7 +2427,10 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
     <Style Selector="Button.dock-stage-navigation:disabled">
-        <Setter Property="Opacity" Value="0.4" />
+        <Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <Style Selector="Button.dock-stage-navigation:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Button.dock-stage-button.dock-stage-active /template/ ContentPresenter#PART_ContentPresenter,
                      Button.dock-stage-button.dock-stage-active:pointerover /template/ ContentPresenter#PART_ContentPresenter">

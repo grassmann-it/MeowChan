@@ -1,11 +1,14 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using MeowChan.Desktop.Commands;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -14,6 +17,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -28,6 +32,51 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaStageContractTests
 {
     private static readonly ResourceId ThreadId = new("4chan", "g", "877");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DisabledMenuLabelsAndStageArrowsKeepTheirContrast(bool dark) => ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+    {
+        MediaStageBar stage = new("ContrastStage");
+        Button anchor = new() { Content = "Menu" };
+        MenuItem active = new() { Header = "Active" };
+        MenuItem disabled = new() { Header = "Disabled", IsEnabled = false };
+        var menu = new ContextMenu { Items = { active, disabled } };
+        Window window = new()
+        {
+            RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light,
+            Width = 620, Height = 400, Content = new StackPanel { Children = { stage, anchor } }
+        };
+        try
+        {
+            window.Show();
+            stage.Previous.IsEnabled = false;
+            stage.Next.IsEnabled = true;
+            menu.Open(anchor);
+            ContextGestures.Settle(window);
+
+            var disabledLabel = Presenter(disabled, "PART_HeaderPresenter");
+            string menuBackground = Resource("MenuFlyoutBackground");
+            Assert.True(ContrastRules.Contrast(Ink(disabledLabel), menuBackground) >= 4.5);
+            Assert.Equal(1, disabledLabel.Opacity);
+            Assert.NotEqual(Ink(Presenter(active, "PART_HeaderPresenter")), Ink(disabledLabel));
+
+            string panel = Resource("Workspace.Panel");
+            string previous = ContrastRules.Blend(Ink(Presenter(stage.Previous, "PART_ContentPresenter")), panel, stage.Previous.Opacity);
+            string next = Ink(Presenter(stage.Next, "PART_ContentPresenter"));
+            double disabledContrast = ContrastRules.Contrast(previous, panel);
+            Assert.True(disabledContrast >= 3);
+            Assert.True(disabledContrast < ContrastRules.Contrast(next, panel));
+        }
+        finally { menu.Close(); window.Close(); }
+
+        static ContentPresenter Presenter(Control control, string name) =>
+            Assert.Single(control.GetVisualDescendants().OfType<ContentPresenter>(), part => part.Name == name);
+        static string Ink(ContentPresenter presenter) => ThemePalette.Hex(Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Foreground).Color);
+        string Resource(string key) => ThemePalette.Hex(Assert.IsAssignableFrom<ISolidColorBrush>(
+            window.FindResource(window.ActualThemeVariant, key)).Color);
+    });
 
     [Theory]
     [InlineData(320, false, true, false)]

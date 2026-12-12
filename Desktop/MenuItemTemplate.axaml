@@ -126,19 +126,15 @@
         </Style>
         <Style Selector="^:disabled /template/ controls|MenuStateChip#PART_IconPresenter">
             <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledForeground}" />
-            <Setter Property="Opacity" Value="0.75" />
         </Style>
         <Style Selector="^:disabled /template/ ContentPresenter#PART_HeaderPresenter">
             <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledForeground}" />
-            <Setter Property="Opacity" Value="0.75" />
         </Style>
         <Style Selector="^:disabled /template/ TextBlock#PART_InputGestureText">
             <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledInputGestureTextForeground}" />
-            <Setter Property="Opacity" Value="0.75" />
         </Style>
         <Style Selector="^:disabled /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-            <Setter Property="Opacity" Value="0.75" />
         </Style>
         <Style Selector="^:empty /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="IsVisible" Value="False" />
@@ -242,7 +238,6 @@
             <Setter Property="Cursor" Value="Arrow" />
             <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter">
                 <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledForeground}" />
-                <Setter Property="Opacity" Value="0.75" />
             </Style>
         </Style>
     </ControlTheme>
