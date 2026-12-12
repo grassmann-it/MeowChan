@@ -166,6 +166,13 @@ internal static class GalleryMediaTagChecks
             Require(sharedPill.IsEffectivelyVisible, "The position pill is hidden in the Post tab.");
             CheckPositionPill(sharedPill, 1, 2, allowBare: panelWidth <= Config.GalleryPanelWidthMinimum);
             Require(tagsPosition == sharedPill.Label.Text, "Switching from Tags to Post changed the visible position text.");
+            // The language change can still be publishing the localized file facts.
+            await viewer.MediaDetailsTask.WaitAsync(TimeSpan.FromSeconds(15));
+            window.UpdateLayout();
+            var fileSection = viewer.SidePanel.PostSlot.GetVisualDescendants().OfType<MediaInfoSection>()
+                .Single(section => section.Kind == MediaInfoSectionKind.File);
+            if (!fileSection.Expanded) fileSection.Header.IsChecked = true;
+            window.UpdateLayout();
             var where = viewer.SidePanel.PostSlot.GetVisualDescendants().OfType<SelectableTextBlock>().Single(line => line.Name == "GalleryPostWhere");
             Require(where.TextAlignment == Avalonia.Media.TextAlignment.Left, "The Post metadata is not left-aligned.");
             CheckDecisionAlignment(viewer.PostDecisionRow!);
@@ -201,7 +208,8 @@ internal static class GalleryMediaTagChecks
             window.UpdateLayout();
             CheckPositionPill(viewer.SidePanel.Position, 2, 2, allowBare: false);
             Console.WriteLine($"SMOKE gallery counter navigation: visible={viewer.SidePanel.Position.Label.Text}, announced={AutomationProperties.GetName(viewer.SidePanel.Position)}");
-            // Rate from the stars and keep the same keys available for text on the bound medium's tag field.
+            // A digit produced by the keyboard layout is text. In an empty editor the
+            // other Shift+number gestures rate the medium, just as on the stars.
             viewer.TagSurface.Execute(new MeowChan.Desktop.Controls.QuickTagKeyRoute(MeowChan.Desktop.Controls.QuickTagKeyAction.Previous));
             await UntilAsync(() => viewer.TagPanelController!.Entry.EntryKey == bound.EntryKey && marking.Input.IsEffectivelyEnabled);
             MeowChan.Desktop.Controls.GalleryDecisionRow decisions = viewer.DecisionRow ?? throw new InvalidOperationException("The tag panel has no favorite and rating row.");
@@ -220,8 +228,17 @@ internal static class GalleryMediaTagChecks
                     RoutedEvent = InputElement.KeyDownEvent, Key = Key.D1, KeyModifiers = KeyModifiers.Shift, KeySymbol = symbol
                 };
                 editor.RaiseEvent(firstCharacter);
-                Require(!firstCharacter.Handled && decisions.View.Rating == null && string.IsNullOrEmpty(marking.Input.Text),
-                    "The empty gallery tag field consumed Shift+D1 with symbol " + (symbol ?? "(none)") + ".");
+                Require(string.IsNullOrEmpty(marking.Input.Text) && editor.IsKeyboardFocusWithin,
+                    "Shift+D1 changed the tag draft or moved focus.");
+                if (symbol == "1")
+                {
+                    Require(!firstCharacter.Handled && decisions.View.Rating == null, "The editor consumed a typed digit as a rating.");
+                    continue;
+                }
+                Require(firstCharacter.Handled, "Shift+D1 did not reach the rating with symbol " + (symbol ?? "(none)") + ".");
+                await UntilAsync(() => decisions.View.Rating == 1 && marking.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 1));
+                Require(marking.Execute(new QuickTagKeyRoute(QuickTagKeyAction.Undo)), "Could not undo the keyboard rating.");
+                await UntilAsync(() => decisions.View.Rating == null);
             }
             await CheckTagPanelCompositionAsync(viewer, marking, editor, primary);
             Require(decisions.FocusRating(), "The stars did not take focus after editing.");
@@ -236,7 +253,10 @@ internal static class GalleryMediaTagChecks
             Require(marking.Execute(new MeowChan.Desktop.Controls.QuickTagKeyRoute(MeowChan.Desktop.Controls.QuickTagKeyAction.Undo)), "The undo key did not reach the decision stack.");
             await UntilAsync(() => decisions.View.Rating == null);
             Require(decisions.StarButtons.All(star => star.IsChecked != true), "The undo left a star checked.");
-            viewer.TagSurface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Undo republishes the file facts. The advanced editor deliberately
+            // ignores requests while that read still owns the previous target.
+            await UntilAsync(() => marking.CanEditTarget?.Invoke() == true && marking.AdvancedButton.IsEffectivelyEnabled);
+            marking.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => window.GalleryMediaTagWindow?.IsVisible == true);
             MediaTagDialog dialog = window.GalleryMediaTagWindow!;
             Require(dialog.Session.Target == target, "Dialog is not bound to the shown media version.");
@@ -301,6 +321,7 @@ internal static class GalleryMediaTagChecks
             var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             dialog.Input.RaiseEvent(escape);
             await UntilAsync(() => window.GalleryMediaTagWindow == null);
+            await viewer.MediaDetailsTask.WaitAsync(Deadline);
             Require(escape.Handled && Equals(Avalonia.Automation.AutomationProperties.GetName(tags), Texts.T("tags.media.buttonCount", 1)), "Closing did not update the gallery button: " + Avalonia.Automation.AutomationProperties.GetName(tags));
 
             PrivateTagStoreSnapshot stored = window.SessionHost.GetPrivateTagSnapshot().Snapshot!;
@@ -469,7 +490,7 @@ internal static class GalleryMediaTagChecks
                 // Execute the actual menu command, then retire its popup as a native click does.
                 edit.Command!.Execute(null);
                 page.ArchiveMediaMenu.Close();
-                await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true });
+                await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true, Surface.Session.Ready: true });
                 QuickTagPopover popover = shell.ArchiveTagPopover!;
                 Require(popover.Surface != null && ReferenceEquals(popover.Anchor, origin) && shell.GalleryMediaTagWindow == null,
                     "The archive tag popover is not anchored at the tile or a dialog opened instead.");
@@ -479,7 +500,7 @@ internal static class GalleryMediaTagChecks
             {
                 QuickTagPopover popover = await OpenPopoverAsync(origin);
                 popover.Surface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await UntilAsync(() => shell.GalleryMediaTagWindow?.IsVisible == true);
+                await UntilAsync(() => shell.GalleryMediaTagWindow is { IsVisible: true, Session.Snapshot: not null });
                 MediaTagDialog dialog = shell.GalleryMediaTagWindow!;
                 Require(dialog.Session.Target == target && shell.OwnedWindows.Contains(dialog),
                     "Archive tag dialog is not owned by the shell or targets the wrong media version.");
@@ -546,9 +567,9 @@ internal static class GalleryMediaTagChecks
             Require(looseEdit.IsEnabled && looseEdit.Command!.CanExecute(null), "A loose archive file must offer media tags as a local file.");
             looseEdit.Command!.Execute(null);
             page.ArchiveMediaMenu.Close();
-            await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true });
+            await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true, Surface.Session.Ready: true });
             shell.ArchiveTagPopover!.Surface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(() => shell.GalleryMediaTagWindow?.IsVisible == true);
+            await UntilAsync(() => shell.GalleryMediaTagWindow is { IsVisible: true, Session.Snapshot: not null });
             MediaTagDialog looseDialog = shell.GalleryMediaTagWindow!;
             Require(looseDialog.Session.IsLocal && looseDialog.Session.Target == null, "The loose file must get a local, not a bound or guessed target.");
             looseDialog.Input.Text = "loose_archive";
