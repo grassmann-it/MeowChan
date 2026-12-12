@@ -307,7 +307,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <TextBlock Text="{Binding WindowMaterialEffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SettingsWindowMaterialEffectsHeading" Text="{Binding WindowMaterialEffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
