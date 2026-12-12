@@ -24,7 +24,7 @@ public partial class Config
         InspectorStageMinimumPaneWidth * 2 + DetailsDockRules.Grip + InspectorStageHorizontalChrome;
     internal const double InspectorStageRightSideBySideMinimumWidth =
         ThreadPreviewRules.SplitPostsMinimum + DetailsDockRules.Grip + ThreadPreviewRules.SplitMediaMinimum;
-    internal const int InspectorStageRightPercentDefault = 55, InspectorStageBottomPercentDefault = 40, InspectorStageStackedPercentDefault = 70;
+    internal const int InspectorStageRightPercentDefault = 100 - InspectorSplitPostsPercentDefault, InspectorStageBottomPercentDefault = 40, InspectorStageStackedPercentDefault = 70;
     internal const int InspectorStagePercentMinimum = 25, InspectorStagePercentMaximum = 75;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorTileMinimumEdgeDefault = 140, InspectorTileMaximumEdgeDefault = 260;

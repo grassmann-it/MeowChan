@@ -170,7 +170,8 @@ public partial class MainWindow
         ApplyInspectorStageShare(beside: true, split: beside);
 
         rows[0].MinHeight = above ? Config.InspectorStageMinimumPaneHeight : 0;
-        rows[2].MinHeight = above ? DockStageMetrics.StackedListMinimum(InspectorMediaContent.Bounds.Height) : 0;
+        rows[2].MinHeight = above ? InspectorMediaGrid.MinimumRowSpace(slotSize.Width, slotSize.Height,
+            _config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge) : 0;
         rows[1].Height = new GridLength(above ? DetailsDockRules.Grip : 0);
         ApplyInspectorStageShare(beside: false, split: above);
 

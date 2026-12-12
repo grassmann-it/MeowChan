@@ -1732,7 +1732,7 @@ namespace MeowChan
             }
             if (PreferenceDefaultsRevision < 9)
             {
-                if (InspectorStageRightPercent != InspectorStageRightPercentDefault)
+                if (InspectorStageRightPercent is not (55 or InspectorStageRightPercentDefault))
                     InspectorStageStackedPercent = InspectorStageRightPercent;
             }
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;

@@ -79,7 +79,7 @@ public sealed class ReaderPostSurfaceTests
         XElement style = PostStyle(selector);
         Assert.Equal("{DynamicResource Reader.Card}", Setting(style, "Background"));
         Assert.Equal("{DynamicResource Reader.Edge}", Setting(style, "BorderBrush"));
-        Assert.Equal("1", Setting(style, "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.CardThickness}", Setting(style, "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting(style, "CornerRadius"));
         if (selector == "ListBoxItem")
         {

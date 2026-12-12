@@ -195,6 +195,14 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
 
+    internal double MinimumRowSpace(double width, double height, int minimum, int maximum)
+    {
+        double inner = Math.Max(1, width - 2 * WorkspaceMetrics.Space8);
+        var (_, cell) = MediaTilePanel.FitTileColumns(inner, _panel.ColumnWidth, minimum, maximum);
+        return Math.Min(Math.Max(0, height - DetailsDockRules.Grip - Config.InspectorStageMinimumPaneHeight),
+            Math.Ceiling(Math.Max(minimum, cell)) + 2 * WorkspaceMetrics.Space4);
+    }
+
     internal void FitSquareCellsToViewport() => _panel.FitSquareCells = true;
 
     internal void FitCellsToViewport(int minimum = Config.InspectorTileMinimumEdgeDefault, int maximum = Config.InspectorTileMaximumEdgeDefault)

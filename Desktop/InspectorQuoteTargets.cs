@@ -49,13 +49,15 @@ internal static class InspectorQuoteTargets
     /// </summary>
     internal static InspectorReplyList Replies(ArchivedThreadView thread, ReaderQuoteGraph graph, ReaderPostVerdict[]? verdicts,
         string postId, int limit, CancellationToken token = default,
-        ReaderSpoilerMode spoilers = default)
+        ReaderSpoilerMode spoilers = default, ReaderDateStyle dateStyle = ReaderDateStyle.System)
     {
         int index = thread.FindPostIndex(postId);
         if (index < 0 || !graph.Matches(thread)) return InspectorReplyList.Empty;
         List<InspectorReplyRef> shown = new(System.Math.Min(limit, 16));
         int more = 0;
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        int opening = ArchivePresentation.OpeningPostId(thread) is { } id ? thread.FindPostIndex(id) : -1;
+        DateTimeOffset? openingAt = opening >= 0 ? thread.Posts[opening].PostedAt : null;
         foreach (int source in graph.RepliesTo(index))
         {
             token.ThrowIfCancellationRequested();
@@ -65,7 +67,7 @@ internal static class InspectorQuoteTargets
             shown.Add(new(post.PostId, ">>" + post.PostId)
             {
                 Metadata = post.Author ?? string.Empty,
-                Posted = post.PostedAt is { } time ? DisplayTime.Compact(time, now) : string.Empty,
+                Posted = ReaderDateText.Summary(post.PostedAt, dateStyle, openingAt, now),
                 PostedFull = ReaderDateText.PostedFull(post.PostedAt),
                 Excerpt = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(post.Html, spoilers).Trim(), 2, 256)
             });

@@ -366,6 +366,7 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.True(control.IsEffectivelyVisible, control.Name);
                 Assert.True(control.Bounds.Width > 0, control.Name);
             });
+            Assert.Equal(48, fixture.Find<Grid>("InspectorTitleRow").Bounds.Height);
             Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y);
             Assert.InRange(In(badge).Left - In(source).Right, 3, 10);
             Assert.True(In(badge).Right <= In(anchor).Left);
@@ -552,6 +553,8 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
             Assert.Contains(OriginLinks(source), link => link.IsTrimmed);
             Assert.All(OriginLinks(source), link => Assert.True(link.Bounds.Right <= source.Bounds.Width + 0.5));
+            Assert.Equal(48, fixture.Find<Grid>("InspectorTitleRow").Bounds.Height);
+            Assert.True(In(source).Bottom <= In(actions).Top);
             Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y && In(source).Right <= In(statusButton).Left);
         }
 
@@ -814,7 +817,7 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.SetSessionPaused(true);
         var notice = fixture.Find<TextBlock>("InspectorInfoNoticeText");
         Assert.Equal(Texts.T("detail.infoSessionPaused"), notice.Text);
-        Assert.Equal(Texts.T("detail.infoPaused"), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
+        Assert.False(fixture.Find<TextBlock>("InspectorInfoNextCheck").IsEffectivelyVisible);
         fixture.Select(2);
         Assert.Equal(Texts.T("work.confirmLocationSummary", 1), notice.Text);
         Button confirm = fixture.Find<Button>("InspectorInfoNoticeAction");

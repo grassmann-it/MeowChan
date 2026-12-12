@@ -19,6 +19,7 @@ public sealed class ThreadPreviewRulesTests
     [Theory]
     [InlineData(420, false)]
     [InlineData(560, false)]
+    [InlineData(687, false)]
     [InlineData(687.99, false)]
     [InlineData(688, true)]
     [InlineData(690, true)]
@@ -36,6 +37,15 @@ public sealed class ThreadPreviewRulesTests
         double weight = DockStageMetrics.StackedStageWeight(bodyHeight, new Config().InspectorStageStackedPercent);
         double stage = Math.Round((bodyHeight - DetailsDockRules.Grip) * weight / 100);
         Assert.InRange(DockStageMetrics.StageSlotHeight(stage), bodyHeight * 0.7, bodyHeight * 0.7 + 1);
+    }
+
+    [Fact]
+    public void SideDefaultsAndStackedMinimumKeepThePictureReadableAfterDragging()
+    {
+        Assert.Equal(42, 100 - new Config().InspectorStageRightPercent);
+        Assert.Equal(360, ThreadPreviewRules.SplitMediaMinimum);
+        Assert.Equal(320, ThreadPreviewRules.SplitPostsMinimum);
+        Assert.Equal(440, DockStageMetrics.StageSlotHeight(ThreadPreviewRules.MinimumStackedStage(800)));
     }
 
     [Fact]

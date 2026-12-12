@@ -52,7 +52,7 @@ public partial class MainWindow
 
         ThreadSnapshot snapshot = row.Snapshot;
         SetInspectorInfoFact(InspectorInfoLastCheck, TimestampText.Detail(snapshot.LastCheckAtUtc, includeSeconds: true));
-        SetInspectorInfoFact(InspectorInfoNextCheck, _session.Projection.IsPaused ? Texts.T("detail.infoPaused")
+        SetInspectorInfoFact(InspectorInfoNextCheck, _session.Projection.IsPaused ? null
             : row.NextCheckText.Length == 0 ? null : TimestampText.Detail(snapshot.NextCheckAtUtc));
         InspectorInfoChecks.IsVisible = InspectorInfoLastCheck.Parent is Control { IsVisible: true }
             || InspectorInfoNextCheck.Parent is Control { IsVisible: true };
@@ -240,6 +240,12 @@ public partial class MainWindow
             showProblems = false;
         }
 
+        // If a warning replaces the pause explanation, keep the short state by the next check.
+        if (row != null && paused && text != Texts.T("detail.infoSessionPaused"))
+        {
+            SetInspectorInfoFact(InspectorInfoNextCheck, Texts.T("detail.infoPaused"));
+            InspectorInfoChecks.IsVisible = true;
+        }
         InspectorInfoNotice.Type = severity;
         SetInspectorText(InspectorInfoNoticeText, text);
         InspectorInfoNotice.IsVisible = text != null;

@@ -35,13 +35,15 @@ public sealed class ReaderReplyCardStateRegressionTests
             if (interaction != null) ((IPseudoClasses)item.Classes).Set(interaction, true);
             item.IsSelected = false;
             Surface(presenter, opening ? Colors.Transparent : tokens["Workspace.Card"],
-                opening ? Colors.Transparent : tokens["Workspace.CardEdge"], new Thickness(1));
+                opening ? Colors.Transparent : tokens["Workspace.CardEdge"], new Thickness(3, 1, 1, 1));
+            Thickness unselected = presenter.BorderThickness;
             item.IsSelected = true;
+            Assert.Equal(unselected, presenter.BorderThickness);
             Surface(presenter, tokens["Workspace.AccentSurface"], tokens["Workspace.Accent"], new Thickness(3, 1, 1, 1));
             Assert.Equal(tokens["Workspace.AccentSurface"], ColorOf(item.Background));
             item.IsSelected = false;
             Surface(presenter, opening ? Colors.Transparent : tokens["Workspace.Card"],
-                opening ? Colors.Transparent : tokens["Workspace.CardEdge"], new Thickness(1));
+                opening ? Colors.Transparent : tokens["Workspace.CardEdge"], new Thickness(3, 1, 1, 1));
             if (interaction != null) ((IPseudoClasses)item.Classes).Set(interaction, false);
         }
         GC.KeepAlive(root);
@@ -82,7 +84,7 @@ public sealed class ReaderReplyCardStateRegressionTests
             item.IsSelected = false;
             Surface(presenter, inactive, tokens["Workspace.Accent"], new Thickness(3, 2, 2, 2));
             ((IPseudoClasses)item.Classes).Set(":focus-visible", false);
-            Surface(presenter, inactive, edge, new Thickness(1));
+            Surface(presenter, inactive, edge, new Thickness(3, 1, 1, 1));
         }
         GC.KeepAlive(root);
     }
@@ -94,9 +96,9 @@ public sealed class ReaderReplyCardStateRegressionTests
     {
         var (root, item, presenter, tokens) = Create(theme);
         item.Classes.Add("reader-op");
-        Surface(presenter, Colors.Transparent, Colors.Transparent, new Thickness(1));
+        Surface(presenter, Colors.Transparent, Colors.Transparent, new Thickness(3, 1, 1, 1));
         item.Classes.Remove("reader-op");
-        Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.CardEdge"], new Thickness(1));
+        Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.CardEdge"], new Thickness(3, 1, 1, 1));
         item.IsSelected = true;
         item.Classes.Add("reader-op");
         Surface(presenter, tokens["Workspace.AccentSurface"], tokens["Workspace.Accent"], new Thickness(3, 1, 1, 1));
@@ -112,7 +114,7 @@ public sealed class ReaderReplyCardStateRegressionTests
     {
         var (root, item, presenter, tokens) = Create(theme);
         item.Classes.Add("reader-stub");
-        Surface(presenter, Colors.Transparent, tokens["Workspace.CardEdge"], new Thickness(1));
+        Surface(presenter, Colors.Transparent, tokens["Workspace.CardEdge"], new Thickness(3, 1, 1, 1));
         item.IsSelected = true;
         Surface(presenter, tokens["Workspace.AccentSurface"], tokens["Workspace.Accent"], new Thickness(3, 1, 1, 1));
         item.Classes.Remove("reader-stub");

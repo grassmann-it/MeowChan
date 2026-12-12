@@ -29,6 +29,10 @@ internal static class ThreadPreviewRules
             _ => PanelDockAvailability.Allows(PanelDragEdge.Bottom) ? ThreadPreviewSlot.Bottom : ThreadPreviewSlot.None
         };
 
+    internal static double MinimumStackedStage(double height) =>
+        Math.Clamp(Math.Ceiling(height * 0.55) + Desktop.Controls.DockStageMetrics.BandHeight, 0,
+            Math.Max(0, height - SplitGrip - Desktop.Controls.DockStageMetrics.StackedListMinimum(height)));
+
     internal static bool FitsBeside(double width) => width >= Config.InspectorStageRightSideBySideMinimumWidth;
 
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch

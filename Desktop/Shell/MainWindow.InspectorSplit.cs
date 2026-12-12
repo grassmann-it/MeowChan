@@ -241,9 +241,7 @@ public partial class MainWindow
         columns[1].Width = new GridLength(beside ? DetailsDockRules.Grip : 0);
         columns[mediaColumn].MinWidth = beside ? ThreadPreviewRules.SplitMediaMinimum : 0;
         columns[mediaColumn].Width = beside ? new GridLength(100 - postsPercent, GridUnitType.Star) : new GridLength(0);
-        rows[0].MinHeight = stacked
-            ? Math.Min(Config.InspectorStageMinimumPaneHeight, Math.Max(0, InspectorPostBody.Bounds.Height - DetailsDockRules.Grip) / 2)
-            : 0;
+        rows[0].MinHeight = stacked ? ThreadPreviewRules.MinimumStackedStage(InspectorPostBody.Bounds.Height) : 0;
         rows[2].MinHeight = stacked ? DockStageMetrics.StackedListMinimum(InspectorPostBody.Bounds.Height) : 0;
         double stageWeight = DockStageMetrics.StackedStageWeight(InspectorPostBody.Bounds.Height, 100 - postsPercent);
         rows[0].Height = stacked ? new GridLength(stageWeight, GridUnitType.Star) : GridLength.Star;

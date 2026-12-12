@@ -102,7 +102,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             {
                 SummaryNumber = "#" + post.PostId,
                 SummaryAuthor = post.Author ?? string.Empty,
-                SummaryDate = post.PostedAt is { } time ? DisplayTime.Compact(time, now) : string.Empty
+                SummaryDate = ReaderDateText.Summary(post.PostedAt, dateStyle, openingAt, now)
             };
         }
 

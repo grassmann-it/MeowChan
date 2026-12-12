@@ -514,7 +514,7 @@
                                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Edge}" />
-                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
                                                         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
                                                         <Setter Property="Margin" Value="8,4" />
                                                         <Setter Property="Padding" Value="2,0" />
@@ -522,7 +522,7 @@
                                                     <Style Selector="ListBoxItem /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Edge}" />
-                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
                                                         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
@@ -532,7 +532,7 @@
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                     </Style>
                                                     <!-- Opening post: no card, directly on the page (classic imageboard order: OP, then
-                                                         reply cards). The transparent 1-px edge keeps its geometry; selected, it becomes
+                                                         reply cards). The transparent reserved edge keeps its geometry; selected, it becomes
                                                          the active card like every post (the styles below win). -->
                                                     <Style Selector="ListBoxItem.reader-op">
                                                         <Setter Property="Background" Value="Transparent" />

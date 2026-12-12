@@ -828,7 +828,7 @@
                                 <Button x:Name="InspectorCloseButton" Classes="ghost icon-square" Click="OnDetailsToggleClick" />
                             </StackPanel>
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
-                                <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto"
+                                <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
                                     <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto" MinHeight="48">
                                         <Grid ColumnDefinitions="Auto,*">
