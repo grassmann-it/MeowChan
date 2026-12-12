@@ -192,7 +192,7 @@ internal static class BooruMediaProjection
     /// <summary>
     /// Index entries of every post that has a saved original, in post order. A post whose file or manifest record
     /// cannot be read becomes a missing entry (never invented as present). Posts that were only seen or are still
-    /// waiting for their download are no local media and have no entry. Unreadable manifests (IO errors) are counted.
+    /// waiting for their download are no local media and have no entry. Unreadable or corrupt manifests are counted once per directory.
     /// </summary>
     internal static async Task<(IReadOnlyList<MediaLibraryEntry> Entries, int Unreadable)> EntriesAsync(BooruCatalogSnapshot catalog,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest, CancellationToken cancellationToken = default)
@@ -237,7 +237,7 @@ internal static class BooruMediaProjection
             if (emitManifest == null) states.TryAdd(directory, state);
             else emitManifest(state);
         }
-        int unreadable = 0;
+        HashSet<string> unreadable = new(StringComparer.Ordinal);
         var posts = catalog.Posts.Where(post => post.LocalAssetId != null);
         if (emitEntry == null) posts = posts.OrderBy(post => post.SourceId, StringComparer.Ordinal)
             .ThenBy(post => post.Identity.InstanceId, StringComparer.Ordinal)
@@ -269,16 +269,17 @@ internal static class BooruMediaProjection
                 {
                     MediaManifestRead read = await manifests.ReadAsync(directory, cancellationToken).ConfigureAwait(false);
                     manifest = read.Snapshot;
+                    if (manifest.Status == MediaManifestStatus.Corrupt) unreadable.Add(directory);
                     AddManifest(directory, new MediaLibraryManifestState(directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { unreadable++; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { unreadable.Add(directory); }
                 if (manifest is { Status: MediaManifestStatus.Available }
                     && manifest.FindById(record.LocalAssetId!) is { } found && IsTheOriginalOf(found, record.Identity)) asset = found;
             }
             AddEntry(EntryOf(record, directory, asset));
         }
-        return new(entries, unreadable, states.Values.ToArray());
+        return new(entries, unreadable.Count, states.Values.ToArray());
     }
 
     // The manifest record must be exactly the original the queue saved for this post, not any file in that folder.

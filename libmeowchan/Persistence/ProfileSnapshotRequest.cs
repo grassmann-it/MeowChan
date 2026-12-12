@@ -125,29 +125,32 @@ internal static class ProfileSnapshotRequest
         foreach (string retired in Directory.EnumerateDirectories(root, RetiredSuffix + "*"))
         {
             operation.Token.ThrowIfCancellationRequested();
-            if (Guid.TryParseExact(Path.GetFileName(retired).AsSpan(RetiredSuffix.Length), "N", out _)
-                && TryReadManual(profile, retired, manifest) is not null)
-            {
-                DeleteDirectory(retired);
-            }
+            if (Guid.TryParseExact(Path.GetFileName(retired).AsSpan(RetiredSuffix.Length), "N", out _))
+                DeleteRetired(retired);
         }
 
         // An incomplete receipt from an earlier request must not displace a
         // usable predecessor. Leave unverifiable copies untouched.
         foreach (var old in ManualSnapshots(profile, root, manifest)
             .Where(entry => !string.Equals(entry.Path, destination, PathComparison))
-            .Where(entry => HasVerifiedData(entry.Path, entry.Snapshot, operation))
+            .Where(entry => CanPrune(entry.Path, entry.Snapshot, operation))
             .OrderByDescending(entry => entry.Snapshot.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
             .Skip(retention - 1).ToArray())
         {
             operation.Token.ThrowIfCancellationRequested();
             string retired = ProfileSnapshot.Child(root, RetiredSuffix + Guid.NewGuid().ToString("N"));
             Directory.Move(old.Path, retired);
-            DeleteDirectory(retired);
+            DeleteRetired(retired);
         }
         operation.Token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
         File.Delete(Path.Combine(profile, RequestName));
+
+        void DeleteRetired(string path)
+        {
+            if (TryReadManual(profile, path, manifest) is { } snapshot && CanPrune(path, snapshot, operation))
+                DeleteDirectory(path);
+        }
     }
 
     private static void FlushSnapshotTree(string directory, ProfileSnapshot snapshot, ProfileCopyOperation operation)
@@ -241,12 +244,30 @@ internal static class ProfileSnapshotRequest
                 yield return (directory, snapshot);
     }
 
-    private static bool HasVerifiedData(string path, ProfileSnapshot snapshot, ProfileCopyOperation operation)
+    private static bool CanPrune(string path, ProfileSnapshot snapshot, ProfileCopyOperation operation)
     {
         operation.Token.ThrowIfCancellationRequested();
-        try { snapshot.VerifyData(path, operation); }
+        try
+        {
+            snapshot.VerifyData(path, operation);
+            // The profile inventory skips lease files. A backup should never contain them.
+            string data = Path.Combine(path, ProfileSnapshot.DataName);
+            if (RegularProfileFile.TryGetEntryAttributes(Path.Combine(data, ".meowchan-profile.lock"), out _)
+                || RegularProfileFile.TryGetEntryAttributes(Path.Combine(data, ".ochan-profile.lock"), out _)) return false;
+
+            bool indexFound = false, dataFound = false;
+            foreach (string entry in RegularProfileFile.EnumerateEntryPaths(path))
+            {
+                switch (Path.GetFileName(entry))
+                {
+                    case ProfileSnapshot.FileName: indexFound = true; break;
+                    case ProfileSnapshot.DataName: dataFound = true; break;
+                    default: return false;
+                }
+            }
+            return indexFound && dataFound;
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
-        return true;
     }
 
     private static ProfileSnapshot? TryReadManual(string profile, string path, ProfileManifest manifest)
