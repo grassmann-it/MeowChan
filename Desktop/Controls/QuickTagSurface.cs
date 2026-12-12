@@ -885,8 +885,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         };
     }
 
+    private bool _stageEditor;
     internal void UseStageEditor(Control? labels)
     {
+        _stageEditor = true;
+        Input.PlaceholderText = Texts.T("tags.filter.add");
         var body = (Grid)_flow.Content!;
         body.Children.Remove(_upper);
         _fieldArea.Children.Insert(0, _upper);
@@ -1310,6 +1313,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         bool measurable = width > 0 && (_inline || _flow.Bounds.Height > 0);
         _stripMeasured = measurable;
         int limit = measurable ? _candidates.Count : Math.Min(_candidates.Count, _options.SuggestionCount);
+        if (_stageEditor) limit = Math.Min(limit, QuickTagOptions.NumberedSuggestions);
         int count = 0;
         QuickTagStripFit fit = new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows);
         for (int index = 0; index < limit; index++)
@@ -1341,7 +1345,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     /// <summary>The most rows of suggestion chips: two in the tag field and the flyout, no cap in the gallery panel (0).</summary>
-    internal int MaximumSuggestionRows => _actionsInFlow && !_fillSuggestions
+    internal int MaximumSuggestionRows => _stageEditor ? 0 : _actionsInFlow && !_fillSuggestions
         ? (_inline && InlineSuggestionRows > FlowSuggestionRows ? InlineSuggestionRows : FlowSuggestionRows) : 0;
 
     private int _inlineSuggestionRows;

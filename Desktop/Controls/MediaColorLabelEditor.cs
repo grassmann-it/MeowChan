@@ -94,6 +94,11 @@ internal sealed class MediaColorLabelEditor : Button
     // Fills the editor's swatch and every menu swatch with its label colour as the resources resolve it now.
     private void RefreshSwatches()
     {
+        // A flyout builds its choices before it is attached to the window's theme.
+        if (_dockChoices != null)
+            for (int i = 0; i < _choices.Count; i++)
+                if (_choices[i].Color is { } colorKey && _dockChoices.Children[i] is ContentControl { Content: Ellipse dot })
+                    dot.Fill = MediaLabelText.Brush(this, colorKey);
         if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
         foreach (var (color, _, _, swatch) in _choices)
         {
@@ -137,6 +142,8 @@ internal sealed class MediaColorLabelEditor : Button
         Flyout = null;
         Focusable = IsTabStop = false;
         Padding = default;
+        Background = Brushes.Transparent;
+        BorderThickness = default;
         Content = DockChoices();
         return this;
     }

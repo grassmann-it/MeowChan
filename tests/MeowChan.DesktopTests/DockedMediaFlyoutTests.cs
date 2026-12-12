@@ -258,7 +258,12 @@ public sealed class DockedMediaFlyoutTests
             await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, DecisionRow.View.Available: true,
                 Surface: { AwaitingFirstTarget: false, Input.IsEffectivelyEnabled: true } } popup && popup.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
                 "the rating, label and tag popup");
-            return QuickTagPopover.Current!;
+            var open = QuickTagPopover.Current!;
+            var dots = open.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Single()
+                .GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Where(dot => dot.Width == 18).ToArray();
+            Assert.Equal(4, dots.Length);
+            Assert.All(dots, dot => Assert.Equal(255, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(dot.Fill).Color.A));
+            return open;
         }
     }
 }
