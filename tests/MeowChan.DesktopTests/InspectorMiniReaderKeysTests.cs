@@ -1269,12 +1269,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         int index = media.Items.OfType<GalleryEntry>().ToList().FindIndex(entry => entry.Post?.PostId == "104" && entry.Attachment?.Position == 2);
         Assert.True(index >= 0);
         GalleryEntry expected = Assert.IsType<GalleryEntry>(media.Items[index]);
-        media.ScrollIntoView(index);
+        Assert.True(media.SelectAndReveal(index));
         downloads.Layout();
-        media.SelectedIndex = index;
-        Assert.True(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(index)).Focus());
-
-        Press(window, Key.Enter);
+        Assert.True(media.FocusCursorContainer(NavigationMethod.Tab));
+        await UntilAsync(downloads, () => media.ContainerFromIndex(index) is { IsFocused: true }
+            && media.PreviewSelection?.EntryKey == expected.EntryKey, "focus on the arranged second attachment");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
 
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
@@ -3606,7 +3607,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         double chrome = sidebar.Padding.Top + sidebar.Padding.Bottom
             + sidebar.BorderThickness.Top + sidebar.BorderThickness.Bottom + frameSlot.Margin.Top + frameSlot.Margin.Bottom;
         Assert.InRange(Math.Abs(sidebar.Bounds.Height - chrome - sidebar.Frame.Bounds.Height), 0, 2);
-        // The shared layout puts the bar beside the picture when there is room.
+        // The shared layout owns the bar, including its compact overlay.
         Assert.Empty(pane.Children.OfType<ActionLabelRow>());
         MediaStageBar actions = AssertSplitBar(pane, sidebar);
         Assert.Equal(40, actions.Bounds.Height, 0);
@@ -4155,17 +4156,28 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Rect image = StageBoundsIn(picture, pane);
         Rect tools = StageBoundsIn(bar, pane);
         Assert.True(image.Width > 0 && image.Height > 0 && tools.Width > 0);
-        if (layout.Horizontal && layout.Bounds.Width >= DockStageMetrics.StageHorizontalMinimumWidth)
+        if (layout.Sections.Horizontal)
         {
             Assert.Equal(layout.Bounds.Height, image.Height, 1d);
-            Assert.Equal(image.Top, tools.Top, 1d);
-            Assert.Equal(PanelResizeGrip.DockGap, tools.Left - image.Right, 1d);
+            if (layout.IsOverlay)
+            {
+                Assert.Equal(image.Bottom, tools.Bottom, 1d);
+                Assert.Equal(image.Width, tools.Width, 1d);
+            }
+            else
+            {
+                Assert.Equal(image.Top, tools.Top, 1d);
+                Assert.Equal(PanelResizeGrip.DockGap, tools.Left - image.Right, 1d);
+            }
         }
         else
         {
-            Assert.Equal(DockStageMetrics.StageSlotHeight(layout.Bounds.Width, layout.Bounds.Height), image.Height, 1d);
-            Assert.Equal(image.Bottom, tools.Top, 1d);
-            Assert.Equal(image.Width, tools.Width, 1d);
+            double free = DockStageMetrics.StageSlotHeight(layout.Bounds.Height);
+            double height = layout.Sections.IsVisible && !layout.IsOverlay ? DockStageMetrics.InfoSlotHeight(free) : free;
+            Assert.Equal(height, image.Height, 1d);
+            Assert.Equal(image.Bottom, layout.IsOverlay ? tools.Bottom : tools.Top, 1d);
+            Assert.Equal(layout.Horizontal ? Math.Min(image.Width, 640) : image.Width, tools.Width, 1d);
+            Assert.Equal(image.Center.X, tools.Center.X, 1d);
         }
         return bar;
     }
