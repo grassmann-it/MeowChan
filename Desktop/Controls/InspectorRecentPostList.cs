@@ -625,10 +625,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     private (Size Box, double Scaling) PreloadBox(IReadOnlyList<GalleryEntry> entries)
     {
         if (SplitMode && SplitMediaViewport?.Invoke() is { Width: > 0, Height: > 0 } viewport)
-        {
-            Size paneCell = InspectorPostMediaLayout.ArrangeInPane(entries.Count, viewport, _mediaStrip)[0].Bounds.Size;
-            return (paneCell, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
-        }
+            return (viewport, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
         (double maxHeight, int strip) = MediaLimits(WorkspaceMetrics.InputHeight);
         double width = Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : Config.DownloadsInspectorDockWidthDefault;
         double?[] aspects = entries.Select(entry => InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height)).ToArray();
