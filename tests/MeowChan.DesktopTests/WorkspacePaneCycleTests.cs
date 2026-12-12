@@ -165,6 +165,8 @@ public sealed class WorkspacePaneCycleTests
             ArchivePage archive = window.ArchivePage;
             archive.ArchiveLayoutPreference = "List";
             archive.ArchiveThreadListHiddenPreference = false;
+            // The large reader activates its thread list separately (7858c4478); the shortcuts need it requested here.
+            archive.ReaderLargeThreadListShownPreference = true;
             ListBox threads = Assert.IsAssignableFrom<ListBox>(archive.ThreadListFocusTarget);
             await BooruTestSupport.WaitAsync(() =>
             {
