@@ -48,9 +48,17 @@ public partial class MainWindow
             var commit = await _session.SetMediaLabelAsync(key, color, token);
             if (_isClosing || !commit.Changed) return;
             RefreshGalleryRating();
+            // Refreshing sidebar metadata can end a live editor's write lifetime.
+            void RefreshLabel()
+            {
+                if (_isClosing) return;
+                RefreshInspectorTags();
+                _archivePage?.RefreshMediaSidebarDecisions();
+                RefreshMediaPageUserData();
+            }
             if (deferMediaPageRefresh && QuickTagPopover.Current is { } popover)
-                popover.WhenClosed(RefreshMediaPageUserData);
-            else RefreshMediaPageUserData();
+                popover.WhenClosed(RefreshLabel);
+            else RefreshLabel();
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {

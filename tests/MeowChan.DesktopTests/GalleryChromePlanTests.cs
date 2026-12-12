@@ -322,8 +322,8 @@ public sealed class GalleryChromePlanTests
         Assert.True(plan.PanelToggle);
         Assert.Equal(width >= GalleryChromePlan.CompactWidth, plan.ToolsToggle);
         Assert.Equal(width < GalleryChromePlan.CompactWidth, plan.ToolsToggleInMenu);
-        Assert.Equal(!plan.MenuTools, plan.Favorite);
-        Assert.Equal(plan.MenuTools, plan.FavoriteInMenu);
+        Assert.False(plan.Favorite);
+        Assert.True(plan.FavoriteInMenu);
     }
 
     [Theory]
@@ -414,7 +414,7 @@ public sealed class GalleryChromePlanTests
         // The panel closed: the favourite button is back on the bar, so the favourite stays reachable (and the star shows it anyway).
         GalleryChromePlan closed = Plan(free with { PanelOpen = false, PanelDecisions = false });
         Assert.Equal(GalleryFavoriteSurface.Bar, closed.FavoriteSurface);
-        Assert.True(closed.Favorite && closed.InfoRating);
+        Assert.True(closed.FavoriteInMenu && closed.InfoRating);
         // The same with a walk adds the decision strip and nothing else of the layout changes.
         Assert.Equal(plan with { DecisionRow = true, StripTwoRows = true }, Plan(free with { Walk = true }));
     }
@@ -439,7 +439,7 @@ public sealed class GalleryChromePlanTests
         Assert.False(tag.Favorite || tag.Tags || tag.InfoRating); // E1: favourite, rating and "Tag…" leave the bar
         // A panel without the decision row (its owner offers none) leaves the bar's button in place.
         Assert.Equal(GalleryFavoriteSurface.Bar, Plan(Input(GalleryChromeMode.Tag, panelOpen: true)).FavoriteSurface);
-        Assert.True(Plan(Input(GalleryChromeMode.Tag, panelOpen: true)).Favorite);
+        Assert.True(Plan(Input(GalleryChromeMode.Tag, panelOpen: true)).FavoriteInMenu);
         // The passive star is no block: the viewer never hides it for a mode (it is not in the plan).
         Assert.DoesNotContain("_favoriteIndicator", Source("Desktop/GalleryViewer.Chrome.cs"));
     }

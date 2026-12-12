@@ -90,8 +90,8 @@ internal static class MediaLayoutMenu
     [
         PanelSideLeftId,
         PanelSideRightId,
-        PanelPlacementBottomId,
         PanelPlacementTopId,
+        PanelPlacementBottomId,
         PanelPlacementAutoId
     ];
 
@@ -164,10 +164,10 @@ internal static class MediaLayoutMenu
             yield return EdgeChoice(PanelDragEdge.Left, PanelSideLeftId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Left);
         if (PanelDockAvailability.Allows(PanelDragEdge.Right))
             yield return EdgeChoice(PanelDragEdge.Right, PanelSideRightId, placement == MediaSidebarPlacement.Right && side == MediaPanelSide.Right);
-        if (PanelDockAvailability.Allows(PanelDragEdge.Bottom))
-            yield return EdgeChoice(PanelDragEdge.Bottom, PanelPlacementBottomId, placement == MediaSidebarPlacement.Bottom);
         if (PanelDockAvailability.Allows(PanelDragEdge.Top))
             yield return EdgeChoice(PanelDragEdge.Top, PanelPlacementTopId, placement == MediaSidebarPlacement.Top);
+        if (PanelDockAvailability.Allows(PanelDragEdge.Bottom))
+            yield return EdgeChoice(PanelDragEdge.Bottom, PanelPlacementBottomId, placement == MediaSidebarPlacement.Bottom);
         yield return Choice(PanelPlacementAutoId, "detail.previewPlacementAuto", "columns", placement == MediaSidebarPlacement.Auto);
 
         LayoutMenuRow EdgeChoice(PanelDragEdge edge, string id, bool selected) =>

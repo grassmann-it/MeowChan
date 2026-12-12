@@ -639,7 +639,17 @@ public partial class ArchivePage
             catch (Exception error) when (error is not OutOfMemoryException) { /* the scan's own error is shown by the page; the refusal below says the rest */ }
             if (_ended || !_available || !ReferenceEquals(_thread, thread)) return;
         }
-        if (FocusedMediaForRateAndTag() != null || ReaderPostsInBackground && SelectedMediaRow() != null)
+        // Preserve the key's normal target. Only use the dock when it has verified that same attachment.
+        var focusedMedium = FocusedMediaForRateAndTag();
+        var target = focusedMedium?.Attachment ?? (focusedMedium == null ? SelectedPostRateAndTagMedium()?.Attachment : null);
+        if (_mediaSidebarShown && _mediaSidebar is { CanExposeStageSections: true } dock
+            && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Thread, thread)
+            && ReferenceEquals(shown.Attachment, target))
+        {
+            await dock.EditTagsFromShortcutAsync();
+            return;
+        }
+        if (focusedMedium != null || ReaderPostsInBackground && SelectedMediaRow() != null)
         {
             await OpenRateAndTagForFocusAsync(initialFocus: QuickTagInitialFocus.TagInput, ArchiveEditRatingButton);
             return;

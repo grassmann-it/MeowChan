@@ -33,6 +33,13 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class AdaptiveMediaPanelDockTests : IDisposable
 {
+    [Fact]
+    public void DockEdgesUseFourDistinctPanelIcons()
+    {
+        PanelDragEdge[] order = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Top, PanelDragEdge.Bottom];
+        Assert.Equal(new[] { "panel-left", "panel-right", "panel-top", "panel-bottom" }, order.Select(PanelDragZones.Icon));
+    }
+
     public AdaptiveMediaPanelDockTests()
     {
         Texts.Initialize();
@@ -872,9 +879,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(post.Disclosure.IsEffectivelyVisible && post.Replies.Bounds.Height > 0);
                 Assert.Equal(0, detachCount);
                 Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
                 post.SetExpanded(false);
                 MeasureAt(1440, 900);
-                Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
+                Assert.False(post.Disclosure.IsEffectivelyVisible);
                 Assert.Equal(barBefore, new Rect(post.StageBar.TranslatePoint(default, panel)!.Value, post.StageBar.Bounds.Size));
                 Assert.Equal(0, livePlayer.PauseCalls);
                 Assert.Equal(0, livePlayer.DisposeCalls);
@@ -1211,7 +1219,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             {
                 MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
                 MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-                MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId,
+                MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
                 MediaLayoutMenu.ResetId
             })
             {

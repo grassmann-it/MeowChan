@@ -193,16 +193,26 @@ internal sealed class LetterboxPanel : Panel
             if (_aspect == value) return;
             _aspect = value;
             if (!PictureUsesSlot) InvalidateMeasure();
+            else if (Tile) InvalidateArrange();
         }
     }
 
     /// <summary>The picture's rectangle inside this panel at its current size.</summary>
-    internal Rect PictureBounds => MediaSlotGeometry.Letterbox(Bounds.Size, _aspect);
+    internal Rect PictureBounds => Picture(Bounds.Size);
+    private Rect Picture(Size size) => Tile && GetValue(Controls.SlotImage.CropProperty)
+        ? new Rect(size) : MediaSlotGeometry.Letterbox(size, _aspect);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (Tile && change.Property == Controls.SlotImage.CropProperty) InvalidateMeasure();
+    }
 
     /// <summary>
     /// True when the corner marks (check mark, star) and the badge view of the slot anchor (<see cref="MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot"/>)
     /// are arranged on the whole panel, the tile's slot, instead of on the picture's band: a row of tiles then carries them at one height.
     /// </summary>
+    internal bool Tile { get; set; }
     internal bool MarksOnSlot { get; set; }
     internal bool PictureUsesSlot { get; set; }
     internal Control? PictureHost { get; set; }
@@ -219,7 +229,10 @@ internal sealed class LetterboxPanel : Panel
     }
 
     /// <summary>The band the corner marks are arranged on at its current size: the whole slot with <see cref="MarksOnSlot"/>, otherwise the picture, at least <see cref="MediaSlotGeometry.MinimumMarkExtent"/> each way.</summary>
-    internal Rect MarksBounds => MarksOnSlot ? new Rect(default, Bounds.Size) : MediaSlotGeometry.Marks(Bounds.Size, _aspect);
+    internal Rect MarksBounds => MarkFrame(Bounds.Size, PictureBounds);
+    private Rect MarkFrame(Size slot, Rect picture) => Tile
+        ? MeowChan.Desktop.Controls.MediaBadgeLayout.TileFrame(slot, picture.Size)
+        : MarksOnSlot ? new Rect(slot) : MediaSlotGeometry.Marks(slot, _aspect);
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -234,7 +247,7 @@ internal sealed class LetterboxPanel : Panel
             return new Size(double.IsInfinity(availableSize.Width) ? width : availableSize.Width,
                 double.IsInfinity(availableSize.Height) ? height : availableSize.Height);
         }
-        Rect picture = MediaSlotGeometry.Letterbox(availableSize, _aspect), marks = MarksOnSlot ? new Rect(default, availableSize) : MediaSlotGeometry.Marks(availableSize, _aspect);
+        Rect picture = Picture(availableSize), marks = MarkFrame(availableSize, picture);
         foreach (Control child in Children)
         {
             Size size = child is Image || ReferenceEquals(child, PictureHost)
@@ -242,7 +255,7 @@ internal sealed class LetterboxPanel : Panel
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
                 // The offered size can differ from the final slot. Only Arrange may publish a badge plan.
-                size = badges.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot ? availableSize : picture.Size;
+                size = badges.Options.Tile || badges.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot ? availableSize : picture.Size;
             }
             child.Measure(size);
         }
@@ -251,7 +264,7 @@ internal sealed class LetterboxPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        Rect picture = MediaSlotGeometry.Letterbox(finalSize, _aspect), marks = MarksOnSlot ? new Rect(default, finalSize) : MediaSlotGeometry.Marks(finalSize, _aspect);
+        Rect picture = Picture(finalSize), marks = MarkFrame(finalSize, picture);
         foreach (Control child in Children)
         {
             Rect place = child is Image || ReferenceEquals(child, PictureHost)
@@ -259,7 +272,7 @@ internal sealed class LetterboxPanel : Panel
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
                 badges.Apply(badges.State, picture.Size, finalSize);
-                place = badges.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot ? new Rect(default, finalSize) : picture;
+                place = badges.Options.Tile || badges.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot ? new Rect(default, finalSize) : picture;
             }
             else if (ReferenceEquals(child, InsetMark))
                 place = new Rect(marks.Position, new Size(Math.Max(0, marks.Width - MarkEndInset), marks.Height));

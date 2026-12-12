@@ -503,9 +503,15 @@ internal static class DownloadsInspectorChecks
                 Program.CaptureWindow(window, $"smoke-downloads-inspector-grid-stage-{layout}.png");
                 if (wide)
                 {
+                    var bar = stage.GetVisualDescendants().OfType<MediaStageBar>().Single();
+                    var dockLayout = stage.GetVisualDescendants().OfType<MediaStageLayout>().Single();
+                    Require(!dockLayout.Sections.InfoVisible && bar.Bounds.Height == DockStageMetrics.BandHeight,
+                        "The Media inspector should start with one action row and no open info panel.");
+                    Rect beforeStep = bar.Bounds;
                     SmokeActionClick.Execute(Part<Button>(stage, "InspectorStageBarNext"));
                     await Program.WaitUntilAsync(() => tiles.SelectedIndex == 1
                         && tiles.ContainerFromIndex(1) is ListBoxItem { IsEffectivelyVisible: true });
+                    Require(beforeStep == bar.Bounds, "Changing the image moved the action row.");
                 }
                 else
                 {

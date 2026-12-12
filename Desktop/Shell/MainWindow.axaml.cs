@@ -95,6 +95,7 @@ public partial class MainWindow : Window
         }
         _session = session ?? createSession();
         _config = _session.Config;
+        SetValue(Desktop.Controls.SlotImage.CropProperty, _config.MediaTileCrop);
         _playbackGate = new PlaybackArbitrationGate { VideoDecoding = _session.VideoDecoding };
         try
         {

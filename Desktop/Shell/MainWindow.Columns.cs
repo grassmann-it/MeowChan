@@ -90,6 +90,13 @@ public partial class MainWindow
         }
     }
 
+    private ReaderMediaSidebar? InspectorInfoTarget => ActiveInspectorTab switch
+    {
+        InspectorDetailTab.Media => InspectorMediaStage,
+        InspectorDetailTab.Posts => InspectorSplitMedia,
+        _ => null
+    };
+
     private ViewFlyoutModel ReadDownloadsView()
     {
         LayoutMenuModel dock = DownloadsDockLayoutRows();
@@ -98,6 +105,11 @@ public partial class MainWindow
         [
             new("view.show",
             [
+                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                {
+                    Checked = InspectorInfoTarget?.InfoVisible == true,
+                    DisabledReason = InspectorInfoTarget == null || IsDownloadsWatcherTab ? Texts.T("view.detailsUnavailable") : null
+                }),
                 ViewRow.Switch(new(LayoutMenuRowKind.Toggle, DownloadsDetailsViewId, details)
                 {
                     Checked = DownloadsDetailsVisible,
@@ -112,6 +124,48 @@ public partial class MainWindow
                 new(Texts.T("view.columns"), ViewRowKind.Chips, ReadDownloadColumns(DownloadsViewGrid), Stacked: true)
             ]));
         return new(groups, MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked && IsDownloadsWatcherTab));
+    }
+
+    // A dock can temporarily take the room needed for either counter. Recompute from the
+    // profile on each resize so that closing the dock restores the user's column choices.
+    private void FitThreadCounters(double width)
+    {
+        if (width <= 0) return;
+        double room = width - 20; // vertical scrollbar
+        var columns = ThreadsDataGrid.Columns;
+        static bool Counter(DataGridColumn column) =>
+            column.SortMemberPath is nameof(ThreadRow.Queued) or nameof(ThreadRow.Active);
+        DataGridColumn? autoStatus = null;
+        foreach (var column in columns.Where(c => c.IsVisible && !Counter(c)))
+        {
+            if (column.SortMemberPath == nameof(ThreadRow.Status) && column.Width.IsAuto && _statusWidthPaused != null)
+            {
+                autoStatus = column;
+                continue;
+            }
+            double required = column.Width.IsStar ? column.MinWidth :
+                column.Width.IsAbsolute ? column.Width.Value :
+                column.SortMemberPath == nameof(ThreadRow.Status) ? column.MaxWidth : column.ActualWidth;
+            room -= Math.Max(column.MinWidth, required);
+        }
+        if (autoStatus != null)
+        {
+            // In a narrow split shorten the status, never a transfer count.
+            double maximum = Math.Clamp(room, _statusMinimum, _statusMaximum);
+            if (maximum > autoStatus.MaxWidth) autoStatus.MaxWidth = maximum;
+            autoStatus.MinWidth = Math.Min(_pausedStatusWidth, maximum);
+            autoStatus.MaxWidth = maximum;
+            room -= maximum;
+        }
+        foreach (var column in columns.Where(Counter).OrderBy(c => c.DisplayIndex))
+        {
+            string key = "ThreadsDataGrid." + column.SortMemberPath;
+            bool requested = WorkViewPolicy.ColumnVisible(WorkViewPolicy.DownloadColumnId("ThreadsDataGrid", column.SortMemberPath),
+                ConfiguredWorkView, _config.ColumnVisibility.TryGetValue(key, out bool visible) ? visible : null);
+            double required = Math.Max(column.MinWidth, column.Width.Value);
+            column.IsVisible = requested && room >= required;
+            if (column.IsVisible) room -= required;
+        }
     }
 
     private LayoutMenuRow[] ReadDownloadColumns(string gridName)
@@ -138,6 +192,7 @@ public partial class MainWindow
     private void ApplyDownloadsView(LayoutMenuRow row)
     {
         if (!_workspaceInitialized || _isClosing || _selectedPage != WorkspacePage.Downloads || !row.Enabled) return;
+        if (row.Id == MediaInfoSections.InfoKey) { InspectorInfoTarget?.ToggleInfoPanel(); return; }
         if (row.Id == DownloadsDetailsViewId)
             ToggleDownloadsDetails(focusContent: false);
         else if (row.Id == MediaLayoutMenu.ResetId)
@@ -248,7 +303,7 @@ public partial class MainWindow
             {
                 string key = gridName + "." + column.SortMemberPath;
                 if (_config.ColumnWidths.TryGetValue(key, out double width))
-                    column.Width = new DataGridLength(width);
+                    column.Width = new DataGridLength(Math.Max(column.MinWidth, width));
                 else if (gridName == "ThreadsDataGrid" && column.SortMemberPath == nameof(ThreadRow.Completion))
                     column.Width = new DataGridLength(WorkViewDensity.DownloadCompletionWidth(ConfiguredWorkView));
                 else if (_defaultColumnWidths.TryGetValue(key, out DataGridLength defaultWidth))

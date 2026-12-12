@@ -97,9 +97,10 @@ public sealed class DockedMediaFlyoutTests
             }, "the Media dock with two occurrences");
 
             ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-            Button anchor = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaStageOccurrences");
-            // r87: ⧉ is the Occurrences slot of the shared stage bar (shown at 300 DIP and wider).
-            Assert.Same(anchor, page.PostDock!.StageBar.Occurrences);
+            MediaStageBar bar = page.PostDock!.StageBar;
+            Button anchor = Assert.IsType<Button>(bar.More);
+            Assert.True(bar.IsOverflowed(MediaStageSlot.Occurrences));
+            Assert.False(bar.Occurrences!.IsHitTestVisible);
             Assert.True(anchor.IsHitTestVisible && anchor.Opacity > 0);
             var menu = Open();
             LayoutMenuRow other = Assert.Single(menu.Model!.Interactive, row => row.Kind == LayoutMenuRowKind.Choice && !row.Checked);
@@ -114,6 +115,9 @@ public sealed class DockedMediaFlyoutTests
             LayoutMenuPanel Open()
             {
                 ContextGestures.Click(anchor);
+                MenuItem locations = Assert.Single(anchor.ContextMenu!.Items.OfType<MenuItem>(),
+                    item => Equals(item.Tag, "media.stage.overflow.Occurrences"));
+                ContextGestures.ClickMenuItem(locations, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(locations)));
                 FlyoutPresenter presenter = Assert.IsAssignableFrom<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
                 Border frame = Assert.IsType<Border>(presenter.Content);
                 AssertDockPopup(frame, anchor, sidebar, sidebar.PopupHeader, 340);
@@ -190,10 +194,8 @@ public sealed class DockedMediaFlyoutTests
         TagId tag = (await session.DefinePrivateTagAsync(mouseTag)).Tag;
         await session.SetMediaRatingAsync(key, null);
 
-        ContextGestures.Click(star);
-        QuickTagPopover popup = await ReadyAsync();
-        GalleryDecisionRow rating = Assert.IsType<GalleryDecisionRow>(popup.DecisionRow);
-        ToggleButton mouseStar = rating.StarButtons[2];
+        var bar = star.GetVisualAncestors().OfType<MediaStageBar>().Single();
+        ToggleButton mouseStar = bar[MediaStageSlot.Rating]!.GetVisualDescendants().OfType<ToggleButton>().ElementAt(2);
         Assert.True(mouseStar.IsEffectivelyVisible && mouseStar.IsEffectivelyEnabled);
         TopLevel mouseRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(mouseStar));
         ContextGestures.Settle(mouseRoot);
@@ -204,7 +206,12 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(mouseStar);
         BooruComponentDispatcher.RecordPhase($"waiting for the mouse rating of {prefix} asset {key}");
         await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 3, $"the mouse rating to be stored for {key}");
+        ContextGestures.Click(star);
+        QuickTagPopover popup = await ReadyAsync();
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popup.Surface);
+        Assert.False(string.IsNullOrWhiteSpace(surface.TargetLabel));
+        Assert.Contains(surface.TargetLabel.Trim(), surface.Title.Text);
+        Assert.Equal(surface.Title.Text, ToolTip.GetTip(surface.Title));
         if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
         {
             AssertDockPopup(popup.Frame, star, sidebar, sidebar.PopupHeader, 320);
@@ -226,10 +233,10 @@ public sealed class DockedMediaFlyoutTests
         top.KeyPress(Key.T, primary | RawInputModifiers.Shift, PhysicalKey.T, "T");
         top.KeyRelease(Key.T, primary | RawInputModifiers.Shift, PhysicalKey.T, "T");
         QuickTagPopover keyboard = await ReadyAsync();
-        var stars = Assert.IsType<GalleryDecisionRow>(keyboard.DecisionRow);
-        Assert.True(stars.FocusRating());
-        TopLevel root = TopLevel.GetTopLevel(stars)!;
-        Assert.True(stars.IsKeyboardFocusWithin);
+        var field = Assert.IsType<QuickTagSurface>(keyboard.Surface);
+        field.FocusField();
+        TopLevel root = TopLevel.GetTopLevel(field)!;
+        Assert.True(field.Input.IsKeyboardFocusWithin);
         BooruComponentDispatcher.RecordPhase($"pressing Shift+5 for {prefix} asset {key} and tag subject {subject}");
         root.KeyPress(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
         root.KeyRelease(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
@@ -254,7 +261,12 @@ public sealed class DockedMediaFlyoutTests
             await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, DecisionRow.View.Available: true,
                 Surface: { AwaitingFirstTarget: false, Input.IsEffectivelyEnabled: true } } popup && popup.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
                 "the rating, label and tag popup");
-            return QuickTagPopover.Current!;
+            var open = QuickTagPopover.Current!;
+            var dots = open.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Single()
+                .GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Where(dot => dot.Width == 18).ToArray();
+            Assert.Equal(4, dots.Length);
+            Assert.All(dots, dot => Assert.Equal(255, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(dot.Fill).Color.A));
+            return open;
         }
     }
 }

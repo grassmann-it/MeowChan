@@ -159,9 +159,6 @@ internal sealed partial class BooruWorkbenchView
         if (save) SaveMediaSidebarLayoutLock?.Invoke(locked);
     }
 
-    internal void ConfigureMediaStageBackdrop(Config config) =>
-        _mediaSidebar.ConfigureStageBackdrop(config, () => _previewContent?.PreviewPrivacyEnabled == true);
-
     internal void RefreshMediaSidebarPreferences()
     {
         _mediaSidebar.RefreshStageWidth();
@@ -1346,7 +1343,8 @@ internal sealed partial class BooruWorkbenchView
                 Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
             };
         string hint = Texts.T("booru.panel.tagGestures");
-        SidebarTagColumns groups = new();
+        StackPanel groups = new() { Name = "BooruMediaTagGroups", Spacing = 8 };
+        WrapPanel credits = new() { Name = "BooruMediaCredits", ItemSpacing = 12, LineSpacing = 6 };
         foreach (BooruTagCategory category in ListTagOrder)
         {
             var tags = states.Where(item => item.Tag.Category == category)
@@ -1366,7 +1364,7 @@ internal sealed partial class BooruWorkbenchView
             };
             var heading = new StackPanel
             {
-                Name = "BooruPanelTagGroup:" + category, Orientation = Orientation.Horizontal, Spacing = 6,
+                Name = "BooruPanelTagGroup:" + category, VerticalAlignment = VerticalAlignment.Center, Orientation = Orientation.Horizontal, Spacing = 6,
                 Children = { dot, categoryName }
             };
             int limit = category switch
@@ -1438,13 +1436,13 @@ internal sealed partial class BooruWorkbenchView
                 };
                 chips.Children.Add(toggle);
             }
-            int column = category switch
+            if (category is BooruTagCategory.Artist or BooruTagCategory.Copyright or BooruTagCategory.Character)
             {
-                BooruTagCategory.General => 1,
-                BooruTagCategory.Meta or BooruTagCategory.Unknown => 2,
-                _ => 0
-            };
-            groups.Columns[column].Children.Add(new StackPanel { Spacing = 4, Children = { heading, chips } });
+                if (credits.Children.Count == 0) groups.Children.Add(credits);
+                chips.Children.Insert(0, heading);
+                credits.Children.Add(chips);
+            }
+            else groups.Children.Add(new StackPanel { Spacing = 4, Children = { heading, chips } });
         }
         return groups;
     }
@@ -1455,41 +1453,6 @@ internal sealed partial class BooruWorkbenchView
         RenderMediaSidebar(_model.Search.View);
         if (WorkspaceFocusInput.IsKeyboard(method))
             _mediaSidebar.Tags.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == name)?.Focus(method);
-    }
-
-    private sealed class SidebarTagColumns : Grid
-    {
-        private const double MinimumColumnWidth = 260;
-        internal StackPanel[] Columns { get; } = [new() { Spacing = 8 }, new() { Spacing = 8 }, new() { Spacing = 8 }];
-        private int _columnCount;
-        protected override Type StyleKeyOverride => typeof(Grid);
-
-        internal SidebarTagColumns()
-        {
-            Name = "BooruMediaTagColumns";
-            ColumnSpacing = 24;
-            RowSpacing = 8;
-            Children.AddRange(Columns);
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            int count = availableSize.Width >= 3 * MinimumColumnWidth + 2 * ColumnSpacing ? 3
-                : availableSize.Width >= 2 * MinimumColumnWidth + ColumnSpacing ? 2 : 1;
-            if (count != _columnCount)
-            {
-                _columnCount = count;
-                ColumnDefinitions = new(count switch { 3 => "*,*,*", 2 => "*,*", _ => "*" });
-                RowDefinitions = new(count switch { 3 => "Auto", 2 => "Auto,Auto", _ => "Auto,Auto,Auto" });
-                for (int i = 0; i < Columns.Length; i++)
-                {
-                    SetColumn(Columns[i], i % count);
-                    SetRow(Columns[i], i / count);
-                }
-            }
-            foreach (StackPanel column in Columns) column.IsVisible = column.Children.Count > 0;
-            return base.MeasureOverride(availableSize);
-        }
     }
 
     private void ReleaseSidebarTags()

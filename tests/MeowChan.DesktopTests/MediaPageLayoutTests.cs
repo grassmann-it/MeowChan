@@ -390,7 +390,7 @@ public sealed class MediaPageLayoutTests : IDisposable
             MediaLayoutMenu.TagListId, MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
             MediaLayoutMenu.SideTopId, MediaLayoutMenu.SideBottomId,
             MediaLayoutMenu.PanelId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId,
+            MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
             MediaLayoutMenu.ChipsId, MediaLayoutMenu.StatusId,
             MediaLayoutMenu.CaptionNameId, MediaLayoutMenu.CaptionTagsId, MediaLayoutMenu.CaptionQueueId, MediaLayoutMenu.CaptionSourceId, MediaLayoutMenu.CaptionDetailsId,
             MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId, MediaLayoutMenu.SizeLargeId,
@@ -434,7 +434,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         {
             MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.SideTopId, MediaLayoutMenu.SideBottomId,
             MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-            MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId
+            MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId
         }, id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
     }
 

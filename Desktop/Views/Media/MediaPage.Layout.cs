@@ -65,7 +65,7 @@ public sealed partial class MediaPage
     private bool _layoutInstalled, _statusAttention;
     private double _appliedTagListWidth, _appliedPanelWidth, _panelEdge = SidebarMargin;
     private bool _panelHasItems = true;
-    private bool ShowPanelEmptyState => _tiles.Count > 0 || _filterActive && _unfiltered > 0;
+    private bool ShowPanelEmptyState => _tiles.Count > 0;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private readonly AdaptiveMediaDockState _panelDockState = new();
@@ -134,6 +134,8 @@ public sealed partial class MediaPage
             new("view.show",
             [
                 Toggle(MediaLayoutMenu.TagListId), Toggle(MediaLayoutMenu.PanelId),
+                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                    { Checked = CurrentPanelSections.InfoVisible }),
                 Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)
             ]),
             new("view.arrange",
@@ -155,6 +157,13 @@ public sealed partial class MediaPage
                     SizeChoice(MediaLayoutMenu.SizeSmallId, "view.size.small"), SizeChoice(MediaLayoutMenu.SizeMediumId, "view.size.medium"),
                     SizeChoice(MediaLayoutMenu.SizeLargeId, "view.size.large")
                 ]),
+                new(Texts.T("booru.tiles.fit"), ViewRowKind.Segment,
+                [
+                    new(LayoutMenuRowKind.Choice, "view.fit", Texts.T("gallery.fit"))
+                        { Checked = !GetValue(SlotImage.CropProperty), Hint = Texts.T("booru.tiles.fit.letterbox") },
+                    new(LayoutMenuRowKind.Choice, "view.crop", Texts.T("view.crop"))
+                        { Checked = GetValue(SlotImage.CropProperty), Hint = Texts.T("booru.tiles.fit.crop") }
+                ]),
                 new(Texts.T("view.caption"), ViewRowKind.Chips,
                 [
                     Short(MediaLayoutMenu.CaptionNameId, "view.caption.name"), Short(MediaLayoutMenu.CaptionTagsId, "view.caption.tags"),
@@ -170,7 +179,14 @@ public sealed partial class MediaPage
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
-        if (row.Id == ViewFlyout.MoreId)
+        if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
+        else if (row.Id is "view.fit" or "view.crop")
+        {
+            bool crop = row.Id == "view.crop";
+            ((Control?)TopLevel.GetTopLevel(this) ?? this).SetValue(SlotImage.CropProperty, crop);
+            SavePanelSetting?.Invoke(config => config.MediaTileCrop = crop);
+        }
+        else if (row.Id == ViewFlyout.MoreId)
             Dispatcher.UIThread.Post(() => OpenMediaView(), DispatcherPriority.Background);
         else
             ApplyLayoutChoice(row.Id);
@@ -672,8 +688,6 @@ public sealed partial class MediaPage
             _panelShown = panelShown;
             if (!deferPanel) OnPanelShownChanged(panelShown);
         }
-        if (placementChanged && _panelPostExpanded == null)
-            RestorePanelPost(null);
         if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {

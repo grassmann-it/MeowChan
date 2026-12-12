@@ -744,6 +744,7 @@
     "archive.cleanup.selection.visibility": "Sélection : {0:N0} · masqués : {1:N0}",
     "media.fact.author": "Auteur",
     "media.fact.dimensions": "Dimensions",
+    "media.sections.info": "Volet d’informations",
     "media.sections.tags": "Étiquettes",
     "media.sections.post": "Publication",
     "media.sections.disclosure": "Réduire ou développer",

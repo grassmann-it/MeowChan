@@ -94,6 +94,11 @@ internal sealed class MediaColorLabelEditor : Button
     // Fills the editor's swatch and every menu swatch with its label colour as the resources resolve it now.
     private void RefreshSwatches()
     {
+        // A flyout builds its choices before it is attached to the window's theme.
+        if (_dockChoices != null)
+            for (int i = 0; i < _choices.Count; i++)
+                if (_choices[i].Color is { } colorKey && _dockChoices.Children[i] is ContentControl { Content: Ellipse dot })
+                    dot.Fill = MediaLabelText.Brush(this, colorKey);
         if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
         foreach (var (color, _, _, swatch) in _choices)
         {
@@ -132,6 +137,46 @@ internal sealed class MediaColorLabelEditor : Button
         _menu.Items.Add(item);
     }
 
+    internal Control AsSwatchRow()
+    {
+        Flyout = null;
+        Focusable = IsTabStop = false;
+        Padding = default;
+        Background = Brushes.Transparent;
+        BorderThickness = default;
+        Content = DockChoices();
+        return this;
+    }
+
+    private StackPanel? _dockChoices;
+    internal Control DockChoices()
+    {
+        if (_dockChoices != null) return _dockChoices;
+        _dockChoices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
+        foreach (var (color, item, _, _) in _choices)
+        {
+            var choice = new Avalonia.Controls.Primitives.ToggleButton
+            {
+                Classes = { "ghost" }, Width = 32, Height = 32, MinWidth = 0, MinHeight = 0,
+                Padding = default, Focusable = true, IsTabStop = true, Name = item.Name + "Choice",
+                Content = color == null ? CommandBindings.Icon("media.label.clear") :
+                    new Ellipse { Width = 18, Height = 18, Fill = MediaLabelText.Brush(this, color) }
+            };
+            string label = CommandCatalog.Label(color == null ? "media.label.clear" : MediaLabelText.CommandId(color));
+            AutomationProperties.SetName(choice, label);
+            ToolTip.SetTip(choice, label);
+            choice.Click += (_, _) =>
+            {
+                choice.IsChecked = color == _color;
+                if (choice.IsAttachedToVisualTree() && _available?.Invoke() == true && _write is { } write && color != _color)
+                    OpenActions.Start(() => write(color), "media.label");
+            };
+            _dockChoices.Children.Add(choice);
+        }
+        Refresh();
+        return _dockChoices;
+    }
+
     internal void Configure(Func<bool>? available, bool known, string? color, Func<string?, Task>? write)
     {
         _available = available;
@@ -147,11 +192,18 @@ internal sealed class MediaColorLabelEditor : Button
     {
         DismissMenu();
         if (!preserveAppearance) IsEnabled = false;
+        if (_dockChoices != null) _dockChoices.IsEnabled = false;
     }
 
     internal void Refresh()
     {
         IsEnabled = _available?.Invoke() == true && _write != null;
+        if (_dockChoices != null)
+        {
+            _dockChoices.IsEnabled = IsEnabled;
+            for (int i = 0; i < _choices.Count; i++)
+                ((Avalonia.Controls.Primitives.ToggleButton)_dockChoices.Children[i]).IsChecked = _known && _choices[i].Color == _color;
+        }
         if (!IsEnabled || _menu.IsOpen && _openedAvailable?.Invoke() != true) DismissMenu();
     }
 

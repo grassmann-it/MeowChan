@@ -179,6 +179,8 @@ internal sealed class QuickTagPopover
     private readonly Flyout _flyout = CreateFlyout(IsCompositionKey);
     private KeyEventArgs? _compositionKey;
     private readonly Control _anchor;
+    private readonly MediaStageBar? _stageBar;
+    private bool _focusLabel;
     private readonly Control? _dockArea, _dockHeader;
     private readonly QuickTagPopoverOptions _options;
     private readonly TaskCompletionSource<QuickTagPopoverCloseReason> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -211,6 +213,12 @@ internal sealed class QuickTagPopover
         Control content, Action? unsubscribe, GalleryDecisionRow? decisionRow = null)
     {
         _anchor = anchor;
+        _stageBar = anchor.GetVisualAncestors().OfType<MediaStageBar>().FirstOrDefault();
+        if (_stageBar != null)
+        {
+            _focusLabel = _stageBar.FocusLabel;
+            _stageBar.FocusLabel = false;
+        }
         ReaderMediaSidebar? sidebar = SidebarOf(anchor);
         _verifySidebarImage = sidebar?.CaptureImageActionGuard();
         _dockArea = options.DockArea ?? sidebar;
@@ -228,6 +236,11 @@ internal sealed class QuickTagPopover
         {
             _flyout.Popup.ShouldUseOverlayLayer = true;
             _flyout.OverlayInputPassThroughElement = header;
+        }
+        if (_stageBar != null)
+        {
+            _flyout.Popup.ShouldUseOverlayLayer = true;
+            _flyout.OverlayInputPassThroughElement = _stageBar;
         }
         Surface = surface;
         if (surface != null) surface.VerifyBeforeWriteAsync = _verifySidebarImage;
@@ -350,7 +363,12 @@ internal sealed class QuickTagPopover
                 decisionRow.UseTagLayerHints();
                 decisionRow.FieldFocused = () => createdSurface.Input.IsKeyboardFocusWithin;
                 decisionRow.ReturnFocus = () => createdSurface.FocusField(NavigationMethod.Pointer);
-                createdSurface.DecisionContent = decisionRow;
+                if (anchor.GetVisualAncestors().OfType<MediaStageBar>().Any())
+                {
+                    if (options.ColorLabelEditor is { } editor) decisionRow.Children.Remove(editor);
+                    createdSurface.UseStageEditor(options.ColorLabelEditor?.AsSwatchRow());
+                }
+                else createdSurface.DecisionContent = decisionRow;
             }
             popover = new(anchor, options, createdSurface, session, createdSurface, unsubscribe, decisionRow);
             popover.WireDecision(decisionRow);
@@ -579,10 +597,14 @@ internal sealed class QuickTagPopover
     {
         _flyout.Opened -= OnOpened;
         if (_closed) return;
+        _stageBar?.SetTagEditorOpen(true);
         if (_dockArea != null && _anchor is Button) _anchor.Classes.Add("dock-rating-open");
         AttachKeyGuard();
         // Run after the flyout has attached and laid out its field. Reuse the same focus contract when Tab repairs a lost focus.
-        Dispatcher.UIThread.Post(() => FocusInside(_openMethod), DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_options.ColorLabelEditor?.IsKeyboardFocusWithin != true) FocusInside(_openMethod);
+        }, DispatcherPriority.Input);
         if (_options.IsCurrent != null)
         {
             _guard = new DispatcherTimer(GuardInterval, DispatcherPriority.Background, (_, _) => CheckCurrent());
@@ -636,6 +658,7 @@ internal sealed class QuickTagPopover
                 surface.AwaitingFirstTarget = false;
                 surface.Retarget(result?.Target ?? new GalleryTagUnavailableTarget(null), surface.TargetLabel);
             }
+            if (_focusLabel && TryFocusLabel()) return;
             if (focusRating) _decisionRow?.FocusRating(_openMethod);
             if (Surface is { Input.IsEnabled: true } ready && _decisionRow?.IsRatingFocused != true
                 && (ready.CloseButton.IsFocused || !ready.IsKeyboardFocusWithin))
@@ -701,6 +724,7 @@ internal sealed class QuickTagPopover
         _guard = null;
         _flyout.Opened -= OnOpened;
         _anchor.Classes.Remove("dock-rating-open");
+        _stageBar?.SetTagEditorOpen(false);
         _flyout.Closed -= OnFlyoutClosed;
         _flyout.Opening -= OnFlyoutOpening;
         if (_sizeHost != null) _sizeHost.SizeChanged -= OnHostSizeChanged;
@@ -748,6 +772,8 @@ internal sealed class QuickTagPopover
         TopLevel? root = TopLevel.GetTopLevel(_anchor) ?? (_origin == null ? null : TopLevel.GetTopLevel(_origin));
         if (root == null) return false;
         Control? focused = root.FocusManager?.GetFocusedElement() as Control;
+        if (Reason == QuickTagPopoverCloseReason.Closed && _stageBar?.RateAndTag is { } tags
+            && Usable(tags) && tags.IsTabStop && tags.Focus(_returnMethod)) return true;
         if (!FocusIsLost(focused, _anchor, _frame, Usable)) return true;
         if (Usable(_origin) && !IsInside(_origin!, _frame) && _origin!.Focus(_returnMethod)) return true;
         try { if (_options.FocusFallback?.Invoke(_returnMethod) == true) return true; }
@@ -849,10 +875,21 @@ internal sealed class QuickTagPopover
     internal static bool IsModifierKey(Key key) => key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
         or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin;
 
+    private bool TryFocusLabel()
+    {
+        if (Surface == null || _options.ColorLabelEditor?.DockChoices() is not StackPanel labels) return false;
+        var choices = labels.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>();
+        var label = choices.FirstOrDefault(choice => choice.IsChecked == true) ?? choices.FirstOrDefault();
+        if (label?.Focus(NavigationMethod.Tab) != true) return false;
+        _focusLabel = false;
+        return true;
+    }
+
     // General entry and focus repair prefer the tag field. An explicit star request, or no field, uses the stars; otherwise ×.
     private void FocusInside(NavigationMethod method)
     {
         if (_closed) return;
+        if (_focusLabel && TryFocusLabel()) return;
         if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating(method) == true) return;
         if (Surface is { } surface)
         {
@@ -1057,6 +1094,14 @@ internal sealed class QuickTagPopover
         }
         // Left, Right, Home and End rove along a focused star group (never read as moving the caret or the list).
         if (_decisionRow is { IsRatingFocused: true } stars && stars.RouteStarKey(e)) { e.Handled = true; return; }
+        if (!ShortcutService.IsCapturing && _stageBar != null && e.KeyModifiers == KeyModifiers.None
+            && e.Key is Key.Left or Key.Right && !CommandRouter.IsNativeInput(e.Source, e.Key))
+        {
+            e.Handled = true;
+            var button = e.Key == Key.Right ? _stageBar.Next : _stageBar.Previous;
+            if (button.IsEffectivelyEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return;
+        }
         if (!ShortcutService.IsCapturing && _options.Step is { } step && e.KeyModifiers == KeyModifiers.None
             && e.Key is Key.Left or Key.Right && !CommandRouter.IsNativeInput(e.Source, e.Key))
         {

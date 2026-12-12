@@ -16,14 +16,17 @@ public enum DetailsDockSize { Bar, Compact, Half, Large, Custom }
 public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
-    internal const double InspectorStageRightMinimumHeight = 420, InspectorStageBottomMinimumHeight = 240;
+    // A horizontal dock keeps the preview beside the list even in the 180 DIP preset.
+    // The transport overlays the picture when less than 200 DIP remain below the tabs.
+    internal const double InspectorStageRightMinimumHeight = 420, InspectorStageBottomMinimumHeight = 72;
     internal const double InspectorStageMinimumPaneHeight = 140, InspectorStageMinimumPaneWidth = 240;
     private const double InspectorStageHorizontalChrome = 24;
     internal const double InspectorStageRightMinimumWidth = InspectorStageMinimumPaneWidth + InspectorStageHorizontalChrome;
     internal const double InspectorStageBottomMinimumWidth =
         InspectorStageMinimumPaneWidth * 2 + DetailsDockRules.Grip + InspectorStageHorizontalChrome;
-    internal const double InspectorStageRightSideBySideMinimumWidth = 640;
-    internal const int InspectorStageRightPercentDefault = 55, InspectorStageBottomPercentDefault = 40;
+    internal const double InspectorStageRightSideBySideMinimumWidth =
+        ThreadPreviewRules.SplitPostsMinimum + DetailsDockRules.Grip + ThreadPreviewRules.SplitMediaMinimum;
+    internal const int InspectorStageRightPercentDefault = 100 - InspectorSplitPostsPercentDefault, InspectorStageBottomPercentDefault = 40, InspectorStageStackedPercentDefault = 70;
     internal const int InspectorStagePercentMinimum = 25, InspectorStagePercentMaximum = 75;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorTileMinimumEdgeDefault = 140, InspectorTileMaximumEdgeDefault = 260;
@@ -50,6 +53,7 @@ public partial class Config
     private int _inspectorQuoteLines = InspectorQuoteLinesDefault;
     private int _inspectorReplyRefs = InspectorReplyRefsDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
+    private int _inspectorStageStackedPercent = InspectorStageStackedPercentDefault;
     private int _inspectorStageRightPercent = InspectorStageRightPercentDefault;
     private int _inspectorStageBottomPercent = InspectorStageBottomPercentDefault;
     private int _inspectorTileSize = InspectorTileSizeDefault;
@@ -162,6 +166,12 @@ public partial class Config
         set => _inspectorTileCount = Math.Clamp(value, InspectorTileCountMinimum, InspectorTileCountMaximum);
     }
 
+    public int InspectorStageStackedPercent
+    {
+        get => _inspectorStageStackedPercent;
+        set => _inspectorStageStackedPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
+    }
+
     public int InspectorStageRightPercent
     {
         get => _inspectorStageRightPercent;
@@ -174,15 +184,16 @@ public partial class Config
         set => _inspectorStageBottomPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
     }
 
-    internal static int InspectorStagePercentDefault(bool bottom) =>
-        bottom ? InspectorStageBottomPercentDefault : InspectorStageRightPercentDefault;
+    internal static int InspectorStagePercentDefault(bool bottom, bool stacked = false) =>
+        stacked ? InspectorStageStackedPercentDefault : bottom ? InspectorStageBottomPercentDefault : InspectorStageRightPercentDefault;
 
-    internal int InspectorStagePercent(bool bottom) =>
-        bottom ? InspectorStageBottomPercent : InspectorStageRightPercent;
+    internal int InspectorStagePercent(bool bottom, bool stacked = false) =>
+        stacked ? InspectorStageStackedPercent : bottom ? InspectorStageBottomPercent : InspectorStageRightPercent;
 
-    internal void SetInspectorStagePercent(bool bottom, int percent)
+    internal void SetInspectorStagePercent(bool bottom, int percent, bool stacked = false)
     {
-        if (bottom) InspectorStageBottomPercent = percent;
+        if (stacked) InspectorStageStackedPercent = percent;
+        else if (bottom) InspectorStageBottomPercent = percent;
         else InspectorStageRightPercent = percent;
     }
 

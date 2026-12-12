@@ -2334,6 +2334,10 @@
     <Style Selector="controls|MediaStageBar">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
     </Style>
+    <!-- The overlay has its own 80% E0 backing; keep the buttons fully opaque. -->
+    <Style Selector="controls|MediaStageBar.stage-overlay">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
     <Style Selector="ToggleButton.media-post-stage-button:checked">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />

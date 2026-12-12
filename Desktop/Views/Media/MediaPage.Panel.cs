@@ -104,18 +104,6 @@ public sealed partial class MediaPage
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
     internal QuickSettingsHost? SidebarVideoSettings { get; set; }
 
-    private Desktop.Effects.ViewerBackdropSettings _panelBackdrop = Desktop.Effects.ViewerBackdropSettings.Default;
-    private Func<bool>? _panelBackdropBooruPrivacy;
-    internal void ConfigurePanelBackdrop(Config config, Func<bool> booruPrivacy)
-    {
-        _panelBackdrop = Desktop.Effects.ViewerBackdropSettings.FromConfig(config);
-        _panelBackdropBooruPrivacy = booruPrivacy;
-        _panel?.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
-    }
-
-    private bool PanelBackdropPrivacyActive() => _panelBackdropBooruPrivacy?.Invoke() == true
-        && _panelRow?.Tile.Occurrences.Any(IsProviderThumbnail) == true;
-
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
         _panelPreferences = preferences;
@@ -243,7 +231,8 @@ public sealed partial class MediaPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
             MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
-        panel.UseQuietEmptyState();
+        panel.EmptyActionKey = "emptyState.media.selectFirst";
+        panel.EmptyActionRequested += (_, _) => SelectFirstShownMedium();
         panel.AttachSectionPostDock(CreatePanelPostDock);
         panel.ConfigureStageSections(CurrentPanelSections, preferences =>
         {
@@ -251,10 +240,8 @@ public sealed partial class MediaPage
             SavePanelSetting?.Invoke(config =>
             {
                 config.MediaSections = preferences;
-                config.MediaSidebarPostExpanded = preferences.PostExpanded;
             });
         });
-        panel.ConfigureStageBackdrop(_panelBackdrop, PanelBackdropPrivacyActive);
         // Media sidebar placement lives solely in MediaLayoutMenu (unified Left / Right / Bottom / Automatic group).
         panel.ConfigureInfo(_panelPreferences);
         panel.SidebarVideoSettings = SidebarVideoSettings;
@@ -883,9 +870,7 @@ public sealed partial class MediaPage
                 readFailed: !alternate && entry.Presence == MediaLibraryPresence.Present && !ratingKnown);
             panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, alternate ? MediaMenuReasons.Unavailable : TagsBlockedReason(entry, state));
             Func<bool> captured = CapturePanelCommandTarget(panel, row);
-            panel.SetSectionTagTarget(state?.CanEditMediaTags == true ? MediaTagSubjects.Of(entry) : null,
-                TagServices, captured, labelKnown ? () => panel.CreateSectionLabels(rowState?.Label, LabelCurrent,
-                    color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent)) : null);
+            panel.SetSectionTagTarget(captured, labelKnown ? rowState?.Label : null);
 
             Func<bool> actionsCurrent = CapturePanelCommandTarget(panel, row);
             Func<Task>? post = entry.PostId != null && ShowInThread is { } show

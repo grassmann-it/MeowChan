@@ -789,7 +789,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
         // r87: the old text row (Reader, Gallery, Queue, More) is replaced by the shared stage bar under the picture.
         Assert.Empty(split.Children.OfType<ActionLabelRow>());
-        MediaStageBar splitBar = AssertSplitBar(split, media);
+        MediaStageLayout splitLayout = Assert.IsType<MediaStageLayout>(Assert.Single(split.Children));
+        MediaStageBar splitBar = Assert.Single(splitLayout.Children.OfType<MediaStageBar>());
+        Assert.DoesNotContain(splitLayout.GetLogicalDescendants().OfType<MediaInfoSection>(), section => section.Kind == MediaInfoSectionKind.Post);
+        Assert.Equal("InspectorSplitBar", splitBar.Name);
+        Assert.True(splitBar.IsEffectivelyVisible);
+        Assert.Equal(media.Bounds.Bottom, splitBar.Bounds.Top, 0.5);
+        Assert.True(media.Bounds.Height >= splitLayout.Bounds.Height * 0.7);
         Assert.False(media.HeaderRow.IsEffectivelyVisible);
         Assert.False(media.StripVisible);
         AssertStageDecisions(splitBar);
@@ -1034,9 +1040,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 AssertStageDecisions(bar);
                 Assert.Equal(width >= 500, OnBar(bar, gallery));
                 Assert.True(OnBar(bar, more));
-                Assert.Equal(width >= 500, OnBar(bar, bar.RateAndTag));
-                if (width < 500)
-                    Assert.True(bar.IsOverflowed(MediaStageSlot.Enlarge) && bar.IsOverflowed(MediaStageSlot.Rate));
+                Assert.Equal(width >= 320, OnBar(bar, bar.RateAndTag));
+                Assert.Equal(width < 500, bar.IsOverflowed(MediaStageSlot.Enlarge));
+                Assert.Equal(width < 320, bar.IsOverflowed(MediaStageSlot.Rate));
                 Assert.False(gallery.Content is IconLabel { Label.IsEffectivelyVisible: true });
                 Assert.False(stage.HeaderRow.IsEffectivelyVisible);
                 Assert.True(bar.IsVisualAncestorOf(StageFavorite(bar)));
@@ -1484,19 +1490,19 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 && window.InspectorMediaStage?.Shown != null, "the stage opening while scrolled");
             downloads.Layout();
             Assert.True(viewer.Offset.Y > 0, $"Opening the stage reset the grid scroll offset from {beforeOpenOffset} to {viewer.Offset.Y}.");
-            Assert.Equal(Config.InspectorStageRightPercentDefault, mediaContent.RowDefinitions[0].Height.Value, 0);
+            Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, Config.InspectorStageStackedPercentDefault), mediaContent.RowDefinitions[0].Height.Value, 3);
             double rightHeight = stageHost.Bounds.Height;
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
-            int expectedRight = Config.InspectorStageRightPercentDefault + 2 * StageKeyStep(mediaContent.Bounds.Height);
-            Assert.Equal(expectedRight, mediaContent.RowDefinitions[0].Height.Value, 0);
+            int expectedRight = Config.InspectorStageStackedPercentDefault + 2 * StageKeyStep(mediaContent.Bounds.Height);
+            Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, expectedRight), mediaContent.RowDefinitions[0].Height.Value, 3);
             await UntilAsync(downloads, () => stageHost.Bounds.Height > rightHeight, "the increased right stage height");
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
-                return saved.InspectorStageRightPercent == expectedRight
+                return saved.InspectorStageStackedPercent == expectedRight
                     && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault;
             }, "the saved right stage divider share without touching bottom");
 
@@ -1523,7 +1529,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
-                return saved.InspectorStageRightPercent == expectedRight
+                return saved.InspectorStageStackedPercent == expectedRight
                     && saved.InspectorStageBottomPercent == expectedBottom;
             }, "independent right and bottom divider shares persisted in profile");
 
@@ -1532,7 +1538,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
-                return saved.InspectorStageRightPercent == expectedRight
+                return saved.InspectorStageStackedPercent == expectedRight
                     && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault;
             }, "the saved bottom reset with the right share preserved");
 
@@ -1542,7 +1548,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => Grid.GetRow(dock) == 0 && stageHost.IsEffectivelyVisible
                 && grip.Orientation == Orientation.Horizontal,
                 "restored right dock stage");
-            Assert.Equal(expectedRight, mediaContent.RowDefinitions[0].Height.Value, 0);
+            Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, expectedRight), mediaContent.RowDefinitions[0].Height.Value, 3);
 
             viewer = media.GetVisualDescendants().OfType<ScrollViewer>().Single();
             viewer.Offset = new Vector(0, 220);
@@ -2720,14 +2726,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             grip.ResizeStarted!();
             grip.ResizeMoved!(10000);
             grip.ResizeCompleted!();
-            Assert.Equal(Config.InspectorStagePercentMaximum, mediaContent.RowDefinitions[0].Height.Value, 0);
-            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageRightPercent == Config.InspectorStagePercentMaximum,
+            Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, Config.InspectorStagePercentMaximum), mediaContent.RowDefinitions[0].Height.Value, 3);
+            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageStackedPercent == Config.InspectorStagePercentMaximum,
                 "clamped maximum right stage percent persisted after drag");
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
-            Assert.Equal(Config.InspectorStagePercentMinimum, mediaContent.RowDefinitions[0].Height.Value, 0);
-            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageRightPercent == Config.InspectorStagePercentMinimum,
+            Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, Config.InspectorStagePercentMinimum), mediaContent.RowDefinitions[0].Height.Value, 3);
+            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageStackedPercent == Config.InspectorStagePercentMinimum,
                 "clamped minimum right stage percent persisted after Home");
 
             // Stopping the stage directly must hide both host and divider grip.
@@ -3521,7 +3527,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.InRange(Math.Abs(surface.Input.Bounds.Width - label.Bounds.Width), 0, 1);
 
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => QuickTagPopover.Current == null && post.IsFocused, "focus back on the post");
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null && action.IsFocused, "focus back on the tag action");
         Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
         Assert.True(sidebar.IsEffectivelyVisible);
 
@@ -3530,7 +3536,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             "the same split in the right dock");
         Assert.Same(selectedPost, recent.SelectedItem);
         Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
-        Assert.True(post.IsFocused);
+        Assert.True(action.IsFocused);
         Assert.False(sidebar.UsesHorizontalContentLayout);
         Assert.Same(player, video.Player);
         Assert.True(player.IsPlaybackRequested);
@@ -3549,7 +3555,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task PostsStageAppliesBackdropChangesAndStopsWatchingWhenSolid() => RunAsync(async (window, downloads, recent) =>
+    public Task PostsStageIgnoresViewerBackdropInBothModes() => RunAsync(async (window, downloads, recent) =>
     {
         var savedProbe = EffectsEnvironment.ProbeForTests;
         EffectsEnvironment.ProbeForTests = () => EffectsEnvironmentSnapshot.Normal;
@@ -3562,17 +3568,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(recent.TryRevealPost("105"));
             ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
             await UntilAsync(downloads, () => sidebar.Shown != null, "the Posts picture");
-            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+            Assert.Empty(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>());
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeBlurredMedia);
             downloads.CallWindow("ConfigureMediaPanel");
-            await UntilAsync(downloads, () => sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>()
-                .Any(layer => layer.IsEffectivelyVisible && layer.Picture.Source != null), "the newly enabled Posts backdrop");
-            Assert.True(sidebar.StageBackdropWatchesEnvironment);
+            downloads.Layout();
+            Assert.Empty(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>());
+            Assert.NotNull(sidebar.Shown);
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeSolid);
             downloads.CallWindow("ConfigureMediaPanel");
-            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+            Assert.Empty(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>());
             Assert.DoesNotContain(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>(), layer => layer.IsVisible);
             Assert.NotNull(sidebar.Shown);
         }
@@ -3741,6 +3747,21 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 "the expanded incoming replies on post 102");
             Button replyButton = Assert.Single(replies.Children.OfType<Button>());
             Assert.Equal("103", replyButton.Tag);
+
+            Grid summary = Assert.IsType<Grid>(Part<InlineLinkText>(postRow, "RecentPostNumber").Parent);
+            Grid reply = Assert.IsType<Grid>(Assert.IsType<StackPanel>(replyButton.Content).Children[0]);
+            foreach (Grid header in new[] { summary, reply })
+            {
+                TextBlock number = Assert.IsAssignableFrom<TextBlock>(header.Children[0]);
+                TextBlock author = Assert.IsType<TextBlock>(header.Children[1]);
+                TextBlock date = Assert.IsType<TextBlock>(header.Children[2]);
+                Assert.True(number.Bounds.Right <= author.Bounds.Left && author.Bounds.Right <= date.Bounds.Left);
+                Assert.True(date.Bounds.Right <= header.Bounds.Width + 1);
+                Assert.Single(date.TextLayout.TextLines);
+                Assert.False(date.TextLayout.TextLines[0].HasCollapsed);
+                Assert.False(string.IsNullOrEmpty(ToolTip.GetTip(date) as string));
+                Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, author.TextTrimming);
+            }
 
             // Opening an inline answer folds on the first Escape before the next Escape returns to the stage.
             Assert.IsType<MenuItem>(Assert.Single(replyButton.ContextMenu!.Items)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

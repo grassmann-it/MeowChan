@@ -947,13 +947,29 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout?.Localize();
         if (_sections != null)
             foreach (MediaInfoSection section in _sections.Sections) section.Localize();
-        CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
+        if (_sectionBar?.RateAndTag == _rateAndTagButton)
+            CommandBindings.ObservePresentation(_rateAndTagButton,
+                () => MediaStageBar.LabelTags(_rateAndTagButton, _decision.KeyContext ?? "media"));
+        else
+            CommandBindings.Apply(_rateAndTagButton, "media.rating.edit", iconOnly: true, keyContext: _decision.KeyContext);
         string menu = Texts.T(_mediaPostDock == null && _sectionLayout == null ? "media.sidebar.settings" : "media.layout.name");
         if (StageBar?.RateAndTag == _rateAndTagButton) MediaStageBar.LabelTags(_rateAndTagButton, _decision.KeyContext ?? "media");
         ToolTip.SetTip(SettingsButton, menu);
         AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
-        CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
+        if (_sectionBar?.Gallery == Open)
+        {
+            void LabelEnlarge()
+            {
+                string tip = CommandBindings.Tooltip("gallery.open");
+                ToolTip.SetTip(Open, tip);
+                AutomationProperties.SetName(Open, CommandCatalog.Label("gallery.open"));
+                AutomationProperties.SetHelpText(Open, tip);
+            }
+            LabelEnlarge();
+            CommandBindings.ObservePresentation(Open, LabelEnlarge);
+        }
+        else CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
         ToolTip.SetTip(InfoToggle, CommandBindings.Tooltip("media.sidebar.info"));
         UpdateInfoLayout();
     }

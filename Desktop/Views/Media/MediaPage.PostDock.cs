@@ -26,7 +26,6 @@ public sealed partial class MediaPage
 {
     private MediaStagePostSection? _postDock;
     private MediaPostReader? _postReader;
-    private bool? _panelPostExpanded;
     private MediaLibraryEntry? _postOccurrence;
     private MediaLibraryEntry[] _postOccurrences = [];
     private MediaLibraryTileKey? _postTile;
@@ -39,11 +38,8 @@ public sealed partial class MediaPage
     internal MediaStagePostSection? PostDock => _postDock;
     internal Func<MediaPostReadingOptions?>? ReadPostOptions { get; set; }
     internal Action<MediaPostCapture, Control>? ReadPanelPost { get; set; }
-    private bool PanelPostExpanded => _panelPostExpanded ?? _mediaSections?.PostExpanded ?? true;
     private MediaSectionPreferences? _mediaSections;
-
-    private MediaSectionPreferences CurrentPanelSections =>
-        (_mediaSections ?? new()) with { PostExpanded = PanelPostExpanded };
+    private MediaSectionPreferences CurrentPanelSections => _mediaSections ?? new();
 
     internal void RestorePanelSections(MediaSectionPreferences? preferences)
     {
@@ -52,12 +48,11 @@ public sealed partial class MediaPage
         RefreshPanelPost();
     }
 
-    internal void RestorePanelPost(bool? expanded)
+    internal void RestorePanelPost(bool? expanded) => RestorePanelSections(CurrentPanelSections with
     {
-        _panelPostExpanded = expanded;
-        _panel?.ConfigureStageSections(CurrentPanelSections);
-        RefreshPanelPost();
-    }
+        InfoVisible = expanded == true,
+        OpenSection = expanded == true ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None
+    });
 
     private MediaStagePostSection CreatePanelPostDock(Control stage, Button tags, Button favorite, Button enlarge)
     {
@@ -76,7 +71,6 @@ public sealed partial class MediaPage
         MediaStagePostSection post = _postDock = new(_panel!, stage, replies);
         post.ExpandedChanged = expanded =>
         {
-            _panelPostExpanded = expanded;
             UpdatePanelPostRead();
         };
         _panel!.SetSectionExposureCallback(exposed =>
@@ -88,7 +82,6 @@ public sealed partial class MediaPage
         {
             if (replies.Opening is { } opening) ReadPanelPost?.Invoke(opening, _grid);
         };
-        post.SetExpanded(PanelPostExpanded);
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
         bar.BindPositionJump(bar, JumpMediaStage);
@@ -243,9 +236,12 @@ public sealed partial class MediaPage
     internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
-        dock.Disclosure.IsChecked = !dock.IsExpanded;
+        if (_panel?.IsBottomDock == true && _panel.InfoVisible)
+            _panel.ToggleInfoPanel();
+        else dock.Disclosure.IsChecked = !dock.IsExpanded;
         NavigationMethod method = WorkspaceFocusInput.Current;
-        dock.Disclosure.Focus(method);
+        if (dock.IsExpanded) dock.Disclosure.Focus(method);
+        else dock.StageBar.More?.Focus(method);
     }
 
     internal bool TryRoutePanelPostKey(KeyEventArgs e, bool escapeOnly = false)

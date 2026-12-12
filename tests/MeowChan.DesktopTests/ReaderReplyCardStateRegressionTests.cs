@@ -36,7 +36,9 @@ public sealed class ReaderReplyCardStateRegressionTests
             item.IsSelected = false;
             Surface(presenter, opening ? Colors.Transparent : tokens["Workspace.Card"],
                 opening ? Colors.Transparent : tokens["Workspace.CardEdge"], new Thickness(1));
+            Thickness unselected = Insets(presenter);
             item.IsSelected = true;
+            Assert.Equal(unselected, Insets(presenter));
             Surface(presenter, tokens["Workspace.AccentSurface"], tokens["Workspace.Accent"], new Thickness(3, 1, 1, 1));
             Assert.Equal(tokens["Workspace.AccentSurface"], ColorOf(item.Background));
             item.IsSelected = false;
@@ -119,7 +121,7 @@ public sealed class ReaderReplyCardStateRegressionTests
         item.Classes.Add("reader-highlight");
         Surface(presenter, tokens["Workspace.AccentSurface"], tokens["Workspace.Accent"], new Thickness(3, 1, 1, 1));
         item.IsSelected = false;
-        Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.Warning"], new Thickness(3, 1, 1, 1));
+        Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.Warning"], new Thickness(1));
         ((IPseudoClasses)item.Classes).Set(":focus-visible", true);
         Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.Accent"], new Thickness(3, 2, 2, 2));
         item.IsSelected = true;
@@ -132,7 +134,10 @@ public sealed class ReaderReplyCardStateRegressionTests
         Assert.Equal(background, ColorOf(presenter.Background));
         Assert.Equal(edge, ColorOf(presenter.BorderBrush));
         Assert.Equal(thickness, presenter.BorderThickness);
+        Assert.Equal(new Thickness(5, 2, 3, 2), Insets(presenter));
     }
+
+    private static Thickness Insets(ContentPresenter presenter) => presenter.BorderThickness + presenter.Padding;
 
     private static Color ColorOf(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
 
@@ -158,11 +163,12 @@ public sealed class ReaderReplyCardStateRegressionTests
             {
                 string property = (string)setter.Attribute("Property")!;
                 string value = (string)setter.Attribute("Value")!;
-                if (property == "BorderThickness")
+                if (property is "BorderThickness" or "Padding")
                 {
                     Thickness thickness = value.StartsWith("{DynamicResource ", StringComparison.Ordinal)
                         ? thicknesses[value[17..^1]] : Thickness.Parse(value);
-                    style.Setters.Add(new Setter(TemplatedControl.BorderThicknessProperty, thickness));
+                    style.Setters.Add(new Setter(property == "Padding" ? TemplatedControl.PaddingProperty
+                        : TemplatedControl.BorderThicknessProperty, thickness));
                 }
                 else if (property is "Background" or "BorderBrush")
                 {

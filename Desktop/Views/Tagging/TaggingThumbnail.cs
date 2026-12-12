@@ -98,7 +98,7 @@ internal sealed class TaggingThumbnail : Border
     internal TaggingThumbnail(bool showText)
     {
         Classes.Add("tagging-thumbnail");
-        this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.LoadingPlaceholder");
+        this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevation.E1");
         this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _image = showText ? new SlotImage() : new Image { Stretch = Stretch.Uniform };
         _pictureMask = new Border
@@ -235,7 +235,7 @@ internal sealed class TaggingThumbnail : Border
     /// The size of the picture as it is drawn (letterboxed in the thumbnail, scaled uniformly); the thumbnail's whole size while no picture
     /// is shown (a placeholder), so the badges still have a face to sit on.
     /// </summary>
-    internal Size PictureSize => FittedSize(_bitmap?.Size, Bounds.Size);
+    internal Size PictureSize => GetValue(SlotImage.CropProperty) ? Bounds.Size : FittedSize(_bitmap?.Size, Bounds.Size);
 
     /// <summary>The size a picture of <paramref name="source"/> takes in a slot, uniformly scaled; the slot itself when the picture is unknown.</summary>
     internal static Size FittedSize(Size? source, Size slot)
@@ -248,6 +248,11 @@ internal sealed class TaggingThumbnail : Border
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == SlotImage.CropProperty)
+        {
+            if (_image is not SlotImage) _image.Stretch = GetValue(SlotImage.CropProperty) ? Stretch.UniformToFill : Stretch.Uniform;
+            PictureChanged?.Invoke();
+        }
         if (change.Property == BoundsProperty && change.GetOldValue<Rect>().Size != change.GetNewValue<Rect>().Size)
             PictureChanged?.Invoke();
     }

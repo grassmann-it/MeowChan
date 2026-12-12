@@ -195,6 +195,14 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
 
+    internal double MinimumRowSpace(double width, double height, int minimum, int maximum)
+    {
+        double inner = Math.Max(1, width - 2 * WorkspaceMetrics.Space8);
+        var (_, cell) = MediaTilePanel.FitTileColumns(inner, _panel.ColumnWidth, minimum, maximum);
+        return Math.Min(Math.Max(0, height - DetailsDockRules.Grip - Config.InspectorStageMinimumPaneHeight),
+            Math.Ceiling(Math.Max(minimum, cell)) + 2 * WorkspaceMetrics.Space4);
+    }
+
     internal void FitSquareCellsToViewport() => _panel.FitSquareCells = true;
 
     internal void FitCellsToViewport(int minimum = Config.InspectorTileMinimumEdgeDefault, int maximum = Config.InspectorTileMaximumEdgeDefault)
@@ -727,7 +735,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         private readonly InspectorMediaGrid _owner;
         private readonly TileLoadingSkeleton _loadingSkeleton = new();
-        private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
+        private readonly Image _image = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
         private readonly Control? _fileIcon;
         private readonly Grid _frame;
@@ -772,7 +780,8 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         {
             _owner = owner;
             Classes.Add("inspector-preview-tile");
-            this[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
+            this[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E1");
+            this[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
             _placeholder[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateIcon");
             ClipToBounds = true;
             if (owner.UseKeyedItems)
@@ -890,6 +899,12 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
         {
             base.OnPropertyChanged(change);
+            if (change.Property == SlotImage.CropProperty && !_owner._dialogList)
+            {
+                _image.Stretch = GetValue(SlotImage.CropProperty) ? Stretch.UniformToFill : Stretch.Uniform;
+                RefreshBadge();
+                RefreshFavoriteBadge();
+            }
             if (change.Property == LocalPreviewPolicy.ActiveProperty && _lease != null && !_owner.UseKeyedItems)
                 RefreshLocalPreview();
         }
@@ -1015,7 +1030,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 var state = item.Presentation;
                 var badge = new MediaBadge(state.Warning ? MediaBadgeId.Missing : MediaBadgeId.Finding, MediaBadgeCorner.BottomLeft,
                     1, state.StatusIcon, Bounds.Width >= 96 && state.StatusText.Length != 0 ? state.StatusText : null);
-                _findingBadge?.Apply(new MediaBadgeState(Finding: badge), Bounds.Size, MediaBadgeOptions.ArchiveTile);
+                _findingBadge?.Apply(new MediaBadgeState(Finding: badge), PictureSize, Bounds.Size, MediaBadgeOptions.ArchiveTile);
             }
             else _findingBadge?.Clear();
             _postNumber.Text = item is null ? null : "#" + item.Key.PostId;
@@ -1023,12 +1038,15 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _placeholder.IsVisible = item is null && _image.Source is null;
         }
 
+        private Size PictureSize => _lease == null || _image.Stretch != Stretch.Uniform
+            ? Bounds.Size : MediaSlotGeometry.Letterbox(Bounds.Size, MediaSlotGeometry.AspectOf(_lease)).Size;
+
         internal void RefreshFavoriteBadge()
         {
             if (_favoriteBadge == null) return;
             bool favorite = _previewEntry is { } entry && _owner.PreviewAllowed?.Invoke(entry) != false
                 && _owner.IsFavorite?.Invoke(entry) == true;
-            _favoriteBadge.Apply(new MediaBadgeState(Favorite: favorite), Bounds.Size, MediaBadgeOptions.ArchiveTile);
+            _favoriteBadge.Apply(new MediaBadgeState(Favorite: favorite), PictureSize, Bounds.Size, MediaBadgeOptions.ArchiveTile);
         }
 
         internal void Refresh(bool preservePreview = false)
@@ -1157,6 +1175,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 _lease = bitmap;
                 if (!_owner.UseKeyedItems && previous == null && LocalPreviewPolicy.Get(this) != null) RefreshLocalPreview();
                 _image.Source = bitmap;
+                RefreshFavoriteBadge();
                 ReleaseBitmap(previous);
                 RefreshBadge();
                 _loadingSkeleton.IsLoading = false;

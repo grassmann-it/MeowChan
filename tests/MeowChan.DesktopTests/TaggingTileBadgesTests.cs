@@ -123,9 +123,9 @@ public sealed class TaggingTileBadgesTests : IDisposable
     }
 
     [Fact]
-    public void TheGridAnchorsItsBadgesToTheSlotSoPortraitAndLandscapeTilesCarryThemAtTheSameHeight()
+    public void GridBadgesStayInsideTheCenteredPicture()
     {
-        Assert.Equal(MediaBadgeAnchor.Slot, MediaBadgeOptions.TaggingGrid.Anchor);
+        Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.TaggingGrid.Anchor);
         Size slot = new(160, 124);
         Size portrait = TaggingThumbnail.FittedSize(new Size(400, 600), slot), landscape = TaggingThumbnail.FittedSize(new Size(640, 360), slot), wide = TaggingThumbnail.FittedSize(new Size(800, 200), slot);
         PlacedBadge[] Chips(Size picture)
@@ -134,14 +134,16 @@ public sealed class TaggingTileBadgesTests : IDisposable
             badges.Show(Row(1, TagQueueState.Done, SavedMediaKind.Video, "991"), 3, picture, slot);
             Assert.Equal((slot.Width, slot.Height), (badges.View.Width, badges.View.Height));   // the view lies on the whole slot
             PlacedBadge mark = badges.View.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark);
-            Assert.Equal(picture.Width / 2, mark.Bounds.Center.X, 6);
+            Assert.Equal(slot.Width / 2, mark.Bounds.Center.X, 6);
             Assert.Equal(slot.Height / 2, mark.Bounds.Center.Y, 6);
+            Rect frame = MediaBadgeLayout.PictureIn(slot, picture);
+            Assert.All(badges.View.Plan.Badges, badge => Assert.True(frame.Contains(badge.Bounds)));
             return badges.View.Plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
         }
         PlacedBadge[] expected = Chips(landscape);
         Assert.NotEmpty(expected);
-        Assert.Equal(expected, Chips(portrait));
-        Assert.Equal(expected, Chips(wide));
+        Assert.NotEqual(expected, Chips(portrait));
+        Assert.NotEqual(expected, Chips(wide));
         Assert.All(expected, placed => Assert.True(new Rect(default, slot).Contains(placed.Bounds.BottomRight)));
         // The tile follows a changed slot with Place and the check's reach is measured against the slot.
         TaggingTileBadges tile = new();

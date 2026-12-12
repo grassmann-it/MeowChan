@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
@@ -27,6 +28,149 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaStageContractTests
 {
     private static readonly ResourceId ThreadId = new("4chan", "g", "877");
+
+    [Theory]
+    [InlineData(320, false, true, false)]
+    [InlineData(360, true, true, false)]
+    [InlineData(400, true, true, false)]
+    [InlineData(440, true, true, true)]
+    public void DockOffersDirectTagsAndLabelWhenThereIsRoom(int width, bool color, bool tags, bool enlarge) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("Dock");
+            bar.AttachDetails(new(new MediaInfoSection(MediaInfoSectionKind.File, "media.fact.file")));
+            bar.SetPosition(2, 10, null);
+            bar.Attach(MediaStageSlot.Favorite, new ToggleButton());
+            bar.EnableRating();
+            foreach (var slot in new[] { MediaStageSlot.Rate, MediaStageSlot.More, MediaStageSlot.Enlarge })
+                bar.Attach(slot, new Button());
+            bar.PresentTags(0, null);
+            var count = bar.RateAndTag!.Content as StackPanel;
+            Assert.Null(Assert.IsType<TextBlock>(count!.Children.Last()).Text);
+            bar.PresentTags(7, "blue");
+            Assert.Equal("7", Assert.IsType<TextBlock>(count.Children.Last()).Text);
+            ReaderMediaSidebarLayoutTests.Layout(bar, new Size(width, 40));
+            AssertBarContract(bar, "dock");
+            Assert.Equal(color, !bar.IsOverflowed(MediaStageSlot.ColorLabel));
+            Assert.Equal(tags, !bar.IsOverflowed(MediaStageSlot.Rate));
+            Assert.Equal(enlarge, !bar.IsOverflowed(MediaStageSlot.Enlarge));
+            Assert.Equal(100, bar[MediaStageSlot.Rating]!.Bounds.Width);
+            Assert.Contains(bar.More, bar.VisibleControls());
+            var tagIcon = Assert.IsType<Grid>(count.Children[0]);
+            var compactLabel = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(tagIcon.Children[1]);
+            Assert.Equal(!color, compactLabel.IsVisible);
+            Assert.Equal(color, Assert.IsType<TextBlock>(count.Children.Last()).IsVisible);
+            Assert.True(bar.RateAndTag!.IsTabStop);
+            Assert.True(bar.RateAndTag.Bounds.Width >= 28);
+            Assert.Contains(MediaLabelText.Name("blue"), Avalonia.Automation.AutomationProperties.GetItemStatus(bar.RateAndTag));
+            bar.RateAndTag.IsVisible = false;
+            Assert.False(bar[MediaStageSlot.ColorLabel]!.IsVisible);
+        });
+
+    [Fact]
+    public void SideAccordionRestoresOnlyItsLastChoiceAfterHorizontalInfoAndHiding() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            ReaderMediaSidebar sidebar = new();
+            MediaSectionPreferences saved = new() { TagsExpanded = true, FileExpanded = true };
+            sidebar.ConfigureStageSections(saved, value => saved = value);
+            var picture = new Border();
+            var bar = new MediaStageBar("Accordion");
+            var stage = sidebar.PlaceStageSections(picture, bar, sidebar.CreatePostSection());
+            var sections = stage.Sections.Sections;
+            foreach (var section in sections) section.Present(() => new Border { Height = 64 });
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1080 - DockStageMetrics.HeaderHeight));
+            Assert.Equal(992, picture.Bounds.Height);
+            Assert.False(stage.Sections.IsVisible);
+            sidebar.ToggleInfoPanel();
+            Assert.DoesNotContain(sections, s => s.Expanded);
+            foreach (var section in sections)
+            {
+                section.Header.IsChecked = true;
+                Assert.Same(section, Assert.Single(sections, s => s.Expanded));
+                Assert.Equal(section.Kind, saved.OpenSection);
+            }
+            stage.Horizontal = true;
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(1900, 382));
+            Assert.All(sections, s => Assert.True(s.Expanded));
+            Assert.Equal(MediaInfoSectionKind.File, saved.OpenSection);
+            stage.Horizontal = false;
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1032));
+            Assert.Equal(575, picture.Bounds.Height);
+            sidebar.ToggleInfoPanel();
+            Assert.False(saved.InfoVisible);
+            Assert.DoesNotContain(sections, s => s.Expanded);
+            sidebar.ToggleInfoPanel();
+            Assert.Equal(MediaInfoSectionKind.File, Assert.Single(sections, s => s.Expanded).Kind);
+        });
+
+    [Fact]
+    public void ShallowDockRevealsControlsForTabButNotWhileCovered() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("Overlay");
+            bar.SetPosition(2, 3, null);
+            var picture = new Border();
+            var stage = new MediaStageLayout(picture, bar, new(new MediaInfoSection(MediaInfoSectionKind.File, "media.fact.file")));
+            Window window = new() { Content = stage, Width = 480, Height = 180 };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                Assert.Equal(180, picture.Bounds.Height);
+                Assert.Equal(140, bar.Bounds.Top);
+                Assert.False(bar.IsEnabled);
+                stage.Obscured = false;
+                Assert.True(bar.Previous.IsTabStop && bar.Previous.Focus(NavigationMethod.Tab));
+                Assert.Equal(1, bar.Opacity);
+                stage.Obscured = true;
+                Assert.Equal(0, bar.Opacity);
+                Assert.False(bar.IsHitTestVisible);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(160)]
+    public void ShallowInfoSplitKeepsTheTagAnchorAndOpensTheEditorAboveTheDock(int storedWidth) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("SplitOverlay");
+            MediaInfoSections sections = new(new MediaInfoSection(MediaInfoSectionKind.File, "media.fact.file"));
+            sections.Restore(true, MediaInfoSectionKind.None);
+            bar.AttachDetails(sections);
+            bar.SetPosition(2, 3, null);
+            bar.Attach(MediaStageSlot.Favorite, new ToggleButton());
+            bar.EnableRating();
+            bar.Attach(MediaStageSlot.Rate, new Button());
+            bar.Attach(MediaStageSlot.More, new Button());
+            Border picture = new();
+            MediaStageLayout stage = new(picture, bar, sections)
+            {
+                Horizontal = true, Height = 124, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+                PictureWidth = storedWidth, Obscured = false
+            };
+            Window window = new() { Width = 900, Height = 800, Content = stage };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                AssertBarContract(bar, "shallow info");
+                Assert.Equal(320, bar.Bounds.Width);
+                Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Bottom);
+                Assert.True(sections.Bounds.Left > bar.Bounds.Right);
+                Assert.True(bar.RateAndTag!.Focus(NavigationMethod.Tab));
+                var plan = Assert.IsType<DockFlyoutPlacement.Plan>(DockFlyoutPlacement.For(bar.RateAndTag, stage, null));
+                Assert.True(plan.Above && plan.Height > 520);
+                stage.Height = 200;
+                ContextGestures.Settle(window);
+                Assert.Equal(storedWidth, stage.PictureWidth);
+                Assert.Equal(DockStageMetrics.StagePictureWidth(stage.Bounds.Width, 200, storedWidth), picture.Bounds.Width, 0);
+                Assert.Equal(sections.Bounds.Left, bar.Bounds.Left);
+            }
+            finally { window.Close(); }
+        });
 
     internal static void AssertBarContract(MediaStageBar bar, string where)
     {
@@ -136,6 +280,10 @@ public sealed class MediaStageContractTests
                 window.Show();
                 picture.Child = new Image { Source = wide };
                 ContextGestures.Settle(window);
+                Assert.Equal(410, picture.Bounds.Height);
+                stage.Sections.Restore(true, MediaInfoSectionKind.Post);
+                ContextGestures.Settle(window);
+                Assert.Equal(238, picture.Bounds.Height);
                 Rect barFirst = Bounds(bar, window), postFirst = Bounds(post.Header, window);
                 picture.Child = new Image { Source = tall };
                 ContextGestures.Settle(window);
@@ -146,17 +294,24 @@ public sealed class MediaStageContractTests
                 Assert.Equal(barFirst, Bounds(bar, window));
                 Assert.Equal(postFirst, Bounds(post.Header, window));
                 Assert.Equal(0, detached);
-                ScrollViewer scroll = (ScrollViewer)stage.Child!;
+                ScrollViewer scroll = post.FindAncestorOfType<ScrollViewer>()!;
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
                 scroll.Offset = new Vector(0, 40);
                 ContextGestures.Settle(window);
+                Assert.Equal(40, scroll.Offset.Y);
+                Assert.Equal(barFirst, Bounds(bar, window));
                 post.Clear();
                 ContextGestures.Settle(window);
-                Assert.Equal(40, scroll.Offset.Y);
+                Assert.Equal(barFirst, Bounds(bar, window));
+                stage.Sections.ToggleInfo();
+                ContextGestures.Settle(window);
+                Assert.Equal(410, picture.Bounds.Height);
 
                 stage.Horizontal = true;
                 ReaderMediaSidebarLayoutTests.Layout(stage, new Size(1900, 382));
-                Assert.Equal(382, picture.Bounds.Height);
+                Assert.Equal(342, picture.Bounds.Height);
+                Assert.Equal(1900, picture.Bounds.Width);
+                Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Top);
                 Assert.Equal(0, detached);
             }
             finally { window.Close(); }
@@ -328,7 +483,7 @@ public sealed class MediaStageContractTests
 
             MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
             MediaStageBar bar = dock.StageBar;
-            Assert.True(dock.IsExpanded);
+            Assert.False(dock.IsExpanded);
             // Exercise the video fitting decorator with a known poster and aspect. The native run exercises playback.
             bool video = media == "video";
             if (!video)
@@ -342,7 +497,7 @@ public sealed class MediaStageContractTests
                     await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == index && page.PanelTask.IsCompleted
                         && !panel.IsShowingStalePicture && dock.HasPost, "the next Media picture and its post");
                     ContextGestures.Settle(window);
-                    Assert.True(dock.IsExpanded);
+                    Assert.False(dock.IsExpanded);
                     Assert.Equal(index == selected, page.PanelRow!.Entry.PostId == firstPost);
                     Assert.Equal(before, Bounds(bar, panel));
                 }
@@ -370,7 +525,7 @@ public sealed class MediaStageContractTests
                     Assert.Equal(bottom, panel.IsBottomDock);
                     Assert.Equal(edge == "unten", page.IsPanelAtBottom);
                     Assert.True(dock.HasPost);
-                    bool expanded = preference ?? true;
+                    bool expanded = preference ?? false;
                     Assert.Equal(expanded, dock.IsExpanded);
                     if (video)
                     {
@@ -387,7 +542,7 @@ public sealed class MediaStageContractTests
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Null(bar[MediaStageSlot.Post]);
-                    Assert.True(dock.Disclosure.IsEffectivelyVisible);
+                    Assert.Equal(expanded, dock.Disclosure.IsEffectivelyVisible);
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
@@ -395,22 +550,41 @@ public sealed class MediaStageContractTests
                     Rect card = Bounds(panel.Card, panel);
                     Rect barRect = Bounds(bar, panel);
                     Rect picture = Bounds(video ? panel.Frame : panel.Picture, panel);
-                    Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
                     Assert.InRange(card.Top - header.Bottom, -0.5, 0.5);
-                    Assert.Equal(DockStageMetrics.SectionHeaderHeight, dock.Disclosure.Bounds.Height);
-                    Assert.True(card.Height > 0);
-                    if (bottom)
+                    if (bottom && expanded)
                     {
-                        Assert.InRange(barRect.Left - card.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
-                        Assert.InRange(barRect.Top - card.Top, -0.5, 0.5);
-                        Assert.Equal(dock.Bounds.Height, card.Height, 0.5);
+                        Assert.True(barRect.Left >= card.Right);
+                        Assert.Equal(card.Top, barRect.Top, 0.5);
                     }
                     else
                     {
-                        Assert.Equal(DockStageMetrics.StageSlotHeight(dock.Bounds.Width, dock.Bounds.Height), card.Height, 0.5);
                         Assert.InRange(card.Bottom - barRect.Top, -0.5, 0.5);
+                        Assert.Equal(bottom ? Math.Min(card.Width, 640) : card.Width, barRect.Width, 0.5);
                     }
-                    Assert.True(post.Top >= barRect.Bottom - 0.5);
+                    Assert.True(card.Height > 0);
+                    double available = dock.Bounds.Height - DockStageMetrics.BandHeight;
+                    if (expanded)
+                    {
+                        Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
+                        Assert.Equal(DockStageMetrics.SectionHeaderHeight, dock.Disclosure.Bounds.Height);
+                        if (bottom)
+                        {
+                            Assert.True(post.Left >= card.Right + WorkspaceMetrics.Space8 - 1);
+                            Assert.Equal(dock.Bounds.Height, card.Height, 0.5);
+                        }
+                        else
+                        {
+                            Assert.True(post.Top >= barRect.Bottom - 0.5);
+                            Assert.Equal(DockStageMetrics.InfoSlotHeight(available), card.Height, 0.5);
+                        }
+                    }
+                    else
+                    {
+                        Assert.Equal(available, card.Height, 0.5);
+                        Assert.True(card.Height >= dock.Bounds.Height * 0.75);
+                        Assert.Equal(dock.Bounds.Width, card.Width, 0.5);
+                        Assert.Null(panel.SectionFocusTarget);
+                    }
                     Assert.True(picture.Width > 0 && picture.Height > 0 && card.Inflate(0.5).Contains(picture),
                         $"{state}: picture {picture} must be inside stage {card}");
                     double fitted = Math.Min(card.Width / pictureWidth, card.Height / pictureHeight);
@@ -461,6 +635,7 @@ public sealed class MediaStageContractTests
 
             AssertBarContract(bar, $"{kind} {width}");
             Assert.Same(stage.Open, bar.Gallery);
+            if (!tagging) Assert.Equal("maximize-2", IconButtons.KeyOf(stage.Open));
             Assert.NotNull(bar.More);
             Assert.NotNull(bar.Favorite);
             if (tagging)
@@ -535,7 +710,7 @@ public sealed class MediaStageContractTests
             MediaStageBar bar = Assert.Single(stage.Children.OfType<MediaStageBar>());
             AssertBarContract(bar, name);
             Assert.NotNull(bar.More);
-            Assert.Equal(openPicture, bar.Gallery!.IsVisible);
+            Assert.Null(bar.Gallery);
             Assert.Equal(openPicture, bar.Favorite != null);
             Assert.Equal(openPicture, bar[MediaStageSlot.Rating] != null);
             // The old footer (stepper + ✕) is gone: the stage holds the picture and the bar only, closing is in "…" (and Esc).

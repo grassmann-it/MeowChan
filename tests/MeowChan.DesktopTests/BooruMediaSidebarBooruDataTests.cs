@@ -57,11 +57,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
     });
 
     [Theory]
-    [InlineData("DANBOORU - 101 cat.png", "cat.png")]
-    [InlineData("danbooru.donmai.us - 101 cat.png", "cat.png")]
-    [InlineData("Danbooru - 1012 cat.png", "Danbooru - 1012 cat.png")]
-    [InlineData("Other - 101 cat.png", "Other - 101 cat.png")]
-    public void FilePrefixMustMatchTheCurrentSourceAndPost(string fileName, string displayedName) =>
+    [InlineData("DANBOORU - 101 cat.png")]
+    [InlineData("danbooru.donmai.us - 101 cat.png")]
+    [InlineData("Danbooru - 1012 cat.png")]
+    [InlineData("Other - 101 cat.png")]
+    public void FileFactShowsOnlyTheFormatAndPreservesTheFullNameForCopy(string fileName) =>
         InWindow((harness, model, view, window) =>
         {
             BooruPostView template = BooruUiFixtures.Post("101");
@@ -79,7 +79,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Settle(window);
             ExpandInfo(Sidebar(view), window);
             SelectableTextBlock file = Fact<SelectableTextBlock>(Sidebar(view), "BooruMediaFile");
-            Assert.Equal(displayedName, file.Text);
+            Assert.Equal("PNG", file.Text);
             AssertDescription(file, fileName);
         });
 
@@ -287,6 +287,36 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Assert.Equal(Texts.T("booru.tags.sourceCount", 3), AutomationProperties.GetName(sidebar.TagsHeader));
         });
 
+    [Theory]
+    [InlineData(360, 1, 24)]
+    [InlineData(620, 3, 17)]
+    [InlineData(630, 1, 24)]
+    [InlineData(900, 3, 17)]
+    public void CreditsWrapBeforeFullWidthGeneralAndMeta(int width, int credits, int general) =>
+        InWindow((harness, model, view, window) =>
+        {
+            BooruTag[] tags = new[] { BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character }
+                .Take(credits).Select(category => new BooruTag("tag" + (int)category, category))
+                .Concat(Enumerable.Range(1, general).Select(i => new BooruTag($"general_{i}", BooruTagCategory.General)))
+                .Append(new BooruTag("meta", BooruTagCategory.Meta)).ToArray();
+            var post = BooruPostView.From(BooruUiFixtures.Post("101").Post with { Tags = tags });
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, post)));
+            Search(model, view);
+            view.ApplyMediaSidebarWidthForTests(width);
+            Settle(window);
+            var sidebar = Sidebar(view);
+            var first = sidebar.Tags.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == "BooruMediaCredits");
+            Assert.Equal(credits, first.Children.Count);
+            Assert.Single(first.Children.Select(child => child.Bounds.Top).Distinct());
+            Rect cluster = In(SourceTag(sidebar, "general_1"), sidebar.Tags);
+            Assert.True(cluster.Top > In(first, sidebar.Tags).Bottom);
+            Assert.Equal(In(first, sidebar.Tags).Left, cluster.Left, 0);
+            Assert.True(In(SourceTag(sidebar, "meta"), sidebar.Tags).Top > In(SourceTag(sidebar, $"general_{general}"), sidebar.Tags).Bottom);
+            ExpandInfo(sidebar, window);
+            Assert.True(In(sidebar.Info, sidebar).Bottom <= sidebar.Bounds.Height);
+        });
+
     [Fact]
     public void SourceTagsKeepTheFirstCategoriesAndRememberExpandedGroupsAcrossPosts() =>
         InWindow((harness, model, view, window) =>
@@ -342,7 +372,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
 
     [Fact]
-    public void ShortSideDockScrollsThePreviewActionsFactsAndTagsTogether() => InWindow((harness, model, view, window) =>
+    public void ShortSideDockScrollsTagsWhilePreviewActionsAndInfoStayReachable() => InWindow((harness, model, view, window) =>
     {
         window.PlatformImpl!.Resize(window.ClientSize.WithHeight(470), WindowResizeReason.User);
         string[] tags = Enumerable.Range(1, 80).Select(index => $"provider_tag_{index}").ToArray();
@@ -365,9 +395,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Settle(window);
         double move = scroll.Offset.Y;
         Assert.True(move > 0);
-        Assert.Equal(preview - move, In(sidebar.PreviewFrameForTests, sidebar).Top, 0);
-        Assert.Equal(actions - move, In(sidebar.Actions, sidebar).Top, 0);
-        Assert.Equal(info - move, In(sidebar.Info, sidebar).Top, 0);
+        Assert.Equal(preview, In(sidebar.PreviewFrameForTests, sidebar).Top, 0);
+        Assert.Equal(actions, In(sidebar.Actions, sidebar).Top, 0);
+        Assert.Equal(info, In(sidebar.Info, sidebar).Top, 0);
         Assert.Equal(tagsTop - move, In(sidebar.TagsHeader, sidebar).Top, 0);
     });
 
@@ -453,9 +483,10 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             Button cat = SourceTag(sidebar, "cat");
             Rect artist = In(Group("Artist"), sidebar.Tags);
             Rect general = In(Group("General"), sidebar.Tags);
-            Assert.True(artist.Bottom < In(sky, sidebar.Tags).Top);
+            Assert.Equal(artist.Center.Y, In(sky, sidebar.Tags).Center.Y, 0);
             Assert.True(general.Bottom < In(cat, sidebar.Tags).Top);
-            Assert.Equal(artist.X, In(sky, sidebar.Tags).X, precision: 0);
+            Assert.True(artist.Right < In(sky, sidebar.Tags).Left);
+            Assert.Equal(artist.X, general.X, precision: 0);
             Assert.True(sidebar.Tags.IsMeasureValid);
             ToggleSourceTags(sidebar);
             return facts.Select(fact => (int)fact.Top).ToArray();
@@ -534,9 +565,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(canonical, harness.Links.Opened.Last());
             SelectableTextBlock file = Fact<SelectableTextBlock>(sidebar, "BooruMediaFile");
-            Assert.Equal(displayedFile, file.Text);
+            Assert.Equal("PNG", file.Text);
             AssertDescription(file, fullFile);
-            Assert.True(file.TextLayout.TextLines.Count > 2);
+            Assert.Single(file.TextLayout.TextLines);
             Assert.DoesNotContain(file.TextLayout.TextLines, line => line.HasCollapsed);
             ContextGestures.ShiftF10(file);
             ContextMenu menu = Assert.IsType<ContextMenu>(file.ContextMenu);

@@ -903,7 +903,6 @@ internal sealed partial class ReaderMediaSidebar : Border
             _tagsBlocked = null;
         }
         _postLine = postLine; _fileName = fileLine; _detail = detailLine;
-        RefreshStageBackdrop();
         _savedBytes = savedBytes;
         _location = _author = _posted = _provenance = _hash = null;
         _sourceBytes = null;
@@ -1495,7 +1494,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         _stageInfo?.InvalidateArrange();
         RefreshStageFocus();
-        RefreshStageBackdrop();
         if (_horizontalContentApplied) _bottomColumns.InvalidateMeasure();
         if (gif != null)
         {
@@ -1616,7 +1614,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshStageHeaderExposure();
         StageBar?.PresentRating(null, null);
         RefreshStageFocus();
-        RefreshStageBackdrop();
         _gif.Refresh();
     }
 
@@ -1718,7 +1715,6 @@ internal sealed partial class ReaderMediaSidebar : Border
         Load.Cleared(answered);
         if (refreshSections) RefreshStageSections();
         RefreshStageFocus();
-        RefreshStageBackdrop();
         if (bitmap != null)
         {
             PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner, primary: true);

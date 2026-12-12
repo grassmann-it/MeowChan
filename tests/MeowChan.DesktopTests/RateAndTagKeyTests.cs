@@ -129,6 +129,7 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
 
         QuickTagPopover popover = await RateAndTagWindowFixture.OpenEditorAsync(window);
         Assert.Same(popover, window.MediaPageTagPopover);
+        Assert.True(panel.StageBar!.IsVisualAncestorOf(popover.Anchor));
         window.KeyTextInput("sample");
         Assert.Equal("sample", popover.Surface!.Input.Text);
         Assert.True(popover.IsOpen);

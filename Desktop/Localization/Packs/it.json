@@ -743,6 +743,7 @@
     "archive.cleanup.selection.visibility": "Selezionati: {0:N0} · nascosti: {1:N0}",
     "media.fact.author": "Autore",
     "media.fact.dimensions": "Dimensioni",
+    "media.sections.info": "Pannello informazioni",
     "media.sections.tags": "Tag",
     "media.sections.post": "Post",
     "media.sections.disclosure": "Comprimi o espandi",

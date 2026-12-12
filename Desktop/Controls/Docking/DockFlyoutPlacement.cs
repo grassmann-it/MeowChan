@@ -44,7 +44,12 @@ internal static class DockFlyoutPlacement
     {
         if (TopLevel.GetTopLevel(anchor) is not { } root
             || BoundsIn(region, root) is not { } bounds || BoundsIn(anchor, root) is not { } target) return null;
-        Rect area = bounds.Intersect(ViewportToolTip.OverlayArea(root));
+        Rect viewport = ViewportToolTip.OverlayArea(root);
+        Rect area = bounds.Intersect(viewport);
+        // In overlay mode the entire dock can be shorter than the tag editor.
+        // Keep its horizontal alignment but allow it to open into the workspace.
+        if (anchor.FindAncestorOfType<MediaStageLayout>() is { IsOverlay: true })
+            return Fit(new Rect(area.Left, viewport.Top, area.Width, viewport.Height), target, root.ClientSize.Height);
         if (header?.IsEffectivelyVisible == true && BoundsIn(header, root) is { } chrome && chrome.Intersects(area))
         {
             double top = Math.Clamp(chrome.Bottom, area.Top, area.Bottom);

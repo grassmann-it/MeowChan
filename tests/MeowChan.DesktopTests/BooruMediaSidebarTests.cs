@@ -288,12 +288,11 @@ public sealed class BooruMediaSidebarTests
             Grid bar = ById<Grid>(sidebar, "BooruMediaActionLine");
             Rect preview = In(sidebar.PreviewFrameForTests, sidebar);
             Rect actions = In(bar, sidebar);
-            Assert.Equal(Math.Min(Math.Round(width * 0.75),
-                Math.Round((sidebar.Bounds.Height - 48 - 40) * 0.62)), preview.Height, 0);
-            Assert.InRange(actions.Top - preview.Bottom, 0, 1);
+            Assert.Equal(Math.Round((sidebar.Bounds.Height - 48 - 40) * 0.58), preview.Height, 0);
+            Assert.Equal(preview.Bottom, actions.Top, 0);
             Assert.True(actions.Bottom <= In(sidebar.TagsHeader, sidebar).Top);
             Assert.True(In(SourceTag(sidebar, "blue_eyes"), sidebar).Bottom < In(sidebar.Info, sidebar).Top);
-            Assert.InRange(In(sidebar.Info, sidebar).Bottom, viewport.Top, viewport.Bottom);
+            Assert.InRange(In(sidebar.Info, sidebar).Bottom, viewport.Bottom, sidebar.Bounds.Height);
             Assert.Empty(sidebar.GetVisualDescendants().OfType<TabControl>());
             Assert.False(ById<TextBlock>(sidebar, "BooruMediaArchiveCount").IsVisible);
             Assert.DoesNotContain(bar.GetVisualDescendants().OfType<Button>(), button =>
@@ -347,8 +346,14 @@ public sealed class BooruMediaSidebarTests
             Rect info = In(ById<TextBlock>(sidebar, "BooruMediaBottomInfoHeading"), sidebar), tags = In(sidebar.TagsHeader, sidebar);
             Assert.Equal(info.Top, tags.Top, 0);
             Assert.True(tags.Right < info.Left);
-            Grid tagColumns = Assert.IsAssignableFrom<Grid>(sidebar.Tags.Content);
-            Assert.InRange(tagColumns.ColumnDefinitions.Count, 2, 3);
+            var groups = Assert.IsType<StackPanel>(sidebar.Tags.Content);
+            Assert.Collection(groups.Children,
+                credits => Assert.IsType<WrapPanel>(credits),
+                general => Assert.IsType<StackPanel>(general));
+            Assert.Equal(groups.Bounds.Width, groups.Children[1].Bounds.Width, 0);
+            Rect artist = In(SourceTag(sidebar, "sky"), sidebar);
+            Rect generalTag = In(SourceTag(sidebar, "blue_eyes"), sidebar);
+            Assert.True(artist.Bottom < generalTag.Top && generalTag.Right < info.Left);
             Assert.False(sidebar.Info.IsEffectivelyVisible);
             Assert.True(sidebar.Facts.IsEffectivelyVisible);
             Assert.Equal(In(sidebar.HeaderRow, sidebar).Center.Y, In(sidebar.Navigation, sidebar).Center.Y, 0);

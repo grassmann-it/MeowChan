@@ -91,7 +91,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         InvalidateMeasure();
     }
 
-    private static (int Columns, double Width) FitTileColumns(double width, double target, int minimum, int maximum)
+    internal static (int Columns, double Width) FitTileColumns(double width, double target, int minimum, int maximum)
     {
         int mostColumns = Math.Max(1, (int)Math.Floor(width / minimum));
         int fewestColumns = Math.Max(Math.Min(2, mostColumns), (int)Math.Ceiling(width / maximum));

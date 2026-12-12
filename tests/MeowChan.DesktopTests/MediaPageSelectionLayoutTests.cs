@@ -119,6 +119,8 @@ public sealed class MediaPageSelectionLayoutTests
                     _ => []
                 };
                 string[] inline = Visible();
+                Assert.InRange(inline.Length, 2, 6);
+                Assert.All(inline, id => Assert.Contains(id, order.Append("media.selection.export")));
                 Assert.Equal(order.Take(2), inline.Take(2));
                 Assert.Equal(order.Concat(secondary).Concat(contextual).Order(),
                     inline.Concat(page.SelectionMoreIds).Order());
@@ -219,8 +221,8 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.True(sawCompactTags);
             Assert.True(fromWide[800].Actions.Length > 2);
             Assert.True(fromWide[1280].Actions.Length >= fromWide[800].Actions.Length);
-            Assert.Equal(priority.Length + secondary.Length + 1, fromWide[1920].Actions.Length);
-            Assert.Contains("media.selection.copy-table", fromWide[1920].Actions);
+            Assert.Equal(priority.Append("media.selection.export").Order(), fromWide[1920].Actions.Order());
+            Assert.Contains("media.selection.copy-table", page.SelectionMoreIds);
             foreach (int width in widths.Reverse())
             {
                 Resize(width);

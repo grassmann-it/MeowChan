@@ -25,8 +25,9 @@ public sealed class ReaderMediaPanelDecisionTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ReaderMediaSidebar sidebar = new();
-            sidebar.AttachStageBar("SectionPrivacyStage", sections: true);
-            Window window = new() { Width = 420, Height = 800, Content = sidebar };
+            MediaStageBar bar = sidebar.AttachStageBar("SectionPrivacyStage", sections: true);
+            ContentControl labelHost = new();
+            Window window = new() { Width = 420, Height = 800, Content = new Grid { Children = { sidebar, labelHost } } };
             using RenderTargetBitmap picture = new(new PixelSize(640, 480));
             try
             {
@@ -40,15 +41,39 @@ public sealed class ReaderMediaPanelDecisionTests
                     ContextGestures.Settle(window);
                 }
                 Show("post 41", "position 0 revision 1");
-                await BooruTestSupport.WaitAsync(() => sidebar.SectionFocusTarget != null, "the current picture's sections");
+                await BooruTestSupport.WaitAsync(() => sidebar.CanExposeStageSections && bar.OverflowItems(() => true).Count >= 1, "the current picture's sections");
+                Assert.Null(sidebar.SectionFocusTarget);
+                Assert.DoesNotContain(sidebar.GetVisualDescendants(), child => child is QuickTagSurface);
+                MenuItem tags = Assert.Single(bar.OverflowItems(() => true).OfType<MenuItem>(), item => Equals(item.Tag, MediaInfoSections.InfoKey));
+                Assert.False(tags.IsChecked);
+                tags.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => sidebar.SectionFocusTarget != null, "collapsed info headers");
+                var tagsHeader = Assert.IsType<DisclosureButton>(sidebar.SectionFocusTarget);
+                Assert.False(tagsHeader.IsChecked);
+                tagsHeader.IsChecked = true;
+                ContextGestures.Settle(window);
+                Assert.Contains(sidebar.GetVisualDescendants().OfType<Control>(), child => child.Name == "MediaSectionTagBadge" && child.IsEffectivelyVisible);
+                var file = sidebar.GetVisualDescendants().OfType<MediaInfoSection>().Single(s => s.Kind == MediaInfoSectionKind.File);
+                file.Header.IsChecked = true;
+                Assert.False(tagsHeader.IsChecked);
+                Assert.True(file.Expanded);
+                tagsHeader.IsChecked = true;
+                Assert.False(file.Expanded);
+                Assert.DoesNotContain(sidebar.GetVisualDescendants(), child => child is QuickTagSurface);
                 DisclosureButton header = Assert.IsType<DisclosureButton>(sidebar.SectionFocusTarget);
                 var verify = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 string target = "position 0 revision 1";
                 int writes = 0;
                 var label = SectionLabels.Create(sidebar, null, () => target == "position 0 revision 1",
                     _ => verify.Task, _ => { writes++; return Task.CompletedTask; });
-                sidebar.SetSectionTagTarget(null, current: () => target == "position 0 revision 1", label: () => label);
-                await BooruTestSupport.WaitAsync(() => label.IsAttachedToVisualTree(), "the label actions for the first occurrence");
+                sidebar.SetSectionTagTarget(() => target == "position 0 revision 1", "blue");
+                var count = bar.GetVisualDescendants().OfType<TextBlock>().Single(child => child.Name == "SectionPrivacyStageTagCount");
+                var dot = bar.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single(child => child.Name == "SectionPrivacyStageColorLabel");
+                await BooruTestSupport.WaitAsync(() => count.Text == "1" && dot.StrokeThickness == 0, "the first occurrence's indicators");
+                // The gallery still uses the editable swatches. Keep the write guard under test independently of the read-only dock.
+                labelHost.Content = label;
+                ContextGestures.Settle(window);
+                Assert.True(label.IsAttachedToVisualTree());
                 var choice = label.GetVisualDescendants().OfType<ToggleButton>().First();
                 choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 target = "position 1 revision 2";
@@ -56,8 +81,13 @@ public sealed class ReaderMediaPanelDecisionTests
                 verify.SetResult(true);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Assert.Equal(0, writes);
+                Assert.Equal(1, dot.StrokeThickness);
+                labelHost.Content = null;
+                ContextGestures.Settle(window);
                 Assert.False(label.IsAttachedToVisualTree());
                 sidebar.SetSectionsObscured(true);
+                Assert.Null(count.Text);
+                Assert.Empty(bar.OverflowItems(() => true).OfType<MenuItem>().Where(item => item.Tag?.ToString()?.StartsWith("media.stage.section.") == true));
                 Assert.Null(header.Content);
                 Assert.Null(ToolTip.GetTip(header));
                 Assert.Null(Avalonia.Automation.AutomationProperties.GetName(header));

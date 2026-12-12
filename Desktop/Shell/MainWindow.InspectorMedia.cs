@@ -544,6 +544,7 @@ public partial class MainWindow
         bool dockSizeChanged = dockSize != _config.DownloadsDetailsDockSize;
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
         bool editGeometry = !_config.DownloadsLayoutLocked;
+        bool bottom = _downloadsDetailsAtBottom, stacked = InspectorSettingsStacked;
         bool editBottom = editGeometry && _config.ThreadPreviewPlacement is not (ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left);
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
         InspectorDetailTab startup = (InspectorDetailTab)InspectorStartupTabChoice.SelectedIndex;
@@ -566,7 +567,7 @@ public partial class MainWindow
                     config.GetLayoutProfile(profile).InspectorSplitModeOverride = splitMode;
                     config.InspectorSplitPostsPercent = (int)splitShare;
                     // r87: one remembered divider for Posts and Media on the current edge.
-                    config.SetInspectorStagePercent(_downloadsDetailsAtBottom, 100 - (int)splitShare);
+                    config.SetInspectorStagePercent(bottom, 100 - (int)splitShare, stacked);
                 }
                 if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
                 {

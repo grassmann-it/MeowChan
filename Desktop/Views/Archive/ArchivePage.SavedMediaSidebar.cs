@@ -41,7 +41,7 @@ public partial class ArchivePage
     private static string SavedSidebarKey(ArchivedThreadView thread, ArchiveAssetRow row) =>
         $"saved\n{thread.Summary.Id}\n{row.Manifest.Directory}\n{row.Asset.AssetId}\n{row.Asset.Sha256}";
 
-    private void RefreshMediaSidebarDecisions()
+    internal void RefreshMediaSidebarDecisions()
     {
         if (ArchiveMediaTab.IsSelected)
         {
@@ -84,7 +84,7 @@ public partial class ArchivePage
                 () => ratingKnown ? row.Rating : null, value => Current() ? SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask : Task.CompletedTask,
                 readFailed: !ratingKnown);
             sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
-            PresentSidebarSectionTags(sidebar, result?.Subject, row, thread.Summary.Id, Current);
+            PresentSidebarSectionTags(sidebar, row, thread.Summary.Id, Current);
             ConfigureArchiveBottomMedia(sidebar, thread, result?.PostId, row.Asset, Current);
             _savedStagePost = (row, result?.PostId);
             PresentSidebarOriginLinks(sidebar);

@@ -55,7 +55,6 @@ public partial class MainWindow
     // the person changes them (the same path as the tagging page's view).
     private void ConfigureBooruViewPreferences(BooruPage page)
     {
-        page.View.ConfigureMediaStageBackdrop(_config);
         BooruWorkbenchView view = page.View;
         view.SaveResultView = mode => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPageView = mode.ToString()), "booru.saveResultView");
         view.SaveMediaSidebar = open => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebar = open), "booru.saveMediaSidebar");

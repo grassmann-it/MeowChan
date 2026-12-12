@@ -123,7 +123,7 @@ public sealed class MediaPagePanelLayoutTests
             Layout(height + 200);
             double expandedFrame = panel.Frame.Bounds.Height;
             Assert.True(expandedFrame >= firstFrame);
-            Assert.Equal(DockStageMetrics.StageSlotHeight(page.PostDock!.Bounds.Width, page.PostDock.Bounds.Height), expandedFrame, 1);
+            Assert.Equal(DockStageMetrics.StageSlotHeight(page.PostDock!.Bounds.Height, page.PostDock.StageBar.IsVisible ? DockStageMetrics.BandHeight : 0), expandedFrame, 1);
 
             // Expanding chrome in the neighbouring column must not add any inset or cap to the sidebar.
             Control filters = (Control)typeof(MediaPage).GetField("_filterSurface", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;

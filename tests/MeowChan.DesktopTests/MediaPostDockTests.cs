@@ -12,13 +12,46 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPostDockTests
 {
     [Theory]
-    [InlineData(320, 600, 240)]
-    [InlineData(420, 800, 315)]
-    [InlineData(560, 800, 420)]
-    [InlineData(675, 600, 317)]
-    [InlineData(675, 990, 506)]
-    public void FixedStageSlotDependsOnDockSize(double width, double dockHeight, double expected) =>
-        Assert.Equal(expected, DockStageMetrics.StageSlotHeight(width, dockHeight - DockStageMetrics.HeaderHeight));
+    [InlineData(600, 512)]
+    [InlineData(800, 712)]
+    [InlineData(990, 902)]
+    [InlineData(430, 342)]
+    [InlineData(70, 22)]
+    [InlineData(228, 180)]
+    [InlineData(248, 160)]
+    public void FixedStageSlotUsesAllHeightBelowTheHeaderExceptTheActionBand(double dockHeight, double expected) =>
+        Assert.Equal(expected, DockStageMetrics.StageSlotHeight(dockHeight - DockStageMetrics.HeaderHeight));
+
+    [Fact]
+    public void R55OpenSectionsRemainReadableButDoNotOpenInfo()
+    {
+        var old = new MediaSectionPreferences { TagsExpanded = true, FileExpanded = true, PostExpanded = true, PictureWidth = 530 };
+        Config config = new()
+        {
+            PreferenceDefaultsRevision = 8, MediaSidebarPostExpanded = true,
+            MediaSections = old, DownloadPostSections = old, DownloadMediaSections = old,
+            ArchiveSections = old, ReaderSections = old, GallerySections = old
+        };
+        static Config Reload(Config value) => JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(value, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
+        Config upgraded = Reload(config);
+        Assert.True(upgraded.MediaSidebarPostExpanded);
+        Assert.Equal(old, upgraded.GallerySections);
+        foreach (var section in new[] { upgraded.MediaSections, upgraded.DownloadPostSections, upgraded.DownloadMediaSections,
+            upgraded.ArchiveSections, upgraded.ReaderSections })
+        {
+            Assert.Equal(old, section);
+            Assert.False(section.InfoVisible);
+            Assert.Equal(MediaInfoSectionKind.None, section.OpenSection);
+        }
+        upgraded.MediaSections = old with { InfoVisible = true, OpenSection = MediaInfoSectionKind.Post };
+        upgraded.MediaSidebarPostExpanded = true;
+        upgraded.ReaderSections = old with { FileExpanded = false };
+        Config reopened = Reload(upgraded);
+        Assert.True(reopened.MediaSidebarPostExpanded);
+        Assert.Equal(upgraded.MediaSections, reopened.MediaSections);
+        Assert.Equal(upgraded.ReaderSections, reopened.ReaderSections);
+    }
 
     [Theory]
     [InlineData(280, 1)]
@@ -33,6 +66,7 @@ public sealed class MediaPostDockTests
     public void HorizontalBodyUsesTheFullPictureHeightAndPersistsTheInnerDivider()
     {
         Assert.Equal(382 * 4.0 / 3, DockStageMetrics.StagePictureWidth(1900, 382), 8);
+        Assert.Equal(240, DockStageMetrics.StagePictureWidth(1900, 180));
         Config config = new() { ReaderSections = new() { PictureWidth = 640, TagsExpanded = false } };
         Config restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config),
             ConfigJsonContext.Default.Config)!;

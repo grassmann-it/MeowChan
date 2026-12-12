@@ -48,6 +48,10 @@ public partial class MainWindow
         SizeChanged += OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged += OnWorkspaceBodySizeChanged;
         WorkspaceContentGrid.SizeChanged += OnWorkspaceContentSizeChanged;
+        ThreadsDataGrid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) FitThreadCounters(e.NewSize.Width);
+        };
         ThemeRuntime.FollowApplied(this, UpdateWorkspaceLayout);
         ActualThemeVariantChanged += OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged += OnDownloadsListHeaderSizeChanged;
@@ -296,7 +300,7 @@ public partial class MainWindow
                     if (modeChanged)
                     {
                         if (_config.ColumnWidths.TryGetValue(key, out double width) && double.IsFinite(width) && width >= 32)
-                            column.Width = new DataGridLength(width);
+                            column.Width = new DataGridLength(Math.Max(column.MinWidth, width));
                         else if (column.SortMemberPath == nameof(ThreadRow.Completion) && gridName == "ThreadsDataGrid")
                             column.Width = new DataGridLength(WorkViewDensity.DownloadCompletionWidth(view));
                         else if (_defaultColumnWidths.TryGetValue(key, out DataGridLength defaultWidth))
@@ -364,6 +368,19 @@ public partial class MainWindow
                     _ => null
                 };
                 if (key != null) column.Header = Texts.T(key);
+                if (grid == ThreadsDataGrid && column.SortMemberPath is nameof(ThreadRow.ThreadNumber) or nameof(ThreadRow.Queued) or nameof(ThreadRow.Active) or nameof(ThreadRow.Completion))
+                {
+                    // Reserve both header insets and the sort glyph, even for narrow saved R55 widths.
+                    TextBlock label = new() { Text = column.Header?.ToString(), FontSize = 13 };
+                    label.Measure(Size.Infinity);
+                    double minimum = column.SortMemberPath switch
+                    {
+                        nameof(ThreadRow.ThreadNumber) => 112,
+                        nameof(ThreadRow.Completion) => 140,
+                        _ => 96
+                    };
+                    column.MinWidth = Math.Max(minimum, Math.Ceiling(label.DesiredSize.Width) + 52);
+                }
             }
         }
         LocalizeDownloadsIntake();
@@ -378,6 +395,7 @@ public partial class MainWindow
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
+        FitPausedThreadStatus(_session.Projection.IsPaused, relocalize: true);
         LocalizeDownloadsColumnsButton();
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
@@ -484,6 +502,30 @@ public partial class MainWindow
     }
 
     private bool _statusColumnVisible;
+
+    private bool? _statusWidthPaused;
+    private double _statusMinimum, _statusMaximum, _pausedStatusWidth;
+
+    // The grid measures Auto against its empty header before the restored rows arrive.
+    // Reserve the common pause message until the session resumes, even on a cold start.
+    private void FitPausedThreadStatus(bool paused, bool relocalize = false)
+    {
+        if (!relocalize && _statusWidthPaused == paused) return;
+        var column = ThreadsDataGrid.Columns.FirstOrDefault(c => c.SortMemberPath == nameof(ThreadRow.Status));
+        if (column == null) return;
+        if (_statusWidthPaused == null) (_statusMinimum, _statusMaximum) = (column.MinWidth, column.MaxWidth);
+        _statusWidthPaused = paused;
+        _pausedStatusWidth = _statusMinimum;
+        if (paused && column.Width.IsAuto)
+        {
+            TextBlock label = new() { Text = Texts.T("work.watching") + " · " + Texts.T("work.paused"),
+                FontSize = ThreadsDataGrid.FontSize, FontFamily = ThreadsDataGrid.FontFamily };
+            label.Measure(Size.Infinity);
+            // Cell padding, dot and icon/text gap.
+            _pausedStatusWidth = Math.Clamp(Math.Ceiling(label.DesiredSize.Width) + 40, _statusMinimum, _statusMaximum);
+        }
+        FitThreadCounters(ThreadsDataGrid.Bounds.Width);
+    }
 
     // The transfer column supplies the status only when the dedicated column is hidden.
     private void InitializeStatusColumnRedundancy()

@@ -26,6 +26,10 @@ internal static class ReaderDateText
         };
     }
 
+    internal static string Summary(DateTimeOffset? posted, ReaderDateStyle style, DateTimeOffset? opening, DateTimeOffset now) =>
+        posted == null ? string.Empty : style is ReaderDateStyle.SinceOp or ReaderDateStyle.RelativeToNow
+            ? Posted(posted, style, opening, now) : DisplayTime.Compact(posted.Value, now);
+
     /// <summary>The tooltip is intentionally independent of the selected compact date style.</summary>
     internal static string PostedFull(DateTimeOffset? postedAt) =>
         postedAt?.ToLocalTime().ToString("F", Texts.Culture) ?? string.Empty;

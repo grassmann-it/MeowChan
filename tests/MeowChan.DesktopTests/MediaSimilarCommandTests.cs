@@ -605,9 +605,8 @@ public sealed class MediaSimilarCommandTests : IDisposable
             // The stage menu offers Find similar for the displayed saved hit.
             savedHit.Focus();
             Settle(window);
-            Grid actions = BooruMediaSidebarTests.Sidebar(view).Actions;
-            Button stageMenuAnchor = ById<Button>(actions, "BooruPanelPostActions:101");
-            Assert.Equal(2, Grid.GetColumn(stageMenuAnchor));
+            Button stageMenuAnchor = BooruMediaSidebarTests.ById<Button>(BooruMediaSidebarTests.Sidebar(view), "BooruPanelPostActions:101");
+            Assert.Equal("BooruPanelPostActions:101", AutomationProperties.GetAutomationId(stageMenuAnchor));
             Assert.True(stageMenuAnchor.IsEffectivelyVisible && stageMenuAnchor.IsEffectivelyEnabled);
             ContextGestures.Click(stageMenuAnchor);
             ContextMenu stageMenu = Assert.IsType<ContextMenu>(stageMenuAnchor.ContextMenu);

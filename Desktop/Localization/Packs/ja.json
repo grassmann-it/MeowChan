@@ -725,6 +725,7 @@
     "archive.cleanup.selection.visibility": "{0:N0} 件を選択 · {1:N0} 件は非表示",
     "media.fact.author": "投稿者",
     "media.fact.dimensions": "画像寸法",
+    "media.sections.info": "情報パネル",
     "media.sections.tags": "タグ",
     "media.sections.post": "投稿",
     "media.sections.disclosure": "折りたたむ、または展開する",

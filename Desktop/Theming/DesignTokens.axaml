@@ -132,6 +132,10 @@
     <Thickness x:Key="Workspace.Accent.SelectionBar.BottomThickness">0,0,0,2</Thickness>
     <Thickness x:Key="Workspace.Accent.SelectionBar.SegmentThickness">1,1,1,3</Thickness>
     <Thickness x:Key="Workspace.Accent.SelectionBar.CardThickness">3,1,1,1</Thickness>
+    <!-- Equal total insets with a 1 DIP edge, the selection bar, or the keyboard focus ring. -->
+    <Thickness x:Key="Workspace.Reader.CardPadding">4,1,2,1</Thickness>
+    <Thickness x:Key="Workspace.Reader.SelectedCardPadding">2,1,2,1</Thickness>
+    <Thickness x:Key="Workspace.Reader.FocusedCardPadding">2,0,1,0</Thickness>
 
     <!-- TileHoverTint is applied as opacity to the current Workspace.Text brush. -->
     <x:Double x:Key="Workspace.Media.TileHoverTint">0.05</x:Double>

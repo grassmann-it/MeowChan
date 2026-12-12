@@ -138,7 +138,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 8;
+        internal const int CurrentPreferenceDefaultsRevision = 9;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1284,6 +1284,7 @@ namespace MeowChan
         // The tile size (Small, Medium, Large) of the archive's saved-media tiles (the reader's Media tab, tile view); a view preference of the profile.
         // The media page and the tagging grid share the size inside MediaLayout; the archive tiles are another surface with their own measures. An
         // unknown or empty text reads as Medium, so a damaged entry never makes the settings file invalid.
+        public bool MediaTileCrop { get; set; }
         private string _archiveMediaTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string ArchiveMediaTileSize
@@ -1737,6 +1738,11 @@ namespace MeowChan
                 // Revision 7 changes the default thread detail tab from Info to Posts.
                 if (InspectorStartupTab == InspectorDetailTab.Info) InspectorStartupTab = InspectorDetailTab.Posts;
                 if (LastInspectorTab == InspectorDetailTab.Info) LastInspectorTab = InspectorDetailTab.Posts;
+            }
+            if (PreferenceDefaultsRevision < 9)
+            {
+                if (InspectorStageRightPercent is not (55 or InspectorStageRightPercentDefault))
+                    InspectorStageStackedPercent = InspectorStageRightPercent;
             }
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
@@ -3079,6 +3085,7 @@ namespace MeowChan
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 InspectorTileCount = InspectorTileCount,
                 InspectorStageRightPercent = InspectorStageRightPercent,
+                InspectorStageStackedPercent = InspectorStageStackedPercent,
                 InspectorStageBottomPercent = InspectorStageBottomPercent,
                 InspectorTileSize = InspectorTileSize,
                 InspectorTileMinimumEdge = InspectorTileMinimumEdge,
@@ -3495,6 +3502,7 @@ namespace MeowChan
                 MediaTagListSort = MediaTagListSort,
                 MediaLayout = MediaLayout,
                 ToolbarLayouts = ToolbarLayouts,
+                MediaTileCrop = MediaTileCrop,
                 ArchiveMediaTileSize = ArchiveMediaTileSize,
                 TaggingPageView = TaggingPageView,
                 BooruPageView = BooruPageView,
@@ -3716,6 +3724,7 @@ namespace MeowChan
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
             InspectorStageRightPercent = source.InspectorStageRightPercent;
+            InspectorStageStackedPercent = source.InspectorStageStackedPercent;
             InspectorStageBottomPercent = source.InspectorStageBottomPercent;
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
@@ -4049,6 +4058,7 @@ namespace MeowChan
             MediaTagListSort = source.MediaTagListSort;
             MediaLayout = source.MediaLayout;
             ToolbarLayouts = source.ToolbarLayouts;
+            MediaTileCrop = source.MediaTileCrop;
             ArchiveMediaTileSize = source.ArchiveMediaTileSize;
             TaggingPageView = source.TaggingPageView;
             BooruPageView = source.BooruPageView;

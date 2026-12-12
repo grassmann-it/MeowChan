@@ -23,24 +23,42 @@ internal static class DockStageMetrics
     internal const double BottomPostWidthShare = 0.36;
     internal const double SidePostHeightShare = 0.56;
 
-    internal const double StageSlotWidthRatio = 0.75;
-    internal const double StageSlotHeightShare = 0.62;
     internal const double SectionHeaderHeight = 32;
     internal const double InfoColumnMinimum = 280;
     internal const double InfoColumnMaximum = 440;
 
-    // The host has already removed its fixed header and any tabs.
-    internal static double StageSlotHeight(double width, double bodyHeight, double band = BandHeight) =>
-        System.Math.Min(System.Math.Round(width * StageSlotWidthRatio),
-            System.Math.Round(System.Math.Max(0, bodyHeight - band) * StageSlotHeightShare));
+    internal const double StageInfoShare = 0.58;
+    internal const double StageSlotMinimum = 160;
+    internal const double StageOverlayBelow = 200;
 
-    internal const double StageHorizontalMinimumWidth = 480;
+    // The host has already removed its fixed header and any tabs.
+    internal static double StageSlotHeight(double bodyHeight, double band = BandHeight) =>
+        System.Math.Max(0, bodyHeight < StageOverlayBelow ? bodyHeight : bodyHeight - band);
+
+    internal static double InfoSlotHeight(double free) =>
+        System.Math.Min(free, System.Math.Max(StageSlotMinimum, System.Math.Round(free * StageInfoShare)));
+
+    // A stacked divider stores the picture share of the body below the header.
+    // The controls and grip occupy their own space, outside the picture.
+    internal static double StackedStageWeight(double bodyHeight, int percent)
+    {
+        double span = bodyHeight - DetailsDockRules.Grip;
+        if (span <= 0) return percent;
+        return System.Math.Min(100, 100 * (System.Math.Ceiling(bodyHeight * percent / 100) + BandHeight) / span);
+    }
+
+    internal static double StackedListMinimum(double bodyHeight) =>
+        System.Math.Min(Config.InspectorStageMinimumPaneHeight, bodyHeight * 0.18);
+
+    internal const double OverlayActionWidth = 320;
+    internal const double StageHorizontalMinimumWidth = OverlayActionWidth + InfoColumnMinimum + WorkspaceMetrics.Space8;
 
     internal static double StagePictureWidth(double width, double height, int preferredWidth = 0)
     {
-        double defaultWidth = System.Math.Min(height * 4 / 3, width / 2);
         double maximum = System.Math.Max(0, width - InfoColumnMinimum - WorkspaceMetrics.Space8);
-        return System.Math.Min(preferredWidth == 0 ? defaultWidth : preferredWidth, maximum);
+        return preferredWidth == MediaSectionPreferences.PictureWidthDefault
+            ? System.Math.Min(System.Math.Min(height * 4 / 3, width / 2), maximum)
+            : System.Math.Clamp(preferredWidth, System.Math.Min(MediaSectionPreferences.PictureWidthMinimum, maximum), maximum);
     }
 
     internal static int InfoColumnCount(double width, int groups)

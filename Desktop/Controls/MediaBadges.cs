@@ -83,22 +83,23 @@ internal readonly record struct MediaBadgeState(
 /// <param name="Density">The size of the play mark.</param>
 /// <param name="Anchor">What the corner badges, the unit and the limits follow: the shown picture (default) or the tile's slot.</param>
 /// <param name="AlignPictureLeft">Whether the picture starts at the left of the slot.</param>
+/// <param name="Tile">Use tile metrics and express picture-relative corners in the full overlay's coordinates.</param>
 internal readonly record struct MediaBadgeOptions(
     bool ShowUntagged = false, bool ShowBooru = false, MediaPlayMarkMode PlayMark = MediaPlayMarkMode.Drawn, MediaBadgeDensity Density = MediaBadgeDensity.Normal,
-    MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture, bool AlignPictureLeft = false)
+    MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture, bool AlignPictureLeft = false, bool Tile = false)
 {
-    internal bool IsTile => Anchor == MediaBadgeAnchor.Slot || Density == MediaBadgeDensity.Dense;
+    internal bool IsTile => Tile || Anchor == MediaBadgeAnchor.Slot || Density == MediaBadgeDensity.Dense;
 
     /// <summary>No opt-in badge, a drawn mark: the base of every surface.</summary>
     internal static MediaBadgeOptions Default => new();
-    /// <summary>The media page's tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
-    internal static MediaBadgeOptions MediaPage => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot, AlignPictureLeft: true);
-    /// <summary>The tagging page's grid tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
-    internal static MediaBadgeOptions TaggingGrid => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot, AlignPictureLeft: true);
+    /// <summary>The media page's tiles: with the untagged and booru marks on the fitted picture.</summary>
+    internal static MediaBadgeOptions MediaPage => new(ShowUntagged: true, ShowBooru: true, Tile: true);
+    /// <summary>The tagging page's grid tiles: with the untagged and booru marks on the fitted picture.</summary>
+    internal static MediaBadgeOptions TaggingGrid => new(ShowUntagged: true, ShowBooru: true, Tile: true);
     /// <summary>The archive's attachment tiles and the thread list's thumbnails.</summary>
     internal static MediaBadgeOptions Archive => new();
     /// <summary>The archive's saved-media grid tiles only: the archive badges with the corners on the tile's slot, so a row of tiles carries them at one height (rows and reader posts keep <see cref="Archive"/>).</summary>
-    internal static MediaBadgeOptions ArchiveTile => new(Anchor: MediaBadgeAnchor.Slot);
+    internal static MediaBadgeOptions ArchiveTile => new(Tile: true);
     /// <summary>The gallery filmstrip: small tiles, the dense play mark.</summary>
     internal static MediaBadgeOptions Filmstrip => new(Density: MediaBadgeDensity.Dense);
     /// <summary>The gallery filmstrip with the "no tags yet" mark switched on or off (the filmstrip flags, decision 123): the mark shows only where the person asked for it.</summary>
@@ -374,7 +375,11 @@ internal static class MediaBadgeLayout
         return new Rect(alignLeft ? 0 : (area.Width - width) / 2, (area.Height - height) / 2, width, height);
     }
 
-    /// <summary>The plan of a picture in a slot (the slot matters only with <see cref="MediaBadgeAnchor.Slot"/>) with the limits in force.</summary>
+    internal static Rect TileFrame(Size slot, Size picture) =>
+        ShortSide(slot) <= 0 ? new Rect(picture) :
+        picture.Width < 72 ? new Rect(slot) : PictureIn(slot, picture);
+
+    /// <summary>The plan of a picture in a slot with the limits in force.</summary>
     internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slot, in MediaBadgeOptions options) =>
         Plan(state, picture, slot, options, MediaBadgeLimits.Current);
 
@@ -392,6 +397,8 @@ internal static class MediaBadgeLayout
         limits = limits.Normalize();
         // With the slot as anchor the unit, the limits and the corners follow the slot (the same for every picture of a tile row); the centred play mark follows the picture.
         Size area = Area(picture, slotSize, options.Anchor);
+        Rect frame = options.Tile ? TileFrame(slotSize, picture) : new Rect(area);
+        area = frame.Size;
         double shorter = ShortSide(area);
         MediaBadgeMode mode = ModeFor(shorter, limits);
         if (mode == MediaBadgeMode.Hidden) return MediaBadgePlan.Empty;
@@ -418,7 +425,7 @@ internal static class MediaBadgeLayout
             if (badge.Corner == MediaBadgeCorner.Center)
             {
                 double ratio = options.Density == MediaBadgeDensity.Dense ? VideoPlayMark.DenseRatio : VideoPlayMark.Ratio;
-                placed.Add(new(badge, VideoPlayMark.Place(PictureIn(area, picture, options.AlignPictureLeft), ratio), false));
+                placed.Add(new(badge, VideoPlayMark.Place(PictureIn(options.Tile && ShortSide(slotSize) > 0 ? slotSize : area, picture, options.AlignPictureLeft), ratio), false));
             }
 
         // The members of each corner, most important first, up to its capacity.
@@ -438,7 +445,7 @@ internal static class MediaBadgeLayout
                 if (counts[corner] == 0) continue;
                 double x = corner is (int)MediaBadgeCorner.TopLeft or (int)MediaBadgeCorner.BottomLeft ? margin : width - margin - DotSize;
                 double y = corner is (int)MediaBadgeCorner.TopLeft or (int)MediaBadgeCorner.TopRight ? margin : height - margin - DotSize;
-                placed.Add(new(badges[members[corner * 3]], new Rect(x, y, DotSize, DotSize), true));
+                placed.Add(new(badges[members[corner * 3]], new Rect(frame.X + x, frame.Y + y, DotSize, DotSize), true));
             }
             return new(mode, unit, font, placed.ToArray());
         }
@@ -463,7 +470,7 @@ internal static class MediaBadgeLayout
             {
                 double w = widths[corner * 3 + slot];
                 double x = left ? edge : edge - w;
-                placed.Add(new(badges[members[corner * 3 + slot]], new Rect(x, y, w, unit), false));
+                placed.Add(new(badges[members[corner * 3 + slot]], new Rect(frame.X + x, frame.Y + y, w, unit), false));
                 edge = left ? x + w + Gap : x - Gap;
             }
         }
@@ -713,7 +720,8 @@ internal sealed partial class MediaBadgeView : Control
     {
         MediaBadgeLimits limits = MediaBadgeLimits.Current;
         string language = Texts.Language;
-        Size effectiveSlot = options.Anchor == MediaBadgeAnchor.Slot ? slot : picture; // the slot is part of the state only when it is the anchor
+        if (options.Tile && MediaBadgeLayout.ShortSide(slot) <= 0) slot = picture;
+        Size effectiveSlot = options.Tile || options.Anchor == MediaBadgeAnchor.Slot ? slot : picture;
         // Once the slot is known, only an internal video play mark follows
         // the bitmap's geometry. Cache the plan across image lease changes.
         if (options.Anchor == MediaBadgeAnchor.Slot && MediaBadgeLayout.ShortSide(slot) > 0
@@ -741,7 +749,7 @@ internal sealed partial class MediaBadgeView : Control
         }
         if (!FixedSlot)
         {
-            Size area = MediaBadgeLayout.Area(picture, slot, options.Anchor);
+            Size area = options.Tile ? slot : MediaBadgeLayout.Area(picture, slot, options.Anchor);
             bool usable = double.IsFinite(area.Width) && double.IsFinite(area.Height) && area.Width > 0 && area.Height > 0;
             Width = usable ? area.Width : 0;
             Height = usable ? area.Height : 0;
@@ -760,6 +768,7 @@ internal sealed partial class MediaBadgeView : Control
 
     /// <summary>The slot the plan was made for (the picture's size unless the anchor is the slot).</summary>
     internal Size Slot => _slot;
+    internal Size Picture => _picture;
 
     private void RefreshOverlayTheme() => RefreshOverlayTheme(repaint: true);
 

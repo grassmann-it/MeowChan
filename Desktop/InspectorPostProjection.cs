@@ -17,7 +17,8 @@ internal sealed record InspectorRecentPost(string Id, string Metadata, string Po
 {
     internal string? ReplyNumber { get; init; }
     internal string? SummaryNumber { get; init; }
-    internal string? SummaryMeta { get; init; }
+    internal string? SummaryAuthor { get; init; }
+    internal string? SummaryDate { get; init; }
 
     public string AccessibleName => string.Join(" · ", new[] { ReplyNumber, Metadata, MediaCount, Subject, Excerpt }.Where(part => !string.IsNullOrEmpty(part)));
 }
@@ -100,7 +101,8 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
                 new Lazy<ReaderBodyDocument>(body))
             {
                 SummaryNumber = "#" + post.PostId,
-                SummaryMeta = string.Join(" · ", new[] { post.Author, Posted(post) }.Where(part => !string.IsNullOrEmpty(part)))
+                SummaryAuthor = post.Author ?? string.Empty,
+                SummaryDate = ReaderDateText.Summary(post.PostedAt, dateStyle, openingAt, now)
             };
         }
 

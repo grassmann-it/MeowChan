@@ -20,7 +20,7 @@ public sealed class MediaTileInsetTests
     [InlineData(960, 2, 3)]
     [InlineData(1380, 4, 3)]
     [InlineData(1920, 16, 9)]
-    public void MediaAndTaggingFilenamesStartAtTheDrawnPictureEdge(int width, int imageWidth, int imageHeight) => BooruComponentDispatcher.Run(() =>
+    public void MediaAndTaggingCenterPicturesButKeepFilenamesAtThePlateEdge(int width, int imageWidth, int imageHeight) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using WriteableBitmap bitmap = new(new PixelSize(imageWidth, imageHeight), new Vector(96, 96));
@@ -39,11 +39,18 @@ public sealed class MediaTileInsetTests
 
             double X(Control control, double left = 0) => control.TranslatePoint(new Point(left, 0), window)!.Value.X;
             SlotImage mediaPicture = content.GetVisualDescendants().OfType<SlotImage>().Single();
-            Assert.Equal(X(content.Title), X(mediaPicture, content.PictureBounds.Left), 6);
+            Assert.Equal(X(content.Title), X(mediaPicture), 6);
             Assert.Equal(X(content.Title), X(media.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaTileThread")), 6);
-            Assert.Equal(X(tagging.NameText), X(taggingPicture, taggingPicture.PictureBounds.Left), 6);
+            Assert.Equal(X(tagging.NameText), X(taggingPicture), 6);
+            Assert.Equal(mediaPicture.Bounds.Width / 2, content.PictureBounds.Center.X, 6);
+            Assert.Equal(taggingPicture.Bounds.Width / 2, taggingPicture.PictureBounds.Center.X, 6);
+            if (imageWidth < imageHeight) Assert.True(content.PictureBounds.Left > 0);
             Assert.True(content.PictureBounds.Width > 0);
             Assert.True(taggingPicture.PictureBounds.Width > 0);
+            window.SetValue(SlotImage.CropProperty, true);
+            window.UpdateLayout();
+            Assert.Equal(new Rect(mediaPicture.Bounds.Size), content.PictureBounds);
+            Assert.Equal(new Rect(taggingPicture.Bounds.Size), taggingPicture.PictureBounds);
         }
         finally { window.Close(); }
     });

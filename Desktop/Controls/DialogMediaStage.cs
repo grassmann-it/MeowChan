@@ -21,7 +21,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     private readonly InspectorMediaGrid _list;
     private readonly ReaderMediaSidebar _picture;
     private readonly MediaStageBar _bar;
-    private readonly Button _enlarge, _more;
+    private readonly Button _more;
     private readonly ThumbnailDecodeGate _gate;
     private readonly InspectorVideoPosters _posters;
     private readonly GalleryFitPreferences _fit;
@@ -76,16 +76,11 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             _picture.VideoRow.Children.Add(_video.Below);
         }
         _picture.Frame.SizeChanged += (_, _) => QueuePicture();
-        // ‹ position › · … · ⤢: ⤢ is the dialog's own "one step larger" (its activation), "…" closes the stage (also Esc).
         _bar = new MediaStageBar(name + "Bar", name) { Step = Step };
         _bar.BindPositionJump(this, number => Step(number - 1 - _list.SelectedIndex));
-        _enlarge = MediaStageBar.Action(name + "Enlarge", "maximize-2", null, () => _list.DialogActivate?.Invoke());
-        _enlarge.Content = CommandBindings.Icon("gallery.open");
-        _enlarge.IsVisible = openPicture;
         _more = MediaStageBar.MoreButton(name + "More", BuildMenu);
         _bar.Attach(MediaStageSlot.More, _more);
         _picture.LocalPictureExposureChanged = RefreshDecisions;
-        _bar.Attach(MediaStageSlot.Enlarge, _enlarge);
         SetRow(_bar, 1);
         Children.Add(_picture);
         Children.Add(_bar);
@@ -158,13 +153,19 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         AutomationProperties.SetAutomationId(close, Name + "Close");
         close.Click += (_, _) => Dismiss();
         GalleryEntry? entry = _entry;
-        return _bar.PrependOverflow(new ContextMenu { Items = { close } }, () => entry != null && Current(entry));
+        ContextMenu menu = new();
+        if (_openPicture)
+        {
+            MenuItem open = new() { Header = CommandCatalog.Label("gallery.open"), Icon = CommandBindings.Icon("gallery.open") };
+            open.Click += (_, _) => { if (entry != null && Current(entry)) _list.DialogActivate?.Invoke(); };
+            menu.Items.Add(open);
+        }
+        menu.Items.Add(close);
+        return _bar.PrependOverflow(menu, () => entry != null && Current(entry));
     }
 
     internal void Localize()
     {
-        ToolTip.SetTip(_enlarge, CommandCatalog.Label("gallery.open"));
-        AutomationProperties.SetName(_enlarge, CommandCatalog.Label("gallery.open"));
         if (_openPicture) AutomationProperties.SetHelpText(_picture, Texts.T("detail.stageKeys"));
         PresentPosition();
     }

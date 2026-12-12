@@ -755,6 +755,7 @@
     "archive.cleanup.selection.visibility": "Vybráno: {0:N0} · skryto: {1:N0}",
     "media.fact.author": "Autor",
     "media.fact.dimensions": "Rozměry",
+    "media.sections.info": "Panel informací",
     "media.sections.tags": "Štítky",
     "media.sections.post": "Příspěvek",
     "media.sections.disclosure": "Sbalit nebo rozbalit",

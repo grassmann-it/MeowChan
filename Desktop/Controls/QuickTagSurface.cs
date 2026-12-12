@@ -887,6 +887,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         };
     }
 
+    private bool _stageEditor;
+    internal void UseStageEditor(Control? labels)
+    {
+        _stageEditor = true;
+        RefreshTexts();
+        Input.PlaceholderText = Texts.T("tags.filter.add");
+        var body = (Grid)_flow.Content!;
+        body.Children.Remove(_upper);
+        _fieldArea.Children.Insert(0, _upper);
+        if (labels != null) _fieldArea.Children.Insert(0, labels);
+        body.RowSpacing = WorkspaceMetrics.Space4;
+    }
+
     internal void UseDockActions(Button? additional)
     {
         _dockChrome = true;
@@ -1303,6 +1316,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         bool measurable = width > 0 && (_inline || _flow.Bounds.Height > 0);
         _stripMeasured = measurable;
         int limit = measurable ? _candidates.Count : Math.Min(_candidates.Count, _options.SuggestionCount);
+        if (_stageEditor) limit = Math.Min(limit, QuickTagOptions.NumberedSuggestions);
         int count = 0;
         QuickTagStripFit fit = new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows);
         for (int index = 0; index < limit; index++)
@@ -1334,7 +1348,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     /// <summary>The most rows of suggestion chips: two in the tag field and the flyout, no cap in the gallery panel (0).</summary>
-    internal int MaximumSuggestionRows => _actionsInFlow && !_fillSuggestions
+    internal int MaximumSuggestionRows => _stageEditor ? 0 : _actionsInFlow && !_fillSuggestions
         ? (_inline && InlineSuggestionRows > FlowSuggestionRows ? InlineSuggestionRows : FlowSuggestionRows) : 0;
 
     private int _inlineSuggestionRows;
@@ -1488,7 +1502,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         TagCoverage coverage = _session.Coverage();
         if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
         else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
-        _title.Text = _dockChrome ? QuickTagPopover.DockHeading : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
+        _title.Text = _dockChrome && !_stageEditor ? QuickTagPopover.DockHeading
+            : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         bool hasSuggestions = _shown.Count > 0;
         _stripEmpty.IsVisible = _showSectionField == null && !hasSuggestions && !AwaitingFirstTarget;
@@ -1547,6 +1562,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
+        if (_stageEditor) _input.PlaceholderText = Texts.T("tags.filter.add");
         string hint = Texts.T("tags.suggest.hint") + " " + Texts.T("tags.quick.fieldNavigation") + " " + Texts.T("tags.quick.fieldHint");
         if (NavigationEnabled) hint += " " + QuickTagKeys.TextWithKey("tags.quick.fieldHintNavigation", QuickTagKeys.CommitNextGesture(_platform));
         AutomationProperties.SetHelpText(_input, hint);
