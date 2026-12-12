@@ -898,6 +898,7 @@ public sealed class MediaTrashWorkflowTests
     [InlineData("source")]
     [InlineData("unreadable")]
     [InlineData("backup")]
+    [InlineData("numeric-repair")]
     [InlineData("archive")]
     [InlineData("stage")]
     public async Task ASecondKnownProfileWarnsBeforeDeletionWithoutChangingThatProfile(string kind)
@@ -922,14 +923,16 @@ public sealed class MediaTrashWorkflowTests
         {
             new Config { DownloadPath = kind is "download" or "backup" ? host.Config.DownloadPath : otherDownloads }
                 .SaveConfig(foreign);
-            if (kind == "backup")
+            if (kind is "backup" or "numeric-repair")
             {
                 File.Copy(settings, settings + ".bak", overwrite: true);
-                await File.WriteAllTextAsync(settings, System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    DownloadPath = otherDownloads,
-                    MaxParallelDownloads = "invalid"
-                }));
+                // Numeric repair keeps the primary usable. Only an unreadable primary
+                // should use the backup. In each case only the chosen file shares a root.
+                string primary = kind == "backup"
+                    ? System.Text.Json.JsonSerializer.Serialize(new { DownloadPath = new[] { otherDownloads } })
+                    : System.Text.Json.JsonSerializer.Serialize(new { host.Config.DownloadPath, MaxParallelDownloads = "invalid" });
+                await File.WriteAllTextAsync(settings, primary);
+                Assert.Equal(host.Config.DownloadPath, Config.ReadForeignTrashDownloadPath(foreign));
             }
             if (kind is "source" or "stage")
             {
