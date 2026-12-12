@@ -119,31 +119,37 @@
 - See the [1.2.0 release notes](docs/releases/v1.2.0.md) for downloads,
   platform requirements, upgrade details and the full changes.
 
-### Deutsch
-
-- Öffne **Ähnliche finden…** für ein lokal gespeichertes Originalfoto.
+- **Deutsch**
+  Öffne **Ähnliche finden…** für ein lokal gespeichertes Originalfoto.
   Vergleiche Treffer nebeneinander im Fenster **Ähnliche finden**.
-- **Beendete Threads nur bei Dateiänderungen prüfen** ist unter
+
+  **Beendete Threads nur bei Dateiänderungen prüfen** ist unter
   **Einstellungen → Downloads** standardmäßig an.
-- Im Thread-Status findest du **Jetzt prüfen**, **Fehlende Medien laden**,
+
+  Im Thread-Status findest du **Jetzt prüfen**, **Fehlende Medien laden**,
   **Alle Downloads und Prüfungen fortsetzen** und **In Downloads zeigen**.
-- Mit **Auch geschützte Dateien löschen (n)** schließt du beim Leeren des
+
+  Mit **Auch geschützte Dateien löschen (n)** schließt du beim Leeren des
   Papierkorbs geschützte Dateien ein. **Maximale Papierkorbgröße (GiB)** und
   **Warnschwelle für Papierkorbgröße (%)** stehen unter **Einstellungen →
   Speicher und Grenzen**. Sichere Papierkorbdateien separat vom Profil.
-- Füge markierte Medien mit **Zu Album hinzufügen…** zu einem Album hinzu.
+
+  Füge markierte Medien mit **Zu Album hinzufügen…** zu einem Album hinzu.
   Unter **Alben…** kannst du Einträge umsortieren, entfernen und in
   Albumreihenfolge in der Galerie öffnen. Die Albumzuordnung schützt Dateien
   im Papierkorb.
-- Sammle mehrere Beiträge oder Textauswahlen mit **Im Antwortentwurf zitieren**
+
+  Sammle mehrere Beiträge oder Textauswahlen mit **Im Antwortentwurf zitieren**
   in einem lokalen Entwurf und kopiere ihn aus dem Reader. Jeder Thread behält
   seinen Entwurf für die Sitzung im Arbeitsspeicher.
-- Beim Upgrade ersetzt der neue Arbeitsordner den alten Eintrag unter
+
+  Beim Upgrade ersetzt der neue Arbeitsordner den alten Eintrag unter
   **Profil wechseln… → Bekannte Profile**. Behalte den 1.1.3-Profilordner.
   MeowChan kann weiterhin Medien daraus verwenden. Mit **Zu 1.1.3
   zurückkehren…** unter **Einstellungen → Profilsicherungen** stellst du den
   Upgrade-Snapshot in einem neuen Ordner wieder her.
-- Die [deutschen Release-Notes](docs/releases/v1.2.0.md#deutsch) enthalten die
+
+  Die [deutschen Release-Notes](docs/releases/v1.2.0.md#deutsch) enthalten die
   vollständigen Änderungen, Downloads und Upgrade-Hinweise.
 
 ## 1.1.3 — 2026-11-26
