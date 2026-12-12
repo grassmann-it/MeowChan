@@ -48,7 +48,7 @@ internal static class ThreadPreviewRules
     };
 
     private const double StandardWindowWidth = 1380, WideWindowWidth = 1920;
-    private const double StandardDockWidth = 560, WideDockWidth = 1000;
+    private const double StandardDockWidth = 480, WideDockWidth = 1000;
 
     internal static double DefaultDockWidth(double windowWidth)
     {

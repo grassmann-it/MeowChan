@@ -5,6 +5,14 @@ namespace MeowChan.DesktopTests;
 public sealed class ThreadPreviewRulesTests
 {
     [Theory]
+    [InlineData(960, 480)]
+    [InlineData(1380, 480)]
+    [InlineData(1650, 740)]
+    [InlineData(1920, 1000)]
+    public void DefaultWidthGrowsFromStandardToWide(double windowWidth, double expected) =>
+        Assert.Equal(expected, ThreadPreviewRules.DefaultDockWidth(windowWidth));
+
+    [Theory]
     [InlineData(ThreadPreviewPlacement.Auto, 0, true, "Right")]
     [InlineData(ThreadPreviewPlacement.Auto, 800, true, "Bottom")]
     [InlineData(ThreadPreviewPlacement.Auto, 1119, true, "Bottom")]

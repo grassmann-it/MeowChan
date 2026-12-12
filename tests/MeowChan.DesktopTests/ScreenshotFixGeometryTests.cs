@@ -31,7 +31,7 @@ public sealed class ScreenshotFixGeometryTests
     }
 
     [Theory]
-    [InlineData(1380, 560)]
+    [InlineData(1380, 480)]
     [InlineData(1920, 1000)]
     public void PostsStageUsesTheDockWidthAndRespectsItsHeightLimit(double windowWidth, double dockWidth)
     {
@@ -45,6 +45,23 @@ public sealed class ScreenshotFixGeometryTests
         Assert.True(posts.Top > stage.Bottom);
         Assert.True(height <= Math.Ceiling(availableHeight * .58) + DockStageMetrics.BandHeight);
         Assert.Equal(Math.Min(Math.Ceiling(width / 2), Math.Ceiling(availableHeight * .58)), height - DockStageMetrics.BandHeight);
+    }
+
+    [Theory]
+    [InlineData(.63)]
+    [InlineData(1.55)]
+    public void DefaultDownloadsStageUsesTheWholeSideDockAndLeavesThreePostRows(double aspect)
+    {
+        const double bodyHeight = 600;
+        double width = ThreadPreviewRules.DefaultDockWidth(1380);
+        Assert.True(MainWindow.InspectorStageFits(false, width, bodyHeight));
+        Assert.True(ThreadPreviewRules.StackPostsStage(false, width, bodyHeight));
+        double stage = DockStageMetrics.PostsStageHeight(width, bodyHeight, new Config().InspectorStageStackedPercent, aspect);
+        Rect picture = new(0, 0, width, stage - DockStageMetrics.BandHeight);
+        Rect posts = new(0, stage + DetailsDockRules.Grip, width, bodyHeight - stage - DetailsDockRules.Grip);
+        Assert.Equal(480, picture.Width);
+        Assert.True(picture.Height > 0 && picture.Bottom < posts.Top);
+        Assert.True(posts.Height >= DockStageMetrics.PostsVisibleMinimum);
     }
 
     [Theory]

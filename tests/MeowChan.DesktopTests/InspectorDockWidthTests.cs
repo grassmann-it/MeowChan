@@ -88,7 +88,7 @@ public sealed class InspectorDockWidthTests
     });
 
     [Theory]
-    [InlineData(1380, 850, 560)]
+    [InlineData(1380, 850, 480)]
     [InlineData(1920, 1080, 1000)]
     [InlineData(900, 920, 0)]
     public void DefaultDockWidthAndIntakeShareTheListColumn(int width, int height, int rightWidth) =>
@@ -110,6 +110,40 @@ public sealed class InspectorDockWidthTests
             Assert.Equal(list.Bounds.Width, intake.Bounds.Width, 0);
             if (rightWidth > 0) Assert.Equal(0, intake.TranslatePoint(default, work)!.Value.Y, 0);
             else Assert.Equal(work.Bounds.Width, intake.Bounds.Width, 0);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public void BothSideDocksLeaveMoreRoomForTheTitleAndRespectStoredWidth() =>
+        DownloadWindowFixture.Run(fixture =>
+        {
+            fixture.ShowThreads([DownloadWindowFixture.Thread(1)]);
+            fixture.Select(1);
+            fixture.Window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            Grid work = fixture.Find<Grid>("WorkspaceContentGrid");
+            Border inspector = fixture.Find<Border>("WorkspaceInspector");
+            Border list = fixture.Find<Border>("DownloadsPanel");
+            var title = Assert.Single(fixture.Threads.Columns, column => column.SortMemberPath == nameof(ThreadRow.Title));
+            var status = Assert.Single(fixture.Threads.Columns, column => column.SortMemberPath == nameof(ThreadRow.Status));
+            status.Width = new DataGridLength(status.MinWidth);
+            FieldInfo stored = typeof(MainWindow).GetField("_workspaceInspectorWidth", PrivateInstance)!;
+            MethodInfo setPlacement = typeof(MainWindow).GetMethod("SetDownloadsDockPlacement", PrivateInstance)!;
+            foreach (var placement in new[] { ThreadPreviewPlacement.Left, ThreadPreviewPlacement.Right })
+            {
+                stored.SetValue(fixture.Window, null);
+                setPlacement.Invoke(fixture.Window, [placement]);
+                fixture.Layout();
+                Assert.Equal(480, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
+                Assert.True(list.Bounds.Width >= 860);
+                double titleWidth = title.ActualWidth;
+
+                stored.SetValue(fixture.Window, 560d);
+                fixture.CallWindow("UpdateWorkspaceLayout");
+                fixture.Layout();
+                Assert.Equal(560, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
+                Assert.True(titleWidth > title.ActualWidth);
+            }
             return Task.CompletedTask;
         });
 
