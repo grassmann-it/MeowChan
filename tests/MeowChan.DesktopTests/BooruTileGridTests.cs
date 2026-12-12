@@ -34,7 +34,7 @@ public sealed class BooruTileGridTests
 
     [Theory]
     [InlineData(0, 150)]
-    [InlineData(1, 168)]
+    [InlineData(1, 190)]
     [InlineData(2, 250)]
     public void TheCellWidthsUseTheWorkspaceSizesAndOnlyTheBorderReducesThePicture(int index, double cell)
     {
@@ -44,24 +44,30 @@ public sealed class BooruTileGridTests
     }
 
     [Theory]
-    [InlineData(940, 168, 5)]
-    [InlineData(1440, 180, 7)]
-    public void DefaultTilesShareColumnTracksThroughTheLastRow(int viewportWidth, double minimum, int columns) =>
+    [InlineData(940, 900, 5, 4)]
+    [InlineData(1440, 900, 4, 5)]
+    public void MediumBalancesAllRowsAcrossTheAvailableWidth(int viewportWidth, int viewportHeight, int rows, int firstRowColumns) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            BooruTilePanel panel = new() { UseAdaptiveMediumSize = true, UseLayoutRounding = false };
+            BooruTilePanel panel = new() { ViewportHeight = viewportHeight, UseLayoutRounding = false };
             for (int i = 0; i < 18; i++) panel.Children.Add(new Border());
             panel.Measure(new Size(viewportWidth, double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
-            double edge = (viewportWidth - (columns - 1) * BooruTileMetrics.Spacing) / columns;
-            Assert.Equal(minimum, panel.MeasuredMinimumColumnWidth);
-            Assert.Equal((18 + columns - 1) / columns, panel.MeasuredRows);
-            foreach ((Control tile, int index) in panel.Children.Select((tile, index) => (tile, index)))
+            Rect[][] bounds = panel.Children.Select(tile => tile.Bounds).GroupBy(tile => tile.Top)
+                .Select(row => row.ToArray()).ToArray();
+            Assert.Equal(rows, bounds.Length);
+            Assert.Equal(firstRowColumns, bounds[0].Length);
+            Assert.Equal(firstRowColumns - 1, bounds[^1].Length);
+            foreach (Rect[] row in bounds)
             {
-                Assert.Equal(edge, tile.Bounds.Width, 6);
-                Assert.Equal(edge, tile.Bounds.Height, 6);
-                Assert.Equal(index % columns * (edge + BooruTileMetrics.Spacing), tile.Bounds.Left, 6);
+                double edge = (viewportWidth - (row.Length - 1) * BooruTileMetrics.Spacing) / row.Length;
+                for (int column = 0; column < row.Length; column++)
+                {
+                    Assert.Equal(edge, row[column].Width, 6);
+                    Assert.Equal(edge, row[column].Height, 6);
+                    Assert.Equal(column * (edge + BooruTileMetrics.Spacing), row[column].Left, 6);
+                }
             }
         });
 
@@ -355,6 +361,88 @@ public sealed class BooruTileGridTests
     }
 
     // ---- a real view -------------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(1920, true, (int)MediaTileSize.Small, 5, 298)]
+    [InlineData(1920, true, (int)MediaTileSize.Medium, 5, 298)]
+    [InlineData(1920, true, (int)MediaTileSize.Large, 5, 298)]
+    [InlineData(1920, false, (int)MediaTileSize.Small, 5, 371)]
+    [InlineData(1920, false, (int)MediaTileSize.Medium, 5, 371)]
+    [InlineData(1920, false, (int)MediaTileSize.Large, 5, 371)]
+    [InlineData(1380, true, (int)MediaTileSize.Small, 4, 239)]
+    [InlineData(1380, true, (int)MediaTileSize.Medium, 4, 239)]
+    [InlineData(1380, true, (int)MediaTileSize.Large, 3, 322)]
+    [InlineData(1380, false, (int)MediaTileSize.Small, 5, 263)]
+    [InlineData(1380, false, (int)MediaTileSize.Medium, 5, 263)]
+    [InlineData(1380, false, (int)MediaTileSize.Large, 5, 263)]
+    public void FullResultPagesMatchTheBetaGrid(int width, bool details, int size, int columns, double pictureWidth) =>
+        WithFullGrid(width, details, (MediaTileSize)size, (page, _, panel, _) =>
+        {
+            Assert.Equal(details, page.View.MediaSidebarForTests.IsEffectivelyVisible);
+            Rect[] row = panel.Children.Select(tile => tile.Bounds).TakeWhile(tile => tile.Top == 0).ToArray();
+            Assert.Equal(columns, row.Length);
+            Assert.InRange(row[^1].Right, panel.Bounds.Width - 1, panel.Bounds.Width + 1);
+            foreach (Rect tile in row)
+            {
+                Assert.InRange(tile.Width - 2 * BooruTileMetrics.Border, pictureWidth - 10, pictureWidth + 10);
+                Assert.InRange(tile.Width - tile.Height, -1, 1);
+            }
+        });
+
+    [Theory]
+    [InlineData((int)MediaTileSize.Small)]
+    [InlineData((int)MediaTileSize.Medium)]
+    [InlineData((int)MediaTileSize.Large)]
+    public void TheNarrowGridKeepsTheDetailsToggleAndLastResultReachable(int size) =>
+        WithFullGrid(960, true, (MediaTileSize)size, (page, window, panel, scroll) =>
+        {
+            Assert.True(page.View.MediaSidebarForTests.IsEffectivelyVisible);
+            var details = SidePanelDesignTests.ById<Button>(page, "BooruMediaToggle");
+            ContextGestures.Click(details);
+            ContextGestures.Settle(window);
+            Assert.False(page.View.MediaSidebarForTests.IsEffectivelyVisible);
+            ContextGestures.Click(details);
+            ContextGestures.Settle(window);
+            Assert.True(page.View.MediaSidebarForTests.IsEffectivelyVisible);
+
+            Control last = panel.Children[^1];
+            Assert.True(last.Focus());
+            last.BringIntoView();
+            ContextGestures.Settle(window);
+            Assert.Equal(last, window.FocusManager!.GetFocusedElement());
+            Assert.True(scroll.Offset.Y > 0);
+            Assert.InRange(last.Bounds.Bottom - scroll.Offset.Y, 1, scroll.Viewport.Height + 1);
+            Assert.Equal(0, scroll.Offset.X);
+        });
+
+    private static void WithFullGrid(int width, bool details, MediaTileSize size,
+        Action<BooruPage, Window, BooruTilePanel, ScrollViewer> check) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        BooruPostView[] posts = Enumerable.Range(101, 20)
+            .Select(id => BooruUiFixtures.Post(id.ToString(), tags: [], preview: false)).ToArray();
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true, posts)));
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = width, Height = 1040 };
+        try
+        {
+            window.Show();
+            page.View.RestoreResultView(BooruResultView.Grid, size);
+            page.View.ApplyMediaSidebarWidthForTests(360);
+            page.View.RestoreMediaSidebar(details);
+            page.ShowQuery("landscape");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            ContextGestures.Settle(window);
+
+            BooruTilePanel panel = Assert.IsType<BooruTilePanel>(page.View.TilePanel);
+            Assert.Equal(20, panel.Children.Count);
+            ScrollViewer scroll = SidePanelDesignTests.ById<ScrollViewer>(page, "BooruResultScroll");
+            check(page, window, panel, scroll);
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData(1280)]
@@ -781,9 +869,9 @@ public sealed class BooruTileGridTests
     });
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void StretchedTileThumbnailsFollowTheFrameAndScalingWithinThePixelBudget(bool adaptive) => BooruComponentDispatcher.Run(() =>
+    [InlineData((int)MediaTileSize.Medium)]
+    [InlineData((int)MediaTileSize.Small)]
+    public void StretchedTileThumbnailsFollowTheFrameAndScalingWithinThePixelBudget(int size) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -800,7 +888,7 @@ public sealed class BooruTileGridTests
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         view.RestoreMediaSidebar(false);
-        view.RestoreResultView(BooruResultView.Grid, adaptive ? MediaTileSize.Medium : MediaTileSize.Small);
+        view.RestoreResultView(BooruResultView.Grid, (MediaTileSize)size);
         Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
         Window window = new() { Content = view, Width = 1280, Height = 750 };
         try
@@ -819,34 +907,20 @@ public sealed class BooruTileGridTests
             int originalEdge = WaitForThumbnail(last);
             BooruReviewTestPlatform.Resize(window, 1920);
             ContextGestures.Settle(window);
-            if (!adaptive) ResizeViewport(600);
+            ResizeViewport(600);
             int stretchedEdge = WaitForThumbnail(last);
-            Assert.Equal(adaptive, panel.UseAdaptiveMediumSize);
-            if (adaptive)
-            {
-                // Medium keeps the last row on the same tracks even when it is short.
-                Assert.Equal(BooruTileMetrics.WideCellWidth, panel.MeasuredMinimumColumnWidth);
-                Assert.InRange(Math.Abs(stretchedEdge - WaitForThumbnail(first)), 0, 1);
-            }
-            else
-            {
-                Assert.Equal(3, panel.MeasuredRows);
-                Assert.True(stretchedEdge > originalEdge);
-                Assert.True(stretchedEdge > WaitForThumbnail(first));
-            }
+            Assert.Equal(3, panel.MeasuredRows);
+            Assert.True(stretchedEdge > originalEdge);
+            Assert.True(stretchedEdge > WaitForThumbnail(first));
             Assert.True(stretchedEdge > BooruTileMetrics.PictureSize(MediaTileSize.Medium));
 
             double widthBefore = panel.Bounds.Width;
             ResizeViewport(1050);
             Assert.Equal(widthBefore, panel.Bounds.Width);
-            if (adaptive) Assert.Equal(stretchedEdge, WaitForThumbnail(last));
-            else
-            {
-                Assert.Equal(4, panel.MeasuredRows);
-                Assert.True(WaitForThumbnail(last) > stretchedEdge);
-            }
+            Assert.Equal(4, panel.MeasuredRows);
+            Assert.True(WaitForThumbnail(last) > stretchedEdge);
 
-            int scale = adaptive ? 3 : 2;
+            const int scale = 2;
             window.SetRenderScaling(scale);
             BooruReviewTestPlatform.Resize(window, 1920);
             ContextGestures.Settle(window);
