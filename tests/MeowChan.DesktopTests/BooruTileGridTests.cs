@@ -778,8 +778,10 @@ public sealed class BooruTileGridTests
         finally { window.Close(); }
     });
 
-    [Fact]
-    public void StretchedTileThumbnailsFollowTheFrameAndScalingWithinThePixelBudget() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StretchedTileThumbnailsFollowTheFrameAndScalingWithinThePixelBudget(bool adaptive) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -795,7 +797,8 @@ public sealed class BooruTileGridTests
         harness.Previews.OnPreview = _ => bytes;
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
-        view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+        view.RestoreMediaSidebar(false);
+        view.RestoreResultView(BooruResultView.Grid, adaptive ? MediaTileSize.Medium : MediaTileSize.Small);
         Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
         Window window = new() { Content = view, Width = 1280, Height = 750 };
         try
@@ -813,27 +816,54 @@ public sealed class BooruTileGridTests
             ContextGestures.Settle(window);
             int originalEdge = WaitForThumbnail(last);
             BooruReviewTestPlatform.Resize(window, 1920);
+            ContextGestures.Settle(window);
+            if (!adaptive) ResizeViewport(600);
             int stretchedEdge = WaitForThumbnail(last);
-            Assert.True(stretchedEdge > originalEdge);
-            Assert.True(stretchedEdge > WaitForThumbnail(first));
+            Assert.Equal(adaptive, panel.UseAdaptiveMediumSize);
+            if (adaptive)
+            {
+                // Medium keeps the last row on the same tracks even when it is short.
+                Assert.Equal(BooruTileMetrics.WideCellWidth, panel.MeasuredMinimumColumnWidth);
+                Assert.InRange(Math.Abs(stretchedEdge - WaitForThumbnail(first)), 0, 1);
+            }
+            else
+            {
+                Assert.Equal(3, panel.MeasuredRows);
+                Assert.True(stretchedEdge > originalEdge);
+                Assert.True(stretchedEdge > WaitForThumbnail(first));
+            }
             Assert.True(stretchedEdge > BooruTileMetrics.PictureSize(MediaTileSize.Medium));
 
             double widthBefore = panel.Bounds.Width;
-            window.PlatformImpl!.Resize(window.ClientSize.WithHeight(1000), WindowResizeReason.User);
-            ContextGestures.Settle(window);
+            ResizeViewport(1050);
             Assert.Equal(widthBefore, panel.Bounds.Width);
-            Assert.True(WaitForThumbnail(last) > stretchedEdge);
+            if (adaptive) Assert.Equal(stretchedEdge, WaitForThumbnail(last));
+            else
+            {
+                Assert.Equal(4, panel.MeasuredRows);
+                Assert.True(WaitForThumbnail(last) > stretchedEdge);
+            }
 
-            window.SetRenderScaling(2);
+            int scale = adaptive ? 3 : 2;
+            window.SetRenderScaling(scale);
             BooruReviewTestPlatform.Resize(window, 1920);
             ContextGestures.Settle(window);
-            Assert.Equal(2, window.RenderScaling);
+            Assert.Equal(scale, window.RenderScaling);
             const int budgetEdge = 457; // floor(sqrt(32 MiB / (20 tiles * 8 bytes per crop slot pixel)))
             Assert.True(Math.Max(last.Bounds.Width, last.Bounds.Height) * window.RenderScaling > budgetEdge);
             Assert.Equal(budgetEdge, WaitForThumbnail(last, budgetEdge));
             Assert.Same(panel, view.TilePanel);
             Assert.Equal(2, harness.Previews.Requests);
             Assert.Single(harness.Search.Searches);
+
+            void ResizeViewport(double height)
+            {
+                var scroll = SidePanelDesignTests.ById<ScrollViewer>(view, "BooruResultScroll");
+                double chrome = window.ClientSize.Height - scroll.Viewport.Height;
+                window.PlatformImpl!.Resize(window.ClientSize.WithHeight(height + chrome), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                Assert.Equal(height, scroll.Viewport.Height, 1);
+            }
         }
         finally
         {
