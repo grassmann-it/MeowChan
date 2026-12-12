@@ -20,6 +20,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -163,7 +164,7 @@ public sealed class BooruMediaHostTests : IDisposable
             }.SaveConfig(temp.Path);
             WriteContentChoice(temp.Path);
             await SeedAsync(temp.Path);
-            MeowChan.Tests.Shared.BooruUiHarness harness = new();
+            BooruUiHarness harness = new();
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("123"))));
             harness.Queue.States["123"] = BooruLocalState.Loaded;
