@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -52,6 +53,8 @@ internal sealed partial class GalleryViewer
 
     private void InitializeAlbumDragControls(Panel actions)
     {
+        IconButtons.WithText(_albumDragSource, "plus");
+        IconButtons.WithText(_collectionDragSource, "search");
         actions.Children.Add(_albumDragSource);
         actions.Children.Add(_albumDrop);
         actions.Children.Add(_collectionDragSource);

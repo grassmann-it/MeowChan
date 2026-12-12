@@ -59,7 +59,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupEmptyState.IsCompact = true;
         DialogFooter.Fill(DialogFrameFooter, SetupAcceptButton, [SetupLaterButton], SetupStatus);
         CommandBindings.ShowIconBeforeText(SetupBrowseButton, "folder");
-        CommandBindings.ShowIconBeforeText(SetupCheckButton, "search");
+        CommandBindings.ShowIconBeforeText(SetupCheckButton, "check");
         CommandBindings.ShowIconBeforeText(SetupCancelCheckButton, "x-circle", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupLaterButton, "skip-forward", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupAcceptButton, "check", wrapLabel: true);

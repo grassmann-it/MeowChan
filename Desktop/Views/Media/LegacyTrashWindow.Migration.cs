@@ -25,8 +25,8 @@ internal sealed partial class LegacyTrashWindow
     private readonly ListBox _pending = CreateList();
     private readonly Button _switchList = Button("MediaTrashSwitchList", "legacyTrash.title");
     private readonly TextBlock _pendingHint = Line(text: Texts.T("mediaTrash.pendingHint"));
-    private readonly Button _keepPending = Button("MediaTrashKeepPending", "mediaTrash.keepOriginal");
-    private readonly Button _parkPending = Button("MediaTrashParkPending", "existingMediaTrash.action");
+    private readonly Button _keepPending = IconButtons.WithText(Button("MediaTrashKeepPending", "mediaTrash.keepOriginal"), "check");
+    private readonly Button _parkPending = IconButtons.WithText(Button("MediaTrashParkPending", "existingMediaTrash.action"), "trash-2");
     private bool _showPending;
 
     private void InitializeMigrationList()

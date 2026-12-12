@@ -1132,6 +1132,11 @@ public sealed class LegacyTrashWindowTests
             ListBox entries = Find<ListBox>(dialog, "LegacyTrashEntries");
             Button restore = Find<Button>(dialog, "LegacyTrashRestore");
             Button purge = Find<Button>(dialog, "MediaTrashPurgeSelected");
+            Assert.Equal("rotate-ccw", IconButtons.KeyOf(restore));
+            Assert.Equal("trash-2", IconButtons.KeyOf(purge));
+            Assert.Equal("trash-2", IconButtons.KeyOf(Find<Button>(dialog, "LegacyTrashPurge")));
+            Assert.Equal("refresh-cw", IconButtons.KeyOf(Find<Button>(dialog, "LegacyTrashRefresh")));
+            Assert.Null(IconButtons.KeyOf(Find<Button>(dialog, "LegacyTrashClose")));
 
             Bitmap shownBitmap = Assert.IsType<Bitmap>(dialog.CurrentPreviewBitmapForTests);
             Assert.Same(shownBitmap, image.Source);

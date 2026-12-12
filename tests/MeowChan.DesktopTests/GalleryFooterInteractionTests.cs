@@ -176,6 +176,8 @@ public sealed class GalleryFooterInteractionTests
                 var toolbar = Find<GalleryToolbarPanel>(viewer, "GalleryToolbar");
                 var album = Find<Button>(viewer, "GalleryAlbumDrag");
                 var collection = Find<Button>(viewer, "GalleryCollectionDrag");
+                Assert.Equal("plus", IconButtons.KeyOf(album));
+                Assert.Equal("search", IconButtons.KeyOf(collection));
                 Assert.True(collection.IsEffectivelyVisible);
                 double collectionWidth = collection.Bounds.Width;
                 Assert.True(collectionWidth > 0);
