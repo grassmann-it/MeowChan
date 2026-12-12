@@ -1996,7 +1996,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 MediaSidebarPlacement previousPlacement = page.PanelPlacement;
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
                 Settle(window, 1920, 900);
-                Control stageGrip = Assert.IsAssignableFrom<Control>(panel.BottomStageGrip);
+                Assert.Same(stageGrip, panel.BottomStageGrip);
                 Assert.True(stageGrip.IsEffectivelyEnabled && stageGrip.IsTabStop);
                 page.SetPanelLayoutLock(true, save: false);
                 Settle(window, 1920, 900);
@@ -2258,6 +2258,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
     internal static void CheckEndActions(Window window, Control tools)
     {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        BooruComponentDispatcher.DrainJobs();
         var buttons = tools.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Bounds.Width > 0)
             .Select(button => (Button: button, Center: button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value))
