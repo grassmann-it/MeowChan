@@ -126,6 +126,33 @@ public partial class MainWindow
         return new(groups, MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked && IsDownloadsWatcherTab));
     }
 
+    // A dock can temporarily take the room needed for either counter. Recompute from the
+    // profile on each resize so that closing the dock restores the user's column choices.
+    private void FitThreadCounters(double width)
+    {
+        if (width <= 0) return;
+        double room = width - 20; // vertical scrollbar
+        var columns = ThreadsDataGrid.Columns;
+        static bool Counter(DataGridColumn column) =>
+            column.SortMemberPath is nameof(ThreadRow.Queued) or nameof(ThreadRow.Active);
+        foreach (var column in columns.Where(c => c.IsVisible && !Counter(c)))
+        {
+            double required = column.Width.IsStar ? column.MinWidth :
+                column.Width.IsAbsolute ? column.Width.Value :
+                column.SortMemberPath == nameof(ThreadRow.Status) ? column.MaxWidth : column.ActualWidth;
+            room -= Math.Max(column.MinWidth, required);
+        }
+        foreach (var column in columns.Where(Counter).OrderBy(c => c.DisplayIndex))
+        {
+            string key = "ThreadsDataGrid." + column.SortMemberPath;
+            bool requested = WorkViewPolicy.ColumnVisible(WorkViewPolicy.DownloadColumnId("ThreadsDataGrid", column.SortMemberPath),
+                ConfiguredWorkView, _config.ColumnVisibility.TryGetValue(key, out bool visible) ? visible : null);
+            double required = Math.Max(column.MinWidth, column.Width.Value);
+            column.IsVisible = requested && room >= required;
+            if (column.IsVisible) room -= required;
+        }
+    }
+
     private LayoutMenuRow[] ReadDownloadColumns(string gridName)
     {
         DataGrid grid = WorkspaceControl<DataGrid>(gridName);
@@ -261,7 +288,7 @@ public partial class MainWindow
             {
                 string key = gridName + "." + column.SortMemberPath;
                 if (_config.ColumnWidths.TryGetValue(key, out double width))
-                    column.Width = new DataGridLength(width);
+                    column.Width = new DataGridLength(Math.Max(column.MinWidth, width));
                 else if (gridName == "ThreadsDataGrid" && column.SortMemberPath == nameof(ThreadRow.Completion))
                     column.Width = new DataGridLength(WorkViewDensity.DownloadCompletionWidth(ConfiguredWorkView));
                 else if (_defaultColumnWidths.TryGetValue(key, out DataGridLength defaultWidth))

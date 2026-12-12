@@ -48,6 +48,10 @@ public partial class MainWindow
         SizeChanged += OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged += OnWorkspaceBodySizeChanged;
         WorkspaceContentGrid.SizeChanged += OnWorkspaceContentSizeChanged;
+        ThreadsDataGrid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) FitThreadCounters(e.NewSize.Width);
+        };
         ThemeRuntime.FollowApplied(this, UpdateWorkspaceLayout);
         ActualThemeVariantChanged += OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged += OnDownloadsListHeaderSizeChanged;
@@ -296,7 +300,7 @@ public partial class MainWindow
                     if (modeChanged)
                     {
                         if (_config.ColumnWidths.TryGetValue(key, out double width) && double.IsFinite(width) && width >= 32)
-                            column.Width = new DataGridLength(width);
+                            column.Width = new DataGridLength(Math.Max(column.MinWidth, width));
                         else if (column.SortMemberPath == nameof(ThreadRow.Completion) && gridName == "ThreadsDataGrid")
                             column.Width = new DataGridLength(WorkViewDensity.DownloadCompletionWidth(view));
                         else if (_defaultColumnWidths.TryGetValue(key, out DataGridLength defaultWidth))
@@ -364,6 +368,14 @@ public partial class MainWindow
                     _ => null
                 };
                 if (key != null) column.Header = Texts.T(key);
+                if (grid == ThreadsDataGrid && column.SortMemberPath is nameof(ThreadRow.ThreadNumber) or nameof(ThreadRow.Queued) or nameof(ThreadRow.Active))
+                {
+                    // Reserve both header insets and the sort glyph, even for narrow saved R55 widths.
+                    TextBlock label = new() { Text = column.Header?.ToString(), FontSize = 13 };
+                    label.Measure(Size.Infinity);
+                    double minimum = column.SortMemberPath == nameof(ThreadRow.ThreadNumber) ? 112 : 96;
+                    column.MinWidth = Math.Max(minimum, Math.Ceiling(label.DesiredSize.Width) + 44);
+                }
             }
         }
         LocalizeDownloadsIntake();
@@ -378,6 +390,7 @@ public partial class MainWindow
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
+        FitThreadCounters(ThreadsDataGrid.Bounds.Width);
         LocalizeDownloadsColumnsButton();
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);

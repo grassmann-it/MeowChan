@@ -55,7 +55,7 @@ public partial class MainWindow
                 string key = name + "." + column.SortMemberPath;
                 _defaultColumnWidths[key] = column.Width;
                 if (_config.ColumnWidths.TryGetValue(key, out double width) && double.IsFinite(width) && width >= 32)
-                    column.Width = new DataGridLength(width);
+                    column.Width = new DataGridLength(Math.Max(column.MinWidth, width));
                 column.PropertyChanged += OnDownloadColumnWidthChanged;
             }
         }

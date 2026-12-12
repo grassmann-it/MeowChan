@@ -525,7 +525,7 @@
 
 
                             <!-- Thread ID Column -->
-                            <DataGridTemplateColumn Header="Thread ID" Width="96" SortMemberPath="ThreadNumber">
+                            <DataGridTemplateColumn Header="Thread ID" Width="112" MinWidth="112" SortMemberPath="ThreadNumber">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <TextBlock VerticalAlignment="Center" TextAlignment="Right" Classes="tnum" Text="{Binding ThreadId}" TextTrimming="CharacterEllipsis" />
@@ -592,14 +592,14 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Queued" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" Width="54" SortMemberPath="Queued">
+                            <DataGridTemplateColumn Header="Queued" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" Width="96" MinWidth="96" SortMemberPath="Queued">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <TextBlock VerticalAlignment="Center" HorizontalAlignment="Right" Classes="tnum" Text="{Binding QueuedDisplay}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Active" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" Width="54" SortMemberPath="Active">
+                            <DataGridTemplateColumn Header="Active" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" Width="96" MinWidth="96" SortMemberPath="Active">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <TextBlock VerticalAlignment="Center" HorizontalAlignment="Right" Classes="tnum" Text="{Binding ActiveDisplay}" />

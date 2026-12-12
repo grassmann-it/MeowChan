@@ -57,10 +57,13 @@ public sealed class DownloadsLayoutPolishTests
         XElement transferStack = transfer.Descendants(A + "StackPanel").First();
         Assert.Equal("{StaticResource Workspace.Space.2}", (string?)transferStack.Attribute("Spacing"));
 
+        XElement threadId = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "ThreadNumber");
+        Assert.Equal("112", (string?)threadId.Attribute("MinWidth"));
         foreach (string countSort in new[] { "Queued", "Active" })
         {
             XElement column = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == countSort);
-            Assert.Equal("54", (string?)column.Attribute("Width")); // The INT-R52 narrow table budget.
+            Assert.Equal("96", (string?)column.Attribute("Width"));
+            Assert.Equal("96", (string?)column.Attribute("MinWidth"));
             Assert.Equal("{StaticResource Downloads.Table.NumericHeading}", (string?)column.Attribute("HeaderTemplate"));
             XElement cellText = Assert.Single(column.Descendants(A + "TextBlock"));
             Assert.Equal("Right", (string?)cellText.Attribute("HorizontalAlignment"));
@@ -71,6 +74,8 @@ public sealed class DownloadsLayoutPolishTests
 
     [Theory]
     [InlineData("en", 1920)]
+    [InlineData("en", 1380)]
+    [InlineData("de", 1920)]
     [InlineData("de", 1380)]
     public void PausedStatusGrowsIntoSpaceFromTheTitleColumn(string language, double width) =>
         DownloadWindowFixture.Run(fixture =>
@@ -109,12 +114,14 @@ public sealed class DownloadsLayoutPolishTests
             TextBlock heading = Assert.Single(header.GetVisualDescendants().OfType<TextBlock>(),
                 text => Equals(text.Text, column.Header));
             Assert.Equal(TextAlignment.Right, heading.TextAlignment);
+            Assert.All(heading.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
             Control cell = Assert.IsAssignableFrom<Control>(column.GetCellContent(row.DataContext!));
             TextBlock value = cell as TextBlock
                 ?? cell.GetVisualDescendants().OfType<TextBlock>().Last(text => text.Classes.Contains("tnum"));
             double valueRight = value.TranslatePoint(new Point(value.Bounds.Width, 0), grid)!.Value.X;
             double headingRight = heading.TranslatePoint(new Point(heading.Bounds.Width, 0), grid)!.Value.X;
             Assert.InRange(headingRight, valueRight - 1, valueRight + 1);
+            Assert.InRange(valueRight, 0, grid.Bounds.Width);
         }
     });
 
