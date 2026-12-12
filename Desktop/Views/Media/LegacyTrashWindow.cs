@@ -167,14 +167,23 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             Children = { detailScroll, entryActions }
         };
         Grid listHost = new() { Children = { _entries, _pending, _emptyState } };
+        StackPanel summary = new() { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } };
         Grid.SetRow(listHost, 1);
         Grid.SetRow(_detailCard, 2);
         Grid body = new()
         {
             RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), _detailRow },
             RowSpacing = WorkspaceMetrics.Space8,
-            Children = { new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } }, listHost, _detailCard }
+            Children = { summary, listHost, _detailCard }
         };
+        void FitDetailRow()
+        {
+            double available = body.Bounds.Height - summary.Bounds.Height - 2 * body.RowSpacing - 3 * WorkspaceMetrics.InputHeight;
+            _detailRow.MaxHeight = _largePreview && body.Bounds.Height > 0 ? Math.Clamp(available, 0, 280) : double.PositiveInfinity;
+        }
+        SizeChanged += (_, _) => FitDetailRow();
+        body.SizeChanged += (_, _) => FitDetailRow();
+        summary.SizeChanged += (_, _) => FitDetailRow();
         DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(
             _close, [_cancelRestore], status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), DialogFrame.ErrorStrip(_error),
             fillBody: true), modal: true);
@@ -249,10 +258,13 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         }
         _pendingHint.IsVisible = _showPending && _pending.SelectedItem != null;
         _detailCard.IsVisible = entry != null || _purgeUnavailable.IsVisible || _pendingHint.IsVisible;
-        _detailRow.Height = _detailCard.IsVisible ? GridLength.Star : new GridLength(0);
+        UpdateDetailRow();
         UpdatePreviewForSelection(entry);
         UpdateActions();
     }
+
+    private void UpdateDetailRow() => _detailRow.Height = !_detailCard.IsVisible ? new GridLength(0)
+        : _largePreview ? GridLength.Auto : GridLength.Star;
 
     private void UpdateActions()
     {

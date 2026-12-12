@@ -30,6 +30,11 @@ internal sealed partial class LegacyTrashWindow
 {
     private const double DefaultPreviewWidthDip = 128;
     private const double DefaultPreviewHeightDip = 96;
+    private const double LargePreviewWidthDip = 200;
+    private const double LargePreviewHeightDip = 150;
+    private const double LargePreviewWindowWidth = 640;
+    private const double LargePreviewWindowHeight = 560;
+    private bool _largePreview;
     private const double CompactPreviewWidthDip = 96;
     private const double CompactPreviewHeightDip = 72;
     private const double CompactPreviewWindowWidth = 540;
@@ -83,6 +88,7 @@ internal sealed partial class LegacyTrashWindow
     {
         Name = "LegacyTrashPreviewImage",
         Stretch = Stretch.Uniform,
+        StretchDirection = StretchDirection.DownOnly,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
         Focusable = false,
@@ -184,10 +190,10 @@ internal sealed partial class LegacyTrashWindow
         bool stacked = width > 0 && width < NarrowStackWindowWidth;
         double height = ClientSize.Height > 0 ? ClientSize.Height : Height;
         bool compact = (width > 0 && width < CompactPreviewWindowWidth) || (height > 0 && height < 510);
-        double previewWidth = compact ? CompactPreviewWidthDip : DefaultPreviewWidthDip;
-        double previewHeight = compact ? CompactPreviewHeightDip : DefaultPreviewHeightDip;
-        _previewHost.Width = previewWidth;
-        _previewHost.Height = previewHeight;
+        _largePreview = width >= LargePreviewWindowWidth && height >= LargePreviewWindowHeight;
+        _previewHost.Width = _largePreview ? LargePreviewWidthDip : compact ? CompactPreviewWidthDip : DefaultPreviewWidthDip;
+        _previewHost.Height = _largePreview ? LargePreviewHeightDip : compact ? CompactPreviewHeightDip : DefaultPreviewHeightDip;
+        UpdateDetailRow();
         if (stacked)
         {
             _detailHeader.ColumnDefinitions = new ColumnDefinitions("*");

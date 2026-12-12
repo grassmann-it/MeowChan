@@ -1222,6 +1222,61 @@ public sealed class LegacyTrashWindowTests
         finally { owner.Close(); }
     });
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(40)]
+    public void ParkedPreviewChangesSizeWithoutReplacingItsBitmapOrClippingActions(int count) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using var temp = new TempDirectory();
+            var parked = ParkedEntryOnDisk(temp.Path, "small.png", EncodeTestPng(48, 36, SKColors.SteelBlue));
+            LegacyTrashEntry[] rows = [parked, .. Enumerable.Range(1, count - 1).Select(_ => parked with { Id = Guid.NewGuid() })];
+            Window owner = OpenOwner();
+            using var dialog = new LegacyTrashWindow(ReadOnly(() => rows)) { Width = 760, Height = 640, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                Task shown = dialog.ShowDialog(owner);
+                var list = Find<ListBox>(dialog, "LegacyTrashEntries");
+                await BooruTestSupport.WaitAsync(() => list.ItemCount == count, "trash rows loaded");
+                list.SelectedItem = parked;
+                await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
+                    "small image decoded");
+                Bitmap bitmap = Assert.IsType<Bitmap>(dialog.CurrentPreviewBitmapForTests);
+                var preview = Find<Border>(dialog, "LegacyTrashPreview");
+                var image = Find<Image>(dialog, "LegacyTrashPreviewImage");
+                var detailScroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
+                var expander = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+                var restore = Find<Button>(dialog, "LegacyTrashRestore");
+                var purge = Find<Button>(dialog, "MediaTrashPurgeSelected");
+                foreach (var (width, height, expectedWidth, expectedHeight) in new[]
+                {
+                    (760, 640, 200, 150), (639, 560, 128, 96), (640, 559, 128, 96), (640, 560, 200, 150),
+                    (480, 400, 96, 72)
+                })
+                {
+                    dialog.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+                    ContextGestures.Settle(dialog);
+                    Assert.Equal(new Size(expectedWidth, expectedHeight), preview.Bounds.Size);
+                    Assert.Same(bitmap, dialog.CurrentPreviewBitmapForTests);
+                    Assert.True(image.Bounds.Width <= bitmap.Size.Width && image.Bounds.Height <= bitmap.Size.Height);
+                    var row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+                    Assert.True(list.Bounds.Height >= 3 * row.Bounds.Height);
+                    expander.BringIntoView();
+                    ContextGestures.Settle(dialog);
+                    Assert.True(InDialog(detailScroll).Contains(InDialog(expander)));
+                    Assert.True(InDialog(restore).Top >= InDialog(detailScroll).Bottom);
+                    Assert.True(new Rect(dialog.ClientSize).Contains(InDialog(restore)));
+                    Assert.True(new Rect(dialog.ClientSize).Contains(InDialog(purge)));
+                }
+                Click(Find<Button>(dialog, "LegacyTrashClose"));
+                await shown;
+
+                Rect InDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);
+            }
+            finally { owner.Close(); }
+        });
+
     [Fact]
     public void ProtectedTrashPreviewsNeverOpenThePayloadAndRecheckPrivacyLive() =>
         HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
