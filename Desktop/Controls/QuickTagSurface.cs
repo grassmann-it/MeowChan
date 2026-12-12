@@ -1760,7 +1760,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             if (!await Guard(() => _session.AddAsync(name, token), "tags.quick.add")
                 || _disposed || token.IsCancellationRequested || _session.Status.IsError
                 || !ReferenceEquals(target, _session.Target)) return false;
-            if (string.Equals(_input.DraftText, name, StringComparison.Ordinal)) _input.Text = string.Empty;
+            if (string.Equals(_input.DraftText, name, StringComparison.Ordinal))
+            {
+                _input.Text = string.Empty;
+                if (_input.Editor() is { } editor && editor.Text == name) editor.Text = string.Empty;
+            }
         }
         if (thenNext) NavigationRequested?.Invoke(QuickTagNavigation.Next);
         return true;

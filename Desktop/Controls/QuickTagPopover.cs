@@ -174,6 +174,8 @@ internal sealed class QuickTagPopover
         double.IsNaN(hostWidth) || double.IsInfinity(hostWidth) || hostWidth <= 0 ? Width : Math.Min(Width, Math.Max(MinimumWidth, hostWidth - 2 * HostMargin));
     /// <summary>Height bound when the host size is unavailable.</summary>
     internal const double FallbackMaximumHeight = 520;
+    // Keep the rating and footer in place while the tag field and both empty states load.
+    private const double DecisionEditorHeight = 400;
     private static readonly TimeSpan GuardInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly Flyout _flyout = CreateFlyout(IsCompositionKey);
@@ -683,6 +685,8 @@ internal sealed class QuickTagPopover
     {
         _frame.Width = WidthFor(size.Width);
         _frame.MaxHeight = size.Height > 2 * HostMargin ? size.Height - 2 * HostMargin : FallbackMaximumHeight;
+        if (_options.ReadTargetAsync != null && _decisionRow != null)
+            _frame.MinHeight = Math.Min(DecisionEditorHeight, _frame.MaxHeight);
     }
 
     private void OnSessionUpdated() => CheckCurrent();
