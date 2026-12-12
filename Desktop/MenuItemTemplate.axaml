@@ -94,7 +94,7 @@
                             <Border Margin="8" Padding="{DynamicResource MenuFlyoutPadding}"
                                     MinWidth="{DynamicResource MenuFlyoutMinWidth}" MaxWidth="{DynamicResource MenuFlyoutMaxWidth}"
                                     MinHeight="{DynamicResource MenuFlyoutMinHeight}" MaxHeight="{DynamicResource MenuFlyoutMaxHeight}"
-                                    Background="{DynamicResource MenuFlyoutBackground}" BorderBrush="{DynamicResource MenuFlyoutBorderBrush}"
+                                    Background="{DynamicResource MenuFlyoutBackground}" BorderBrush="{DynamicResource Workspace.Elevation.E4.Contour}"
                                     BorderThickness="{DynamicResource MenuFlyoutBorderThickness}" BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}"
                                     CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
                                 <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" HorizontalScrollBarVisibility="Disabled"
@@ -184,14 +184,12 @@
                         <Popup
                             Name="PART_Popup"
                             MinWidth="{Binding $parent[MenuItem].Bounds.Width}"
-                            HorizontalOffset="-8"
                             InheritsTransform="True"
                             IsLightDismissEnabled="True"
                             IsOpen="{TemplateBinding IsSubMenuOpen,Mode=TwoWay}"
                             OverlayInputPassThroughElement="{Binding $parent[Menu]}"
-                            Placement="BottomEdgeAlignedLeft"
-                            ShouldUseOverlayLayer="True" PlacementConstraintAdjustment="FlipY,SlideX,SlideY,ResizeX,ResizeY"
-                            VerticalOffset="-4"
+                            Placement="Custom" CustomPopupPlacementCallback="{x:Static controls:MenuLayout.PlaceInWindow}"
+                            ShouldUseOverlayLayer="True"
                             WindowManagerAddShadowHint="False">
                             <Border
                                 MinWidth="{DynamicResource MenuFlyoutMinWidth}"
@@ -202,7 +200,7 @@
                                 Padding="{DynamicResource MenuFlyoutPadding}"
                                 HorizontalAlignment="Stretch"
                                 Background="{DynamicResource MenuFlyoutBackground}"
-                                BorderBrush="{DynamicResource MenuFlyoutBorderBrush}"
+                                BorderBrush="{DynamicResource Workspace.Elevation.E4.Contour}"
                                 BorderThickness="{DynamicResource MenuFlyoutBorderThickness}"
                                 BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}"
                                 CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">

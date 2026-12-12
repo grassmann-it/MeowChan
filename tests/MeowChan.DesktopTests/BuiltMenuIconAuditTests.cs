@@ -1,7 +1,9 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -144,7 +146,15 @@ public sealed class BuiltMenuIconAuditTests
         MenuItem theme = Assert.Single(appMenu.Items.OfType<MenuItem>(),
             row => ControlAutomationPeer.CreatePeerForElement(row)?.GetAutomationId() == "ThemeMenuItem");
         Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+        window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
         appMenu.IsSubMenuOpen = true;
+        ContextGestures.Settle(window);
+        Popup appPopup = Assert.Single(appMenu.GetVisualDescendants().OfType<Popup>(), popup => popup.Name == "PART_Popup");
+        Border appFrame = Assert.IsType<Border>(appPopup.Child);
+        Rect popupBounds = new(appFrame.TranslatePoint(default, window)!.Value, appFrame.Bounds.Size);
+        Assert.True(new Rect(window.ClientSize).Contains(popupBounds), $"App menu {popupBounds}");
+        ScrollViewer appScroll = Assert.IsType<ScrollViewer>(appFrame.Child);
+        Assert.True(appScroll.Extent.Height <= appScroll.Viewport.Height + 1);
         AssertThemeAction("sun", "Switch to light theme");
 
         Avalonia.Application.Current!.RequestedThemeVariant = ThemeVariant.Light;

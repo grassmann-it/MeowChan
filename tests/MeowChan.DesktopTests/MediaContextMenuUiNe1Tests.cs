@@ -103,8 +103,8 @@ public sealed class MediaContextMenuUiNe1Tests
 
                                 double expectedCap = WorkspaceMetrics.MenuFlyoutMaxHeight(window.ClientSize.Height);
                                 Assert.Equal(expectedCap, menu.MaxHeight);
-                                Assert.True(menu.Bounds.Height <= window.ClientSize.Height * WorkspaceMetrics.MenuFlyoutMaxWindowHeightRatio + 1,
-                                    $"{language}/{theme} at {windowHeight}px: menu height {menu.Bounds.Height:0.#} exceeds 70% ({expectedCap:0.#}).");
+                                Assert.True(menu.Bounds.Height <= expectedCap + 1,
+                                    $"{language}/{theme} at {windowHeight}px: menu height {menu.Bounds.Height:0.#} exceeds the window margin limit ({expectedCap:0.#}).");
 
                                 MenuItem[] topItems = menu.Items.OfType<MenuItem>().ToArray();
                                 foreach (string movedId in BulkItemIds)
@@ -257,8 +257,8 @@ public sealed class MediaContextMenuUiNe1Tests
                                 ContextGestures.Settle(window);
                                 Assert.Contains(looseMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.unavailable"));
                                 Assert.Equal(expectedCap, looseMenu.MaxHeight);
-                                Assert.True(looseMenu.Bounds.Height <= window.ClientSize.Height * WorkspaceMetrics.MenuFlyoutMaxWindowHeightRatio + 1,
-                                    $"Loose tile {theme} at {windowHeight}px: height {looseMenu.Bounds.Height:0.#} exceeds 70% ({expectedCap:0.#}).");
+                                Assert.True(looseMenu.Bounds.Height <= expectedCap + 1,
+                                    $"Loose tile {theme} at {windowHeight}px: height {looseMenu.Bounds.Height:0.#} exceeds the window margin limit ({expectedCap:0.#}).");
                             }
                             finally
                             {
@@ -285,8 +285,8 @@ public sealed class MediaContextMenuUiNe1Tests
                                 Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.compare"));
                                 Assert.DoesNotContain(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.compare"));
                                 Assert.Equal(expectedCap, pairMenu.MaxHeight);
-                                Assert.True(pairMenu.Bounds.Height <= window.ClientSize.Height * WorkspaceMetrics.MenuFlyoutMaxWindowHeightRatio + 1,
-                                    $"Two-tile selection {theme} at {windowHeight}px: height {pairMenu.Bounds.Height:0.#} exceeds 70% ({expectedCap:0.#}).");
+                                Assert.True(pairMenu.Bounds.Height <= expectedCap + 1,
+                                    $"Two-tile selection {theme} at {windowHeight}px: height {pairMenu.Bounds.Height:0.#} exceeds the window margin limit ({expectedCap:0.#}).");
                             }
                             finally
                             {

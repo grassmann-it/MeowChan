@@ -143,11 +143,14 @@ internal static class MediaMenuBuilder
         if (command != null)
             item = CommandBindings.CreateMenuItem(command, Execute, CanExecute,
                 () => executable ? liveBlockedReason?.Invoke() : entry.Reason ?? MediaMenuReasons.Unavailable,
-                () => entry.Label, entry.CommandId != null && entry.ShowShortcut);
+                () => entry.Label, entry.CommandId != null && entry.ShowShortcut, keyContext: null,
+                state: entry.Action == MediaMenuAction.Favorite ? () => entry.Checked == true ? "marked" : "unmarked" : null);
         else
         {
-            item = new MenuItem { Header = entry.Label, Command = new DelegateCommand(Execute, CanExecute), IsEnabled = CanExecute() };
+            item = new MenuItem { Header = CommandBindings.LiteralMenuHeader(entry.Label), Command = new DelegateCommand(Execute, CanExecute), IsEnabled = CanExecute() };
             if (entry.Icon != null) item.Icon = CommandBindings.IconFromKey(entry.Icon);
+            if (entry.Action == MediaMenuAction.Favorite)
+                item.Icon = CommandBindings.IconFromKey(entry.Checked == true ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart);
             AutomationProperties.SetName(item, entry.Label);
             if (!executable) AutomationProperties.SetHelpText(item, entry.Reason ?? MediaMenuReasons.Unavailable);
             ToolTip.SetTip(item, executable ? entry.Label : entry.Label + " · " + (entry.Reason ?? MediaMenuReasons.Unavailable));
@@ -157,9 +160,7 @@ internal static class MediaMenuBuilder
         item.Click += (_, _) => RetireIfStale(session);
         // A disabled item must still say why, so its tooltip is shown on the disabled control as well.
         ToolTip.SetShowOnDisabled(item, true);
-        if (entry.Action == MediaMenuAction.Favorite)
-            item.Icon = CommandBindings.IconFromKey(entry.Checked == true ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart);
-        else if (entry.Checked is { } isChecked)
+        if (entry.Action != MediaMenuAction.Favorite && entry.Checked is { } isChecked)
         {
             item.ToggleType = MenuItemToggleType.CheckBox;
             item.IsChecked = isChecked;

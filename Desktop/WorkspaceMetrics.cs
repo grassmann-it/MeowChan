@@ -67,13 +67,10 @@ public static class WorkspaceMetrics
     /// resource in WorkspaceStyles.axaml; a test keeps both equal.</summary>
     public const double MenuFlyoutMaxWidth = 480;
 
-    /// <summary>Maximum share of the host window's height a popup menu may occupy (UI-Ne1).</summary>
-    public const double MenuFlyoutMaxWindowHeightRatio = 0.70;
-
-    /// <summary>Maximum popup menu height in dip for a host window of <paramref name="windowHeight"/> dip (at most 70 %).</summary>
+    /// <summary>Maximum popup menu height, leaving eight DIP at each window edge.</summary>
     public static double MenuFlyoutMaxHeight(double windowHeight) =>
         windowHeight > 0 && !double.IsNaN(windowHeight) && !double.IsInfinity(windowHeight)
-            ? Math.Floor(windowHeight * MenuFlyoutMaxWindowHeightRatio)
+            ? Math.Max(0, Math.Floor(windowHeight - Space16))
             : double.PositiveInfinity;
 
     /// <summary>Fixed window, panel and footer clearance for the in-window toast stack, in DIP.</summary>

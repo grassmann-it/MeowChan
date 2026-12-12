@@ -25,6 +25,21 @@ public sealed class BooruSearchOverflowTests
 {
     private static readonly char[] Ratings = ['g', 's', 'q', 'e'];
 
+    [Fact]
+    public void SearchMenuFitsTheWindowWithoutScrolling() => WithPage(1380, (window, page, _) =>
+    {
+        window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+        Settle(window);
+        Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        MenuFlyout menu = Open(window, filter);
+        var presenter = Assert.IsType<MenuFlyoutPresenter>(PopupContentAssertions.Opened<MenuFlyoutPresenter>(window, filter));
+        Rect bounds = new(presenter.TranslatePoint(default, window)!.Value, presenter.Bounds.Size);
+        Assert.True(new Rect(window.ClientSize).Contains(bounds), $"Booru search menu {bounds}");
+        var scroll = Assert.Single(presenter.GetVisualDescendants().OfType<ScrollViewer>());
+        Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1);
+        menu.Hide();
+    }, sixSources: true);
+
     [Theory]
     [InlineData(800)]
     [InlineData(950)]

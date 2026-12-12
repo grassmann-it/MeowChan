@@ -106,13 +106,18 @@ public sealed class ScreenshotFixGeometryTests
         => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        MediaMenuFacts facts = new(MediaMenuSurface.MediaPage, null) { Favorite = isFavorite ? MediaMenuFavorite.On : MediaMenuFavorite.Off };
-        MediaMenuSession session = new(MediaMenuSurface.MediaPage, null, () => true);
-        ContextMenu menu = MediaMenuBuilder.Build(session, MediaMenuComposition.Compose(facts),
-            new Dictionary<MediaMenuAction, Func<Task>>(), action => action());
-        MenuItem heart = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "favorites.toggle"));
-        Assert.Equal(MenuItemToggleType.None, heart.ToggleType);
-        Assert.Equal(glyph, MenuIcons.KeyOf(heart));
+        foreach (MediaMenuSurface surface in Enum.GetValues<MediaMenuSurface>())
+        {
+            MediaMenuFacts facts = new(surface, null) { Favorite = isFavorite ? MediaMenuFavorite.On : MediaMenuFavorite.Off };
+            MediaMenuSession session = new(surface, null, () => true);
+            ContextMenu menu = MediaMenuBuilder.Build(session, MediaMenuComposition.Compose(facts),
+                new Dictionary<MediaMenuAction, Func<Task>>(), action => action());
+            MenuItem heart = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "favorites.toggle"));
+            Assert.Equal(MenuItemToggleType.None, heart.ToggleType);
+            Assert.Equal(glyph, MenuIcons.KeyOf(heart));
+            CommandBindings.Refresh(heart);
+            Assert.Equal(glyph, MenuIcons.KeyOf(heart));
+        }
     });
 
     [Fact]

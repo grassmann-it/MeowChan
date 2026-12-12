@@ -11,7 +11,7 @@
         <Setter Property="Margin" Value="0,4" />
         <Setter Property="Padding" Value="4" />
         <Setter Property="Background" Value="{DynamicResource ComboBoxPopupBackground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxPopupBorderBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
         <Setter Property="BorderThickness" Value="{DynamicResource ComboBoxPopupBorderThickness}" />
         <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Elevation.E4.Shadow}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />

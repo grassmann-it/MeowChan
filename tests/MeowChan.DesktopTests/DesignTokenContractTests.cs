@@ -36,7 +36,7 @@ public sealed class DesignTokenContractTests
         Assert.Equal(24d, elevation.E4ShadowSpec.Blur);
         Assert.Equal(48d, elevation.E5ShadowSpec.Blur);
         Assert.Equal(115, elevation.E5Scrim.A);
-        Assert.Equal(light ? 0 : 36, elevation.E4Contour.A);
+        Assert.Equal(0, elevation.E4Contour.A);
         Assert.True(ThemeTokenResolver.Resolve(null, theme).Accepted);
     }
 

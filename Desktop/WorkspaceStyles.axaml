@@ -1899,7 +1899,10 @@
     </Style>
     <Style Selector="Menu"><Setter Property="ItemContainerTheme" Value="{DynamicResource Workspace.TopLevelMenuItem}" /></Style>
     <!-- CM1: every popup menu measures to its widest row (MenuLayout); both kinds of popup menu, from code and from XAML, take part. -->
-    <Style Selector="ContextMenu, MenuFlyoutPresenter"><Setter Property="controls:MenuLayout.IsManaged" Value="True" /></Style>
+    <Style Selector="ContextMenu, MenuFlyoutPresenter">
+        <Setter Property="controls:MenuLayout.IsManaged" Value="True" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E4.Contour}" />
+    </Style>
     <Style Selector="ContextMenu">
         <Setter Property="PlacementConstraintAdjustment" Value="FlipY,SlideX,SlideY,ResizeX,ResizeY" />
         <Setter Property="WindowManagerAddShadowHint" Value="False" />

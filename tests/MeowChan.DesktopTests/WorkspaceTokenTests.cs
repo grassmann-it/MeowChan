@@ -123,11 +123,10 @@ public sealed class WorkspaceTokenTests
             double.Parse(Entry(Root(), "MenuFlyoutMaxWidth").Value, CultureInfo.InvariantCulture));
 
     [Fact]
-    public void MenuFlyoutMaxHeightFollowsTheSeventyPercentWindowBudget()
+    public void MenuFlyoutMaxHeightReservesEightDipAtBothWindowEdges()
     {
-        Assert.Equal(0.70, WorkspaceMetrics.MenuFlyoutMaxWindowHeightRatio);
-        Assert.Equal(560, WorkspaceMetrics.MenuFlyoutMaxHeight(800));
-        Assert.Equal(644, WorkspaceMetrics.MenuFlyoutMaxHeight(920));
+        Assert.Equal(784, WorkspaceMetrics.MenuFlyoutMaxHeight(800));
+        Assert.Equal(904, WorkspaceMetrics.MenuFlyoutMaxHeight(920));
         Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(0)));
         Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(-1)));
         Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(double.NaN)));

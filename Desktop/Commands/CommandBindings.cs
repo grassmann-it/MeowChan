@@ -106,10 +106,10 @@ public static class CommandBindings
         CreateMenuItem(id, execute, canExecute, unavailableReason, label, showShortcut, null);
 
     internal static MenuItem CreateMenuItem(string id, Action execute, Func<bool>? canExecute,
-        Func<string?>? unavailableReason, Func<string>? label, bool showShortcut, string? keyContext)
+        Func<string?>? unavailableReason, Func<string>? label, bool showShortcut, string? keyContext, Func<string>? state = null)
     {
         var item = new MenuItem { Command = new DelegateCommand(execute, canExecute) };
-        Apply(item, id, unavailableReason, label, showShortcut, keyContext);
+        Apply(item, id, unavailableReason, label, showShortcut, keyContext, state);
         item.IsEnabled = canExecute?.Invoke() ?? true;
         return item;
     }

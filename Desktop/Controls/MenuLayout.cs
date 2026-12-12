@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
@@ -93,6 +94,23 @@ internal sealed class MenuLayout : AvaloniaObject
     internal const double MinimumShortcutGap = 24;
     internal const double ChipColumn = 24;
     internal const double ColumnGap = WorkspaceMetrics.Space8;
+    public static readonly CustomPopupPlacementCallback PlaceInWindow = placement =>
+    {
+        if (placement.Target is not Control target || HostTopLevel(target) is not { } window) return;
+        Rect bounds = ViewportToolTip.OverlayArea(window).Deflate(new Thickness(WorkspaceMetrics.Space8));
+        Rect anchor = placement.AnchorRectangle;
+        Size size = placement.PopupSize.Deflate(placement.Deflate);
+        double x = Math.Clamp(anchor.Right - size.Width, bounds.Left, Math.Max(bounds.Left, bounds.Right - size.Width));
+        double y = anchor.Bottom;
+        if (y + size.Height > bounds.Bottom && anchor.Top - size.Height >= bounds.Top)
+            y = anchor.Top - size.Height;
+        y = Math.Clamp(y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - size.Height));
+
+        placement.Anchor = PopupAnchor.BottomRight;
+        placement.Gravity = PopupGravity.BottomLeft;
+        placement.ConstraintAdjustment = PopupPositionerConstraintAdjustment.None;
+        placement.Offset = new Point(x - anchor.Right + size.Width, y - anchor.Bottom);
+    };
     internal const double RowInset = WorkspaceMetrics.SectionInset;
     internal const double SettingHeight = 40;
     internal const double SettingControlWidth = 144;
@@ -292,7 +310,7 @@ internal sealed class MenuLayout : AvaloniaObject
     {
         if (e.NewValue is not true || States.TryGetValue(menu, out _)) return;
         States.Add(menu, new State());
-        if (menu is ContextMenu)
+        if (menu is ContextMenu or MenuFlyoutPresenter)
         {
             menu.AttachedToLogicalTree += (_, _) => UseOverlay();
             UseOverlay();
@@ -300,7 +318,8 @@ internal sealed class MenuLayout : AvaloniaObject
 
         void UseOverlay()
         {
-            if (menu.GetLogicalParent() is Popup popup && popup.PlacementTarget is not NativeControlHost)
+            if (menu.GetLogicalParent() is Popup popup && popup.PlacementTarget is not NativeControlHost
+                && (menu is ContextMenu || popup.Placement == PlacementMode.Custom))
                 popup.ShouldUseOverlayLayer = true;
         }
         bool subscribed = false;
@@ -343,7 +362,7 @@ internal sealed class MenuLayout : AvaloniaObject
         double hostHeight = HostWindowHeight(menu, anchor);
         if (hostHeight <= 0) return;
         bool media = menu.Classes.Contains("media-action-menu");
-        double cap = media ? Math.Max(0, hostHeight - WorkspaceMetrics.Space16) : WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
+        double cap = WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
         menu.Classes.Set("compact-menu-rows", media && menu.ItemCount * WorkspaceMetrics.InputHeight > cap);
         if (double.IsFinite(cap)) menu.MaxHeight = cap;
     }

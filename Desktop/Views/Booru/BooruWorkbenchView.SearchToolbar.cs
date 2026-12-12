@@ -143,7 +143,8 @@ internal sealed partial class BooruWorkbenchView
         CommandBindings.EnsureIconBeforeText(_alternateSubmit, CommandCatalog.Get(AlternateSubmitCommand).Icon);
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
 
-        MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, OverlayInputPassThroughElement = _searchOverflow };
+        MenuFlyout menu = new() { Placement = PlacementMode.Custom, CustomPopupPlacementCallback = MenuLayout.PlaceInWindow,
+            OverlayInputPassThroughElement = _searchOverflow };
         PopupToggle.BindFlyout(_searchOverflow, menu);
         _searchOverflow.Focusable = true;
         bool pointerActivation = false;

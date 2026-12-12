@@ -17,7 +17,7 @@
             <BoxShadows x:Key="Workspace.Elevation.E4.Shadow">0 8 24 0 #66000000</BoxShadows>
             <BoxShadows x:Key="Workspace.Elevation.E5.Shadow">0 16 48 0 #73000000</BoxShadows>
             <SolidColorBrush x:Key="Workspace.Elevation.E5.Scrim">#73000000</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E4.Contour">#24ECECEE</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E4.Contour">#00000000</SolidColorBrush>
             <!-- Text hierarchy and hairline roles derived from primary text (8% subtle, 14% strong). -->
             <SolidColorBrush x:Key="Workspace.TextRole.Primary">#ECECEE</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#A9A9B2</SolidColorBrush>
