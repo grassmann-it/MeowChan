@@ -197,6 +197,8 @@ public sealed class MediaTrashWorkflowTests
         Assert.Empty(await host.ReadLegacyTrashAsync());
 
         Click(window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!);
+        await BooruTestSupport.WaitAsync(() => window.GetVisualDescendants().OfType<DataGrid>()
+            .Any(grid => grid.Name == "SessionFeedbackGrid" && grid.IsEffectivelyVisible), "expanded diagnostics for the failed move");
         var grid = Find<DataGrid>(window, "SessionFeedbackGrid");
         var entry = Assert.IsType<SessionFeedback>(grid.SelectedItem);
         Assert.Equal(MainWindow.MediaTrashMoveFailureOperation, entry.Operation);
@@ -798,6 +800,7 @@ public sealed class MediaTrashWorkflowTests
     [InlineData("source")]
     [InlineData("unreadable")]
     [InlineData("backup")]
+    [InlineData("repaired")]
     [InlineData("archive")]
     [InlineData("stage")]
     public async Task ASecondKnownProfileWarnsBeforeDeletionWithoutChangingThatProfile(string kind)
@@ -822,14 +825,14 @@ public sealed class MediaTrashWorkflowTests
         {
             new Config { DownloadPath = kind is "download" or "backup" ? host.Config.DownloadPath : otherDownloads }
                 .SaveConfig(foreign);
-            if (kind == "backup")
+            if (kind is "backup" or "repaired")
             {
                 File.Copy(settings, settings + ".bak", overwrite: true);
-                await File.WriteAllTextAsync(settings, System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    DownloadPath = otherDownloads,
-                    MaxParallelDownloads = "invalid"
-                }));
+                // Only numeric settings are repaired. A bad boolean still requires the backup.
+                var primary = kind == "backup"
+                    ? new JsonObject { ["DownloadPath"] = otherDownloads, ["DownloadsPaused"] = "invalid" }
+                    : new JsonObject { ["DownloadPath"] = host.Config.DownloadPath, ["MaxParallelDownloads"] = "invalid" };
+                await File.WriteAllTextAsync(settings, primary.ToJsonString());
             }
             if (kind is "source" or "stage")
             {
