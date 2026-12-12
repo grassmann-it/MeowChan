@@ -33,9 +33,9 @@ public static class Texts
 
     // Bound the uncompressed input before parsing, and bound the number of entries even for small files.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    // The 1.2 catalog has 9014 entries, just over 75% of 12000. Keep the
-    // headroom guard and the independent 2 MiB limit on uncompressed input.
-    internal const int MaximumPackKeys = 12800;
+    // The largest bundles exceeded 9,000 entries. Keep the 75% check against the default
+    // independent of profile overrides for external packs.
+    internal const int MaximumPackKeys = Config.LanguagePackEntriesDefault;
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en");
     private static readonly object Gate = new object();
@@ -55,10 +55,13 @@ public static class Texts
     /// <summary>Replaces the profile's user packs. Bundled translations are loaded when selected.</summary>
     public static void Initialize(string? directory = null) => InitializeCore(directory, includeBundles: true);
 
+    internal static void Initialize(string directory, int profilePackKeys) =>
+        InitializeCore(directory, includeBundles: true, profilePackKeys);
+
     // Isolates the original user-pack loader contract without changing normal startup defaults.
     internal static void InitializeWithoutBundlesForTests(string? directory = null) => InitializeCore(directory, includeBundles: false);
 
-    private static void InitializeCore(string? directory, bool includeBundles)
+    private static void InitializeCore(string? directory, bool includeBundles, int profilePackKeys = MaximumPackKeys)
     {
         Dictionary<string, Catalog> catalogs = new(BuiltIns.LocalCatalogs, StringComparer.OrdinalIgnoreCase);
         Dictionary<string, LanguageInfo> languages = BuiltIns.Languages.ToDictionary(info => info.Code,
@@ -78,7 +81,7 @@ public static class Texts
                     {
                         try
                         {
-                            Catalog catalog = ReadPack(path, BuiltInCatalog.English);
+                            Catalog catalog = ReadPack(path, BuiltInCatalog.English, profilePackKeys);
                             // Only a fully validated user pack may replace a bundled preview. Never
                             // replace EN/DE or let a second user file silently win by filename order.
                             if (BuiltIns.LocalCatalogs.ContainsKey(catalog.Info.Code) || !userCodes.Add(catalog.Info.Code))
@@ -378,14 +381,15 @@ public static class Texts
         return errors.ToArray();
     }
 
-    private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english)
+    private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english, int maximumKeys)
     {
         using FileStream stream = File.OpenRead(path);
-        try { return ReadPack(stream, english, allowHistoricalFormats: true); }
+        try { return ReadPack(stream, english, allowHistoricalFormats: true, maximumKeys); }
         finally { MeowChan.Persistence.RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
 
-    private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english, bool allowHistoricalFormats = false)
+    private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english, bool allowHistoricalFormats = false,
+        int maximumKeys = MaximumPackKeys)
     {
         if (stream.Length > MaximumPackBytes)
             throw new InvalidDataException("Language pack exceeds 2 MiB.");
@@ -421,7 +425,7 @@ public static class Texts
         {
             if (!keys.Add(entry.Name))
                 throw new InvalidDataException("Duplicate translation: " + entry.Name);
-            if (keys.Count > MaximumPackKeys || entry.Name.Length > 200)
+            if (keys.Count > maximumKeys || entry.Name.Length > 200)
                 throw new InvalidDataException("Too many or excessively long translation keys.");
             if (entry.Value.ValueKind != JsonValueKind.String)
                 throw new InvalidDataException("Translation must be plain text: " + entry.Name);

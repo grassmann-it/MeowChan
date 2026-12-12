@@ -66,8 +66,11 @@ public partial class MainWindow
     private (int Done, int Total)? StorageProgress => _storageCheck != null ? _storageProgress
         : _restoreCompleted ? _session.AutomaticStorageProgress : null;
 
+    internal static string StorageProgressText((int Done, int Total) count) =>
+        Texts.T("work.storageChecking") + " " + Texts.T("footer.statistics.progress", count.Done, count.Total);
+
     private string? StorageCheckStatus => StorageProgress is { } count
-        ? $"{Texts.T("work.storageChecking")} {count.Done:N0}/{count.Total:N0}"
+        ? StorageProgressText(count)
         : _storageCheck != null ? Texts.T("work.storageChecking") : null;
 
     private void InitializeStorageConfirmation()

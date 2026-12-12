@@ -126,6 +126,8 @@ public sealed partial class MediaPage
         ViewRow Toggle(string id) => ViewRow.Switch(Row(id));
         LayoutMenuRow Short(string id, string labelKey, string? icon = null) =>
             Row(id) with { Label = Texts.T(labelKey), IconKey = icon };
+        LayoutMenuRow SizeChoice(string id, string labelKey) =>
+            Short(id, labelKey) with { AccessibleName = Row(id).Label };
         LayoutMenuRow[] PanelPositions() => model.Rows.Where(row => row.Group == MediaLayoutMenu.PanelSideGroup).ToArray();
         return new(
         [
@@ -150,8 +152,8 @@ public sealed partial class MediaPage
             [
                 new(Texts.T("view.size"), ViewRowKind.Segment,
                 [
-                    Short(MediaLayoutMenu.SizeSmallId, "view.size.small"), Short(MediaLayoutMenu.SizeMediumId, "view.size.medium"),
-                    Short(MediaLayoutMenu.SizeLargeId, "view.size.large")
+                    SizeChoice(MediaLayoutMenu.SizeSmallId, "view.size.small"), SizeChoice(MediaLayoutMenu.SizeMediumId, "view.size.medium"),
+                    SizeChoice(MediaLayoutMenu.SizeLargeId, "view.size.large")
                 ]),
                 new(Texts.T("view.caption"), ViewRowKind.Chips,
                 [

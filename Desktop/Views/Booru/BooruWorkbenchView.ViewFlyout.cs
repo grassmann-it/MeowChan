@@ -44,7 +44,8 @@ internal sealed partial class BooruWorkbenchView
         LayoutMenuModel dock = _sidebarDock!.Menu();
         string details = Texts.T("action.details");
         LayoutMenuRow Choice(string id, string label, bool active, string? hint = null) =>
-            new(LayoutMenuRowKind.Choice, id, Texts.T(label)) { Checked = active, DisabledReason = tileReason, Hint = hint };
+            new(LayoutMenuRowKind.Choice, id, Texts.T(label)) { Checked = active, DisabledReason = tileReason, Hint = hint,
+                AccessibleName = label.StartsWith("view.size.", StringComparison.Ordinal) ? hint : null };
 
         return new(
         [

@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -493,8 +494,8 @@ internal sealed class ReaderDayCalendarView : StackPanel
             case Key.End when !shift: Step(CalendarMove.WeekEnd); break;
             case Key.PageUp: Step(shift ? CalendarMove.PreviousYear : CalendarMove.PreviousMonth); break;
             case Key.PageDown: Step(shift ? CalendarMove.NextYear : CalendarMove.NextMonth); break;
-            case Key.P when !shift: MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: false)); break;
-            case Key.N when !shift: MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: true)); break;
+            case Key.P when !shift && ShortcutService.Current.SingleKeyShortcuts: MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: false)); break;
+            case Key.N when !shift && ShortcutService.Current.SingleKeyShortcuts: MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: true)); break;
             case Key.Enter when !shift:
             case Key.Space when !shift:
                 Activate();

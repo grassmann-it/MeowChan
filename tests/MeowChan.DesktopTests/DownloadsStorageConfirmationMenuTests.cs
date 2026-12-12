@@ -21,6 +21,27 @@ public sealed class DownloadsStorageConfirmationMenuTests
     private static string Url(long id) => "https://downloads.invalid/a/thread/" + id;
 
     [Fact]
+    public void StorageProgressFollowsLanguageChangesWithTheSameCount()
+    {
+        string previous = Texts.Language;
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+            var count = (1234, 5678);
+            Texts.SetLanguage("de");
+            Assert.EndsWith(" 1.234/5.678", MainWindow.StorageProgressText(count));
+            Texts.SetLanguage("en");
+            Assert.EndsWith(" 1,234/5,678", MainWindow.StorageProgressText(count));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            Texts.SetLanguage(previous);
+        }
+    }
+
+    [Fact]
     public void IntakeMenuEntryCountsTheWaitingThreadsAndIsDisabledWithoutAny() => Run(fixture =>
     {
         MainWindow window = fixture.Window;

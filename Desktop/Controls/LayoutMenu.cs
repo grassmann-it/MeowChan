@@ -42,6 +42,7 @@ internal enum LayoutMenuRowKind
 /// </summary>
 internal sealed record LayoutMenuRow(LayoutMenuRowKind Kind, string Id, string Label)
 {
+    public string? AccessibleName { get; init; }
     public bool Checked { get; init; }
     public string? Group { get; init; }
     public string? CommandId { get; init; }

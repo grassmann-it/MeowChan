@@ -171,7 +171,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 48;
+    public const int DefaultsRevision = 49;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -376,6 +376,8 @@ public sealed class EffectiveShortcutBindings
         ["tagging.continue-here"] = 46,
         ["booru.search.refresh"] = 47,
         ["media.post.toggle"] = 48,
+        ["tagging.view"] = 49, ["booru.view"] = 49, ["media.view"] = 49,
+        ["gallery.layout-menu"] = 49, ["downloads.view"] = 49, ["reader.quick-settings"] = 49,
     };
     public static IReadOnlyCollection<string> YieldingDefaultCommandIds => DefaultChangedInRevision.Keys.ToArray();
     // Commands whose default changed only in the macOS table: on Windows and Linux their gesture is the old stable one

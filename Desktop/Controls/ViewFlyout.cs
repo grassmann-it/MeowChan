@@ -407,10 +407,10 @@ internal sealed class ViewFlyout
     private static void UpdateOption(Control control, LayoutMenuRow option)
     {
         control.IsEnabled = option.Enabled;
-        AutomationProperties.SetName(control, option.Label);
+        AutomationProperties.SetName(control, option.AccessibleName ?? option.Label);
         string? tip = option.DisabledReason ?? option.Description ?? option.Hint ?? (option.IconKey != null ? option.Label : null);
         ToolTip.SetTip(control, tip);
-        AutomationProperties.SetHelpText(control, tip);
+        AutomationProperties.SetHelpText(control, tip == option.AccessibleName ? null : tip);
     }
 
     private static Button FooterButton(string text, string style, HorizontalAlignment alignment)

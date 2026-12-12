@@ -163,7 +163,7 @@ public partial class MainWindow
         (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
             .FirstOrDefault(window => window.IsActive) ?? this;
 
-    private bool CanRunMacMenuNode(MacMenuNode node) => node.CommandId switch
+    internal bool CanRunMacMenuNode(MacMenuNode node) => node.CommandId switch
     {
         "window.close" => ActiveMacWindow.IsEnabled,
         "window.minimize" => ActiveMacWindow is { IsEnabled: true, CanMinimize: true } window
@@ -174,6 +174,8 @@ public partial class MainWindow
     private bool CanRunMainMacMenuNode(MacMenuNode node)
     {
         if (!_workspaceInitialized || _isClosing || !IsEnabled || HasVisibleShellDialog()) return false;
+        // The same chord opens a local file externally in the gallery.
+        if (node.CommandId == "location.open-source") return _gallery == null || _gallerySuspended;
         if (node.CommandId == "window.fullscreen")
             return CanChangeFullscreen && _archivePage?.IsReaderDialogOpen != true
                 && !HasBlockingPageDecision() && !ShortcutService.IsCapturing;

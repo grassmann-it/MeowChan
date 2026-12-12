@@ -837,6 +837,7 @@ public static class SettingsTransfer
             MotionEasing = source.MotionEasing,
             MotionCategories = source.MotionCategories,
             OverlayDepth = source.OverlayDepth,
+            LanguagePackEntries = source.LanguagePackEntries,
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,

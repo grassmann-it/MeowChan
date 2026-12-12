@@ -68,6 +68,7 @@
     "theme.studio.sample.toast": "Message dans une surcouche",
     "theme.colors.blockedDetail": "Application impossible pour l’instant : dans {0}, « {1} » sur « {2} » n’a que {3} : 1, alors que le texte exige {4} : 1.",
     "budgets.themeManifest": "Taille du manifeste du thème v2 (KiB)",
+    "budgets.languagePackEntries": "Entrées par pack de langue externe (après redémarrage)",
     "budgets.themeTokenEntries": "Entrées de couleur et de relief par thème",
     "budgets.themePack": "Taille décompressée du pack de thème (MiB)",
     "budgets.themeFonts": "Taille totale des polices par pack de thème (MiB)",

@@ -16,6 +16,35 @@ public sealed class ContextYieldTests
 
     private static KeyEventArgs Press(Key key, KeyModifiers modifiers = KeyModifiers.None) => new() { Key = key, KeyModifiers = modifiers };
 
+    [Theory, MemberData(nameof(Platforms))]
+    public void ViewDefaultsYieldToSavedAltVButExplicitDuplicatesStillConflict(ShortcutPlatform platform)
+    {
+        var fresh = EffectiveShortcutBindings.Build(null, platform);
+        var key = Press(Key.V, KeyModifiers.Alt);
+        foreach (var (context, view, owner) in new[]
+        {
+            ("tagging", "tagging.view", "tagging.start"),
+            ("booru", "booru.view", "booru.preview-privacy"),
+            ("media", "media.view", "media.focus-mode"),
+            ("gallery", "gallery.layout-menu", "gallery.close"),
+            ("downloads", "downloads.view", "watch.import-clipboard"),
+            ("reader", "reader.quick-settings", "reader.find")
+        })
+        {
+            Assert.True(fresh.Matches(key, view, context), view);
+            var saved = new ShortcutBindingsSection().Set(owner, [ShortcutGesture.Parse("Alt+V")]);
+            var migrated = EffectiveShortcutBindings.Build(saved, platform);
+            Assert.DoesNotContain(migrated.Issues, issue => issue.BlocksSave);
+            Assert.True(migrated.Matches(key, owner, context), owner);
+            Assert.False(migrated.Matches(key, view, context), view);
+            Assert.Contains(migrated.Issues, issue => issue.CommandId == view && issue.OtherCommandId == owner
+                && issue.Reason?.Code == "defaultYields" && !issue.BlocksSave);
+
+            var duplicate = EffectiveShortcutBindings.Build(saved.Set(view, [ShortcutGesture.Parse("Alt+V")]), platform);
+            Assert.Contains(duplicate.Issues, issue => issue.BlocksSave && issue.Reason?.Code == "conflictingActions");
+        }
+    }
+
     [Fact]
     public void FavoriteToggleAlsoRunsInTaggingAndSavedCommandsUseTheirOwnContexts()
     {

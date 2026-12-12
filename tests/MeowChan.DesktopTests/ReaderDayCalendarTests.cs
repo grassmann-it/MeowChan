@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -136,6 +137,40 @@ public sealed class ReaderDayCalendarTests
     [Fact]
     public void IntensityNeverOverflowsOnHugeCounts() =>
         Assert.Equal(4, ReaderDayCalendarModel.IntensityOf(int.MaxValue, int.MaxValue));
+
+    [Fact]
+    public void SingleKeyPreferenceOnlyDisablesCalendarLetters() => BooruComponentDispatcher.Run(() =>
+    {
+        var previous = ShortcutService.CurrentSection;
+        try
+        {
+            var view = new ReaderDayCalendarView(Model(DayOfWeek.Monday, D(2026, 12, 3),
+                Day(D(2026, 12, 3), 8, "p3"), Day(D(2026, 12, 4), 2, "p4")));
+            var host = view.Children.OfType<Avalonia.Controls.Border>().Single(b =>
+                Avalonia.Automation.AutomationProperties.GetAutomationId(b) == "ReaderDayCalendarGrid");
+            bool Press(Key key)
+            {
+                var e = new KeyEventArgs { Key = key, Source = host, RoutedEvent = InputElement.KeyDownEvent };
+                host.RaiseEvent(e);
+                return e.Handled;
+            }
+            ShortcutService.Publish(previous.WithSingleKeyShortcuts(false));
+            Assert.False(Press(Key.N));
+            Assert.True(Press(Key.Right));
+            Assert.False(Press(Key.P));
+            Assert.Equal(D(2026, 12, 4), view.Cursor);
+            string? jumped = null;
+            view.JumpRequested += id => jumped = id;
+            Assert.True(Press(Key.Space));
+            Assert.Equal("p4", jumped);
+            ShortcutService.Publish(previous.WithSingleKeyShortcuts(true));
+            Assert.True(Press(Key.P));
+            Assert.Equal(D(2026, 12, 3), view.Cursor);
+            Assert.True(Press(Key.N));
+            Assert.Equal(D(2026, 12, 4), view.Cursor);
+        }
+        finally { ShortcutService.Publish(previous); }
+    });
 
     // ---- Cursor moves -------------------------------------------------------------------------------------------------------------
 

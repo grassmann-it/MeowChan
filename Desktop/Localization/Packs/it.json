@@ -68,6 +68,7 @@
     "theme.studio.sample.toast": "Messaggio in un overlay",
     "theme.colors.blockedDetail": "Impossibile applicare per ora: in {0}, “{1}” su “{2}” ha solo {3} : 1, ma il testo richiede {4} : 1.",
     "budgets.themeManifest": "Dimensione del manifesto del tema v2 (KiB)",
+    "budgets.languagePackEntries": "Voci per pacchetto lingua esterno (dopo il riavvio)",
     "budgets.themeTokenEntries": "Voci di colore e profondità per tema",
     "budgets.themePack": "Dimensione non compressa del pacchetto del tema (MiB)",
     "budgets.themeFonts": "Dimensione totale dei caratteri per pacchetto del tema (MiB)",

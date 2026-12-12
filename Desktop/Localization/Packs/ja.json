@@ -67,6 +67,7 @@
     "theme.studio.sample.toast": "オーバーレイ内のメッセージ",
     "theme.colors.blockedDetail": "まだ適用できません：{0} では、「{2}」上の「{1}」が {3} : 1 しかなく、テキストには {4} : 1 が必要です。",
     "budgets.themeManifest": "テーマ v2 のマニフェストサイズ (KiB)",
+    "budgets.languagePackEntries": "外部言語パックごとの項目数（再起動後に適用）",
     "budgets.themeTokenEntries": "テーマごとの色と奥行きの項目数",
     "budgets.themePack": "展開後のテーマパックのサイズ (MiB)",
     "budgets.themeFonts": "テーマパック内のフォントの合計サイズ (MiB)",

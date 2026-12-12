@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -162,6 +163,22 @@ public sealed class MediaStageContractTests
         });
 
     [Fact]
+    public void TileSizeButtonsKeepShortCaptionsAndFullNames() =>
+        RateAndTagWindowFixture.RunMediaPage((_, page) =>
+        {
+            page.MediaView.Show(page.Grid);
+            foreach (var (id, size) in new[] { (MediaLayoutMenu.SizeSmallId, "small"),
+                (MediaLayoutMenu.SizeMediumId, "medium"), (MediaLayoutMenu.SizeLargeId, "large") })
+            {
+                var button = Assert.IsType<ToggleButton>(page.MediaView.EditorOf(id));
+                Assert.Equal(Texts.T("view.size." + size), button.Content);
+                Assert.Equal(Texts.T("media.layout.size." + size), AutomationProperties.GetName(button));
+            }
+            page.MediaView.Hide();
+            return Task.CompletedTask;
+        });
+
+    [Fact]
     public void ClickingEachStarSetsItsRatingAndClickingItAgainClears() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
@@ -185,9 +202,12 @@ public sealed class MediaStageContractTests
                 star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(value, saved);
                 Assert.True(star.IsChecked);
+                Assert.Equal(CommandCatalog.Label("media.rating.set-" + value), AutomationProperties.GetName(star));
+                Assert.Equal(CommandCatalog.Label("media.rating.clear"), AutomationProperties.GetHelpText(star));
                 Assert.All(stars.Take(value), button => Assert.Equal(true, RatingStar.FilledOf(button.Content)));
                 star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Null(saved);
+                Assert.True(string.IsNullOrEmpty(AutomationProperties.GetHelpText(star)));
                 Assert.All(stars, button => Assert.Equal(false, RatingStar.FilledOf(button.Content)));
             }
             Assert.Equal(new int?[] { 1, null, 2, null, 3, null, 4, null, 5, null }, writes);

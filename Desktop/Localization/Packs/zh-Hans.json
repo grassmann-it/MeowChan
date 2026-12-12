@@ -67,6 +67,7 @@
     "theme.studio.sample.toast": "叠层中的消息",
     "theme.colors.blockedDetail": "暂时无法应用：在 {0} 中，“{1}”在“{2}”上只有 {3} : 1，但文字需要 {4} : 1。",
     "budgets.themeManifest": "v2 主题清单大小 (KiB)",
+    "budgets.languagePackEntries": "每个外部语言包的条目数（重启后生效）",
     "budgets.themeTokenEntries": "每个主题的颜色和层级条目数",
     "budgets.themePack": "解压后的主题包大小 (MiB)",
     "budgets.themeFonts": "每个主题包的字体总大小 (MiB)",

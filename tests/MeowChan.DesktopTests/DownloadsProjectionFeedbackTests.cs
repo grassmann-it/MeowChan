@@ -24,6 +24,29 @@ public sealed class DownloadsProjectionFeedbackTests : IDisposable
         Texts.SetLanguage("en");
     }
 
+    [Theory]
+    [InlineData("cs", "{0} vlákna dokončena", "{0} další čekající cíle")]
+    [InlineData("pl", "{0} wątki zakończone", "Jeszcze {0} oczekujące cele")]
+    [InlineData("ru", "Завершено {0} треда", "Ещё {0} цели в ожидании")]
+    public void CompletedThreadsAndAdditionalTargetsUseTheLocalCountForm(string code, string completed, string more)
+    {
+        Texts.SetLanguage(code);
+        foreach (int n in new[] { 1, 2, 4, 5, 12, 21, 22 })
+        {
+            bool few = n is 2 or 4 || n == 22 && code != "cs";
+            string suffix = n == 1 || n == 21 && code == "ru" ? ".one" : "";
+            string Expected(string key, string pattern) => few
+                ? string.Format(Texts.Culture, pattern, n) : Texts.T(key + suffix, n);
+            Assert.Equal(Expected("downloads.completed.notice", completed), Texts.Count("downloads.completed.notice", n));
+            var targets = Enumerable.Range(0, n + 1)
+                .Select(i => new DownloadTargetWaitState("/srv/" + i, "disk-full", DateTimeOffset.UnixEpoch)).ToArray();
+            var banner = DownloadTargetWaitBannerModel.From(targets)!;
+            string waiting = Expected("downloads.targetWait.more", more);
+            Assert.EndsWith(waiting, banner.Message);
+            Assert.Contains(waiting, banner.AccessibleName);
+        }
+    }
+
     [Fact]
     public void BannerModelReturnsNullForNoWaitingTargets() =>
         Assert.Null(DownloadTargetWaitBannerModel.From(Array.Empty<DownloadTargetWaitState>()));

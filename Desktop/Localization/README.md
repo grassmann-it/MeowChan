@@ -81,10 +81,11 @@ may be reordered or repeated. For example, `{0}` cannot become `{1}` or `{0:N2}`
 the source's `{2:0.##}` must remain `{2:0.##}`. Literal braces use `{{` and `}}`.
 Strings are plain text: no XAML, HTML or executable expressions are interpreted.
 
-A file may be at most 2 MiB (2,097,152 bytes), contain at most 10,000 string entries, and use at most
-10,000 characters per translation. These are fixed technical ceilings, not settings:
-the size limit bounds memory, the entry limit stops files of countless tiny entries.
-The bundled packs are tested against 75 % of both ceilings so a growing catalog
+A file may be at most 2 MiB and use at most 10,000 characters per translation.
+Profile packs allow 13,000 entries by default. Change `LanguagePackEntries` under
+Storage and limits (12,000–16,000) and restart to apply the limit. The previous
+default left less than 25 % reserve for the largest bundled packs.
+The bundled packs are tested against 75 % of the default entry and size limits so a growing catalog
 is noticed before the loader would refuse them. Empty values, unsupported schemas, malformed
 JSON, invalid placeholders and unknown metadata reject that file. Other valid
 packs and built-in languages remain usable. Warnings are exposed through
@@ -93,7 +94,7 @@ longer available, the desktop uses English and reports the fallback.
 
 ## Desktop integration
 
-Call `Texts.Initialize(languagePackDirectory)` and then
+Call `Texts.Initialize(languagePackDirectory, config.LanguagePackEntries)` and then
 `Texts.SetLanguage(config.Language)` during profile initialization. SetLanguage
 does not write configuration. Only persist a preference after the desktop's
 normal settings commit succeeds.
