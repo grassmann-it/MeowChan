@@ -17,7 +17,7 @@ internal static class SettingsTransferUiCatalog
         ("settings.transfer.imported", "Settings loaded into the draft. Review paths and shortcuts, then Save to apply them.", "Einstellungen in den Entwurf geladen. Prüfe Pfade und Tastenkürzel und speichere zum Übernehmen."),
         ("settings.transfer.importReplaceTitle", "Replace settings draft?", "Einstellungsentwurf ersetzen?"),
         ("settings.transfer.importReplaceQuestion", "Replace the unsaved settings draft with values from this file?", "Den ungespeicherten Einstellungsentwurf durch die Werte aus dieser Datei ersetzen?"),
-        ("settings.transfer.importReplaceSummary", "The file supplies {0} settings. Review the imported draft and select Save to apply it.", "Die Datei liefert {0} Einstellungen. Prüfe den importierten Entwurf und wähle Speichern zum Übernehmen."),
+        ("settings.transfer.importReplaceSummary", "Settings in this file: {0}. Review the imported draft and select Save to apply it.", "Einstellungen in dieser Datei: {0}. Prüfe den importierten Entwurf und wähle Speichern zum Übernehmen."),
         ("settings.transfer.importReplaceAccept", "Replace draft", "Entwurf ersetzen"),
         ("settings.transfer.importSkippedPaths", "Paths skipped because they are for another operating system: {0}.", "Pfade für ein anderes Betriebssystem wurden ausgelassen: {0}."),
         ("settings.transfer.importedWithSkippedPaths", "Settings loaded into the draft. Paths skipped for this operating system: {0}. Review the draft, then select Save.", "Einstellungen in den Entwurf geladen. Für dieses Betriebssystem wurden folgende Pfade ausgelassen: {0}. Prüfe den Entwurf und wähle Speichern."),

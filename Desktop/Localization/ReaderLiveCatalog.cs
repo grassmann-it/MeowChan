@@ -35,7 +35,7 @@ internal static class ReaderLiveCatalog
         ("reader.status.pausedNote", "Downloads and checks are paused for all threads", "Downloads und Prüfungen sind für alle Threads pausiert"),
         ("reader.status.stoppedNote", "Watch stopped manually", "Beobachtung manuell gestoppt"),
         ("reader.status.noMoreChecks", "No more checks for this thread", "Keine weiteren Prüfungen für diesen Thread"),
-        ("reader.status.failedNote", "{0} of {1} media failed", "{0} von {1} Medien fehlgeschlagen"),
+        ("reader.status.failedNote", "Failed media: {0} of {1}", "Fehlgeschlagene Medien: {0} von {1}"),
         ("reader.status.checkFailure", "Last check failed · {0}", "Letzte Prüfung fehlgeschlagen · {0}"),
         ("reader.status.checkFailureUnknown", "Could not complete the last check", "Die letzte Prüfung konnte nicht abgeschlossen werden"),
         ("reader.status.locationFiles", "{0} files wait for a storage location", "{0} Dateien warten auf einen Speicherort"),

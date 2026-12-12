@@ -69,6 +69,8 @@ public sealed class PluralCountTextTests : IDisposable
         ["limit.postFilterRules"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.readerGroups"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.warn.favoriteEntries"] = "reached through Texts.Count with the store limit as the count (minimum far above 1)",
+        ["legacyTrash.restore.selected"] = "LegacyTrashWindow uses the single restore action unless restorableCount > 1",
+        ["media.link.board"] = "the argument is a board name and Media is the destination page",
         ["mediaTrash.usage"] = "the trash status is hidden at zero and renders mediaTrash.usageOne for one file",
         ["media.tile.duplicatesHint"] = "shown only for a file found in two or more places",
         ["media.tile.inThreads"] = "shown only for two or more threads (guarded by ThreadCount > 1)",
@@ -135,6 +137,8 @@ public sealed class PluralCountTextTests : IDisposable
         Dictionary<string, string[]> carriers = new(StringComparer.Ordinal)
         {
             // The key travels as data (a message key, a status key, a required-key list) and is rendered by a counted call elsewhere in the file.
+            ["Desktop/Controls/MediaTrashPrompt.cs"] = ["mediaTrash.protectedFavorite", "mediaTrash.protectedRated",
+                "mediaTrash.protectedTagged", "mediaTrash.protectedAlbum"],
             ["Desktop/Views/Media/ManualImportSession.cs"] = ["import.limit.files", "import.tags.tooMany"],
             ["Desktop/Views/Archive/ArchivePage.ThreadFind.cs"] = ["readerFind.count"],
             ["Desktop/WorkStatusFormatter.cs"] = ["work.interventionCount"],
