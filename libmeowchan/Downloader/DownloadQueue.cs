@@ -919,7 +919,6 @@ public partial class DownloadQueue : IAsyncDisposable
             Task? capacityChanged = null;
             TimeSpan? delay = null;
             List<ScheduledWork> expired = new();
-            List<QueuedDownload>? hostBackoffReady = null;
             bool profileBlocked = false;
             try
             {
@@ -1012,10 +1011,8 @@ public partial class DownloadQueue : IAsyncDisposable
                         for (int index = due.Length - 1; index >= 0; index--) due[index] = dueBatch.Dequeue();
                     }
                     else due = verificationDue is { } verification ? [verification] : [];
-                    hostBackoffReady = ScanHostBackoffsLocked(now, ref delay) ? ReserveWorkersLocked() : null;
                     changed = _scheduleChanged.Task;
                 }
-                if (hostBackoffReady is { Count: > 0 }) StartWorkers(hostBackoffReady);
                 foreach (ScheduledWork item in expired)
                 {
                     try
@@ -3139,6 +3136,7 @@ public partial class DownloadQueue : IAsyncDisposable
             try
             {
                 await waiterCancellation.ConfigureAwait(false);
+                if (_hostBackoffTimer != null) await _hostBackoffTimer.DisposeAsync().ConfigureAwait(false);
                 List<Task> cancellations = new List<Task>(threads.Count);
                 foreach (ThreadState threadState in threads)
                 {

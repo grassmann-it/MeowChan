@@ -36,7 +36,7 @@ public partial class DownloadQueue
             bool reschedule = quietPeriod != _hostBackoffSettings.QuietPeriod && _hostBackoffs.Count != 0;
             _hostBackoffSettings = (Math.Clamp(startSeconds, HostBackoffStartMinSeconds, HostBackoffStartMaxSeconds),
                 Math.Clamp(capSeconds, HostBackoffCapMinSeconds, HostBackoffCapMaxSeconds), quietPeriod);
-            if (reschedule) SignalScheduleLocked();
+            if (reschedule && !_stopping) ArmHostBackoffTimerLocked();
         }
     }
 
@@ -48,6 +48,7 @@ public partial class DownloadQueue
     // Per-host HTTP 429 cooldown so queued jobs to a rate-limited host pause without blocking other hosts.
     // Only expiry ends the cooldown: local reuse or an already admitted transfer can finish while it is active.
     private readonly Dictionary<string, HostRateLimitState> _hostBackoffs = new(StringComparer.OrdinalIgnoreCase);
+    private ITimer? _hostBackoffTimer;
 
     internal DateTimeOffset? GetHostBackoffUntilForTests(string host)
     {
@@ -74,8 +75,9 @@ public partial class DownloadQueue
         if (string.IsNullOrWhiteSpace(host)) return;
         lock (_stateLock)
         {
+            if (_stopping) return;
             _hostBackoffs[host] = NextHostRateLimitLocked(host, now, retryAfter);
-            SignalScheduleLocked();
+            ArmHostBackoffTimerLocked();
         }
     }
 
@@ -96,33 +98,55 @@ public partial class DownloadQueue
         }
     }
 
-    private bool ScanHostBackoffsLocked(DateTimeOffset now, ref TimeSpan? delay)
+    // Retry admission can be waiting for a slot held by this very host. Its expiry
+    // must wake dispatch independently, even when there is no running worker.
+    private void ArmHostBackoffTimerLocked()
     {
-        if (_hostBackoffs.Count == 0) return false;
-        bool released = false;
-        List<string>? forgotten = null;
-        foreach (KeyValuePair<string, HostRateLimitState> entry in _hostBackoffs)
+        if (_hostBackoffs.Count == 0) return;
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        TimeSpan delay = MaxTimerWait;
+        foreach (HostRateLimitState state in _hostBackoffs.Values)
         {
-            TimeSpan remaining = entry.Value.BackoffUntil - now;
-            if (remaining <= TimeSpan.Zero)
-            {
-                if (!entry.Value.ExpiryScanned)
-                {
-                    entry.Value.ExpiryScanned = true;
-                    released = true;
-                }
-                remaining += _hostBackoffSettings.QuietPeriod;
-                if (remaining <= TimeSpan.Zero)
-                {
-                    (forgotten ??= new List<string>()).Add(entry.Key);
-                    continue;
-                }
-            }
-            if (delay == null || remaining < delay) delay = remaining;
+            TimeSpan remaining = state.BackoffUntil - now;
+            if (state.ExpiryScanned) remaining += _hostBackoffSettings.QuietPeriod;
+            if (remaining < delay) delay = remaining;
         }
-        if (forgotten != null)
-            foreach (string host in forgotten) _hostBackoffs.Remove(host);
-        return released;
+        // Sub-millisecond waits truncate to zero on the system timer.
+        if (delay < TimeSpan.FromMilliseconds(1)) delay = TimeSpan.FromMilliseconds(1);
+        _hostBackoffTimer ??= _timeProvider.CreateTimer(static state => ((DownloadQueue)state!).OnHostBackoffTimer(),
+            this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _hostBackoffTimer.Change(delay, Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnHostBackoffTimer()
+    {
+        try
+        {
+            List<QueuedDownload> ready;
+            lock (_stateLock)
+            {
+                if (_stopping) return;
+                // A callback may already have been queued when another 429 extended the pause.
+                DateTimeOffset now = _timeProvider.GetUtcNow();
+                bool released = false;
+                foreach ((string host, HostRateLimitState state) in _hostBackoffs)
+                {
+                    if (state.BackoffUntil > now) continue;
+                    released |= !state.ExpiryScanned;
+                    state.ExpiryScanned = true;
+                    if (now - state.BackoffUntil >= _hostBackoffSettings.QuietPeriod)
+                        _hostBackoffs.Remove(host);
+                }
+                ArmHostBackoffTimerLocked();
+                if (!released) return;
+                ready = ReserveWorkersLocked();
+            }
+            StartWorkers(ready);
+        }
+        catch (Exception failure)
+        {
+            _logger.Error(failure, "Could not dispatch downloads after host backoff");
+        }
     }
 
     internal static DownloadItem CreateArchivePreviewFallback(DownloadItem original)
