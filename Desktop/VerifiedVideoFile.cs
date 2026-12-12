@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Gallery;
 using MeowChan.Storage;
+using Serilog;
 
 namespace MeowChan.Desktop;
 
@@ -48,12 +49,19 @@ internal sealed class VerifiedVideoFile : IDisposable
     internal string Path => Volatile.Read(ref _path)
         ?? throw new ObjectDisposedException(nameof(VerifiedVideoFile));
 
-    internal static async Task<VerifiedVideoFile> CreateAsync(Stream verified, string extension,
+    internal static Task<VerifiedVideoFile> CreateAsync(Stream verified, string extension,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(verified);
         string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
             "meowchan-vlc-" + Guid.NewGuid().ToString("N") + extension);
+        return CreateAtPathAsync(verified, path, Log.Logger, cancellationToken);
+    }
+
+    internal static async Task<VerifiedVideoFile> CreateAtPathAsync(Stream verified, string path, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        bool created = false;
         try
         {
             if (verified.CanSeek) verified.Position = 0;
@@ -63,6 +71,7 @@ internal sealed class VerifiedVideoFile : IDisposable
             await using (FileStream destination = new(path, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                created = true;
                 try { await ((Stream?)budgeted ?? metered ?? verified).CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false); }
                 finally { MediaReadAttribution.Record(MediaReadLane.NativeStaging, destination.Position); }
                 await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -72,7 +81,14 @@ internal sealed class VerifiedVideoFile : IDisposable
         }
         catch
         {
-            TryDelete(path);
+            if (created)
+            {
+                try { File.Delete(path); }
+                catch (Exception cleanup)
+                {
+                    logger.Warning("Could not delete the incomplete private video copy ({ExceptionType}).", cleanup.GetType().Name);
+                }
+            }
             throw;
         }
     }
@@ -89,11 +105,5 @@ internal sealed class VerifiedVideoFile : IDisposable
             Volatile.Write(ref _path, path);
             throw;
         }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { File.Delete(path); }
-        catch { }
     }
 }
