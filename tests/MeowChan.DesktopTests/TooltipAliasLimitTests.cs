@@ -87,8 +87,13 @@ public sealed class TooltipAliasLimitTests : IDisposable
         Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "gallery", bindings));
         Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "media", bindings));
 
-        var reader = EffectiveShortcutBindings.Build(
+        var find = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("reader.find", [ShortcutGesture.Parse("M")]), platform);
+        Assert.Equal(new[] { "large-reader" }, EffectiveShortcutBindings.ExecutionContexts("reader.find"));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "reader", find));
+
+        var reader = EffectiveShortcutBindings.Build(
+            new ShortcutBindingsSection().Set("reader.skip-unavailable-group-member", [ShortcutGesture.Parse("M")]), platform);
         Assert.Equal(Texts.T("viewer.favorite.add") + " · F", FavoriteKeys.Tooltip(false, "reader", reader));
         Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "media", reader));
         var media = EffectiveShortcutBindings.Build(
