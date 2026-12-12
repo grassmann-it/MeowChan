@@ -419,10 +419,11 @@ public partial class MainWindow
         {
             var (room, _, _) = HeaderDisplayRoom();
             ColumnDefinitions columns = WorkspaceHeader.ColumnDefinitions;
-            // Brand, header tools and menu occupy the three auto columns. Calculate both budgets from the same layout.
-            double beforeGaps = room - columns[0].ActualWidth - columns[2].ActualWidth - columns[3].ActualWidth;
-            double regularRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space12 * 3);
-            double compactRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space4 * 3);
+            // Branding and tools flank the tagline. The menu has its own column in the title bar.
+            double beforeGaps = room - columns[0].ActualWidth - columns[2].ActualWidth - WorkspaceMenuBar.DesiredSize.Width;
+            int gaps = columns.Count - 1;
+            double regularRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space12 * gaps);
+            double compactRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space4 * gaps);
             needsSpace = !HeaderTaglineFit.Fits(regularRoom, fullWidth, RenderScaling)
                 && HeaderTaglineFit.Fits(compactRoom, fullWidth, RenderScaling);
         }
