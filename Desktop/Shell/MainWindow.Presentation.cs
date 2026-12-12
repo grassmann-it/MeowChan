@@ -368,13 +368,18 @@ public partial class MainWindow
                     _ => null
                 };
                 if (key != null) column.Header = Texts.T(key);
-                if (grid == ThreadsDataGrid && column.SortMemberPath is nameof(ThreadRow.ThreadNumber) or nameof(ThreadRow.Queued) or nameof(ThreadRow.Active))
+                if (grid == ThreadsDataGrid && column.SortMemberPath is nameof(ThreadRow.ThreadNumber) or nameof(ThreadRow.Queued) or nameof(ThreadRow.Active) or nameof(ThreadRow.Completion))
                 {
                     // Reserve both header insets and the sort glyph, even for narrow saved R55 widths.
                     TextBlock label = new() { Text = column.Header?.ToString(), FontSize = 13 };
                     label.Measure(Size.Infinity);
-                    double minimum = column.SortMemberPath == nameof(ThreadRow.ThreadNumber) ? 112 : 96;
-                    column.MinWidth = Math.Max(minimum, Math.Ceiling(label.DesiredSize.Width) + 44);
+                    double minimum = column.SortMemberPath switch
+                    {
+                        nameof(ThreadRow.ThreadNumber) => 112,
+                        nameof(ThreadRow.Completion) => 140,
+                        _ => 96
+                    };
+                    column.MinWidth = Math.Max(minimum, Math.Ceiling(label.DesiredSize.Width) + 52);
                 }
             }
         }
