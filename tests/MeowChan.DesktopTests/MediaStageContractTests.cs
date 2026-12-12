@@ -64,8 +64,8 @@ public sealed class MediaStageContractTests
             Assert.NotEqual(Ink(Presenter(active, "PART_HeaderPresenter")), Ink(disabledLabel));
 
             string panel = Resource("Workspace.Panel");
-            string previous = ContrastRules.Blend(Ink(Presenter(stage.Previous, "PART_ContentPresenter")), panel, stage.Previous.Opacity);
-            string next = Ink(Presenter(stage.Next, "PART_ContentPresenter"));
+            string previous = ContrastRules.Blend(ArrowInk(stage.Previous), panel, stage.Previous.Opacity);
+            string next = ArrowInk(stage.Next);
             double disabledContrast = ContrastRules.Contrast(previous, panel);
             Assert.True(disabledContrast >= 3);
             Assert.True(disabledContrast < ContrastRules.Contrast(next, panel));
@@ -75,6 +75,8 @@ public sealed class MediaStageContractTests
         static ContentPresenter Presenter(Control control, string name) =>
             Assert.Single(control.GetVisualDescendants().OfType<ContentPresenter>(), part => part.Name == name);
         static string Ink(ContentPresenter presenter) => ThemePalette.Hex(Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Foreground).Color);
+        static string ArrowInk(Button button) => ThemePalette.Hex(Assert.IsAssignableFrom<ISolidColorBrush>(
+            Assert.IsType<IconGlyph>(button.Content).Foreground).Color);
         string Resource(string key) => ThemePalette.Hex(Assert.IsAssignableFrom<ISolidColorBrush>(
             window.FindResource(window.ActualThemeVariant, key)).Color);
     });
