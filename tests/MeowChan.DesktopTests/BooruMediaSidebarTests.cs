@@ -343,8 +343,14 @@ public sealed class BooruMediaSidebarTests
             Rect info = In(ById<TextBlock>(sidebar, "BooruMediaBottomInfoHeading"), sidebar), tags = In(sidebar.TagsHeader, sidebar);
             Assert.Equal(info.Top, tags.Top, 0);
             Assert.True(tags.Right < info.Left);
-            Grid tagColumns = Assert.IsAssignableFrom<Grid>(sidebar.Tags.Content);
-            Assert.InRange(tagColumns.ColumnDefinitions.Count, 2, 3);
+            var groups = Assert.IsType<StackPanel>(sidebar.Tags.Content);
+            Assert.Collection(groups.Children,
+                credits => Assert.IsType<WrapPanel>(credits),
+                general => Assert.IsType<StackPanel>(general));
+            Assert.Equal(groups.Bounds.Width, groups.Children[1].Bounds.Width, 0);
+            Rect artist = In(SourceTag(sidebar, "sky"), sidebar);
+            Rect generalTag = In(SourceTag(sidebar, "blue_eyes"), sidebar);
+            Assert.True(artist.Bottom < generalTag.Top && generalTag.Right < info.Left);
             Assert.False(sidebar.Info.IsEffectivelyVisible);
             Assert.True(sidebar.Facts.IsEffectivelyVisible);
             Assert.Equal(In(sidebar.HeaderRow, sidebar).Center.Y, In(sidebar.Navigation, sidebar).Center.Y, 0);
