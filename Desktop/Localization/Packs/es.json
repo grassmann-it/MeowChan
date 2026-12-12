@@ -4951,7 +4951,7 @@
     "media.selection.contactSheet.empty": "Los mosaicos seleccionados no tienen una vista previa utilizable.",
     "media.selection.contactSheet.existing": "Ya existe un archivo en esa ubicación. Elige otro nombre.",
     "media.selection.contactSheet.failed": "No se pudo guardar la hoja de contactos.",
-    "media.selection.clear.short": "Limpiar",
+    "media.selection.clear.short": "Quitar selección",
     "media.selection.note.noneSaved": "Ninguna de las miniaturas seleccionadas tiene un archivo guardado; no hay nada que mostrar.",
     "media.selection.note.galleryPartial": "La galería muestra {0} archivos. Miniaturas seleccionadas no guardadas y omitidas: {1}.",
     "media.selection.note.exportFailed": "No se pudieron preparar los originales para exportar. No se copió nada.",
