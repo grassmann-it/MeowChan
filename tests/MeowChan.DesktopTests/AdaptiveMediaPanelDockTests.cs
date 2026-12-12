@@ -819,9 +819,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     [Fact]
     public void MediaPageDocksAcrossMatrixPreservesLiveVideoFocusAndPersistsBottomHeightSeparately()
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        MediaTileEnterTests.Run(fixture =>
+        BooruComponentDispatcher.Run(() =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using MediaTileEnterTests.Fixture fixture = new();
             using DockLayoutCycleProbe cycles = new();
             MediaPage page = fixture.Page;
             page.PanelMinimumPageWidthSource = () => 1000;
@@ -833,10 +834,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
             page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = sharedPanelWidth }, save: false);
             fixture.Grid.SelectedIndex = 1;
+            fixture.ShowPanelOn(1);
+            page.ReadPostOptions = () => null;
             savedLayouts.Clear();
 
+            // The section ScrollViewer and layout flyout need a styled visual root.
+            using TestWindows windows = TestWindows.Enter();
+            Window window = new() { Content = fixture.RootControl, Width = 1280, Height = 900 };
+            window.Show();
             void MeasureAt(int width, int height)
             {
+                window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
                 for (int pass = 0; pass < 4; pass++)
                 {
                     foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse())
@@ -875,8 +883,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 post.Describe("101");
                 Rect barBefore = new(post.StageBar.TranslatePoint(default, panel)!.Value, post.StageBar.Bounds.Size);
                 post.SetExpanded(true);
+                post.Replies.Select(new ArchivePostId(fixture.Entries[1].Thread, "101"));
                 MeasureAt(1440, 900);
-                Assert.True(post.Disclosure.IsEffectivelyVisible && post.Replies.Bounds.Height > 0);
+                Assert.True(post.Disclosure.IsEffectivelyVisible);
+                Assert.True(post.Replies.Bounds.Height > 0, $"Replies {post.Replies.Bounds} in {post.Bounds}, expanded={post.IsExpanded}");
                 Assert.Equal(0, detachCount);
                 Assert.Equal(1, page.PanelVideoController.PlayingCount);
                 Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
@@ -891,6 +901,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             MeasureAt(950, 900);
             post.Describe("101");
             post.SetExpanded(true);
+            post.Replies.Select(new ArchivePostId(fixture.Entries[1].Thread, "101"));
             MeasureAt(950, 900);
             Assert.True(page.IsPanelAtBottom);
             Assert.True(post.Replies.TranslatePoint(default, post)!.Value.X > 300);
