@@ -28,7 +28,7 @@ public sealed class ContextYieldTests
             ("media", "media.view", "media.focus-mode"),
             ("gallery", "gallery.layout-menu", "gallery.close"),
             ("downloads", "downloads.view", "watch.import-clipboard"),
-            ("reader", "reader.quick-settings", "reader.find")
+            ("large-reader", "reader.quick-settings", "reader.find")
         })
         {
             Assert.True(fresh.Matches(key, view, context), view);
@@ -37,6 +37,8 @@ public sealed class ContextYieldTests
             Assert.DoesNotContain(migrated.Issues, issue => issue.BlocksSave);
             Assert.True(migrated.Matches(key, owner, context), owner);
             Assert.False(migrated.Matches(key, view, context), view);
+            if (context == "large-reader")
+                Assert.True(migrated.Matches(key, view, "reader"));
             Assert.Contains(migrated.Issues, issue => issue.CommandId == view && issue.OtherCommandId == owner
                 && issue.Reason?.Code == "defaultYields" && !issue.BlocksSave);
 

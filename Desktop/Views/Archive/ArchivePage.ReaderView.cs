@@ -201,7 +201,11 @@ public partial class ArchivePage
             || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         foreach (ReaderViewOption option in OrderedViewOptions())
         {
-            if (option.ShortcutViaRouter || !CommandBindings.Matches(e, option.CommandId)) continue;
+            if (option.ShortcutViaRouter) continue;
+            bool matches = option.CommandId == "reader.quick-settings"
+                ? MatchesReaderQuickSettings(e)
+                : CommandBindings.Matches(e, option.CommandId);
+            if (!matches) continue;
             e.Handled = true;
             option.Toggle();
             return;

@@ -59,7 +59,7 @@ public partial class ArchivePage
         {
             if (!e.Handled && !ShortcutService.IsCapturing && !ReaderInputIsComposing(e.Source)
                 && (CommandBindings.IsTextSafeChord(e) || !CommandRouter.IsNativeInput(e.Source, e.Key))
-                && ShortcutService.Current.Matches(e, "reader.quick-settings"))
+                && MatchesReaderQuickSettings(e))
                 e.Handled = DismissReaderQuickSettings();
         }, RoutingStrategies.Bubble);
         return view;
@@ -70,6 +70,14 @@ public partial class ArchivePage
             if (ReferenceEquals(view.Flyout.Target, ReaderToolbar.More) && ReaderToolbar.More is { } more)
                 PopupToggle.Present(more, open);
         }
+    }
+
+    private bool MatchesReaderQuickSettings(KeyEventArgs e)
+    {
+        var shortcuts = ShortcutService.Current;
+        // Reader-wide bindings also run in the detached reader. Find is only available there.
+        return shortcuts.Matches(e, "reader.quick-settings", "reader")
+            && (!_largeReader || shortcuts.Matches(e, "reader.quick-settings", "large-reader"));
     }
 
     private const string ThreadListViewId = "archive.thread-list.toggle";
@@ -296,7 +304,10 @@ public partial class ArchivePage
 
     private void UpdateReaderSettingsButton()
     {
-        ViewFlyout.LocalizeTrigger(ReaderSettingsOpen, _readerViewLabel, "reader.quick-settings", "reader");
+        const string command = "reader.quick-settings";
+        string context = _largeReader && CommandCatalog.ShortcutTooltipDisplay(command, "reader") != null
+            ? "large-reader" : "reader";
+        ViewFlyout.LocalizeTrigger(ReaderSettingsOpen, _readerViewLabel, command, context);
         PopupToggle.Present(ReaderSettingsOpen, IsQuickSettingsOpen);
         LocalizePostFilterButton();
     }

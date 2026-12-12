@@ -387,7 +387,7 @@ public static class CommandCatalog
         new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
         // R15: the day calendar of the thread-info popover ("Jump to day"). No default gesture, so no platform conflict; a user can give it one.
         new("reader.jump-to-day", "command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…", "calendar", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
-        new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "sliders", "Alt+V", CommandScope.Reader, new[] { "reader-settings" }),
+        new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "sliders", "Alt+V", CommandScope.Reader, new[] { "reader-settings" }, new[] { "reader", "large-reader" }),
         // R8: the media sidebar of the large reader (a settings-popover switch) and its steps through the focused post's media.
         new("media.post.toggle", "command.media.post.toggle", "Post and replies", "Post und Antworten", "message-square", "P", CommandScope.Media, new[] { "media" }, new[] { "media" }),
         new("media.stage.goto", "media.stage.goToNumber", "Go to number…", "Zu Nummer springen…", "list", "Primary+G", CommandScope.Media | CommandScope.Reader | CommandScope.Downloads | CommandScope.Dialog, new[] { "media-stage" }, new[] { MediaStageContext }),
