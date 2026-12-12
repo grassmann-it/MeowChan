@@ -211,22 +211,11 @@ public partial class ArchivePage
         PreviousCollectionExport previous = SelectedCollectionExport;
         ArchiveCollectionExportInspection expected = previous.Inspection!;
         ResourceId[] members = _exportMembers;
-        int request = _exportRequest;
-        _exportPicking = true; UpdateExportActions();
-        try
+        await InspectAndOpenExportAsync(async token =>
         {
-            ArchiveCollectionExportInspection current = await Task.Run(() => ArchiveCollectionHtmlExporter.InspectAsync(previous.Destination, members, _lifetime.Token));
-            if (!ExportRequestIsCurrent(request)) return;
-            if (current.Metadata.ExportId != expected.Metadata.ExportId || current.Metadata.Generation != expected.Metadata.Generation ||
-                current.ObservedFingerprint != expected.ObservedFingerprint)
-            {
-                ExportError(ArchiveExportStatusText.Localized("export.openFailed",
-                    ArchiveExportStatusText.Localized("export.changed")));
-                return;
-            }
-            await TryOpenExportFolderAsync(current.Directory);
-        }
-        catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(ArchiveExportStatusText.Localized("export.openFailed", exception.Message)); }
-        finally { if (request == _exportRequest) { _exportPicking = false; if (!_ended) UpdateExportActions(); } }
+            ArchiveCollectionExportInspection current = await ArchiveCollectionHtmlExporter.InspectAsync(previous.Destination, members, token);
+            return current.Metadata.ExportId == expected.Metadata.ExportId && current.Metadata.Generation == expected.Metadata.Generation &&
+                current.ObservedFingerprint == expected.ObservedFingerprint ? current.Directory : null;
+        });
     }
 }

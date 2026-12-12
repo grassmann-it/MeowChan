@@ -267,13 +267,16 @@ public partial class MainWindow
     // Copies the saved original as a file reference (not a decoded bitmap), so a file manager can paste it.
     private async Task CopyMediaFileAsync(GalleryEntry entry)
     {
-        if (!_session.AllowsLocalMediaThread(entry.Key.Thread)) return;
+        bool Allowed() => !_isClosing && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        if (!Allowed()) return;
         try
         {
             // Verify the saved original before touching the clipboard: no preview, no unrecorded file.
             await using Stream verified = await Task.Run(() => entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, CancellationToken.None));
             if (CopyFileForTests is { } seam)
             {
+                if (BeforeCopyFileForTests is { } beforeCopy) await beforeCopy();
+                if (!Allowed()) return;
                 await seam(entry.Asset.Path);
             }
             else
@@ -283,13 +286,15 @@ public partial class MainWindow
                     ? await StorageProvider.TryGetFileFromPathAsync(entry.Asset.Path)
                     : await Task.Run(() => StorageProvider.TryGetFileFromPathAsync(entry.Asset.Path));
 #pragma warning restore CA2000
-                if (file == null || Clipboard is not { } clipboard)
+                try
                 {
-                    file?.Dispose();
-                    throw new InvalidOperationException("File clipboard unavailable.");
+                    if (!Allowed()) return;
+                    if (file == null || Clipboard is not { } clipboard)
+                        throw new InvalidOperationException("File clipboard unavailable.");
+                    await clipboard.SetFileAsync(file);
+                    file = null; // Ownership passed to the clipboard.
                 }
-                try { await clipboard.SetFileAsync(file); }
-                catch { file.Dispose(); throw; }
+                finally { file?.Dispose(); }
             }
             ShowNotification(Texts.T("media.copyFile.done"),
                 MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path) ?? entry.Asset.Path,
@@ -458,6 +463,7 @@ public partial class MainWindow
     internal Func<Uri, Task>? OpenProviderPageForTests { get; set; }
     internal Func<Uri, Task>? CopyProviderPageForTests { get; set; }
     internal Func<string, Task>? CopyTextForTests { get; set; }
+    internal Func<Task>? BeforeCopyFileForTests { get; set; }
     internal Func<string, Task>? CopyFileForTests { get; set; }
 
     // Context lines of the gallery panel for a downloaded provider medium: source, post and the provider's own rating.

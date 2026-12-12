@@ -33,6 +33,7 @@ public partial class ArchivePage
     private (string Destination, Guid ExportId, int Generation, bool IncludeMedia)? _exportMediaSource;
     private string? _exportLegacyMarkerOnlyDestination;
     internal Func<string, Task>? OpenExportFolder { get; set; }
+    internal Func<CancellationToken, Task>? ExportInspectionCompletedForTests { get; set; }
     internal Action<SystemNotificationRequest>? BackgroundNotification { get; set; }
     internal Func<string, ResourceId, CancellationToken, Task<IReadOnlyList<ArchiveLegacyExportCandidate>>>? FindLegacyExportCandidatesAsync { get; set; }
     internal ExportHistoryStore? ExportHistory { get; set; }
@@ -77,8 +78,9 @@ public partial class ArchivePage
         _exportLegacyMarkerOnlyDestination = null;
         _exportAllResults = allResults; _exportResolving = false;
         _exportMembers = members; _exportClosed = onClosed; LastCollectionExport = null;
-        _exportLookupCancellation?.Cancel(); _exportLookupCancellation?.Dispose();
-        _exportLookupCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _exportLookupCancellation?.Cancel();
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _exportLookupCancellation = cancellation;
         Control<TextBox>("ArchiveExportDestination").IsEnabled = true;
         _exportNewDestination = string.Empty;
         Control<TextBox>("ArchiveExportDestination").Text = string.Empty;
@@ -109,6 +111,7 @@ public partial class ArchivePage
         catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(exception.Message); }
         finally
         {
+            if (ReferenceEquals(_exportLookupCancellation, cancellation)) _exportLookupCancellation = null;
             if (request == _exportRequest) _exportLoading = false;
             if (!_ended)
             {
@@ -373,7 +376,7 @@ public partial class ArchivePage
         if (_exportRunning) { _exportCancellation?.Cancel(); ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelling")); return; }
         if (_exportPicking)
         {
-            if (!_exportPickerOpen) { _exportLookupCancellation?.Cancel(); ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelling")); }
+            if (!_exportPickerOpen && _exportLookupCancellation is { } lookup) { lookup.Cancel(); ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelling")); }
             return;
         }
         _exportLookupCancellation?.Cancel();
@@ -408,54 +411,76 @@ public partial class ArchivePage
     {
         if (!ExportRequestIsCurrent(_exportRequest)) return;
         if (IsCollectionExport) { await OpenPreviousCollectionExportAsync(); return; }
-        if (_exportRunning || _exportPicking || SelectedExport == null || _exportThread == null) return;
+        if (_exportRunning || _exportPicking || _exportLoading || SelectedExport == null || _exportThread == null) return;
         PreviousExport previous = SelectedExport;
         if (previous.Inspection == null) return;
         ArchiveExportInspection expected = previous.Inspection;
         string destination = previous.Destination; ResourceId id = _exportThread;
+        await InspectAndOpenExportAsync(async token =>
+        {
+            ArchiveExportInspection current = await ArchiveHtmlExporter.InspectAsync(destination, id, token);
+            return current.Metadata.ExportId == expected.Metadata.ExportId && current.Metadata.Generation == expected.Metadata.Generation
+                ? destination : null;
+        });
+    }
+    private async Task InspectAndOpenExportAsync(Func<CancellationToken, Task<string?>> inspect)
+    {
         int request = _exportRequest;
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken token = cancellation.Token;
+        _exportLookupCancellation = cancellation;
         _exportPicking = true; UpdateExportActions();
         try
         {
-            ArchiveExportInspection current = await Task.Run(() => ArchiveHtmlExporter.InspectAsync(destination, id, _lifetime.Token));
+            string? destination = await Task.Run(() => inspect(token), token);
+            if (ExportInspectionCompletedForTests is { } completed) await completed(token);
+            token.ThrowIfCancellationRequested();
             if (!ExportRequestIsCurrent(request)) return;
-            if (current.Metadata.ExportId != expected.Metadata.ExportId || current.Metadata.Generation != expected.Metadata.Generation)
+            if (destination == null)
             {
                 ExportError(ArchiveExportStatusText.Localized("export.openFailed",
                     ArchiveExportStatusText.Localized("export.changed")));
                 return;
             }
-            await TryOpenExportFolderAsync(destination);
+            await OpenExportFolderAsync(destination);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        { if (ExportRequestIsCurrent(request)) ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); }
         catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(ArchiveExportStatusText.Localized("export.openFailed", exception.Message)); }
-        finally { if (request == _exportRequest) { _exportPicking = false; if (!_ended) UpdateExportActions(); } }
+        finally { FinishExportLookup(cancellation); }
+    }
+    private void FinishExportLookup(CancellationTokenSource cancellation)
+    {
+        if (!ReferenceEquals(_exportLookupCancellation, cancellation)) return;
+        _exportLookupCancellation = null;
+        _exportPicking = false;
+        if (!_ended) UpdateExportActions();
     }
     private async void OnExportLegacyFind(object? sender, RoutedEventArgs e)
     {
-        if (!ExportRequestIsCurrent(_exportRequest) || _exportRunning || _exportPicking || _exportThread == null) return;
+        if (!ExportRequestIsCurrent(_exportRequest) || _exportRunning || _exportPicking || _exportLoading || _exportThread == null) return;
         ResourceId id = _exportThread; int request = _exportRequest;
         string target = Control<TextBox>("ArchiveExportDestination").Text ?? string.Empty;
-        // Escape cancels a search without closing the modal. Each retry therefore
-        // needs its own live token, rather than reusing the cancelled lookup.
-        _exportLookupCancellation?.Dispose();
-        _exportLookupCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken lookup = cancellation.Token;
+        _exportLookupCancellation = cancellation;
         _exportPicking = true; UpdateExportActions();
         try
         {
             string parent = Path.GetDirectoryName(Path.GetFullPath(target))!;
-            CancellationToken lookup = _exportLookupCancellation?.Token ?? _lifetime.Token;
             var candidates = FindLegacyExportCandidatesAsync is { } find
                 ? await find(parent, id, lookup)
-                : await Task.Run(() => ArchiveExportLegacy.FindCandidates(parent, id, lookup));
+                : await Task.Run(() => ArchiveExportLegacy.FindCandidates(parent, id, lookup), lookup);
+            lookup.ThrowIfCancellationRequested();
             if (!ExportRequestIsCurrent(request)) return;
             Control<ComboBox>("ArchiveExportLegacy").ItemsSource = candidates.Select(candidate => candidate.Directory).ToArray();
             Control<ComboBox>("ArchiveExportLegacy").SelectedIndex = candidates.Count > 0 ? 0 : -1;
             ExportStatus(candidates.Count == 0 ? ArchiveExportStatusText.Localized("export.legacyNone") : ArchiveExportStatusText.Counted("export.legacyFound", candidates.Count));
         }
-        catch (OperationCanceledException) when (_exportLookupCancellation?.IsCancellationRequested == true)
+        catch (OperationCanceledException) when (lookup.IsCancellationRequested)
         { if (ExportRequestIsCurrent(request)) ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); }
         catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(exception.Message); }
-        finally { if (request == _exportRequest) { _exportPicking = false; if (!_ended) UpdateExportActions(); } }
+        finally { FinishExportLookup(cancellation); }
     }
     private async void OnExportLegacyAssociate(object? sender, RoutedEventArgs e)
     {
@@ -518,16 +543,18 @@ public partial class ArchivePage
     private static ArchiveExportStatusText HistoryError(string? error, bool writing = false) => error == ExportHistoryLimits.LimitError
         ? ArchiveExportStatusText.Localized(writing ? "export.historyWriteLimit" : "export.historyLimit")
         : ArchiveExportStatusText.Localized("export.historyError", error);
+    private Task OpenExportFolderAsync(string destination)
+    {
+        if (OpenExportFolder != null) return OpenExportFolder(destination);
+        _openFolder?.Invoke(destination);
+        return Task.CompletedTask;
+    }
     private async Task TryOpenExportFolderAsync(string destination)
     {
         if (!ExportRequestIsCurrent(_exportRequest)) return;
         int request = _exportRequest;
         _exportPicking = true; UpdateExportActions();
-        try
-        {
-            if (OpenExportFolder != null) await OpenExportFolder(destination);
-            else _openFolder?.Invoke(destination);
-        }
+        try { await OpenExportFolderAsync(destination); }
         catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(ArchiveExportStatusText.Localized("export.openFailed", exception.Message)); }
         finally { if (request == _exportRequest) { _exportPicking = false; if (!_ended) UpdateExportActions(); } }
     }
