@@ -329,6 +329,7 @@ internal static class PluginCatalog
         ("plugins.reason.noDraft", "No draft is available.", "Kein Entwurf vorhanden."),
         ("plugins.reason.noSource", "No source path is available.", "Kein Sourcepfad vorhanden."),
         ("plugins.reason.noTest", "Build and validate this source candidate first.", "Diesen Sourcekandidaten zuerst bauen und prüfen."),
+        ("plugins.reason.noProbeRoutes", "This plugin does not support thread or board URLs.", "Dieses Plugin unterstützt keine Thread- oder Board-URLs."),
         ("plugins.reason.noEditorStore", "Editor preferences cannot be saved in this context.", "Editorauswahl kann in diesem Kontext nicht gespeichert werden."),
         ("plugins.reason.noGrant", "No access remains to revoke.", "Kein Zugriff zum Widerrufen vorhanden."),
         ("plugins.pending", "Saved for next start", "Für nächsten Start gespeichert"),

@@ -2891,6 +2891,7 @@
     "plugins.reason.noDraft": "Nenhum rascunho disponível.",
     "plugins.reason.noSource": "Nenhum caminho de código-fonte disponível.",
     "plugins.reason.noTest": "Compile e valide este candidato de código-fonte primeiro.",
+    "plugins.reason.noProbeRoutes": "Este plugin não aceita URLs de tópicos ou boards.",
     "plugins.reason.noEditorStore": "As preferências do editor não podem ser salvas neste contexto.",
     "plugins.reason.noGrant": "Não resta nenhum acesso para revogar.",
     "plugins.pending": "Salvo para a próxima inicialização",

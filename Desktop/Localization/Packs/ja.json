@@ -3262,6 +3262,7 @@
     "plugins.reason.noDraft": "下書きはありません。",
     "plugins.reason.noSource": "ソースのパスはありません。",
     "plugins.reason.noTest": "先にこのソース候補をビルドして検証してください。",
+    "plugins.reason.noProbeRoutes": "このプラグインはスレッドや板の URL に対応していません。",
     "plugins.reason.noEditorStore": "このコンテキストではエディターの設定を保存できません。",
     "plugins.reason.noGrant": "取り消せるアクセス権は残っていません。",
     "plugins.pending": "次回起動用に保存済み",

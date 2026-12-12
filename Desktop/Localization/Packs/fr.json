@@ -3479,6 +3479,7 @@
     "plugins.reason.noDraft": "Aucun brouillon disponible.",
     "plugins.reason.noSource": "Aucun chemin de source disponible.",
     "plugins.reason.noTest": "Compilez et validez d’abord ce candidat source.",
+    "plugins.reason.noProbeRoutes": "Cette extension ne prend en charge aucune URL de fil ou de tableau.",
     "plugins.reason.noEditorStore": "Les préférences de l’éditeur ne peuvent pas être enregistrées dans ce contexte.",
     "plugins.reason.noGrant": "Il ne reste aucun accès à révoquer.",
     "plugins.pending": "Enregistré pour le prochain démarrage",

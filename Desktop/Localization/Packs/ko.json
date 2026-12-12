@@ -3262,6 +3262,7 @@
     "plugins.reason.noDraft": "초안이 없습니다.",
     "plugins.reason.noSource": "사용할 수 있는 소스 경로가 없습니다.",
     "plugins.reason.noTest": "먼저 이 소스 후보를 빌드하고 검증하세요.",
+    "plugins.reason.noProbeRoutes": "이 플러그인은 스레드 또는 게시판 URL을 지원하지 않습니다.",
     "plugins.reason.noEditorStore": "이 컨텍스트에서는 편집기 환경설정을 저장할 수 없습니다.",
     "plugins.reason.noGrant": "철회할 접근 권한이 남아 있지 않습니다.",
     "plugins.pending": "다음 시작용으로 저장됨",

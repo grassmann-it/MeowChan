@@ -3479,6 +3479,7 @@
     "plugins.reason.noDraft": "No hay ningún borrador disponible.",
     "plugins.reason.noSource": "No hay ninguna ruta de código fuente disponible.",
     "plugins.reason.noTest": "Compile y valide primero este candidato de código fuente.",
+    "plugins.reason.noProbeRoutes": "Este complemento no admite URL de hilos ni de tablones.",
     "plugins.reason.noEditorStore": "No se pueden guardar las preferencias del editor en este contexto.",
     "plugins.reason.noGrant": "No queda acceso que revocar.",
     "plugins.pending": "Guardado para el próximo inicio",

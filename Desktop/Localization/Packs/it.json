@@ -2891,6 +2891,7 @@
     "plugins.reason.noDraft": "Non è disponibile alcuna bozza.",
     "plugins.reason.noSource": "Non è disponibile alcun percorso sorgente.",
     "plugins.reason.noTest": "Compila e convalida prima questo candidato sorgente.",
+    "plugins.reason.noProbeRoutes": "Questo plugin non supporta URL di thread o board.",
     "plugins.reason.noEditorStore": "Le preferenze dell’editor non possono essere salvate in questo contesto.",
     "plugins.reason.noGrant": "Non resta alcun accesso da revocare.",
     "plugins.pending": "Salvato per il prossimo avvio",

@@ -2921,6 +2921,7 @@
     "plugins.reason.noDraft": "Brak wersji roboczej.",
     "plugins.reason.noSource": "Brak ścieżki źródłowej.",
     "plugins.reason.noTest": "Najpierw skompiluj i zweryfikuj tego kandydata źródła.",
+    "plugins.reason.noProbeRoutes": "Ta wtyczka nie obsługuje adresów URL wątków ani tablic.",
     "plugins.reason.noEditorStore": "W tym kontekście nie można zapisać preferencji edytora.",
     "plugins.reason.noGrant": "Nie pozostał żaden dostęp do cofnięcia.",
     "plugins.pending": "Zapisane na następne uruchomienie",
