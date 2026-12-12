@@ -109,6 +109,30 @@ internal static class AboutReleaseNotes
         return line[..length];
     }
 
+    // In the two-column highlights, a long single paragraph can fill the whole viewport.
+    // Use its first sentence as the summary without cutting through a link or styled span.
+    private static void SplitHighlight(List<IReadOnlyList<AboutReleaseNoteSpan>> paragraphs)
+    {
+        if (paragraphs.Count != 1) return;
+        var spans = paragraphs[0];
+        for (int i = 0; i < spans.Count; i++)
+        {
+            var span = spans[i];
+            if (span.Style != AboutReleaseNoteStyle.Plain || span.Link != null) continue;
+            int stop = span.Text.IndexOf(". ", StringComparison.Ordinal);
+            if (stop < 0) continue;
+            var summary = spans.Take(i).ToList();
+            summary.Add(span with { Text = span.Text[..(stop + 1)] });
+            var detail = spans.Skip(i + 1).ToList();
+            if (stop + 2 < span.Text.Length)
+                detail.Insert(0, span with { Text = span.Text[(stop + 2)..] });
+            if (detail.Count == 0) return;
+            paragraphs[0] = summary;
+            paragraphs.Add(detail);
+            return;
+        }
+    }
+
     // In a known section, the opening bold label is the entry title. The first
     // paragraph is its summary and subsequent paragraphs belong to the disclosure.
     private static AboutReleaseNoteSection ParseSection(string? heading, List<string> lines, Uri linkBase)
@@ -144,6 +168,7 @@ internal static class AboutReleaseNotes
         void FlushEntry()
         {
             FlushParagraph();
+            if (heading == "Highlights" && title != null) SplitHighlight(paragraphs);
             if (inItem)
                 entries.Add(new(title, paragraphs.FirstOrDefault() ?? [], paragraphs.Skip(1).ToArray(), true));
             paragraphs.Clear();

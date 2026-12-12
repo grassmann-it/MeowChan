@@ -134,6 +134,23 @@ public sealed class AboutReleaseNotesTests
             "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental");
     }
 
+    [Fact]
+    public void SingleParagraphHighlightKeepsFormattedDetailsBehindItsSummary()
+    {
+        using StringReader markdown = new("""
+            ## 1.2.0
+            ### Highlights
+            - **Downloads**
+              Read replies inline in **Posts**. **Media** opens a grid. Use `Esc` to close it.
+            """);
+        var entry = Assert.Single(Assert.Single(AboutReleaseNotes.ReadSection(markdown, "1.2.0")!).Entries);
+        Assert.Equal("Read replies inline in Posts.", SpanText(entry.Summary));
+        var details = Assert.Single(entry.Details);
+        Assert.Equal("Media opens a grid. Use Esc to close it.", SpanText(details));
+        Assert.Contains(new AboutReleaseNoteSpan("Media", AboutReleaseNoteStyle.Bold), details);
+        Assert.Contains(new AboutReleaseNoteSpan("Esc", AboutReleaseNoteStyle.Code), details);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("0.0.0-missing")]
