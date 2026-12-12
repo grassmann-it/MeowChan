@@ -31,7 +31,7 @@ internal sealed class InlineLinkText : TrimTipTextBlock
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         _menu = new ContextMenuHost(this, () => _target?.Menu?.Invoke(this),
-            acceptSource: _ => _target?.Menu != null, macControlClick: false);
+            acceptSource: _ => _target?.Menu != null);
         AddHandler(PointerPressedEvent, OnPress, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, OnMove, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, OnRelease, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -70,11 +70,12 @@ internal sealed class InlineLinkText : TrimTipTextBlock
         if (!IsLink || !IsEffectivelyEnabled) return;
         PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
         if (kind is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.MiddleButtonPressed)) return;
-        if ((e.KeyModifiers & ~KeyModifiers.Control) != 0) return;
+        KeyModifiers primary = ContextClick.IsMacOS ? KeyModifiers.Meta : KeyModifiers.Control;
+        if ((e.KeyModifiers & ~primary) != 0) return;
         CancelPress();
         bool middle = kind == PointerUpdateKind.MiddleButtonPressed;
         _press = (e.Pointer, middle ? MouseButton.Middle : MouseButton.Left, e.GetPosition(TopLevel.GetTopLevel(this)),
-            middle || (e.KeyModifiers & KeyModifiers.Control) != 0);
+            middle || e.KeyModifiers == primary);
         e.Pointer.Capture(this);
         e.Handled = true;
     }

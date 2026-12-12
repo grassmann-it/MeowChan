@@ -17,9 +17,38 @@ namespace MeowChan.DesktopTests;
 public sealed class InlineLinkStageTests
 {
     [Fact]
+    public void MacThreadLinkUsesCommandForMediaAndControlForTheMenu() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: true);
+        InlineLinkText link = new() { Background = Brushes.Transparent };
+        List<bool> activated = [];
+        int menus = 0;
+        link.Present(new("Thread", "Open", 1, (_, alternate) => activated.Add(alternate), _ =>
+        {
+            menus++;
+            return OriginLinkMenus.Thread(NoAction, NoAction, NoAction, NoAction);
+        }));
+        Window window = new() { Width = 400, Height = 220, Content = link };
+        try
+        {
+            window.Show();
+            window.Activate();
+            ContextGestures.Settle(window);
+            ContextGestures.Click(link, modifiers: RawInputModifiers.Meta);
+            Assert.True(Assert.Single(activated));
+            Assert.Equal(0, menus);
+            ContextGestures.ControlClick(link);
+            Assert.Equal(1, menus);
+            Assert.Single(activated);
+        }
+        finally { window.Close(); }
+        static void NoAction() { }
+    });
+
+    [Fact]
     public void HeaderLinkReleasesBelowTheDragThresholdAndKeepsItsOwnKeys() => BooruComponentDispatcher.Run(() =>
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: false);
         Button before = new() { Content = "Before" };
         InlineLinkText link = new() { Background = Brushes.Transparent };
         Grid header = new() { Height = 40, Background = Brushes.Transparent, Children = { link } };
