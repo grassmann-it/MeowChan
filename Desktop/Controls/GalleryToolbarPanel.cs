@@ -193,6 +193,22 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
             changed = true;
         }
         if (changed) size = base.MeasureOverride(availableSize);
+        // A button at its styled minimum can absorb part of the label. Use the
+        // remaining measured space after fitting the other actions.
+        if (changed && sideRoom >= Children[0].DesiredSize.Width)
+        {
+            double remaining = sideRoom - right.DesiredSize.Width - ToolbarLabelTiers.LabelReturnRoom;
+            bool recovered = false;
+            foreach (GalleryToolbarActionContent label in _labels)
+            {
+                if (label.ShowLabel || !label.AllowLabel || !label.IsEffectivelyVisible || label.LabelWidth > remaining) continue;
+                remaining -= label.LabelWidth;
+                label.ShowLabel = true;
+                InvalidateActionRegion(label);
+                recovered = true;
+            }
+            if (recovered) size = base.MeasureOverride(availableSize);
+        }
         double edges = Children[0].DesiredSize.Width + Children[2].DesiredSize.Width;
         double sideBudget = (availableSize.Width - Children[1].DesiredSize.Width) / 2 - RegionGap;
         bool centreDodges = WrapToKeepCentre && (Children[0].DesiredSize.Width > sideBudget || Children[2].DesiredSize.Width > sideBudget);
