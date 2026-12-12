@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -166,7 +167,7 @@ internal sealed partial class BooruWorkbenchView
                 if (ShortcutService.Current.Matches(e, "media.export-original", "booru") && OwnsTarget())
                 {
                     e.Handled = true;
-                    if (PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide) result.Run(ResultAction.Load);
+                    if (PreviewTreatment(result.Target.Post) != BooruPreviewTreatment.Hide) result.Run(ResultAction.Load);
                     return;
                 }
                 if (ShortcutService.Current.Matches(e, PhotoSimilarityMenu.CommandId, "booru"))
