@@ -38,7 +38,7 @@ public sealed class InspectorPostThumbnailRecoveryTests
         const string title = "Saved thread";
         ResourceId thread = new("4chan", "g", "43");
         using var opening = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, resource: thread);
-        using var reply = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "reply.png");
+        using var reply = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "reply.png", mediaId: "778");
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
             await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile.Path, lease);
@@ -126,7 +126,8 @@ public sealed class InspectorPostThumbnailRecoveryTests
     });
 
     private static bool HasBitmap(Control control) =>
-        control.GetVisualDescendants().OfType<Image>().Any(image => image.IsEffectivelyVisible && image.Source is Bitmap);
+        control.GetVisualDescendants().OfType<Border>().Any(picture => picture is
+            { Name: "RecentPostThumbnail", IsEffectivelyVisible: true, Background: ImageBrush { Source: Bitmap } });
 
     private sealed class OfflineTransport : HttpMessageHandler
     {
