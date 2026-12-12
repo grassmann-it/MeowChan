@@ -4155,6 +4155,7 @@
     "setup.parallelRequested": "Download simultanei",
     "setup.parallelEffective": "Fino a {0} file alla volta (richiesti: {1}, limite: {2}).",
     "setup.parallelEffectiveInvalid": "Inserisci un numero intero di download paralleli. Limite massimo: {0}.",
+    "setup.parallelRange": "Predefinito: {0}. Intervallo consentito: da {1} a {2}.",
     "setup.parallelSafetyHint": "Vale il minore tra il tuo numero e il limite massimo di file simultanei. Puoi cambiare entrambi in seguito in Impostazioni → Download.",
     "shortcuts.issue.unknownModifier": "Modificatore sconosciuto: {0}",
     "shortcuts.issue.imeKey": "I tasti IME non possono essere scorciatoie",

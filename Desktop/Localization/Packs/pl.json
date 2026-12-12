@@ -4188,6 +4188,7 @@
     "setup.parallelRequested": "Równoległe pobieranie",
     "setup.parallelEffective": "Do {0} plików naraz (żądana liczba: {1}, limit: {2}).",
     "setup.parallelEffectiveInvalid": "Wpisz całkowitą liczbę równoległych pobrań. Górny limit: {0}.",
+    "setup.parallelRange": "Domyślnie: {0}. Dozwolony zakres: od {1} do {2}.",
     "setup.parallelSafetyHint": "Obowiązuje mniejsza z Twojej liczby i górnego limitu jednoczesnych plików. Obie wartości zmienisz później w Ustawieniach → Pobieranie.",
     "shortcuts.issue.unknownModifier": "Nieznany modyfikator: {0}",
     "shortcuts.issue.imeKey": "Klawisze IME nie mogą być skrótami",

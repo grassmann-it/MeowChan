@@ -3507,6 +3507,7 @@
     "setup.parallelRequested": "同时下载数",
     "setup.parallelEffective": "同时下载最多 {0} 个文件（请求：{1}，上限：{2}）。",
     "setup.parallelEffectiveInvalid": "请输入整数作为并行下载数。上限：{0}。",
+    "setup.parallelRange": "默认值：{0}。允许范围：{1} 到 {2}。",
     "setup.parallelSafetyHint": "你填写的数值与同时下载文件数的上限，以较小者为准。以后可在“设置 → 下载”中更改这两项。",
     "setup.accept": "应用并开始使用",
     "setup.later": "下次启动时再询问",

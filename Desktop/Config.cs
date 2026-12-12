@@ -283,7 +283,8 @@ namespace MeowChan
         internal const int BulkRetryConfirmTargetsMinimum = 2;
         internal const int BulkRetryConfirmTargetsMaximum = 500;
         /// <summary>Requested simultaneous media transfers. The effective value is the smaller of this and <see cref="ParallelDownloadsSafetyLimit"/>, so the maximum is that limit's ceiling.</summary>
-        public int MaxParallelDownloads { get; set; } = 5;
+        public int MaxParallelDownloads { get; set; } = MaxParallelDownloadsDefault;
+        internal const int MaxParallelDownloadsDefault = 5;
         internal const int MaxParallelDownloadsMinimum = 1;
         internal const int MaxParallelDownloadsMaximum = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
         public int ParallelDownloadsSafetyLimit { get; set; } = Downloader.DownloadQueue.ProtectiveParallelDownloadsCeiling;

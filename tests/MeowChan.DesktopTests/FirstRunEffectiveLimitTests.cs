@@ -151,6 +151,10 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         };
         Assert.Equal(string.Format(Texts.Culture, expectedFormat, 32, 64, 32),
             FirstRunSetupWindow.FormatParallelLimitPreview("64", 32, CultureInfo.InvariantCulture));
+        string range = Texts.T("setup.parallelRange", new Config().MaxParallelDownloads,
+            Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
+        foreach (string input in new[] { "5", "invalid" })
+            Assert.EndsWith(range, FirstRunSetupWindow.FormatParallelLimitHint(input, 32, CultureInfo.InvariantCulture));
     }
 
     [Fact]

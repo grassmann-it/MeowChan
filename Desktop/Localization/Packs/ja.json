@@ -3507,6 +3507,7 @@
     "setup.parallelRequested": "同時ダウンロード数",
     "setup.parallelEffective": "同時に最大 {0} ファイル（指定: {1}、上限: {2}）。",
     "setup.parallelEffectiveInvalid": "並列ダウンロード数には整数を入力してください。上限: {0}。",
+    "setup.parallelRange": "既定値: {0}。許容範囲: {1}～{2}。",
     "setup.parallelSafetyHint": "入力した数と同時ファイル数の上限のうち、小さい方が適用されます。どちらも後から設定 → ダウンロードで変更できます。",
     "setup.accept": "適用して始める",
     "setup.later": "次回起動時に再確認する",

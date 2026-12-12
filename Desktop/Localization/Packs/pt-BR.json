@@ -4155,6 +4155,7 @@
     "setup.parallelRequested": "Downloads simultâneos",
     "setup.parallelEffective": "Até {0} arquivos por vez (solicitados: {1}, limite: {2}).",
     "setup.parallelEffectiveInvalid": "Digite um número inteiro de downloads paralelos. Limite máximo: {0}.",
+    "setup.parallelRange": "Padrão: {0}. Intervalo permitido: de {1} a {2}.",
     "setup.parallelSafetyHint": "Vale o menor entre o seu número e o limite máximo de arquivos simultâneos. Você pode alterar os dois depois em Configurações → Downloads.",
     "shortcuts.issue.unknownModifier": "Modificador desconhecido: {0}",
     "shortcuts.issue.imeKey": "Teclas de IME não podem ser atalhos",

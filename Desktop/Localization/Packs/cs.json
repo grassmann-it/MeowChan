@@ -4189,6 +4189,7 @@
     "setup.parallelRequested": "Souběžná stahování",
     "setup.parallelEffective": "Až {0} současně (požadavek: {1}, limit: {2}).",
     "setup.parallelEffectiveInvalid": "Zadejte celé číslo souběžných stahování. Horní hranice: {0}.",
+    "setup.parallelRange": "Výchozí: {0}. Povoleno: {1} až {2}.",
     "setup.parallelSafetyHint": "Platí menší z vámi zadaného čísla a horní hranice souběžných souborů. Obojí můžete později změnit v Nastavení → Stahování.",
     "shortcuts.issue.unknownModifier": "Neznámý modifikátor: {0}",
     "shortcuts.issue.imeKey": "Klávesy IME nemohou být zkratkami",

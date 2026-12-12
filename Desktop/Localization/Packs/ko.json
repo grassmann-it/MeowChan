@@ -3507,6 +3507,7 @@
     "setup.parallelRequested": "동시 다운로드 수",
     "setup.parallelEffective": "한 번에 최대 {0}개 파일 (요청: {1}, 한도: {2}).",
     "setup.parallelEffectiveInvalid": "병렬 다운로드 수를 정수로 입력하세요. 상한: {0}.",
+    "setup.parallelRange": "기본값: {0}. 허용 범위: {1}~{2}.",
     "setup.parallelSafetyHint": "입력한 값과 동시 파일 수 상한 중 작은 값이 적용됩니다. 둘 다 나중에 설정 → 다운로드에서 변경할 수 있습니다.",
     "setup.accept": "적용하고 시작하기",
     "setup.later": "다음 시작 시 다시 묻기",

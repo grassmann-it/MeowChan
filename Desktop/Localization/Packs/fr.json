@@ -3724,6 +3724,7 @@
     "setup.parallelRequested": "Téléchargements simultanés",
     "setup.parallelEffective": "Jusqu’à {0} fichiers à la fois (demandés : {1}, limite : {2}).",
     "setup.parallelEffectiveInvalid": "Saisissez un nombre entier de téléchargements parallèles. Plafond : {0}.",
+    "setup.parallelRange": "Par défaut : {0}. Plage autorisée : de {1} à {2}.",
     "setup.parallelSafetyHint": "La plus petite valeur entre votre nombre et le plafond de fichiers simultanés s’applique. Vous pourrez modifier les deux plus tard dans Paramètres → Téléchargements.",
     "setup.accept": "Appliquer et commencer",
     "setup.later": "Redemander au prochain démarrage",

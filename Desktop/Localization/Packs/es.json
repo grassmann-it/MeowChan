@@ -3724,6 +3724,7 @@
     "setup.parallelRequested": "Descargas simultáneas",
     "setup.parallelEffective": "Hasta {0} archivos a la vez (solicitados: {1}, límite: {2}).",
     "setup.parallelEffectiveInvalid": "Introduzca un número entero de descargas paralelas. Límite superior: {0}.",
+    "setup.parallelRange": "Valor predeterminado: {0}. Rango permitido: de {1} a {2}.",
     "setup.parallelSafetyHint": "Se aplica el menor valor entre su número y el límite superior de archivos simultáneos. Puede cambiar ambos más tarde en Configuración → Descargas.",
     "setup.accept": "Aplicar y empezar",
     "setup.later": "Volver a preguntar en el próximo inicio",

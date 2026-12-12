@@ -172,11 +172,15 @@ internal partial class FirstRunSetupWindow : Window
 
     private void RefreshParallelLimitPreview()
     {
-        SetupEffectiveParallelLimit.Text = FormatParallelLimitPreview(SetupParallelInput.Text,
+        SetupEffectiveParallelLimit.Text = FormatParallelLimitHint(SetupParallelInput.Text,
             _baseline.ParallelDownloadsSafetyLimit, _inputCulture);
         AutomationProperties.SetHelpText(SetupParallelInput, Texts.T("setup.positiveLimits") + " "
             + SetupEffectiveParallelLimit.Text + " " + Texts.T("setup.parallelSafetyHint"));
     }
+
+    internal static string FormatParallelLimitHint(string? parallel, int safetyLimit, IFormatProvider inputCulture) =>
+        FormatParallelLimitPreview(parallel, safetyLimit, inputCulture) + " "
+        + Texts.T("setup.parallelRange", Config.MaxParallelDownloadsDefault, Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
 
     // Presentation only: share the accept parser's parallel-number rules without
     // depending on a valid bandwidth/path draft or changing either raw input.
