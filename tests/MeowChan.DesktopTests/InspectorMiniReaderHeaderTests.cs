@@ -415,7 +415,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(width, layout.Bounds.Width, 0);
 
         InlineLinkText title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
-        TextBlock source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
+        InlineLinkRow source = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
         ThreadStatus statusControl = fixture.Find<ThreadStatus>("InspectorThreadStatus");
         Button statusButton = statusControl.MenuButton;
         TextBlock status = statusControl.LabelControl;
