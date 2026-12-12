@@ -15,7 +15,7 @@ internal sealed partial class BooruWorkbenchView
 {
     private const string DetailsViewId = "booru.sidebar.toggle";
     private const string ViewResetId = "booru.view.reset";
-    private readonly Button _viewOptionsButton = new() { Name = "BooruViewButton", Classes = { "bar-flat", "view-trigger" } };
+    private readonly Button _viewOptionsButton = new() { Name = "BooruViewButton", MinHeight = WorkspaceMetrics.InputHeight, Classes = { "bar-flat", "view-trigger" } };
     private readonly TextBlock _viewOptionsLabel = new();
     private ViewFlyout _booruView = null!;
 

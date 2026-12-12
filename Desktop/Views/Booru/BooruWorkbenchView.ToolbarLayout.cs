@@ -201,6 +201,11 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruPageToolbar";
             _view = view;
+            // The options button keeps the outer slot visible even when the segments disappear.
+            view._viewToggle.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == IsVisibleProperty) InvalidateMeasure();
+            };
             Children.AddRange([view._title, view._tabRow, view._pageActions, view._searchHead, view._refreshSlot, view._resultSlots]);
         }
 
