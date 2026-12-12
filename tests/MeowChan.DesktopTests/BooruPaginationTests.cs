@@ -835,6 +835,10 @@ public sealed class BooruPaginationTests
             var picker = Assert.Single(view.Header.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "BooruSourcePicker");
             picker.SelectedIndex = 1;
             Search();
+            // The sidebar can show a default hit without setting a navigation cursor.
+            Assert.True(BooruMediaSidebarTests.Hit(view, "42").Focus(NavigationMethod.Directional));
+            ContextGestures.Settle(window);
+            Assert.Equal("42", view.CursorPostId);
             BooruComponentDispatcher.Wait(sidebar.PreviewReady);
             var target = Assert.IsType<BooruResultTarget>(sidebar.CurrentTarget);
             Assert.Equal(alternate.Identity, target.Post.Identity);
