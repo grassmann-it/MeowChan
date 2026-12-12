@@ -613,7 +613,7 @@ internal sealed partial class GalleryVideoPlayer
         for (int index = 0; index < _playerMenuAudio.Items.Count; index++)
         {
             var item = (MenuItem)_playerMenuAudio.Items[index]!;
-            item.Header = AudioTrackLabel((VideoAudioTrackChoice)item.Tag!, index);
+            item.Header = CommandBindings.LiteralMenuHeader(AudioTrackLabel((VideoAudioTrackChoice)item.Tag!, index));
         }
         CommandBindings.Refresh(_playerMenuSaveFrame);
         CommandBindings.Refresh(_playerMenuRotate);

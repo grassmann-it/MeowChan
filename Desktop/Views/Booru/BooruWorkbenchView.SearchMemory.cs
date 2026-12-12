@@ -248,7 +248,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (index >= NewTabChipLimit) break;
             if (string.IsNullOrWhiteSpace(entry) || !seen.Add(entry)) continue;
-            Button chip = new() { Name = "BooruNewTabChip:" + index++, Content = entry, Classes = { "subtle" } };
+            Button chip = new() { Name = "BooruNewTabChip:" + index++, Content = new TextBlock { Text = entry }, Classes = { "subtle" } };
             AutomationProperties.SetAutomationId(chip, chip.Name);
             ToolTip.SetTip(chip, Texts.T(pin ? "booru.searchMemory.pins" : "booru.searchMemory.history"));
             // A pinned tag joins the draft; a remembered search becomes the draft. Nothing is requested until Search.
@@ -265,7 +265,8 @@ internal sealed partial class BooruWorkbenchView
         UpdateNewTabMemoryVisibility();
     }
 
-    internal IReadOnlyList<string> NewTabChipsForTests => _newTabChips.Children.OfType<Button>().Select(chip => chip.Content as string ?? "").ToArray();
+    internal IReadOnlyList<string> NewTabChipsForTests => _newTabChips.Children.OfType<Button>()
+        .Select(chip => (chip.Content as TextBlock)?.Text ?? "").ToArray();
 
     private void CloseSearchMemory()
     {

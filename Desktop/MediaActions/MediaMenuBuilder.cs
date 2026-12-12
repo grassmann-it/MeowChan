@@ -209,7 +209,7 @@ internal static class MediaMenuBuilder
             if (session.IsCurrent) _ = run(action);
         }
         bool CanExecute() => available() && session.IsCurrent;
-        MenuItem item = new() { Header = label, Tag = id, Command = new DelegateCommand(Execute, CanExecute) };
+        MenuItem item = new() { Header = CommandBindings.LiteralMenuHeader(label), Tag = id, Command = new DelegateCommand(Execute, CanExecute) };
         AutomationProperties.SetAutomationId(item, id);
         if (icon != null) item.Icon = CommandBindings.IconFromKey(icon);
         item.IsEnabled = CanExecute();
@@ -230,7 +230,7 @@ internal static class MediaMenuBuilder
     {
         ArgumentNullException.ThrowIfNull(children);
         bool enabled = available == null || available();
-        MenuItem item = new() { Header = label, Tag = id, IsEnabled = enabled, ItemsSource = children };
+        MenuItem item = new() { Header = CommandBindings.LiteralMenuHeader(label), Tag = id, IsEnabled = enabled, ItemsSource = children };
         AutomationProperties.SetAutomationId(item, id);
         if (icon != null) item.Icon = CommandBindings.IconFromKey(icon);
         AutomationProperties.SetName(item, label);

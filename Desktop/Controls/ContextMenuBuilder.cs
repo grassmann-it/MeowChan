@@ -239,14 +239,14 @@ internal sealed class ContextMenuBuilder
         }
         if (entry.Kind == ContextMenuEntryKind.GroupHeading)
         {
-            MenuItem heading = new() { Tag = entry.Id, Header = entry.Label, IsEnabled = false, Classes = { "menu-group-label" } };
+            MenuItem heading = new() { Tag = entry.Id, Header = CommandBindings.LiteralMenuHeader(entry.Label), IsEnabled = false, Classes = { "menu-group-label" } };
             AutomationProperties.SetName(heading, entry.Label);
             AutomationProperties.SetAutomationId(heading, entry.Id);
             return heading;
         }
         if (entry.Kind == ContextMenuEntryKind.Submenu)
         {
-            MenuItem submenu = new() { Header = entry.Label, IsEnabled = entry.Available, ItemsSource = Items(entry.Children ?? Array.Empty<IReadOnlyList<ContextMenuEntry>>()) };
+            MenuItem submenu = new() { Header = CommandBindings.LiteralMenuHeader(entry.Label), IsEnabled = entry.Available, ItemsSource = Items(entry.Children ?? Array.Empty<IReadOnlyList<ContextMenuEntry>>()) };
             AutomationProperties.SetName(submenu, entry.Label);
             AutomationProperties.SetAutomationId(submenu, entry.Id);
             if (!entry.Available && entry.Reason is { } unavailable)
@@ -273,7 +273,7 @@ internal sealed class ContextMenuBuilder
             item = CommandBindings.CreateMenuItem(commandId, invoke, Available, Reason, Label, entry.ShowShortcut, entry.KeyContext);
         else
         {
-            item = new MenuItem { Header = Label(), Command = new DelegateCommand(invoke, Available), IsEnabled = Available() };
+            item = new MenuItem { Header = CommandBindings.LiteralMenuHeader(Label()), Command = new DelegateCommand(invoke, Available), IsEnabled = Available() };
             if (entry.Icon != null) item.Icon = CommandBindings.IconFromKey(entry.Icon, deferMask: true);
             AutomationProperties.SetName(item, Label());
             if (!Available() && Reason() != null)

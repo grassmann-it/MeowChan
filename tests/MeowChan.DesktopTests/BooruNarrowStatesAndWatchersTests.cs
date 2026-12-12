@@ -9,6 +9,7 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
@@ -351,8 +352,9 @@ public sealed class BooruNarrowStatesAndWatchersTests
         MeowChan.Booru.BooruSearchMemoryStore store = new(lease);
         BooruUiHarness harness = new();
         MeowChan.Booru.BooruSearchMemoryScope scope = new(harness.Search.ProviderId, harness.Search.InstanceId);
-        await store.RememberAsync(scope, "cat blue_eyes");
-        await store.PinAsync(scope, "sky");
+        await store.RememberAsync(scope, "cat_ears rating:g");
+        await store.RememberAsync(scope, "a__b");
+        await store.PinAsync(scope, "_start");
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         bool isPrivate = false;
@@ -362,15 +364,39 @@ public sealed class BooruNarrowStatesAndWatchersTests
         window.Show();
         try
         {
-            await BooruTestSupport.WaitAsync(() => view.NewTabChipsForTests.Count == 2, "the pinned and remembered chips");
-            Assert.Equal(new[] { "sky", "cat blue_eyes" }, view.NewTabChipsForTests);
+            await BooruTestSupport.WaitAsync(() => view.NewTabChipsForTests.Count == 3, "the pinned and remembered chips");
+            Assert.Equal(new[] { "_start", "a__b", "cat_ears rating:g" }, view.NewTabChipsForTests);
+            var chip = Assert.Single(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Content is TextBlock { Text: "cat_ears rating:g" });
+            ContextGestures.Click(chip);
+            Assert.Equal("cat_ears rating:g", model.Search.View.Parsed.Canonical);
 
             isPrivate = true;
             view.RefreshTabTitles();
             await BooruTestSupport.WaitAsync(() => view.NewTabChipsForTests.Count == 1, "only the pinned chip");
-            Assert.Equal(new[] { "sky" }, view.NewTabChipsForTests);
+            Assert.Equal(new[] { "_start" }, view.NewTabChipsForTests);
             Assert.Empty(harness.Search.Searches);
         }
         finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("cat_ears rating:g")]
+    [InlineData("_start")]
+    [InlineData("a__b")]
+    public void SearchMenuLabelsShowLiteralUnderscores(string query) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string? invoked = null;
+        MenuItem item = Assert.Single(new ContextMenuBuilder()
+            .Command("booru.search.watch", () => invoked = query, label: query)
+            .ComposeItems().OfType<MenuItem>());
+        var text = new AccessText { Text = Assert.IsType<string>(item.Header) };
+        text.Measure(Avalonia.Size.Infinity);
+        Assert.Equal(query, string.Concat(text.TextLayout.TextLines.SelectMany(line => line.TextRuns)
+            .Select(run => run.Text.ToString())));
+        Assert.Equal(query, AutomationProperties.GetName(item));
+        item.Command!.Execute(null);
+        Assert.Equal(query, invoked);
     });
 }

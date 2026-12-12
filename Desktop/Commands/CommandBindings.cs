@@ -147,7 +147,7 @@ public static class CommandBindings
         Observe(item, () => Apply(item, id, unavailableReason, label, showShortcut, keyContext, state));
         var definition = CommandCatalog.Get(id);
         string visibleLabel = label?.Invoke() ?? CommandCatalog.Label(id);
-        item.Header = visibleLabel;
+        item.Header = LiteralMenuHeader(visibleLabel);
         item.Icon = Icon(id, state: state?.Invoke());
         EffectiveShortcutBindings bindings = ShortcutService.Current;
         SetMenuGesture(item, showShortcut
@@ -162,6 +162,8 @@ public static class CommandBindings
         AutomationProperties.SetName(item, visibleLabel);
         AutomationProperties.SetHelpText(item, tip);
     }
+
+    internal static string LiteralMenuHeader(string text) => text.Replace("_", "__", StringComparison.Ordinal);
 
     /// <summary>A native menu entry. <paramref name="label"/> and <paramref name="shortcut"/> let the menu bar show its own
     /// title and only the chords it may advertise; both are read again whenever the bindings or the language change.
