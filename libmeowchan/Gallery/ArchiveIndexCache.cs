@@ -29,7 +29,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
     private RegularProfileFileIdentity? _file;
     private ArchiveIndexScope? _scope;
 
-    private sealed record SavedRow(WeakReference<ArchiveThreadBlock> Block, byte[] Digest, int EntryCount, long MinimumBytes)
+    private sealed record SavedRow(WeakReference<ArchiveThreadBlock> Block, byte[] Digest, int EntryCount, int PayloadBytes)
     {
         internal bool Matches(ArchiveThreadBlock block) => Block.TryGetTarget(out var saved) && ReferenceEquals(saved, block);
     }
@@ -37,30 +37,31 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
     internal bool IsPreviewCurrent(ArchiveIndexPreview preview) => RegularProfileFile.TryGetIdentity(_path) == preview.File;
 
     internal MediaLibraryIndexCacheWrite? LoadedWrite(long limit) => _file is { } file
-        ? new(MediaLibraryIndexCacheWriteStatus.Unchanged, file.Size, limit, file) : null;
+        ? new(file.Size > limit ? MediaLibraryIndexCacheWriteStatus.TooLarge : MediaLibraryIndexCacheWriteStatus.Unchanged,
+            file.Size, limit, file) : null;
 
-    internal ArchiveIndexPreview? LoadPreview(ArchiveIndexScope scope, long limit, CancellationToken token)
+    internal ArchiveIndexPreview? LoadPreview(ArchiveIndexScope scope, CancellationToken token)
     {
-        lock (_gate) return LoadCore(scope, limit, token, loadBody: false, null, null)?.Preview;
+        lock (_gate) return LoadCore(scope, token, loadBody: false, null, null)?.Preview;
     }
 
     internal (ArchiveIndexProjection? Projection, ArchiveIndexPreview Preview, long DecodedBytes)? LoadBody(
-        ArchiveIndexScope scope, long limit, CancellationToken token, ArchiveIndexPreview? publishedPreview,
+        ArchiveIndexScope scope, CancellationToken token, ArchiveIndexPreview? publishedPreview,
         Action<CancellationToken>? beforeBody)
     {
-        lock (_gate) return LoadCore(scope, limit, token, loadBody: true, publishedPreview, beforeBody);
+        lock (_gate) return LoadCore(scope, token, loadBody: true, publishedPreview, beforeBody);
     }
 
     private (ArchiveIndexProjection? Projection, ArchiveIndexPreview Preview, long DecodedBytes)? LoadCore(
-        ArchiveIndexScope scope, long limit, CancellationToken token, bool loadBody,
+        ArchiveIndexScope scope, CancellationToken token, bool loadBody,
         ArchiveIndexPreview? publishedPreview, Action<CancellationToken>? beforeBody)
     {
         if (!File.Exists(_path)) return null;
         try
         {
-            if (RegularProfileFile.TryGetIdentity(_path) is not { } identity || identity.Size > limit)
+            if (RegularProfileFile.TryGetIdentity(_path) is not { } identity || identity.Size > MediaLibraryIndexCache.MaximumBytes)
                 throw Invalid();
-            using SqliteConnection db = Open(SqliteOpenMode.ReadOnly);
+            using SqliteConnection db = Open(_path, SqliteOpenMode.ReadOnly);
             using SqlitePagerReads pager = new(db, MediaReadLane.ArchiveIndexPagerEstimate, includeOpenReads: true);
             using SqliteTransaction read = db.BeginTransaction(deferred: true);
             if (Convert.ToInt32(Scalar(db, read, "PRAGMA user_version")) != Version
@@ -130,7 +131,7 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
                 }
                 if (!loaded.TryAdd(id, row)) throw Invalid();
                 entryCount += row.Entries.Length;
-                saved.Add(id, new(new(row), digest, row.Entries.Length, MediaLibraryIndexCache.PlainLowerBoundBytes(row.Entries)));
+                saved.Add(id, new(new(row), digest, row.Entries.Length, payload.Length));
             }
             if (loaded.Count != count || matchedEntries != preview.Snapshot.Entries.Count || !IsPreviewCurrent(preview)) throw Invalid();
             _file = identity;
@@ -185,18 +186,20 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
     internal MediaLibraryIndexCacheWrite Save(ArchiveIndexScope scope, ArchiveIndexProjection index, long limit,
         int entryLimit, int threadLimit, CancellationToken token)
     {
-        lock (_gate) return SaveCore(scope, index, limit, entryLimit, threadLimit, token);
+        lock (_gate) return SaveCore(scope, index, Math.Min(limit, MediaLibraryIndexCache.MaximumBytes), entryLimit, threadLimit, token);
     }
 
     private MediaLibraryIndexCacheWrite SaveCore(ArchiveIndexScope scope, ArchiveIndexProjection index, long limit,
         int entryLimit, int threadLimit, CancellationToken token)
     {
+        string? temporary = null;
         try
         {
-            if (_scope != scope || _file != RegularProfileFile.TryGetIdentity(_path) || _file?.Size > limit)
-                Discard();
-
-            List<(ArchiveThreadBlock Block, long MinimumBytes)> changed = new();
+            bool current = _scope == scope && IsCurrent;
+            // SQLite cannot lower max_page_count below the existing page count.
+            // Build a smaller replacement beside the old file and publish only after commit.
+            bool incremental = current && _file?.Size <= limit;
+            List<ArchiveThreadBlock> changed = new();
             long entryCount = 0;
             long minimumBytes = 0;
             int count = 0;
@@ -205,46 +208,43 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
                 token.ThrowIfCancellationRequested();
                 if (!CanPersist(block)) continue;
                 count++;
-                if (_saved.TryGetValue(block.Summary.Id, out var saved) && saved.Matches(block))
+                if (current && _saved.TryGetValue(block.Summary.Id, out var saved) && saved.Matches(block)
+                    && (incremental || saved.EntryCount == block.Entries.Length))
                 {
                     entryCount += saved.EntryCount;
-                    minimumBytes += saved.MinimumBytes;
+                    minimumBytes += saved.PayloadBytes;
+                    if (!incremental) changed.Add(block);
                 }
                 else
                 {
                     var entries = block.Entries.All(CanPersist) ? block.Entries : block.Entries.Where(CanPersist).ToArray();
-                    long bytes = MediaLibraryIndexCache.PlainLowerBoundBytes(entries);
-                    changed.Add((ReferenceEquals(entries, block.Entries) ? block : block with { Entries = entries }, bytes));
+                    changed.Add(ReferenceEquals(entries, block.Entries) ? block : block with { Entries = entries });
                     entryCount += entries.Length;
-                    minimumBytes += bytes;
+                    minimumBytes += MediaLibraryIndexCache.PlainLowerBoundBytes(entries);
                 }
             }
             if (count > Math.Min(threadLimit, MediaLibraryIndexCache.ThreadCeiling)
                 || entryCount > Math.Min(entryLimit, MediaLibraryIndexCache.EntryCeiling))
-            {
-                Discard();
                 return new(MediaLibraryIndexCacheWriteStatus.TooManyEntries, 0, limit, null);
-            }
-            if (minimumBytes > limit)
-            {
-                Discard();
+            if (minimumBytes > limit || limit < PageBytes)
                 return new(MediaLibraryIndexCacheWriteStatus.TooLarge, minimumBytes, limit, null);
-            }
 
-            ResourceId[] deleted = _saved.Keys.Where(id => !index.ById.TryGetValue(id, out var block) || !CanPersist(block)).ToArray();
-            if (_file is { } current && deleted.Length == 0 && changed.Count == 0)
-                return new(MediaLibraryIndexCacheWriteStatus.Unchanged, current.Size, limit, current);
+            ResourceId[] deleted = incremental
+                ? _saved.Keys.Where(id => !index.ById.TryGetValue(id, out var block) || !CanPersist(block)).ToArray() : [];
+            if (incremental && deleted.Length == 0 && changed.Count == 0)
+                return LoadedWrite(limit)!;
 
             List<(ResourceId Id, SavedRow Row)> updated = new(changed.Count);
-            bool diskChanged = _file == null || deleted.Length != 0;
+            bool diskChanged = !incremental || deleted.Length != 0;
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            using (SqliteConnection db = Open(SqliteOpenMode.ReadWriteCreate))
+            if (!incremental) temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (SqliteConnection db = Open(temporary ?? _path, SqliteOpenMode.ReadWriteCreate))
             {
                 using SqlitePagerReads reads = new(db, MediaReadLane.ArchiveIndexPagerEstimate, includeOpenReads: true);
                 Scalar(db, null, FormattableString.Invariant($"PRAGMA page_size={PageBytes}"));
                 Scalar(db, null, FormattableString.Invariant($"PRAGMA max_page_count={limit / PageBytes}"));
                 using SqliteTransaction update = db.BeginTransaction();
-                if (_file == null)
+                if (!incremental)
                 {
                     using SqliteCommand schema = ArchiveSql.Command(db, update, $"""
                         PRAGMA user_version={Version};
@@ -281,14 +281,14 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
                 SqliteParameter order = upsert.Parameters.Add("$captured", SqliteType.Text);
                 SqliteParameter payload = upsert.Parameters.Add("$payload", SqliteType.Blob);
                 SqliteParameter checksum = upsert.Parameters.Add("$digest", SqliteType.Blob);
-                foreach (var (row, minimum) in changed)
+                foreach (var row in changed)
                 {
                     token.ThrowIfCancellationRequested();
                     byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(row, MediaLibraryIndexCache.SnapshotWriteOptions);
                     byte[] digest = SHA256.HashData(bytes);
                     ResourceId id = row.Summary.Id;
-                    updated.Add((id, new(new(index.ById[id]), digest, row.Entries.Length, minimum)));
-                    if (_saved.TryGetValue(id, out var saved) && digest.AsSpan().SequenceEqual(saved.Digest)) continue;
+                    updated.Add((id, new(new(index.ById[id]), digest, row.Entries.Length, bytes.Length)));
+                    if (incremental && _saved.TryGetValue(id, out var saved) && digest.AsSpan().SequenceEqual(saved.Digest)) continue;
                     diskChanged = true;
                     ArchiveSql.BindIdParameters(upsert, id);
                     order.Value = CaptureOrder(row.Summary);
@@ -316,6 +316,11 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
                 update.Commit();
             }
 
+            if (temporary != null)
+            {
+                File.Move(temporary, _path, overwrite: true);
+                _saved.Clear();
+            }
             _scope = scope;
             foreach (ResourceId id in deleted) _saved.Remove(id);
             foreach (var (id, row) in updated) _saved[id] = row;
@@ -325,13 +330,11 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
         }
         catch (SqliteException error) when (error.SqliteErrorCode == 13) // SQLITE_FULL from max_page_count.
         {
-            Discard();
             return new(MediaLibraryIndexCacheWriteStatus.TooLarge, limit, limit, null);
         }
-        catch (Exception error) when (IsCacheError(error))
+        finally
         {
-            Discard();
-            throw;
+            if (temporary != null) DeleteCacheFile(temporary);
         }
     }
 
@@ -398,11 +401,11 @@ internal sealed class ArchiveIndexCache(string profileDirectory, ArchiveIndexPre
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    private SqliteConnection Open(SqliteOpenMode mode)
+    private static SqliteConnection Open(string path, SqliteOpenMode mode)
     {
         SqliteConnection db = new(new SqliteConnectionStringBuilder
         {
-            DataSource = _path, Mode = mode, Pooling = false, DefaultTimeout = 1
+            DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 1
         }.ToString());
         try { db.Open(); return db; }
         catch { db.Dispose(); throw; }

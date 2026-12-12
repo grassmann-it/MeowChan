@@ -377,19 +377,116 @@ public sealed class ArchiveIndexCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task SnapshotFileRespectsTheByteBudget()
+    public async Task FirstSnapshotRespectsTheByteBudget()
     {
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
         if (!HasFileIdentity(temp.Path)) return;
-        await Start(temp.Path).RefreshAsync();
-        Assert.True(File.Exists(CachePath(temp.Path)));
-
         ArchiveIndexSession small = Start(temp.Path, bytes: 4096);
         Assert.Null(await small.ReadAsync(CancellationToken.None));
         Assert.NotEmpty((await small.RefreshAsync()).Entries);
         Assert.Equal(MediaLibraryIndexCacheWriteStatus.TooLarge, small.CacheWrite?.Status);
         Assert.False(File.Exists(CachePath(temp.Path)));
+    }
+
+    [Fact]
+    public async Task OnlyTheFixedReadCeilingRejectsAnOtherwiseValidSnapshotForSize()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        await Start(temp.Path).RefreshAsync();
+        string path = CachePath(temp.Path);
+        // Sparse padding leaves the SQLite pages and their checksums intact.
+        using (var file = File.OpenWrite(path)) file.SetLength(MediaLibraryIndexCache.MaximumBytes);
+        var atLimit = Start(temp.Path);
+        Assert.NotNull(await atLimit.ReadCachePreviewAsync(default));
+        Assert.NotNull(await atLimit.ReadAsync(default));
+
+        using (var file = File.OpenWrite(path)) file.SetLength(MediaLibraryIndexCache.MaximumBytes + 1);
+        var over = Start(temp.Path);
+        Assert.Null(await over.ReadCachePreviewAsync(default));
+        Assert.Null(await over.ReadAsync(default));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task LoweringTheWriteBudgetKeepsThePreviewAndBodyUntilAnUpdateFits()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        var saved = await Start(temp.Path).RefreshAsync();
+        string path = CachePath(temp.Path);
+        byte[] original = await File.ReadAllBytesAsync(path);
+        long budget = 4096;
+        Assert.True(original.Length > budget);
+        ArchiveIndexSession index = new(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token), () => temp.Path,
+            () => (budget, MediaLibraryIndexCache.DefaultEntryLimit, MediaLibraryIndexCache.DefaultThreadLimit), default);
+
+        var preview = Assert.IsType<ArchiveIndexPreview>(await index.ReadCachePreviewAsync(default));
+        Assert.Equal(saved.ArchiveThreads, preview.Snapshot.ArchiveThreads);
+        Assert.Null(index.Current);
+        var loaded = Assert.IsType<MediaLibrarySnapshot>(await index.ReadAsync(default));
+        Assert.True(MediaLibrarySnapshot.SameContent(saved, loaded));
+        Assert.Same(loaded, await index.RefreshAsync());
+        Assert.Equal(default(ArchiveIndexWork), index.Work);
+        Assert.Equal(MediaLibraryIndexCacheWriteStatus.TooLarge, index.CacheWrite?.Status);
+        Assert.Equal(original.Length, index.CacheWrite?.Bytes);
+        Assert.Equal(budget, index.CacheWrite?.LimitBytes);
+
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        await catalog.UpdateObservedTitleAsync(A, "New title");
+        index.MarkDirty([A]);
+        var changed = await index.ReconcileAsync(checkExternal: false);
+        Assert.Contains(changed.ArchiveThreads, row => row.Id == A && row.Title == "New title");
+        Assert.Equal(MediaLibraryIndexCacheWriteStatus.TooLarge, index.CacheWrite?.Status);
+        Assert.Equal(index.Generations.Current, index.Generations.Refused);
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+        Assert.Equal(saved.ArchiveThreads, (await Start(temp.Path, bytes: budget).ReadAsync(default))?.ArchiveThreads);
+
+        budget = MediaLibraryIndexCache.DefaultLimitBytes;
+        Assert.Same(changed, await index.RefreshAsync());
+        Assert.Equal(MediaLibraryIndexCacheWriteStatus.Written, index.CacheWrite?.Status);
+        Assert.Equal(changed.ArchiveThreads, (await Start(temp.Path).ReadAsync(default))?.ArchiveThreads);
+    }
+
+    [Fact]
+    public async Task FullDatabaseRollsBackGrowthAndASmallerReplacementCanFitAfterDeletion()
+    {
+        using TempDirectory temp = new();
+        await SeedAsync(temp.Path);
+        if (!HasFileIdentity(temp.Path)) return;
+        var saved = await Start(temp.Path).RefreshAsync();
+        string path = CachePath(temp.Path);
+        long budget = new FileInfo(path).Length;
+        var index = Start(temp.Path, bytes: budget);
+        Assert.NotNull(await index.ReadAsync(default));
+
+        ResourceId added = new("src", "g", "300");
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        await catalog.CaptureAsync(new(added, "https://offline.invalid/300", "More", ThreadSourceState.Archived,
+            DateTimeOffset.UtcNow, Path.Combine(temp.Path, "media", "more"),
+            [new CapturedPost("300", 0, PostFieldPresence.All, Attachments: Enumerable.Range(0, 32)
+                .Select(i => Attachment(i, $"media-{i}", $"{i}.png")).ToArray())]));
+        var larger = await index.ReconcileAsync();
+        Assert.Equal(0L, index.Work.FullBuilds);
+        Assert.Contains(larger.ArchiveThreads, row => row.Id == added);
+        Assert.True(MediaLibraryIndexCache.PlainLowerBoundBytes(larger.Entries) < budget);
+        Assert.Equal(MediaLibraryIndexCacheWriteStatus.TooLarge, index.CacheWrite?.Status);
+        Assert.Equal(saved.ArchiveThreads, (await Start(temp.Path).ReadAsync(default))?.ArchiveThreads);
+
+        await Start(temp.Path).RefreshAsync(force: true);
+        Assert.True(new FileInfo(path).Length > budget);
+        var lowered = Start(temp.Path, bytes: budget);
+        Assert.Equal(larger.ArchiveThreads, (await lowered.ReadAsync(default))?.ArchiveThreads);
+        await catalog.DeleteThreadsAsync([added]);
+        await lowered.ReconcileAsync();
+        Assert.Equal(MediaLibraryIndexCacheWriteStatus.Written, lowered.CacheWrite?.Status);
+        Assert.True(new FileInfo(path).Length <= budget);
+        Assert.Equal(saved.ArchiveThreads, (await Start(temp.Path).ReadAsync(default))?.ArchiveThreads);
     }
 
     private static bool HasFileIdentity(string profile) =>

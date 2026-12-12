@@ -129,7 +129,7 @@ internal sealed partial class ArchiveIndexSession
             _cache.RetireLegacy();
             IndexContext context = _context = ReadContext(out _);
             if (context.Scope is not { } scope) return;
-            ArchiveIndexPreview? preview = _cache.LoadPreview(scope, _limits().Bytes, _lifetime);
+            ArchiveIndexPreview? preview = _cache.LoadPreview(scope, _lifetime);
             if (preview == null || context != ReadContext(out _)) return;
             _cachePreview = preview;
             PerformanceDiagnostics.Record("archive.index.cache.preview",
@@ -145,7 +145,7 @@ internal sealed partial class ArchiveIndexSession
         if (context.Scope is not { } scope) return;
         var limits = _limits();
         bool hadPreview = _cachePreview != null;
-        var loaded = _cache.LoadBody(scope, limits.Bytes, _lifetime, _cachePreview, _beforeCacheBody);
+        var loaded = _cache.LoadBody(scope, _lifetime, _cachePreview, _beforeCacheBody);
         if (loaded?.Projection is not { } cached || context != ReadContext(out _))
         {
             _cachePreview = null;
@@ -157,7 +157,9 @@ internal sealed partial class ArchiveIndexSession
         _projection = cached;
         _indexRequested = true;
         _write = _cache.LoadedWrite(limits.Bytes);
-        if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
+        if (_write?.Status == MediaLibraryIndexCacheWriteStatus.TooLarge)
+            (_refusedGeneration, _refusedLimits) = (_generation, limits);
+        else if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
             (_savedGeneration, _savedLimits) = (_generation, limits);
         PerformanceDiagnostics.Record("archive.index.cache.complete",
             revision: cached.Snapshot.Entries.Count, value: loaded.Value.DecodedBytes);
