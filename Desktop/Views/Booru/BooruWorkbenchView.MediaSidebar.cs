@@ -655,6 +655,12 @@ internal sealed partial class BooruWorkbenchView
                     _resultScroll.Offset = offset;
                 }
             }, DispatcherPriority.Loaded);
+        if (visible && loading && !gallery && _sidebarContent is not null
+            && _sidebarPageEntry is { } entry && entry.Revision == view.ResultRevision && entry.Page == view.Page)
+        {
+            _mediaSidebar.Navigation.SetPositionPending(BooruText.SearchStatus(view, paused: false));
+            return;
+        }
         if (!visible || view.Rows.IsEmpty)
         {
             ReleaseMediaSidebar();
@@ -1173,6 +1179,7 @@ internal sealed partial class BooruWorkbenchView
         string title = Texts.T("booru.toolbar.postActions");
         Button more = ActionButton("BooruPanelPostActions:" + result.PostId, "more-horizontal", null, title, () => { });
         PopupToggle.Prepare(more);
+        more.Focusable = true;
         Button? enlarge = inGallery ? null : ActionButton("BooruStageEnlarge", "maximize", null,
             CommandCatalog.Label("gallery.open"), () => OpenGallery(result.PostId));
         if (enlarge != null) enlarge.IsEnabled = CanOpenResultMedia(result);

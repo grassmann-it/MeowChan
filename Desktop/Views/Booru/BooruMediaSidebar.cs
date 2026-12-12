@@ -593,7 +593,11 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
 
     private void UpdatePlaybackPicture(bool presenting)
     {
-        _image.IsVisible = !presenting;
+        if (_image.IsVisible == presenting)
+        {
+            _image.IsVisible = !presenting;
+            InvalidateMeasure();
+        }
         bool hidden = _presentation.Treatment == BooruPreviewTreatment.Hide;
         _placeholder.Text = hidden ? Texts.T("booru.previewPrivacy.hidden")
             : _row is { } row ? BooruText.PreviewPlaceholder(_previewDisplayState ?? row.Preview) : null;
@@ -682,6 +686,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _picture = picture;
         RefreshArchiveThumbnail();
         _transportChrome.InvalidateMeasure();
+        InvalidateMeasure();
         RefreshPlayback();
         if (image is Bitmap poster && gif is not null)
         {
@@ -752,7 +757,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         Facts.Content = null;
         Tags.Content = null;
         _postTitle = string.Empty;
-        _title.Text = _summary.Text = _tagsHeading.Text = _tagsHint.Text = null;
+        _title.Text = _summary.Text = _tagsHeading.Text = null;
         ToolTip.SetTip(_title, null);
         ToolTip.SetTip(_summary, null);
         ToolTip.SetTip(TagsHeader, null);

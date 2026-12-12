@@ -758,17 +758,24 @@ public sealed class BooruPaginationTests
         BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
         {
             harness.Serve(pages: 2, perPage: 2);
+            var serve = harness.Search.OnSearch!;
+            TaskCompletionSource? finishPage = null;
+            harness.Search.OnSearch = async (query, page, token) =>
+            {
+                if (finishPage is { } pending) await pending.Task.WaitAsync(token);
+                return await serve(query, page, token);
+            };
             view.SetResultView(Enum.Parse<BooruResultView>(mode), save: false);
             BooruMediaSidebarTests.Search(model, view);
-            var bar = BooruMediaSidebarTests.Sidebar(view).Navigation;
+            var sidebar = BooruMediaSidebarTests.Sidebar(view);
+            var bar = sidebar.Navigation;
             Assert.False(bar.Previous.IsEnabled);
             ContextGestures.Click(bar.Next);
             Assert.Equal("102", view.CursorPostId);
             Assert.Equal(1, model.Search.View.Page);
             Assert.True(bar.Next.IsEnabled);
 
-            ContextGestures.Click(bar.Next);
-            WaitFor("201", 2);
+            CrossPage(bar.Next, "201", 2);
             Assert.True(bar.Previous.IsEnabled);
             Assert.Equal(CommandCatalog.Label("pagination.previous"), ToolTip.GetTip(bar.Previous));
             ContextGestures.Click(bar.Next);
@@ -776,19 +783,52 @@ public sealed class BooruPaginationTests
             Assert.False(bar.Next.IsEnabled);
             ContextGestures.Click(bar.Previous);
             Assert.Equal("201", view.CursorPostId);
-            ContextGestures.Click(bar.Previous);
-            WaitFor("102", 1);
+            CrossPage(bar.Previous, "102", 1);
             Assert.Equal(3, harness.Search.Requests);
             ContextGestures.Click(bar.Previous);
             Assert.Equal("101", view.CursorPostId);
             Assert.False(bar.Previous.IsEnabled);
 
-            void WaitFor(string postId, int page) => BooruComponentDispatcher.WaitUntil(() =>
+            void CrossPage(Button arrow, string postId, int page)
             {
                 BooruMediaSidebarTests.Settle(window);
-                return model.Search.View.Page == page && view.CursorPostId == postId
-                    && bar.IsEffectivelyVisible && !model.Search.View.IsBusy;
-            }, $"sidebar post {postId} on page {page}");
+                BooruComponentDispatcher.Wait(sidebar.PreviewReady);
+                Rect before = sidebar.Bounds;
+                Control tags = Assert.IsAssignableFrom<Control>(sidebar.Tags.Content);
+                Control[] actions = sidebar.Actions.Children.ToArray();
+                var title = BooruMediaSidebarTests.ById<TextBlock>(sidebar, "BooruMediaTitle");
+                string? oldTitle = title.Text;
+                var preview = BooruMediaSidebarTests.ById<Image>(sidebar, "BooruMediaPreview");
+                var oldPicture = Assert.IsAssignableFrom<Avalonia.Media.IImage>(preview.Source);
+                finishPage = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                try
+                {
+                    ContextGestures.Click(arrow);
+                    BooruComponentDispatcher.WaitUntil(() => model.Search.View.IsBusy, "a sidebar page request in flight");
+                    BooruMediaSidebarTests.Settle(window);
+                    Assert.True(sidebar.IsEffectivelyVisible && sidebar.HasTarget);
+                    Assert.True(bar.IsEffectivelyVisible);
+                    Assert.Equal(before, sidebar.Bounds);
+                    Assert.Equal(oldTitle, title.Text);
+                    Assert.Same(oldPicture, preview.Source);
+                    Assert.Same(tags, sidebar.Tags.Content);
+                    Assert.Equal(actions, sidebar.Actions.Children.ToArray());
+                    Assert.Equal("…", bar.Position.Text);
+                    Assert.False(bar.Previous.IsEnabled || bar.Next.IsEnabled);
+                }
+                finally
+                {
+                    finishPage.SetResult();
+                    finishPage = null;
+                }
+                BooruComponentDispatcher.Wait(view.SidebarPageTask);
+                BooruMediaSidebarTests.Settle(window);
+                Assert.False(model.Search.View.IsBusy);
+                Assert.Equal(page, model.Search.View.Page);
+                Assert.Equal(postId, view.CursorPostId);
+                Assert.True(bar.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("booru.ui.post.title", postId), title.Text);
+            }
         });
 
     [Theory]

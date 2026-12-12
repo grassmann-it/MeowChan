@@ -313,6 +313,13 @@ internal sealed class MediaStageBar : Panel
         PresentPosition();
     }
 
+    internal void SetPositionPending(string description)
+    {
+        SetPosition(0, 0, null);
+        Position.Present(null, "…", description);
+        AutomationProperties.SetName(Position, description);
+    }
+
     internal void SetPositionExposed(bool exposed)
     {
         if (_positionExposed == exposed) return;

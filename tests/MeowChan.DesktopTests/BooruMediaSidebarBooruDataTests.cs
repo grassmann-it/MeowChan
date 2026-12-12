@@ -399,6 +399,14 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Equal(actions, In(sidebar.Actions, sidebar).Top, 0);
         Assert.Equal(info, In(sidebar.Info, sidebar).Top, 0);
         Assert.Equal(tagsTop - move, In(sidebar.TagsHeader, sidebar).Top, 0);
+        ExpandInfo(sidebar, window);
+        double detailsHeight = sidebar.Bounds.Height - In(sidebar.Actions, sidebar).Bottom;
+        ScrollViewer factsScroll = sidebar.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(control => control.Name == "BooruMediaFactsScroll");
+        Rect factsViewport = In(factsScroll, sidebar);
+        double infoHeight = factsViewport.Bottom - In(sidebar.Info, sidebar).Top;
+        Assert.InRange(infoHeight, sidebar.Info.Bounds.Height + 1, Math.Ceiling(detailsHeight / 3));
+        Assert.Equal(In(sidebar.Info, sidebar).Top, In(scroll, sidebar).Bottom, 0);
     });
 
     [Theory]
@@ -658,19 +666,18 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Equal(expected, ToolTip.GetTip(control));
     }
 
+    public static IEnumerable<object[]> ActionLanguagesAndThemes() =>
+        new[] { "en", "de" }.Concat(Texts.BundledPackCodes())
+            .SelectMany(language => new[] { false, true }.Select(dark => new object[] { language, dark }));
+
     [Theory]
-    [InlineData("en", false)]
-    [InlineData("en", true)]
-    [InlineData("de", false)]
-    [InlineData("de", true)]
-    [InlineData("ru", false)]
-    [InlineData("ru", true)]
-    [InlineData("ko", false)]
-    [InlineData("ko", true)]
+    [MemberData(nameof(ActionLanguagesAndThemes))]
     public void ActionsFitOneLineAndReturnToTheSamePresentation(string language, bool dark) => InWindow((harness, model, view, window) =>
     {
         Texts.SetLanguage(language);
-        window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Assert.Equal(language, Texts.Language);
+        ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        window.RequestedThemeVariant = theme;
         harness.Serve(pages: 1, perPage: 1);
         Search(model, view);
         view.SetResultView(BooruResultView.Gallery, save: false);
@@ -681,11 +688,15 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Measure(320, capture: true);
         Measure(400, capture: true);
         Assert.Equal(initial, Measure(560));
+        view.SetResultView(BooruResultView.Grid, save: false);
+        Measure(360);
+        Measure(420);
 
         string[] Measure(int width, bool capture = false)
         {
             view.ApplyMediaSidebarWidthForTests(width);
             Settle(window);
+            Assert.Equal(theme, window.ActualThemeVariant);
             Assert.Equal(width, sidebar.Bounds.Width);
             Button load = ById<Button>(sidebar, "BooruPanelBooruLoad:101");
             Button more = ById<Button>(sidebar, "BooruPanelPostActions:101");
@@ -694,6 +705,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 string.Join(", ", shown.Select(button => $"{button.Name} {button.Bounds.Width:F0} DIP")));
             Assert.Contains(load, shown);
             Assert.Contains(more, shown);
+            string gestures = Texts.T("booru.panel.tagGestures");
+            Assert.Contains(gestures, Assert.IsType<string>(ToolTip.GetTip(sidebar.TagsHeader)));
+            Assert.Contains(gestures, Assert.IsType<string>(AutomationProperties.GetHelpText(sidebar.TagsHeader)));
             Assert.Single(shown.Select(button => In(button, actions).Y).Distinct());
             Assert.All(shown, button =>
             {

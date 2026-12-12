@@ -24,6 +24,7 @@ internal sealed partial class BooruMediaSidebar
     private const double HorizontalDetailsMinimum = 320;
     private const double InfoColumnWidth = 340;
     private const double SectionGap = 24;
+    private const double InfoMaximumShare = 1d / 3;
     private const double ActionWidth = WorkspaceMetrics.InputHeight;
     private const double SaveWidth = 104;
     private const double CompactSaveWidth = 88;
@@ -43,7 +44,6 @@ internal sealed partial class BooruMediaSidebar
     private readonly StackPanel _tagsSection = new();
     private readonly StackPanel _archive = new() { IsVisible = false, Margin = new Thickness(12, 4, 12, 0) };
     private readonly TextBlock _archiveCount = SectionHint("BooruMediaArchiveCount");
-    private readonly TextBlock _tagsHint = SectionHint("BooruMediaTagsHint");
     private readonly Image _archiveThumbnail = new()
     {
         Name = "BooruMediaArchiveThumbnail", Width = 56, Height = 40, Stretch = Stretch.UniformToFill
@@ -173,7 +173,7 @@ internal sealed partial class BooruMediaSidebar
     private void InitializeDetails()
     {
         Info.Content = DisclosureHeading(_infoChevron, _infoHeading, _archiveCount);
-        TagsHeader.Content = DisclosureHeading(_tagsChevron, _tagsHeading, _tagsHint);
+        TagsHeader.Content = DisclosureHeading(_tagsChevron, _tagsHeading);
         Info.Click += (_, _) => SaveFactsDisclosure();
         TagsHeader.Click += (_, _) =>
         {
@@ -195,7 +195,7 @@ internal sealed partial class BooruMediaSidebar
         SetRow(_body, 1);
         Children.Add(_body);
         foreach (Control control in new Control[]
-            { Info, Facts, TagsHeader, TagFilter, Tags, _tagsHeading, _tagsHint, Actions, _actionLine, _contentScroll, _bottomDetailsScroll,
+            { Info, Facts, TagsHeader, TagFilter, Tags, _tagsHeading, Actions, _actionLine, _contentScroll, _bottomDetailsScroll,
                 _archiveCount, _archiveThumbnail, _bottomInfoHeading })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetAccessibilityView(_archiveThumbnail, AccessibilityView.Raw);
@@ -206,17 +206,22 @@ internal sealed partial class BooruMediaSidebar
         UpdateTagsVisibility();
     }
 
-    private static Grid DisclosureHeading(IconGlyph chevron, TextBlock heading, TextBlock hint)
+    private static Grid DisclosureHeading(IconGlyph chevron, TextBlock heading, TextBlock? hint = null)
     {
         chevron.Width = chevron.Height = 16;
         chevron.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(heading, 1);
-        SetColumn(hint, 2);
-        return new Grid
+        Grid content = new()
         {
-            ColumnDefinitions = new("16,Auto,*"), ColumnSpacing = 4,
-            Children = { chevron, heading, hint }
+            ColumnDefinitions = new(hint is null ? "16,*" : "16,Auto,*"), ColumnSpacing = 4,
+            Children = { chevron, heading }
         };
+        if (hint is not null)
+        {
+            SetColumn(hint, 2);
+            content.Children.Add(hint);
+        }
+        return content;
     }
 
     private void DescribeSections(BooruPostView post)
@@ -228,7 +233,6 @@ internal sealed partial class BooruMediaSidebar
         AutomationProperties.SetHelpText(Info, ToolTip.GetTip(Info) as string);
         _tagsHeading.Text = SourceTagsAvailable
             ? Texts.T("booru.tags.sourceCount", post.Tags.Length) : Texts.T("booru.tags.sourceLabel");
-        _tagsHint.Text = Texts.T("booru.panel.tagGestures");
         TagFilter.PlaceholderText = Texts.T("media.tags.search");
         UpdateTagsVisibility();
         DescribeTagsHeader();
@@ -293,8 +297,10 @@ internal sealed partial class BooruMediaSidebar
         _tagsChevron.Role = TagsOpen ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         string label = _tagsHeading.Text ?? Texts.T("booru.tags.sourceLabel");
         AutomationProperties.SetName(TagsHeader, label);
-        AutomationProperties.SetHelpText(TagsHeader, Texts.T(TagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags"));
-        ToolTip.SetTip(TagsHeader, label);
+        string gestures = Texts.T("booru.panel.tagGestures");
+        string toggle = Texts.T(TagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");
+        AutomationProperties.SetHelpText(TagsHeader, toggle + Environment.NewLine + gestures);
+        ToolTip.SetTip(TagsHeader, label + Environment.NewLine + gestures);
     }
 
     internal void PresentArchiveAction(Button? entry)
@@ -356,7 +362,8 @@ internal sealed partial class BooruMediaSidebar
         SetColumn(_detailsColumn, _isBottomDock ? 2 : 0);
         SetColumnSpan(_detailsColumn, _isBottomDock ? 1 : 3);
         SetRow(_detailsColumn, _isBottomDock ? 0 : 1);
-        _previewFrame.Height = double.NaN;
+        _previewFrame.Width = _previewFrame.Height = double.NaN;
+        _previewFrame.HorizontalAlignment = _isBottomDock ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
         _previewFrame.VerticalAlignment = _isBottomDock ? VerticalAlignment.Stretch : VerticalAlignment.Top;
         _factsScroll.VerticalScrollBarVisibility = _isBottomDock ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         _contentScroll.VerticalScrollBarVisibility = _isBottomDock ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
@@ -382,7 +389,7 @@ internal sealed partial class BooruMediaSidebar
         _sections.ColumnSpacing = split ? SectionGap : 0;
         _sections.ColumnDefinitions = new ColumnDefinitions("*");
         if (split) _sections.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(InfoColumnWidth)));
-        _sections.RowDefinitions = new RowDefinitions(split ? "Auto" : _isBottomDock ? "Auto,Auto" : "*,Auto");
+        _sections.RowDefinitions = new RowDefinitions(split ? "Auto" : "Auto,Auto");
         SetColumn(_infoSection, split ? 1 : 0);
         SetRow(_infoSection, split ? 0 : 1);
         _splitSections = split;
@@ -421,10 +428,11 @@ internal sealed partial class BooruMediaSidebar
     {
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Config.MediaPanelWidthDefault;
         double height = double.IsFinite(availableSize.Height) ? availableSize.Height : width;
+        if (Facts.Content is MediaFactGrid facts) facts.PairShortFacts = !_isBottomDock && width >= 480;
         _body.Height = _isBottomDock ? height : double.NaN;
         if (_isBottomDock)
         {
-            _factsScroll.MaxHeight = double.PositiveInfinity;
+            _contentScroll.MaxHeight = _factsScroll.MaxHeight = double.PositiveInfinity;
             double maximum = StageMaximumWidth(width);
             double desired = _stageWidth.Effective(maximum);
             if (desired == 0 && !_stageWidth.IsDragging)
@@ -446,13 +454,26 @@ internal sealed partial class BooruMediaSidebar
             if (_body.ColumnDefinitions[0].Width != new GridLength(0)) _body.ColumnDefinitions[0].Width = new GridLength(0);
             FitActions(width);
             double remaining = Math.Max(0, height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40);
-            double stage = _showPreview ? DockStageMetrics.InfoSlotHeight(remaining) : 0;
-            if (_showPreview) _previewFrame.Height = stage;
-            double details = Math.Max(0, remaining - stage - DockStageMetrics.SectionHeaderHeight);
-            _factsScroll.MaxHeight = Tags.IsVisible ? Math.Floor(details / 2)
-                : Math.Max(0, details - DockStageMetrics.SectionHeaderHeight);
+            double stage = 0;
+            if (_showPreview)
+            {
+                double minimumDetailsHeight = (DockStageMetrics.SectionHeaderHeight + WorkspaceMetrics.Space16) / InfoMaximumShare;
+                double stageLimit = Math.Min(DockStageMetrics.InfoSlotHeight(remaining),
+                    Math.Max(0, remaining - minimumDetailsHeight));
+                Size picture = PictureAspect() is { } aspect
+                    ? DockStageMetrics.Fit(new Size(width, stageLimit), aspect).Size
+                    : new Size(width, Math.Min(stageLimit, DockStageMetrics.StageSlotMinimum));
+                _previewFrame.Width = picture.Width;
+                stage = picture.Height;
+                _previewFrame.Height = stage;
+            }
+
+            double details = remaining - stage;
+            _factsScroll.MaxHeight = Math.Max(0, Math.Floor(details * InfoMaximumShare) - DockStageMetrics.SectionHeaderHeight);
+            // Short tag lists end where the Info section begins. Long lists scroll within the remaining height.
+            _infoSection.Measure(new Size(width, double.PositiveInfinity));
+            _contentScroll.MaxHeight = Math.Max(0, details - _infoSection.DesiredSize.Height);
         }
-        if (Facts.Content is MediaFactGrid facts) facts.PairShortFacts = !_isBottomDock && width >= 480;
         return base.MeasureOverride(availableSize);
     }
 }
