@@ -133,6 +133,7 @@ public sealed class Release120LayoutTests
         void Layout(bool wide)
         {
             panel.SetValue(SettingsFormRows.LayoutProperty, (wide, 70d));
+            panel.InvalidateMeasure();
             panel.Measure(new Size(1420, 500));
             panel.Arrange(new Rect(panel.DesiredSize));
         }

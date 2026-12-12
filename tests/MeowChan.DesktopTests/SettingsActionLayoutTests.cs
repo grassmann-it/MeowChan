@@ -107,6 +107,7 @@ public sealed class SettingsActionLayoutTests
         void Layout(double viewport)
         {
             form.SetValue(SettingsFormRows.LayoutProperty, (true, viewport));
+            form.InvalidateMeasure();
             form.Measure(new Size(1240, double.PositiveInfinity));
             form.Arrange(new Rect(0, 0, 1240, form.DesiredSize.Height));
         }
