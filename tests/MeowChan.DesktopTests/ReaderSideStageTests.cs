@@ -1,0 +1,80 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Interfaces;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class ReaderSideStageTests
+{
+    [Theory]
+    [InlineData(false, 1380, 860)]
+    [InlineData(false, 1920, 1040)]
+    [InlineData(true, 1380, 860)]
+    [InlineData(true, 1920, 1040)]
+    public void EmbeddedAndLargeReaderFitBothSideStages(bool largeReader, int width, int height) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
+            page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+            {
+                ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
+                ReaderMediaSidebarWidth = 360, ReaderMediaSidebarPlacement = MediaSidebarPlacement.Right
+            }));
+            Control content = largeReader ? page.DetachReader() : page;
+            var window = new Window { Width = width, Height = height, Content = content };
+            try
+            {
+                window.Show();
+                ResourceId id = new("4chan", "g", "500");
+                ArchivedThreadView thread = new(new ArchiveThreadSummary(id, "https://boards.4chan.org/g/thread/500",
+                    "Stage", "", ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1),
+                    [new CapturedPost("500", 0, PostFieldPresence.All,
+                        Attachments: [new CapturedAttachment(0, "picture", OriginalFileName: "picture.png")])],
+                    decimalPostOrder: true);
+                await page.LoadThreadAsync(id, true, thread);
+                page.FindControl<ListBox>("ArchivePosts")!.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+                await page.MediaLoadTask;
+                await page.MediaSidebarTask;
+                var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+                var stage = Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageLayout>());
+                foreach (var side in new[] { MediaSidebarPlacement.Right, MediaSidebarPlacement.Left })
+                {
+                    page.ApplyReaderMediaPreferences(page.ReaderMedia with
+                    {
+                        SidebarPlacement = side, SidebarRight = side == MediaSidebarPlacement.Right
+                    });
+                    foreach (var (pixels, landscape) in new[] { (new PixelSize(600, 300), true), (new PixelSize(300, 600), false) })
+                    {
+                        sidebar.Describe("No. 500", "picture.png", $"{pixels.Width}×{pixels.Height}", true,
+                            mediumKey: sidebar.DescribedMediumKey);
+                        sidebar.SetImageVerification(true);
+                        var picture = new RenderTargetBitmap(pixels);
+                        sidebar.ShowPicture(picture, bitmap => bitmap.Dispose(), playable: false,
+                            double.PositiveInfinity, double.PositiveInfinity, sidebar.DescribedMediumKey, pixels);
+                        ContextGestures.Settle(window);
+                        Assert.False(stage.Horizontal);
+                        double free = stage.Bounds.Height - DockStageMetrics.BandHeight;
+                        double expected = DockStageMetrics.SidePictureHeight(stage.Bounds.Width, free, landscape ? 2 : 0);
+                        Assert.Equal(expected, sidebar.StageBar!.Bounds.Top, 0);
+                        Assert.Equal(landscape, stage.Sections.IsVisible);
+                        Assert.Equal(side == MediaSidebarPlacement.Right, sidebar.TranslatePoint(default, window)!.Value.X > width / 2);
+                    }
+                }
+            }
+            finally
+            {
+                if (largeReader) { window.Content = null; page.AttachReader(content); }
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+}
