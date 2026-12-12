@@ -59,6 +59,9 @@ public sealed class BooruMediaSidebarTests
         Point center = image.TranslatePoint(new Point(image.Bounds.Width / 2, image.Bounds.Height / 2), window)!.Value;
         Button button = sidebar.OpenGallery;
 
+        // Finish the initial compositor fade before taking the opaque reference frame.
+        // Leave the pointer, pressed and focus transitions untouched.
+        MeowChan.Desktop.Motion.CompositionMotion.ResetDock(sidebar);
         AssertPicture();
         window.MouseMove(center);
         Assert.True(button.IsPointerOver);
