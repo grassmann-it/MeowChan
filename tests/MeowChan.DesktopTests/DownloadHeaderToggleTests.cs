@@ -1193,6 +1193,53 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.Single(EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS).For("input.focus-download-search"))
                 .Resolve(ShortcutPlatform.MacOS));
 
+    [Fact]
+    public void StartupPhasesKeepTheAppMenuClearOfTheWindowButtons()
+    {
+        RunWithGrid(fixture =>
+        {
+            MainWindow window = fixture.Window;
+            string original = Texts.Language;
+            try
+            {
+                foreach (var language in Texts.Languages)
+                {
+                    Texts.SetLanguage(language.Code);
+                    foreach (int width in new[] { 1380, 960 })
+                    {
+                        BooruReviewTestPlatform.Resize(window, width);
+                        window.ApplyStartupVerificationSnapshot(StartupVerificationIndicator.Resolve(
+                            DesktopSessionState.Ready, true, true, false));
+                        fixture.Layout();
+                        if (width == 1380)
+                            Assert.True(fixture.Find<Grid>("TransferLayoutGrid").IsEffectivelyVisible, language.Code);
+
+                        StartupVerificationSnapshot[] phases =
+                        [
+                            StartupVerificationIndicator.Resolve(DesktopSessionState.Starting, false, false, false),
+                            StartupVerificationIndicator.Resolve(DesktopSessionState.Starting, true, false, false),
+                            StartupVerificationIndicator.Resolve(DesktopSessionState.Starting, true, true, false)
+                        ];
+                        foreach (var phase in phases.OrderBy(phase => phase.Label.Length))
+                        {
+                            window.ApplyStartupVerificationSnapshot(phase);
+                            fixture.Layout();
+                            Assert.True(window.StartupVerificationControl!.IsEffectivelyVisible);
+                            Menu menu = fixture.Find<Menu>("WorkspaceMenuBar");
+                            StackPanel captions = fixture.Find<StackPanel>("WindowCaptionButtons");
+                            double menuRight = menu.TranslatePoint(new Point(menu.Bounds.Width, 0), window)!.Value.X;
+                            double captionsLeft = captions.TranslatePoint(default, window)!.Value.X;
+                            Assert.True(captionsLeft - menuRight >= 8,
+                                $"{language.Code}, {width}, {phase.Label}: gap {captionsLeft - menuRight}");
+                        }
+                    }
+                }
+            }
+            finally { Texts.SetLanguage(original); }
+            return Task.CompletedTask;
+        });
+    }
+
     private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, string workspaceMode = "Advanced", string language = "en",
         bool? macOS = null) =>
         Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), workspaceMode, language, macOS: macOS);

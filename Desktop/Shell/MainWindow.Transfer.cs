@@ -324,6 +324,8 @@ public partial class MainWindow
         foreach (Control child in WorkspaceHeaderTools.Children)
         {
             if (child == TitleBarMonitor || !child.IsVisible) continue;
+            if ((child == _startupVerificationIndicator || child == WorkspaceStoreWarningButton) && !child.IsMeasureValid)
+                child.Measure(Size.Infinity);
             // The reading buttons may have just become visible, before the group has a desired size.
             tools += ReferenceEquals(child, ContinueReadingGroup) ? ReadingControlsWidth
                 : double.IsNaN(child.Width) ? child.DesiredSize.Width : child.Width + child.Margin.Left + child.Margin.Right;

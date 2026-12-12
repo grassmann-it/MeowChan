@@ -42,16 +42,13 @@ public partial class MainWindow
 
     private void RefreshStartupVerificationIndicator()
     {
-        EnsureStartupVerificationIndicator();
         DesktopSessionView view = _session.Projection.View;
         bool catalogReadable = _startupCatalogReadableOverride ?? _session.CatalogReadable;
         bool pluginsReady = ArePluginsReadyForSettings;
         string? startupError = _session.StartupError ?? view.StartupError;
 
-        StartupVerificationSnapshot snapshot = StartupVerificationIndicator.Resolve(
-            view.State, catalogReadable, pluginsReady, _isClosing, startupError);
-        bool visibilityChanged = _startupVerificationIndicator!.IsVisible != snapshot.IsVisible;
-        _startupVerificationIndicator.Apply(snapshot);
+        ApplyStartupVerificationSnapshot(StartupVerificationIndicator.Resolve(
+            view.State, catalogReadable, pluginsReady, _isClosing, startupError));
 
         bool isRecoveryFailed = view.State == DesktopSessionState.RecoveryFailed;
         _diagnosticsPage?.UpdateStartupPhase(view.State, catalogReadable, pluginsReady);
@@ -61,8 +58,20 @@ public partial class MainWindow
             if (isRecoveryFailed)
                 _statusPage.ApplySegmentAvailability(false, false, recoveryFailed: true);
         }
-        if (visibilityChanged)
-            WorkspaceHeaderTools.InvalidateMeasure();
+    }
+
+    internal void ApplyStartupVerificationSnapshot(StartupVerificationSnapshot snapshot)
+    {
+        EnsureStartupVerificationIndicator();
+        StartupVerificationIndicator indicator = _startupVerificationIndicator!;
+        StartupVerificationSnapshot previous = indicator.Current;
+        indicator.Apply(snapshot);
+        if (previous.IsVisible != snapshot.IsVisible
+            || (snapshot.IsVisible && (previous.Label != snapshot.Label || previous.IsError != snapshot.IsError)))
+        {
+            indicator.InvalidateMeasure();
+            ApplyHeaderMonitorVisibility();
+        }
     }
 
     private void OnStartupVerificationIndicatorClick(object? sender, RoutedEventArgs e)
