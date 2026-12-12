@@ -202,6 +202,11 @@ internal sealed class MediaStageBar : Panel
             else if (button.Content is IconLabel label) label.Label.IsVisible = false;
             if (slot == MediaStageSlot.Rate)
                 button.Content = CommandBindings.NamedIcon("tag");
+            if (slot == MediaStageSlot.Enlarge && _details != null && button.Content is not IconLabel)
+            {
+                button.Content = CommandBindings.NamedIcon("maximize-2");
+                IconButtons.Record(button, "maximize-2");
+            }
         }
         _slots[slot] = control;
         if (slot == MediaStageSlot.Rate && _details != null && control is Button tagButton) AddTagIndicator(tagButton);

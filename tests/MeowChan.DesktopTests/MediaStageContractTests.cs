@@ -456,6 +456,7 @@ public sealed class MediaStageContractTests
 
             AssertBarContract(bar, $"{kind} {width}");
             Assert.Same(stage.Open, bar.Gallery);
+            if (!tagging) Assert.Equal("maximize-2", IconButtons.KeyOf(stage.Open));
             Assert.NotNull(bar.More);
             Assert.NotNull(bar.Favorite);
             if (tagging)

@@ -957,7 +957,19 @@ internal sealed partial class ReaderMediaSidebar
         ToolTip.SetTip(SettingsButton, menu);
         AutomationProperties.SetName(SettingsButton, menu);
         CommandBindings.Apply(InfoToggle, "media.sidebar.info", iconOnly: true);
-        CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
+        if (_sectionBar?.Gallery == Open)
+        {
+            void LabelEnlarge()
+            {
+                string tip = CommandBindings.Tooltip("gallery.open");
+                ToolTip.SetTip(Open, tip);
+                AutomationProperties.SetName(Open, CommandCatalog.Label("gallery.open"));
+                AutomationProperties.SetHelpText(Open, tip);
+            }
+            LabelEnlarge();
+            CommandBindings.ObservePresentation(Open, LabelEnlarge);
+        }
+        else CommandBindings.Apply(Open, "gallery.open", iconOnly: true);
         ToolTip.SetTip(InfoToggle, CommandBindings.Tooltip("media.sidebar.info"));
         UpdateInfoLayout();
     }

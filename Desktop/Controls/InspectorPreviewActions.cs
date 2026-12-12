@@ -34,7 +34,8 @@ internal static class InspectorPreviewActions
 
     internal static Button Button(string name, InspectorPreviewAction action, Action<Button> invoke, bool toolbar)
     {
-        string icon = CommandCatalog.Get(Describe(action).Command).Icon;
+        string icon = toolbar && action == InspectorPreviewAction.Gallery
+            ? "maximize-2" : CommandCatalog.Get(Describe(action).Command).Icon;
         Control glyph = CommandBindings.NamedIcon(icon);
         IconLabel content = toolbar
             ? new IconLabel(glyph, new TextBlock { Name = name + ":Label", Classes = { "panel-action-label" } }) { IsHitTestVisible = false }
