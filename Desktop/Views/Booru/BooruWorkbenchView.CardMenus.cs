@@ -61,7 +61,7 @@ internal sealed partial class BooruWorkbenchView
         bool IsTargetCurrent() => result.IsCurrent() && current();
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("booru.ui.post.title", result.PostId));
         ResultCommand[] commands = result.Commands(row).ToArray();
-        foreach (ResultCommand command in commands.Where(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry))
+        foreach (ResultCommand command in commands.Where(command => row.Load != BooruRowLoad.AlreadyLoaded && command.Action is (ResultAction.Load or ResultAction.Cancel or ResultAction.Retry)))
         {
             string id = command.Action == ResultAction.Cancel && row.CanRetry ? "booru.menu.cancel-original" : MenuLoad;
             AddResultItem(menu, result, command, id, IsTargetCurrent);
@@ -118,6 +118,7 @@ internal sealed partial class BooruWorkbenchView
             IReadOnlyList<Control>? extra = null;
             if (ComposeResultMenu(result, Current) is { } menu)
             {
+                if (saved) menu.GroupHeading("booru.menu.saved-file", Texts.T("media.fact.saved"));
                 if (otherSources) AddOtherSourceMenu(menu, result, Current);
                 extendMenu?.Invoke(menu);
                 extra = menu.ComposeItems();
@@ -131,7 +132,8 @@ internal sealed partial class BooruWorkbenchView
                     GalleryUsesRemotePreview = CanPreview(),
                     FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
                 }, exclude: action => !saved && action is not (MediaMenuAction.Open
-                    or MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost), existingMenu: existing);
+                    or MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost), existingMenu: existing,
+                variant: saved ? MediaMenuVariant.SavedBooru : MediaMenuVariant.Standard, showLocalRows: saved);
             Avalonia.Automation.AutomationProperties.SetName(built, Texts.T("booru.ui.post.title", result.PostId));
             return built;
         }

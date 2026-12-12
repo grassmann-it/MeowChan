@@ -32,11 +32,11 @@ internal sealed partial class GalleryViewer
     private void AddMediaTrashMenuItem(List<Control> context, MediaMenuSession session, GalleryEntry entry, Func<Func<Task>, Task> run)
     {
         if (!CanMoveCurrentMediaToTrash(entry) || _moveToTrashAction is not { } request) return;
-        context.Add(MediaMenuBuilder.ContextItem(session, CommandCatalog.MoveMediaToTrash, Texts.T("existingMediaTrash.action"),
+        context.Add(MediaMenuBuilder.ContextCommandItem(session, CommandCatalog.MoveMediaToTrash,
             () =>
             {
                 PauseSlideshow();
                 return request(entry, () => session.IsCurrent && CanMoveCurrentMediaToTrash(entry));
-            }, () => CanMoveCurrentMediaToTrash(entry), run, MediaMenuReasons.Unavailable, "trash-2"));
+            }, () => CanMoveCurrentMediaToTrash(entry), run, MediaMenuReasons.Unavailable, Texts.T("existingMediaTrash.action")));
     }
 }

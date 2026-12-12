@@ -94,9 +94,9 @@ public sealed partial class MediaPage
         MediaLibraryEntry[] entries = selection?.Select(tile => tile.Entry).ToArray() ?? [entry];
         if (!entries.All(LegacyTrashSelection.CanOffer)) return;
         bool Available() => _available && !IndexActionsBlocked && !_selectionBusy;
-        items.Add(MediaMenuBuilder.ContextItem(session, CommandCatalog.MoveMediaToTrash, Texts.T("existingMediaTrash.action"),
+        items.Add(MediaMenuBuilder.ContextCommandItem(session, CommandCatalog.MoveMediaToTrash,
             () => RunOwnedMediaMenuActionAsync(session, token => move(entries, () => session.IsCurrent, token)),
-            Available, run, MediaMenuReasons.Unavailable, "trash-2"));
+            Available, run, MediaMenuReasons.Unavailable, Texts.T("existingMediaTrash.action")));
         if (entries.Length == 1 && _deleteMedia is { } delete)
             items.Add(MediaMenuBuilder.ContextItem(session, DeleteMediaMenuId, Texts.T("mediaTrash.deleteAction"),
                 () => RunOwnedMediaMenuActionAsync(session, token => delete(entries[0], () => session.IsCurrent, token),

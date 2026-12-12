@@ -816,12 +816,12 @@ public partial class MainWindow
 
     private ContextMenu InspectorSplitMediaMenu(GalleryEntry entry, Control origin, Func<bool> current)
     {
-        ContextMenu menu = BuildInspectorMediaMenu(entry, origin, current,
+        return BuildInspectorMediaMenu(entry, origin, current,
             () => OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery"),
             entry.Post is { } post
                 ? () => OpenActions.Start(() => RunInspectorPostActionAsync(InspectorPreviewAction.Reader, post.PostId, entry, origin), "inspector.split-action")
-                : null, rateAndTag: () => OpenInspectorSplitRateAndTagAsync(entry, origin, current));
-        return AddInspectorStageMenuItems(_inspectorSplitBar, menu, InspectorSplitVideo, current);
+                : null, rateAndTag: () => OpenInspectorSplitRateAndTagAsync(entry, origin, current),
+            leadingItems: InspectorStageLeadingItems(_inspectorSplitBar, InspectorSplitVideo, current));
     }
 
     private void OpenCurrentInspectorSplitGallery()

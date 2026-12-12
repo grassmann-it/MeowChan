@@ -946,7 +946,10 @@ public partial class ArchivePage
         {
             // The common section above acts on the file the menu opened on (and "open in gallery" starts at it); everything below
             // acts on the whole selection, frozen now, exactly like the media page.
-            context.Add(MediaMenuBuilder.Note(Texts.T("media.menu.note.selection", selection.Length)));
+            MenuItem count = MediaMenuBuilder.Note(Texts.T("media.menu.note.selection", selection.Length));
+            count.Tag = "media.selection.heading";
+            count.Classes.Add("menu-group-label");
+            context.Add(count);
             string unavailable = Texts.T("media.selection.reason.unavailable");
             // The tag action uses the same
             // frozen rows/entries and opens the same quick-tag session as the visible button; it must not fall back
@@ -977,7 +980,8 @@ public partial class ArchivePage
         else leading = PlaybackMenuItems(playback, session, Run);
         ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, text => Message(text), leading,
             sourceItems: MediaSourceMenu.Build(source, () => session.IsCurrent, origin, reportError,
-                blocked: selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : null));
+                blocked: selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : null),
+            variant: frameMenu ? MediaMenuVariant.Stage : MediaMenuVariant.Standard);
         return (menu, session);
     }
 

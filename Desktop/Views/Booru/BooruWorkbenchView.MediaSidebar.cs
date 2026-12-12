@@ -1218,62 +1218,11 @@ internal sealed partial class BooruWorkbenchView
         }
         _mediaSidebar.PresentArchiveAction(archiveEntry);
 
-        var menuHost = _sidebarPostMenu = new ContextMenuHost(more, () => Current() ? ComposeMenu() : null,
-            () => { if (Current()) more.Focus(WorkspaceFocusInput.Current); }, toggle: true, placement: PlacementMode.TopEdgeAlignedRight);
+        var menuHost = _sidebarPostMenu = ContextMenuHost.ForMedia(more, () => Current()
+            ? BuildResultMediaMenu(result, more, Current, () => CanOpenResultMedia(result) && OpenGallery(result.PostId))
+            : null, () => { if (Current()) more.Focus(WorkspaceFocusInput.Current); },
+            toggle: true, placement: PlacementMode.TopEdgeAlignedRight);
         more.Click += (_, _) => { if (Current()) menuHost.Activate(); };
-
-        ContextMenuBuilder ComposeMenu()
-        {
-            ContextMenuBuilder menu = new ContextMenuBuilder().Named(title);
-            if (copyCommand is not null && copy?.IsEffectivelyVisible != true)
-                AddResultItem(menu, result, copyCommand, MenuCopyLink, Current);
-            if (openCommand is not null && open?.IsEffectivelyVisible != true)
-                AddResultItem(menu, result, openCommand, MenuOpenPost, Current);
-            if (result.MayOfferFindSimilar(row))
-                AddResultItem(menu, result, result.FindSimilarCommand(), MenuFindSimilar, Current);
-            if (save.Action == ResultAction.Retry && commands.FirstOrDefault(command => command.Action == ResultAction.Cancel) is { } cancel)
-                AddResultItem(menu, result, cancel, "booru.menu.cancel-original", Current);
-            if (inGallery)
-            {
-                GalleryMenuTarget? galleryTarget = CaptureGalleryMenuTarget();
-                AddGalleryWindowActions(menu.Section(), result.Target, () => Current() && galleryTarget != null
-                    && ReferenceEquals(galleryTarget.Row.Post, result.Target.Post) && CaptureGalleryMenuTarget() == galleryTarget);
-            }
-            if (saved && TopLevel.GetTopLevel(this) is MainWindow shell)
-            {
-                bool CanRate() => Current() && result.CurrentRow()?.Load == BooruRowLoad.AlreadyLoaded
-                    && CanOpenResultMedia(result) && more.IsEffectivelyVisible;
-                menu.Command("media.rating.edit", () => OpenActions.Start(async () =>
-                {
-                    if (CanRate() && await shell.ResolveBooruMenuOriginalAsync(result.Target.Post.Identity, CancellationToken.None) is { } entry
-                        && CanRate() && MediaFileActions.IsPresent(entry))
-                        await shell.OpenResolvedMediaRateAndTagAsync(entry, more, CanRate);
-                }, "booru.stage.rate"), availableWhen: CanRate, showShortcut: false);
-            }
-            menu.Section();
-            if (result.AttributionText(row) is not null)
-                menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
-                    () => { if (Current()) result.CopyAttribution(); }, availableWhen: Current, icon: "copy");
-            MediaSourceMenu.AddTo(menu, result.SourceMenuData(row.Post), Current,
-                result.CopyTagTextAsync, result.OpenImageSearchAsync, includeTagCopy: false);
-            if (EditContent != null && _model.Services.Content != null)
-                menu.Section().Item("booru.content.title", Texts.T("booru.content.title"), () =>
-                {
-                    if (Current()) OpenContentRules();
-                }, availableWhen: () => Current() && _model.Services.Content != null && EditContent != null, icon: "shield");
-            if (_sidebarDock is { } dock)
-            {
-                LayoutMenuModel layout = dock.Menu();
-                LayoutMenuBuilder.AppendTo(menu.Section(), layout with { Rows = [.. layout.Rows, ViewFlyout.MoreRow()] },
-                    row =>
-                    {
-                        if (row.Id == ViewFlyout.MoreId)
-                            Dispatcher.UIThread.Post(() => _booruView.Show(_viewOptionsButton), DispatcherPriority.Background);
-                        else if (Current()) dock.Apply(row);
-                    });
-            }
-            return menu;
-        }
 
         Button ActionButton(string name, string icon, string? label, string tip, Action run)
         {

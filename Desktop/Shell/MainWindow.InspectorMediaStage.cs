@@ -548,17 +548,17 @@ public partial class MainWindow
                 _inspectorStagePendingFocus = true;
             }, Current)
         };
-        ContextMenu menu = BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
+        return BuildInspectorMediaMenu(entry, origin, Current, () => OpenInspectorStageGallery(entry, origin),
             entry.Post != null ? ShowInThread : null,
-            rateAndTag: () => OpenInspectorMediaRateAndTagAsync(entry, rate, Current), extraItems: [closeStage]);
-        return AddInspectorStageMenuItems(_inspectorStageBar, menu, InspectorMediaStageVideo, Current);
+            rateAndTag: () => OpenInspectorMediaRateAndTagAsync(entry, rate, Current), extraItems: [closeStage],
+            leadingItems: InspectorStageLeadingItems(_inspectorStageBar, InspectorMediaStageVideo, Current));
     }
 
-    private ContextMenu AddInspectorStageMenuItems(MediaStageBar? bar, ContextMenu menu, ReaderInlineVideoSlot? video, Func<bool> current)
+    private List<Control> InspectorStageLeadingItems(MediaStageBar? bar, ReaderInlineVideoSlot? video, Func<bool> current)
     {
         List<Control> leading = bar?.OverflowItems(current) ?? [];
         ReaderPlaybackMenu.AddStageVideoMenu(leading, video, CreateQuickSettingsHost(), current);
-        return MediaStageBar.PrependMenuItems(menu, leading);
+        return leading;
     }
 
     private void PresentInspectorMediaPosition()

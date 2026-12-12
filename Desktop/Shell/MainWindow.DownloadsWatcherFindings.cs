@@ -646,7 +646,7 @@ public partial class MainWindow
                 {
                     GalleryUsesRemotePreview = canPreviewRemote,
                     FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
-                }, existingMenu: existing);
+                }, existingMenu: existing, showLocalRows: local);
         }
 
         ContextMenu menu = Build(cached, pending);

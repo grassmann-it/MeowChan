@@ -211,7 +211,7 @@ public sealed class MediaMenuCompositionTests : IDisposable
             MediaMenuItemModel[] provider = known.Items.Where(item => item.Action is MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost).ToArray();
             Assert.Equal(new[] { "booru.media.openPost", "booru.media.copyPost" }, provider.Select(item => item.Id));
             Assert.All(provider, item => Assert.True(item.Available));
-            Assert.Equal(new[] { Texts.T("booru.media.openPost"), Texts.T("booru.media.copyPost") }, provider.Select(item => item.Label));
+            Assert.Equal(new[] { CommandCatalog.Label("post.open-source"), Texts.T("booru.media.copyPost") }, provider.Select(item => item.Label));
             // Provider media is not a chan post: its post actions say so rather than doing nothing.
             Assert.False(known.Items.Single(item => item.Action == MediaMenuAction.ShowInThread).Available);
             MediaMenuModel unknown = MediaMenuComposition.Compose(Full(surface) with { ProviderMedia = true, ProviderPostKnown = false });

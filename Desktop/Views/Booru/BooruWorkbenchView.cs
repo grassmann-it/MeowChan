@@ -2170,7 +2170,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                         {
                             GalleryUsesRemotePreview = MayOpenFinding(),
                             FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
-                        }, existingMenu: existing);
+                        }, existingMenu: existing, showLocalRows: pending);
                 }
                 ContextMenu menu = Build(null, pending);
                 if (pending)

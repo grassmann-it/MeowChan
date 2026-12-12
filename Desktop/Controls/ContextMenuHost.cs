@@ -63,9 +63,9 @@ internal sealed class ContextMenuHost : IDisposable
 
     internal static ContextMenuHost ForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool allowItemControls = false,
-        Func<object?, bool>? openOnPress = null, bool allowNativeContext = false, bool toggle = false) =>
+        Func<object?, bool>? openOnPress = null, bool allowNativeContext = false, bool toggle = false, PlacementMode placement = PlacementMode.BottomEdgeAlignedLeft) =>
         new(origin, compose, fallbackFocus, resolveOrigin, acceptSource, toggle, allowNativeContext, null,
-            PlacementMode.BottomEdgeAlignedLeft, allowItemControls, openOnPress, allowNativeContext);
+            placement, allowItemControls, openOnPress, allowNativeContext);
 
     internal static void InstallForMedia(Control origin, Func<ContextMenu?> compose, Action? fallbackFocus = null,
         Func<Control>? resolveOrigin = null, Func<object?, bool>? acceptSource = null, bool toggle = false)

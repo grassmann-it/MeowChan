@@ -106,17 +106,24 @@ public sealed class Release120LayoutTests
         [
             Command("gallery.open"), Command("media.copy-file"), Command("media.copy-path", false), Command("media.copy-file-name", false),
             Command("media.show-in-folder"), Command("media.open-external"), Command("media.similar.find"),
-            Command("media.filter.onlyThread"), Command("media.tile.tag:123"), Command("media.trash")
+            Command("media.filter.onlyThread"), Command("media.trash")
         ];
         ToolTip.SetTip(originals[2], "Several selected");
         ToolTip.SetShowOnDisabled(originals[2], true);
-        var menu = new ContextMenu { ItemsSource = MediaMenuBuilder.GroupRows(originals) };
+        IReadOnlyList<Control> layout = MediaMenuLayout.Arrange(originals, MediaMenuSurface.MediaPage, MediaMenuVariant.Standard);
+        foreach (MenuItem item in layout.OfType<MenuItem>()) MediaMenuBuilder.PrepareRow(item);
+        var menu = new ContextMenu { ItemsSource = layout };
         MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.group.copy"));
         Assert.True(MenuLayout.GetIsSubmenuManaged(copy));
         Assert.Equal(3, copy.Items.Count);
         Assert.Equal("Several selected", ToolTip.GetTip(originals[2]));
         Assert.All(originals, item => Assert.Contains(item, MediaMenuBuilder.MenuItems(menu)));
-        Assert.InRange(menu.Items.Count, 1, 14);
+        Assert.Equal(new[]
+        {
+            "gallery.open", "|", "media.show-in-folder", "media.open-external", "|", "media.filter.onlyThread",
+            "|", "media.menu.group.copy", "media.similar.find", "|", "media.trash"
+        }, menu.Items.Select(row => row is MenuItem item ? (string)item.Tag! : "|"));
+        Assert.All(originals, row => Assert.True(MediaMenuLayout.HasDeclaredPosition(row), row.Tag?.ToString()));
         Assert.Same(originals[^1], menu.Items[^1]);
     }
 

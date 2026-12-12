@@ -16,14 +16,14 @@ internal static class MediaSurfaceMenu
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, bool present = true,
         bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false,
         Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null,
-        ContextMenu? existingMenu = null)
-        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost, configure, exclude, existingMenu);
+        ContextMenu? existingMenu = null, IReadOnlyList<Control>? leadingItems = null, MediaMenuVariant variant = MediaMenuVariant.Standard, bool showLocalRows = false)
+        => Build(surface, target, current, handlers, out _, present, hasPost, extraItems, hasProviderPost, configure, exclude, existingMenu, leadingItems, variant, showLocalRows);
 
     internal static ContextMenu Build(MediaMenuSurface surface, MediaMenuTarget? target, Func<bool> current,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, out MediaMenuSession session, bool present = true,
         bool hasPost = false, IReadOnlyList<Control>? extraItems = null, bool hasProviderPost = false,
         Func<MediaMenuFacts, MediaMenuFacts>? configure = null, Func<MediaMenuAction, bool>? exclude = null,
-        ContextMenu? existingMenu = null)
+        ContextMenu? existingMenu = null, IReadOnlyList<Control>? leadingItems = null, MediaMenuVariant variant = MediaMenuVariant.Standard, bool showLocalRows = false)
     {
         MediaMenuFacts facts = new(surface, target)
         {
@@ -50,10 +50,13 @@ internal static class MediaSurfaceMenu
         };
         facts = configure?.Invoke(facts) ?? facts;
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
+        if (showLocalRows && !present)
+            model = model with { Items = model.Items.Select(item => item.Group < 3 && item.Action != MediaMenuAction.Open
+                && !(surface == MediaMenuSurface.Tagging && item.Action == MediaMenuAction.Queue) ? item with { Omitted = false } : item).ToArray() };
         if (exclude != null) model = model with { Items = model.Items.Where(item => !exclude(item.Action)).ToArray() };
         session = new(surface, model.Target, current);
         Func<Func<Task>, Task> run = action => OpenActions.RunAsync(action, "media.context-action");
-        return MediaMenuBuilder.Build(session, model, handlers, run, extraItems, existingMenu: existingMenu);
+        return MediaMenuBuilder.Build(session, model, handlers, run, extraItems, leadingItems: leadingItems, existingMenu: existingMenu, variant: variant);
     }
 
     /// <summary>Completes the frozen target in the same popup. Closing or recycling the origin retires the lookup.</summary>

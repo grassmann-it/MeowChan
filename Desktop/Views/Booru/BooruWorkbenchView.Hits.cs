@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -167,7 +168,17 @@ internal sealed partial class BooruWorkbenchView
                 if (ShortcutService.Current.Matches(e, "media.export-original", "booru") && OwnsTarget())
                 {
                     e.Handled = true;
-                    if (PreviewTreatment(result.Target.Post) != BooruPreviewTreatment.Hide) result.Run(ResultAction.Load);
+                    if (PreviewTreatment(result.Target.Post) != BooruPreviewTreatment.Hide)
+                    {
+                        if (result.CurrentRow()?.Load == BooruRowLoad.AlreadyLoaded && TopLevel.GetTopLevel(card) is MainWindow shell)
+                            OpenActions.Start(async () =>
+                            {
+                                if (await shell.ResolveBooruMenuOriginalAsync(result.Target.Post.Identity, CancellationToken.None) is { } entry
+                                    && OwnsTarget() && CanOpenResultMedia(result) && MediaFileActions.IsPresent(entry))
+                                    await shell.ExportResolvedMediaAsync(entry, card);
+                            }, "booru.menu.export");
+                        else if (result.CurrentRow()?.Load != BooruRowLoad.AlreadyLoaded) result.Run(ResultAction.Load);
+                    }
                     return;
                 }
                 if (ShortcutService.Current.Matches(e, PhotoSimilarityMenu.CommandId, "booru"))

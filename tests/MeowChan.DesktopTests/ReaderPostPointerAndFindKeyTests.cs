@@ -57,7 +57,7 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
             Control[] plain = page.BuildPostMenu(row, posts).Items.Cast<Control>().ToArray();
             Assert.Equal(new[]
             {
-                "post.open-source", "Separator", "post.copy-text", "post.copy-number", "post.copy-link",
+                "post.copy-text", "post.copy-number",
                 "Separator", "post.quote-in-draft", "post.open-reply-draft", "post.pin-reference"
             }, plain.Select(Describe));
             Assert.All(plain.OfType<MenuItem>(), item => Assert.Empty(item.Items));

@@ -118,8 +118,7 @@ internal sealed partial class GalleryViewer
             facts = facts with
             {
                 Surface = MediaMenuSurface.GalleryFilmstrip,
-                GalleryWired = tileIndex == _filmstrip.CurrentIndex
-                    || (tileIndex < _filmstrip.CurrentIndex ? _galleryPreviousAvailable : _galleryNextAvailable),
+                GalleryWired = tileIndex < _filmstrip.CurrentIndex ? _galleryPreviousAvailable : _galleryNextAvailable,
                 Favorite = tileFavorite switch { true => MediaMenuFavorite.On, false => MediaMenuFavorite.Off, _ => MediaMenuFavorite.Unknown },
                 RatingWired = shown ? facts.RatingWired : RateAndTagTileRequested != null,
                 RatingKnown = !shown || facts.RatingKnown,
@@ -127,6 +126,7 @@ internal sealed partial class GalleryViewer
             };
         }
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
+        if (shown) model = model with { Items = model.Items.Where(item => item.Action != MediaMenuAction.Open).ToArray() };
         MediaMenuSession session = new(model.Surface, model.Target, Current);
         string? fileName = MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()

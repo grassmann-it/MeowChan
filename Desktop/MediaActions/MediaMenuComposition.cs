@@ -144,6 +144,7 @@ internal sealed record MediaMenuItemModel(MediaMenuAction Action, string? Comman
 {
     /// <summary>False for an entry whose command shortcut does not act on this menu's target: the menu shows no gesture for it.</summary>
     internal bool ShowShortcut { get; init; } = true;
+    internal bool Omitted { get; init; }
     /// <summary>The identity used as the menu item's tag and by the keyboard router.</summary>
     internal string Id => CommandId ?? TextKey ?? Action.ToString();
     /// <summary>The icon of an entry without a catalog command (a command brings its own): the provider post entries take the icons of
@@ -210,16 +211,16 @@ internal static class MediaMenuComposition
         bool inGallery = facts.Surface is MediaMenuSurface.Gallery or MediaMenuSurface.NativeVideoOverlay;
         string? NeedsFile() => facts.Present ? null : facts.FileUnavailableReason ?? MediaMenuReasons.NotSaved;
         void Add(MediaMenuAction action, string? commandId, string label, bool available, string? reason, bool? isChecked = null,
-            string? textKey = null, bool showShortcut = true) =>
+            string? textKey = null, bool showShortcut = true, bool omitted = false) =>
             items.Add(new(action, commandId, textKey, label, available, available ? null : reason, isChecked)
-                { ShowShortcut = showShortcut });
+                { ShowShortcut = showShortcut, Omitted = omitted });
 
         string openReason = (facts.GalleryUsesRemotePreview ? null : NeedsFile()) ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
             : inGallery ? MediaMenuReasons.AlreadyInGallery
             : !facts.InGallerySequence ? MediaMenuReasons.NotInSequence : MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.Open, "gallery.open", CommandCatalog.Label("gallery.open"),
             !inGallery && (facts.Present || facts.GalleryUsesRemotePreview) && facts.GalleryWired && facts.InGallerySequence && !facts.SeveralSelected,
-            openReason, showShortcut: !inGallery);
+            openReason, showShortcut: !inGallery, omitted: inGallery || !facts.GalleryWired && facts.Surface is MediaMenuSurface.QuotePreview or MediaMenuSurface.ArchiveThreadPreview);
         string favoriteLabel = facts.Favorite switch
         {
             MediaMenuFavorite.On => Texts.T("viewer.favorite.remove"),
@@ -229,7 +230,7 @@ internal static class MediaMenuComposition
         Add(MediaMenuAction.Favorite, "favorites.toggle", favoriteLabel,
             facts.Present && facts.FavoriteWired && facts.Favorite != MediaMenuFavorite.Unknown && facts.FavoriteBlocked == null,
             NeedsFile() ?? facts.FavoriteBlocked ?? MediaMenuReasons.Unavailable,
-            facts.Favorite == MediaMenuFavorite.Unknown ? null : facts.Favorite == MediaMenuFavorite.On);
+            facts.Favorite == MediaMenuFavorite.Unknown ? null : facts.Favorite == MediaMenuFavorite.On, omitted: !facts.FavoriteWired);
         // "Rate and tag…" is the one entry of the combined surface (Tom's decision of 15.11.: no rating submenu, no second tag entry): the favourite and
         // stars row with the tag field under it. It keeps the id and the default key R of the former rating command. It can run while either half
         // can: a medium that cannot be rated still gets the tags, a medium that cannot be tagged still gets the stars (its popover says why as text).
@@ -237,38 +238,39 @@ internal static class MediaMenuComposition
         bool tagsAvailable = facts.TagsWired && (facts.TagsBlocked == null || facts.TagsBlockedExplained);
         Add(MediaMenuAction.RateAndTag, "media.rating.edit", CommandCatalog.Label("media.rating.edit"),
             facts.Present && (ratingAvailable || tagsAvailable),
-            NeedsFile() ?? facts.RatingBlocked ?? facts.TagsBlocked ?? MediaMenuReasons.Unavailable);
+            NeedsFile() ?? facts.RatingBlocked ?? facts.TagsBlocked ?? MediaMenuReasons.Unavailable, omitted: !facts.RatingWired && !facts.TagsWired);
         Add(MediaMenuAction.Queue, "media.queue.add", CommandCatalog.Label("media.queue.add"),
             facts.Present && facts.QueueWired && facts.QueueBlocked == null,
-            NeedsFile() ?? facts.QueueBlocked ?? MediaMenuReasons.Unavailable, showShortcut: facts.QueueKeyReachesTarget);
+            NeedsFile() ?? facts.QueueBlocked ?? MediaMenuReasons.Unavailable, showShortcut: facts.QueueKeyReachesTarget, omitted: !facts.QueueWired || facts.Surface == MediaMenuSurface.Tagging);
         Add(MediaMenuAction.Export, "media.export-original", CommandCatalog.Label("media.export-original"),
-            facts.Present && facts.ExportWired, NeedsFile() ?? MediaMenuReasons.Unavailable);
+            facts.Present && facts.ExportWired, NeedsFile() ?? MediaMenuReasons.Unavailable, omitted: !facts.ExportWired);
         // One file each (MD-01/KB-06): with several selected they say so instead of acting on one of them; the other entries act on the selection.
         string? OneFile() => NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : null);
         Add(MediaMenuAction.CopyFile, "media.copy-file", CommandCatalog.Label("media.copy-file"),
-            facts.Present && facts.CopyFileWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
+            facts.Present && facts.CopyFileWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable, omitted: !facts.CopyFileWired);
         Add(MediaMenuAction.CopyPath, "media.copy-path", CommandCatalog.Label("media.copy-path"),
-            facts.Present && facts.CopyPathWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
+            facts.Present && facts.CopyPathWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable, omitted: !facts.CopyPathWired);
         Add(MediaMenuAction.CopyFileName, "media.copy-file-name", CommandCatalog.Label("media.copy-file-name"),
-            facts.Present && facts.HasFileNames, NeedsFile() ?? MediaMenuReasons.Unavailable);
+            facts.Present && facts.HasFileNames, NeedsFile() ?? MediaMenuReasons.Unavailable, omitted: !facts.HasFileNames);
         Add(MediaMenuAction.ShowInFolder, "media.show-in-folder", CommandCatalog.Label("media.show-in-folder"),
-            facts.Present && facts.FolderWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
+            facts.Present && facts.FolderWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable, omitted: !facts.FolderWired);
         Add(MediaMenuAction.OpenExternal, "media.open-external", CommandCatalog.Label("media.open-external"),
             facts.Present && facts.OpenExternalWired && !facts.SeveralSelected && facts.OpenExternalBlocked == null,
-            OneFile() ?? facts.OpenExternalBlocked ?? MediaMenuReasons.Unavailable, showShortcut: inGallery);
+            OneFile() ?? facts.OpenExternalBlocked ?? MediaMenuReasons.Unavailable, showShortcut: inGallery, omitted: !facts.OpenExternalWired);
         Add(MediaMenuAction.Details, "media.details", CommandCatalog.Label("media.details"),
-            facts.Present && facts.DetailsWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
+            facts.Present && facts.DetailsWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable, omitted: !facts.DetailsWired);
         // A post-dependent action never picks one of several posts and never acts without one.
         Add(MediaMenuAction.ShowInThread, "gallery.show-in-thread", CommandCatalog.Label("gallery.show-in-thread"),
             facts.ShowInThreadWired && facts.Posts == MediaMenuPostScope.Single && !facts.SeveralSelected,
             facts.Posts == MediaMenuPostScope.Several ? MediaMenuReasons.SeveralPosts
                 : facts.Posts == MediaMenuPostScope.None ? MediaMenuReasons.NoPost
-                : facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.Unavailable);
+                : facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : MediaMenuReasons.Unavailable,
+            omitted: !facts.ShowInThreadWired || facts.Posts == MediaMenuPostScope.None || facts.Surface == MediaMenuSurface.Watcher);
         bool provider = facts.ProviderMedia && facts.ProviderPostKnown && !facts.SeveralSelected;
         string providerReason = facts.SeveralSelected ? MediaMenuReasons.SeveralSelected
             : facts.Posts == MediaMenuPostScope.Several ? MediaMenuReasons.SeveralPosts : MediaMenuReasons.ProviderPost;
-        Add(MediaMenuAction.OpenProviderPost, null, Texts.T("booru.media.openPost"), provider && facts.ProviderWired, providerReason, textKey: "booru.media.openPost", showShortcut: false);
-        Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider && (facts.ProviderCopyWired ?? facts.ProviderWired), providerReason, textKey: "booru.media.copyPost", showShortcut: false);
+        Add(MediaMenuAction.OpenProviderPost, null, CommandCatalog.Label("post.open-source"), provider && facts.ProviderWired, providerReason, textKey: "booru.media.openPost", showShortcut: false, omitted: !facts.ProviderMedia || !facts.ProviderWired);
+        Add(MediaMenuAction.CopyProviderPost, null, Texts.T("booru.media.copyPost"), provider && (facts.ProviderCopyWired ?? facts.ProviderWired), providerReason, textKey: "booru.media.copyPost", showShortcut: false, omitted: !facts.ProviderMedia || !(facts.ProviderCopyWired ?? facts.ProviderWired));
         return new MediaMenuModel(facts.Surface, facts.Target, items);
     }
 }

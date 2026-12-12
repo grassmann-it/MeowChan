@@ -236,11 +236,21 @@ public sealed partial class TaggingPage
             if (ComposeRowMenu(context) is { } queue)
             {
                 string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
-                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName];
+                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName, TaggingCommands.Tag,
+                    selection.Length > 1 ? "media.rating.edit" : TaggingCommands.TagTogether];
+                string[] panelOnly = panel != null
+                    ? [TaggingCommands.MoveUp, TaggingCommands.MoveDown, TaggingCommands.MoveFirst, TaggingCommands.MoveLast, TaggingCommands.GroupMenu]
+                    : [];
                 extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
-                    .Where(item => !common.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
+                    .Where(item => !common.Contains(item.Id) && !panelOnly.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
             }
-            ContextMenu built = MediaSurfaceMenu.Build(MediaMenuSurface.Tagging,
+            List<Control>? leading = null;
+            if (panel?.StageBar is { } stage)
+            {
+                leading = stage.OverflowItems(Current);
+                ReaderPlaybackMenu.AddStageVideoMenu(leading, _panelVideo, SidebarVideoSettings, Current);
+            }
+            return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging,
                 resolved != null ? MediaMenuTarget.Of(resolved) : MediaMenuTarget.Of(entry),
                 Current, handlers, present: canResolve ? MediaFileActions.IsPresent(resolved) : panel == null || _panelFileAvailable == true,
                 hasPost: entry.PostId != null, extraItems: extra, hasProviderPost: resolved != null && shell!.GalleryProviderPostUrl(resolved) != null,
@@ -248,14 +258,8 @@ public sealed partial class TaggingPage
                 {
                     SeveralSelected = selection.Length > 1,
                     FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
-                }, existingMenu: existing);
-            if (panel?.StageBar is { } stage)
-            {
-                List<Control> leading = stage.OverflowItems(Current);
-                ReaderPlaybackMenu.AddStageVideoMenu(leading, _panelVideo, SidebarVideoSettings, Current);
-                return MediaStageBar.PrependMenuItems(built, leading);
-            }
-            return built;
+                }, existingMenu: existing, leadingItems: leading, showLocalRows: canResolve,
+                exclude: action => selection.Length > 1 && action == MediaMenuAction.RateAndTag);
         }
 
         ContextMenu menu = Build(null, canResolve);

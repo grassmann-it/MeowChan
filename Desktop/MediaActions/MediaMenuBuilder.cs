@@ -33,7 +33,7 @@ internal static class MediaMenuBuilder
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, Func<Func<Task>, Task> run,
         IReadOnlyList<Control>? contextItems = null, Action<string>? explain = null, IReadOnlyList<Control>? leadingItems = null,
         Func<string?>? openExternalReason = null, IReadOnlyList<Control>? sourceItems = null, bool keyboard = false, ContextMenu? existingMenu = null,
-        Func<string?>? postSourceReason = null, Func<string?>? localFileReason = null)
+        Func<string?>? postSourceReason = null, Func<string?>? localFileReason = null, MediaMenuVariant variant = MediaMenuVariant.Standard)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(model);
@@ -41,7 +41,7 @@ internal static class MediaMenuBuilder
         ArgumentNullException.ThrowIfNull(run);
         List<Control> items = new();
         if (leadingItems != null) items.AddRange(leadingItems);
-        foreach (MediaMenuItemModel entry in model.Items)
+        foreach (MediaMenuItemModel entry in model.Items.Where(item => !item.Omitted))
         {
             Func<string?>? liveReason = entry.Action switch
             {
@@ -54,11 +54,13 @@ internal static class MediaMenuBuilder
         }
         if (sourceItems != null) items.AddRange(sourceItems);
         if (contextItems != null) items.AddRange(contextItems);
-        string[] unavailable = model.Unavailable.ToArray();
+        string[] unavailable = model.Items.Where(item => !item.Omitted && !item.Available && item.Reason != null)
+            .Select(item => item.Label + ": " + item.Reason).ToArray();
         if (unavailable.Length > 0 && explain != null)
         {
             string explanation = string.Join(Environment.NewLine, unavailable);
             MenuItem info = new() { Header = Texts.T("archive.command.unavailable"), Icon = CommandBindings.Icon("thread.details"), Tag = "media.menu.unavailable" };
+            AutomationProperties.SetAutomationId(info, "media.menu.unavailable");
             AutomationProperties.SetName(info, info.Header.ToString());
             AutomationProperties.SetHelpText(info, explanation);
             ToolTip.SetTip(info, explanation);
@@ -67,13 +69,46 @@ internal static class MediaMenuBuilder
         }
         ContextMenu menu = existingMenu ?? (keyboard ? new(new KeyboardMenuInteraction()) : new());
         menu.Classes.Add("media-action-menu");
-        menu.ItemsSource = GroupRows(items);
+        IReadOnlyList<Control> layout = MediaMenuLayout.Arrange(items, model.Surface, variant);
+        foreach (MenuItem item in layout.OfType<MenuItem>()) PrepareRow(item);
+        if (existingMenu == null)
+        {
+            menu.ItemsSource = layout;
+            MediaSourceMenu.ResolveOnOpen(menu);
+        }
+        else RefreshCommands(menu, layout);
         session.Invalidated += () =>
         {
             foreach (MenuItem item in MenuItems(menu)) item.IsEnabled = false;
             menu.Close();
         };
         return menu;
+    }
+
+    // A manifest arriving while the popup is open updates the original rows in place. In
+    // particular, it cannot change the path to a row or reset the keyboard selection.
+    private static void RefreshCommands(ContextMenu menu, IReadOnlyList<Control> layout)
+    {
+        var resolved = layout.OfType<MenuItem>().SelectMany(row => MenuItems(row).Prepend(row))
+            .Where(row => row.ItemCount == 0 && row.Command != null && row.Tag is string)
+            .ToLookup(row => (string)row.Tag!, StringComparer.Ordinal);
+        foreach (MenuItem row in MenuItems(menu))
+        {
+            if (row.ItemCount != 0 || row.Command == null || row.Tag is not string id
+                || resolved[id].FirstOrDefault() is not { } replacement) continue;
+            // Keep the source commands that own their own asynchronous lookup.
+            if (MediaSourceMenu.HasResolver(row)) continue;
+            row.Command = replacement.Command;
+            row.IsEnabled = replacement.IsEnabled;
+            row.Header = replacement.Header;
+            object? icon = replacement.Icon;
+            replacement.Icon = null;
+            row.Icon = icon;
+            ToolTip.SetTip(row, ToolTip.GetTip(replacement));
+            ToolTip.SetShowOnDisabled(row, ToolTip.GetShowOnDisabled(replacement));
+            AutomationProperties.SetName(row, AutomationProperties.GetName(replacement));
+            AutomationProperties.SetHelpText(row, AutomationProperties.GetHelpText(replacement));
+        }
     }
 
     internal static IEnumerable<MenuItem> MenuItems(ItemsControl owner, Func<MenuItem, bool>? enter = null)
@@ -86,76 +121,16 @@ internal static class MediaMenuBuilder
         }
     }
 
-    private enum Section { Primary, Copy, Show, Search, Thread, Tags, More, Danger }
-
-    private static Section SectionOf(MenuItem item)
+    internal static void PrepareRow(MenuItem item)
     {
-        string id = item.Tag as string ?? string.Empty;
-        if (id.StartsWith("media.tile.tag:", StringComparison.Ordinal)) return Section.Tags;
-        if (id.StartsWith("post.copy-", StringComparison.Ordinal)
-            || id.StartsWith("media.copy-", StringComparison.Ordinal)) return Section.Copy;
-        return id switch
-        {
-            "gallery.open" or "favorites.toggle" or "media.rating.edit" or "media.queue.add" or "media.details"
-                or "media.export-original" or "thread.details" or "thread.read" or "booru.menu.load"
-                => Section.Primary,
-            "booru.media.copyPost" or "booru.menu.copy-attribution" or "archive.media.copySha256"
-                or "selection.copy-links" or "media.stage.overflow.CopyLink" => Section.Copy,
-            "media.show-in-folder" or "media.open-external" or "gallery.show-in-thread" or "booru.media.openPost"
-                or "location.open-folder" or "location.open-source" or "ytdlp.openSource" or "booru.menu.show-in-media"
-                or "media.stage.overflow.OpenSource" => Section.Show,
-            PhotoSimilarityMenu.CommandId or MediaSourceMenu.SearchId or MediaSourceMenu.Md5Id or "media.occurrences"
-                or "media.stage.overflow.Occurrences" or "booru.menu.search-other-source" => Section.Search,
-            "media.filter.onlyThread" or "rules.edit-scope" or "media.menu.selectionAndMatches"
-                or "post.hide" or "post.hide-replies" or "post.unhide" or "thread.show-in-media" or "board.filters" => Section.Thread,
-            CommandCatalog.MoveMediaToTrash or "media.trash.delete-permanently" or "watch.remove" => Section.Danger,
-            _ => Section.More
-        };
-    }
-
-    internal static IReadOnlyList<Control> GroupRows(IEnumerable<Control> items)
-    {
-        ILookup<Section, MenuItem> groups = items.OfType<MenuItem>().ToLookup(SectionOf);
-        List<Control> result = [.. groups[Section.Primary]];
-        AddGroup(result, groups[Section.Copy], "media.menu.group.copy", "copy");
-        AddGroup(result, groups[Section.Show], "media.menu.group.show", "external-link");
-        AddGroup(result, groups[Section.Search], "media.menu.group.search", "search");
-        List<Control> thread = [.. groups[Section.Thread]];
-        AddGroup(thread, groups[Section.Tags], "media.sections.tags", "tag");
-        AddGroup(result, thread, "media.menu.group.thread", "filter");
-        AddGroup(result, groups[Section.More], "workview.more", "more-horizontal");
-        if (groups[Section.Danger].Any())
-        {
-            if (result.Count > 0) result.Add(new Separator());
-            result.AddRange(groups[Section.Danger]);
-        }
-        foreach (MenuItem item in result.OfType<MenuItem>()) PrepareRow(item);
-        return result;
-    }
-
-    private static void AddGroup(List<Control> destination, IEnumerable<Control> rows, string key, string icon)
-    {
-        Control[] children = rows.ToArray();
-        if (children.Length == 0) return;
-        if (children.Length == 1)
-        {
-            destination.Add(children[0]);
-            return;
-        }
-        string label = Texts.T(key);
-        MenuItem group = new()
-        {
-            Header = CommandBindings.LiteralMenuHeader(label), Tag = key,
-            Icon = CommandBindings.NamedIcon(icon), ItemsSource = children
-        };
-        AutomationProperties.SetAutomationId(group, key);
-        AutomationProperties.SetName(group, label);
-        destination.Add(group);
-    }
-
-    private static void PrepareRow(MenuItem item)
-    {
-        item.Icon ??= CommandBindings.NamedIcon(item.Tag is "media.menu.note" ? "info" : "more-horizontal");
+        if (item.Tag == null && item.Classes.Contains("menu-group-label")) return;
+        if (!item.Classes.Contains("menu-group-label"))
+            item.Icon ??= CommandBindings.NamedIcon(item.Tag is "media.menu.note" ? "info" : "more-horizontal");
+        if (item.Tag is string id && string.IsNullOrEmpty(AutomationProperties.GetAutomationId(item)))
+            AutomationProperties.SetAutomationId(item, id);
+        if (string.IsNullOrEmpty(AutomationProperties.GetName(item)) && item.Header is string label)
+            AutomationProperties.SetName(item, label);
+        if (item.Tag is CommandCatalog.MoveMediaToTrash or "media.trash.delete-permanently") item.Classes.Add("danger");
         // Source and digest lookups can add children after the menu has opened.
         MenuLayout.SetIsSubmenuManaged(item, true);
         foreach (MenuItem child in item.Items.OfType<MenuItem>()) PrepareRow(child);

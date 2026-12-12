@@ -22,7 +22,7 @@ internal sealed class ContextMenuBuilder
     private readonly List<List<ContextMenuEntry>> _sections = [[]];
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private readonly List<Control> _appended = [];
-    private Dictionary<string, Action<MenuItem>>? _submenuConfigurations;
+    private Dictionary<string, Action<MenuItem>>? _rowConfigurations;
     private string? _name;
 
     /// <summary>The accessible name of the menu (what a screen reader announces when it opens).</summary>
@@ -109,9 +109,12 @@ internal sealed class ContextMenuBuilder
         ArgumentNullException.ThrowIfNull(children);
         Add(new(ContextMenuEntryKind.Submenu, id, label, null, null, false, available, reason, null,
             Children: children.Sections, Icon: icon, Tooltip: tooltip));
-        if (configure != null) (_submenuConfigurations ??= new(StringComparer.Ordinal)).Add(id, configure);
+        if (configure != null) ConfigureRow(id, configure);
         return this;
     }
+
+    internal void ConfigureRow(string id, Action<MenuItem> configure) =>
+        (_rowConfigurations ??= new(StringComparer.Ordinal)).Add(id, configure);
 
     /// <summary>A disabled explanatory sentence.</summary>
     internal ContextMenuBuilder Note(string text) =>
@@ -159,6 +162,7 @@ internal sealed class ContextMenuBuilder
         if (items.Count == 0) return null;
         ContextMenu menu = new() { ItemsSource = items };
         if (!string.IsNullOrEmpty(_name)) AutomationProperties.SetName(menu, _name);
+        MediaSourceMenu.ResolveOnOpen(menu);
         return menu;
     }
 
@@ -194,11 +198,17 @@ internal sealed class ContextMenuBuilder
     internal IReadOnlyList<Control> ComposeItems(ContextMenuModel model)
     {
         List<Control> items = [.. BuildItems(model)];
-        if (_submenuConfigurations != null)
+        if (_rowConfigurations != null)
             foreach (MenuItem item in items.OfType<MenuItem>())
-                if (item.Tag is string id && _submenuConfigurations.TryGetValue(id, out Action<MenuItem>? configure)) configure(item);
+                ConfigureTree(item);
         items.AddRange(_appended);
         return items;
+    }
+
+    private void ConfigureTree(MenuItem row)
+    {
+        if (row.Tag is string id && _rowConfigurations!.TryGetValue(id, out Action<MenuItem>? configure)) configure(row);
+        foreach (MenuItem child in row.Items.OfType<MenuItem>()) ConfigureTree(child);
     }
 
     /// <summary>Creates the persistent empty popup used by controls whose entries are frozen at opening time.</summary>
@@ -262,6 +272,7 @@ internal sealed class ContextMenuBuilder
                 AutomationProperties.SetHelpText(submenu, entry.Tooltip);
             }
             submenu.Tag = entry.Id;
+            MenuLayout.SetIsSubmenuManaged(submenu, true);
             return submenu;
         }
         Action invoke = entry.Invoke ?? (() => { });

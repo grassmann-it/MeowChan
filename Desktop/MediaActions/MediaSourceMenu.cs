@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
@@ -58,51 +59,91 @@ internal static class MediaSourceMenu
         BooruMd5Lookup? lookup = null, Func<Task<string?>>? readMd5 = null, bool includeTagCopy = true)
     {
         string? source = blocked == null ? PublicUrl(data.Url) : null;
-        string label = Texts.T(SearchId);
+        string? digest = blocked == null ? BooruMd5Lookup.Query(data.Md5) : null;
+        bool pendingUrl = source == null && blocked == null && readOriginal != null;
+        bool pendingDigest = digest == null && blocked == null && readMd5 != null;
         string tip = Texts.T("media.menu.reverseSearch.hint");
-        string unavailable = Texts.T("media.menu.reverseSearch.noUrl");
-        bool pending = source == null && blocked == null && readOriginal != null;
-        ContextMenuModel Services(string? url)
+        string noUrl = Texts.T("media.menu.reverseSearch.noUrl");
+        string loading = Texts.T("reader.sidebar.loading");
+        Lazy<Task<string?>>? original = pendingUrl ? new(readOriginal!) : null;
+        Lazy<Task<string?>>? hash = pendingDigest ? new(readMd5!) : null;
+
+        menu.Section().GroupHeading(SearchId, Texts.T(SearchId));
+        foreach (var provider in Providers)
         {
-            ContextMenuBuilder items = new();
-            if (url != null)
+            menu.Item(provider.Id, provider.Name, () =>
             {
-                string encoded = Uri.EscapeDataString(url);
-                foreach (var provider in Providers)
+                if (current() && source != null)
+                    OpenActions.Start(() => (open ?? ExternalLauncher.OpenAsync)(provider.Address + Uri.EscapeDataString(source)), "media.sourceMenu");
+            }, availableWhen: () => current() && source != null, reason: blocked ?? (pendingUrl ? loading : noUrl),
+                icon: "external-link", tooltip: tip);
+            if (original != null)
+                menu.ConfigureRow(provider.Id, item => OnOpen(item, async token =>
                 {
-                    string destination = provider.Address + encoded;
-                    items.Item(provider.Id, provider.Name, () => Run(() => (open ?? ExternalLauncher.OpenAsync)(destination)),
-                        availableWhen: current, icon: "external-link", tooltip: tip);
-                }
-            }
-            return items.ToModel();
-        }
-        void Run(Func<Task> action)
-        {
-            if (current()) OpenActions.Start(action, "media.sourceMenu");
-        }
-        async Task ResolveAsync(MenuItem item)
-        {
-            string? resolved = PublicUrl(await readOriginal!());
-            if (!current()) return;
-            item.ItemsSource = ContextMenuBuilder.BuildItems(Services(resolved));
-            item.IsEnabled = resolved != null;
-            ToolTip.SetTip(item, resolved != null ? tip : label + " · " + unavailable);
-            AutomationProperties.SetHelpText(item, resolved != null ? tip : unavailable);
+                    source = PublicUrl(await original.Value.WaitAsync(token));
+                    if (!current() || token.IsCancellationRequested) return;
+                    item.IsEnabled = source != null;
+                    string detail = source != null ? tip : noUrl;
+                    ToolTip.SetTip(item, detail);
+                    AutomationProperties.SetHelpText(item, detail);
+                }));
         }
 
-        menu.Submenu(SearchId, label, Services(source), source != null,
-            reason: blocked ?? (pending ? Texts.T("reader.sidebar.loading") : unavailable), icon: "search", tooltip: tip,
-            configure: pending ? item => OpenActions.Start(() => ResolveAsync(item), "media.sourceMenu.original") : null);
-        if (blocked is null && lookup is not null) AddMd5(menu, data.Md5, current, lookup, readMd5);
-        if (BooruMd5Lookup.Query(data.Md5) is { } digest)
-            menu.Item(CopyMd5Id, Texts.T(CopyMd5Id), () => Run(() => copy(digest[4..])),
-                available: blocked == null, reason: blocked, availableWhen: () => blocked == null && current(), icon: "copy");
-        if (!includeTagCopy) return;
-        string tags = TagText(data.Tags);
-        menu.Command(CopyId, () => Run(() => copy(tags)), available: blocked == null && tags.Length > 0,
-            reason: blocked ?? Texts.T("media.menu.copyBooruTags.empty"), showShortcut: false,
-            availableWhen: () => blocked == null && tags.Length > 0 && current());
+        if (digest != null || hash != null)
+        {
+            menu.Item(CopyMd5Id, Texts.T(CopyMd5Id), () =>
+            {
+                if (current() && digest != null)
+                    OpenActions.Start(() => copy(digest[4..]), "media.copy-md5");
+            }, availableWhen: () => current() && digest != null, icon: "copy");
+            RevealWhenResolved(CopyMd5Id);
+
+            if (lookup != null)
+            {
+                // A zero digest has the same provider syntax as any resolved digest.
+                var sources = lookup.Sources(digest ?? "md5:" + new string('0', 32)).ToArray();
+                if (sources.Length > 0)
+                {
+                    menu.Section().GroupHeading(Md5Id, Texts.T(Md5Id));
+                    RevealWhenResolved(Md5Id, heading: true);
+                    foreach (BooruWorkbenchServices provider in sources)
+                    {
+                        string id = $"{Md5Id}.{provider.Search.ProviderId}.{provider.Search.InstanceId}";
+                        menu.Item(id, Texts.T(Md5Id + ".source", provider.Search.ProviderName), () =>
+                        {
+                            if (current() && digest != null) OpenActions.Start(() => lookup.SearchAsync(provider, digest), "media.md5.lookup");
+                        }, availableWhen: () => current() && digest != null, icon: "search");
+                        RevealWhenResolved(id);
+                    }
+                }
+            }
+        }
+
+        if (includeTagCopy)
+        {
+            string tags = TagText(data.Tags);
+            menu.Command(CopyId, () =>
+            {
+                if (current()) OpenActions.Start(() => copy(tags), "media.sourceMenu");
+            }, available: blocked == null && tags.Length > 0, reason: blocked ?? Texts.T("media.menu.copyBooruTags.empty"),
+                showShortcut: false, availableWhen: () => blocked == null && tags.Length > 0 && current());
+        }
+
+        void RevealWhenResolved(string id, bool heading = false)
+        {
+            if (hash == null) return;
+            menu.ConfigureRow(id, item =>
+            {
+                item.IsVisible = false;
+                OnOpen(item, async token =>
+                {
+                    digest = BooruMd5Lookup.Query(await hash.Value.WaitAsync(token));
+                    if (!current() || token.IsCancellationRequested || digest == null) return;
+                    item.IsEnabled = !heading;
+                    item.IsVisible = true;
+                });
+            });
+        }
     }
 
     internal static IReadOnlyList<Control> Build(MediaSourceMenuData data, Func<bool> current, Control owner,
@@ -110,75 +151,37 @@ internal static class MediaSourceMenu
         Func<Task<string?>>? readMd5 = null)
     {
         ContextMenuBuilder menu = new();
-        Lazy<Task<string?>>? digest = blocked == null && BooruMd5Lookup.Query(data.Md5) == null && readMd5 != null
-            ? new(readMd5) : null;
         AddTo(menu, data, current, text => MenuClipboard.CopyAsync(owner, text, copyFailed), readOriginal: readOriginal,
-            blocked: blocked, lookup: MainWindow.Md5LookupFor(owner), readMd5: digest == null ? null : () => digest.Value);
-        if (digest != null)
-        {
-            string? copyText = null;
-            MenuItem copy = CommandBindings.CreateMenuItem("post.copy-link",
-                () =>
-                {
-                    if (current() && copyText != null)
-                        OpenActions.Start(() => MenuClipboard.CopyAsync(owner, copyText, copyFailed), "media.copy-md5");
-                },
-                () => current() && copyText != null, label: () => Texts.T(CopyMd5Id), showShortcut: false);
-            copy.Tag = CopyMd5Id;
-            copy.IsVisible = false;
-            AutomationProperties.SetAutomationId(copy, CopyMd5Id);
-            menu.Append(copy);
-            OpenActions.Start(async () =>
-            {
-                if (BooruMd5Lookup.Query(await digest.Value) is not { } query || !current()) return;
-                copyText = query[4..];
-                CommandBindings.Refresh(copy);
-                copy.IsVisible = true;
-            }, "media.copy-md5.read");
-        }
+            blocked: blocked, lookup: MainWindow.Md5LookupFor(owner), readMd5: readMd5);
         return menu.ComposeItems();
     }
 
-    private static void AddMd5(ContextMenuBuilder menu, string? md5, Func<bool> current,
-        BooruMd5Lookup lookup, Func<Task<string?>>? readMd5)
-    {
-        ContextMenuModel? Items(string? query)
-        {
-            if (query is null) return null;
-            ContextMenuBuilder items = new();
-            bool any = false;
-            foreach (BooruWorkbenchServices source in lookup.Sources(query))
-            {
-                any = true;
-                items.Item($"{Md5Id}.{source.Search.ProviderId}.{source.Search.InstanceId}",
-                    Texts.T(Md5Id + ".source", source.Search.ProviderName), () =>
-                    {
-                        if (current()) OpenActions.Start(() => lookup.SearchAsync(source, query), "media.md5.lookup");
-                    }, availableWhen: current, icon: "search");
-            }
-            return any ? items.ToModel() : null;
-        }
+    private static readonly ConditionalWeakTable<MenuItem, Func<CancellationToken, Task>> Resolvers = new();
 
-        if (BooruMd5Lookup.Query(md5) is { } known)
+    private static void OnOpen(MenuItem row, Func<CancellationToken, Task> resolve) => Resolvers.Add(row, resolve);
+
+    internal static bool HasResolver(MenuItem item) => Resolvers.TryGetValue(item, out _);
+
+    internal static void ResolveOnOpen(ContextMenu menu)
+    {
+        var pending = MediaMenuBuilder.MenuItems(menu)
+            .Select(row => Resolvers.TryGetValue(row, out var resolve) ? resolve : null).OfType<Func<CancellationToken, Task>>().ToArray();
+        if (pending.Length == 0) return;
+        menu.Opened += Opened;
+
+        void Opened(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            if (Items(known) is { } items) menu.Submenu(Md5Id, Texts.T(Md5Id), items, icon: "search");
-            return;
-        }
-        if (readMd5 is null) return;
-        async Task ResolveAsync(MenuItem item)
-        {
-            string? query = BooruMd5Lookup.Query(await readMd5());
-            if (!current() || Items(query) is not { } items) return;
-            item.ItemsSource = ContextMenuBuilder.BuildItems(items);
-            item.IsEnabled = true;
-            item.IsVisible = true;
-        }
-        menu.Submenu(Md5Id, Texts.T(Md5Id), new ContextMenuBuilder().ToModel(), available: false, icon: "search",
-            configure: item =>
+            menu.Opened -= Opened;
+            OpenActions.Start(async () =>
             {
-                item.IsVisible = false;
-                OpenActions.Start(() => ResolveAsync(item), "media.md5.read");
-            });
+                using CancellationTokenSource lifetime = new();
+                void Closed(object? _, Avalonia.Interactivity.RoutedEventArgs __) => lifetime.Cancel();
+                menu.Closed += Closed;
+                try { await Task.WhenAll(pending.Select(resolve => resolve(lifetime.Token))); }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+                finally { menu.Closed -= Closed; }
+            }, "media.sourceMenu.resolve");
+        }
     }
 
     internal static string TagText(IEnumerable<string>? tags) => tags == null ? string.Empty : string.Join(" ",
