@@ -36,6 +36,8 @@ internal sealed class MediaStageLayout : Panel
         sections.PresentationChanged += InvalidateMeasure;
         PointerEntered += (_, _) => UpdateOverlay();
         PointerExited += (_, _) => UpdateOverlay();
+        sections.PointerEntered += (_, _) => UpdateOverlay();
+        sections.PointerExited += (_, _) => UpdateOverlay();
         bar.PropertyChanged += (_, e) =>
         {
             if (e.Property == IsKeyboardFocusWithinProperty) UpdateOverlay();
@@ -70,6 +72,7 @@ internal sealed class MediaStageLayout : Panel
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
     };
     private bool _overlay, _obscured = true;
+    internal bool IsOverlay => _overlay;
     internal bool Obscured
     {
         get => _obscured;
@@ -81,10 +84,11 @@ internal sealed class MediaStageLayout : Panel
         }
     }
 
-    private void UpdateOverlay()
+    internal void UpdateOverlay()
     {
         // Opacity preserves the tab sequence even when the pointer leaves the dock.
-        bool visible = !_overlay || !Obscured && (IsPointerOver || _bar.IsKeyboardFocusWithin);
+        bool visible = !_overlay || !Obscured && (IsPointerOver && !_sections.IsPointerOver
+            || _bar.IsKeyboardFocusWithin || _bar.TagEditorOpen);
         _bar.Opacity = visible ? 1 : 0;
         _bar.IsHitTestVisible = visible;
         _bar.IsEnabled = !_overlay || !Obscured;
@@ -139,6 +143,9 @@ internal sealed class MediaStageLayout : Panel
                 new Rect(0, height + band, size.Width, free - height), default);
         }
         double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth);
+        // The overlay lives on the picture, not in the wide facts column. Keep its
+        // navigation, five stars and menu usable even with a narrow saved split.
+        if (_overlay) picture = Math.Max(picture, DockStageMetrics.OverlayActionWidth);
         double split = Math.Min(PanelResizeGrip.DockGap, Math.Max(0, size.Width - picture));
         double left = picture + split;
         double right = Math.Max(0, size.Width - left);
@@ -153,6 +160,7 @@ internal sealed class MediaStageLayout : Panel
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
         _overlay = size.Height < DockStageMetrics.StageOverlayBelow;
+        _bar.Classes.Set("stage-overlay", _overlay);
         UpdateOverlay();
         _sections.IsVisible = _sections.InfoVisible && _bar.IsVisible;
         _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal

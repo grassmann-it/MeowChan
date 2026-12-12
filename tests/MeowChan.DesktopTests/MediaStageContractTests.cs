@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
@@ -85,6 +86,48 @@ public sealed class MediaStageContractTests
                 stage.Obscured = true;
                 Assert.Equal(0, bar.Opacity);
                 Assert.False(bar.IsHitTestVisible);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(160)]
+    public void ShallowInfoSplitKeepsTheTagAnchorAndOpensTheEditorAboveTheDock(int storedWidth) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("SplitOverlay");
+            MediaInfoSections sections = new(new MediaInfoSection(MediaInfoSectionKind.File, "media.fact.file"));
+            sections.Restore(true, MediaInfoSectionKind.None);
+            bar.AttachDetails(sections);
+            bar.SetPosition(2, 3, null);
+            bar.Attach(MediaStageSlot.Favorite, new ToggleButton());
+            bar.EnableRating();
+            bar.Attach(MediaStageSlot.Rate, new Button());
+            bar.Attach(MediaStageSlot.More, new Button());
+            Border picture = new();
+            MediaStageLayout stage = new(picture, bar, sections)
+            {
+                Horizontal = true, Height = 124, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+                PictureWidth = storedWidth, Obscured = false
+            };
+            Window window = new() { Width = 900, Height = 800, Content = stage };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                AssertBarContract(bar, "shallow info");
+                Assert.Equal(320, bar.Bounds.Width);
+                Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Bottom);
+                Assert.True(sections.Bounds.Left > bar.Bounds.Right);
+                Assert.True(bar.RateAndTag!.Focus(NavigationMethod.Tab));
+                var plan = Assert.IsType<DockFlyoutPlacement.Plan>(DockFlyoutPlacement.For(bar.RateAndTag, stage, null));
+                Assert.True(plan.Above && plan.Height > 520);
+                stage.Height = 200;
+                ContextGestures.Settle(window);
+                Assert.Equal(storedWidth, stage.PictureWidth);
+                Assert.Equal(DockStageMetrics.StagePictureWidth(stage.Bounds.Width, 200, storedWidth), picture.Bounds.Width, 0);
+                Assert.Equal(sections.Bounds.Left, bar.Bounds.Left);
             }
             finally { window.Close(); }
         });

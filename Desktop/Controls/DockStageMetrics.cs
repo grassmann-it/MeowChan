@@ -50,7 +50,8 @@ internal static class DockStageMetrics
     internal static double StackedListMinimum(double bodyHeight) =>
         System.Math.Min(Config.InspectorStageMinimumPaneHeight, bodyHeight * 0.18);
 
-    internal const double StageHorizontalMinimumWidth = 320 + InfoColumnMinimum + WorkspaceMetrics.Space8;
+    internal const double OverlayActionWidth = 320;
+    internal const double StageHorizontalMinimumWidth = OverlayActionWidth + InfoColumnMinimum + WorkspaceMetrics.Space8;
 
     internal static double StagePictureWidth(double width, double height, int preferredWidth = 0)
     {

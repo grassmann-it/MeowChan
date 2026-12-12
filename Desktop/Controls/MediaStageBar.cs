@@ -181,6 +181,14 @@ internal sealed class MediaStageBar : Panel
     }
 
     private bool _resumeTags;
+    internal bool TagEditorOpen { get; private set; }
+
+    internal void SetTagEditorOpen(bool open)
+    {
+        TagEditorOpen = open;
+        (Parent as MediaStageLayout)?.UpdateOverlay();
+    }
+
     internal void OnTargetReady()
     {
         if (!_resumeTags) return;

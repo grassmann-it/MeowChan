@@ -597,6 +597,7 @@ internal sealed class QuickTagPopover
     {
         _flyout.Opened -= OnOpened;
         if (_closed) return;
+        _stageBar?.SetTagEditorOpen(true);
         if (_dockArea != null && _anchor is Button) _anchor.Classes.Add("dock-rating-open");
         AttachKeyGuard();
         // Run after the flyout has attached and laid out its field. Reuse the same focus contract when Tab repairs a lost focus.
@@ -723,6 +724,7 @@ internal sealed class QuickTagPopover
         _guard = null;
         _flyout.Opened -= OnOpened;
         _anchor.Classes.Remove("dock-rating-open");
+        _stageBar?.SetTagEditorOpen(false);
         _flyout.Closed -= OnFlyoutClosed;
         _flyout.Opening -= OnFlyoutOpening;
         if (_sizeHost != null) _sizeHost.SizeChanged -= OnHostSizeChanged;
