@@ -369,10 +369,8 @@ public sealed class ToolbarGapPatternTests
 
             void SetLayout(ToolbarPlacement placement)
             {
-                ToolbarItemChoice[] items = WorkViewPolicy.Entries
-                    .Where(entry => entry.Page == WorkViewPage.Media && ToolbarCustomization.IsCustomizable(entry, WorkView.Advanced))
-                    .Select(entry => new ToolbarItemChoice(entry.Id, entry.Id is pageAction or selectionAction ? placement : ToolbarPlacement.Bar, false))
-                    .ToArray();
+                // Leave unrelated tools at their work view defaults so only these two destinations change.
+                ToolbarItemChoice[] items = [new(pageAction, placement, false), new(selectionAction, placement, false)];
                 var layout = new ToolbarLayout(ToolbarLabels.Icons, [], items);
                 ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("MediaToolbar", layout).Format());
                 page.ApplyToolbarLayouts();
