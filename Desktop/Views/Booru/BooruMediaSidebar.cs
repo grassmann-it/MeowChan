@@ -476,6 +476,8 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         }
         else if (_attribution.Parent is Panel previous) previous.Children.Remove(_attribution);
         Facts.Content = facts;
+        // A privacy change can restore the same result without rebuilding the dock.
+        UpdateFactsVisibility();
 
         void AddWrappedFact(string label, string? value, string id, string? fullValue = null, bool shortFact = false)
         {

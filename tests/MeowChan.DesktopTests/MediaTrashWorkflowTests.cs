@@ -313,7 +313,9 @@ public sealed class MediaTrashWorkflowTests
 
         Click(Find<Button>(window, "OpenTrashFromSessionFeedbackButton"));
         Window bin = await DialogAsync(window, "LegacyTrashWindow");
-        Click(Find<Button>(bin, "LegacyTrashClose"));
+        Button close = Find<Button>(bin, "LegacyTrashClose");
+        await BooruTestSupport.WaitAsync(() => close.IsEffectivelyEnabled, "the trash to finish loading");
+        Click(close);
     });
 
     [Fact]
