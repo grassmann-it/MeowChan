@@ -822,7 +822,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            using MediaTileEnterTests.Fixture fixture = new();
+            using MediaTileEnterTests.Fixture fixture = new(archiveVideo: true);
             using DockLayoutCycleProbe cycles = new();
             MediaPage page = fixture.Page;
             page.PanelMinimumPageWidthSource = () => 1000;
@@ -834,8 +834,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
             page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = sharedPanelWidth }, save: false);
             fixture.Grid.SelectedIndex = 1;
-            fixture.ShowPanelOn(1);
             page.ReadPostOptions = () => null;
+            fixture.ShowPanelOn(1);
             savedLayouts.Clear();
 
             // The section ScrollViewer and layout flyout need a styled visual root.
@@ -863,6 +863,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             Assert.Empty(page.GetLogicalDescendants().OfType<BottomDockHost>());
 
+            // The recording player supplies no pixels. Publish its poster before
+            // expanding the post, just as a checked archive video would.
+            BooruComponentDispatcher.Wait(panel.MetadataTask);
+            var poster = new RenderTargetBitmap(new PixelSize(160, 90));
+            panel.ShowPicture(poster, bitmap => bitmap.Dispose(), playable: true,
+                double.PositiveInfinity, double.PositiveInfinity, mediumKey: panel.DescribedMediumKey, source: poster.PixelSize);
+            ContextGestures.Settle(window);
+            Assert.True(panel.CanExposeStageSections);
+            page.RestorePanelPost(expanded: false);
+            Assert.True(page.CanTogglePanelPost, $"Post unavailable for {page.PanelRow?.Entry.PostId}, exposed={panel.CanExposeStageSections}");
+
             // Start a live inline video player and attach a visual probe inside FrameArea to detect any detachment.
             ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
             BooruComponentDispatcher.Wait(page.PanelVideoController.ConfigureAsync(
@@ -880,10 +891,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             {
                 page.ApplyLayout(page.PageLayout with { PanelWidth = panelWidth }, save: false);
                 MeasureAt(1440, 900);
-                post.Describe("101");
+                Assert.True(post.HasPost, $"Post missing at {panelWidth}, exposed={panel.CanExposeStageSections}, visible={panel.IsEffectivelyVisible}, poster={panel.Shown != null}, row={page.PanelRow?.Entry.PostId}");
                 Rect barBefore = new(post.StageBar.TranslatePoint(default, panel)!.Value, post.StageBar.Bounds.Size);
                 post.SetExpanded(true);
-                post.Replies.Select(new ArchivePostId(fixture.Entries[1].Thread, "101"));
                 MeasureAt(1440, 900);
                 Assert.True(post.Disclosure.IsEffectivelyVisible);
                 Assert.True(post.Replies.Bounds.Height > 0, $"Replies {post.Replies.Bounds} in {post.Bounds}, expanded={post.IsExpanded}");
@@ -899,9 +909,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             }
             page.ApplyLayout(page.PageLayout with { PanelWidth = sharedPanelWidth }, save: false);
             MeasureAt(950, 900);
-            post.Describe("101");
+            Assert.True(post.HasPost);
             post.SetExpanded(true);
-            post.Replies.Select(new ArchivePostId(fixture.Entries[1].Thread, "101"));
             MeasureAt(950, 900);
             Assert.True(page.IsPanelAtBottom);
             Assert.True(post.Replies.TranslatePoint(default, post)!.Value.X > 300);
