@@ -12,12 +12,13 @@ using MeowChan.Desktop.Motion;
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
-public sealed class BottomDockVirtualizationTests
+public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact]
     public void LargeDockListsMeets100MsFirstDisplayAnd50MsScrollBudgetWithBoundedVirtualization() =>
         BooruComponentDispatcher.Run(() =>
         {
+            Stopwatch cold = Stopwatch.StartNew();
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             const int postCount = 1_000;
             const int mediaCount = 3_000;
@@ -59,11 +60,11 @@ public sealed class BottomDockVirtualizationTests
                 Assert.False(host.IsTabRealized("posts"));
                 Assert.False(host.IsTabRealized("media"));
 
+                output.WriteLine($"Cold window {cold.Elapsed.TotalMilliseconds:F1} ms");
                 Stopwatch firstDisplay = Stopwatch.StartNew();
                 host.Open("posts");
                 Settle(window);
                 double firstMs = firstDisplay.Elapsed.TotalMilliseconds;
-                Assert.True(firstMs <= 100, $"First dock posts render took {firstMs:0.0} ms > 100 ms.");
                 Assert.NotNull(postList);
 
                 int realizedPosts = postList!.GetVisualDescendants().OfType<ListBoxItem>().Count();
@@ -71,7 +72,6 @@ public sealed class BottomDockVirtualizationTests
                     $"Expected bounded virtualization for {postCount} posts, found {realizedPosts} realized rows.");
 
                 double worstPostScroll = MeasureScrollSteps(window, postList, postCount);
-                Assert.True(worstPostScroll <= 50, $"Posts scroll step took {worstPostScroll:0.0} ms > 50 ms.");
 
                 host.SelectTab("media");
                 Settle(window);
@@ -81,6 +81,9 @@ public sealed class BottomDockVirtualizationTests
                     $"Expected bounded virtualization for {mediaCount} media, found {realizedMedia} realized tiles.");
 
                 double worstMediaScroll = MeasureScrollSteps(window, mediaList, mediaCount);
+                output.WriteLine($"First display {firstMs:F1} ms, worst scroll posts {worstPostScroll:F1} ms, media {worstMediaScroll:F1} ms");
+                Assert.True(firstMs <= 100, $"First dock posts render took {firstMs:0.0} ms > 100 ms.");
+                Assert.True(worstPostScroll <= 50, $"Posts scroll step took {worstPostScroll:0.0} ms > 50 ms.");
                 Assert.True(worstMediaScroll <= 50, $"Media scroll step took {worstMediaScroll:0.0} ms > 50 ms.");
             }
             finally { window.Close(); }
@@ -97,6 +100,7 @@ public sealed class BottomDockVirtualizationTests
             Settle(window);
             worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds);
         }
+        Assert.NotNull(list.ContainerFromIndex(total - 1));
         return worst;
     }
 

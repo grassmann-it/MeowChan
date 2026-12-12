@@ -24,7 +24,7 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
     [Theory]
     [InlineData("Right", false)]
     [InlineData("Left", true)]
-    public void ArchiveKeepsTheMascotInTheReaderAndUsesTheQuietStageAtEveryWidth(string side, bool hideMascots) =>
+    public void ArchiveAndQuietPreviewRespectTheMascotPreferenceAtEveryWidth(string side, bool hideMascots) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -49,7 +49,7 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 foreach (int width in new[] { 480, 279, 280 })
                 {
                     page.ApplyReaderMediaPreferences(preferences with { SidebarWidth = width });
-                    window.UpdateLayout();
+                    ContextGestures.Settle(window);
 
                     Assert.True(page.IsMediaSidebarShown);
                     ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
@@ -82,11 +82,14 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
 
                     bool narrow = width < 280;
                     Assert.Equal(narrow, preview.Classes.Contains(WorkspaceEmptyState.NarrowClass));
-                    Assert.Equal(8, preview.Spacing);
+                    Assert.False(preview.Classes.Contains("workspace-empty-small"));
+                    Assert.Equal(Assert.IsType<double>(preview.FindResource("Workspace.Layout.Space.ControlGap")), preview.Spacing);
                     Assert.Equal(new Thickness(8), preview.Margin);
                     Assert.Equal(64, centre.Mascot!.Width);
                     Assert.Equal(!hideMascots, centre.Mascot.IsEffectivelyVisible);
                     Assert.Equal(!hideMascots, preview.Mascot.IsEffectivelyVisible);
+                    Assert.Equal(!hideMascots, preview.Mascot.Source != null);
+                    Assert.Equal(narrow ? 32d : 64d, preview.Mascot.Width);
                     Border icon = Assert.Single(preview.Children.OfType<Border>());
                     Assert.Equal(hideMascots, icon.IsEffectivelyVisible);
                     if (hideMascots) Assert.Equal(new Size(40, 40), icon.Bounds.Size);
@@ -121,7 +124,7 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
             {
                 sidebar.ShowEmpty();
                 window.Show();
-                window.UpdateLayout();
+                ContextGestures.Settle(window);
 
                 WorkspaceEmptyState state = Assert.Single(sidebar.GetVisualDescendants().OfType<WorkspaceEmptyState>());
                 Button action = Assert.IsType<Button>(state.Action);
@@ -144,14 +147,27 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 Assert.False(action.IsEnabled);
 
                 sidebar.ShowPlaceholder("Loading");
-                window.UpdateLayout();
-                Assert.True(state.IsVisible);
+                ContextGestures.Settle(window);
+                Assert.True(state.IsEffectivelyVisible);
                 Assert.False(state.IsHitTestVisible);
-                Assert.Same(mascot, state.Mascot);
+                Assert.Null(state.Action);
+                Assert.Equal("Loading", state.Sentence!.Text);
                 Assert.Equal("Loading", sidebar.StatusText);
 
+                sidebar.EmptyActionEnabled = true;
                 sidebar.ShowEmpty();
+                ContextGestures.Settle(window);
                 Assert.Same(mascot, state.Mascot);
+                Assert.True(state.IsHitTestVisible);
+                Assert.Same(action, state.Action);
+                Assert.True(action.IsEffectivelyVisible && action.IsEnabled);
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(2, requests);
+
+                BooruReviewTestPlatform.Resize(window, 220);
+                ContextGestures.Settle(window);
+                Assert.Contains("workspace-empty-small", state.Classes);
+                Assert.Equal(4, state.Spacing);
             }
             finally { window.Close(); }
         });

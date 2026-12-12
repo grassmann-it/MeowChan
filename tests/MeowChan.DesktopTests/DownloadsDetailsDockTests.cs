@@ -168,7 +168,7 @@ public sealed class DownloadsDetailsDockTests
         Open(fixture, 1920, 1000);
         var window = fixture.Window;
         var config = window.SessionHost.Config;
-        config.DownloadsPanelDrag = false;
+        Assert.False(config.DownloadsPanelDrag);
         var panel = fixture.Find<Border>("WorkspaceInspector");
         var button = fixture.Find<Button>("DownloadsDockLayoutButton");
         Flyout flyout = Assert.IsType<Flyout>(button.Flyout);
@@ -241,6 +241,13 @@ public sealed class DownloadsDetailsDockTests
         Assert.Equal(Config.DownloadsDetailsListRowsDefault, saved.DownloadsDetailsListRows);
         Assert.Equal(Config.InspectorStageBottomPercentDefault, saved.InspectorStageBottomPercent);
         Assert.Equal(0, Grid.GetRow(panel));
+    }, seed: path =>
+    {
+        // The header cursor is initialized when the window is attached.
+        Config config = Config.LoadConfig(path);
+        config.DownloadsPanelDrag = false;
+        config.SaveConfig(path);
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -556,6 +563,6 @@ public sealed class DownloadsDetailsDockTests
     private static void Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
 
-    private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise) =>
-        Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+    private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, Func<string, Task>? seed = null) =>
+        Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), seed: seed);
 }

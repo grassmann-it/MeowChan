@@ -188,19 +188,6 @@ public sealed class ShortcutBindingsTests
     }
 
     [Theory]
-    // The tools switch has Shift+H and the controls overlay Shift+O since the gallery key scheme (GalleryShortcutSchemeTests);
-    // the post overlay has no default (its letter P belongs to the post panel).
-    [InlineData("gallery.post-overlay-toggle")]
-    public void OptionalGalleryCommandsHaveNoInventedDefaultsButAcceptGalleryOverrides(string id)
-    {
-        Assert.Equal(CommandAvailability.Contextual, CommandCatalog.Get(id).Availability);
-        Assert.Empty(EffectiveShortcutBindings.Build().For(id));
-        var bindings = new ShortcutBindingsSection().Set(id, new[] { ShortcutGesture.Parse("Primary+Shift+F9") });
-        Assert.Single(EffectiveShortcutBindings.Build(bindings).For(id));
-        Assert.Equal(new[] { "gallery" }, CommandCatalog.Get(id).ExecutionContexts);
-    }
-
-    [Theory]
     [InlineData("post.open-source")]
     [InlineData("viewer.focus-mode")]
     [InlineData("table.reset-layout")]

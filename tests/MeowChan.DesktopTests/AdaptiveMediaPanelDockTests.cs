@@ -80,6 +80,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             + AdaptiveMediaDockRules.GripHeight
             + AdaptiveMediaDockRules.BottomHeightMinimum; // 296 + 8 + 160 = 464
 
+        Assert.Equal(464, nominalHeight);
         Assert.Equal(464, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: null));
         Assert.Equal(448, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: true));
         Assert.Equal(480, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false));
@@ -565,14 +566,14 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Grid body = Assert.IsType<Grid>(page.TagSidebar.Parent);
                 Point start = new(12, 12);
 
-                DragDock(window, body, header, PanelDragEdge.Right, includeBottom: false, localStart: start);
+                DragDock(window, body, header, PanelDragEdge.Right, includeBottom: true, localStart: start);
                 Assert.Equal(MediaTagListSide.Right, saved[^1].TagListSide);
                 Assert.Equal(MediaPanelSide.Left, saved[^1].PanelSide);
                 Assert.Equal(360, saved[^1].TagListWidth);
                 Assert.Equal(480, saved[^1].PanelWidth);
 
                 Settle(window, 1920, 900);
-                DragDock(window, body, header, PanelDragEdge.Left, includeBottom: false, localStart: start);
+                DragDock(window, body, header, PanelDragEdge.Left, includeBottom: true, localStart: start);
                 Assert.Equal(MediaTagListSide.Left, saved[^1].TagListSide);
                 Assert.Equal(MediaPanelSide.Left, saved[^1].PanelSide);
                 Assert.Equal(0, page.Grid.SelectedIndex);
@@ -1453,7 +1454,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 ReaderMediaSidebarWidth = 560, // nominal side width = 560 / 0.55 = 1018.18 -> 640 & 950 Bottom, 1280 & 1920 Side
                 ReaderMediaSidebarMinimumWidth = 1280
             };
-            page.SaveReaderMediaSwitches = (update, _) => { update(saved); return Task.CompletedTask; };
+            int saves = 0;
+            page.SaveReaderMediaSwitches = (update, _) => { saves++; update(saved); return Task.CompletedTask; };
             page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(saved));
 
             ResourceId threadId = new("4chan", "g", "500");
@@ -1516,6 +1518,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
                 void ResizeHost(int width, int height)
                 {
+                    string Describe() => $"bottom={page.IsMediaSidebarAtBottom}, {DockLayoutCycleProbe.DescribeToolbar(toolbar)}";
+                    string initial = Describe();
                     int before = toolbar.DirectHost!.FitPassCount;
                     bool wasAtBottom = page.IsMediaSidebarAtBottom;
                     if (!largeReader)
@@ -1532,23 +1536,43 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     string operation = $"Reader at {width}×{height}, detached={largeReader}";
                     cycles.AssertNoCycles(operation);
                     // A dock-edge change gives the toolbar a new slot as well as a new window constraint.
+                    string resized = Describe();
+                    int settled = toolbar.DirectHost.FitPassCount;
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    ContextGestures.Settle(window);
+                    operation += $" before [{initial}], resized [{resized}], rendered [{Describe()}]";
+                    DockLayoutCycleProbe.AssertToolbarFit(toolbar, settled, operation, maximum: 0);
                     DockLayoutCycleProbe.AssertToolbarFit(toolbar, before, operation,
                         maximum: wasAtBottom == page.IsMediaSidebarAtBottom ? 2 : 3);
-                    int settled = toolbar.DirectHost.FitPassCount;
-                    ContextGestures.Settle(window);
-                    DockLayoutCycleProbe.AssertToolbarFit(toolbar, settled, operation, maximum: 0);
                     cycles.AssertNoCycles(operation);
                 }
 
                 ResizeHost(1920, 900);
                 Control dockGrip = sidebar.HeaderRow;
-                Grid dockHost = Assert.IsType<Grid>(sidebar.GetVisualParent());
-                foreach (PanelDragEdge edge in new[] { PanelDragEdge.Bottom, PanelDragEdge.Left, PanelDragEdge.Right })
+                Grid dockHost = largeReader ? Assert.IsType<Grid>(root) : page.FindControl<Grid>("ArchiveSplit")!;
+                foreach (PanelDragEdge edge in new[] { PanelDragEdge.Bottom, PanelDragEdge.Top, PanelDragEdge.Left, PanelDragEdge.Right })
                 {
-                    DragDock(window, dockHost, dockGrip, edge);
+                    int before = saves;
+                    DragDock(window, dockHost, dockGrip, edge, nearTop: true);
+                    Assert.Equal(before + 1, saves);
+                    if (edge == PanelDragEdge.Top)
+                    {
+                        Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+                        Rect dock = InWindow(sidebar);
+                        Assert.True(dock.Bottom <= InWindow(toolbar).Top);
+                        var list = page.FindControl<Grid>("ArchiveListPane")!;
+                        if (list.IsEffectivelyVisible)
+                            Assert.True(dock.Bottom <= InWindow(list).Top, $"Dock {dock}, list {InWindow(list)}, margin {list.Margin}");
+                        CheckEndActions(window, toolbar.DirectHost!);
+                    }
                     Assert.Equal(edge == PanelDragEdge.Bottom, page.IsMediaSidebarAtBottom);
                     Assert.Equal(edge == PanelDragEdge.Right ? 2 : 0, Grid.GetColumn(sidebar));
-                    Assert.Equal(edge == PanelDragEdge.Bottom ? MediaSidebarPlacement.Bottom : MediaSidebarPlacement.Right,
+                    Assert.Equal(edge switch
+                    {
+                        PanelDragEdge.Top => MediaSidebarPlacement.Top,
+                        PanelDragEdge.Bottom => MediaSidebarPlacement.Bottom,
+                        _ => MediaSidebarPlacement.Right
+                    },
                         saved.ReaderMediaSidebarPlacement);
                     Assert.Equal(edge != PanelDragEdge.Left, page.ReaderMedia.SidebarRight);
                     Assert.Same(slot, page.SidebarInlineVideo);
@@ -1558,12 +1582,18 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(0, detachCount);
                     cycles.AssertNoCycles($"Drag reader to {edge}, detached={largeReader}");
                 }
+                int beforeCancel = saves;
                 DragDock(window, dockHost, dockGrip, PanelDragEdge.Left, cancel: true);
+                Assert.Equal(beforeCancel, saves);
+                Assert.Equal(MediaSidebarPlacement.Right, saved.ReaderMediaSidebarPlacement);
                 Assert.Equal(2, Grid.GetColumn(sidebar));
                 ToggleDockLock(sidebar.SettingsButton);
                 Assert.True(saved.ReaderMediaSidebarLayoutLocked);
                 Assert.False(page.MediaSidebarResizeGrip!.IsVisible);
+                int beforeLocked = saves;
                 DragDock(window, dockHost, dockGrip, PanelDragEdge.Left, locked: true);
+                Assert.Equal(beforeLocked, saves);
+                Assert.Equal(MediaSidebarPlacement.Right, saved.ReaderMediaSidebarPlacement);
                 Assert.Equal(2, Grid.GetColumn(sidebar));
                 ToggleDockLock(sidebar.SettingsButton);
                 Assert.False(saved.ReaderMediaSidebarLayoutLocked);
@@ -2228,17 +2258,49 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             }
         });
 
+    internal static void CheckEndActions(Window window, Control tools)
+    {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        BooruComponentDispatcher.DrainJobs();
+        var buttons = tools.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Bounds.Width > 0)
+            .Select(button => (Button: button, Center: button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value))
+            .OrderBy(item => item.Center.X).ToArray();
+        Assert.True(buttons.Length >= 2, tools.Name);
+        foreach (var (button, center) in new[] { buttons.First(), buttons.Last() })
+            Assert.Contains(button, Assert.IsAssignableFrom<Visual>(window.InputHitTest(center)).GetSelfAndVisualAncestors());
+    }
+
     internal static void DragDock(Window window, Grid host, Control grip, PanelDragEdge edge,
         bool sideFits = true, bool includeLeft = true, bool cancel = false, bool locked = false,
-        bool includeBottom = true, Point? localStart = null)
+        bool includeBottom = true, Point? localStart = null, bool nearTop = false)
     {
         ContextGestures.Settle(window);
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         BooruComponentDispatcher.DrainJobs();
         Point start = Assert.IsType<Point>(grip.TranslatePoint(localStart ?? new Rect(grip.Bounds.Size).Center, window));
-        Rect bounds = PanelDragZones.ZoneBounds(host.Bounds.Size, edge,
-            bottomFits: includeBottom, sideFits: sideFits, includeLeft: includeLeft);
-        Point target = Assert.IsType<Point>(host.TranslatePoint(bounds.Center, window));
+        // At compact widths a header action may occupy the midpoint. PanelDockDrag
+        // reserves buttons and text boxes for clicks. Find a free part of the same row.
+        bool Free(Point point) => window.InputHitTest(point) is Visual visual
+            && visual.GetSelfAndVisualAncestors().Contains(grip)
+            && WorkspaceDrag.Part<Button>(visual, grip) == null
+            && WorkspaceDrag.Part<TextBox>(visual, grip) == null;
+        if (localStart == null && !Free(start))
+        {
+            Point origin = Assert.IsType<Point>(grip.TranslatePoint(default, window));
+            start = Enumerable.Range(1, (int)(grip.Bounds.Width / 4))
+                .Select(i => origin + new Vector(i * 4, grip.Bounds.Height / 2)).First(Free);
+        }
+        Point local = nearTop && edge != PanelDragEdge.Bottom
+            ? new Point(edge switch
+            {
+                PanelDragEdge.Left => 24,
+                PanelDragEdge.Right => host.Bounds.Width - 24,
+                _ => host.Bounds.Width / 2
+            }, 24)
+            : PanelDragZones.ZoneBounds(host.Bounds.Size, edge,
+                bottomFits: includeBottom, sideFits: sideFits, includeLeft: includeLeft).Center;
+        Point target = Assert.IsType<Point>(host.TranslatePoint(local, window));
         Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(start));
         Assert.Contains(grip, hit.GetSelfAndVisualAncestors());
         window.MouseDown(start, MouseButton.Left);

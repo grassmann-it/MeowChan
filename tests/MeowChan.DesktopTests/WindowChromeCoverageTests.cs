@@ -288,7 +288,7 @@ public sealed class WindowChromeCoverageTests
         Assert.Contains("this, Title ?? string.Empty, explanation, action, Texts.T(\"bookmarks.keepEditing\"), danger: true", source);
         string prompt = File.ReadAllText(Source("Desktop/Controls/DialogPrompt.cs"));
         Assert.Contains("DialogWindow.Create(title, DialogSize.S, modal: true", prompt);
-        Assert.Contains("DialogWindow.Frame(window, DialogFrame.Build(header: null, content, DialogFooter.Build(accept, others)), modal: true);", prompt);
+        Assert.Contains("DialogWindow.Frame(window, DialogFrame.Build(header: null, content, DialogFooter.Build(accept, others, order: order)), modal: true);", prompt);
     }
 
     [Theory]

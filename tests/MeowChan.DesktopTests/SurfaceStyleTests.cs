@@ -122,7 +122,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("Transparent", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderBrush"));
         Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
+        Assert.Equal("{DynamicResource Workspace.SelectionSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
         Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
         Assert.Equal("NoWrap", Setting("ListBox.inspector-recent-posts TextBlock.inspector-recent-meta", "TextWrapping"));
         Assert.Contains("):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected", File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml")));
@@ -134,7 +134,7 @@ public sealed class SurfaceStyleTests
         string xaml = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
         Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#2A2A2F</SolidColorBrush>", xaml);
         Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#FFFFFF</SolidColorBrush>", xaml);
-        Assert.Contains("DynamicResourceExtension(\"Workspace.Elevated\")", File.ReadAllText(Root("Desktop/Controls/InspectorRecentPostList.cs")));
+        Assert.Contains("_thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Elevation.E0\");", File.ReadAllText(Root("Desktop/Controls/InspectorRecentPostList.cs")));
     }
 
     private static XElement Style(string selector) =>

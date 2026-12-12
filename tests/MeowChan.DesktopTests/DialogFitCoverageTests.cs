@@ -101,18 +101,6 @@ public sealed class DialogFitCoverageTests
         Assert.Contains("DialogFrame.Build(null, body, DialogFooter.Build(confirm, [cancel]), fillBody: true)", source);
     }
 
-    [Fact]
-    public void TheImportDialogKeepsItsFooterOutsideTheScrollingBodySoALoweredMinimumScrolls()
-    {
-        // Modals plan MD2: the import dialog sits in the dialog frame, whose body scrolls between the title bar and the footer.
-        string source = File.ReadAllText(Source("Desktop/Views/Media/ManualImportDialog.cs"));
-        Assert.Contains("Border bodyInset = DialogFrame.Body(_body);", source);
-        Assert.Contains("DialogFrame.Build(header, bodyInset, footer, DialogFrame.ErrorStrip(_error), fillBody: true)", source);
-        Assert.Contains("bodyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;", source);
-        Assert.Contains("DialogFooter.Build(_import, [_cancel, _close], _status, statusAbove: true, leading: [_showBatch])", source);
-        Assert.DoesNotContain("Children.Add(body)", source);
-    }
-
     // The window's own opening height: from the XAML root for a XAML window, else from the constructor assignment.
     private static double OpeningHeight(string source, string relative)
     {

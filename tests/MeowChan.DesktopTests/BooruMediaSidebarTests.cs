@@ -1032,7 +1032,7 @@ public sealed class BooruMediaSidebarTests
             sidebar.Resources[WorkspaceTokens.SizeControl] = height;
             Settle(window);
 
-            AssertDetailHeader(sidebar);
+            AssertDetailHeader(sidebar, height);
             Assert.False(sidebar.Navigation.IsEffectivelyVisible);
             Assert.Equal(32, sidebar.TagsHeader.Bounds.Height);
             Assert.Equal(40, sidebar.Actions.Bounds.Height);
@@ -1633,7 +1633,7 @@ public sealed class BooruMediaSidebarTests
             Assert.Equal(MediaPositionText.Long(new(1, 2, More: false)), AutomationProperties.GetHelpText(sidebar.Select));
         });
 
-    private static TextBlock AssertDetailHeader(BooruMediaSidebar sidebar)
+    private static TextBlock AssertDetailHeader(BooruMediaSidebar sidebar, double expectedEdge = 32)
     {
         Grid header = ById<Grid>(sidebar, "BooruMediaHeader");
         TextBlock title = ById<TextBlock>(header, "BooruMediaTitle");
@@ -1650,7 +1650,10 @@ public sealed class BooruMediaSidebarTests
         Rect close = In(sidebar.Close, header);
         Assert.True(In(sidebar.Select, header).Right < titleBounds.Left);
         Assert.Equal(bounds.Height / 2, In(sidebar.Select, header).Center.Y, precision: 0);
-        Assert.Equal(new Size(32, 32), close.Size);
+        Assert.True(sidebar.Close.TryFindResource(WorkspaceTokens.SizeControl, sidebar.Close.ActualThemeVariant, out object? size));
+        double edge = Assert.IsType<double>(size);
+        Assert.Equal(expectedEdge, edge);
+        Assert.Equal(new Size(edge, edge), close.Size);
         Assert.Equal(bounds.Height / 2, close.Center.Y, precision: 0);
         Assert.True(titleBounds.Right <= close.Left);
         Assert.Equal(bounds.Width, close.Right, precision: 0);

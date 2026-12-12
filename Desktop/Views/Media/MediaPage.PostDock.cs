@@ -261,9 +261,15 @@ public sealed partial class MediaPage
         }
         if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None
             || _panel?.IsStageSectionSource(source) == true && !dock.OwnsPostSource(source)) return false;
+        // The post section starts expanded, even before a post is available.
+        // Leave the active page-level Escape step to OnPageEscape or the grid.
+        if (!dock.OwnsPostSource(source) && (_focusMode || _exportAllAsk.IsVisible || _queueAsk.IsVisible || _stampRequest != null))
+            return false;
         if (dock.IsExpanded && dock.Replies.FoldReply()) { e.Handled = true; return true; }
-        if (dock.IsExpanded) { e.Handled = true; TogglePanelPost(); return true; }
-        if (!dock.IsPostFocused && _panel?.IsKeyboardFocusWithin != true) return false;
+        if (dock.IsExpanded && CanTogglePanelPost) { e.Handled = true; TogglePanelPost(); return true; }
+        // A collapsed post must not consume Escape from the picture in the tunnel.
+        // OnPageEscape ends focus mode before handing panel focus back to the grid.
+        if (!dock.IsPostFocused) return false;
         e.Handled = true;
         FocusGridNow();
         return true;

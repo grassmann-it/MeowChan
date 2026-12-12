@@ -650,10 +650,12 @@ public sealed class MediaStampScopeTests
             escapeSource = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == prefix + "Yes");
             Assert.True(escapeSource.Focus(NavigationMethod.Tab));
         }
+        bool? expanded = page.PostDock?.IsExpanded;
         KeyEventArgs key = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
         escapeSource.RaiseEvent(key);
 
         Assert.True(key.Handled);
+        Assert.Equal(expanded, page.PostDock?.IsExpanded);
         Assert.False(queue ? page.QueueAsking : page.ExportAllAsking);
         Assert.Equal(focusMode, page.IsFocusMode);
         Assert.Equal(selected, page.Grid.Selection.Count);

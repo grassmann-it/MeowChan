@@ -241,6 +241,16 @@ public sealed class MediaPanelKeysTests : IDisposable
             Assert.Same(tile, window.FocusManager!.GetFocusedElement());
             Assert.Same(selected, Assert.Single(page.SelectedTiles));
 
+            await page.ExportAllAsync();
+            await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "the reopened confirmation to receive focus");
+            Assert.Single(page.GetVisualDescendants().OfType<WrapPanel>(), row => row.Name == "MediaExportAllConfirm");
+            Assert.Same(selected, Assert.Single(page.SelectedTiles));
+            Assert.True(tile.Focus(NavigationMethod.Tab));
+            Escape(tile, page.Grid, handledBeforePage: true);
+            Assert.False(page.ExportAllAsking);
+            Assert.Same(selected, Assert.Single(page.SelectedTiles));
+            Assert.Equal(0, exports);
+
             Escape(tile, page.Grid, handledBeforePage: true);
             Assert.Empty(page.SelectedTiles);
             Assert.Same(tile, window.FocusManager!.GetFocusedElement());

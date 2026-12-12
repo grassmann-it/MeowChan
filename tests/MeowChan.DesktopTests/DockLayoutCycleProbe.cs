@@ -17,6 +17,11 @@ internal sealed class DockLayoutCycleProbe : ILogSink, IDisposable
     internal void AssertNoCycles(string operation) =>
         Assert.True(_cycles.IsEmpty, $"{operation}: {_cycles.Count} Avalonia layout cycles.\n{string.Join("\n", _cycles)}");
 
+    internal static string DescribeToolbar(ActionToolBar bar) =>
+        $"{bar.Bounds.Width:F1} DIP / {bar.DirectHost!.Bounds.Width:F1} DIP, "
+        + string.Join(", ", bar.DirectHost.Children.Where(item => item.IsEffectivelyVisible)
+            .Select(item => $"{item.Name}={item.Bounds.Width:F1}"));
+
     internal static void AssertToolbarFit(ActionToolBar bar, int before, string operation, int maximum = 2)
     {
         ActionToolBarPanel host = Assert.IsType<ActionToolBarPanel>(bar.DirectHost);

@@ -143,17 +143,16 @@ public sealed class PlatformMannersTests
     }
 
     [Theory]
-    [InlineData("Windows", true)]
-    [InlineData("LinuxKde", true)]
-    [InlineData("MacOS", false)]
-    [InlineData("LinuxGnome", false)]
-    public void FooterFollowsTheRunningProfile(string desktop, bool primaryFirst)
+    [InlineData("Windows")]
+    [InlineData("LinuxKde")]
+    [InlineData("MacOS")]
+    [InlineData("LinuxGnome")]
+    public void FooterKeepsThePrimaryActionOnTheRight(string desktop)
     {
         Button primary = new(), cancel = new();
         using IDisposable scope = PlatformManners.OverrideForTests(Enum.Parse<PlatformDesktop>(desktop));
         IReadOnlyList<Control> order = DialogFooter.Order(primary, [cancel]);
-        Assert.Same(primaryFirst ? primary : cancel, order[0]);
-        Assert.Same(primaryFirst ? cancel : primary, order[1]);
+        Assert.Equal(new Control[] { cancel, primary }, order);
     }
 
     [Fact]
@@ -166,7 +165,7 @@ public sealed class PlatformMannersTests
         Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Collections/TagManagerDialog.cs")));
         Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs")));
         Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Booru/BooruWorkbenchView.cs")));
-        Assert.Contains("DialogFooter.Build(_select, new Control[] { _close }", File.ReadAllText(Source("Desktop/Views/Archive/FilenameSearchDialog.cs")));
+        Assert.Contains("DialogFooter.Build(_select, [_close]", File.ReadAllText(Source("Desktop/Views/Archive/FilenameSearchDialog.cs")));
     }
 
     // ---- system accent -----------------------------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
@@ -123,12 +124,32 @@ public sealed class ArchiveIndexFirstViewTests
         }
     }
 
-    [Fact]
+    private static bool SupportsIdentity => OperatingSystem.IsWindows() ||
+        ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) &&
+            RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64);
+
+    public sealed class FileIdentityFactAttribute : FactAttribute
+    {
+        public FileIdentityFactAttribute()
+        {
+            if (!SupportsIdentity) Skip = "Requires native profile file identity on Windows or Linux/macOS x64/arm64.";
+        }
+    }
+
+    public sealed class FileIdentityTheoryAttribute : TheoryAttribute
+    {
+        public FileIdentityTheoryAttribute()
+        {
+            if (!SupportsIdentity) Skip = "Requires native profile file identity on Windows or Linux/macOS x64/arm64.";
+        }
+    }
+
+    [FileIdentityFact]
     public async Task WarmPreviewAndBackgroundPollsDoNotOpenTheCacheBodyBeforeDemand()
     {
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
-        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        Assert.NotNull(RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")));
         MediaLibrarySnapshot saved = await Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token)).RefreshAsync();
         int reads = 0;
         ArchiveIndexSession restarted = Open(temp.Path, _ => throw new InvalidOperationException("The live catalog was opened."),
@@ -152,12 +173,12 @@ public sealed class ArchiveIndexFirstViewTests
         Assert.Equal(default(ArchiveIndexWork), restarted.Work);
     }
 
-    [Fact]
+    [FileIdentityFact]
     public async Task DirtyThreadsSurviveReconciliationBeforeTheCacheBodyIsRead()
     {
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
-        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        Assert.NotNull(RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")));
         await Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token)).RefreshAsync();
 
         ArchiveIndexSession restarted = Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
@@ -174,7 +195,7 @@ public sealed class ArchiveIndexFirstViewTests
         Assert.Equal(new ArchiveIndexWork(0, 0, 0, 0, 1, 1), restarted.Work);
     }
 
-    [Theory]
+    [FileIdentityTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RestartPublishesABoundedCheckedPrefixWhileTheCacheBodyIsHeld(bool damagedBody)
@@ -184,7 +205,7 @@ public sealed class ArchiveIndexFirstViewTests
         const int threads = ArchiveIndexPreviewLimits.DefaultThreadLimit;
         await SeedMetadataThreadsAsync(temp.Path, threads);
         string database = Path.Combine(temp.Path, "archive.db");
-        if (RegularProfileFile.TryGetIdentity(database) == null) return;
+        Assert.NotNull(RegularProfileFile.TryGetIdentity(database));
         Execute(database, """
             UPDATE archive_threads SET first_seen_at='2026-12-01T00:00:00.0000000+00:00'
             WHERE source='metadata'
@@ -193,17 +214,26 @@ public sealed class ArchiveIndexFirstViewTests
         MediaLibrarySnapshot saved = await Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token)).RefreshAsync();
         string cache = Path.Combine(temp.Path, "cache", ArchiveIndexCache.FileName);
         if (damagedBody) Execute(cache, "UPDATE threads SET digest=zeroblob(32) WHERE source='src' AND thread='100'");
-        using CancellationTokenSource lifetime = new(TestTimeout);
+        using CancellationTokenSource lifetime = new();
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ArchiveIndexSession restarted = Open(temp.Path, _ => throw new InvalidOperationException("Live catalog is unavailable."),
-            lifetime.Token, beforeCacheBody: token => release.Task.WaitAsync(token).GetAwaiter().GetResult());
+            lifetime.Token, beforeCacheBody: token =>
+            {
+                held.SetResult();
+                release.Task.WaitAsync(token).GetAwaiter().GetResult();
+            });
         int revocations = 0;
         restarted.Changed += () => Interlocked.Increment(ref revocations);
         Task<MediaLibrarySnapshot?> whole = restarted.ReadAsync(lifetime.Token);
         ArchiveIndexPreview preview;
+        string phase = "waiting for the cache body";
         try
         {
-            preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(lifetime.Token));
+            Assert.Same(held.Task, await Task.WhenAny(held.Task, whole).WaitAsync(TestTimeout));
+            phase = "reading the preview while the body is held";
+            preview = Assert.IsType<ArchiveIndexPreview>(await restarted.ReadCachePreviewAsync(default).WaitAsync(TestTimeout));
+            Assert.Null(restarted.Current);
             Assert.False(whole.IsCompleted);
             Assert.False(preview.Snapshot.Complete);
             Assert.Equal(saved.ArchiveThreads.Count, preview.ThreadCount);
@@ -214,11 +244,18 @@ public sealed class ArchiveIndexFirstViewTests
             Assert.InRange(preview.Snapshot.Entries.Count, 1, ArchiveIndexPreviewLimits.DefaultEntryLimit);
             Assert.All(preview.Snapshot.Entries, entry => Assert.Equal(MediaLibraryPresence.Present, entry.Presence));
         }
-        finally
+        catch (Exception error)
         {
             release.TrySetResult();
-            await restarted.DrainAsync().WaitAsync(TestTimeout);
+            lifetime.Cancel();
+            try { await restarted.DrainAsync().WaitAsync(TestTimeout); }
+            catch (Exception cleanup) { error.Data["DrainAsync"] = cleanup; }
+            throw new InvalidOperationException($"Failed while {phase} (damagedBody={damagedBody}).", error);
         }
+
+        release.SetResult();
+        await whole.WaitAsync(TestTimeout);
+        await restarted.DrainAsync().WaitAsync(TestTimeout);
 
         if (damagedBody)
         {
@@ -235,7 +272,7 @@ public sealed class ArchiveIndexFirstViewTests
         Assert.All(preview.Snapshot.Entries, entry => Assert.Contains(entry, loaded.Entries));
     }
 
-    [Theory]
+    [FileIdentityTheory]
     [InlineData("UPDATE first_page SET digest=zeroblob(32)")]
     [InlineData("UPDATE first_page SET generation=zeroblob(16)")]
     [InlineData("UPDATE first_page SET entries=zeroblob(1024*1024)")]
@@ -244,7 +281,7 @@ public sealed class ArchiveIndexFirstViewTests
     {
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
-        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        Assert.NotNull(RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")));
         ArchiveIndexSession Start() => Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
         MediaLibrarySnapshot saved = await Start().RefreshAsync();
         string cache = Path.Combine(temp.Path, "cache", ArchiveIndexCache.FileName);
@@ -261,7 +298,7 @@ public sealed class ArchiveIndexFirstViewTests
         Assert.NotNull(await rebuilt.ReadAsync(default));
     }
 
-    [Theory]
+    [FileIdentityTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CachedFirstPageRemovesOnlyTheReservedOriginal(bool purged)
@@ -269,7 +306,7 @@ public sealed class ArchiveIndexFirstViewTests
         using TempDirectory temp = new();
         await SeedAsync(temp.Path);
         string directory = Path.Combine(temp.Path, "media", "a");
-        if (RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")) == null) return;
+        Assert.NotNull(RegularProfileFile.TryGetIdentity(Path.Combine(temp.Path, "archive.db")));
         ArchiveIndexSession Start() => Open(temp.Path, token => ArchiveReader.OpenAsync(temp.Path, token));
         await Start().RefreshAsync();
         using ProfileLease owner = ProfileLease.Acquire(temp.Path);

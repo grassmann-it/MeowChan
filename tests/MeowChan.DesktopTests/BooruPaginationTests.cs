@@ -752,13 +752,13 @@ public sealed class BooruPaginationTests
     });
 
     [Theory]
-    [InlineData((int)BooruResultView.List)]
-    [InlineData((int)BooruResultView.Grid)]
-    public void SidebarStepsThroughThePageEdgesAndSelectsTheOuterHit(int mode) =>
+    [InlineData(nameof(BooruResultView.List))]
+    [InlineData(nameof(BooruResultView.Grid))]
+    public void SidebarStepsThroughThePageEdgesAndSelectsTheOuterHit(string mode) =>
         BooruMediaSidebarTests.InWindow((harness, model, view, window) =>
         {
             harness.Serve(pages: 2, perPage: 2);
-            view.SetResultView((BooruResultView)mode, save: false);
+            view.SetResultView(Enum.Parse<BooruResultView>(mode), save: false);
             BooruMediaSidebarTests.Search(model, view);
             var bar = BooruMediaSidebarTests.Sidebar(view).Navigation;
             Assert.False(bar.Previous.IsEnabled);
@@ -790,6 +790,102 @@ public sealed class BooruPaginationTests
                     && bar.IsEffectivelyVisible && !model.Search.View.IsBusy;
             }, $"sidebar post {postId} on page {page}");
         });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LateSidebarPageCannotStealAnEqualIdInAnotherSource(bool fail) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness first = new(), second = new();
+        FakeBooruSearchPort provider = new() { ProviderId = "test-source", ProviderName = "Fixture" };
+        var other = new BooruWorkbenchServices(provider, second.Queue, second.Watchers, second.Previews, second.Clock);
+        var original = BooruUiFixtures.Post("42");
+        var alternate = BooruPostView.From(original.Post with { Id = new("test-source", "42") });
+        TaskCompletionSource<BooruCallResult<BooruResultPage>> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pageRequests = 0;
+        first.Search.OnSearch = (query, number, _) =>
+        {
+            if (number == 1) return Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, number, false, original)));
+            Assert.Equal(2, number);
+            if (++pageRequests == 1) return response.Task;
+            return Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post("201"))));
+        };
+        provider.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, alternate)));
+        using BooruPage page = new(first.Services, [first.Services, other]);
+        var view = page.View;
+        Window window = new() { Content = page, Width = 1600, Height = 920 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            view.RestoreMediaSidebar(true);
+            view.SetResultView(BooruResultView.List, save: false);
+            Search();
+            var sidebar = BooruMediaSidebarTests.Sidebar(view);
+            var next = sidebar.Navigation.Next;
+            ContextGestures.Click(next);
+            Task pending = view.SidebarPageTask;
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(1, pageRequests);
+            int secondTab = view.SearchTabs.Add(copyCurrent: false);
+            var picker = Assert.Single(view.Header.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "BooruSourcePicker");
+            picker.SelectedIndex = 1;
+            Search();
+            // The sidebar can show a default hit without setting a navigation cursor.
+            Assert.True(BooruMediaSidebarTests.Hit(view, "42").Focus(NavigationMethod.Directional));
+            ContextGestures.Settle(window);
+            Assert.Equal("42", view.CursorPostId);
+            BooruComponentDispatcher.Wait(sidebar.PreviewReady);
+            var target = Assert.IsType<BooruResultTarget>(sidebar.CurrentTarget);
+            Assert.Equal(alternate.Identity, target.Post.Identity);
+            var preview = Assert.Single(page.Model.Search.View.Rows).PreviewBytes;
+            Assert.NotNull(preview);
+            var input = SidePanelDesignTests.ById<TextBox>(page, BooruWorkbenchView.InputName);
+            Assert.True(input.Focus(NavigationMethod.Tab));
+            response.SetResult(fail ? BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed)
+                : BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page("cat", 2, true, BooruUiFixtures.Post("201"))));
+            BooruComponentDispatcher.Wait(pending);
+            ContextGestures.Settle(window);
+            Assert.Equal(1, pageRequests);
+            Assert.Equal(1, provider.Requests);
+            Assert.Equal("42", view.CursorPostId);
+            Assert.Equal(1, page.Model.Search.View.Page);
+            Assert.Equal(alternate.Identity, Assert.Single(page.Model.Search.View.Rows).Post.Identity);
+            Assert.Same(preview, Assert.Single(page.Model.Search.View.Rows).PreviewBytes);
+            Assert.Equal(target, sidebar.CurrentTarget);
+            Assert.True(input.IsKeyboardFocusWithin);
+            Assert.False(next.IsEnabled);
+            Assert.Empty(first.Queue.Loads);
+            Assert.Empty(second.Queue.Loads);
+
+            Assert.True(view.SearchTabs.Select(BooruSearchTabs.PrimaryId));
+            Assert.Equal(BooruSearchStatus.Idle, page.Model.Search.View.Status);
+            Search();
+            ContextGestures.Click(next);
+            BooruComponentDispatcher.Wait(view.SidebarPageTask);
+            ContextGestures.Settle(window);
+            Assert.Equal(2, pageRequests);
+            Assert.Equal("201", view.CursorPostId);
+            Assert.True(view.SearchTabs.Select(secondTab));
+            ContextGestures.Settle(window);
+            Assert.Equal("42", view.CursorPostId);
+
+            void Search()
+            {
+                BooruMediaSidebarTests.Search(page.Model, view);
+                ContextGestures.Settle(window);
+            }
+        }
+        finally
+        {
+            response.TrySetResult(BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed));
+            window.Close();
+        }
+    });
 
     [Fact]
     public void GalleryEndCardRequiresConfirmationAndEscKeepsTheCurrentPage() => BooruComponentDispatcher.Run(() =>

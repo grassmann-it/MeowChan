@@ -179,10 +179,11 @@ public sealed class FooterLayoutTests
     [Fact]
     public void TheOverflowOrderOfTheMoreMenuStaysTheStaticBaseOrder()
     {
-        Assert.Equal(Pages.Where(id => id != "navigation.downloads").Order(), MainPageOrder.OverflowOrder.Order());
-        FooterLayout reordered = FooterLayout.Default.Move("navigation.status", -3);
-        Assert.NotEqual(Pages, reordered.Order);
-        Assert.Equal(MainPageOrder.OverflowOrder, MainPageOrder.OverflowOrder); // More and the ⋯ menu list the groups of the base order, not the footer order
+        Assert.Equal(new[]
+        {
+            "navigation.status", "navigation.sources", "navigation.rules", "navigation.booru",
+            "navigation.tagging", "navigation.media", "navigation.archive"
+        }, MainPageOrder.OverflowOrder);
     }
 
     // ---- profile setting -------------------------------------------------------------------------------------------------------------

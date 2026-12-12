@@ -39,7 +39,7 @@ public sealed class InspectorMiniReaderHeaderTests
     {
         MainWindow window = fixture.Window;
         window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
-        DateTimeOffset check = DateTimeOffset.UtcNow;
+        DateTimeOffset check = new(2025, 6, 12, 14, 23, 37, TimeSpan.Zero);
         DesktopThreadEntry thread = Thread(1);
         fixture.ShowThreads([thread with { Snapshot = thread.Snapshot with
         {
@@ -67,7 +67,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Null(window.FindControl<Control>("InspectorPreviewCollapse"));
         Assert.False(fixture.Find<TextBlock>("InspectorInfoBoard").IsEffectivelyVisible);
         Assert.Equal(Texts.Count("media.count.media", 101), fixture.Find<TextBlock>("InspectorInfoMedia").Text);
-        Assert.Equal(TimestampText.Detail(check), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
+        Assert.Equal(TimestampText.Detail(check, includeSeconds: true), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
         Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
         Assert.Equal(Texts.T("detail.infoSessionInterval", Texts.T("perf.duration.seconds", "60")), fixture.Find<TextBlock>("InspectorInfoInterval").Text);
         Assert.Contains("All types", fixture.Find<TextBlock>("InspectorInfoRulesSummary").Text);
@@ -931,13 +931,13 @@ public sealed class InspectorMiniReaderHeaderTests
             await AssertOpeningPostLink(fixture, thread);
             await AssertInfoActionFocusReturnsAsync(fixture);
 
-            DateTimeOffset check = DateTimeOffset.UtcNow;
+            DateTimeOffset check = new(2025, 6, 12, 14, 23, 37, TimeSpan.Zero);
             var bothChecks = healthy with { Snapshot = healthy.Snapshot with
             {
                 LastCheckAtUtc = check, NextCheckAtUtc = check.AddMinutes(2)
             } };
             fixture.ShowThreads([bothChecks, failed]);
-            Assert.Equal(TimestampText.Detail(check), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
+            Assert.Equal(TimestampText.Detail(check, includeSeconds: true), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
             Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
             await BooruTestSupport.WaitAsync(() =>
             {

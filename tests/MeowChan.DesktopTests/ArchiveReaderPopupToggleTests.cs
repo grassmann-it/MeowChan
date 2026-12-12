@@ -255,6 +255,46 @@ public sealed class ArchiveReaderPopupToggleTests
     });
 
     [Fact]
+    public void RefusedTaggingNavigationKeepsTheLargeReaderAndItsSelection() => WithArchive(async fixture =>
+    {
+        ArchivePage page = await OpenReader(fixture, large: true);
+        MainWindow window = fixture.Window;
+        var posts = Find<ListBox>(window, "ArchivePosts");
+        posts.SelectedIndex = 0;
+        var selected = posts.SelectedItem;
+        Assert.NotNull(selected);
+        Assert.True(page.IsLargeReader);
+        Assert.False(window.ShowTaggingPage());
+        window.FindControl<Button>("TaggingNavigationButton")!.RaiseEvent(
+            new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);
+        Assert.True(page.IsLargeReader);
+        Assert.Same(selected, posts.SelectedItem);
+    });
+
+    [Theory]
+    [InlineData(920)]
+    [InlineData(1920)]
+    public void ReaderSidebarRemainsDirectWithoutOpeningView(int width) => WithArchive(async fixture =>
+    {
+        ArchivePage page = await OpenReader(fixture, large: true);
+        BooruReviewTestPlatform.Resize(fixture.Window, width);
+        fixture.Layout();
+        var toggle = Assert.Single(fixture.Window.GetVisualDescendants().OfType<ToggleButton>(),
+            button => button.Name == "ReaderMediaSidebarToggle");
+        Assert.Equal("reader.toolbar.media-sidebar", WorkViewElement.GetId(toggle));
+        Assert.True(toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
+        bool original = page.ReaderMedia.Sidebar;
+        Click(fixture, toggle);
+        Assert.Equal(!original, page.ReaderMedia.Sidebar);
+        Assert.False(page.IsQuickSettingsOpen);
+        Click(fixture, toggle);
+        Assert.Equal(original, page.ReaderMedia.Sidebar);
+        Assert.False(page.IsQuickSettingsOpen);
+    });
+
+    [Fact]
     public void ReaderThreadMenuAndSettingsCloseOnSecondClickAndEscape() => WithArchive(async fixture =>
     {
         ArchivePage page = await OpenReader(fixture, large: true);

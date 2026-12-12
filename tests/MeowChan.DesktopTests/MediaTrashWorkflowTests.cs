@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -34,6 +35,105 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaTrashWorkflowTests
 {
+    private static bool SupportsPurge => OperatingSystem.IsWindows() ||
+        ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) &&
+            RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64);
+
+    public sealed class PurgeFactAttribute : FactAttribute
+    {
+        public PurgeFactAttribute()
+        {
+            if (!SupportsPurge) Skip = "Native purge requires Windows or Linux/macOS x64/arm64.";
+        }
+    }
+
+    public sealed class PurgeTheoryAttribute : TheoryAttribute
+    {
+        public PurgeTheoryAttribute()
+        {
+            if (!SupportsPurge) Skip = "Native purge requires Windows or Linux/macOS x64/arm64.";
+        }
+    }
+
+    public sealed class WindowsPurgeFactAttribute : FactAttribute
+    {
+        public WindowsPurgeFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires native Windows file handling.";
+        }
+    }
+
+    [PurgeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletionRechecksTheProfileListAfterApproval(bool alreadyParked)
+    {
+        using TempDirectory temp = new();
+        var (profile, files) = await SeedAsync(temp);
+        await using var host = CreateHost(profile);
+        await host.StartAsync();
+        Assert.True(host.CanPurgeLegacyTrash);
+        var occurrence = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
+        var preview = await host.PrepareLegacyTrashAsync(occurrence);
+        string original = preview.Snapshot.OriginalPath;
+        string sibling = files.Single(path => path != original);
+        byte[] bytes = File.ReadAllBytes(original), other = File.ReadAllBytes(sibling);
+        var favorites = new FavoriteStore(profile, host.ProfileLeaseForTests);
+        var key = MediaRejectStore.KeyOf(occurrence)!;
+        Assert.True(favorites.SetFavorite(new(key, bytes.Length, occurrence.Name), true));
+        var state = ProfileRegistryState.Valid;
+        host.ReadKnownTrashProfiles = () => new([], state);
+        var parked = alreadyParked ? await host.ParkLegacyTrashAsync(preview) : null;
+        string target = parked == null ? original : Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
+
+        TrashProtection approved = await Review();
+        Assert.Equal(TrashProtection.Favorite, approved);
+        state = ProfileRegistryState.Damaged;
+        var refusal = await Assert.ThrowsAsync<LegacyTrashRefusal>(() => Delete(approved));
+        Assert.Equal("mediaTrash.profileListUnreadable", refusal.Message);
+        Assert.Equal(bytes, File.ReadAllBytes(target));
+        Assert.Equal(other, File.ReadAllBytes(sibling));
+        Assert.True(favorites.Contains(key));
+        if (parked == null)
+        {
+            Assert.Null(LegacyTrashService.FindByOriginalPath(profile, original));
+            Assert.Empty(await host.ReadLegacyTrashAsync());
+        }
+        else
+        {
+            Assert.False(File.Exists(original));
+            Assert.Equal(parked.Id, Assert.Single(await host.ReadLegacyTrashAsync()).Id);
+            Assert.Equal(LegacyTrashPhase.Parked, await host.ReadVisibleLegacyTrashPhaseAsync(parked));
+        }
+
+        state = ProfileRegistryState.Valid;
+        TrashProtection renewed = await Review();
+        Assert.Equal(approved, renewed);
+        await Delete(renewed);
+        Assert.False(File.Exists(original));
+        Assert.False(File.Exists(target));
+        Assert.False(favorites.Contains(key));
+        Assert.Equal(other, File.ReadAllBytes(sibling));
+        Assert.Empty(await host.ReadLegacyTrashAsync());
+        Assert.Equal(LegacyTrashPhase.Purged, LegacyTrashService.FindByOriginalPath(profile, original)?.Phase);
+
+        async Task<TrashProtection> Review()
+        {
+            if (parked == null) return (await host.ReadDirectTrashProtectionAsync(preview, default)).Protection;
+            var review = await host.VerifyParkedTrashForPurgeAsync([parked], default);
+            Assert.Null(review.Failure);
+            var candidate = Assert.Single(review.Candidates);
+            Assert.Equal(parked.Id, candidate.Entry.Id);
+            return candidate.Protection;
+        }
+
+        async Task Delete(TrashProtection consent)
+        {
+            var entry = parked ?? await host.ParkLegacyTrashAsync(preview, purgeConsent: consent);
+            await host.PurgeLegacyTrashAsync(entry, consent: consent);
+        }
+    }
+
     [Fact]
     public void ParkingAnArchiveImageKeepsItsSiblingInTheMediaLibrary() => BooruComponentDispatcher.Run(async () =>
     {
@@ -197,8 +297,12 @@ public sealed class MediaTrashWorkflowTests
         Assert.Empty(await host.ReadLegacyTrashAsync());
 
         Click(window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!);
-        await BooruTestSupport.WaitAsync(() => window.GetVisualDescendants().OfType<DataGrid>()
-            .Any(grid => grid.Name == "SessionFeedbackGrid" && grid.IsEffectivelyVisible), "expanded diagnostics for the failed move");
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            window.UpdateLayout();
+            return window.GetVisualDescendants().OfType<DataGrid>().Any(control =>
+                control.Name == "SessionFeedbackGrid" && control.IsEffectivelyVisible && control.SelectedItem is SessionFeedback);
+        }, "the expanded diagnostics section with its selected feedback entry");
         var grid = Find<DataGrid>(window, "SessionFeedbackGrid");
         var entry = Assert.IsType<SessionFeedback>(grid.SelectedItem);
         Assert.Equal(MainWindow.MediaTrashMoveFailureOperation, entry.Operation);
@@ -259,7 +363,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.Equal(Assert.Single(page.SelectedTiles).Entry, targets[1]);
     });
 
-    [Theory]
+    [PurgeTheory]
     [InlineData("cancel")]
     [InlineData("escape")]
     [InlineData("enter")]
@@ -272,7 +376,7 @@ public sealed class MediaTrashWorkflowTests
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
         await using var window = await ShowWindowAsync(host);
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         const string id = "ExistingMediaTrashDeleteConfirm";
         Click(window.FindControl<Button>("MediaNavigationButton")!);
         var page = Assert.IsType<MediaPage>(window.MediaPageForTests);
@@ -334,7 +438,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.DoesNotContain(window.OwnedWindows, child => child.IsVisible);
     });
 
-    [Theory]
+    [PurgeTheory]
     [InlineData("single")]
     [InlineData("selection")]
     [InlineData("empty")]
@@ -346,7 +450,7 @@ public sealed class MediaTrashWorkflowTests
         var (profile, files) = await SeedAsync(temp, fileCount: 3);
         await using var host = CreateHost(profile);
         await using var window = await ShowWindowAsync(host);
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         var gallery = await ReadGalleryAsync(host, fileCount: 3);
         List<LegacyTrashEntry> rows = new();
         foreach (var item in gallery)
@@ -409,7 +513,7 @@ public sealed class MediaTrashWorkflowTests
         await shown;
     });
 
-    [Fact]
+    [PurgeFact]
     public void SelectionChangeCancelsAConfirmedPurgeWaitingAtTheMutationBoundary() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -417,7 +521,7 @@ public sealed class MediaTrashWorkflowTests
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
         await using var window = await ShowWindowAsync(host);
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
 
         Click(window.FindControl<Button>("MediaNavigationButton")!);
         var page = Assert.IsType<MediaPage>(window.MediaPageForTests);
@@ -564,14 +668,14 @@ public sealed class MediaTrashWorkflowTests
         Assert.Equal(target.Asset.Path, Assert.Single(await host.ReadLegacyTrashAsync()).OriginalPath);
     });
 
-    [Fact]
+    [PurgeFact]
     public async Task ManualPurgeIsAvailableWhileDefaultRetentionKeepsExpiredRows()
     {
         using TempDirectory temp = new();
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
         await host.StartAsync();
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+
         Assert.True(host.CanPurgeLegacyTrash);
         Assert.Equal(0, host.Config.TrashPolicy.Days);
         var occurrence = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
@@ -587,18 +691,10 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(File.Exists(files.Single(file => file != parked.OriginalPath)));
     }
 
-    private sealed class WindowsTrashFactAttribute : FactAttribute
-    {
-        public WindowsTrashFactAttribute()
-        {
-            if (!OperatingSystem.IsWindows()) Skip = "Requires the native Windows trash backend and NTFS permissions.";
-        }
-    }
-
-    [WindowsTrashFact]
+    [WindowsPurgeFact]
     public async Task WindowsRetentionDeletesAnExpiredUnprotectedPayloadAndKeepsTheFavorite()
     {
-        if (!OperatingSystem.IsWindows()) return;
+
         using TempDirectory temp = new();
         var (profile, _) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
@@ -631,7 +727,7 @@ public sealed class MediaTrashWorkflowTests
         return expired;
     }
 
-    [Theory]
+    [PurgeTheory]
     [InlineData("favorite", false)]
     [InlineData("favorite", true)]
     [InlineData("rating", false)]
@@ -653,7 +749,7 @@ public sealed class MediaTrashWorkflowTests
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
         await host.StartAsync();
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
 
         GalleryEntry gallery = (await ReadGalleryAsync(host))[0];
         var occurrence = await host.ResolveGalleryTrashOccurrenceAsync(gallery, default);
@@ -765,7 +861,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.Equal(otherBytes, await File.ReadAllBytesAsync(other));
     }
 
-    [Fact]
+    [PurgeFact]
     public async Task RestartFinishesThePersistedMetadataCleanupAfterAJournaledPurge()
     {
         using TempDirectory temp = new();
@@ -775,7 +871,7 @@ public sealed class MediaTrashWorkflowTests
         await using (var host = CreateHost(profile))
         {
             await host.StartAsync();
-            if (!host.CanPurgeLegacyTrash) return;
+            Assert.True(host.CanPurgeLegacyTrash);
             var occurrence = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
             var preview = await host.PrepareLegacyTrashAsync(occurrence);
             target = preview.Snapshot.OriginalPath;
@@ -803,12 +899,12 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(File.Exists(files.Single(file => file != target)));
     }
 
-    [Theory]
+    [PurgeTheory]
     [InlineData("download")]
     [InlineData("source")]
     [InlineData("unreadable")]
     [InlineData("backup")]
-    [InlineData("repaired")]
+    [InlineData("numeric-repair")]
     [InlineData("archive")]
     [InlineData("stage")]
     public async Task ASecondKnownProfileWarnsBeforeDeletionWithoutChangingThatProfile(string kind)
@@ -817,7 +913,7 @@ public sealed class MediaTrashWorkflowTests
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
         await host.StartAsync();
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         var entries = await ReadGalleryAsync(host);
         var first = await host.ResolveGalleryTrashOccurrenceAsync(entries[0], default);
         var second = await host.ResolveGalleryTrashOccurrenceAsync(entries[1], default);
@@ -833,14 +929,16 @@ public sealed class MediaTrashWorkflowTests
         {
             new Config { DownloadPath = kind is "download" or "backup" ? host.Config.DownloadPath : otherDownloads }
                 .SaveConfig(foreign);
-            if (kind is "backup" or "repaired")
+            if (kind is "backup" or "numeric-repair")
             {
                 File.Copy(settings, settings + ".bak", overwrite: true);
-                // Only numeric settings are repaired. A bad boolean still requires the backup.
-                var primary = kind == "backup"
-                    ? new JsonObject { ["DownloadPath"] = otherDownloads, ["DownloadsPaused"] = "invalid" }
-                    : new JsonObject { ["DownloadPath"] = host.Config.DownloadPath, ["MaxParallelDownloads"] = "invalid" };
-                await File.WriteAllTextAsync(settings, primary.ToJsonString());
+                // Numeric repair keeps the primary usable. Only an unreadable primary
+                // should use the backup. In each case only the chosen file shares a root.
+                string primary = kind == "backup"
+                    ? System.Text.Json.JsonSerializer.Serialize(new { DownloadPath = new[] { otherDownloads } })
+                    : System.Text.Json.JsonSerializer.Serialize(new { host.Config.DownloadPath, MaxParallelDownloads = "invalid" });
+                await File.WriteAllTextAsync(settings, primary);
+                Assert.Equal(host.Config.DownloadPath, Config.ReadForeignTrashDownloadPath(foreign));
             }
             if (kind is "source" or "stage")
             {
@@ -890,14 +988,14 @@ public sealed class MediaTrashWorkflowTests
         foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
     }
 
-    [Fact]
+    [PurgeFact]
     public async Task MissingProfileNameRefusesBothDeletionPathsWithoutTouchingTheFiles()
     {
         using TempDirectory temp = new();
         var (profile, files) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
         await host.StartAsync();
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         var entries = await ReadGalleryAsync(host);
         var first = await host.ResolveGalleryTrashOccurrenceAsync(entries[0], default);
         var second = await host.ResolveGalleryTrashOccurrenceAsync(entries[1], default);
@@ -923,7 +1021,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.Equal(other, await File.ReadAllBytesAsync(original));
     }
 
-    [Fact]
+    [PurgeFact]
     public async Task BoundTagsFollowTheDeletedPostWhileTheSharedFavoriteSurvives()
     {
         using TempDirectory temp = new();
@@ -966,7 +1064,7 @@ public sealed class MediaTrashWorkflowTests
 
         await using var host = CreateHost(profile);
         await host.StartAsync();
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         GalleryEntry[] gallery;
         await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
         {
@@ -997,14 +1095,14 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(File.Exists(secondPreview.Snapshot.OriginalPath));
     }
 
-    [Fact]
+    [PurgeFact]
     public async Task ATemporarilyUnavailableAlbumOriginalKeepsItsProtectionAndCleanupResumes()
     {
         using TempDirectory temp = new();
         var (profile, files) = await SeedAsync(temp, sameBytes: true);
         await using var host = CreateHost(profile);
         await host.StartAsync();
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         var entries = await ReadGalleryAsync(host);
         var first = await host.ResolveGalleryTrashOccurrenceAsync(entries[0], default);
         MediaAlbumMemberKey member = MediaAlbumMemberKey.BytesOf(first)!.Value;
@@ -1032,7 +1130,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(File.Exists(second));
     }
 
-    [Fact]
+    [PurgeFact]
     public async Task UpgradePredecessorWithTheSameExternalDownloadsDoesNotWarn()
     {
         using TempDirectory temp = new();
@@ -1052,7 +1150,7 @@ public sealed class MediaTrashWorkflowTests
         }
         await using var host = CreateHost(working);
         await host.StartAsync();
-        if (!host.CanPurgeLegacyTrash) return;
+        Assert.True(host.CanPurgeLegacyTrash);
         Assert.Equal(downloads, host.Config.DownloadPath);
         var registry = new ProfileRegistry(Path.Combine(temp.Path, "profiles.json"));
         Assert.Equal(ProfileRegistryChange.Added, registry.Register(profile, "Legacy 1.1.3", null, null, ProfileRegistry.DefaultLimit));
@@ -1068,10 +1166,10 @@ public sealed class MediaTrashWorkflowTests
         Assert.True(Directory.Exists(profile));
     }
 
-    [WindowsTrashFact]
+    [WindowsPurgeFact]
     public async Task WindowsPurgeRefusesAStageThatGainedAnotherWriter()
     {
-        if (!OperatingSystem.IsWindows()) return;
+
         using TempDirectory temp = new();
         var (profile, _) = await SeedAsync(temp);
         await using var host = CreateHost(profile);
@@ -1103,7 +1201,7 @@ public sealed class MediaTrashWorkflowTests
         Assert.False(File.Exists(payload));
     }
 
-    [Fact]
+    [PurgeFact]
     public async Task FailedPurgeKeepsTheVerifiedParkedFileAndPosixRetentionLeavesExpiredRowsAlone()
     {
         using TempDirectory temp = new();
@@ -1114,7 +1212,7 @@ public sealed class MediaTrashWorkflowTests
         await using (var host = CreateHost(profile))
         {
             await host.StartAsync();
-            if (!host.CanPurgeLegacyTrash) return;
+            Assert.True(host.CanPurgeLegacyTrash);
             var occurrence = await host.ResolveGalleryTrashOccurrenceAsync((await ReadGalleryAsync(host))[0], default);
             parked = await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(occurrence));
             payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);

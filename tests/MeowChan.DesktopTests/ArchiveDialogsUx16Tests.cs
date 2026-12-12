@@ -255,12 +255,20 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             (offset, _, _) => offset == 0 ? Task.FromResult(new MediaConflictPage(3, [first, second])) : more.Task,
             (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied));
         dialog.Show();
+        Button? close = null;
+        Exception? failure = null;
         try
         {
-            await BooruTestSupport.WaitAsync(() => firstRead.CanBeCanceled, "first comparison is loading");
+            ContextGestures.Settle(dialog);
+            close = Find<Button>(dialog, "MediaConflictsClose");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                dialog.UpdateLayout();
+                return firstRead.CanBeCanceled && dialog.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.Name == "MediaConflictCandidateMetadata" && text.IsEffectivelyVisible && text.Bounds.Width > 0);
+            }, "visible MediaConflictCandidateMetadata while the first comparison is loading");
             TextBlock metadata = Find<TextBlock>(dialog, "MediaConflictCandidateMetadata");
             Assert.Contains(SizeText.Format(first.CandidateBytes), metadata.Text);
-            Button close = Find<Button>(dialog, "MediaConflictsClose");
             Click(Find<Button>(dialog, "MediaConflictsMore"));
             Assert.False(close.IsEnabled);
 
@@ -277,12 +285,21 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             await BooruTestSupport.WaitAsync(() => secondReadStarted && close.IsEnabled, "selected comparison restarted");
             Assert.Contains(SizeText.Format(second.CandidateBytes), metadata.Text);
         }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
         finally
         {
             firstReadFinished.TrySetResult();
             more.TrySetResult(new MediaConflictPage(2, []));
-            await BooruTestSupport.WaitAsync(() => Find<Button>(dialog, "MediaConflictsClose").IsEnabled, "pagination ended");
-            dialog.Close();
+            try
+            {
+                if (close != null) await BooruTestSupport.WaitAsync(() => close.IsEnabled, "pagination ended");
+            }
+            catch (Exception cleanup) when (failure != null) { failure.Data["Pagination"] = cleanup; }
+            finally { dialog.Close(); }
         }
     });
 
@@ -774,6 +791,8 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Control[] expected = PlatformManners.CurrentDialogButtonOrder == DialogButtonOrder.PrimaryLeft
                 ? [select, close] : [close, select];
             Assert.Equal(expected, actions.Children.ToArray());
+            Assert.True(close.IsEffectivelyVisible && select.IsEffectivelyVisible);
+            Assert.True(close.Bounds.Right <= select.Bounds.Left);
         }
         finally
         {
@@ -801,8 +820,12 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         }
     });
 
-    private static T Find<T>(Window dialog, string name) where T : Control =>
-        dialog.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+    private static T Find<T>(Window dialog, string name) where T : Control
+    {
+        var matches = dialog.GetVisualDescendants().OfType<T>().Where(control => control.Name == name).ToArray();
+        Assert.True(matches.Length == 1, $"{dialog.Name}: expected one {typeof(T).Name} named {name}, found {matches.Length}.");
+        return matches[0];
+    }
 
     private static void Click(Button button)
     {
