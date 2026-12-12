@@ -19,7 +19,7 @@ internal static class ViewFlyoutCatalog
         ("view.show", "Show", "Anzeigen"),
         ("view.arrange", "Arrange", "Anordnen"),
         ("view.tiles", "Tiles", "Kacheln"),
-        ("view.posts", "Posts", "Posts"),
+        ("view.posts", "Posts", "Beiträge"),
         ("view.playback", "Playback", "Wiedergabe"),
         ("view.reset", "Reset view", "Ansicht zurücksetzen"),
         ("view.more", "More view options…", "Weitere Ansichtsoptionen…"),

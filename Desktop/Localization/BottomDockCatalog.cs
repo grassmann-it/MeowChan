@@ -14,7 +14,7 @@ internal static class BottomDockCatalog
         ("bottomDock.close", "Close bottom dock", "Unteres Dock schließen"),
         ("bottomDock.resize", "Resize bottom dock", "Höhe des unteren Docks ändern"),
         ("bottomDock.resizeHint", "Drag or use Up/Down arrows, Home/End, Enter or double-click for default height", "Ziehe oder nutze Pfeil hoch/runter, Pos1/Ende, Eingabetaste oder Doppelklick für die Standardhöhe"),
-        ("bottomDock.tab.posts", "Posts", "Posts"),
+        ("bottomDock.tab.posts", "Posts", "Beiträge"),
         ("bottomDock.tab.media", "Media", "Medien"),
         ("bottomDock.tab.post", "Post", "Post"),
         ("bottomDock.tab.thread", "From this thread", "Aus diesem Thread"),

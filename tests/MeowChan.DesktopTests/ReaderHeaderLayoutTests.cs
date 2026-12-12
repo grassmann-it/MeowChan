@@ -25,13 +25,15 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData("en", "8 posts · 29 s ago", "1 post · 29 s ago")]
-    [InlineData("de", "8 Posts · vor 29 Sek.", "1 Post · vor 29 Sek.")]
+    [InlineData("de", "8 Beiträge · vor 29 Sek.", "1 Beitrag · vor 29 Sek.")]
     public void TheHeaderUsesLocalizedCountsAndTheCaptureAge(string language, string plural, string singular)
     {
         string previous = Texts.Language;
         try
         {
             Texts.SetLanguage(language);
+            foreach (string key in new[] { "archive.posts", "archive.columns.posts", "bottomDock.tab.posts", "view.posts", "detail.postsTab" })
+                Assert.Equal(language == "de" ? "Beiträge" : "Posts", Texts.T(key));
             DateTimeOffset now = DateTimeOffset.UnixEpoch.AddDays(1);
             Assert.Equal(plural, ArchivePage.ReaderHeaderMetadata(8, now.AddSeconds(-29), now));
             Assert.Equal(singular, ArchivePage.ReaderHeaderMetadata(1, now.AddSeconds(-29), now));
