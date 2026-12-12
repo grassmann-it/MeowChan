@@ -379,8 +379,16 @@ public sealed class NarrowContentLayoutTests
         MediaTagSidebar sidebar = new();
         TrimTipTextBlock title = sidebar.GetLogicalDescendants().OfType<TrimTipTextBlock>().Single(text => text.Name == "MediaTagSidebarTitle");
         TwoWayToggle sort = sidebar.GetLogicalDescendants().OfType<TwoWayToggle>().Single(toggle => toggle.Name == "MediaTagSidebarSort");
-        Layout(sidebar, width);
-        return (title, sort, Assert.IsType<Grid>(sort.Parent));
+        // The gaps and input height are dynamic resources of the attached sidebar.
+        Window window = new() { Width = width, Height = 480, Content = sidebar };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.Equal(width, sidebar.Bounds.Width);
+            return (title, sort, Assert.IsType<Grid>(sort.Parent));
+        }
+        finally { window.Close(); }
     }
 
     [Fact]

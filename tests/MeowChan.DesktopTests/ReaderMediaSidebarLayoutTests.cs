@@ -423,15 +423,14 @@ public sealed class ReaderMediaSidebarLayoutTests
 
             // Padding audit §2, rank 7: the error row keeps 8 dip at both sides and below, with 4 dip above.
             var error = SidePanelDesignTests.ById<TextBlock>(sidebar, "ReaderMediaSidebarDecisionError");
-            var details = SidePanelDesignTests.ById<Border>(sidebar, "ReaderMediaSidebarOverlay");
+            // The tag flyout moved errors onto the picture overlay, outside the legacy info bar.
+            var details = Assert.IsAssignableFrom<Panel>(error.GetVisualParent());
             Assert.True(error.IsEffectivelyVisible);
             Assert.Equal(message, error.Text);
             Point topLeft = error.TranslatePoint(default, details)!.Value;
-            Thickness contour = details.BorderThickness;
-            Assert.Equal(new Thickness(1), contour);
-            Assert.Equal(8, topLeft.X - contour.Left);
-            Assert.Equal(8, details.Bounds.Width - contour.Right - topLeft.X - error.Bounds.Width);
-            Assert.Equal(8, details.Bounds.Height - contour.Bottom - topLeft.Y - error.Bounds.Height);
+            Assert.Equal(8, topLeft.X);
+            Assert.Equal(8, details.Bounds.Width - topLeft.X - error.Bounds.Width);
+            Assert.Equal(8, details.Bounds.Height - topLeft.Y - error.Bounds.Height);
             Assert.Equal(4, error.Margin.Top);
         }
         finally { window.Close(); }

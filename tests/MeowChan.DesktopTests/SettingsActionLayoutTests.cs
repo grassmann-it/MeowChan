@@ -73,7 +73,11 @@ public sealed class SettingsActionLayoutTests
     });
 
     [Theory]
-    [InlineData(800, false)]
+    // At 800 the navigation is above the form. At 820 it moves beside it,
+    // leaving less than 700 DIP for the fields again.
+    [InlineData(740, false)]
+    [InlineData(800, true)]
+    [InlineData(820, false)]
     [InlineData(1380, true)]
     public void FolderPickersShareTheSamePathAndActionLayout(double width, bool inline) => BooruComponentDispatcher.Run(() =>
     {
@@ -95,6 +99,12 @@ public sealed class SettingsActionLayoutTests
             Rect downloadsPath = Box("DownloadPathInput");
             Rect downloadsActions = Box("DownloadPathActions");
             Rect downloadsBrowse = Box("BrowseButton");
+            if (inline)
+            {
+                AssertAligned(WorkspaceTokens.Space(8), downloadsActions.Left - downloadsPath.Right);
+                AssertAligned(downloadsPath.Center.Y, downloadsActions.Center.Y);
+            }
+            else AssertAligned(WorkspaceTokens.Space(8), downloadsActions.Top - downloadsPath.Bottom);
             Button manage = editor.FindControl<Button>("ManageDownloadStorageButton")!;
             Assert.True(manage.IsEffectivelyVisible);
             Rect manageBounds = Box(manage.Name!);
