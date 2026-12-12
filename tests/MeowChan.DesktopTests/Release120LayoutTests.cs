@@ -129,22 +129,26 @@ public sealed class Release120LayoutTests
             Child = new Grid { Classes = { "settings-row" }, Height = 40 }
         };
         Border first = Field(), second = Field(), third = Field(), fourth = Field();
-        var panel = new SettingsFormRows { TwoColumns = true, Children = { first, second, third, fourth } };
-        void Layout()
+        var panel = new SettingsFormRows { Children = { first, second, third, fourth } };
+        void Layout(bool wide)
         {
+            panel.SetValue(SettingsFormRows.LayoutProperty, (wide, 70d));
             panel.Measure(new Size(1420, 500));
             panel.Arrange(new Rect(panel.DesiredSize));
         }
-        Layout();
-        Assert.Equal(first.Bounds.Top, second.Bounds.Top);
-        Assert.True(first.Bounds.Right < second.Bounds.Left);
-        second.IsVisible = false;
-        Layout();
+        Layout(wide: true);
+        Assert.Equal(first.Bounds.Left, second.Bounds.Left);
+        Assert.Equal(first.Bounds.Bottom, second.Bounds.Top);
         Assert.Equal(first.Bounds.Top, third.Bounds.Top);
         Assert.True(first.Bounds.Right < third.Bounds.Left);
-        Assert.Equal(first.Bounds.Left, fourth.Bounds.Left);
-        panel.TwoColumns = false;
-        Layout();
+        Assert.Equal(third.Bounds.Bottom, fourth.Bounds.Top);
+        second.IsVisible = false;
+        Layout(wide: true);
+        Assert.Equal(first.Bounds.Top, third.Bounds.Top);
+        Assert.True(first.Bounds.Right < third.Bounds.Left);
+        Assert.Equal(third.Bounds.Left, fourth.Bounds.Left);
+        Assert.Equal(third.Bounds.Bottom, fourth.Bounds.Top);
+        Layout(wide: false);
         Assert.Equal(first.Bounds.Left, third.Bounds.Left);
         Assert.True(first.Bounds.Bottom <= third.Bounds.Top);
     }
