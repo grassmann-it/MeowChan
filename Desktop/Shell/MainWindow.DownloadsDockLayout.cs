@@ -83,9 +83,9 @@ public partial class MainWindow
         {
             Content = scroller, Placement = PlacementMode.BottomEdgeAlignedRight, FlyoutPresenterClasses = { "gallery-overflow", "dock-layout-menu" }
         };
-        DownloadsDockLayoutButton.Focusable = true;
         DownloadsDockLayoutButton.Content = CommandBindings.NamedIcon("more-horizontal");
         PopupToggle.BindFlyout(DownloadsDockLayoutButton, flyout);
+        DownloadsDockLayoutButton.Focusable = true;
         menu.CloseRequested += () => flyout.Hide();
         menu.AddHandler(KeyDownEvent, (_, e) => { if (menu.HandleMenuKey(e)) e.Handled = true; }, RoutingStrategies.Tunnel);
         flyout.Opening += (_, _) =>

@@ -495,7 +495,18 @@ public sealed class DownloadsDetailsDockTests
         fixture.Layout();
         Assert.False(fixture.Threads.IsEffectivelyVisible);
         Button close = fixture.Find<Button>("InspectorCloseButton");
-        ContextGestures.KeyStroke(full, Key.Tab, PhysicalKey.Tab);
+        StackPanel headerButtons = fixture.Find<StackPanel>("InspectorHeaderButtons");
+        Button[] following = headerButtons.Children.OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable && button.IsTabStop).ToArray();
+        Assert.Same(close, following.Last());
+        Assert.Contains(fixture.Find<Button>("DownloadsDockLayoutButton"), following);
+        Button from = full;
+        foreach (Button next in following)
+        {
+            ContextGestures.KeyStroke(from, Key.Tab, PhysicalKey.Tab);
+            Assert.True(next.IsFocused, $"Tab from {from.Name} should reach {next.Name}, but focused {(window.FocusManager?.GetFocusedElement() as Control)?.Name}.");
+            from = next;
+        }
         Assert.True(close.IsFocused);
         Assert.Contains(":focus-visible", close.Classes);
         ContextGestures.KeyStroke(close, Key.Space, PhysicalKey.Space);

@@ -346,8 +346,8 @@ public sealed class InspectorMiniReaderHeaderTests
         var status = fixture.Find<ThreadStatus>("InspectorThreadStatus").LabelControl;
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
         Button badge = fixture.Find<ThreadStatus>("InspectorThreadStatus").MenuButton;
-        Control anchor = fixture.Find<Control>(!bottom ? "InspectorCloseButton"
-            : width >= DetailsDockRules.SingleLineHeadWidth ? "InspectorActionRow" : "InspectorHeaderButtons");
+        bool singleLine = bottom && width >= DetailsDockRules.SingleLineHeadWidth;
+        Control anchor = fixture.Find<Control>(singleLine ? "InspectorActionRow" : "InspectorHeaderButtons");
         Rect In(Control control) => new(control.TranslatePoint(default, layout)!.Value, control.Bounds.Size);
 
         AssertHeader(trimmed: false);
@@ -366,10 +366,19 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.True(control.IsEffectivelyVisible, control.Name);
                 Assert.True(control.Bounds.Width > 0, control.Name);
             });
-            Assert.Equal(48, fixture.Find<Grid>("InspectorTitleRow").Bounds.Height);
+            if (singleLine)
+            {
+                Assert.Equal(DockStageMetrics.HeaderHeight, fixture.Find<Grid>("InspectorTitleRow").Bounds.Height);
+                Assert.True(In(badge).Right <= In(anchor).Left);
+            }
+            else
+            {
+                Assert.True(In(favorite).Top >= 0);
+                Assert.True(In(badge).Top >= In(anchor).Bottom);
+                Assert.True(In(badge).Right <= In(fixture.Find<Button>("InspectorCloseButton")).Left);
+            }
             Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y);
             Assert.InRange(In(badge).Left - In(source).Right, 3, 10);
-            Assert.True(In(badge).Right <= In(anchor).Left);
             Assert.True(badge.Bounds.Height >= 28);
             Assert.Equal(new[] { "/hc/", "#2578256" }, OriginWords(source));
             Assert.Equal(Texts.T("reader.status.watching"), status.Text);
@@ -447,6 +456,8 @@ public sealed class InspectorMiniReaderHeaderTests
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
         Assert.True(favorite.IsEffectivelyVisible);
         Assert.True(In(favorite).Right <= In(title).Left);
+        Assert.True(In(favorite).Top >= 0);
+        Assert.True(In(source).Top >= In(close).Bottom);
         Assert.True(In(title).Center.Y < In(source).Center.Y && In(source).Right <= In(statusButton).Left);
         Assert.True(In(statusButton).Right <= In(close).Left);
         Assert.True(In(close).Right <= width);
@@ -553,7 +564,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(Assert.Single(title.TextLayout.TextLines).HasCollapsed);
             Assert.Contains(OriginLinks(source), link => link.IsTrimmed);
             Assert.All(OriginLinks(source), link => Assert.True(link.Bounds.Right <= source.Bounds.Width + 0.5));
-            Assert.Equal(48, fixture.Find<Grid>("InspectorTitleRow").Bounds.Height);
+            Assert.True(In(statusButton).Top >= In(fixture.Find<Control>("InspectorHeaderButtons")).Bottom);
             Assert.True(In(source).Bottom <= In(actions).Top);
             Assert.True(In(favorite).Right <= In(title).Left && In(title).Center.Y < In(source).Center.Y && In(source).Right <= In(statusButton).Left);
         }

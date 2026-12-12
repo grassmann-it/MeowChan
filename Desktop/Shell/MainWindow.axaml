@@ -320,7 +320,7 @@
                 <Style Selector="TabControl#InspectorPreviewTabs TabItem">
                     <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
                 </Style>
-                <Style Selector="TabControl#DownloadsTabs TabItem">
+                <Style Selector="TabControl#DownloadsTabs.downloads-line-tabs TabItem">
                     <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
                     <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
                 </Style>
@@ -831,10 +831,10 @@
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
                                     <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto" MinHeight="48">
-                                        <Grid ColumnDefinitions="Auto,*">
+                                        <Grid x:Name="InspectorTitleLine" ColumnDefinitions="Auto,*">
                                             <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
                                                         AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
-                                                        IsVisible="False" Margin="0,0,4,0" />
+                                                        IsVisible="False" VerticalAlignment="Top" Margin="0,0,4,0" />
                                             <SelectableTextBlock x:Name="InspectorTitle" Grid.Column="1" Classes="card-title"
                                                                  TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
                                                                  FontSize="{DynamicResource Workspace.Type.BodyStrong.Size}"
