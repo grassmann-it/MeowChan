@@ -347,7 +347,8 @@ public partial class PluginsPage
             AutomationProperties.SetName(label, stepName);
             spoken.Add(stepName);
         }
-        panel.IsVisible = spoken.Count > 0;
+        // The plugin status card keeps the steps collapsed. Only Sources shows deviations.
+        if (deviationsOnly) panel.IsVisible = spoken.Count > 0;
         AutomationProperties.SetName(panel, Texts.T("plugins.step.group") + ": " + string.Join("; ", spoken));
 
     }
