@@ -23,7 +23,17 @@ public sealed class BooruViewFlyoutTests
             var flyout = Assert.IsType<Flyout>(trigger.Flyout);
             List<BooruTileInfo> saved = [];
             view.SaveTileInfo = saved.Add;
+            List<BooruTileFit> savedFit = [];
+            view.SaveTileFit = savedFit.Add;
             Open();
+            var fit = Editor<ToggleButton>("booru.tiles.fit.letterbox");
+            var crop = Editor<ToggleButton>("booru.tiles.fit.crop");
+            Assert.True(fit.Bounds.Right <= crop.Bounds.Left);
+            Assert.Equal(new Config().BooruTileFit == "Crop", crop.IsChecked);
+            ContextGestures.Click(fit);
+            Assert.True(fit.IsChecked);
+            Assert.False(crop.IsChecked);
+            Assert.Equal(BooruTileFit.Letterbox, Assert.Single(savedFit));
             Assert.Equal("Hover", new Config().BooruTileInfo);
             Assert.True(Choice("hover").IsChecked);
             ContextGestures.Click(Choice("off"));

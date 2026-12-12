@@ -64,8 +64,8 @@ internal sealed partial class BooruWorkbenchView
                 ]),
                 new(Texts.T("booru.tiles.fit"), ViewRowKind.Segment,
                 [
-                    Choice("booru.tiles.fit.crop", "view.crop", _tileFit == BooruTileFit.Crop, Texts.T("booru.tiles.fit.crop")),
-                    Choice("booru.tiles.fit.letterbox", "gallery.fit", _tileFit == BooruTileFit.Letterbox, Texts.T("booru.tiles.fit.letterbox"))
+                    Choice("booru.tiles.fit.letterbox", "gallery.fit", _tileFit == BooruTileFit.Letterbox, Texts.T("booru.tiles.fit.letterbox")),
+                    Choice("booru.tiles.fit.crop", "view.crop", _tileFit == BooruTileFit.Crop, Texts.T("booru.tiles.fit.crop"))
                 ]),
                 new(Texts.T("booru.tiles.info"), ViewRowKind.Segment,
                 [
