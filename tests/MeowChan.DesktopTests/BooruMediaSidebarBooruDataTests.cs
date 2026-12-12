@@ -288,11 +288,13 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
 
     [Theory]
-    [InlineData(360, 1, 24)]
-    [InlineData(620, 3, 17)]
-    [InlineData(630, 1, 24)]
-    [InlineData(900, 3, 17)]
-    public void CreditsWrapBeforeFullWidthGeneralAndMeta(int width, int credits, int general) =>
+    [InlineData(360, 1, 24, false)]
+    [InlineData(620, 3, 17, false)]
+    [InlineData(630, 1, 24, false)]
+    [InlineData(620, 3, 17, true)]
+    [InlineData(630, 1, 24, true)]
+    [InlineData(900, 3, 17, true)]
+    public void CreditsAndMetaShareTheLeftColumnWhenGeneralHasItsOwn(int width, int credits, int general, bool columns) =>
         InWindow((harness, model, view, window) =>
         {
             BooruTag[] tags = new[] { BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character }
@@ -303,16 +305,29 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, post)));
             Search(model, view);
+            view.ConfigureMediaSidebarTagColumns(columns
+                ? Config.BooruDetailTagColumnsMinimumWidthDefault : Config.BooruDetailTagColumnsMinimumWidthMaximum);
             view.ApplyMediaSidebarWidthForTests(width);
             Settle(window);
             var sidebar = Sidebar(view);
             var first = sidebar.Tags.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == "BooruMediaCredits");
             Assert.Equal(credits, first.Children.Count);
-            Assert.Single(first.Children.Select(child => child.Bounds.Top).Distinct());
+            Rect creditArea = In(first, sidebar.Tags);
             Rect cluster = In(SourceTag(sidebar, "general_1"), sidebar.Tags);
-            Assert.True(cluster.Top > In(first, sidebar.Tags).Bottom);
-            Assert.Equal(In(first, sidebar.Tags).Left, cluster.Left, 0);
-            Assert.True(In(SourceTag(sidebar, "meta"), sidebar.Tags).Top > In(SourceTag(sidebar, $"general_{general}"), sidebar.Tags).Bottom);
+            Rect meta = In(SourceTag(sidebar, "meta"), sidebar.Tags);
+            Assert.True(meta.Top > creditArea.Bottom);
+            if (columns)
+            {
+                Assert.True(cluster.Left > creditArea.Right);
+                Assert.Equal(creditArea.Left, meta.Left, 0);
+            }
+            else
+            {
+                Assert.Single(first.Children.Select(child => child.Bounds.Top).Distinct());
+                Assert.True(cluster.Top > creditArea.Bottom);
+                Assert.Equal(creditArea.Left, cluster.Left, 0);
+                Assert.True(meta.Top > In(SourceTag(sidebar, $"general_{general}"), sidebar.Tags).Bottom);
+            }
             ExpandInfo(sidebar, window);
             Assert.True(In(sidebar.Info, sidebar).Bottom <= sidebar.Bounds.Height);
         });
@@ -505,6 +520,80 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
 
         StackPanel Group(string category) =>
             sidebar.Tags.GetVisualDescendants().OfType<StackPanel>().Single(group => group.Name == "BooruPanelTagGroup:" + category);
+    });
+
+    [Fact]
+    public void DetailTagColumnsFollowAvailableWidthAndKeepKeyboardOrderAndNames() => InWindow((harness, model, view, window) =>
+    {
+        Texts.SetLanguage("de");
+        BooruTagCategory[] categories =
+        [
+            BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character,
+            BooruTagCategory.General, BooruTagCategory.Meta, BooruTagCategory.Unknown
+        ];
+        string[] labels = ["Artist", "Copyright", "Character", "General", "Meta", "Other"];
+        BooruTag[] tags = categories.Select((category, index) => new BooruTag("chip_" + index, category)).ToArray();
+        BooruPostView post = BooruPostView.From(BooruUiFixtures.Post("101").Post with { Tags = tags });
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, post)));
+        view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Right);
+        Search(model, view);
+        view.ApplyMediaSidebarWidthForTests(520);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        SettlePreview(sidebar, window);
+        Button[] chips = tags.Select(tag => SourceTag(sidebar, tag.Name)).ToArray();
+        BooruSidebarTagGroups groups = Assert.IsType<BooruSidebarTagGroups>(sidebar.Tags.Content);
+        TextBlock[] headings = categories.Select(category => groups.GetVisualDescendants().OfType<StackPanel>()
+            .Single(heading => heading.Name == "BooruPanelTagGroup:" + category).Children.OfType<TextBlock>().Single()).ToArray();
+        Assert.Equal(labels, headings.Select(heading => heading.Text));
+        string?[] names = chips.Select(AutomationProperties.GetName).ToArray();
+        Assert.Equal(tags.Select(tag => Texts.T("booru.ui.tags.addFor", tag.Name, Texts.T("booru.ui.tagCategory." + tag.Category))), names);
+
+        int width = (int)groups.Bounds.Width;
+        Assert.Equal((double)width, groups.Bounds.Width);
+        view.ConfigureMediaSidebarTagColumns(width + 1);
+        Settle(window);
+        Assert.Equal(In(headings[0], groups).Left, In(headings[3], groups).Left);
+        Assert.True(In(headings[3], groups).Top < In(headings[4], groups).Top);
+        AssertTabOrder([0, 1, 2, 3, 4, 5]);
+
+        view.ConfigureMediaSidebarTagColumns(width);
+        Settle(window);
+        Assert.True(chips[5].IsFocused);
+        AssertColumns();
+
+        foreach (MediaSidebarPlacement dock in new[] { MediaSidebarPlacement.Bottom, MediaSidebarPlacement.Top })
+        {
+            view.ApplyMediaSidebarPlacement(dock);
+            Settle(window);
+            Assert.True(sidebar.IsBottomDock);
+            Assert.Equal(dock == MediaSidebarPlacement.Bottom, view.IsMediaSidebarAtBottom);
+            AssertColumns();
+        }
+
+        void AssertColumns()
+        {
+            Rect artist = In(headings[0], groups);
+            Rect general = In(headings[3], groups);
+            Assert.True(general.Left > artist.Right);
+            Assert.InRange(artist.Top - general.Top, 0, chips[0].Bounds.Height);
+            Assert.Equal(artist.Left, In(headings[4], groups).Left);
+            Assert.Equal(artist.Left, In(headings[5], groups).Left);
+            Assert.Equal(names, chips.Select(AutomationProperties.GetName));
+            AssertTabOrder([0, 1, 2, 4, 5, 3]);
+            ContextGestures.KeyStroke(chips[3], Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.Same(chips[5], window.FocusManager!.GetFocusedElement());
+        }
+
+        void AssertTabOrder(int[] order)
+        {
+            Assert.True(chips[order[0]].Focus(NavigationMethod.Tab));
+            for (int step = 1; step < order.Length; step++)
+            {
+                ContextGestures.KeyStroke(chips[order[step - 1]], Key.Tab, PhysicalKey.Tab);
+                Assert.Same(chips[order[step]], window.FocusManager!.GetFocusedElement());
+            }
+        }
     });
 
     [Fact]

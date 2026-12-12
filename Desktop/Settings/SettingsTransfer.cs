@@ -737,6 +737,7 @@ public static class SettingsTransfer
             BooruVideoAutoplayMaxMiB = source.BooruVideoAutoplayMaxMiB,
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB,
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB,
+            BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth,
             BooruGalleryMaximumPixels = source.BooruGalleryMaximumPixels,
             BooruGalleryMaximumWidth = source.BooruGalleryMaximumWidth,
             BooruGalleryTimeoutSeconds = source.BooruGalleryTimeoutSeconds,

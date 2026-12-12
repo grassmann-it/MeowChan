@@ -78,6 +78,7 @@ public partial class MainWindow
             if (NavigateWorkspace(WorkspacePage.Settings)) RevealSettingsField(fieldId, sourceKey);
         };
         view.ReadMediaSidebarWidth = () => CurrentMediaLayout().PanelWidth;
+        view.ConfigureMediaSidebarTagColumns(_session.Config.BooruDetailTagColumnsMinimumWidth);
         view.SaveMediaSidebarWidth = ChooseSharedPanelWidth;
         view.SaveTileSize = size => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruTileSize = size.ToString()), "booru.saveTileSize");
         view.SaveTileFit = fit => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruTileFit = fit.ToString()), "booru.saveTileFit");

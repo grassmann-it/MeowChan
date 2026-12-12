@@ -22,6 +22,7 @@ public sealed class SettingsNumericRepairTests
               "BandwidthLimiter": 999999999999999999999999,
               "MaxParallelDownloads": "many",
               "BooruSearchTabs": 1000,
+              "BooruDetailTagColumnsMinimumWidth": 319,
               "WindowHeight": 1.5,
               "PhotoHashDistance": -5,
               "ReaderFoldLines": null,
@@ -49,6 +50,7 @@ public sealed class SettingsNumericRepairTests
         Assert.Equal(Config.BandwidthLimiterMaximumBytes, loaded.BandwidthLimiter);
         Assert.Equal(new Config().MaxParallelDownloads, loaded.MaxParallelDownloads);
         Assert.Equal(Config.BooruSearchTabsMaximum, loaded.BooruSearchTabs);
+        Assert.Equal(Config.BooruDetailTagColumnsMinimumWidthMinimum, loaded.BooruDetailTagColumnsMinimumWidth);
         Assert.Equal(240, loaded.WindowHeight);
         Assert.Equal(0, loaded.PhotoHashDistance);
         Assert.Equal(new Config().ReaderFoldLines, loaded.ReaderFoldLines);
@@ -68,11 +70,14 @@ public sealed class SettingsNumericRepairTests
         Assert.True(JsonNode.DeepEquals(before["LayoutProfiles"]!["Advanced"]!["ColumnVisibility"],
             corrected["LayoutProfiles"]!["Advanced"]!["ColumnVisibility"]));
         Assert.Equal(145, corrected["LayoutProfiles"]!["Advanced"]!["ColumnWidths"]!["Size"]!.GetValue<int>());
+        Assert.Equal(Config.BooruDetailTagColumnsMinimumWidthMinimum,
+            corrected[nameof(Config.BooruDetailTagColumnsMinimumWidth)]!.GetValue<int>());
         Assert.False(corrected.ContainsKey(nameof(Config.DownloadPath)));
 
         string notice = Assert.IsType<string>(loaded.TakeNumericRepairNotice());
         Assert.Contains(Path.GetFileName(backup), notice);
         foreach (string key in new[] { "RecheckTimer", "BandwidthLimiter", "MaxParallelDownloads", "BooruSearchTabs",
+            nameof(Config.BooruDetailTagColumnsMinimumWidth),
             "WindowHeight", "PhotoHashDistance", "ReaderFoldLines", "AdaptiveRecheckStartSeconds",
             "LayoutProfiles.Advanced.ArchiveSplitWidth", "LayoutProfiles.Advanced.ColumnWidths.Title" })
             Assert.Contains(key + " → ", notice);

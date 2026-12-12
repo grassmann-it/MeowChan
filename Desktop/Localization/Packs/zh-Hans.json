@@ -7698,6 +7698,8 @@
     "booru.gallery.openWindow": "在新窗口中打开",
     "settings.limits.booruGallerySampleMiB": "Booru 图库：最大图片（MiB）",
     "settings.limits.booruGallerySampleMiB.hint": "图库为显示而加载的最大缩小版图片。绝不会为显示而加载原图。",
+    "settings.limits.booruDetailTagColumnsMinimumWidth": "Booru 详情 – 标签双列显示的最小宽度（DIP）",
+    "settings.limits.booruDetailTagColumnsMinimumWidth.hint": "标签区域达到此宽度时，标签分组将分两列显示。",
     "settings.limits.booruGalleryCacheMiB": "Booru 图库：图片内存（MiB）",
     "settings.limits.booruGalleryCacheMiB.hint": "图库已加载的图片在内存中保留多少 MiB，这样往回翻页时无需再次加载。不会在磁盘上保存任何内容。",
     "settings.limits.booruPreviewCacheMiB": "Booru 搜索：缩略图内存 (MiB)",

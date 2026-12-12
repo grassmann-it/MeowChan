@@ -62,6 +62,7 @@ internal sealed partial class BooruMediaSidebar
     private readonly SplitMemory _stageWidth = new(new("booru.stage.width", 0, 0,
         Config.BooruMediaStageWidthMaximum, WorkspaceMetrics.Space8));
     private bool _isBottomDock;
+    private int _tagColumnsMinimumWidth = Config.BooruDetailTagColumnsMinimumWidthDefault;
     private bool _splitSections;
     private Func<double?>? _readStageWidth;
     private double? _storedStageWidth;
@@ -95,6 +96,15 @@ internal sealed partial class BooruMediaSidebar
     internal bool ShowsSourceTagContent => Tags.IsVisible;
     internal Control PreviewFrameForTests => _previewFrame;
     internal Control DetailsColumnForTests => _detailsColumn;
+    internal int TagColumnsMinimumWidth
+    {
+        get => _tagColumnsMinimumWidth;
+        set
+        {
+            _tagColumnsMinimumWidth = value;
+            if (Tags.Content is BooruSidebarTagGroups groups) groups.Configure(value, _isBottomDock);
+        }
+    }
     internal bool IsBottomDock
     {
         get => _isBottomDock;
@@ -102,6 +112,7 @@ internal sealed partial class BooruMediaSidebar
         {
             if (_isBottomDock == value) return;
             _isBottomDock = value;
+            if (Tags.Content is BooruSidebarTagGroups groups) groups.Configure(_tagColumnsMinimumWidth, value);
             ApplyBodyLayout();
             UpdateFactsVisibility();
         }
