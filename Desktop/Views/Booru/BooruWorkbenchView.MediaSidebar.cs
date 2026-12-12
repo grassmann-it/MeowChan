@@ -1116,7 +1116,7 @@ internal sealed partial class BooruWorkbenchView
             Content = new TextBlock { Text = source, TextTrimming = TextTrimming.CharacterEllipsis }
         };
         AutomationProperties.SetAutomationId(button, button.Name);
-        AutomationProperties.SetName(button, open.Name);
+        AutomationProperties.SetName(button, $"{source} · {open.Name}");
         ToolTip.SetTip(button, open.Tip);
         button.Click += (_, _) => { if (SidebarResultIsCurrent(result)) result.Run(ResultAction.Open); };
         ContextMenuBuilder menu = new();

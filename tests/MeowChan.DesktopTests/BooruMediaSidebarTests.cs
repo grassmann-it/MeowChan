@@ -59,9 +59,9 @@ public sealed class BooruMediaSidebarTests
         Point center = image.TranslatePoint(new Point(image.Bounds.Width / 2, image.Bounds.Height / 2), window)!.Value;
         Button button = sidebar.OpenGallery;
 
-        // Finish the initial compositor fade before taking the opaque reference frame.
-        // Leave the pointer, pressed and focus transitions untouched.
-        MeowChan.Desktop.Motion.CompositionMotion.ResetDock(sidebar);
+        // Wait for the initial dock fade to reach an opaque frame before exercising input.
+        BooruComponentDispatcher.WaitUntil(() => ReadPicture().All(pixel => pixel == SKColors.Cyan),
+            "the opaque Booru preview after the dock reveal");
         AssertPicture();
         window.MouseMove(center);
         Assert.True(button.IsPointerOver);
@@ -94,18 +94,19 @@ public sealed class BooruMediaSidebarTests
         BooruComponentDispatcher.WaitUntil(() => view.Gallery.HasDecodedPictureForTests, "the Booru gallery picture");
         MediaPictureHoverTests.AssertPictureSurvivesHover(window, ById<Image>(view.Gallery, BooruGalleryPanel.ImageName), SKColors.Cyan);
 
-        void AssertPicture()
+        void AssertPicture() => Assert.All(ReadPicture(), pixel => Assert.Equal(SKColors.Cyan, pixel));
+
+        SKColor[] ReadPicture()
         {
             Settle(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using WriteableBitmap frame = Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
             using MemoryStream png = new();
             frame.Save(png, PngBitmapEncoderOptions.Default);
             png.Position = 0;
             using SKBitmap pixels = SKBitmap.Decode(png);
             int x = (int)(center.X * window.RenderScaling), y = (int)(center.Y * window.RenderScaling);
-            Assert.Equal(SKColors.Cyan, pixels.GetPixel(x, y));
-            Assert.Equal(SKColors.Cyan, pixels.GetPixel(x - 5, y));
-            Assert.Equal(SKColors.Cyan, pixels.GetPixel(x + 5, y));
+            return [pixels.GetPixel(x, y), pixels.GetPixel(x - 5, y), pixels.GetPixel(x + 5, y)];
         }
     });
 
