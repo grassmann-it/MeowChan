@@ -36,8 +36,10 @@ public sealed class ThreadTitlePresentationTests
         ReaderMediaSidebar panel = new();
         panel.SetSourceFacts("old", "author", null, 100, null, null);
         TaggingPage.PresentTaggingSource(panel, "new title");
-        Assert.Contains(panel.GetVisualDescendants().OfType<TextBlock>(), text =>
-            text.Name == "ReaderMediaSidebarFactLocation" && text.Text == "new title");
+        var facts = Assert.IsType<StackPanel>(panel.FactsFlyout.Body.Content);
+        var values = facts.GetVisualDescendants().OfType<SelectableTextBlock>();
+        Assert.Contains(values, text => text.Name == "ReaderMediaSidebarFactLocation" && text.Text == "new title");
+        Assert.Contains(values, text => text.Name == "ReaderMediaSidebarFactAuthor" && text.Text == "author");
     });
 
     public static IEnumerable<object?[]> Cases()

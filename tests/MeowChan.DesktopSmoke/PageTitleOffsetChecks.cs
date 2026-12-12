@@ -90,9 +90,13 @@ internal static class PageTitleOffsetChecks
                         ? PageHeader.GetRole(button) == PageHeaderRole.More : button.Flyout is MenuFlyout);
                     if (heading.Bounds.Height != 0 || heading.Opacity != 0)
                         failures.Add(page + ": the semantic heading takes up visible space");
+                    Button trailing = page == MainWindow.WorkspacePage.Downloads
+                        ? toolbar.Children.OfType<Button>().Single(button => button.Name == "AddUrlButton") : more;
+                    string actionName = page == MainWindow.WorkspacePage.Status ? Texts.T("status.copySummary") : pageName;
                     if (toolbar.Bounds.Height is <= 0 or > 36 || toolbar is PageHeader { IsStacked: true } || !more.IsEffectivelyVisible
-                        || Math.Abs(toolbar.Bounds.Width - more.Bounds.Right) > Tolerance
-                        || AutomationProperties.GetName(more)?.Contains(pageName, StringComparison.Ordinal) != true
+                        || !trailing.IsEffectivelyVisible || Math.Abs(toolbar.Bounds.Width - trailing.Bounds.Right) > Tolerance
+                        || (trailing != more && more.Bounds.Right > trailing.Bounds.Left)
+                        || AutomationProperties.GetName(more)?.Contains(actionName, StringComparison.Ordinal) != true
                         || toolbar.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                             text.IsEffectivelyVisible && (text.Text == pageName || text.Text == pageName + " …")))
                         failures.Add(page + ": the page actions do not form one named toolbar row");

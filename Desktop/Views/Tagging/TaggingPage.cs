@@ -219,6 +219,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         StackPanel queueControls = new() { Name = "TaggingQueueControls",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
             Children = { _header, BuildTaggingFeedback(), BuildClearConfirmation() } };
+        AutomationProperties.SetAccessibilityView(header, AccessibilityView.Content);
+        AutomationProperties.SetHeadingLevel(header, 1);
         header.Children.Add(queueControls);
         header.Children.Add(_error);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
@@ -732,6 +734,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             int filter = Math.Max(0, _filter.SelectedIndex);
             _filter.ItemsSource = Enum.GetValues<TaggingQueueFilter>().Select(TaggingQueueView.FilterText).ToArray();
             _filter.SelectedIndex = filter;
+            if (_sectionsHeader != null) AutomationProperties.SetName(_sectionsHeader, Texts.T("nav.tagging"));
             AutomationProperties.SetName(_filter, Texts.T("tagging.page.filter"));
             AutomationProperties.SetName(_list, Texts.T("tagging.page.listName"));
             LocalizeEmptyStates();
