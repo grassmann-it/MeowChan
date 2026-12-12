@@ -116,10 +116,12 @@ internal sealed class ViewFlyout
         {
             Texts.Changed -= OnLanguageChanged;
             ++_openRevision;
+            IInputElement? focusAtOpen = _focusAtOpen;
+            _focusAtOpen = null;
             if (!_restoreFocus || Flyout.Target is not { IsEffectivelyVisible: true } target) return;
             IInputElement? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
             if (focus is Control control && control is not TopLevel && control.IsAttachedToVisualTree()
-                && !ReferenceEquals(focus, _focusAtOpen) && !Surface.IsVisualAncestorOf(control)) return;
+                && !ReferenceEquals(focus, focusAtOpen) && !Surface.IsVisualAncestorOf(control)) return;
             target.Focus(WorkspaceFocusInput.Current == NavigationMethod.Pointer ? NavigationMethod.Pointer : _method);
         };
         Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -159,6 +161,7 @@ internal sealed class ViewFlyout
     {
         _disposed = true;
         _restoreFocus = false;
+        _focusAtOpen = null;
         Flyout.Hide();
     }
     internal ViewFlyoutModel Model => _read();
