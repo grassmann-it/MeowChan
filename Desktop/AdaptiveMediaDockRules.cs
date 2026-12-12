@@ -108,7 +108,7 @@ internal static class AdaptiveMediaDockRules
     internal const double WidthHysteresis = 32;
     internal const double HeightHysteresis = 16;
     internal const double GripHeight = DetailsDockRules.Grip;
-    internal const int BottomHeightDefault = 280;
+    internal const int BottomHeightDefault = 340;
     internal const int BottomHeightMinimum = (int)DetailsDockRules.CompactHeight;
     internal const int BottomHeightMaximum = 1200;
     internal const double ContentMinimumHeight = 296;

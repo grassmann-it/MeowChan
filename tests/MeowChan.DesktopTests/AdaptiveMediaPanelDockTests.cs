@@ -100,7 +100,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.True(AdaptiveMediaDockRules.FitsAtBottom(480, currentlyAtBottom: false));
 
         // Effective height clamps to [160, available - contentMin - grip].
-        Assert.Equal(280, AdaptiveMediaDockRules.ClampBottomHeight(double.NaN));
+        Assert.Equal(340, AdaptiveMediaDockRules.ClampBottomHeight(double.NaN));
         Assert.Equal(160, AdaptiveMediaDockRules.ClampBottomHeight(40));
         Assert.Equal(1200, AdaptiveMediaDockRules.ClampBottomHeight(5000));
         Assert.Equal(280, AdaptiveMediaDockRules.EffectiveBottomHeight(280, availableHeight: 780));
@@ -175,13 +175,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     {
         Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
         Assert.Equal(MediaSidebarPlacement.Auto, defaults.MediaPanelPlacement);
-        Assert.Equal(280, defaults.MediaPanelDockHeight);
+        Assert.Equal(340, defaults.MediaPanelDockHeight);
         Assert.Equal(MediaSidebarPlacement.Auto, defaults.ReaderMediaSidebarPlacement);
-        Assert.Equal(280, defaults.ReaderMediaSidebarDockHeight);
+        Assert.Equal(340, defaults.ReaderMediaSidebarDockHeight);
         Assert.Equal(MediaSidebarPlacement.Auto, defaults.TaggingPanelPlacement);
         Assert.Equal(340, defaults.TaggingPanelDockHeight);
         Assert.Equal(MediaSidebarPlacement.Auto, defaults.BooruMediaSidebarPlacement);
-        Assert.Equal(280, defaults.BooruMediaSidebarDockHeight);
+        Assert.Equal(340, defaults.BooruMediaSidebarDockHeight);
 
         MediaPageLayout sharedLayout = MediaPageLayout.Standard with { PanelWidth = 412 };
         Config source = new()
@@ -1073,7 +1073,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(heightReason, page.PanelPlacementDisabledReason(MediaPanelKeys.PlacementBottomCommandId));
             AssertLiveVideoIntact();
 
-            // Full reset from "Bottom, 420 high" restores Automatic placement and 280 DIP bottom height and persists both while preserving live video.
+            // Full reset from "Bottom, 420 high" restores Automatic placement and 340 DIP bottom height and persists both while preserving live video.
             MeasureAt(1920, 900);
             page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom);
             page.ApplyPanelDockHeight(420);
@@ -1085,9 +1085,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             ClickLayoutRow(MediaLayoutMenu.ResetId);
             Assert.Equal(MediaPageLayout.Reset, page.PageLayout);
             Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
-            Assert.Equal(280, page.PanelDockHeight);
+            Assert.Equal(340, page.PanelDockHeight);
             Assert.True(page.IsPanelShown && !page.IsPanelAtBottom);
-            Assert.Contains((MediaSidebarPlacement.Auto, 280), savedDock);
+            Assert.Contains((MediaSidebarPlacement.Auto, 340), savedDock);
             AssertLiveVideoIntact();
 
             MeasureAt(950, 900);
@@ -1390,7 +1390,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             resetBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(MediaPageLayout.Reset, restarted.PageLayout);
             Assert.Equal(MediaSidebarPlacement.Auto, restarted.PanelPlacement);
-            Assert.Equal(280, restarted.PanelDockHeight);
+            Assert.Equal(340, restarted.PanelDockHeight);
         });
     }
 

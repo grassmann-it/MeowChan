@@ -479,7 +479,7 @@ public sealed class MediaPageLayoutTests : IDisposable
             Assert.Equal(commandId, checkedRow.CommandId);
         }
 
-        // 2. Reset from "Bottom, 420 high" (and customized layout/side/widths) resets placement to Automatic and bottom height to 280.
+        // 2. Reset from "Bottom, 420 high" (and customized layout/side/widths) resets placement to Automatic and bottom height to 340.
         MediaPageLayoutChoice bottom420 = new(custom, MediaSidebarPlacement.Bottom, 420);
         MediaPageLayoutChoice reset = Assert.IsType<MediaPageLayoutChoice>(MediaLayoutMenu.Apply(MediaLayoutMenu.ResetId, bottom420));
         Assert.Equal(MediaPageLayout.Reset, reset.Layout);
@@ -487,7 +487,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal(Config.MediaPanelWidthDefault, reset.Layout.PanelWidth);
         Assert.Equal(MediaSidebarPlacement.Auto, reset.PanelPlacement);
         Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault, reset.PanelDockHeight);
-        Assert.Equal(280, reset.PanelDockHeight);
+        Assert.Equal(340, reset.PanelDockHeight);
 
         // 3. Space constraints disable unfitting fixed placements with localized DIP reasons while keeping fitting ones and Automatic usable.
         MediaPanelPlacementRoom narrowRoom = MediaPanelPlacementRoom.Measure(
