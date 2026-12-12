@@ -35,6 +35,25 @@ public partial class MainWindow
     {
         if (imported.Contains(nameof(Config.ToolbarLayouts)))
             ToolbarCustomization.Load(_config.ToolbarLayouts);
+        if (imported.Contains(nameof(Config.MediaTileCrop)))
+            SetValue(Desktop.Controls.SlotImage.CropProperty, _config.MediaTileCrop);
+        if (imported.Contains(nameof(Config.DownloadPostSections)))
+            InspectorSplitMedia?.ConfigureStageSections(_config.DownloadPostSections);
+        if (imported.Contains(nameof(Config.DownloadMediaSections)))
+            InspectorMediaStage?.ConfigureStageSections(_config.DownloadMediaSections);
+        if (_archivePage is { } archive)
+        {
+            if (imported.Contains(nameof(Config.ArchiveSections)))
+            {
+                archive.ArchiveSectionPreferences = _config.ArchiveSections;
+                if (!archive.IsLargeReader) archive.MediaSidebar?.ConfigureStageSections(_config.ArchiveSections);
+            }
+            if (imported.Contains(nameof(Config.ReaderSections)))
+            {
+                archive.ReaderSectionPreferences = _config.ReaderSections;
+                if (archive.IsLargeReader) archive.MediaSidebar?.ConfigureStageSections(_config.ReaderSections);
+            }
+        }
 
         if (_mediaPage is { } media)
         {
@@ -48,6 +67,8 @@ public partial class MainWindow
                     Enum.TryParse(_config.MediaTagListSort, out MediaTagListSort tagSort) ? tagSort : MediaTagListSort.Count);
             if (imported.Contains(nameof(Config.MediaLayout)))
                 media.RestoreLayout(MediaPageLayout.Parse(_config.MediaLayout, _config.MediaBooruMode));
+            if (imported.Contains(nameof(Config.MediaSections)))
+                media.RestorePanelSections(_config.MediaSections);
         }
     }
 

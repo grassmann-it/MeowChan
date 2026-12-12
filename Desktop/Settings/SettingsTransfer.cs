@@ -782,6 +782,7 @@ public static class SettingsTransfer
             MediaBooruMode = source.MediaBooruMode,
             MediaTagListSort = source.MediaTagListSort,
             MediaLayout = source.MediaLayout,
+            MediaTileCrop = source.MediaTileCrop,
             MediaSections = source.MediaSections,
             ArchiveSections = source.ArchiveSections,
             ReaderSections = source.ReaderSections,
