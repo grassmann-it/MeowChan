@@ -51,6 +51,7 @@ public sealed partial class MediaPage
     internal void RestorePanelPost(bool? expanded) => RestorePanelSections(CurrentPanelSections with
     {
         InfoVisible = expanded == true,
+        HorizontalInfoHidden = expanded != true,
         OpenSection = expanded == true ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None
     });
 
@@ -236,7 +237,7 @@ public sealed partial class MediaPage
     internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
-        if (_panel?.IsBottomDock == true && _panel.InfoVisible)
+        if (_panel?.IsBottomDock == true)
             _panel.ToggleInfoPanel();
         else dock.Disclosure.IsChecked = !dock.IsExpanded;
         NavigationMethod method = WorkspaceFocusInput.Current;
@@ -313,7 +314,7 @@ public sealed partial class MediaPage
         try
         {
             await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
-            var (count, _, _) = await _postReader!.SummaryAsync(post.Id, options, token);
+            var (count, _, _) = await Task.Run(() => _postReader!.SummaryAsync(post.Id, options, token), token);
             if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post || _postDock is not { IsExpanded: false, HasPost: true } dock) return;
             _postCount = count;
             RefreshPanelPost();

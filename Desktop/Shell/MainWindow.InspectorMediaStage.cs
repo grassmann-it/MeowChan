@@ -408,7 +408,7 @@ public partial class MainWindow
         _inspectorStageGallery = gallery;
         _inspectorStageMore = more;
         _inspectorMediaPostSection = view.CreatePostSection();
-        MediaStageLayout content = view.PlaceStageSections(view, navigation, _inspectorMediaPostSection);
+        MediaStageLayout content = view.PlaceStageSections(view, navigation, _inspectorMediaPostSection, horizontalInfo: true);
         ConfigureInspectorSections(view, posts: false);
         navigation.BindPositionJump(content, number => StepInspectorStage(number - 1 - InspectorMediaGrid.PreviewIndex),
             source => !view.IsInlineTagSource(source) && !view.IsStageSectionSource(source));

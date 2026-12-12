@@ -17,6 +17,7 @@ internal sealed class MediaStageLayout : Panel
     private readonly MediaInfoSections? _sections;
     private readonly Control _picture;
     private readonly MediaStageBar _bar;
+    private readonly bool _horizontalInfo;
     private readonly PanelResizeGrip _grip = new()
     {
         Name = "MediaStagePictureGrip", Orientation = Orientation.Vertical, DrawHandleOnly = true,
@@ -29,11 +30,12 @@ internal sealed class MediaStageLayout : Panel
     internal Func<bool>? TransportVisible { get; set; }
     internal Control? SideEditor { get; set; }
 
-    internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null)
+    internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null, bool horizontalInfo = false)
     {
         _picture = picture;
         _bar = bar;
         _sections = sections;
+        _horizontalInfo = horizontalInfo;
         _grip.IsVisible = false;
         Children.AddRange([picture, _overlayBackground, bar, _grip]);
         if (sections != null)
@@ -80,6 +82,7 @@ internal sealed class MediaStageLayout : Panel
     };
     private bool _overlay, _obscured = true;
     internal bool IsOverlay => _overlay;
+    internal bool HorizontalInfoAvailable { get; private set; }
     internal bool Obscured
     {
         get => _obscured;
@@ -111,6 +114,7 @@ internal sealed class MediaStageLayout : Panel
         {
             if (_horizontal == value) return;
             _horizontal = value;
+            _sections?.UseHorizontalPreference(value && _horizontalInfo);
             InvalidateMeasure();
         }
     }
@@ -159,7 +163,9 @@ internal sealed class MediaStageLayout : Panel
             return (new Rect(0, 0, size.Width, height), new Rect((size.Width - width) / 2, y, width, band),
                 new Rect(0, height + band, size.Width, free - height), default);
         }
-        double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth);
+        double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth,
+            _horizontalInfo && !Obscured ? PictureAspect?.Invoke() : null,
+            _horizontalInfo ? MediaSectionPreferences.PictureWidthMinimum : 0);
         // The overlay lives on the picture, not in the wide facts column. Keep its
         // navigation, five stars and menu usable even with a narrow saved split.
         if (_overlay) picture = Math.Max(picture, DockStageMetrics.OverlayActionWidth);
@@ -182,7 +188,12 @@ internal sealed class MediaStageLayout : Panel
         UpdateOverlay();
         if (_sections != null)
         {
-            _sections.IsVisible = _bar.IsVisible && (_sections.InfoVisible || !Horizontal && _sideAspect > 0 && !Obscured);
+            double sectionsHeight = size.Height - (_overlay || !_bar.IsVisible ? 0 : DockStageMetrics.BandHeight);
+            HorizontalInfoAvailable = Horizontal && !Obscured && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth
+                && sectionsHeight >= DockStageMetrics.StageHorizontalInfoMinimumHeight;
+            _sections.IsVisible = _bar.IsVisible && (Horizontal && _horizontalInfo
+                ? HorizontalInfoAvailable && _sections.InfoVisible
+                : _sections.InfoVisible || !Horizontal && _sideAspect > 0 && !Obscured);
             _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
                 && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
         }

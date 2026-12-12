@@ -46,7 +46,8 @@ internal sealed partial class ReaderMediaSidebar
         {
             _sectionPreferences = _sectionPreferences with
             {
-                InfoVisible = _sections.InfoVisible, OpenSection = _sections.OpenSection
+                InfoVisible = _sections.SideInfoVisible, HorizontalInfoHidden = _sections.HorizontalInfoHidden,
+                OpenSection = _sections.OpenSection
             };
             _saveSections?.Invoke(_sectionPreferences);
         };
@@ -54,12 +55,14 @@ internal sealed partial class ReaderMediaSidebar
         return _sections;
     }
 
-    internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null)
+    internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null,
+        bool horizontalInfo = false)
     {
+        _horizontalStageInfo = horizontalInfo;
         _sectionBar = bar;
         var sections = CreateStageSections(post);
-        bar.AttachDetails(sections);
-        _sectionLayout = new MediaStageLayout(picture, bar, sections)
+        bar.AttachDetails(sections, ToggleInfoPanel);
+        _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
             Horizontal = _isBottomDock, PictureAspect = SideStageAspect, TransportVisible = () => _videoRow.IsVisible
         };
@@ -107,11 +110,16 @@ internal sealed partial class ReaderMediaSidebar
     private void ApplySectionPreferences()
     {
         if (_sectionLayout != null) _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
-        _sections?.Restore(_sectionPreferences.InfoVisible, _sectionPreferences.OpenSection);
+        _sections?.Restore(_sectionPreferences.InfoVisible, _sectionPreferences.OpenSection, _sectionPreferences.HorizontalInfoHidden);
     }
 
-    internal bool InfoVisible => _sectionPreferences.InfoVisible;
-    internal void ToggleInfoPanel() => _sections?.ToggleInfo();
+    private bool _horizontalStageInfo;
+    internal bool InfoVisible => _sections?.InfoVisible ?? _sectionPreferences.InfoVisible;
+    internal void ToggleInfoPanel()
+    {
+        if (_isBottomDock && _horizontalStageInfo) ToggleDetails();
+        else _sections?.ToggleInfo();
+    }
 
     internal Control? SectionFocusTarget => _sections?.Sections.FirstOrDefault(section => section.IsEffectivelyVisible)?.Header;
     internal Control? SectionFocusScope => _sections;

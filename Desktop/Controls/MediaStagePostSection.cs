@@ -30,7 +30,7 @@ internal sealed class MediaStagePostSection : Decorator
         _build = () => _body;
         _post = sidebar.CreatePostSection();
         _post.Header.Name = "MediaPostDisclosure";
-        Child = sidebar.PlaceStageSections(picture, StageBar, _post);
+        Child = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
         ((MediaStageLayout)Child).Sections.PresentationChanged += () => ExpandedChanged?.Invoke(_post.Expanded);
         Localize();
         Clear();
@@ -49,7 +49,7 @@ internal sealed class MediaStagePostSection : Decorator
     internal void SetExpanded(bool expanded)
     {
         ((MediaStageLayout)Child!).Sections.Restore(expanded,
-            expanded ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None);
+            expanded ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None, horizontalHidden: !expanded);
     }
 
     internal void Describe(string? postId)

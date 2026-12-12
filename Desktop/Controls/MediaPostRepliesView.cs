@@ -185,7 +185,7 @@ internal sealed class MediaPostRepliesView : Grid
         try
         {
             await Task.Delay(FollowDelayMs, token);
-            MediaPostReplies? content = await Reader!.ReadAsync(id, options, token);
+            MediaPostReplies? content = await Task.Run(() => Reader!.ReadAsync(id, options, token), token);
             if (token.IsCancellationRequested || !ReferenceEquals(_request, request) || Options?.Invoke() != options) return;
             _skeleton.IsVisible = false;
             if (content == null) { Notice("media.post.unavailable"); return; }

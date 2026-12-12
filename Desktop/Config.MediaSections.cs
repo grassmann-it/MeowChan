@@ -21,7 +21,10 @@ namespace MeowChan.Desktop.Controls
         internal static MediaSectionPreferences GalleryDefaults { get; } = new() { TagsExpanded = true, PostExpanded = true, FileExpanded = true };
 
         public bool InfoVisible { get; init; }
+        public bool HorizontalInfoHidden { get; init; }
         public MediaInfoSectionKind OpenSection { get; init; }
+
+        internal bool ShowsInfo(bool horizontal) => horizontal ? !HorizontalInfoHidden : InfoVisible;
 
         // Gallery keeps independent disclosures. Docks ignore these legacy values.
         public bool TagsExpanded { get; init; }

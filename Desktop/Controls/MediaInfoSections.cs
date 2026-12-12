@@ -143,6 +143,7 @@ internal sealed class MediaInfoSections : Panel
     private readonly MediaInfoSection[] _sections;
     private int _columnCount;
     private bool _horizontal;
+    private bool _useHorizontalPreference;
     private int _visibleMask;
 
     internal MediaInfoSections(params MediaInfoSection[] sections)
@@ -162,28 +163,40 @@ internal sealed class MediaInfoSections : Panel
     }
 
     internal const string InfoKey = "media.sections.info";
-    internal bool InfoVisible { get; private set; }
+    internal bool InfoVisible => _useHorizontalPreference ? !HorizontalInfoHidden : SideInfoVisible;
+    internal bool SideInfoVisible { get; private set; }
+    internal bool HorizontalInfoHidden { get; private set; }
     internal MediaInfoSectionKind OpenSection { get; private set; }
     internal Action? PreferencesChanged { get; set; }
     internal event Action? PresentationChanged;
 
-    internal void Restore(bool visible, MediaInfoSectionKind open)
+    internal void Restore(bool visible, MediaInfoSectionKind open, bool horizontalHidden = false)
     {
-        InfoVisible = visible;
+        SideInfoVisible = visible;
+        HorizontalInfoHidden = horizontalHidden;
         OpenSection = open;
+        PresentSections();
+    }
+
+    internal void UseHorizontalPreference(bool value)
+    {
+        if (_useHorizontalPreference == value) return;
+        _useHorizontalPreference = value;
         PresentSections();
     }
 
     internal void ToggleInfo()
     {
-        Restore(!InfoVisible, OpenSection);
+        if (_useHorizontalPreference) HorizontalInfoHidden = !HorizontalInfoHidden;
+        else SideInfoVisible = !SideInfoVisible;
+        PresentSections();
         PreferencesChanged?.Invoke();
     }
 
     internal void Select(MediaInfoSection section, bool expanded)
     {
-        if (Horizontal) return;
-        Restore(true, expanded ? section.Kind : MediaInfoSectionKind.None);
+        if (Horizontal || _useHorizontalPreference) return;
+        Restore(true, expanded ? section.Kind : MediaInfoSectionKind.None, HorizontalInfoHidden);
         PreferencesChanged?.Invoke();
     }
 
@@ -192,7 +205,7 @@ internal sealed class MediaInfoSections : Panel
         foreach (var section in _sections)
         {
             section.Header.IsEnabled = !Horizontal;
-            section.Restore(InfoVisible && (Horizontal || OpenSection == section.Kind));
+            section.Restore(InfoVisible && (Horizontal || !_useHorizontalPreference && OpenSection == section.Kind));
         }
         PresentationChanged?.Invoke();
     }

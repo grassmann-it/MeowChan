@@ -217,6 +217,17 @@ internal sealed partial class ReaderMediaSidebar
     internal void ToggleDetails()
     {
         RevealBars();
+        if (_isBottomDock && _horizontalStageInfo && CanExposeStageSections)
+        {
+            TopLevel.GetTopLevel(this)?.UpdateLayout();
+            _sections?.ToggleInfo();
+            if (_sectionLayout?.HorizontalInfoAvailable == true)
+            {
+                FactsFlyout.Hide();
+                InfoToggle.IsChecked = InfoVisible;
+                return;
+            }
+        }
         if (_sections != null && CanExposeStageSections && !_isBottomDock && SideStageAspect() is > 1.16)
         {
             ToggleInfoPanel();

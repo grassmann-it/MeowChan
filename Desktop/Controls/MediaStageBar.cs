@@ -53,13 +53,15 @@ internal sealed class MediaStageBar : Panel
     internal bool FocusLabel { get; set; }
     private Button? _colorButton;
     private MediaInfoSections? _details;
+    private Action? _toggleDetails;
     private Ellipse? _labelDot;
     private Ellipse? _compactLabelDot;
     private TextBlock? _tagCount, _colorCaption;
 
-    internal void AttachDetails(MediaInfoSections sections)
+    internal void AttachDetails(MediaInfoSections sections, Action? toggle = null)
     {
         _details = sections;
+        _toggleDetails = toggle ?? sections.ToggleInfo;
         if (RateAndTag is { } tags) AddTagIndicator(tags);
     }
 
@@ -595,7 +597,7 @@ internal sealed class MediaStageBar : Panel
                 ToggleType = MenuItemToggleType.CheckBox, IsChecked = _details.InfoVisible,
                 Icon = CommandBindings.NamedIcon("info")
             };
-            info.Click += (_, _) => { if (current()) _details.ToggleInfo(); };
+            info.Click += (_, _) => { if (current()) _toggleDetails?.Invoke(); };
             items.Add(info);
         }
         return items;

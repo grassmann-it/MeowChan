@@ -125,7 +125,7 @@ internal sealed partial class ReaderMediaSidebar
         _layout.Children.RemoveAt(index);
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
-        MediaStageLayout stage = sections ? PlaceStageSections(_bottomColumns, bar)
+        MediaStageLayout stage = sections ? PlaceStageSections(_bottomColumns, bar, horizontalInfo: true)
             : _sectionLayout = new MediaStageLayout(_bottomColumns, bar)
             {
                 Horizontal = _isBottomDock, PictureAspect = _keepInlineEditor ? SideStageAspect : null,

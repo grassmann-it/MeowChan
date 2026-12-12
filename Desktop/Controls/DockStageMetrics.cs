@@ -73,12 +73,18 @@ internal static class DockStageMetrics
 
     internal const double OverlayActionWidth = 320;
     internal const double StageHorizontalMinimumWidth = OverlayActionWidth + InfoColumnMinimum + WorkspaceMetrics.Space8;
+    internal const double StageHorizontalInfoMinimumHeight = SectionHeaderHeight + 2 * WorkspaceMetrics.InputHeight;
 
-    internal static double StagePictureWidth(double width, double height, int preferredWidth = 0)
+    internal static double HorizontalPictureWidth(double height, double? aspect) =>
+        height * (aspect is > 0 and < 0.9 ? 3d / 4 : 4d / 3);
+
+    internal static double StagePictureWidth(double width, double height, int preferredWidth = 0, double? aspect = null,
+        double automaticMinimum = MediaSectionPreferences.PictureWidthMinimum)
     {
         double maximum = System.Math.Max(0, width - InfoColumnMinimum - WorkspaceMetrics.Space8);
         return preferredWidth == MediaSectionPreferences.PictureWidthDefault
-            ? System.Math.Min(System.Math.Min(height * 4 / 3, width / 2), maximum)
+            ? System.Math.Clamp(HorizontalPictureWidth(height, aspect),
+                System.Math.Min(automaticMinimum, maximum), System.Math.Min(width / 2, maximum))
             : System.Math.Clamp(preferredWidth, System.Math.Min(MediaSectionPreferences.PictureWidthMinimum, maximum), maximum);
     }
 
