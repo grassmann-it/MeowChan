@@ -122,7 +122,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("Transparent", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderBrush"));
         Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
+        Assert.Equal("{DynamicResource Workspace.SelectionSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
         Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderThickness"));
         Assert.Equal("NoWrap", Setting("ListBox.inspector-recent-posts TextBlock.inspector-recent-meta", "TextWrapping"));
         Assert.Contains("):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected", File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml")));
