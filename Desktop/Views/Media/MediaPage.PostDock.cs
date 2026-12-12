@@ -263,7 +263,9 @@ public sealed partial class MediaPage
             || _panel?.IsStageSectionSource(source) == true && !dock.OwnsPostSource(source)) return false;
         if (dock.IsExpanded && dock.Replies.FoldReply()) { e.Handled = true; return true; }
         if (dock.IsExpanded) { e.Handled = true; TogglePanelPost(); return true; }
-        if (!dock.IsPostFocused && _panel?.IsKeyboardFocusWithin != true) return false;
+        // A collapsed post must not consume Escape from the picture in the tunnel.
+        // OnPageEscape ends focus mode before handing panel focus back to the grid.
+        if (!dock.IsPostFocused) return false;
         e.Handled = true;
         FocusGridNow();
         return true;
