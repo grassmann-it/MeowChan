@@ -95,11 +95,24 @@ internal sealed partial class GalleryViewer
             ToolTip.SetShowOnDisabled(button, action.Kind == TaggingCardKind.Back);
             _cardsGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
             Grid.SetColumn(button, i);
+            button.SizeChanged += (_, e) => FitCardCaption(button, e.NewSize.Width);
             button.Click += (_, _) => _ = ApplyCardAsync(action);
             _cardButtons.Add(button);
             _cardsGrid.Children.Add(button);
         }
         PresentCards();
+    }
+
+    private static void FitCardCaption(Button button, double width)
+    {
+        if (width <= 0 || button.Content is not StackPanel { Children: [Grid caption, _] }) return;
+        // At five cards beside a wide editor, padding and the icon alone can
+        // consume an entire column. Leave the key and a bounded caption visible.
+        bool narrow = width < 80;
+        caption.Children[0].IsVisible = !narrow;
+        caption.ColumnSpacing = narrow ? 0 : WorkspaceMetrics.Space4;
+        if (narrow) button.Padding = new Thickness(WorkspaceMetrics.Space4);
+        else button.ClearValue(Button.PaddingProperty);
     }
 
     // Labels, names and keys from the current language and the effective shortcuts (also after a language or shortcut change).
@@ -111,7 +124,8 @@ internal sealed partial class GalleryViewer
             TaggingCardAction action = _cards[i];
             bool back = action.Kind == TaggingCardKind.Back;
             TextBlock label = new() { Text = action.Label(),
-                TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+                TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold,
+                MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis };
             Control icon = CommandBindings.ButtonIcon(action.Icon, 16, label, byKey: true);
             Grid caption = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 4, Children = { icon, label } };
             Grid.SetColumn(label, 1);
@@ -122,6 +136,7 @@ internal sealed partial class GalleryViewer
             AutomationProperties.SetAccessibilityView(keycap, AccessibilityView.Raw);
             button.Content = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center, Children = { caption, keycap } };
+            FitCardCaption(button, button.Bounds.Width);
             AutomationProperties.SetAcceleratorKey(button, shortcut ?? string.Empty);
             if (!back)
             {

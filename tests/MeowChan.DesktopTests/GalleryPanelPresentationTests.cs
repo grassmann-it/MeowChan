@@ -386,10 +386,12 @@ public sealed class GalleryPanelPresentationTests
         {
             viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: overlayControls, OverlayPostContext: true));
             Assert.True(viewer.IsContextOverPicture);
-            using TaggingWalk walk = new(owner.Entries.Select(e => new TaggingWalkItem(e.EntryKey,
-                TagQueueKey.From(e.Key.Thread, e.Key.Directory, e.Key.AssetId, e.Post?.PostId, null, null, null),
-                e.Asset.OriginalFileName!)).ToArray(),
-                0, TagQueueSnapshot.Empty, new TaggingDecisionLogTests.FakeWriter());
+            TagQueueItem[] queued = owner.Entries.Select(entry =>
+                Assert.IsType<TagQueueItem>(TagQueueItem.From(entry, DateTimeOffset.UnixEpoch))).ToArray();
+            TagQueueSnapshot snapshot = new(1, 0, [], queued, TagQueueLoadState.Ready);
+            using TaggingWalk walk = new(owner.Entries.Select((entry, index) => new TaggingWalkItem(entry.EntryKey,
+                queued[index].Key, entry.Asset.OriginalFileName!)).ToArray(),
+                0, snapshot, new TaggingDecisionLogTests.FakeWriter());
             viewer.StartTaggingMode(walk, owner, focusTagField: false);
 
             foreach (bool cards in Modes)
@@ -416,7 +418,8 @@ public sealed class GalleryPanelPresentationTests
                     Assert.Equal(5, viewer.TaggingCardButtons.Count);
                     foreach (Button card in viewer.TaggingCardButtons)
                     {
-                        Assert.True(BoundsIn(viewer.TaggingStrip).Inflate(0.5).Contains(BoundsIn(card)));
+                        Assert.True(BoundsIn(viewer.TaggingStrip).Inflate(0.5).Contains(BoundsIn(card)),
+                            $"{card.Name} {BoundsIn(card)} outside {BoundsIn(viewer.TaggingStrip)}");
                         if (card.IsEffectivelyEnabled) AssertHit(card);
                     }
                 }
@@ -426,6 +429,7 @@ public sealed class GalleryPanelPresentationTests
                     Assert.Equal(done.Top, BoundsIn(viewer.TaggingBackButton).Top, 0.5);
                     Assert.Equal(done.Top, BoundsIn(viewer.TaggingSkipButton).Top, 0.5);
                     Assert.True(BoundsIn(viewer.TaggingProgressText).Top >= done.Bottom - 0.5);
+                    Assert.True(viewer.TaggingDoneButton.IsEffectivelyEnabled);
                     AssertHit(viewer.TaggingDoneButton);
                 }
             }
