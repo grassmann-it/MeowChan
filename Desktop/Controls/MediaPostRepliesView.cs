@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -15,6 +16,7 @@ using MeowChan.Gallery;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>The Mini-Reader's post rows and quote preview with a visit scoped to one open image post.</summary>
+[SuppressMessage("Design", "CA1001", Justification = "The view can reattach. Clear disposes the visit source and cancels the load on selection changes and visual detach. LoadAsync disposes its request source when the load ends.")]
 internal sealed class MediaPostRepliesView : Grid
 {
     internal const int FollowDelayMs = 120;
