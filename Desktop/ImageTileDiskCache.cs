@@ -129,8 +129,8 @@ internal static class ImageTileDiskCache
         {
             using MemoryStream encoded = new();
             bitmap.Save(encoded);
-            if (encoded.Length is 0 or > MaximumPngBytes) return;
-            Publish(path, encoded.ToArray());
+            if (encoded.TryGetBuffer(out ArraySegment<byte> png))
+                Publish(path, png.AsSpan());
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -139,7 +139,7 @@ internal static class ImageTileDiskCache
     }
 
     /// <summary>Writes <paramref name="png"/> atomically and trims (tests and <see cref="TrySave"/>).</summary>
-    internal static void Publish(string path, byte[] png)
+    internal static void Publish(string path, ReadOnlySpan<byte> png)
     {
         if (BudgetBytes == 0 || png.Length is 0 or > MaximumPngBytes) return;
         string directory = Path.GetDirectoryName(path)!;
@@ -222,12 +222,14 @@ internal static class ImageTileDiskCache
         catch (DirectoryNotFoundException) { return 0; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return bytes; }
 
+        targetBytes = Math.Max(0, targetBytes);
+        if (bytes <= targetBytes) return bytes;
         foreach ((string candidate, long length, _) in files.OrderBy(file => file.Written).ThenBy(file => file.Path, StringComparer.Ordinal))
         {
-            if (bytes <= Math.Max(0, targetBytes)) break;
             if (protectedPath != null && string.Equals(candidate, protectedPath, StringComparison.Ordinal)) continue;
             if (!TryDelete(candidate)) continue;
             bytes -= length;
+            if (bytes <= targetBytes) break;
         }
         return bytes;
     }

@@ -8,6 +8,7 @@ using SkiaSharp;
 namespace MeowChan.DesktopTests;
 
 /// <summary>P53-PERF-V10: shared decodes, memory admission and the lifetimes of decoded previews.</summary>
+[Collection("Avalonia global state")]
 public sealed class PreviewCacheAndDecodeLifetimeTests
 {
     private sealed class Preview(long bytes = 1) : IDisposable
@@ -297,6 +298,44 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     }
 
     [Fact]
+    public void SavingATileWritesOnlyTheEncodedPngDespiteSpareBufferCapacity()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using TempDirectory temp = new();
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        string path = Path.Combine(temp.Path, "tile.png");
+        using MemoryStream source = new(Png(16, 16));
+        using Avalonia.Media.Imaging.Bitmap bitmap = new(source);
+        using MemoryStream expected = new();
+        bitmap.Save(expected);
+        Assert.True(expected.Capacity > expected.Length);
+
+        ImageTileDiskCache.TrySave(path, bitmap);
+
+        Assert.Equal(expected.ToArray(), File.ReadAllBytes(path));
+        Assert.Empty(Directory.EnumerateFiles(temp.Path, ".tile-*.tmp"));
+    }
+
+    [Fact]
+    public void TrimmingAtTheTargetStillRemovesStaleTemporaryFiles()
+    {
+        using TempDirectory temp = new();
+        byte[] png = Png(16, 16);
+        string tile = Path.Combine(temp.Path, "tile.png");
+        string stale = Path.Combine(temp.Path, ".tile-old.tmp");
+        string recent = Path.Combine(temp.Path, ".tile-new.tmp");
+        File.WriteAllBytes(tile, png);
+        File.WriteAllBytes(stale, png);
+        File.WriteAllBytes(recent, png);
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-2));
+
+        Assert.Equal(png.LongLength, ImageTileDiskCache.Trim(temp.Path, png.Length, protectedPath: null));
+        Assert.True(File.Exists(tile));
+        Assert.True(File.Exists(recent));
+        Assert.False(File.Exists(stale));
+    }
+
+    [Fact]
     public async Task AStoredTileIsReadBackAndADamagedOneIsDeleted()
     {
         using TempDirectory temp = new();
@@ -335,6 +374,25 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.True(refreshed > old.AddDays(1));
         Assert.Equal(png, await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
         Assert.Equal(refreshed, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
+    public void PublishingIntoAFullCacheKeepsTheNewTile()
+    {
+        using TempDirectory temp = new();
+        string old = Path.Combine(temp.Path, "old.png");
+        string published = Path.Combine(temp.Path, "new.png");
+        byte[] png = Png(16, 16);
+        ImageTileDiskCache.Configure(1);
+        try
+        {
+            using (FileStream file = File.Create(old)) file.SetLength(ImageTileDiskCache.BudgetBytes);
+            File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddMinutes(1)); // the published tile sorts first
+            ImageTileDiskCache.Publish(published, png);
+            Assert.False(File.Exists(old));
+            Assert.Equal(png, File.ReadAllBytes(published));
+        }
+        finally { ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault); }
     }
 
     [Fact]
