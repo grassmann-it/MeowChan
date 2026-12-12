@@ -510,19 +510,22 @@
                                                             </ControlTemplate>
                                                         </Setter>
                                                     </Style>
+                                                    <!-- Border + padding always totals 5,2,3,2. Draw the accent
+                                                         and keyboard focus inside that space. -->
                                                     <Style Selector="ListBoxItem">
                                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Edge}" />
-                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
+                                                        <Setter Property="BorderThickness" Value="1" />
                                                         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
                                                         <Setter Property="Margin" Value="8,4" />
-                                                        <Setter Property="Padding" Value="2,0" />
+                                                        <Setter Property="Padding" Value="{DynamicResource Workspace.Reader.CardPadding}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Edge}" />
-                                                        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
+                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="Padding" Value="{DynamicResource Workspace.Reader.CardPadding}" />
                                                         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Card}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
@@ -569,11 +572,13 @@
                                                         <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
                                                         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
+                                                        <Setter Property="Padding" Value="{DynamicResource Workspace.Reader.SelectedCardPadding}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
                                                         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
+                                                        <Setter Property="Padding" Value="{DynamicResource Workspace.Reader.SelectedCardPadding}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Selected}" />
@@ -587,6 +592,7 @@
                                                     <Style Selector="ListBoxItem:focus-visible /template/ ContentPresenter">
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Link}" />
                                                         <Setter Property="BorderThickness" Value="3,2,2,2" />
+                                                        <Setter Property="Padding" Value="{DynamicResource Workspace.Reader.FocusedCardPadding}" />
                                                     </Style>
                                                     <Style Selector="Button.reader-post-number">
                                                         <Setter Property="HorizontalAlignment" Value="Left" />

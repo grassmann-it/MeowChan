@@ -3732,6 +3732,21 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Button replyButton = Assert.Single(replies.Children.OfType<Button>());
             Assert.Equal("103", replyButton.Tag);
 
+            Grid summary = Assert.IsType<Grid>(Part<InlineLinkText>(postRow, "RecentPostNumber").Parent);
+            Grid reply = Assert.IsType<Grid>(Assert.IsType<StackPanel>(replyButton.Content).Children[0]);
+            foreach (Grid header in new[] { summary, reply })
+            {
+                TextBlock number = Assert.IsAssignableFrom<TextBlock>(header.Children[0]);
+                TextBlock author = Assert.IsType<TextBlock>(header.Children[1]);
+                TextBlock date = Assert.IsType<TextBlock>(header.Children[2]);
+                Assert.True(number.Bounds.Right <= author.Bounds.Left && author.Bounds.Right <= date.Bounds.Left);
+                Assert.True(date.Bounds.Right <= header.Bounds.Width + 1);
+                Assert.Single(date.TextLayout.TextLines);
+                Assert.False(date.TextLayout.TextLines[0].HasCollapsed);
+                Assert.False(string.IsNullOrEmpty(ToolTip.GetTip(date) as string));
+                Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, author.TextTrimming);
+            }
+
             // Opening an inline answer folds on the first Escape before the next Escape returns to the stage.
             Assert.IsType<MenuItem>(Assert.Single(replyButton.ContextMenu!.Items)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Border nested = Part<Border>(postRow, "RecentPostNested");
