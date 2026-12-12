@@ -2237,7 +2237,7 @@ public partial class DownloadQueue : IAsyncDisposable
     /// This never fails or delays the download: a problem is logged and the tags simply stay where they were.
     /// Hands the media tags over to the keys this commit newly bound (from the manifest the commit already held),
     /// and once per thread and session completes any hand-over a stop between an earlier commit and its tag write
-    /// may have lost. Failure only logs: the next start reconciles again.
+    /// may have lost. A failed write is retried by reconciliation on the next completion.
     /// </summary>
     private async Task CarryMediaTagsAsync(DownloadItem item, MediaCommitResult? committed, ProfileAdmissionToken? admission)
     {
@@ -2259,7 +2259,7 @@ public partial class DownloadQueue : IAsyncDisposable
         completed &= await CarryAsync(persons: true).ConfigureAwait(false);
         // A failed hand-over stays restartable: the next completion of this thread reconciles again (the chain
         // reconcile also recovers lost commit-time hand-overs). A process stop reconciles at the next start.
-        if (!completed && reconcile) _tagReconciledThreads.TryRemove(thread, out _);
+        if (!completed) _tagReconciledThreads.TryRemove(thread, out _);
 
         async Task<bool> CarryAsync(bool persons)
         {
