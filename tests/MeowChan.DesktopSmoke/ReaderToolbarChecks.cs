@@ -115,7 +115,7 @@ internal static class ReaderToolbarChecks
             await CheckResizeStabilityAsync(page, window);
             await CheckSidebarCollapseOnResizeAsync(page, window);
             await CheckReaderToolsAsync(page, window);
-            Console.WriteLine("SMOKE reader-toolbar-right-edge: Full screen precedes Media with the thread list shown, hidden or unavailable, including the detached reader and a wide media sidebar.");
+            Console.WriteLine("SMOKE reader-toolbar-right-edge: Full screen and View precede the sidebar switches with the thread list shown, hidden or unavailable, including the detached reader and a wide media sidebar.");
             await SizeAsync(page, window, "Advanced", 1380);
             ActionToolBar bar = Bar(page);
             Require(Named(page, "ArchiveThreadListToggle").IsVisible && !Named(page, "ArchiveReadPosts").IsVisible,
@@ -123,8 +123,8 @@ internal static class ReaderToolbarChecks
             CheckSeparators(bar, Named(page, "ArchiveOpenGallery"), () => "detached Reader at 1380");
             string headerState = "sidebar hidden";
             await Program.WaitUntilAsync(() => page.MediaSidebar is { IsEffectivelyVisible: true } sidebar
-                && ReaderMediaSidebarChecks.HeaderControlsReachable(sidebar, out headerState),
-                () => "The detached reader's media header controls are missing their top inset or are unreachable. " + headerState);
+                && ReaderMediaSidebarChecks.HeaderControlsReachable(sidebar, out headerState, page.FindControl<Control>("ReaderHeaderBar")!),
+                () => "The detached reader's media header controls are misaligned or unreachable. " + headerState);
             await CaptureThemesAsync(window, "smoke-reader-toolbar-detached-1380-advanced");
         }
         finally
@@ -520,6 +520,7 @@ internal static class ReaderToolbarChecks
             SmokeActionClick.Execute(Named(page, "ArchiveOpenGallery"));
             await Program.WaitUntilAsync(() => galleryHost.IsVisible && galleryHost.Content is GalleryViewer,
                 () => "Gallery did not open from the large reader's toolbar.");
+            await GalleryViewerChecksAccess.WaitForLayoutAsync(window);
             GalleryViewerChecksAccess.Click((GalleryViewer)galleryHost.Content!, "GalleryClose");
             await Program.WaitUntilAsync(() => !galleryHost.IsVisible && host.IsVisible && OnReadingPost(),
                 () => "Leaving the gallery did not return to the exact post in the large reader.");
@@ -571,6 +572,7 @@ internal static class ReaderToolbarChecks
         ReaderMediaPreferences preferences = page.ReaderMedia;
         Button threads = Named(page, "ArchiveThreadListToggle");
         Control list = page.FindControl<Control>("ArchiveListPane")!;
+        bool largeList = page.ReaderLargeThreadListShownPreference;
         try
         {
             page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarAlways = true, SidebarRight = true, SidebarWidth = 800 });
@@ -590,6 +592,8 @@ internal static class ReaderToolbarChecks
             // Both sidebars reduce the reader's measured width before detaching it into a larger host.
             Require(page.IsMediaSidebarShown && list.IsEffectivelyVisible && OnBar(Bar(page), Named(page, "ReaderFindOpen")),
                 "The reduced embedded Reader did not keep Find reachable alongside both sidebars.");
+            // The detached reader has its own opt-in for the thread list.
+            page.ReaderLargeThreadListShownPreference = true;
             window.Content = page.DetachReader();
             foreach (double width in new[] { 1920d, 760d, 1920d })
             {
@@ -597,7 +601,7 @@ internal static class ReaderToolbarChecks
                 Require(Named(page, "ArchiveThreadListToggle").IsVisible == (width == 1920d)
                     && list.IsEffectivelyVisible == (width == 1920d)
                     && page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom == (width != 1920d),
-                    $"Unexpected sidebar placement or Threads switch visibility in the detached Reader at {width} DIP.");
+                    $"Unexpected sidebar placement or Threads switch visibility in the detached Reader at {width} DIP. Threads {threads.IsVisible}, list {list.IsEffectivelyVisible}, sidebar {page.IsMediaSidebarShown}, bottom {page.IsMediaSidebarAtBottom}.");
                 CheckRightEdge(page, $"detached Reader at {width} DIP");
             }
             Program.CaptureWindow(window, "smoke-reader-toolbar-detached-1920-media-right.png");
@@ -605,6 +609,7 @@ internal static class ReaderToolbarChecks
         finally
         {
             page.ArchiveThreadListHiddenPreference = false;
+            page.ReaderLargeThreadListShownPreference = largeList;
             page.ApplyReaderMediaPreferences(preferences);
         }
     }
@@ -623,12 +628,14 @@ internal static class ReaderToolbarChecks
             && Equals(ToolTip.GetTip(fullscreen), tip) && AutomationProperties.GetHelpText(fullscreen) == tip,
             $"Full screen must stay square and retain its icon, accessible name and shortcut at {context}.");
         ActionToolBarPanel panel = PanelOf(bar, fullscreen);
-        Require(media.Parent is SidebarToggleGroup group && panel.Children.Contains(group)
-            && Math.Abs(group.Bounds.Left - fullscreen.Bounds.Right - ActionToolBarPanel.ItemGap) <= 1
+        Button view = Named(page, "ReaderSettingsOpen");
+        Require(media.Parent is SidebarToggleGroup group && panel.Children.Contains(group) && OnBar(bar, view)
+            && Math.Abs(view.Bounds.Left - fullscreen.Bounds.Right - ActionToolBarPanel.ItemGap) <= 1
+            && Math.Abs(group.Bounds.Left - view.Bounds.Right - ActionToolBarPanel.ItemGap) <= 1
             && Math.Abs(group.Bounds.Center.Y - fullscreen.Bounds.Center.Y) <= 1
             && media.TranslatePoint(new Point(media.Bounds.Width, 0), bar) is { } edge
             && Math.Abs(edge.X - bar.Bounds.Width) <= 1,
-            $"Full screen must immediately precede the sidebar group and Media must end the row at {context}. "
+            $"Full screen and View must immediately precede the sidebar group and Media must end the row at {context}. "
             + $"Toolbar: {string.Join(", ", panel.Children.Where(item => item.IsVisible).Select(item => $"{item.Name} {item.Bounds}"))}.");
         Button threads = Named(page, "ArchiveThreadListToggle");
         Require(ReferenceEquals(threads.Parent, media.Parent) && (!threads.IsVisible
@@ -1027,11 +1034,20 @@ internal static class ReaderToolbarChecks
         PageHeader tabRow = (PageHeader)tabs.Parent!;
         Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
         Rect titleBox = new(title.TranslatePoint(default, header)!.Value, title.Bounds.Size);
+        Control favorite = page.FindControl<Control>("ArchiveReaderTitleFavorite")!;
+        double start = tabRow.TranslatePoint(default, header)!.Value.X;
+        if (favorite.IsEffectivelyVisible)
+        {
+            Rect heart = new(favorite.TranslatePoint(default, header)!.Value, favorite.Bounds.Size);
+            Require(Math.Abs(heart.Left - start) <= 1 && Math.Abs(heart.Width - 24) <= 1,
+                $"Reader favorite {heart} did not start at {start}.");
+            start = heart.Right + WorkspaceMetrics.Space4;
+        }
         Require(tabs.IsEffectivelyVisible && tabBox.Width > 0 && tabBox.Height > 0 && tabBox.Top >= 0
             && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1
-            && Math.Abs(titleBox.Left - tabRow.TranslatePoint(default, header)!.Value.X) <= 1
+            && Math.Abs(titleBox.Left - start) <= 1
             && (tabRow.IsStacked ? titleBox.Bottom <= tabBox.Top : titleBox.Right <= tabBox.Left + 1),
-            "The Reader title and tabs did not reach their respective edges.");
+            $"Reader title {titleBox} and tabs {tabBox} did not reach edges {start} and {header.Bounds.Width}.");
         return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
             page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
     }
