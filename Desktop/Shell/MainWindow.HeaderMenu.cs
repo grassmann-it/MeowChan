@@ -115,21 +115,32 @@ public partial class MainWindow
     {
         string normalized = IoStatsDisplay.NormalizeHeaderGraph(value);
         string previous = _config.StatsHeaderGraph;
-        if (_isClosing || normalized == previous) return;
-        _config.StatsHeaderGraph = normalized;
-        ApplyHeaderGraphMode();
+        if (_isClosing || _headerElementSavePending || WorkspaceCommandBusy || normalized == previous) return;
+        _headerElementSavePending = true;
         try
         {
-            await _session.SaveViewPreferencesAsync(config => config.StatsHeaderGraph = normalized);
-            _settingsEditor?.RefreshConfirmedStatsHeaderGraph();
-        }
-        catch (Exception error)
-        {
-            Log.Error(error, "Could not save the header graph arrangement.");
-            _config.StatsHeaderGraph = previous;
+            _config.StatsHeaderGraph = normalized;
             ApplyHeaderGraphMode();
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)), NotificationType.Error, operation: "preferences.appearance");
+            try
+            {
+                await _session.SaveViewPreferencesAsync(config => config.StatsHeaderGraph = normalized);
+            }
+            catch (Exception error)
+            {
+                Log.Error(error, "Could not save the header graph arrangement.");
+                _config.StatsHeaderGraph = previous;
+                if (_isClosing) return;
+                ApplyHeaderGraphMode();
+                ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
+                    NotificationType.Error, operation: "preferences.appearance");
+                return;
+            }
+
+            if (_isClosing) return;
+            try { _settingsEditor?.RefreshConfirmedStatsHeaderGraph(); }
+            catch (Exception error) { Log.Warning(error, "Could not refresh the saved header graph arrangement in settings."); }
         }
+        finally { _headerElementSavePending = false; }
     }
 
     /// <summary>The settings page, scrolled to the "Header graph" row of the statistics block.</summary>
