@@ -165,6 +165,7 @@ public sealed class WorkspacePaneCycleTests
             ArchivePage archive = window.ArchivePage;
             archive.ArchiveLayoutPreference = "List";
             archive.ArchiveThreadListHiddenPreference = false;
+            archive.ReaderLargeThreadListShownPreference = true;
             ListBox threads = Assert.IsAssignableFrom<ListBox>(archive.ThreadListFocusTarget);
             await BooruTestSupport.WaitAsync(() =>
             {
