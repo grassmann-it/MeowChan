@@ -1240,6 +1240,24 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         });
     }
 
+    [Theory]
+    [InlineData(960)]
+    [InlineData(1380)]
+    [InlineData(1920)]
+    public void ViewButtonAlignsWithTheDownloadsDetailsToggle(int width) => RunWithGrid(fixture =>
+    {
+        BooruReviewTestPlatform.Resize(fixture.Window, width);
+        fixture.Layout();
+        Button view = fixture.Find<Button>("DownloadsColumnsButton");
+        Button details = fixture.Find<Button>("DetailsToggleButton");
+        Assert.True(view.IsEffectivelyVisible && details.IsEffectivelyVisible);
+        Assert.InRange(view.Bounds.Height, 31, 33);
+        Assert.InRange(Math.Abs(view.Bounds.Height - details.Bounds.Height), 0, 1);
+        Point Center(Control control) => control.TranslatePoint(new Rect(control.Bounds.Size).Center, fixture.Window)!.Value;
+        Assert.InRange(Math.Abs(Center(view).Y - Center(details).Y), 0, 1);
+        return Task.CompletedTask;
+    });
+
     private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, string workspaceMode = "Advanced", string language = "en",
         bool? macOS = null) =>
         Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), workspaceMode, language, macOS: macOS);

@@ -4711,7 +4711,7 @@
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.view-trigger">
-        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="8,0" />
     </Style>
     <Style Selector="ToggleButton.view-choice">
