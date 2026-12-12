@@ -80,6 +80,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             + AdaptiveMediaDockRules.GripHeight
             + AdaptiveMediaDockRules.BottomHeightMinimum; // 296 + 8 + 160 = 464
 
+        Assert.Equal(464, nominalHeight);
         Assert.Equal(464, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: null));
         Assert.Equal(448, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: true));
         Assert.Equal(480, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false));
@@ -565,14 +566,14 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Grid body = Assert.IsType<Grid>(page.TagSidebar.Parent);
                 Point start = new(12, 12);
 
-                DragDock(window, body, header, PanelDragEdge.Right, includeBottom: false, localStart: start);
+                DragDock(window, body, header, PanelDragEdge.Right, includeBottom: true, localStart: start);
                 Assert.Equal(MediaTagListSide.Right, saved[^1].TagListSide);
                 Assert.Equal(MediaPanelSide.Left, saved[^1].PanelSide);
                 Assert.Equal(360, saved[^1].TagListWidth);
                 Assert.Equal(480, saved[^1].PanelWidth);
 
                 Settle(window, 1920, 900);
-                DragDock(window, body, header, PanelDragEdge.Left, includeBottom: false, localStart: start);
+                DragDock(window, body, header, PanelDragEdge.Left, includeBottom: true, localStart: start);
                 Assert.Equal(MediaTagListSide.Left, saved[^1].TagListSide);
                 Assert.Equal(MediaPanelSide.Left, saved[^1].PanelSide);
                 Assert.Equal(0, page.Grid.SelectedIndex);
@@ -1560,7 +1561,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                         Rect dock = InWindow(sidebar);
                         Assert.True(dock.Bottom <= InWindow(toolbar).Top);
                         var list = page.FindControl<Grid>("ArchiveListPane")!;
-                        if (list.IsEffectivelyVisible) Assert.True(dock.Bottom <= InWindow(list).Top);
+                        if (list.IsEffectivelyVisible)
+                            Assert.True(dock.Bottom <= InWindow(list).Top, $"Dock {dock}, list {InWindow(list)}, margin {list.Margin}");
                         CheckEndActions(window, toolbar.DirectHost!);
                     }
                     Assert.Equal(edge == PanelDragEdge.Bottom, page.IsMediaSidebarAtBottom);
@@ -2277,6 +2279,18 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         BooruComponentDispatcher.DrainJobs();
         Point start = Assert.IsType<Point>(grip.TranslatePoint(localStart ?? new Rect(grip.Bounds.Size).Center, window));
+        // At compact widths a header action may occupy the midpoint. PanelDockDrag
+        // reserves buttons and text boxes for clicks. Find a free part of the same row.
+        bool Free(Point point) => window.InputHitTest(point) is Visual visual
+            && visual.GetSelfAndVisualAncestors().Contains(grip)
+            && WorkspaceDrag.Part<Button>(visual, grip) == null
+            && WorkspaceDrag.Part<TextBox>(visual, grip) == null;
+        if (localStart == null && !Free(start))
+        {
+            Point origin = Assert.IsType<Point>(grip.TranslatePoint(default, window));
+            start = Enumerable.Range(1, (int)(grip.Bounds.Width / 4))
+                .Select(i => origin + new Vector(i * 4, grip.Bounds.Height / 2)).First(Free);
+        }
         Point local = nearTop && edge != PanelDragEdge.Bottom
             ? new Point(edge switch
             {
@@ -2418,7 +2432,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect dock = In(panel), tools = In(header), tags = In(page.TagSidebar);
                 Assert.Same(panelParent, panel.GetVisualParent());
-                Assert.InRange(dock.Top, 0, 1);
+                double inset = MeowChan.Desktop.Theming.DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.SpacePageInset;
+                Assert.Equal(inset, panel.Margin.Top);
+                Assert.InRange(Math.Abs(dock.Top - inset), 0, 1);
                 Assert.True(dock.Bottom <= tools.Top + 1, $"{dock} above {tools}");
                 Assert.True(dock.Bottom <= tags.Top + 1, $"{dock} above {tags}");
                 Assert.True(dock.Width >= tools.Width + tags.Width, "The top dock spans the tag list and the grid.");
