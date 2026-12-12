@@ -135,12 +135,27 @@ public partial class MainWindow
         var columns = ThreadsDataGrid.Columns;
         static bool Counter(DataGridColumn column) =>
             column.SortMemberPath is nameof(ThreadRow.Queued) or nameof(ThreadRow.Active);
+        DataGridColumn? autoStatus = null;
         foreach (var column in columns.Where(c => c.IsVisible && !Counter(c)))
         {
+            if (column.SortMemberPath == nameof(ThreadRow.Status) && column.Width.IsAuto && _statusWidthPaused != null)
+            {
+                autoStatus = column;
+                continue;
+            }
             double required = column.Width.IsStar ? column.MinWidth :
                 column.Width.IsAbsolute ? column.Width.Value :
                 column.SortMemberPath == nameof(ThreadRow.Status) ? column.MaxWidth : column.ActualWidth;
             room -= Math.Max(column.MinWidth, required);
+        }
+        if (autoStatus != null)
+        {
+            // In a narrow split shorten the status, never a transfer count.
+            double maximum = Math.Clamp(room, _statusMinimum, _statusMaximum);
+            if (maximum > autoStatus.MaxWidth) autoStatus.MaxWidth = maximum;
+            autoStatus.MinWidth = Math.Min(_pausedStatusWidth, maximum);
+            autoStatus.MaxWidth = maximum;
+            room -= maximum;
         }
         foreach (var column in columns.Where(Counter).OrderBy(c => c.DisplayIndex))
         {

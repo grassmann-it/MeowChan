@@ -118,6 +118,17 @@ public sealed class DownloadsLayoutPolishTests
                 text => text.IsEffectivelyVisible && text.Classes.Contains("downloads-status-text"));
             Assert.Contains(Texts.T("work.paused"), label.Text);
             Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
+            DataGrid grid = fixture.Threads;
+            var transfer = grid.Columns.Single(c => c.SortMemberPath == "Completion");
+            var status = grid.Columns.Single(c => c.SortMemberPath == "Status");
+            double fullMinimum = status.MinWidth;
+            grid.Width = 780;
+            fixture.Layout();
+            var cell = Assert.IsAssignableFrom<Control>(transfer.GetCellContent(Assert.Single(fixture.Window.VisibleThreads)));
+            Assert.InRange(cell.TranslatePoint(new Point(cell.Bounds.Width, 0), grid)!.Value.X, 1, grid.Bounds.Width);
+            grid.ClearValue(Control.WidthProperty);
+            fixture.Layout();
+            Assert.Equal(fullMinimum, status.MinWidth);
             return Task.CompletedTask;
         }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
 
