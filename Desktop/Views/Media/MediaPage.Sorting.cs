@@ -3,6 +3,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -27,6 +30,35 @@ public sealed partial class MediaPage
 
     internal MediaLibrarySortDirection SortDirection => _sortDirectionValue;
     internal Button SortDirectionButton => _sortDirection;
+
+    internal bool CanSort => !_lifetime.IsCancellationRequested && _headerBody.IsVisible
+        && _toolbar is { IsEffectivelyVisible: true } && _sort.IsEffectivelyEnabled;
+    internal bool CanShuffle => CanSort && Sort == MediaLibrarySort.Random && _shuffle.IsEffectivelyEnabled;
+
+    internal void OpenSortByShortcut()
+    {
+        if (!CanSort) return;
+        if (_sort.IsEffectivelyVisible)
+        {
+            CommandBindings.InvokeAction(_sort);
+            return;
+        }
+        if (!_more.IsEffectivelyVisible || _more.Flyout is not MenuFlyout menu) return;
+        menu.ShowAt(_more);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!menu.IsOpen || !CanSort) return;
+            MenuItem? item = _headerMenuSources.FirstOrDefault(pair => pair.Value == _sort).Key;
+            if (item == null || !item.Focus(NavigationMethod.Directional)) return;
+            item.IsSubMenuOpen = true;
+            item.Items.OfType<MenuItem>().FirstOrDefault(entry => entry.IsChecked == true)?.Focus(NavigationMethod.Directional);
+        }, DispatcherPriority.Input);
+    }
+
+    internal void ShuffleByShortcut()
+    {
+        if (CanShuffle) CommandBindings.InvokeAction(_shuffle);
+    }
 
     private MediaLibrarySort _selectedSort = MediaSortPreference.DefaultSort;
     private MediaLibrarySort SelectedSort => _selectedSort;
@@ -135,10 +167,47 @@ public sealed partial class MediaPage
             return;
         }
 
-        bool descending = MediaLibraryView.IsDescendingByDefault(sort);
-        if (_sortDirectionValue == MediaLibrarySortDirection.Reversed) descending = !descending;
+        bool descending = SortDescending;
         string key = descending ? "media.sort.direction.descending" : "media.sort.direction.ascending";
         ShowSortIcon(descending ? "arrow-down" : "arrow-up", Texts.T(key), Texts.T(key));
+    }
+
+    private bool SortDescending => MediaLibraryView.IsDescendingByDefault(Sort) != (_sortDirectionValue == MediaLibrarySortDirection.Reversed);
+
+    private MenuItem SortSubmenu()
+    {
+        MenuItem menu = new() { Name = "MediaSortSubmenu", IsEnabled = CanSort };
+        CommandBindings.Apply(menu, "media.sort", () => _scopedAlbum is null ? null : Texts.T("media.sort.direction.album"));
+        AutomationProperties.SetAutomationId(menu, menu.Name);
+        foreach (SortChoice choice in _sort.Items.OfType<SortChoice>())
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = choice.Label, ToggleType = MenuItemToggleType.Radio, GroupName = "MediaSort",
+                IsChecked = choice.Value == VisibleSort(Sort),
+                Command = new DelegateCommand(() => _sort.SelectedItem = choice, () => CanSort)
+            });
+        }
+        if (MediaLibraryView.HasDirection(Sort))
+        {
+            menu.Items.Add(new Separator());
+            AddDirection(false, "media.sort.direction.ascending");
+            AddDirection(true, "media.sort.direction.descending");
+        }
+        return menu;
+
+        void AddDirection(bool descending, string label)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = Texts.T(label), ToggleType = MenuItemToggleType.Radio, GroupName = "MediaSortDirection",
+                IsChecked = descending == SortDescending,
+                Command = new DelegateCommand(() =>
+                {
+                    if (descending != SortDescending) CommandBindings.InvokeAction(_sortDirection);
+                }, () => CanSort && _sortDirection.IsEnabled)
+            });
+        }
     }
 
     // P6: a drawn catalog arrow in the icon-only button (the glyph arrows draw differently on every platform). The icon is created when

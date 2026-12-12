@@ -238,7 +238,7 @@ public sealed partial class MediaPage
         // An empty library keeps the way to the managed images on the row: the page menu is all that is left beside it.
         WorkViewGate.Apply(_managedImages, view, stateVisible: _openManagedImages != null, nonDefaultState: !_headerBody.IsVisible);
         WorkViewGate.Apply(_openTrash, view, stateVisible: _showTrash != null);
-        WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
+        WorkViewGate.Apply(_shuffle, view, stateVisible: _headerBody.IsVisible && _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
         WorkViewGate.Apply(_sizeOverviewTool, view);
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
@@ -275,7 +275,8 @@ public sealed partial class MediaPage
 
     internal void ApplyToolbarLayouts() => RefreshWorkView();
 
-    private List<Control> HeaderOverflow() => CustomizableHeaderTools().Where(WorkViewGate.HiddenByView)
+    private List<Control> HeaderOverflow() => CustomizableHeaderTools().Append(_sort)
+        .Where(control => control == _sort ? _headerBody.IsVisible && _toolbarOrder is { IsVisible: false } : WorkViewGate.HiddenByView(control))
         .OrderBy(HeaderMoreGroup).ThenBy(control => ToolbarCustomization.OrderOf(WorkViewElement.GetId(control)!)).ToList();
 
     private bool HasHeaderOverflow => HasLocalPreviewSessionItem || HeaderOverflow().Count > 0;
@@ -312,7 +313,7 @@ public sealed partial class MediaPage
         "media.toolbar.collections" or "media.toolbar.albums" or "media.toolbar.queue-walk"
             or "media.toolbar.tagging-page" or "media.toolbar.booru" => 0,
         "media.toolbar.tag-all" or "media.toolbar.stamp-all" or "media.toolbar.export-all" or "media.toolbar.queue-all" => 1,
-        "media.toolbar.layout" or "media.toolbar.focus" or "media.toolbar.shuffle" => 3,
+        "media.sort" or "media.toolbar.layout" or "media.toolbar.focus" or "media.toolbar.shuffle" => 3,
         _ => 2
     };
 
@@ -365,6 +366,7 @@ public sealed partial class MediaPage
             string? bulkLabelKey = groupHeader ? BulkToolbarLabelKey(id) : null;
             // A customized View button opens the same flyout from the overflow action.
             if (ReferenceEquals(control, _layoutButton)) { AddItem(LayoutSubmenu(), control); continue; }
+            if (control == _sort) { AddItem(SortSubmenu(), control); continue; }
             if (control is Button button && SelectionOrPageCommand(control, entry) is { } commandId)
             {
                 string Label() => bulkLabelKey != null ? Texts.T(bulkLabelKey)

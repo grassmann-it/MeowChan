@@ -241,8 +241,8 @@ public sealed partial class MediaPage
         double room = _toolbarWidth;
         room -= NaturalWidth(_viewTools);
         if (!_mediaTitleQuery.IsVisible || _toolbarOrder is not { } order || _toolbarQuery is not { } query) return room;
-        room -= GroupWidth(order) + _mediaTitleBar.Spacing;
-        return room - MediaToolbarLayout.SearchMinWidth - NaturalWidth(query) - ToolbarGap;
+        if (order.IsVisible) room -= GroupWidth(order) + ToolbarGap;
+        return room - MediaToolbarLayout.SearchMinWidth - NaturalWidth(query) - _mediaTitleBar.Spacing;
     }
 
     private double HeaderActionsRoom(double headerWidth, bool menu) =>
@@ -268,6 +268,13 @@ public sealed partial class MediaPage
             if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
+            // Only the page menu must still fit beside the compact order group. Other actions can overflow.
+            if (HeaderRoom() < MenuButtonWidth(_more))
+            {
+                _sort.IsDropDownOpen = false;
+                order.IsVisible = false;
+                _shuffle.IsVisible = false;
+            }
         }
         ApplyToolbarAlignment();
     }
@@ -380,6 +387,8 @@ public sealed partial class MediaPage
             return _headerMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value;
         if (_more.IsKeyboardFocusWithin) return _headerResizeFocus;
         if (_layoutFlyout.IsOpen && ReferenceEquals(_layoutFlyout.Target, _layoutButton)) return _layoutButton;
+        if (_sort.IsKeyboardFocusWithin || _sort.IsDropDownOpen) return _sort;
+        if (_sortDirection.IsKeyboardFocusWithin) return _sortDirection;
         return CustomizableHeaderTools().FirstOrDefault(tool => tool.IsKeyboardFocusWithin);
     }
 
@@ -400,7 +409,7 @@ public sealed partial class MediaPage
                 _more.Focus(method);
             _headerResizeFocus = null;
         }
-        else if (items.Contains(action) && _more.Focus(method))
+        else if (items.Contains(action == _sortDirection ? _sort : action) && _more.Focus(method))
             _headerResizeFocus = action;
         else if (!_filters.IsEffectivelyVisible || !_filters.Focus(method))
             FocusGrid(method: method);

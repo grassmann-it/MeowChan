@@ -15,7 +15,7 @@ public static partial class WorkViewPolicy
         // Header: finding, ordering and the filter toggle (with its badge) are the page's job in every view.
         Same("media.search", WorkViewPage.Media, WorkViewKind.Element, Required, "input.focus-media-search"),
         Same("media.filter.toggle", WorkViewPage.Media, WorkViewKind.Element, Required),
-        Same("media.sort", WorkViewPage.Media, WorkViewKind.Element, Required),
+        Same("media.sort", WorkViewPage.Media, WorkViewKind.Element, Required, "media.sort"),
         new("media.toolbar.collections", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 8),
         new("media.toolbar.albums", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 9),
         // The "More" (⋯) button itself: shown whenever the view keeps something under it.
@@ -26,7 +26,7 @@ public static partial class WorkViewPolicy
         // Library upkeep like the recycle bin and the media folders beside it: an entry of the page menu, placeable on the row by the person.
         new("media.toolbar.managed-images", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 43),
         new("media.toolbar.trash", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 45),
-        new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 62),
+        new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, "media.shuffle", OverflowOrder: 62),
         // Tag list and Media sidebar share one group. Layout becomes a submenu when the row runs short.
         new("media.toolbar.tag-list", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 3),
         new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 60),

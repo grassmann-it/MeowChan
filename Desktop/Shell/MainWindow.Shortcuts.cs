@@ -143,6 +143,11 @@ public partial class MainWindow
     {
         if (_shortcutRouter == null || _mediaPage is not { } media || _mediaCommandsRegistered) return;
         _mediaCommandsRegistered = true;
+        bool MediaActive() => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.sort", media, MediaActive,
+            () => media.CanSort, media.OpenSortByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.shuffle", media, MediaActive,
+            () => media.CanShuffle, media.ShuffleByShortcut, Priority: 100));
         _shortcutRouter.RegisterOwned(new CommandRegistration("media.tags.edit", media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.SelectedTiles.Count > 0, () => _ = media.EditTagsByShortcutAsync(), Priority: 100));
