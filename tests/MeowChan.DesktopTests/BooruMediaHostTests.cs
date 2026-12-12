@@ -11,6 +11,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Tests.Shared;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -163,7 +164,7 @@ public sealed class BooruMediaHostTests : IDisposable
             }.SaveConfig(temp.Path);
             WriteContentChoice(temp.Path);
             await SeedAsync(temp.Path);
-            MeowChan.Tests.Shared.BooruUiHarness harness = new();
+            BooruUiHarness harness = new();
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("123"))));
             harness.Queue.States["123"] = BooruLocalState.Loaded;
