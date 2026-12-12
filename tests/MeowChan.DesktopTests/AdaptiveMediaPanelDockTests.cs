@@ -2336,6 +2336,66 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             }
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TopDockLeavesThreeThreadCardsWhenSearchToolsGrow(bool largeReader) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
+            ArchivePage page = new() { IsReadable = true, ReaderLargeThreadListShownPreference = largeReader };
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with
+            {
+                Sidebar = true, SidebarAlways = true, SidebarPlacement = MediaSidebarPlacement.Top,
+                SidebarDockHeight = AdaptiveMediaDockRules.BottomHeightMaximum
+            });
+            Control content = largeReader ? page.DetachReader() : page;
+            Window window = new() { Content = content, Width = 1450, Height = 1000 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle(window, 1450, 1000);
+                ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+                list.ItemsSource = Enumerable.Range(1, 10).Select(i => new ArchiveThreadRow(new ArchiveThreadSummary(
+                    new ResourceId("synthetic", "b", i.ToString()), "", "Thread", "", ThreadSourceState.Archived,
+                    true, DateTimeOffset.UnixEpoch, null, 1, 1))).ToArray();
+                Settle(window, 1450, 1000);
+                ReaderMediaSidebar dock = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+                double initial = dock.Bounds.Height;
+                ScrollViewer search = page.FindControl<ScrollViewer>("ArchiveSearchPanelScroll")!;
+                search.MinHeight = search.MaxHeight;
+                Settle(window, 1450, 1000);
+                Assert.True(dock.Bounds.Height < initial);
+                double expanded = dock.Bounds.Height;
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMaximum;
+                Settle(window, 1450, 1000);
+                Assert.True(page.IsMediaSidebarShown && dock.Bounds.Height < expanded);
+                double withLargeCards = dock.Bounds.Height;
+                Control third = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(2));
+                double bottom = third.TranslatePoint(new Point(0, third.Bounds.Height), list)!.Value.Y;
+                Assert.InRange(bottom, 3 * Config.ArchiveThreadPreviewSizeMaximum, list.Bounds.Height + 1);
+
+                search.ClearValue(Control.MinHeightProperty);
+                Settle(window, 1450, 1000);
+                Assert.True(dock.Bounds.Height > withLargeCards);
+                double withList = dock.Bounds.Height;
+                page.ToggleThreadList();
+                Settle(window, 1450, 1000);
+                Assert.False(page.IsThreadListVisible);
+                Assert.True(dock.Bounds.Height > withList);
+                Assert.Equal(AdaptiveMediaDockRules.BottomHeightMaximum, page.ReaderMedia.SidebarDockHeight);
+                cycles.AssertNoCycles("Top dock with a changing thread list header");
+            }
+            finally
+            {
+                if (largeReader) { window.Content = null; page.AttachReader(content); }
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
     [Fact]
     public void MediaPanelAtTheTopStandsAboveTheToolbarAndTheTagList() =>
         BooruComponentDispatcher.Run(() =>
@@ -2364,22 +2424,58 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 Visual panelParent = panel.GetVisualParent()!;
 
+                BooruComponentDispatcher.Wait(page.TagCountTask);
+                MediaTagCount[] source = Enumerable.Range(1, 500)
+                    .Select(i => new MediaTagCount(MediaTagGroup.Source, $"tag{i:D3}", $"tag{i:D3}", 1)).ToArray();
+                page.TagSidebar.Top = () => source.Length;
+                page.TagSidebar.SetCounts(new MediaTagCountResult([], source, 1, 1, true, true), counting: false);
+                Settle(window, 1600, 1000);
+                ScrollViewer TagScroll() => Assert.Single(page.TagSidebar.List.GetVisualDescendants().OfType<ScrollViewer>());
+                Vector offset = new(0, 1931);
+                TagScroll().Offset = offset;
+                Settle(window, 1600, 1000);
+                Assert.Equal(offset, TagScroll().Offset);
+
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Top, save: false);
                 Settle(window, 1600, 1000);
+                Assert.Equal(offset, TagScroll().Offset);
                 Control header = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaPageHeader");
                 Rect In(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 Rect dock = In(panel), tools = In(header), tags = In(page.TagSidebar);
                 Assert.Same(panelParent, panel.GetVisualParent());
-                Assert.Equal(panel.Margin.Top, dock.Top, precision: 0);
-                Assert.InRange(dock.Top, 0, WorkspaceMetrics.Space12);
+                Assert.Equal(WorkspacePageGrid.TopInset, dock.Top);
                 Assert.True(dock.Bottom <= tools.Top + 1, $"{dock} above {tools}");
                 Assert.True(dock.Bottom <= tags.Top + 1, $"{dock} above {tags}");
                 Assert.True(dock.Width >= tools.Width + tags.Width, "The top dock spans the tag list and the grid.");
                 Assert.True(page.TagSidebar.IsEffectivelyVisible);
                 Assert.Equal(0, page.Grid.SelectedIndex);
 
+                void TabFrom(Control grip, Control expected, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    Assert.True(grip.Focus(NavigationMethod.Tab));
+                    window.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    window.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    var focused = window.FocusManager?.GetFocusedElement() as Control;
+                    Assert.True(expected.IsKeyboardFocusWithin,
+                        $"{modifiers} Tab from {grip.Name} expected {expected.Name}, reached {focused?.GetType().Name}#{focused?.Name}");
+                }
+
+                TabFrom(page.PanelResizeGrip, page.TagSidebar);
+                TabFrom(page.TagListHandle, page.Grid);
+
+                page.ApplyLayout(page.PageLayout with { TagListSide = MediaTagListSide.Right }, save: false);
+                Settle(window, 1600, 1000);
+                Assert.True(In(page.TagSidebar).Left > In(header).Left);
+                TabFrom(page.PanelResizeGrip, page.Grid);
+                TabFrom(page.TagListHandle, page.TagSidebar);
+                TabFrom(page.TagListHandle, page.Grid, RawInputModifiers.Shift);
+
+                page.ApplyLayout(page.PageLayout with { TagListSide = MediaTagListSide.Left }, save: false);
+                TagScroll().Offset = offset;
+                Settle(window, 1600, 1000);
                 page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
                 Settle(window, 1600, 1000);
+                Assert.Equal(offset, TagScroll().Offset);
                 Assert.Same(panelParent, panel.GetVisualParent());
                 Assert.InRange(In(page.TagSidebar).Top, 0, WorkspaceMetrics.Space12);
                 Assert.True(In(panel).Left > In(header).Left);
@@ -2410,6 +2506,20 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(filters.Bounds.Width >= header.Bounds.Width - 64, $"{filters.Bounds.Width} of {header.Bounds.Width}");
                 Assert.Equal(HorizontalAlignment.Center, filters.HorizontalContentAlignment);
                 Point centre = filters.TranslatePoint(new Rect(filters.Bounds.Size).Center, window)!.Value;
+                // Release inside the button so an unconsumed drag would also click it.
+                bool? beforeDrag = filters.IsChecked;
+                Point moved = centre + new Vector(12, 0);
+                window.MouseMove(centre);
+                window.MouseDown(centre, MouseButton.Left);
+                window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
+                Grid split = page.FindControl<Grid>("ArchiveSplit")!;
+                PanelDragZones zones = Assert.Single(split.Children.OfType<PanelDragZones>(), z => z.IsDragging);
+                Assert.True(zones.IsVisible);
+                window.MouseUp(moved, MouseButton.Left);
+                Settle(window, 1450, 900);
+                Assert.False(zones.IsDragging);
+                Assert.Equal(beforeDrag, filters.IsChecked);
+
                 window.MouseMove(centre);
                 window.MouseDown(centre, MouseButton.Left);
                 window.MouseMove(centre + new Vector(3, 0), RawInputModifiers.LeftMouseButton);

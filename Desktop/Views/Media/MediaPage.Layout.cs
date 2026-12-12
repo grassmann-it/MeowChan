@@ -601,11 +601,20 @@ public sealed partial class MediaPage
         ConfigurePanelHandleMode(panelHorizontal);
         bool handleFocusLost = ApplyHandleLockState(restoreGridFocus: false);
         _panelHandle.IsVisible = panelShown;
-        // Tab follows what is seen: panel, handle, grid on the left; grid, handle, panel on the right or bottom.
+        // Keep each pane's children together so Tab follows the pane order below the top dock.
         bool gridFirst = panelHorizontal ? !panelAtTop : panelRight;
-        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : 2);
+        bool tagsBelowDock = shown && ReferenceEquals(_tagSidebar.Parent, content);
+        var tabMode = tagsBelowDock ? KeyboardNavigationMode.Local : KeyboardNavigationMode.Continue;
+        KeyboardNavigation.SetTabNavigation(content, tabMode);
+        KeyboardNavigation.SetTabNavigation(surface, tabMode);
+        KeyboardNavigation.SetTabNavigation(_tagSidebar, tabMode);
         KeyboardNavigation.SetTabIndex(_panelHandle, 1);
-        if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, gridFirst ? 2 : 0);
+        KeyboardNavigation.SetTabIndex(surface, gridFirst ? 0 : tagsBelowDock && !right ? 4 : 2);
+        if (_tagHandle.Orientation == Orientation.Vertical)
+        {
+            KeyboardNavigation.SetTabIndex(_tagSidebar, tagsBelowDock ? right ? 4 : 2 : 0);
+            KeyboardNavigation.SetTabIndex(_tagHandle, tagsBelowDock ? 3 : 0);
+        }
         // The handle supplies the whole gap between panes. Only the outside edges get an inset.
         bool leftBlock = sideTagsShown && !right || panelOnSide && !panelRight, rightBlock = sideTagsShown && right || panelOnSide && panelRight;
         double leftInset = leftBlock ? 0 : density.SpaceControlGap;
@@ -634,6 +643,8 @@ public sealed partial class MediaPage
         else _panelMountDeferred = deferPanel;
         if (_panel is { } panel)
         {
+            KeyboardNavigation.SetTabNavigation(panel, tabMode);
+            KeyboardNavigation.SetTabIndex(panel, gridFirst ? 2 : 0);
             bool wasVisible = panel.IsVisible;
             Avalonia.Controls.Grid.SetRow(panel, panelHorizontal ? tracks.Dock : 0);
             Avalonia.Controls.Grid.SetRowSpan(panel, panelHorizontal ? 1 : 2);
