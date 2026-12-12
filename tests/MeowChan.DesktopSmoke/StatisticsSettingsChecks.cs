@@ -77,6 +77,10 @@ internal static class StatisticsSettingsChecks
         }
     }
 
+    private static string ExpectedHint(string name, string key) =>
+        Texts.T("stats.settings." + key + "Hint", Constant(name + "Minimum"), Constant(name + "Maximum"))
+        + " " + Texts.T("settings.booruList.default", Get(new Config(), name));
+
     private static void CheckRows(SettingsEditor editor)
     {
         foreach ((string name, string key, string? dependsOn) in Numbers)
@@ -86,7 +90,7 @@ internal static class StatisticsSettingsChecks
                 name + " row range differs from the setting's range.");
             TextBlock label = Find<TextBlock>(editor, name + "FieldLabel");
             Require(label.Text == Texts.T("stats.settings." + key), name + " label is not its text.");
-            string hint = Texts.T("stats.settings." + key + "Hint", Constant(name + "Minimum"), Constant(name + "Maximum"));
+            string hint = ExpectedHint(name, key);
             Require(Hints(editor).Any(text => text == hint) && hint.Contains(Constant(name + "Minimum").ToString())
                 && hint.Contains(Constant(name + "Maximum").ToString()), name + " hint with its range is not shown.");
             Require(AutomationProperties.GetHelpText(input)!.Contains(hint), name + " help text lacks the hint.");
@@ -278,7 +282,7 @@ internal static class StatisticsSettingsChecks
             foreach ((string name, string key, _) in Numbers)
             {
                 Require(Find<TextBlock>(editor, name + "FieldLabel").Text == Texts.T("stats.settings." + key), name + " label was not refreshed to " + language + ".");
-                string hint = Texts.T("stats.settings." + key + "Hint", Constant(name + "Minimum"), Constant(name + "Maximum"));
+                string hint = ExpectedHint(name, key);
                 Require(Hints(editor).Contains(hint), name + " hint was not refreshed to " + language + ".");
             }
             Require(!unavailable || ToolTip.GetTip(Find<NumericUpDown>(editor, "StatsRetentionDaysInput")) as string == reason,

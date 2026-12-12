@@ -44,10 +44,13 @@ public sealed class SettingsNumberHintTests(ITestOutputHelper output)
                 using IDisposable features = DesktopFeatureFlags.OverrideForTests(marketplace: false, localTagger: true);
                 using SettingsEditor editor = new(new Config());
                 var inputs = editor.GetLogicalDescendants().OfType<NumericUpDown>().ToArray();
-                Assert.True(inputs.Length > 209, $"Expected fixed and generated fields, found {inputs.Length}.");
+                Assert.True(inputs.Length > 210, $"Expected fixed and generated fields, found {inputs.Length}.");
                 output.WriteLine($"Checking {inputs.Length} numeric inputs across {Texts.Languages.Count} languages.");
                 Assert.Empty(Texts.ValidateBuiltInCatalogs());
                 var defaults = inputs.ToDictionary(input => input.Name!, input => input.Value!.Value);
+                Assert.Equal(200m, defaults["MediaTagListHeightInput"]);
+                editor.BooruTabMinWidth = 147;
+                Assert.Contains(Texts.T("settings.reader.range", 147, Config.BooruTabWidthMaximum), editor.BooruTabMaxWidthHint);
                 // The hint must still show the default when the current draft differs.
                 editor.RecheckTimer = defaults["RecheckTimerInput"] + 1;
                 editor.MinimumFreeSpaceGiB = defaults["ReserveInput"] + 1;
@@ -70,6 +73,7 @@ public sealed class SettingsNumberHintTests(ITestOutputHelper output)
                         // Preview width follows the two configured Booru widths, inside the control's hard bounds.
                         bool preview = input.Name == "BooruListPreviewWidthInput";
                         decimal[] expected = [defaults[input.Name!],
+                            input.Name == "BooruTabMaxWidthInput" ? 147m :
                             preview ? defaults["BooruListMinimumWidthInput"] : input.Minimum,
                             preview ? defaults["BooruListMaximumWidthInput"] : input.Maximum];
                         var numbers = Regex.Matches(hint, @"-?[0-9]+").Select(m => m.Value).ToList();

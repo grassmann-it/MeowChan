@@ -239,25 +239,27 @@ public sealed class StorageLimitsSectionTests : IDisposable
             }
         }
 
-        // These getters only look up texts and constants; no window or profile is needed.
-        var editor = (SettingsEditor)RuntimeHelpers.GetUninitializedObject(typeof(SettingsEditor));
-        foreach ((string language, string sentence) in LowerLimitSentence)
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
         {
-            Texts.SetLanguage(language);
-            Assert.Equal(language, Texts.Language);
-            Assert.Equal(Texts.T("budgets.intro"), editor.StorageLimitsIntro);
-            Assert.Contains(sentence, editor.StorageLimitsIntro);
-            Assert.Equal(1, editor.StorageLimitsIntro.Split(sentence, StringSplitOptions.None).Length - 1);
-            foreach (string hint in hints)
+            using SettingsEditor editor = new(new Config());
+            foreach ((string language, string sentence) in LowerLimitSentence)
             {
-                var property = typeof(SettingsEditor).GetProperty(hint, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                Assert.NotNull(property);
-                string text = Assert.IsType<string>(property.GetValue(editor));
-                Assert.False(string.IsNullOrWhiteSpace(text), $"{language} {hint} is empty");
-                Assert.DoesNotContain(sentence, text, StringComparison.Ordinal);
-                Assert.DoesNotContain(editor.StorageLimitsIntro, text, StringComparison.Ordinal);
+                Texts.SetLanguage(language);
+                Assert.Equal(language, Texts.Language);
+                Assert.Equal(Texts.T("budgets.intro"), editor.StorageLimitsIntro);
+                Assert.Contains(sentence, editor.StorageLimitsIntro);
+                Assert.Equal(1, editor.StorageLimitsIntro.Split(sentence, StringSplitOptions.None).Length - 1);
+                foreach (string hint in hints)
+                {
+                    var property = typeof(SettingsEditor).GetProperty(hint, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    Assert.NotNull(property);
+                    string text = Assert.IsType<string>(property.GetValue(editor));
+                    Assert.False(string.IsNullOrWhiteSpace(text), $"{language} {hint} is empty");
+                    Assert.DoesNotContain(sentence, text, StringComparison.Ordinal);
+                    Assert.DoesNotContain(editor.StorageLimitsIntro, text, StringComparison.Ordinal);
+                }
             }
-        }
+        });
     }
 
     private static XDocument LoadMarkup() =>
