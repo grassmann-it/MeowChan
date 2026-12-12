@@ -151,7 +151,10 @@ public sealed partial class TaggingPage
         TaggingHeaderWidths columns = _columnsButton.IsVisible ? HeaderButtonWidths(_columnsButton) : default;
         double overlap = LayoutHelper.RoundLayoutValue(ListViewAction.BorderThickness.Right, LayoutHelper.GetLayoutScale(_viewSwitch));
         double EndWidth(double view, double column) => GroupWidth(GroupWidth(view - overlap, column), panelSlotWidth);
-        double filterMinimum = TaggingHeaderSettings.GroupMinWidth + WorkspaceMetrics.Space8 + TaggingHeaderSettings.FilterMinWidth;
+        // Keep the localized default choice readable before spending spare width on optional labels.
+        double groupMinimum = _group.SelectedItem is TaggingGroupChoice { Id: null, Ungrouped: false }
+            ? _groupNaturalWidth : TaggingHeaderSettings.GroupMinWidth;
+        double filterMinimum = groupMinimum + WorkspaceMetrics.Space8 + TaggingHeaderSettings.FilterMinWidth;
         double filterPreferred = _groupNaturalWidth + WorkspaceMetrics.Space8
             + Math.Max(TaggingHeaderSettings.FilterMinWidth, filterWidth);
         Thickness selectionPadding = _selectionBar.Padding, selectionBorder = _selectionBar.BorderThickness;
