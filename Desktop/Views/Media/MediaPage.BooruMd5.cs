@@ -77,7 +77,7 @@ public sealed partial class MediaPage
     }
 
     private void AddMd5BatchItems(List<Control> items, MediaMenuSession session, IReadOnlyList<MediaLibraryEntry> selection,
-        Func<Func<Task>, Task> run)
+        Func<Func<Task>, Task> run, bool includeAll = true)
     {
         if (TopLevel.GetTopLevel(this) is not MainWindow { CanOfferMd5Batch: true } window || _filterOptions is not { } options) return;
         long revision = _filterOptionsRevision;
@@ -95,7 +95,7 @@ public sealed partial class MediaPage
         if (selection.Any(IsMd5Original))
             Add("booru.md5.batch.selected", () => Task.Run<IReadOnlyList<MediaLibraryEntry>>(
                 () => selection.Where(IsMd5Original).ToArray(), _lifetime));
-        if (options.Md5Originals.Count > 0)
+        if (includeAll && options.Md5Originals.Count > 0)
             Add("booru.md5.batch.all", () => Task.FromResult(_filterOptions!.Md5Originals));
     }
 }

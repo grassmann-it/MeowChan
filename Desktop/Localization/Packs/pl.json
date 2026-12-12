@@ -6,6 +6,7 @@
     "media.copy-md5": "Kopiuj MD5",
     "settings.form.columnsWidth": "Próg szerokości formularzy dwukolumnowych",
     "settings.form.columnsWidth.hint": "Długie formularze mogą korzystać z dwóch kolumn od tej szerokości okna. Domyślnie {0} DIP. Minimum {1} DIP. Maksimum {2} DIP.",
+    "menu.inlineChoice": "{0}: {1}",
     "media.menu.group.copy": "Kopiuj",
     "media.menu.group.search": "Szukaj",
     "mediaTrash.deleteAction": "Usuń trwale…",

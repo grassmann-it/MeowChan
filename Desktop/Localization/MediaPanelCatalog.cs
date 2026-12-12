@@ -36,6 +36,7 @@ internal static class MediaPanelCatalog
         ("settings.form.columnsWidth.hint", "Long forms can use two columns from this window width. Default {0} DIP. Minimum {1} DIP. Maximum {2} DIP.",
             "Lange Formulare können ab dieser Fensterbreite zwei Spalten nutzen. Standard {0} DIP. Minimum {1} DIP. Maximum {2} DIP."),
         ("media.copy-md5", "Copy MD5", "MD5 kopieren"),
+        ("menu.inlineChoice", "{0}: {1}", "{0}: {1}"),
         ("media.menu.group.copy", "Copy", "Kopieren"),
         ("media.menu.group.search", "Search", "Suchen"),
         ("media.sections.info", "Info panel", "Infobereich"),

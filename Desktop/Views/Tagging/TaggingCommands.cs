@@ -211,7 +211,7 @@ internal static class TaggingQueueMenu
             if (section == 0 && openSuggestions is not null && context.Selected.Count == 1)
                 menu.Item("tagging.suggestions", Texts.T("tagging.page.suggestions.open"), openSuggestions, icon: "search");
             // Groups sit between decisions and navigation in the row menu.
-            if (section == 1) AddGroups(menu.Section(), context, action);
+            if (section == 1) AddGroups(menu.Section(), context, action, heading: true);
         }
         return menu;
     }
@@ -235,7 +235,7 @@ internal static class TaggingQueueMenu
         return menu;
     }
 
-    private static void AddGroups(ContextMenuBuilder menu, TaggingCommandContext context, Func<string, Action> action)
+    private static void AddGroups(ContextMenuBuilder menu, TaggingCommandContext context, Func<string, Action> action, bool heading = false)
     {
         bool available = context.Capabilities.CanChange;
         string label = Texts.T("tagging.page.group.assign");
@@ -246,11 +246,12 @@ internal static class TaggingQueueMenu
         {
             string groupId = TaggingCommands.GroupPrefix + group.Id;
             bool assigned = context.Selected.Count > 0 && context.Selected.All(row => row.Item.GroupId == group.Id);
-            groups.Radio("tagging-groups", groupId, group.Name, assigned, action(groupId), available);
+            groups.Radio("tagging-groups", groupId, group.Name, assigned, action(groupId), available,
+                icon: TaggingCommands.GroupMenuIcon);
         }
         groups.Item(TaggingCommands.GroupRemove, Texts.T("tagging.page.group.remove"), action(TaggingCommands.GroupRemove),
             available && context.Selected.Any(row => row.Item.GroupId != null), icon: TaggingCommands.GroupRemoveIcon);
-        menu.Submenu(TaggingCommands.GroupMenu, label, groups.ToModel(), available,
-            Texts.T("tagging.menu.reason.busy"), TaggingCommands.GroupMenuIcon);
+        menu.Choices(TaggingCommands.GroupMenu, label, groups.ToModel(), TaggingCommands.GroupMenuIcon, available,
+            Texts.T("tagging.menu.reason.busy"), heading);
     }
 }

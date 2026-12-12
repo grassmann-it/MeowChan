@@ -234,7 +234,7 @@ internal sealed partial class BooruWorkbenchView
         }
         ContextMenuModel choices = destinations.ToModel();
         if (choices.Entries.Any())
-            menu.Section().Submenu(MenuSearchOtherSource, Texts.T("booru.tabs.searchOtherSource"), choices, icon: "search");
+            menu.Section().Choices(MenuSearchOtherSource, Texts.T("booru.tabs.searchOtherSource"), choices, "search", heading: true);
     }
 
     internal static string OtherSourceMenuId(IBooruSearchPort source) =>

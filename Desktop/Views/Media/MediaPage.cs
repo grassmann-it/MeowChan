@@ -2096,7 +2096,7 @@ public sealed partial class MediaPage : UserControl
             });
             AddMd5BatchItems(blankItems, blank, [], RunBlank);
             blankItems.AddRange(LayoutMenuItems());
-            if (QueueGroupMenu(blank, _shown, RunBlank) is { } blankGroups) blankItems.Add(blankGroups);
+            blankItems.AddRange(QueueGroupMenu(blank, _shown, RunBlank));
             ContextMenu blankMenu = new() { ItemsSource = blankItems };
             if (keyboard) blankMenu.Placement = PlacementMode.BottomEdgeAlignedLeft;
             blank.Invalidated += () => blankMenu.Close();
@@ -2117,8 +2117,7 @@ public sealed partial class MediaPage : UserControl
         bool alternateVersion = panel && PanelShowsAlternateVersion(row);
         MediaLibraryEntryState? state = alternateVersion ? null : row.State;
         int selectedCount = _grid.Selection.Count;
-        // Several: the clicked tile is one of several selected (a tile outside the selection was made the selection, TargetForMenu); every entry then
-        // acts on the selection frozen now, and the one-file entries (details, folder, path, gallery, thread) say why they are off.
+        // A selected tile keeps the selection frozen at opening. Its menu offers operations on that selection.
         bool several = !panel && selectedCount > 1 && _grid.Selection.IsSelected(row.Index);
         BooruPostKey? provider = entry.BooruIdentity;
         BooruPostClaim? providerClaim = !several && provider is { } identity ? ProviderClaim(identity) : null;
@@ -2169,6 +2168,9 @@ public sealed partial class MediaPage : UserControl
                 && BooruMediaIdentity.PostUrl(providerPost, providerClaim.PostUrl) != null
         };
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
+        if (several)
+            model = model with { Items = model.Items.Where(item => item.Action is MediaMenuAction.Favorite
+                or MediaMenuAction.RateAndTag or MediaMenuAction.Queue or MediaMenuAction.Export or MediaMenuAction.CopyFileName).ToArray() };
         MediaMenuSession session = new(MediaMenuSurface.MediaPage, model.Target, Current);
         Task Run(Func<Task> action) => RunMenuActionAsync(action, session);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()
@@ -2195,13 +2197,13 @@ public sealed partial class MediaPage : UserControl
         };
         List<Control> context = new();
         if (menuSidebar?.ExpandedTagsMenuItem(session, Run) is { } tags) context.Add(tags);
-        if (several) context.Add(MediaMenuBuilder.Note(Texts.T("media.menu.note.selection", selectedCount)));
-        context.Add(MediaMenuBuilder.ContextItem(session, "media.filter.onlyThread", () => { FilterToThread(entry); return Task.CompletedTask; },
+        if (several) context.Add(MediaMenuBuilder.Note(MediaLibraryCatalog.SelectionCount(selectedCount)));
+        if (!several && !entry.IsCatalogMedium && entry.Thread.Thread != null) context.Add(MediaMenuBuilder.ContextItem(session, "media.filter.onlyThread", () => { FilterToThread(entry); return Task.CompletedTask; },
             () => !several, Run, MediaMenuReasons.SeveralSelected, MenuIcon("tags.filter-only")));
-        if (tile.IsGroup) context.Add(MediaMenuBuilder.ContextItem(session, "media.occurrences", () => { ShowOccurrences(tile); return Task.CompletedTask; },
+        if (!several && tile.IsGroup) context.Add(MediaMenuBuilder.ContextItem(session, "media.occurrences", () => { ShowOccurrences(tile); return Task.CompletedTask; },
             () => tile.IsGroup, Run, MediaMenuReasons.Unavailable, "list"));
         (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
-        context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
+        if (!several) context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
             () =>
             {
                 var method = keyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
@@ -2210,47 +2212,22 @@ public sealed partial class MediaPage : UserControl
             },
             () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason,
             CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
-        if (EditThreadRules != null && HasThreadRules(entry)) context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
+        if (!several && EditThreadRules != null && HasThreadRules(entry)) context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
             () => EditThreadRules != null && HasThreadRules(entry), Run, Texts.T("media.rulesThreadUnavailable"), Texts.T("rules.thisThread")));
         IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }
             ? queueTiles.Select(tileEntry => tileEntry.Entry).ToArray() : new[] { entry };
-        // "Tag the selection" is the common "Rate and tag…" entry when several tiles are selected (one entry, one surface).
-        if (!panel)
+        if (several)
         {
-            List<Control> selectionAndMatches = new();
-            foreach ((Button action, string key, string labelKey, string icon) in new[] {
-                (_selGallery, "media.selection.gallery", "media.selection.gallery", MenuIcon("gallery.open")),
-                (_selExport, "media.selection.export", "selection.export", MenuIcon("media.export-original")) })
-            {
-                Button selectedAction = action;
-                selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, key, Texts.T(labelKey), () =>
-                {
-                    selectedAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    return Task.CompletedTask;
-                }, () => selectedAction.IsEnabled, Run, ToolTip.GetTip(selectedAction) as string ?? MediaMenuReasons.Unavailable, icon));
-            }
+            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.gallery", OpenSelectionGalleryAsync,
+                () => _selGallery.IsEnabled, Run, ToolTip.GetTip(_selGallery) as string, MenuIcon("gallery.open")));
             if (queueTiles is { Count: 2 } && ResolveComparisonAsync != null)
-                selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
+                context.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
                     () => _selCompare.IsEnabled, Run, ToolTip.GetTip(_selCompare) as string, CompareIcon));
-            selectionAndMatches.Add(new Separator());
-            selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
-                ToolTip.GetTip(_exportAll) as string ?? MediaMenuReasons.Unavailable, MenuIcon("export.open-all-results-html-dialog")));
-            selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,
-                MediaMenuReasons.Unavailable, MenuIcon("media.queue.all")));
-            List<Control> md5Batch = new();
-            AddMd5BatchItems(md5Batch, session, queueEntries, Run);
-            if (md5Batch.Count > 0)
-            {
-                selectionAndMatches.Add(new Separator());
-                selectionAndMatches.AddRange(md5Batch);
-            }
-            context.Add(MediaMenuBuilder.Submenu(session, "media.menu.selectionAndMatches",
-                Texts.T("media.menu.selectionAndMatches"), selectionAndMatches, icon: MenuIcon("media.select-all")));
+            AddMd5BatchItems(context, session, queueEntries, Run, includeAll: false);
         }
-        if (QueueGroupMenu(session, queueEntries, Run) is { } groups) context.Add(groups);
+        context.AddRange(QueueGroupMenu(session, queueEntries, Run));
         AddOwnedMediaMenuItems(context, session, entry, several, Run);
         AddMediaTrashMenuItem(context, session, entry, queueTiles, Run);
-        if (panel) AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
         List<Control>? leading;
@@ -2269,12 +2246,11 @@ public sealed partial class MediaPage : UserControl
             : new(null, state?.MediaTags);
         ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, ShowSelectionNote, leading,
             checkExternal ? () => externalReason : null,
-            sourceItems: MediaSourceMenu.Build(source, () => session.IsCurrent, origin, ShowSelectionNote,
+            sourceItems: several ? null : MediaSourceMenu.Build(source, () => session.IsCurrent, origin, ShowSelectionNote,
                 readOriginal: provider is null && entry.FolderItemId == null ? () => ReadMediaSearchUrlAsync(entry) : null,
-                blocked: several ? MediaMenuReasons.SeveralSelected : null,
                 readMd5: entry.FolderItemId is null ? () => ReadMediaMenuMd5Async(entry) : null), keyboard: keyboard && panel,
             postSourceReason: checkArchivePost ? () => archivePostReason : null,
-            localFileReason: checkExternal ? () => fileReason : null, variant: panel ? MediaMenuVariant.Stage : MediaMenuVariant.Standard);
+            localFileReason: checkExternal ? () => fileReason : null, variant: several ? MediaMenuVariant.MediaSelection : panel ? MediaMenuVariant.Stage : MediaMenuVariant.Standard);
         if (stageMenuAnchor != null) menu.Placement = PlacementMode.TopEdgeAlignedRight;
         else if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
         _mediaMenuPresenter.Show(menu, session, stageMenuAnchor ?? origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
@@ -2334,14 +2310,14 @@ public sealed partial class MediaPage : UserControl
         return FolderSourceIdentity.AbsolutePath(root.Path, item.RelativePath);
     }
 
-    private Control? QueueGroupMenu(MediaMenuSession session, IReadOnlyList<MediaLibraryEntry> entries, Func<Func<Task>, Task> run)
+    private IReadOnlyList<Control> QueueGroupMenu(MediaMenuSession session, IReadOnlyList<MediaLibraryEntry> entries, Func<Func<Task>, Task> run)
     {
-        if (AddToTagQueueInGroup == null || ReadTagQueue is not { } read || entries.Count == 0) return null;
+        if (AddToTagQueueInGroup == null || ReadTagQueue is not { } read || entries.Count == 0) return [];
         TagQueueSnapshot? queue;
         try { queue = read(); }
-        catch (Exception error) when (error is InvalidDataException or IOException or ObjectDisposedException) { return null; }
-        if (queue is not { Groups.Count: > 0 }) return null;
-        List<Control> choices = new();
+        catch (Exception error) when (error is InvalidDataException or IOException or ObjectDisposedException) { return []; }
+        if (queue is not { Groups.Count: > 0 }) return [];
+        List<MenuItem> choices = new();
         foreach (TagQueueGroup group in queue.Groups.OrderBy(item => item.Order))
         {
             string groupId = group.Id;
@@ -2350,7 +2326,7 @@ public sealed partial class MediaPage : UserControl
                 () => AddToTagQueueInGroup != null && !_selectionBusy,
                 run, MediaMenuReasons.Unavailable, MenuIcon("media.queue.add")));
         }
-        return MediaMenuBuilder.Submenu(session, "media.queue.group", Texts.T("media.queue.group"), choices, icon: MenuIcon("media.queue.add"));
+        return MediaMenuBuilder.Choices("media.queue.group", Texts.T("media.queue.group"), choices, MenuIcon("media.queue.add"));
     }
 
     // The page's own menu entries take the icon of the command that does the same elsewhere (the menu's icon column stays filled).

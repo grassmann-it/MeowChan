@@ -6,6 +6,7 @@
     "media.copy-md5": "复制 MD5",
     "settings.form.columnsWidth": "表单双列布局阈值",
     "settings.form.columnsWidth.hint": "窗口达到此宽度时，较长的表单可以使用双列布局。默认 {0} DIP。最小 {1} DIP。最大 {2} DIP。",
+    "menu.inlineChoice": "{0}：{1}",
     "media.menu.group.copy": "复制",
     "media.menu.group.search": "搜索",
     "mediaTrash.deleteAction": "永久删除…",

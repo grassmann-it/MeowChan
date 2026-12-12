@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -110,6 +111,29 @@ internal sealed class ContextMenuBuilder
         Add(new(ContextMenuEntryKind.Submenu, id, label, null, null, false, available, reason, null,
             Children: children.Sections, Icon: icon, Tooltip: tooltip));
         if (configure != null) ConfigureRow(id, configure);
+        return this;
+    }
+
+    /// <summary>A frozen list of choices. Short lists name each choice in place.</summary>
+    internal ContextMenuBuilder Choices(string id, string label, ContextMenuModel choices, string icon,
+        bool available = true, string? reason = null, bool heading = false)
+    {
+        ContextMenuEntry[] entries = choices.Entries.ToArray();
+        if (entries.Length == 0) return this;
+        if (entries.Length >= 3 && !heading) return Submenu(id, label, choices, available, reason, icon);
+        if (entries.Length >= 3) GroupHeading(id, label);
+        foreach (ContextMenuEntry choice in entries)
+        {
+            string Label() => entries.Length >= 3 ? choice.LabelFactory?.Invoke() ?? choice.Label
+                : Texts.T("menu.inlineChoice", label, choice.LabelFactory?.Invoke() ?? choice.Label);
+            Add(choice with
+            {
+                Label = Label(), LabelFactory = Label, Available = available && choice.Available,
+                Availability = () => available && (choice.Availability?.Invoke() ?? choice.Available),
+                Reason = available ? choice.Reason : reason,
+                ReasonFactory = available ? choice.ReasonFactory : null
+            });
+        }
         return this;
     }
 

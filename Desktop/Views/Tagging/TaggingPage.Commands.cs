@@ -239,10 +239,11 @@ public sealed partial class TaggingPage
                     TaggingCommands.CopyPath, TaggingCommands.CopyFileName, TaggingCommands.Tag,
                     selection.Length > 1 ? "media.rating.edit" : TaggingCommands.TagTogether];
                 string[] panelOnly = panel != null
-                    ? [TaggingCommands.MoveUp, TaggingCommands.MoveDown, TaggingCommands.MoveFirst, TaggingCommands.MoveLast, TaggingCommands.GroupMenu]
+                    ? [TaggingCommands.MoveUp, TaggingCommands.MoveDown, TaggingCommands.MoveFirst, TaggingCommands.MoveLast, TaggingCommands.GroupMenu, TaggingCommands.GroupNew, TaggingCommands.GroupRemove]
                     : [];
                 extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
-                    .Where(item => !common.Contains(item.Id) && !panelOnly.Contains(item.Id)).ToArray()).Where(section => section.Count > 0).ToArray()));
+                    .Where(item => !common.Contains(item.Id) && !panelOnly.Contains(item.Id)
+                        && (panel == null || !item.Id.StartsWith(TaggingCommands.GroupPrefix, StringComparison.Ordinal))).ToArray()).Where(section => section.Count > 0).ToArray()));
             }
             List<Control>? leading = null;
             if (panel?.StageBar is { } stage)

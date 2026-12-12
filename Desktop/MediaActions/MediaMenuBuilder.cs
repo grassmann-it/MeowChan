@@ -270,29 +270,27 @@ internal static class MediaMenuBuilder
         return item;
     }
 
-    /// <summary>Builds a context-specific submenu while retaining the media menu's stale-target guard.</summary>
-    internal static MenuItem Submenu(MediaMenuSession session, string id, string label, IReadOnlyList<Control> children,
-        Func<bool>? available = null, string? reason = null, string? icon = null)
+    internal static IReadOnlyList<Control> Choices(string id, string label, IReadOnlyList<MenuItem> choices, string icon)
     {
-        ArgumentNullException.ThrowIfNull(children);
-        bool enabled = available == null || available();
-        MenuItem item = new() { Header = CommandBindings.LiteralMenuHeader(label), Tag = id, IsEnabled = enabled, ItemsSource = children };
-        AutomationProperties.SetAutomationId(item, id);
-        if (icon != null) item.Icon = CommandBindings.IconFromKey(icon);
-        AutomationProperties.SetName(item, label);
-        if (!enabled && reason != null)
+        if (choices.Count >= 3)
         {
-            ToolTip.SetTip(item, reason);
-            ToolTip.SetShowOnDisabled(item, true);
-            AutomationProperties.SetHelpText(item, reason);
+            var parent = new MenuItem
+            {
+                Tag = id, Header = CommandBindings.LiteralMenuHeader(label), ItemsSource = choices,
+                Icon = CommandBindings.IconFromKey(icon)
+            };
+            AutomationProperties.SetAutomationId(parent, id);
+            AutomationProperties.SetName(parent, label);
+            MenuLayout.SetIsSubmenuManaged(parent, true);
+            return [parent];
         }
-        MenuLayout.SetIsSubmenuManaged(item, true);
-        session.Invalidated += () =>
+        foreach (MenuItem choice in choices)
         {
-            item.IsEnabled = false;
-            foreach (MenuItem child in children.OfType<MenuItem>()) child.IsEnabled = false;
-        };
-        return item;
+            string combined = Texts.T("menu.inlineChoice", label, AutomationProperties.GetName(choice) ?? choice.Header?.ToString() ?? string.Empty);
+            choice.Header = CommandBindings.LiteralMenuHeader(combined);
+            AutomationProperties.SetName(choice, combined);
+        }
+        return choices;
     }
 
     /// <summary>A context-specific item that is a catalog command (its icon and shortcut show), with its own visible label.</summary>

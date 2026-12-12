@@ -423,13 +423,14 @@ public partial class ArchivePage
         PrivateTagDefinition[] tags = _privateTags?.TagsOf(thread).ToArray() ?? Array.Empty<PrivateTagDefinition>();
         if (tags.Length == 0) return;
         bool ready = CanFilterArchiveByTag;
-        menu.Section().GroupHeading("archive.filter-by-tag", Texts.T("tags.filter.label"));
+        MeowChan.Desktop.Controls.ContextMenuBuilder choices = new();
         foreach (PrivateTagDefinition tag in tags)
         {
             TagId id = tag.Id;
-            menu.Item("archive.tag-filter." + id.Value.ToString("N"), tag.Name.Display, () => _ = FilterArchiveByTagAsync(id), ready,
+            choices.Item("archive.tag-filter." + id.Value.ToString("N"), tag.Name.Display, () => _ = FilterArchiveByTagAsync(id), ready,
                 ready ? null : Texts.T("archive.command.busy"), icon: "tag");
         }
+        menu.Section().Choices("archive.filter-by-tag", Texts.T("tags.filter.label"), choices.ToModel(), "filter", heading: true);
     }
 
     private IReadOnlyList<PrivateTagName> ThreadTagSuggestions(ArchivedThreadView thread)

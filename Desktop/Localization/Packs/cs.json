@@ -6,6 +6,7 @@
     "media.copy-md5": "Kopírovat MD5",
     "settings.form.columnsWidth": "Šířka pro dva sloupce formuláře",
     "settings.form.columnsWidth.hint": "Dlouhé formuláře mohou od této šířky okna používat dva sloupce. Výchozí {0} DIP. Minimum {1} DIP. Maximum {2} DIP.",
+    "menu.inlineChoice": "{0}: {1}",
     "media.menu.group.copy": "Kopírovat",
     "media.menu.group.search": "Hledat",
     "mediaTrash.deleteAction": "Trvale odstranit…",

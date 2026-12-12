@@ -56,6 +56,7 @@ internal sealed partial class GalleryVideoPlayer
     private readonly List<(MenuItem Item, float Rate)> _speedMenuRates = new(), _playerMenuRates = new();
     private readonly MenuItem _playerMenuSpeed = new() { Name = "GalleryVideoMenuSpeed" };
     private readonly MenuItem _playerMenuAudio = new() { Name = "GalleryVideoMenuAudio" };
+    private readonly List<MenuItem> _playerMenuAudioChoices = [];
     private MenuItem _playerMenuSaveFrame = null!;
     private MenuItem _playerMenuRepeat = null!;
     private MenuItem _playerMenuRotate = null!;
@@ -540,7 +541,6 @@ internal sealed partial class GalleryVideoPlayer
         AutomationProperties.SetLiveSetting(_playerMenuAbLoop, AutomationLiveSetting.Polite);
         ToolTip.SetShowOnDisabled(_playerMenuAbLoop, true);
         _playerMenu.Items.Add(_playerMenuSpeed);
-        _playerMenu.Items.Add(_playerMenuAudio);
         _playerMenu.Items.Add(_playerMenuSaveFrame);
         _playerMenu.Items.Add(_playerMenuRotate);
         _playerMenu.Items.Add(_playerMenuRepeat);
@@ -560,20 +560,36 @@ internal sealed partial class GalleryVideoPlayer
         _playerMenuSpeed.IsEnabled = _speed.IsEnabled;
         SetOptionalMenuItem(_playerMenuFullscreen, FullscreenRequested != null && !_fullscreen.IsVisible);
         SetOptionalMenuItem(_playerMenuOpen, _minimalBar?.Open is { IsVisible: false });
-        // The audio track entry exists only for a medium with more than one track.
+        foreach (MenuItem item in _playerMenuAudioChoices) _playerMenu.Items.Remove(item);
+        _playerMenu.Items.Remove(_playerMenuAudio);
         _playerMenuAudio.Items.Clear();
+        _playerMenuAudioChoices.Clear();
+        bool grouped = _audioTrackChoices.Count >= 3;
         foreach (VideoAudioTrackChoice track in _audioTrackChoices)
         {
             MenuItem item = new()
             {
                 Tag = track, ToggleType = MenuItemToggleType.Radio, GroupName = "GalleryVideoAudioTracks",
-                IsChecked = track.Id == _audioTrackCurrent
+                IsChecked = track.Id == _audioTrackCurrent, IsEnabled = _playPause.IsEnabled
             };
+            AutomationProperties.SetAutomationId(item, "GalleryVideoAudioTrack:" + track.Id);
             item.Click += (_, _) => SelectAudioTrack(track.Id);
-            _playerMenuAudio.Items.Add(item);
+            _playerMenuAudioChoices.Add(item);
         }
-        _playerMenuAudio.IsVisible = _audioTrackChoices.Count > 1;
-        _playerMenuAudio.IsEnabled = _playPause.IsEnabled;
+        if (grouped)
+        {
+            foreach (MenuItem item in _playerMenuAudioChoices) _playerMenuAudio.Items.Add(item);
+            _playerMenuAudio.IsEnabled = _playPause.IsEnabled;
+            MenuLayout.SetIsSubmenuManaged(_playerMenuAudio, true);
+            _playerMenu.Items.Insert(1, _playerMenuAudio);
+        }
+        else
+            for (int index = 0; index < _playerMenuAudioChoices.Count; index++)
+            {
+                MenuItem item = _playerMenuAudioChoices[index];
+                item.Icon = CommandBindings.Icon("video.audio-track");
+                _playerMenu.Items.Insert(index + 1, item);
+            }
         RefreshPlayerMenuLabels();
         RefreshAbLoopPresentation();
         _playerMenuRepeat.IsChecked = _intent.LoopEnabled;
@@ -594,12 +610,17 @@ internal sealed partial class GalleryVideoPlayer
     {
         _playerMenuLanguage = Texts.Language;
         _playerMenuSpeed.Header = Texts.T("viewer.video.speedMenu");
-        _playerMenuAudio.Header = Texts.T("viewer.video.audioTrack");
+        string audioLabel = Texts.T("viewer.video.audioTrack");
+        _playerMenuAudio.Header = audioLabel;
+        AutomationProperties.SetName(_playerMenuAudio, audioLabel);
         RefreshRateItems(_playerMenuRates);
-        for (int index = 0; index < _playerMenuAudio.Items.Count; index++)
+        for (int index = 0; index < _playerMenuAudioChoices.Count; index++)
         {
-            var item = (MenuItem)_playerMenuAudio.Items[index]!;
-            item.Header = CommandBindings.LiteralMenuHeader(AudioTrackLabel((VideoAudioTrackChoice)item.Tag!, index));
+            MenuItem item = _playerMenuAudioChoices[index];
+            string track = AudioTrackLabel((VideoAudioTrackChoice)item.Tag!, index);
+            string label = _playerMenuAudioChoices.Count >= 3 ? track : Texts.T("menu.inlineChoice", audioLabel, track);
+            item.Header = CommandBindings.LiteralMenuHeader(label);
+            AutomationProperties.SetName(item, label);
         }
         CommandBindings.Refresh(_playerMenuSaveFrame);
         CommandBindings.Refresh(_playerMenuRotate);
