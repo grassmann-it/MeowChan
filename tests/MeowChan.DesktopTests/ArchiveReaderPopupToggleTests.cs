@@ -281,7 +281,9 @@ public sealed class ArchiveReaderPopupToggleTests
         ArchivePage page = await OpenReader(fixture, large: true);
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         fixture.Layout();
-        var toggle = Find<ToggleButton>(fixture.Window, "ReaderMediaSidebarToggle");
+        var toggle = Assert.Single(fixture.Window.GetVisualDescendants().OfType<ToggleButton>(),
+            button => button.Name == "ReaderMediaSidebarToggle");
+        Assert.Equal("reader.toolbar.media-sidebar", WorkViewElement.GetId(toggle));
         Assert.True(toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
         bool original = page.ReaderMedia.Sidebar;
         Click(fixture, toggle);
