@@ -251,14 +251,13 @@ public partial class ArchivePage
         QuotePreviewPopup.Placement = PlacementMode.Custom;
         QuotePreviewPopup.CustomPopupPlacementCallback = placement =>
         {
-            if (_quotePreviewRow is not { } current || TopLevel.GetTopLevel(ReaderContentSurface) is not { } top
-                || ReaderContentSurface.TransformToVisual(top) is not { } transform) return;
-            Rect bounds = new Rect(ReaderContentSurface.Bounds.Size).TransformToAABB(transform)
-                .Intersect(ViewportToolTip.OverlayArea(top)).Deflate(new Thickness(QuotePreviewMediaRules.WindowMargin));
-            ViewportToolTip.PlacePassivePopup(placement, () =>
+            if (_quotePreviewRow is not { } current || TopLevel.GetTopLevel(ReaderContentSurface) is not { } top) return;
+            if (QuotePreviewMediaRules.Place(placement, QuotePreviewMediaRules.SurfaceBounds(ReaderContentSurface, top),
+                ViewportToolTip.OverlayArea(top))) return;
+            Dispatcher.UIThread.Post(() =>
             {
                 if (ReferenceEquals(_quotePreviewRow, current)) CloseQuotePreview();
-            }, bounds);
+            }, DispatcherPriority.Render);
         };
         Border card = QuotePreviewCard;
         // Keep the entire card hit-testable before its popup joins the resource tree.
@@ -279,6 +278,7 @@ public partial class ArchivePage
                 card.MaxWidth = Math.Max(QuotePreviewMediaRules.TextOnlyMaxWidth, size.Width + padding.Left + padding.Right + border.Left + border.Right);
             }
         };
+        SidebarQuotePreview.PlacementSurface = ReaderContentSurface;
         SidebarQuotePreview.Media.AllowsMedia = _ => !_ended && _available && _mediaSidebarShown && !_readerView.HideMedia;
         SidebarQuotePreview.Media.OpenGalleryAsync = OpenQuotePreviewGalleryAsync;
         QuotePreviewMediaHost.Children.Add(_quotePreviewMedia.View);
@@ -507,11 +507,19 @@ public partial class ArchivePage
     {
         Border card = QuotePreviewCard;
         Panel host = QuotePreviewMediaHost;
-        card.MaxWidth = QuotePreviewMediaRules.TextOnlyMaxWidth;
-        card.MaxHeight = QuotePreviewMediaRules.TextOnlyMaxHeight;
         host.IsVisible = false;
         if (_quotePreviewMedia is not { } media) return;
         media.Clear();
+        if (TopLevel.GetTopLevel(target) is not { } top
+            || target.TranslatePoint(_quotePreviewArea.Width > 0 ? _quotePreviewArea.TopLeft : default, top) is not Point origin) return;
+
+        Rect window = ViewportToolTip.OverlayArea(top);
+        Rect surface = QuotePreviewMediaRules.SurfaceBounds(ReaderContentSurface, top);
+        Rect anchor = new(origin, _quotePreviewArea.Width > 0 ? _quotePreviewArea.Size : target.Bounds.Size);
+        double height = Math.Max(0, Math.Floor(QuotePreviewMediaRules.Room(surface, anchor).Height));
+        double width = Math.Max(0, Math.Floor(window.Width - 2 * QuotePreviewMediaRules.WindowMargin));
+        card.MaxWidth = Math.Min(QuotePreviewMediaRules.TextOnlyMaxWidth, width);
+        card.MaxHeight = Math.Min(QuotePreviewMediaRules.TextOnlyMaxHeight, height);
         IReadOnlyList<CapturedAttachment> attachments = post.Attachments ?? Array.Empty<CapturedAttachment>();
         if (attachments.Count == 0 || _thread == null || _readerView.HideMedia || PostFilterConceals(post)) return;
         host.IsVisible = true;
@@ -520,26 +528,17 @@ public partial class ArchivePage
             media.ShowNote(Texts.T("archive.notSaved"));
             return;
         }
-        if (TopLevel.GetTopLevel(target) is not { } top
-            || target.TranslatePoint(_quotePreviewArea.Width > 0 ? _quotePreviewArea.TopLeft : default, ReaderContentSurface) is not Point origin)
-        {
-            host.IsVisible = false;
-            return;
-        }
-        Size viewport = ReaderContentSurface.Bounds.Size;
-        Rect anchor = new(origin, _quotePreviewArea.Width > 0 ? _quotePreviewArea.Size : target.Bounds.Size);
         Thickness padding = card.Padding, border = card.BorderThickness;
         Size chrome = new(padding.Left + padding.Right + border.Left + border.Right,
             padding.Top + padding.Bottom + border.Top + border.Bottom + QuotePreviewContent.Spacing);
         // The text goes below the medium: measured at the width it gets at least (a wider medium only gives it more room).
         host.IsVisible = false;
-        QuotePreviewContent.Measure(new Size(QuotePreviewMediaRules.TextOnlyMaxWidth - chrome.Width, double.PositiveInfinity));
+        QuotePreviewContent.Measure(new Size(Math.Max(0, card.MaxWidth - chrome.Width), double.PositiveInfinity));
         double text = Math.Max(QuotePreviewContent.DesiredSize.Height, 48);
-        // The placement also keeps a gap between the quote and the preview.
-        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(viewport, viewport, anchor, text + ViewportToolTip.Gap, chrome);
+        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(surface, window.Size, anchor, text, chrome);
         if (!placed.HasRoom) return;
         host.IsVisible = true;
-        card.MaxHeight = double.PositiveInfinity; // the width follows the medium's frame (FrameSized)
+        card.MaxHeight = height; // The width follows the medium's frame (FrameSized).
         ArchiveAttachmentRow row = CreateAttachmentRow(_thread.Summary.Id, first, post, _mediaRead);
         media.Autoplay = QuotePreviewVideoAutoplay;
         media.Muted = QuotePreviewVideoMuted;

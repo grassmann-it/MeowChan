@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -73,20 +75,48 @@ internal static class QuotePreviewMediaRules
     }
 
     /// <summary>
-    /// The room for the medium: at most <see cref="ViewportShare"/> of the reader (<paramref name="viewport"/>), inside the window less its margin and
+    /// The room for the medium: at most <see cref="ViewportShare"/> of the reader (<paramref name="surface"/>), inside the window less its margin and
     /// the preview's own chrome, on the side of the reference (<paramref name="anchor"/>, window coordinates) with more room, less the text
     /// (<paramref name="textHeight"/>) that goes below the medium. No room (<see cref="QuotePreviewMediaBox.HasRoom"/> false) when a side is below
     /// <see cref="MinimumSide"/>.
     /// </summary>
-    internal static QuotePreviewMediaBox Box(Size viewport, Size window, Rect anchor, double textHeight, Size chrome)
+    internal static QuotePreviewMediaBox Box(Rect surface, Size window, Rect anchor, double textHeight, Size chrome)
     {
-        if (viewport.Width <= 0 || viewport.Height <= 0) viewport = window;
-        double above = anchor.Top - WindowMargin, below = window.Height - anchor.Bottom - WindowMargin;
-        bool down = below >= above;
-        double width = Math.Min(viewport.Width * ViewportShare, window.Width - 2 * WindowMargin - chrome.Width);
-        double height = Math.Min(viewport.Height * ViewportShare, (down ? below : above) - Math.Max(0, textHeight) - chrome.Height);
+        if (surface.Width <= 0 || surface.Height <= 0) surface = new Rect(window);
+        var (room, down) = Room(surface, anchor);
+        double width = Math.Min(surface.Width * ViewportShare, window.Width - 2 * WindowMargin - chrome.Width);
+        double height = Math.Min(surface.Height * ViewportShare, room - Math.Max(0, textHeight) - chrome.Height);
         if (!double.IsFinite(width) || !double.IsFinite(height) || width < MinimumSide || height < MinimumSide) return new(default, down);
         return new(new Size(Math.Floor(width), Math.Floor(height)), down);
+    }
+
+    internal static (double Height, bool Below) Room(Rect surface, Rect anchor)
+    {
+        double above = anchor.Top - surface.Top - WindowMargin;
+        double below = surface.Bottom - anchor.Bottom - WindowMargin;
+        return (Math.Max(above, below), below >= above);
+    }
+
+    internal static Rect SurfaceBounds(Visual surface, TopLevel window) =>
+        surface.TransformToVisual(window) is { } transform
+            ? new Rect(surface.Bounds.Size).TransformToAABB(transform).Intersect(ViewportToolTip.OverlayArea(window))
+            : default;
+
+    internal static bool Place(CustomPopupPlacement placement, Rect surface, Rect window)
+    {
+        Rect anchor = placement.AnchorRectangle;
+        Size size = placement.PopupSize.Deflate(placement.Deflate);
+        if (size.Width <= 0 || size.Height <= 0) return true;
+
+        var (height, below) = Room(surface, anchor);
+        double left = window.Left + WindowMargin, right = window.Right - WindowMargin;
+        if (!surface.Intersects(anchor) || size.Height > height || size.Width > right - left) return false;
+        double x = Math.Clamp(anchor.Left, left, right - size.Width);
+        placement.Anchor = below ? PopupAnchor.BottomLeft : PopupAnchor.TopLeft;
+        placement.Gravity = below ? PopupGravity.BottomRight : PopupGravity.TopRight;
+        placement.ConstraintAdjustment = PopupPositionerConstraintAdjustment.None;
+        placement.Offset = new Point(x - anchor.Left, below ? WindowMargin : -WindowMargin);
+        return true;
     }
 
     /// <summary>The shown size of a picture of <paramref name="width"/> × <paramref name="height"/> pixels in <paramref name="box"/>: its aspect kept, made smaller to fit, never larger.</summary>

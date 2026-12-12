@@ -9,6 +9,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
@@ -119,7 +120,13 @@ internal sealed class MiniReaderQuotePreview : Popup
         CustomPopupPlacementCallback = placement =>
         {
             int revision = _revision;
-            ViewportToolTip.PlacePassivePopup(placement, () => { if (revision == _revision) Hide(); });
+            void CloseCurrent() { if (revision == _revision) Hide(); }
+            if (PlacementSurface == null)
+                ViewportToolTip.PlacePassivePopup(placement, CloseCurrent);
+            else if (TopLevel.GetTopLevel(PlacementSurface) is { } top
+                && !QuotePreviewMediaRules.Place(placement, QuotePreviewMediaRules.SurfaceBounds(PlacementSurface, top),
+                    ViewportToolTip.OverlayArea(top)))
+                Dispatcher.UIThread.Post(CloseCurrent, DispatcherPriority.Render);
         };
         Child = _card;
         Opened += (_, _) =>
@@ -135,6 +142,7 @@ internal sealed class MiniReaderQuotePreview : Popup
     internal bool IsPending => _pending != null;
     internal LocalPreviewPolicy? PrivacyPolicy { get; set; }
     internal QuotePreviewMedia Media => _media;
+    internal Control? PlacementSurface { get; set; }
     internal bool ShowsMedia => IsOpen && _media.View.IsVisible;
 
     internal void Request(Control anchor, Rect area, TimeSpan delay, int maxLines,
@@ -184,10 +192,13 @@ internal sealed class MiniReaderQuotePreview : Popup
         Rect local = area.Width > 0 ? area : new Rect(anchor.Bounds.Size);
         if (TopLevel.GetTopLevel(anchor) is not { } top || anchor.TransformToVisual(top) is not { } transform) return;
         Rect bounds = ViewportToolTip.OverlayArea(top), reference = local.TransformToAABB(transform);
-        double height = Math.Max(reference.Top - bounds.Top, bounds.Bottom - reference.Bottom) - ViewportToolTip.Gap;
-        if (height < 32 || bounds.Width < 32) return;
+        double height = PlacementSurface == null
+            ? Math.Max(reference.Top - bounds.Top, bounds.Bottom - reference.Bottom) - ViewportToolTip.Gap
+            : QuotePreviewMediaRules.Room(QuotePreviewMediaRules.SurfaceBounds(PlacementSurface, top), reference).Height;
+        double width = PlacementSurface == null ? bounds.Width : bounds.Width - 2 * QuotePreviewMediaRules.WindowMargin;
+        if (height < 32 || width < 32) return;
 
-        _card.MaxWidth = Math.Min(MaxCardWidth, bounds.Width);
+        _card.MaxWidth = Math.Min(MaxCardWidth, width);
         _card.MaxHeight = Math.Min(QuotePreviewMediaRules.TextOnlyMaxHeight, Math.Floor(height));
         _header.Text = content.Header;
         _body.Text = content.Body;

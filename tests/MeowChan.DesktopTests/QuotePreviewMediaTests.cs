@@ -120,19 +120,23 @@ public sealed class QuotePreviewMediaTests : IDisposable
     [Fact]
     public void TheMediumTakesUpToSixtyPercentOfTheReaderAndTheSideWithMoreRoom()
     {
-        Size window = new(1920, 1080), reader = new(1400, 1000);
+        Size window = new(1920, 1080);
+        Rect reader = new(40, 160, 1400, 900);
         // A reference near the top: below, 60 % of the reader's width and height (the room below is larger).
-        QuotePreviewMediaBox below = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 100, 60, 18), 80, Chrome);
+        QuotePreviewMediaBox below = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 180, 60, 18), 80, Chrome);
         Assert.True(below.Below);
-        Assert.Equal(new Size(840, 600), below.Box);
+        Assert.Equal(new Size(840, 540), below.Box);
         // A reference near the bottom: above, as high as the room above minus the text and the chrome.
         QuotePreviewMediaBox above = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 900, 60, 18), 80, Chrome);
         Assert.False(above.Below);
-        Assert.Equal(600, above.Box.Height);
-        QuotePreviewMediaBox tight = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 520, 60, 18), 80, Chrome);
-        Assert.Equal(Math.Floor(1080 - 538 - QuotePreviewMediaRules.WindowMargin - 80 - Chrome.Height), tight.Box.Height); // never past the window edge
+        Assert.Equal(540, above.Box.Height);
+        Rect tightReader = new(40, 210, 1400, 500);
+        Rect tightAnchor = new(400, 610, 60, 18);
+        QuotePreviewMediaBox tight = QuotePreviewMediaRules.Box(tightReader, window, tightAnchor, 130, Chrome);
+        Assert.False(tight.Below);
+        Assert.Equal(tightAnchor.Top - tightReader.Top - QuotePreviewMediaRules.WindowMargin - 130 - Chrome.Height, tight.Box.Height);
         // No room at all: the preview shows its text only.
-        Assert.False(QuotePreviewMediaRules.Box(new Size(300, 200), new Size(300, 200), new Rect(10, 90, 40, 18), 80, Chrome).HasRoom);
+        Assert.False(QuotePreviewMediaRules.Box(new Rect(0, 0, 300, 200), new Size(300, 200), new Rect(10, 90, 40, 18), 80, Chrome).HasRoom);
         // Before the reader was laid out the window stands in.
         Assert.True(QuotePreviewMediaRules.Box(default, window, new Rect(400, 100, 60, 18), 80, Chrome).HasRoom);
     }
@@ -444,8 +448,8 @@ public sealed class QuotePreviewMediaTests : IDisposable
         // The frame is hidden first; only a post with files whose media the view shows (no "Hide media", no concealing filter) brings it back.
         Assert.Contains("host.IsVisible = false;\n        if (_quotePreviewMedia is not { } media) return;\n        media.Clear();", preview);
         Assert.Contains("if (attachments.Count == 0 || _thread == null || _readerView.HideMedia || PostFilterConceals(post)) return;", preview);
-        Assert.Contains("card.MaxWidth = QuotePreviewMediaRules.TextOnlyMaxWidth;", preview);
-        Assert.Contains("card.MaxHeight = QuotePreviewMediaRules.TextOnlyMaxHeight;", preview);
+        Assert.Contains("card.MaxWidth = Math.Min(QuotePreviewMediaRules.TextOnlyMaxWidth, width);", preview);
+        Assert.Contains("card.MaxHeight = Math.Min(QuotePreviewMediaRules.TextOnlyMaxHeight, height);", preview);
     }
 
     [Fact]

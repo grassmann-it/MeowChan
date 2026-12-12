@@ -1176,7 +1176,7 @@
                             <Popup x:Name="QuotePreviewPopup" ShouldUseOverlayLayer="True" IsLightDismissEnabled="False">
                                 <Border x:Name="QuotePreviewCard" Background="{DynamicResource Reader.Card}" BorderBrush="{DynamicResource Reader.Link}" Cursor="Hand"
                                         BorderThickness="1" CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}" BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}" Padding="12,8" MaxWidth="480" MaxHeight="320">
-                                    <StackPanel x:Name="QuotePreviewContent" Spacing="{StaticResource Workspace.Space.4}">
+                                    <StackPanel x:Name="QuotePreviewContent" ClipToBounds="True" Spacing="{StaticResource Workspace.Space.4}">
                                         <Panel x:Name="QuotePreviewMediaHost" IsVisible="False" HorizontalAlignment="Left" />
                                         <TextBlock x:Name="QuotePreviewHeader" Classes="reader-author" FontFeatures="tnum" TextWrapping="Wrap" />
                                         <TextBlock x:Name="QuotePreviewSubject" Foreground="{DynamicResource Reader.Text}" Classes="section-title" TextWrapping="Wrap" />
