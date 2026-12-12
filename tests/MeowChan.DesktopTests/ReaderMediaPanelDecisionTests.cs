@@ -225,7 +225,15 @@ public sealed class ReaderMediaPanelDecisionTests
             BooruComponentDispatcher.WaitUntil(() => edited.Count > 0, "the first occurrence's tag editor");
             var opened = Assert.Single(edited);
             Assert.Same(first, opened.Entry);
-            Assert.Same(edit, opened.Anchor);
+            void CheckAnchor(Control anchor)
+            {
+                // In a narrow panel the command is invoked from More. Its button is
+                // still mounted but arranged outside the visible action row.
+                var expected = sidebar.StageBar is { } bar && bar.IsOverflowed(MediaStageSlot.Rate) ? bar.More : edit;
+                Assert.Same(expected, anchor);
+                Assert.True(anchor.IsEffectivelyVisible && anchor.Bounds.Width > 0);
+            }
+            CheckAnchor(opened.Anchor);
             Assert.Null(opened.Request.TagsBlocked);
             Assert.True(opened.IsCurrent());
 
@@ -245,7 +253,7 @@ public sealed class ReaderMediaPanelDecisionTests
             Assert.Collection(edited, call => Assert.Same(first, call.Entry), call =>
             {
                 Assert.Same(second, call.Entry);
-                Assert.Same(edit, call.Anchor);
+                CheckAnchor(call.Anchor);
                 Assert.Null(call.Request.TagsBlocked);
             });
         }
