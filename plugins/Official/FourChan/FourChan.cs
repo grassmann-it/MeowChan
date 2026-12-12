@@ -79,12 +79,16 @@ public sealed class FourChanPlugin : ISourcePlugin
         if (!FourChanParser.ValidBoard(request.Thread.SourceId, request.Thread.BoardId) || !FourChanParser.ValidId(request.Thread.ThreadId))
             return new ThreadFailure(request.Thread, new FailureDetail("invalid_request", "Invalid source, board or thread identity."));
         SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
+        Uri endpoint = FourChanParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("4chan", HostHttpMethod.Get,
-            FourChanParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: sentValidators), cancellationToken);
+            endpoint, Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
+        // A redirect may stay on the metadata host but no longer identify this thread.
+        if (!response.FinalUri.IsAbsoluteUri || response.FinalUri.AbsoluteUri != endpoint.AbsoluteUri)
+            return new ThreadFailure(request.Thread, new FailureDetail("unexpected_endpoint", "The response is not from the requested thread endpoint.", response.StatusCode));
         if (response.StatusCode == 304)
             return sentValidators != null ? new ThreadUnchanged(request.Thread, Merge(response.Validators, sentValidators))
                 : new ThreadFailure(request.Thread, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));

@@ -339,6 +339,33 @@ public sealed class OfficialSourceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task OnlyTheRequestedEndpointCanUpdateConfirmOrEndAThread(bool eightKun)
+    {
+        ISourcePlugin plugin = Plugin(eightKun);
+        ThreadReadRequest request = Request(eightKun) with { HasSnapshot = true, Validators = Validators };
+        Uri endpoint = new(Endpoint(eightKun));
+        foreach (Uri target in new[]
+        {
+            new Uri(endpoint, "124.json"),
+            new Uri(endpoint, endpoint.AbsolutePath.Replace("/g/", "/b/", StringComparison.Ordinal)),
+            new Uri(endpoint, "?error=missing"),
+            new Uri("https://foreign.invalid" + endpoint.AbsolutePath)
+        })
+        foreach (int status in new[] { 200, 304, 404 })
+        {
+            FixtureHttp http = new(Response(status, status == 200 ? """{"posts":[{"no":123,"archived":1}]}""" : "")
+                with { FinalUri = target });
+            ThreadFailure failure = Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(request, Context(http)));
+            Assert.Equal("unexpected_endpoint", failure.Failure.Code);
+            Assert.Equal(status, failure.Failure.HttpStatusCode);
+            Assert.Equal(Validators, Assert.Single(http.Requests).Validators);
+            Assert.Empty(SdkValidation.ValidateThreadResult(request, failure, plugin.Describe().Sources.Single()));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task DeferredFailureAndCancellationAreForwardedWithoutRetries(bool eightKun)
     {
         ISourcePlugin plugin = Plugin(eightKun);
@@ -461,7 +488,7 @@ public sealed class OfficialSourceTests
     private static ThreadReadRequest Request(bool eightKun) => new(new SourceThreadId(eightKun ? "8kun" : "4chan", "g", "123"));
     private static string Endpoint(bool eightKun) => eightKun ? "https://8kun.top/g/res/123.json" : "https://a.4cdn.org/g/thread/123.json";
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
-    private static HostHttpResponse Response(int status, string json) => new(status, new Uri("https://a.4cdn.org/g/thread/123.json"),
+    private static HostHttpResponse Response(int status, string json) => new(status, new Uri("", UriKind.Relative),
         new Dictionary<string, string>(), Encoding.UTF8.GetBytes(json), Validators);
     private static PluginCallContext Context(IHostHttp http) => new(new PluginConfiguration("test", new SettingsSnapshot("1", []),
         new Dictionary<string, SettingsSnapshot>()), http, new NoServices(), new NoServices(), new NoServices());
@@ -475,7 +502,10 @@ public sealed class OfficialSourceTests
             LastToken = cancellationToken;
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request);
-            return Task.FromResult(result);
+            // An empty relative target resolves to the actual request URL for either provider.
+            return Task.FromResult(result is HostHttpResponse response
+                ? response with { FinalUri = new Uri(request.Url, response.FinalUri) }
+                : result);
         }
     }
 
