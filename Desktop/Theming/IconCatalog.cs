@@ -23,7 +23,7 @@ internal static class IconCatalog
         "flip-horizontal", "folder", "folder-check", "globe", "grid", "hard-drive", "heart", "heart-filled",
         "help", "help-circle", "image", "info", "keyboard", "layers", "link", "list", "maximize",
         "maximize-2", "message-square", "minimize", "minus", "monitor", "moon", "more-horizontal", "mouse-pointer",
-        "package", "panel-bottom", "panel-left", "panel-right", "pause", "pause-circle", "play", "plus", "plus-circle",
+        "package", "panel-bottom", "panel-left", "panel-right", "panel-top", "pause", "pause-circle", "play", "plus", "plus-circle",
         "power", "refresh-cw", "repeat", "rotate-ccw", "rotate-cw", "save", "search", "settings",
         "shield", "shuffle", "sidebar", "skip-forward", "sliders", "square", "star", "star-filled",
         "star-half", "sun", "tag", "tool", "trash-2", "trending-down", "trending-up", "type",

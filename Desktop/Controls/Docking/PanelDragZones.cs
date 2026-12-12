@@ -82,7 +82,7 @@ internal sealed class PanelDragZones : Panel
     {
         PanelDragEdge.Left => "panel-left",
         PanelDragEdge.Right => "panel-right",
-        PanelDragEdge.Top => "arrow-up",
+        PanelDragEdge.Top => "panel-top",
         _ => "panel-bottom"
     };
 

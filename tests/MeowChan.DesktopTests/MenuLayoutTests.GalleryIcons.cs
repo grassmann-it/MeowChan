@@ -307,7 +307,7 @@ public sealed partial class MenuIconLayoutTests
                 {
                     var choice = Assert.IsType<ToggleButton>(row);
                     var icon = Assert.IsType<Border>(choice.Content);
-                    AssertMask(choice, icon, model.Id == GalleryLayoutMenu.FilmstripTopId ? "arrow-up" : "panel-bottom");
+                    AssertMask(choice, icon, model.Id == GalleryLayoutMenu.FilmstripTopId ? "panel-top" : "panel-bottom");
                 }
                 else Assert.Equal(model.Checked, Assert.IsType<ToggleSwitch>(row).IsChecked);
             }

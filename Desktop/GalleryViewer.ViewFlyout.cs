@@ -39,7 +39,7 @@ internal sealed partial class GalleryViewer
             [
                 new(Texts.T("gallery.layout.filmstrip"), ViewRowKind.Segment,
                 [
-                    Row(GalleryLayoutMenu.FilmstripTopId) with { IconKey = "arrow-up" },
+                    Row(GalleryLayoutMenu.FilmstripTopId) with { IconKey = "panel-top" },
                     Row(GalleryLayoutMenu.FilmstripBottomId) with { IconKey = "panel-bottom" }
                 ])
             ]),
