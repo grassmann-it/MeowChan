@@ -54,6 +54,7 @@ internal sealed class MediaStageBar : Panel
     private Button? _colorButton;
     private MediaInfoSections? _details;
     private Ellipse? _labelDot;
+    private Ellipse? _compactLabelDot;
     private TextBlock? _tagCount;
 
     internal void AttachDetails(MediaInfoSections sections)
@@ -89,10 +90,20 @@ internal sealed class MediaStageBar : Panel
             Name = _part + "TagCount", [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Caption.Size"), MaxLines = 1,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0)
         };
+        _compactLabelDot = new Ellipse
+        {
+            Name = _part + "CompactColorLabel", Width = 8, Height = 8, IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            [!Ellipse.StrokeProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
+        };
+        var icon = new Grid
+        {
+            Width = 24, Height = 24, Children = { CommandBindings.NamedIcon("tag"), _compactLabelDot }
+        };
         var content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Height = 24, IsHitTestVisible = false,
-            Children = { CommandBindings.NamedIcon("tag"), _tagCount }
+            Children = { icon, _tagCount }
         };
         MenuIcons.Record(content, "tag");
         button.Width = TagActionWidth;
@@ -103,15 +114,15 @@ internal sealed class MediaStageBar : Panel
     internal void PresentTags(int? count, string? color)
     {
         if (_labelDot == null || _tagCount == null || RateAndTag is not { } button) return;
-        _labelDot.Fill = color == null ? Brushes.Transparent : MediaLabelText.Brush(this, color);
-        _labelDot.StrokeThickness = color == null ? 1 : 0;
+        _labelDot.Fill = _compactLabelDot!.Fill = color == null ? Brushes.Transparent : MediaLabelText.Brush(this, color);
+        _labelDot.StrokeThickness = _compactLabelDot.StrokeThickness = color == null ? 1 : 0;
         _tagCount.Text = count is > 0 ? count.Value.ToString(Texts.Culture) : null;
         string label = Texts.T("media.rating.accessibleValue", Texts.T("media.filter.label"),
             color == null ? Texts.T("media.label.none") : MediaLabelText.Name(color));
         AutomationProperties.SetName(_colorButton!, label);
         ToolTip.SetTip(_colorButton!, label);
         string? help = count.HasValue ? Texts.T("media.sections.tags") + " · " + count.Value.ToString("N0", Texts.Culture) : null;
-        if (color != null) help = (help == null ? string.Empty : help + " · ") + MediaLabelText.Name(color);
+        help = help == null ? label : help + " · " + label;
         AutomationProperties.SetItemStatus(button, help ?? string.Empty);
     }
 
@@ -578,6 +589,13 @@ internal sealed class MediaStageBar : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         if (_details != null) CompactNavigation = availableSize.Width < 400;
+        if (_compactLabelDot != null && _tagCount != null && RateAndTag is { } tags)
+        {
+            bool compactTags = availableSize.Width < 360;
+            _compactLabelDot.IsVisible = compactTags;
+            _tagCount.IsVisible = !compactTags;
+            tags.Width = compactTags ? Control : TagActionWidth;
+        }
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
         if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
         double width = NavigationOnly ? 2 * Inset + NavigationWidth + PositionWidth()
@@ -598,7 +616,7 @@ internal sealed class MediaStageBar : Panel
     {
         MediaStageSlot.Rating => _stars.Length * starWidth,
         MediaStageSlot.ColorLabel => DockStageMetrics.CompactControl + WorkspaceMetrics.Space8,
-        MediaStageSlot.Rate when _details != null => TagActionWidth,
+        MediaStageSlot.Rate when _details != null => _compactLabelDot?.IsVisible == true ? Control : TagActionWidth,
         MediaStageSlot.View or MediaStageSlot.Save => Math.Max(DockStageMetrics.StagePrimaryActionMinimumWidth,
             Math.Max(this[MediaStageSlot.View]?.DesiredSize.Width ?? 0, this[MediaStageSlot.Save]?.DesiredSize.Width ?? 0)),
         _ => Control
@@ -616,7 +634,6 @@ internal sealed class MediaStageBar : Panel
             if (IsOffered(MediaStageSlot.Occurrences)) _overflow.Add(MediaStageSlot.Occurrences);
             if (finalSize.Width < 440 && IsOffered(MediaStageSlot.Enlarge)) _overflow.Add(MediaStageSlot.Enlarge);
             if (finalSize.Width < 360 && IsOffered(MediaStageSlot.ColorLabel)) _overflow.Add(MediaStageSlot.ColorLabel);
-            if (finalSize.Width < 340 && IsOffered(MediaStageSlot.Rate)) _overflow.Add(MediaStageSlot.Rate);
             positionWidth = Math.Min(positionWidth, Math.Max(DockStageMetrics.PositionWidth, finalSize.Width - 340));
         }
         double actions = Order.Where(slot => IsOffered(slot) && !_overflow.Contains(slot)).Sum(slot => SlotWidth(slot, starWidth));

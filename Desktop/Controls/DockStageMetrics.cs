@@ -50,14 +50,14 @@ internal static class DockStageMetrics
     internal static double StackedListMinimum(double bodyHeight) =>
         System.Math.Min(Config.InspectorStageMinimumPaneHeight, bodyHeight * 0.18);
 
-    private const double PictureMinimum = 320;
-    internal const double StageHorizontalMinimumWidth = PictureMinimum + InfoColumnMinimum + WorkspaceMetrics.Space8;
+    internal const double StageHorizontalMinimumWidth = 320 + InfoColumnMinimum + WorkspaceMetrics.Space8;
 
     internal static double StagePictureWidth(double width, double height, int preferredWidth = 0)
     {
-        double defaultWidth = System.Math.Min(height * 4 / 3, width / 2);
         double maximum = System.Math.Max(0, width - InfoColumnMinimum - WorkspaceMetrics.Space8);
-        return System.Math.Clamp(preferredWidth == 0 ? defaultWidth : preferredWidth, System.Math.Min(PictureMinimum, maximum), maximum);
+        return preferredWidth == MediaSectionPreferences.PictureWidthDefault
+            ? System.Math.Min(System.Math.Min(height * 4 / 3, width / 2), maximum)
+            : System.Math.Clamp(preferredWidth, System.Math.Min(MediaSectionPreferences.PictureWidthMinimum, maximum), maximum);
     }
 
     internal static int InfoColumnCount(double width, int groups)

@@ -66,6 +66,7 @@ public sealed class MediaPostDockTests
     public void HorizontalBodyUsesTheFullPictureHeightAndPersistsTheInnerDivider()
     {
         Assert.Equal(382 * 4.0 / 3, DockStageMetrics.StagePictureWidth(1900, 382), 8);
+        Assert.Equal(240, DockStageMetrics.StagePictureWidth(1900, 180));
         Config config = new() { ReaderSections = new() { PictureWidth = 640, TagsExpanded = false } };
         Config restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config),
             ConfigJsonContext.Default.Config)!;

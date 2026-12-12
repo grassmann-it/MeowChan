@@ -1273,7 +1273,7 @@ public sealed partial class MediaPage : UserControl
         UpdateSortDirection();
         UpdateStatus();
         RefreshTagSidebar(); // MP4: the tag list counts the tiles now shown
-        // A search with no matches keeps an open panel available for the next selection.
+        // With no results the grid owns the empty state and the reset action. Keep the dock preference for when results return.
         if (_panelHasItems != ShowPanelEmptyState) ApplyLayoutPlan();
         SyncPanelToRows(keepReply: input.KeepView);
         // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.

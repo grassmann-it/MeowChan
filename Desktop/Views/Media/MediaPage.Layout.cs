@@ -65,7 +65,7 @@ public sealed partial class MediaPage
     private bool _layoutInstalled, _statusAttention;
     private double _appliedTagListWidth, _appliedPanelWidth, _panelEdge = SidebarMargin;
     private bool _panelHasItems = true;
-    private bool ShowPanelEmptyState => _tiles.Count > 0 || _filterActive && _unfiltered > 0;
+    private bool ShowPanelEmptyState => _tiles.Count > 0;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private readonly AdaptiveMediaDockState _panelDockState = new();

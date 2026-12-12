@@ -28,7 +28,7 @@ public sealed class MediaStageContractTests
     private static readonly ResourceId ThreadId = new("4chan", "g", "877");
 
     [Theory]
-    [InlineData(320, false, false, false)]
+    [InlineData(320, false, true, false)]
     [InlineData(360, true, true, false)]
     [InlineData(400, true, true, false)]
     [InlineData(440, true, true, true)]
@@ -54,6 +54,13 @@ public sealed class MediaStageContractTests
             Assert.Equal(enlarge, !bar.IsOverflowed(MediaStageSlot.Enlarge));
             Assert.Equal(100, bar[MediaStageSlot.Rating]!.Bounds.Width);
             Assert.Contains(bar.More, bar.VisibleControls());
+            var tagIcon = Assert.IsType<Grid>(count.Children[0]);
+            var compactLabel = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(tagIcon.Children[1]);
+            Assert.Equal(!color, compactLabel.IsVisible);
+            Assert.Equal(color, Assert.IsType<TextBlock>(count.Children.Last()).IsVisible);
+            Assert.True(bar.RateAndTag!.IsTabStop);
+            Assert.True(bar.RateAndTag.Bounds.Width >= 28);
+            Assert.Contains(MediaLabelText.Name("blue"), Avalonia.Automation.AutomationProperties.GetItemStatus(bar.RateAndTag));
         });
 
     [Fact]
