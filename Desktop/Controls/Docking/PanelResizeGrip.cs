@@ -126,7 +126,8 @@ internal class PanelResizeGrip : GridSplitter
         {
             Rect handle = HandleBounds(Bounds.Size, Orientation);
             if (handle.Width > 0 && handle.Height > 0)
-                context.DrawRectangle(brush, null, new RoundedRect(handle, GripThickness / 2));
+                context.DrawRectangle(brush, null, new RoundedRect(handle,
+                    Math.Min(GripThickness / 2, DesignTokenRuntime.Current(ActualThemeVariant).Shape.MicroDip)));
             return;
         }
 

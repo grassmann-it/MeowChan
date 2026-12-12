@@ -72,9 +72,9 @@ public sealed class PillGeometryTests
             VerifyEdges();
 
             // These production styles use the regular control and overlay roles.
-            Assert.Equal(new CornerRadius(4), rejected.CornerRadius);
+            Assert.Equal(new CornerRadius(0), rejected.CornerRadius);
             Border toastFrame = Assert.IsType<Border>(toast.GetVisualChildren().Single());
-            Assert.Equal(new CornerRadius(8), toastFrame.CornerRadius);
+            Assert.Equal(new CornerRadius(0), toastFrame.CornerRadius);
 
             window.Resources[DesignTokenKeys.ShapeRadiusPill] = new CornerRadius(0);
             Settle();

@@ -103,7 +103,7 @@ public sealed class ThreadFavoriteHeaderTests
             Button downloadStatus = Assert.Single(readerHeader.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "ReaderDownloadStatus");
             Assert.True(downloadStatus.IsEffectivelyVisible && downloadStatus.Focusable);
-            Assert.Equal(new CornerRadius(4), downloadStatus.CornerRadius);
+            Assert.Equal(new CornerRadius(0), downloadStatus.CornerRadius);
             Assert.DoesNotContain("chip", downloadStatus.Classes);
             Assert.Contains(downloadStatus.GetVisualDescendants().OfType<IconGlyph>(), glyph => glyph.Role == WorkspaceIcons.ChevronDown);
             Assert.Equal(320, pane.Bounds.Width, 1);

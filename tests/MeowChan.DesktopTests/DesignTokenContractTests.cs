@@ -105,7 +105,7 @@ public sealed class DesignTokenContractTests
         Assert.Equal(TimeSpan.Zero, resolved.Motion.Effective(MotionRole.Slow, motionOff: true));
         Assert.Equal(0d, resolved.Shape.OuterDip);
         Assert.Equal(0d, resolved.Shape.BandDip);
-        Assert.Equal(6d, resolved.Shape.ControlDip);
+        Assert.Equal(0d, resolved.Shape.ControlDip);
         Assert.Equal(28d, resolved.Layout.ControlHeightCompact);
         Assert.Equal(0.8, DesignTokenContract.PhysicalHairlineDip(1.25));
         Assert.Equal(1d / 1.5, DesignTokenContract.PhysicalHairlineDip(1.5));

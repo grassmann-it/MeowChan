@@ -16,10 +16,18 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ShapeScaleLiveTests
 {
-    private static ResourceDictionary Published(int shapePercent)
+    private static ResourceDictionary Published(int shapePercent, bool sampleRoundedRoles = false)
     {
         var config = new Config { PersonalAppearance = new() { ShapePercent = shapePercent } };
         ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, config.PersonalDesignTokens).Tokens!;
+        if (sampleRoundedRoles)
+        {
+            double scale = tokens.Shape.Scale;
+            tokens = tokens with { Shape = tokens.Shape with
+            {
+                MicroDip = 2 * scale, ControlDip = 4 * scale, CardDip = 6 * scale, OverlayDip = 8 * scale
+            } };
+        }
         var resources = new ResourceDictionary();
         DesignTokenRuntime.WriteResources(resources, tokens);
         return resources;
@@ -57,54 +65,19 @@ public sealed class ShapeScaleLiveTests
         Assert.Equal(default, (CornerRadius)squaredResources[DesignTokenKeys.ShapeRadiusPillEnd]!);
     });
 
-    [Fact]
-    public void DefaultScalePublishesTheDesignDirectionRadii() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(50)]
+    [InlineData(100)]
+    [InlineData(150)]
+    public void BuiltInRolesAndSemiMirrorsStaySquareAndPillsStayRound(int percent) => BooruComponentDispatcher.Run(() =>
     {
-        ResourceDictionary resources = Published(100);
-        Assert.Equal(new CornerRadius(6), resources[DesignTokenKeys.ShapeRadiusCard]);
-        Assert.Equal(new CornerRadius(2), resources[DesignTokenKeys.ShapeRadiusMicro]);
-        Assert.Equal(new CornerRadius(4), resources[DesignTokenKeys.ShapeRadiusControl]);
-        Assert.Equal(new CornerRadius(8), resources[DesignTokenKeys.ShapeRadiusOverlay]);
+        ResourceDictionary resources = Published(percent);
+        Assert.All(RoleKeys(resources), key => Assert.Equal(default, (CornerRadius)resources[key]!));
+        Assert.Equal(0, DesignTokenContract.OuterWindowCornerRadiusDip);
         Assert.Equal(new CornerRadius(9999), resources[DesignTokenKeys.ShapeRadiusPill]);
-        Assert.Equal(new CornerRadius(4, 4, 0, 0), resources[DesignTokenKeys.ShapeRadiusControlTop]);
-        Assert.Equal(new CornerRadius(0, 0, 4, 4), resources[DesignTokenKeys.ShapeRadiusControlBottom]);
-        Assert.Equal(new CornerRadius(4, 0, 0, 4), resources[DesignTokenKeys.ShapeRadiusControlStart]);
-        Assert.Equal(new CornerRadius(0, 4, 4, 0), resources[DesignTokenKeys.ShapeRadiusControlEnd]);
         Assert.Equal(new CornerRadius(9999, 0, 0, 9999), resources[DesignTokenKeys.ShapeRadiusPillStart]);
         Assert.Equal(new CornerRadius(0, 9999, 9999, 0), resources[DesignTokenKeys.ShapeRadiusPillEnd]);
         Assert.DoesNotContain(resources.Keys.OfType<string>(), key => key.StartsWith("Workspace.Radius.", StringComparison.Ordinal));
-        foreach (string key in DesignTokenRuntime.SemiControlRadiusKeys) Assert.Equal(new CornerRadius(4), resources[key]);
-        foreach (string key in DesignTokenRuntime.SemiCardRadiusKeys) Assert.Equal(new CornerRadius(6), resources[key]);
-        foreach (string key in DesignTokenRuntime.SemiOverlayRadiusKeys) Assert.Equal(new CornerRadius(8), resources[key]);
-    });
-
-    [Fact]
-    public void MaximumScaleGrowsRolesAndKeepsSidesConsistent() => BooruComponentDispatcher.Run(() =>
-    {
-        ResourceDictionary resources = Published(150);
-        Assert.Equal(new CornerRadius(6, 6, 0, 0), resources[DesignTokenKeys.ShapeRadiusControlTop]);
-        Assert.Equal(new CornerRadius(9), resources[DesignTokenKeys.ShapeRadiusCard]);
-        Assert.Equal(new CornerRadius(12), resources["MenuFlyoutCornerRadius"]);
-    });
-
-    [Theory]
-    [InlineData(0, 0, 0, 0)]
-    [InlineData(50, 2, 3, 4)]
-    [InlineData(100, 4, 6, 8)]
-    [InlineData(150, 6, 9, 12)]
-    public void OuterWindowAndBandsStayZeroAtEveryScale(int percent, int control, int card, int overlay) => BooruComponentDispatcher.Run(() =>
-    {
-        var config = new Config { PersonalAppearance = new() { ShapePercent = percent } };
-        ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!;
-        Assert.Equal(default, tokens.Shape.Outer);
-        Assert.Equal(default, tokens.Shape.Band);
-        Assert.Equal(0, DesignTokenContract.OuterWindowCornerRadiusDip);
-        ResourceDictionary resources = Published(percent);
-        Assert.Equal(default, (CornerRadius)resources[DesignTokenKeys.ShapeRadiusOuter]!);
-        Assert.Equal(default, (CornerRadius)resources[DesignTokenKeys.ShapeRadiusBand]!);
-        Assert.Equal(new CornerRadius(control), resources[DesignTokenKeys.ShapeRadiusControl]);
-        Assert.Equal(new CornerRadius(card), resources[DesignTokenKeys.ShapeRadiusCard]);
-        Assert.Equal(new CornerRadius(overlay), resources[DesignTokenKeys.ShapeRadiusOverlay]);
     });
 
     [Fact]
@@ -132,7 +105,7 @@ public sealed class ShapeScaleLiveTests
 
         static void Publish(Window w, int percent)
         {
-            foreach ((object key, object? value) in Published(percent))
+            foreach ((object key, object? value) in Published(percent, sampleRoundedRoles: true))
                 w.Resources[key] = value;
             Dispatcher.UIThread.RunJobs();
         }
@@ -164,7 +137,7 @@ public sealed class ShapeScaleLiveTests
             SKColor[]? hundredPixels = null;
             foreach ((int percent, int microRadius) in new[] { (100, 2), (0, 0), (150, 3) })
             {
-                foreach ((object key, object? value) in Published(percent)) window.Resources[key] = value;
+                foreach ((object key, object? value) in Published(percent, sampleRoundedRoles: true)) window.Resources[key] = value;
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 Assert.Equal(new CornerRadius(microRadius), thumbnail.CornerRadius);

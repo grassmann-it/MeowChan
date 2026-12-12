@@ -46,7 +46,7 @@ public sealed class GlobalChromeStyleQuickWinTests
 
             Assert.Equal(10d, Assert.IsType<double>(window.FindResource(window.ActualThemeVariant, "ScrollBarThickness")));
             Assert.Equal(6d, Assert.IsType<double>(window.FindResource(window.ActualThemeVariant, "ScrollBarThumbThickness")));
-            Assert.Equal(new CornerRadius(3), Assert.IsType<CornerRadius>(window.FindResource(window.ActualThemeVariant, "ScrollBarThumbCornerRadius")));
+            Assert.Equal(new CornerRadius(0), Assert.IsType<CornerRadius>(window.FindResource(window.ActualThemeVariant, "ScrollBarThumbCornerRadius")));
 
             ScrollBar vertical = Assert.Single(viewer.GetVisualDescendants().OfType<ScrollBar>(),
                 bar => bar.Orientation == Orientation.Vertical);
@@ -70,10 +70,10 @@ public sealed class GlobalChromeStyleQuickWinTests
                 double thickness = bar.Orientation == Orientation.Vertical ? thumb.Bounds.Width : thumb.Bounds.Height;
                 Assert.True(Math.Abs(thickness - 6d) <= 0.5,
                     $"{window.ActualThemeVariant}/{bar.Orientation}/{thumb.Name}: thumb {thumb.Bounds}, bar {bar.Bounds}, clip {bar.ClipToBounds}");
-                Assert.Equal(new CornerRadius(3), thumb.CornerRadius);
+                Assert.Equal(new CornerRadius(0), thumb.CornerRadius);
                 Assert.NotNull(thumb.Cursor);
                 Border thumbFace = Assert.Single(thumb.GetVisualChildren().OfType<Border>());
-                Assert.Equal(new CornerRadius(3), thumbFace.CornerRadius);
+                Assert.Equal(new CornerRadius(0), thumbFace.CornerRadius);
                 Assert.Equal(rest, ColorOf(thumb.Background));
                 Assert.Equal(rest, ColorOf(thumbFace.Background));
 

@@ -250,17 +250,17 @@ public sealed class RadiusAndSelectionBarGeometryTests
             window.Show();
             Settle(window);
 
-            // Default scale (100%): 0 / 2 / 4 / 6 / 8 and capsules. Dialog section cards keep 8; banners use Card (6).
+            // The built-in roles are square, and capsules still match the controls' dimensions.
             Assert.Equal(new CornerRadius(0), windowCaption.CornerRadius);
             Assert.Equal(new CornerRadius(0), selectionRing.CornerRadius);
-            Assert.Equal(new CornerRadius(2), thumbPlaceholder.CornerRadius);
-            Assert.Equal(new CornerRadius(2), keyBadge.CornerRadius);
-            Assert.Equal(new CornerRadius(4), standardButton.CornerRadius);
-            Assert.Equal(new CornerRadius(4), combo.CornerRadius);
-            Assert.Equal(new CornerRadius(6), card.CornerRadius);
-            Assert.Equal(new CornerRadius(6), dialogBanner.CornerRadius);
-            Assert.Equal(new CornerRadius(8), dialogSectionCard.CornerRadius);
-            Assert.Equal(new CornerRadius(8), overlay.CornerRadius);
+            Assert.Equal(new CornerRadius(0), thumbPlaceholder.CornerRadius);
+            Assert.Equal(new CornerRadius(0), keyBadge.CornerRadius);
+            Assert.Equal(new CornerRadius(0), standardButton.CornerRadius);
+            Assert.Equal(new CornerRadius(0), combo.CornerRadius);
+            Assert.Equal(new CornerRadius(0), card.CornerRadius);
+            Assert.Equal(new CornerRadius(0), dialogBanner.CornerRadius);
+            Assert.Equal(new CornerRadius(0), dialogSectionCard.CornerRadius);
+            Assert.Equal(new CornerRadius(0), overlay.CornerRadius);
 
             // Chips, pills and circular icon buttons take their radius from their bounds and border.
             Assert.Equal(Capsule(chip), chip.CornerRadius);
@@ -274,10 +274,10 @@ public sealed class RadiusAndSelectionBarGeometryTests
             Assert.Equal(new CornerRadius((joinedTag.Bounds.Height - 1) / 2, 0, 0, (joinedTag.Bounds.Height - 1) / 2), joinedTag.CornerRadius);
             Assert.Equal(new CornerRadius(0, (joinedRemove.Bounds.Height - 1) / 2, (joinedRemove.Bounds.Height - 1) / 2, 0), joinedRemove.CornerRadius);
             Assert.Equal(Origin(joinedTag, joinedPair).X + joinedTag.Bounds.Width, Origin(joinedRemove, joinedPair).X, precision: 2);
-            Assert.Equal(new CornerRadius(4, 0, 0, 4), splitMain.CornerRadius);
-            Assert.Equal(new CornerRadius(0, 4, 4, 0), splitMenu.CornerRadius);
+            Assert.Equal(new CornerRadius(0), splitMain.CornerRadius);
+            Assert.Equal(new CornerRadius(0), splitMenu.CornerRadius);
 
-            // Live shape scaling (0% and 150%) updates every role in place while Outer/Band stay 0 and Pills stay round.
+            // Publish a rounded test palette to keep exercising live updates of all derived roles.
             foreach ((int percent, double micro, double ctrl, double crd, double ovl) in new[] { (0, 0d, 0d, 0d, 0d), (150, 3d, 6d, 9d, 12d) })
             {
                 PublishShape(window, theme, percent);
@@ -362,9 +362,9 @@ public sealed class RadiusAndSelectionBarGeometryTests
             foreach ((Control expected, CornerRadius expectedRadius, string expectedName) in new (Control, CornerRadius, string)[]
             {
                 (tagPill, Capsule(tagPill), "Tag pill"),
-                (splitMain, new CornerRadius(4, 0, 0, 4), "Slideshow"),
-                (splitMenu, new CornerRadius(0, 4, 4, 0), "Slideshow options"),
-                (nav, new CornerRadius(4), "Archive")
+                (splitMain, new CornerRadius(0), "Slideshow"),
+                (splitMenu, new CornerRadius(0), "Slideshow options"),
+                (nav, new CornerRadius(0), "Archive")
             })
             {
                 Rect before = expected.Bounds;
@@ -381,8 +381,8 @@ public sealed class RadiusAndSelectionBarGeometryTests
             // Keyboard focus on selection-bar ListBoxItem and TabItem attaches the focus ring matching their radii without shifting bounds.
             foreach ((TemplatedControl target, CornerRadius expectedRadius, string expectedName) in new (TemplatedControl, CornerRadius, string)[]
             {
-                (row, new CornerRadius(4), "Row 1"),
-                (tab, new CornerRadius(4, 4, 0, 0), "Details")
+                (row, new CornerRadius(0), "Row 1"),
+                (tab, new CornerRadius(0), "Details")
             })
             {
                 Rect before = target.Bounds;
@@ -421,6 +421,11 @@ public sealed class RadiusAndSelectionBarGeometryTests
     {
         Config config = new() { PersonalAppearance = new() { ShapePercent = shapePercent } };
         ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, theme, config.PersonalDesignTokens).Tokens!;
+        double scale = tokens.Shape.Scale;
+        tokens = tokens with { Shape = tokens.Shape with
+        {
+            MicroDip = 2 * scale, ControlDip = 4 * scale, CardDip = 6 * scale, OverlayDip = 8 * scale
+        } };
         ResourceDictionary resources = new();
         DesignTokenRuntime.WriteResources(resources, tokens);
         foreach ((object key, object? value) in resources)

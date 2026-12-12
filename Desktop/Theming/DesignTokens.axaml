@@ -95,10 +95,10 @@
     <x:Double x:Key="Workspace.Shape.Scale">1</x:Double>
     <CornerRadius x:Key="Workspace.Shape.Radius.Outer">0</CornerRadius>
     <CornerRadius x:Key="Workspace.Shape.Radius.Band">0</CornerRadius>
-    <CornerRadius x:Key="Workspace.Shape.Radius.Micro">2</CornerRadius>
-    <CornerRadius x:Key="Workspace.Shape.Radius.Control">4</CornerRadius>
-    <CornerRadius x:Key="Workspace.Shape.Radius.Card">6</CornerRadius>
-    <CornerRadius x:Key="Workspace.Shape.Radius.Overlay">8</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Micro">0</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Control">0</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Card">0</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Overlay">0</CornerRadius>
     <!-- PillRadius fits this upper limit to the arranged border. A theme can supply a smaller limit. -->
     <CornerRadius x:Key="Workspace.Shape.Radius.Pill">9999</CornerRadius>
 

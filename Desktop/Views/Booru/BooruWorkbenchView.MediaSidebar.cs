@@ -20,6 +20,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using MeowChan.Desktop.Feedback;
@@ -1292,7 +1293,7 @@ internal sealed partial class BooruWorkbenchView
             {
                 TextBlock caption = new() { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
                 button.Padding = new Thickness(WorkspaceMetrics.Space4, 0);
-                button.CornerRadius = new CornerRadius(4);
+                button[!TemplatedControl.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
                 button.Content = new IconLabel(CommandBindings.IconFromKey(icon, deferMask: true), caption)
                     { ShowLabel = true, IsHitTestVisible = false };
             }
@@ -1361,7 +1362,8 @@ internal sealed partial class BooruWorkbenchView
             string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
             Border dot = new()
             {
-                Width = 8, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center,
+                Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center,
+                [!Border.CornerRadiusProperty] = PillRadiusExtension.ForControl(),
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color)
             };
             TextBlock categoryName = new()

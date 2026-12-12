@@ -574,8 +574,9 @@ internal sealed partial class ReaderMediaSidebar
             if (_grip != null) return;
             Border handle = new()
             {
-                Width = 2, Height = 32, CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Center,
+                Width = 2, Height = 32, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro"),
                 [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Line.Strong")
             };
             Border grip = _grip = new()

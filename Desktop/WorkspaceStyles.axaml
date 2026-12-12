@@ -1144,7 +1144,7 @@
         <x:Double x:Key="DataGridCellMinHeight">0</x:Double>
         <!-- D6: one radius (8, Workspace.Shape.Radius.Overlay) for every overlay Semi draws: menu, flyout, tooltip, toast, drop-down and
              suggestion popups. Menu items keep Semi's own item radius. -->
-        <CornerRadius x:Key="MenuFlyoutCornerRadius">8</CornerRadius>
+        <CornerRadius x:Key="MenuFlyoutCornerRadius">0</CornerRadius>
         <!-- Menu layout (CM1): a popup menu is as wide as its widest row between 224 and 480 dip (28 and 60 steps of 8); MenuLayout (code) reads
              both keys and the label column gives way to the maximum with an ellipsis and a tooltip. The right edge of the shared
              trailing column aligns counts, shortcuts and submenu arrows. Text in that column has a 24 DIP gap before it. Rows are at least 32 dip high. From the row edge: 16 dip inset, 24 dip icon/state cell, 8 dip gap, label at 48.
@@ -1157,14 +1157,14 @@
         <Thickness x:Key="Workspace.Inset.MenuItem">15,3</Thickness>
         <Thickness x:Key="Workspace.Inset.MenuIconGap">0,0,8,0</Thickness>
         <Thickness x:Key="Workspace.Inset.MenuSeparator">16,4</Thickness>
-        <CornerRadius x:Key="FlyoutCornerRadius">8</CornerRadius>
-        <CornerRadius x:Key="ToolTipCornerRadius">8</CornerRadius>
+        <CornerRadius x:Key="FlyoutCornerRadius">0</CornerRadius>
+        <CornerRadius x:Key="ToolTipCornerRadius">0</CornerRadius>
         <!-- HB1: no tooltip is wider than 360 dip: longer text wraps (style "ToolTip TextBlock" below). Help popovers have their own,
              wider reading column (Workspace.Size.ReadingWidth). -->
         <x:Double x:Key="ToolTipMaxWidth">360</x:Double>
         <!-- Typography pass: 12 at the sides, 8 above and below, so a two-line tooltip does not touch its outline. -->
         <Thickness x:Key="ToolTipPadding">12,8</Thickness>
-        <CornerRadius x:Key="NotificationCardCornerRadius">8</CornerRadius>
+        <CornerRadius x:Key="NotificationCardCornerRadius">0</CornerRadius>
         <!-- ToastHost owns the card lifetime. The content style below owns its only entrance animation. -->
         <ControlTheme x:Key="Workspace.ToastCard" TargetType="notifications:NotificationCard">
             <Setter Property="Background" Value="{DynamicResource NotificationCardBackground}" />
@@ -1205,12 +1205,12 @@
                 <Setter Property="Data" Value="{DynamicResource NotificationCardErrorIconPathData}" />
             </Style>
         </ControlTheme>
-        <CornerRadius x:Key="ComboBoxPopupBoxCornerRadius">8</CornerRadius>
-        <CornerRadius x:Key="AutoCompleteBoxPopupCornerRadius">8</CornerRadius>
+        <CornerRadius x:Key="ComboBoxPopupBoxCornerRadius">0</CornerRadius>
+        <CornerRadius x:Key="AutoCompleteBoxPopupCornerRadius">0</CornerRadius>
         <x:Double x:Key="DataGridColumnHeaderMinHeight">28</x:Double>
         <x:Double x:Key="ScrollBarThickness">10</x:Double>
         <x:Double x:Key="ScrollBarThumbThickness">6</x:Double>
-        <CornerRadius x:Key="ScrollBarThumbCornerRadius">3</CornerRadius>
+        <CornerRadius x:Key="ScrollBarThumbCornerRadius">0</CornerRadius>
         <!-- ===== Workspace design tokens (D0) =====
              Colour tokens live in the theme dictionaries above; the tokens below are theme-neutral.
              Use them instead of literals. Nothing here changes a Semi template.
@@ -1313,10 +1313,10 @@
         <!-- Edge-flush and split radii derived from Workspace.Shape.Radius.* (pre-publish defaults; DesignTokenRuntime updates them live).
              ControlTop 4,4,0,0 (tabs and docks that sit on a bar), ControlBottom 0,0,4,4 (a dock hanging under a bar),
              ControlStart/End for split controls and segments, PillStart/End for joined assigned tag pills (physical corners, not mirrored). -->
-        <CornerRadius x:Key="Workspace.Shape.Radius.ControlTop">4,4,0,0</CornerRadius>
-        <CornerRadius x:Key="Workspace.Shape.Radius.ControlBottom">0,0,4,4</CornerRadius>
-        <CornerRadius x:Key="Workspace.Shape.Radius.ControlStart">4,0,0,4</CornerRadius>
-        <CornerRadius x:Key="Workspace.Shape.Radius.ControlEnd">0,4,4,0</CornerRadius>
+        <CornerRadius x:Key="Workspace.Shape.Radius.ControlTop">0</CornerRadius>
+        <CornerRadius x:Key="Workspace.Shape.Radius.ControlBottom">0</CornerRadius>
+        <CornerRadius x:Key="Workspace.Shape.Radius.ControlStart">0</CornerRadius>
+        <CornerRadius x:Key="Workspace.Shape.Radius.ControlEnd">0</CornerRadius>
         <CornerRadius x:Key="Workspace.Shape.Radius.PillStart">9999,0,0,9999</CornerRadius>
         <CornerRadius x:Key="Workspace.Shape.Radius.PillEnd">0,9999,9999,0</CornerRadius>
         <x:Double x:Key="Workspace.Size.Control">32</x:Double>

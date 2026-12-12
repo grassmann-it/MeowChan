@@ -13,13 +13,16 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>
 /// TS-40: the samples of the studio beside the colour card: a button with focus ring, a table with a selected row, a dialog, a reader post
 /// and an overlay. Drawn from the palette and the <see cref="ThemeStudioDimensions"/> of the draft (not from what the window shows), with
-/// the same role radii as the real controls (2 / 4 / 6 / 8 DIP times the shape factor, capped at half the element height; Pill stays a pill).
+/// the same role radii as the real controls, capped at half the element height.
 /// The card never touches window frames: it is content only. It takes no input.
 /// </summary>
 internal sealed partial class ThemeColorPreviewCard
 {
-    // Role radii of the design direction (UIX-01/02): small parts, controls, cards, popups and dialogs.
-    internal const double RadiusSmall = 2, RadiusControl = 4, RadiusCard = 6, RadiusPopup = 8;
+    private static ShapeTokens BuiltInShape => DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark).Shape;
+    internal static double RadiusSmall => BuiltInShape.MicroDip;
+    internal static double RadiusControl => BuiltInShape.ControlDip;
+    internal static double RadiusCard => BuiltInShape.CardDip;
+    internal static double RadiusPopup => BuiltInShape.OverlayDip;
     internal const double RowCompact = 28, RowNormal = 32, RowComfortable = 40;
     internal static double BaseFontSize => DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark).Typography.Body.SizeDip;
 

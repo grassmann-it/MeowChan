@@ -81,7 +81,7 @@ public sealed class TileLoadingSkeletonTests
             Assert.InRange(skeleton.Opacity, 0.6, 1);
             Color darkFill = Assert.IsAssignableFrom<ISolidColorBrush>(skeleton.Background).Color;
             Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(ThemeVariant.Dark, "Workspace.Raised")).Color, darkFill);
-            Assert.Equal(new CornerRadius(2), skeleton.CornerRadius);
+            Assert.Equal(new CornerRadius(0), skeleton.CornerRadius);
             Assert.Equal(new Size(skeleton.Width, skeleton.Height), skeleton.Bounds.Size);
 
             // Switching the Animations setting off stops Pulse live while keeping the quiet static skeleton visible.

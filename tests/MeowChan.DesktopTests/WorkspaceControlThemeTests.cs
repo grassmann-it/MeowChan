@@ -120,7 +120,7 @@ public sealed class WorkspaceControlThemeTests
                 Border secondPart = Part<Border>(second, "PART_RootBorder");
 
                 Assert.Equal(32, button.MinHeight);
-                Assert.Equal(new CornerRadius(4), combo.CornerRadius);
+                Assert.Equal(new CornerRadius(0), combo.CornerRadius);
                 Assert.Equal(new CornerRadius((chip.Bounds.Height - 1) / 2), chip.CornerRadius);
                 Assert.Equal(3, firstPart.BorderThickness.Bottom);
                 Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Accent")), ColorOf(firstPart.BorderBrush));
@@ -188,7 +188,7 @@ public sealed class WorkspaceControlThemeTests
         }
     });
 
-    [Theory, InlineData(80, 0, 28, 0), InlineData(100, 100, 32, 4), InlineData(125, 150, 40, 6)]
+    [Theory, InlineData(80, 0, 28, 0), InlineData(100, 100, 32, 0), InlineData(125, 150, 40, 0)]
     public void NormalDensityAndCornerRangeResolveToTheDisplayedBounds(int density, int shape, double height, double radius)
     {
         Config config = new() { PersonalAppearance = new() { DensityPercent = density, ShapePercent = shape } };
