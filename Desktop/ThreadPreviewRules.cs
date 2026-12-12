@@ -35,6 +35,11 @@ internal static class ThreadPreviewRules
 
     internal static bool FitsBeside(double width) => width >= Config.InspectorStageRightSideBySideMinimumWidth;
 
+    internal static bool StackPostsStage(bool horizontalDock, double width, double bodyHeight) =>
+        !horizontalDock || !FitsBeside(width)
+        || bodyHeight >= Desktop.Controls.DockStageMetrics.StageSlotMinimum + Desktop.Controls.DockStageMetrics.BandHeight
+            + SplitGrip + Desktop.Controls.DockStageMetrics.PostsVisibleMinimum;
+
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch
     {
         InspectorSplitMode.On => previewWidth >= SplitOnWidth,

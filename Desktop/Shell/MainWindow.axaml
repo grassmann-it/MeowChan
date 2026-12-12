@@ -1168,7 +1168,7 @@
                                 <Grid x:Name="InspectorPostBody" RowDefinitions="Auto,*" IsVisible="False">
                                     <TextBlock x:Name="InspectorPostNotice" Margin="12,4" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" RowDefinitions="0,0,*" IsVisible="False">
+                                    <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="0,0,*" IsVisible="False">
                                         <Grid x:Name="InspectorPostListHost" Grid.Row="2" RowDefinitions="Auto,*">
                                             <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts downloads-posts"
                                                      KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -1178,7 +1178,7 @@
                                                                  DrawHandleOnly="True" Background="Transparent"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
                                         <Grid x:Name="InspectorSplitPane" IsVisible="False" ClipToBounds="True" />
-                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" Grid.RowSpan="3" />
+                                        <controls:MiniReaderQuotePreview x:Name="InspectorQuotePreview" Grid.RowSpan="3" Grid.ColumnSpan="3" />
                                     </Grid>
                                     <ItemsControl x:Name="InspectorPostLoading" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                                   Margin="12,8" AutomationProperties.AccessibilityView="Raw">

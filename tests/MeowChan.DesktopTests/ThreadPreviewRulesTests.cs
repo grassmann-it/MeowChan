@@ -28,6 +28,27 @@ public sealed class ThreadPreviewRulesTests
         Assert.Equal(beside, ThreadPreviewRules.FitsBeside(width));
 
     [Theory]
+    [InlineData(true, 1356, 202, 0.67, false)]
+    [InlineData(true, 1896, 232, 1.50, false)]
+    [InlineData(true, 1356, 300, 0.67, true)]
+    [InlineData(false, 536, 425, 0.67, true)]
+    [InlineData(false, 536, 425, 1.50, true)]
+    [InlineData(false, 976, 605, 0.67, true)]
+    [InlineData(false, 976, 605, 1.50, true)]
+    public void TheStageLeavesThreePostRowsVisible(bool horizontal, double width, double body, double aspect, bool stacked)
+    {
+        Assert.Equal(stacked, ThreadPreviewRules.StackPostsStage(horizontal, width, body));
+        if (stacked)
+        {
+            double stage = DockStageMetrics.PostsStageHeight(width, body, Config.InspectorStageStackedPercentDefault, aspect);
+            Assert.True(stage > DockStageMetrics.BandHeight);
+            Assert.True(body - stage - DetailsDockRules.Grip >= DockStageMetrics.PostsVisibleMinimum);
+        }
+        else
+            Assert.True(body >= DockStageMetrics.PostsVisibleMinimum);
+    }
+
+    [Theory]
     [InlineData(420)]
     [InlineData(560)]
     [InlineData(792)]

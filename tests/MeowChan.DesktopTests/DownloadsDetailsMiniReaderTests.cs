@@ -213,6 +213,11 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         MainWindow window = fixture.Window;
         Config config = window.SessionHost.Config;
         config.ThreadPreviewPlacement = placement;
+        if (placement == ThreadPreviewPlacement.Bottom)
+        {
+            config.DownloadsDetailsDockSize = DetailsDockSize.Custom;
+            config.DownloadsDetailsDockHeight = 440;
+        }
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
         DesktopThreadEntry entry = Thread(1);
         ResourceId thread = entry.Snapshot.Id;
@@ -308,6 +313,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             Assert.Equal(recent.Bounds.Width, postsHost.Bounds.Width, 0.5);
             Assert.InRange(grip.Bounds.Height, 7.5, 8.5);
             Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
+            Assert.True(list.Bounds.Height >= DockStageMetrics.PostsVisibleMinimum);
         }
 
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;

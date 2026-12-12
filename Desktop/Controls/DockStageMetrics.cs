@@ -30,6 +30,7 @@ internal static class DockStageMetrics
     internal const double StageInfoShare = 0.58;
     internal const double StageSlotMinimum = 160;
     internal const double StageOverlayBelow = 200;
+    internal const double PostsVisibleMinimum = 3 * 20;
 
     // The host has already removed its fixed header and any tabs.
     internal static double StageSlotHeight(double bodyHeight, double band = BandHeight) =>
@@ -56,7 +57,7 @@ internal static class DockStageMetrics
     }
 
     internal static double StackedListMinimum(double bodyHeight) =>
-        System.Math.Min(Config.InspectorStageMinimumPaneHeight, bodyHeight * 0.18);
+        System.Math.Clamp(bodyHeight * 0.18, PostsVisibleMinimum, Config.InspectorStageMinimumPaneHeight);
 
     internal const double OverlayActionWidth = 320;
     internal const double StageHorizontalMinimumWidth = OverlayActionWidth + InfoColumnMinimum + WorkspaceMetrics.Space8;
