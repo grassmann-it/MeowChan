@@ -88,17 +88,11 @@ internal sealed class MediaAlbumsDialog : Window
         CancellationToken lifetime, bool membershipOnly = false,
         Func<MediaLibraryEntry, CancellationToken, Task<string?>>? readThreadTitle = null,
         MediaTileAppearance? tileAppearance = null,
-        Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? thumbnail = null,
-        LocalPreviewPolicy? privacy = null)
+        Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? thumbnail = null)
     {
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
         _membershipOnly = membershipOnly;
         MediaTileAppearance appearance = tileAppearance ?? MediaTileMetrics.Standard;
-        if (privacy != null)
-        {
-            IDisposable preview = privacy.AttachTo(this);
-            Closed += (_, _) => preview.Dispose();
-        }
         _albums.ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((album, _) =>
         {
             if (album == null) return Label(null);

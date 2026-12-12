@@ -149,7 +149,8 @@ public sealed partial class MediaPage
         {
             var dialog = new MediaAlbumsDialog(store, selection, ResolveAlbumAsync, lifetime.Token,
                 readThreadTitle: ReadMediaThreadTitleAsync, tileAppearance: TileAppearance,
-                thumbnail: LoadAlbumThumbnailAsync, privacy: LocalPreviewPolicy.Get(this));
+                thumbnail: LoadAlbumThumbnailAsync);
+            using IDisposable? privacy = LocalPreviewPolicy.Get(this)?.AttachTo(dialog);
             _activeAlbumDialog = dialog;
             using CancellationTokenRegistration close = lifetime.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {

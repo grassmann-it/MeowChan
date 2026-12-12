@@ -43,7 +43,8 @@ public partial class MainWindow
         {
             var dialog = new MediaAlbumsDialog(_session.MediaAlbums, [member], page.ResolveAlbumAsync, navigation.Token,
                 membershipOnly: true, readThreadTitle: ReadMediaDialogThreadTitleAsync, tileAppearance: page.TileAppearance,
-                thumbnail: page.LoadAlbumThumbnailAsync, privacy: LocalPreviewPolicy.Get(page));
+                thumbnail: page.LoadAlbumThumbnailAsync);
+            using IDisposable? privacy = LocalPreviewPolicy.Get(page)?.AttachTo(dialog);
             using CancellationTokenRegistration close = navigation.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (dialog.IsVisible) dialog.Close();
