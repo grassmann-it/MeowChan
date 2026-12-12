@@ -1645,7 +1645,10 @@ public sealed class BooruMediaSidebarTests
         Rect close = In(sidebar.Close, header);
         Assert.True(In(sidebar.Select, header).Right < titleBounds.Left);
         Assert.Equal(bounds.Height / 2, In(sidebar.Select, header).Center.Y, precision: 0);
-        Assert.Equal(new Size(28, 28), close.Size);
+        Assert.True(sidebar.Close.TryFindResource(WorkspaceTokens.SizeControl, sidebar.Close.ActualThemeVariant, out object? size));
+        double edge = Assert.IsType<double>(size);
+        Assert.Equal(32, edge);
+        Assert.Equal(new Size(edge, edge), close.Size);
         Assert.Equal(bounds.Height / 2, close.Center.Y, precision: 0);
         Assert.True(titleBounds.Right <= close.Left);
         Assert.Equal(bounds.Width, close.Right, precision: 0);
