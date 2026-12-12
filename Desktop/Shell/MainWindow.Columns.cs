@@ -90,6 +90,13 @@ public partial class MainWindow
         }
     }
 
+    private ReaderMediaSidebar? InspectorInfoTarget => ActiveInspectorTab switch
+    {
+        InspectorDetailTab.Media => InspectorMediaStage,
+        InspectorDetailTab.Posts => InspectorSplitMedia,
+        _ => null
+    };
+
     private ViewFlyoutModel ReadDownloadsView()
     {
         LayoutMenuModel dock = DownloadsDockLayoutRows();
@@ -98,6 +105,11 @@ public partial class MainWindow
         [
             new("view.show",
             [
+                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                {
+                    Checked = InspectorInfoTarget?.InfoVisible == true,
+                    DisabledReason = InspectorInfoTarget == null || IsDownloadsWatcherTab ? Texts.T("view.detailsUnavailable") : null
+                }),
                 ViewRow.Switch(new(LayoutMenuRowKind.Toggle, DownloadsDetailsViewId, details)
                 {
                     Checked = DownloadsDetailsVisible,
@@ -138,6 +150,7 @@ public partial class MainWindow
     private void ApplyDownloadsView(LayoutMenuRow row)
     {
         if (!_workspaceInitialized || _isClosing || _selectedPage != WorkspacePage.Downloads || !row.Enabled) return;
+        if (row.Id == MediaInfoSections.InfoKey) { InspectorInfoTarget?.ToggleInfoPanel(); return; }
         if (row.Id == DownloadsDetailsViewId)
             ToggleDownloadsDetails(focusContent: false);
         else if (row.Id == MediaLayoutMenu.ResetId)

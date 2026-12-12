@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using MeowChan.Boards.Base;
 using MeowChan.Models;
 using MeowChan.Desktop;
-using MediaSectionPreferences = MeowChan.Desktop.Controls.MediaSectionPreferences;
 using MeowChan.Desktop.Theming;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -1733,15 +1732,6 @@ namespace MeowChan
             }
             if (PreferenceDefaultsRevision < 9)
             {
-                // R55 stored the always-open defaults as explicit choices. Keep the user's divider sizes.
-                static MediaSectionPreferences Closed(MediaSectionPreferences? prior) =>
-                    new() { PictureWidth = prior?.PictureWidth ?? 0 };
-                MediaSections = Closed(MediaSections);
-                ArchiveSections = Closed(ArchiveSections);
-                ReaderSections = Closed(ReaderSections);
-                DownloadPostSections = Closed(DownloadPostSections);
-                DownloadMediaSections = Closed(DownloadMediaSections);
-                MediaSidebarPostExpanded = null;
                 if (InspectorStageRightPercent != InspectorStageRightPercentDefault)
                     InspectorStageStackedPercent = InspectorStageRightPercent;
             }

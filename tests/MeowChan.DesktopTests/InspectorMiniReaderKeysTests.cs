@@ -3508,7 +3508,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.InRange(Math.Abs(surface.Input.Bounds.Width - label.Bounds.Width), 0, 1);
 
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => QuickTagPopover.Current == null && post.IsFocused, "focus back on the post");
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null && action.IsFocused, "focus back on the tag action");
         Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
         Assert.True(sidebar.IsEffectivelyVisible);
 
@@ -3517,7 +3517,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             "the same split in the right dock");
         Assert.Same(selectedPost, recent.SelectedItem);
         Assert.Equal(selected, window.InspectorSplitCurrent!.EntryKey);
-        Assert.True(post.IsFocused);
+        Assert.True(action.IsFocused);
         Assert.False(sidebar.UsesHorizontalContentLayout);
         Assert.Same(player, video.Player);
         Assert.True(player.IsPlaybackRequested);
@@ -3536,7 +3536,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task PostsStageAppliesBackdropChangesAndStopsWatchingWhenSolid() => RunAsync(async (window, downloads, recent) =>
+    public Task PostsStageIgnoresViewerBackdropInBothModes() => RunAsync(async (window, downloads, recent) =>
     {
         var savedProbe = EffectsEnvironment.ProbeForTests;
         EffectsEnvironment.ProbeForTests = () => EffectsEnvironmentSnapshot.Normal;
@@ -3549,17 +3549,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(recent.TryRevealPost("105"));
             ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
             await UntilAsync(downloads, () => sidebar.Shown != null, "the Posts picture");
-            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+            Assert.Empty(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>());
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeBlurredMedia);
             downloads.CallWindow("ConfigureMediaPanel");
-            await UntilAsync(downloads, () => sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>()
-                .Any(layer => layer.IsEffectivelyVisible && layer.Picture.Source != null), "the newly enabled Posts backdrop");
-            Assert.True(sidebar.StageBackdropWatchesEnvironment);
+            downloads.Layout();
+            Assert.Empty(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>());
+            Assert.NotNull(sidebar.Shown);
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ViewerBackdropMode = Config.ViewerBackdropModeSolid);
             downloads.CallWindow("ConfigureMediaPanel");
-            Assert.False(sidebar.StageBackdropWatchesEnvironment);
+            Assert.Empty(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>());
             Assert.DoesNotContain(sidebar.Card.GetVisualDescendants().OfType<ViewerBackdropLayer>(), layer => layer.IsVisible);
             Assert.NotNull(sidebar.Shown);
         }

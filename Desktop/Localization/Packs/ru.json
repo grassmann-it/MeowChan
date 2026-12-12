@@ -755,6 +755,7 @@
     "archive.cleanup.selection.visibility": "Выбрано: {0:N0} · скрыто: {1:N0}",
     "media.fact.author": "Автор",
     "media.fact.dimensions": "Размеры",
+    "media.sections.info": "Панель информации",
     "media.sections.tags": "Теги",
     "media.sections.post": "Запись",
     "media.sections.disclosure": "Свернуть или развернуть",

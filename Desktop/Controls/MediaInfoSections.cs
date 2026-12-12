@@ -13,7 +13,7 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
-internal enum MediaInfoSectionKind { Tags, Post, File }
+public enum MediaInfoSectionKind { None, Tags, Post, File }
 
 internal sealed class MediaInfoSection : StackPanel
 {
@@ -38,6 +38,7 @@ internal sealed class MediaInfoSection : StackPanel
             MinHeight = 0,
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
             IsChecked = true
         };
         Header.IsCheckedChanged += (_, _) =>
@@ -58,7 +59,7 @@ internal sealed class MediaInfoSection : StackPanel
     internal MediaInfoSectionKind Kind { get; }
     internal DisclosureButton Header { get; }
     internal bool HasContent => _build != null;
-    internal bool HideWhenClosed { get; set; }
+
     internal string Title => Texts.T(_titleKey);
     internal bool Expanded => Header.IsChecked == true;
     internal Action<bool>? ExpandedChanged { get; set; }
@@ -105,6 +106,7 @@ internal sealed class MediaInfoSection : StackPanel
                 _chevron,
                 new TextBlock
                 {
+                    [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Small.Size"),
                     Text = name, Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold,
                     [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted")
                 }
@@ -116,7 +118,7 @@ internal sealed class MediaInfoSection : StackPanel
 
     private void RefreshBody()
     {
-        IsVisible = HasContent && (!HideWhenClosed || Expanded);
+        IsVisible = HasContent;
         _chevron.Role = Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         if (Expanded && _build != null)
             _body.Child ??= _build();
@@ -159,6 +161,42 @@ internal sealed class MediaInfoSections : Panel
         ConfigureColumns(1);
     }
 
+    internal const string InfoKey = "media.sections.info";
+    internal bool InfoVisible { get; private set; }
+    internal MediaInfoSectionKind OpenSection { get; private set; }
+    internal Action? PreferencesChanged { get; set; }
+    internal event Action? PresentationChanged;
+
+    internal void Restore(bool visible, MediaInfoSectionKind open)
+    {
+        InfoVisible = visible;
+        OpenSection = open;
+        PresentSections();
+    }
+
+    internal void ToggleInfo()
+    {
+        Restore(!InfoVisible, OpenSection);
+        PreferencesChanged?.Invoke();
+    }
+
+    internal void Select(MediaInfoSection section, bool expanded)
+    {
+        if (Horizontal) return;
+        Restore(true, expanded ? section.Kind : MediaInfoSectionKind.None);
+        PreferencesChanged?.Invoke();
+    }
+
+    private void PresentSections()
+    {
+        foreach (var section in _sections)
+        {
+            section.Header.IsEnabled = !Horizontal;
+            section.Restore(InfoVisible && (Horizontal || OpenSection == section.Kind));
+        }
+        PresentationChanged?.Invoke();
+    }
+
     internal IReadOnlyList<MediaInfoSection> Sections => _sections;
     internal bool Horizontal
     {
@@ -167,6 +205,7 @@ internal sealed class MediaInfoSections : Panel
         {
             if (_horizontal == value) return;
             _horizontal = value;
+            PresentSections();
             InvalidateMeasure();
         }
     }

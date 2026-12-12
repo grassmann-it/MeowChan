@@ -354,7 +354,6 @@ public partial class MainWindow
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
         ConfigureInspectorMediaFacts(view);
-        ConfigureInspectorStageBackdrop(view);
         view.FactsPopupArea = InspectorMediaContent;
         view.AttachedToVisualTree += (_, _) => MotionPolicy.Changed += OnInspectorStageMotionChanged;
         view.DetachedFromVisualTree += (_, _) => MotionPolicy.Changed -= OnInspectorStageMotionChanged;
@@ -432,18 +431,6 @@ public partial class MainWindow
         InspectorMediaStage = view;
         InspectorMediaStageHost.Children.Add(content);
     }
-
-    private void RefreshInspectorStageBackdrops()
-    {
-        if (InspectorMediaStage is { } media) ConfigureInspectorStageBackdrop(media);
-        if (InspectorSplitMedia is { } posts) ConfigureInspectorStageBackdrop(posts);
-    }
-
-    private void ConfigureInspectorStageBackdrop(ReaderMediaSidebar view) =>
-        view.ConfigureStageBackdrop(Desktop.Effects.ViewerBackdropSettings.FromConfig(_session.Config),
-            () => _session.LocalMediaContent.PreviewPrivacyEnabled
-                && (ReferenceEquals(view, InspectorSplitMedia) ? InspectorSplitCurrent : _inspectorStagedEntry) is { } entry
-                && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread));
 
     private bool CanPresentInspectorMedia(GalleryEntry entry) => InspectorMediaBody.IsEffectivelyVisible
         && ActiveInspectorTab == InspectorDetailTab.Media && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp)

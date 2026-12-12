@@ -109,7 +109,6 @@ public partial class MainWindow
         InspectorSplitMedia.DecisionKeyContext = "downloads";
         InspectorSplitMedia.SingleClickActs = true;
         InspectorSplitMedia.Open.IsVisible = false;
-        ConfigureInspectorStageBackdrop(InspectorSplitMedia);
         InitializeInspectorSplitActions();
         _inspectorVideoController.PlaybackGate = _playbackGate;
         InspectorRecentList.VideoController = _inspectorVideoController;

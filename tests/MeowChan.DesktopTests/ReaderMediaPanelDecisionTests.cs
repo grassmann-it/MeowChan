@@ -41,14 +41,24 @@ public sealed class ReaderMediaPanelDecisionTests
                     ContextGestures.Settle(window);
                 }
                 Show("post 41", "position 0 revision 1");
-                await BooruTestSupport.WaitAsync(() => bar.OverflowItems(() => true).Count >= 2, "the current picture's sections");
+                await BooruTestSupport.WaitAsync(() => sidebar.CanExposeStageSections && bar.OverflowItems(() => true).Count >= 1, "the current picture's sections");
                 Assert.Null(sidebar.SectionFocusTarget);
                 Assert.DoesNotContain(sidebar.GetVisualDescendants(), child => child is QuickTagSurface);
-                MenuItem tags = Assert.Single(bar.OverflowItems(() => true).OfType<MenuItem>(), item => Equals(item.Tag, "media.stage.section.Tags"));
+                MenuItem tags = Assert.Single(bar.OverflowItems(() => true).OfType<MenuItem>(), item => Equals(item.Tag, MediaInfoSections.InfoKey));
                 Assert.False(tags.IsChecked);
                 tags.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => sidebar.SectionFocusTarget != null, "collapsed info headers");
+                var tagsHeader = Assert.IsType<DisclosureButton>(sidebar.SectionFocusTarget);
+                Assert.False(tagsHeader.IsChecked);
+                tagsHeader.IsChecked = true;
                 ContextGestures.Settle(window);
                 Assert.Contains(sidebar.GetVisualDescendants().OfType<Control>(), child => child.Name == "MediaSectionTagBadge" && child.IsEffectivelyVisible);
+                var file = sidebar.GetVisualDescendants().OfType<MediaInfoSection>().Single(s => s.Kind == MediaInfoSectionKind.File);
+                file.Header.IsChecked = true;
+                Assert.False(tagsHeader.IsChecked);
+                Assert.True(file.Expanded);
+                tagsHeader.IsChecked = true;
+                Assert.False(file.Expanded);
                 Assert.DoesNotContain(sidebar.GetVisualDescendants(), child => child is QuickTagSurface);
                 DisclosureButton header = Assert.IsType<DisclosureButton>(sidebar.SectionFocusTarget);
                 var verify = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

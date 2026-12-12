@@ -127,8 +127,6 @@ public partial class MainWindow
         _booruPage?.View.RefreshVideoPlaybackSettings();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
-        _mediaPage?.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
-        RefreshInspectorStageBackdrops();
         _booruPage?.View.ConfigureMediaStageBackdrop(_session.Config);
         _booruPage?.View.RefreshMediaSidebarPreferences();
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
@@ -148,7 +146,6 @@ public partial class MainWindow
         page.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         page.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         page.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
-        page.ConfigurePanelBackdrop(_session.Config, () => _session.LocalMediaContent.PreviewPrivacyEnabled);
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
         page.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
         if (_galleryScrubHost != null) page.ConfigureScrubPreviewCache(_galleryScrubHost.Cache);
@@ -281,7 +278,6 @@ public partial class MainWindow
         _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
         _mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);
         _mediaPage.RestorePanelSections(_session.Config.MediaSections);
-        _mediaPage.RestorePanelPost(_session.Config.MediaSidebarPostExpanded);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {

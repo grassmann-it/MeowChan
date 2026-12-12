@@ -32,6 +32,7 @@ internal static class MediaPanelCatalog
         ("media.layout.panelDrag.hint", "Drag the header to move the media sidebar. Press Esc to cancel.", "Ziehe am Kopf der Medienleiste, um sie zu verschieben. Esc bricht ab."),
         ("media.layout.tagListDrag.hint", "Drag the header to move the tag list. Press Esc to cancel.", "Ziehe am Kopf der Tag-Liste, um sie zu verschieben. Esc bricht ab."),
         ("command.media.post.toggle", "Post and replies", "Post und Antworten"),
+        ("media.sections.info", "Info panel", "Infobereich"),
         ("media.sections.tags", "Tags", "Tags"),
         ("media.sections.post", "Post", "Post"),
         ("media.sections.disclosure", "Collapse or expand", "Ein- oder ausklappen"),

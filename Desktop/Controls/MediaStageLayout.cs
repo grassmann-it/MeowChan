@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
@@ -31,7 +32,14 @@ internal sealed class MediaStageLayout : Panel
         _bar = bar;
         _sections = sections;
         _grip.IsVisible = false;
-        Children.AddRange([picture, bar, _grip, sections]);
+        Children.AddRange([picture, _overlayBackground, bar, _grip, sections]);
+        sections.PresentationChanged += InvalidateMeasure;
+        PointerEntered += (_, _) => UpdateOverlay();
+        PointerExited += (_, _) => UpdateOverlay();
+        bar.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsKeyboardFocusWithinProperty) UpdateOverlay();
+        };
         foreach (MediaInfoSection section in sections.Sections)
             section.PropertyChanged += (_, e) =>
             {
@@ -53,6 +61,34 @@ internal sealed class MediaStageLayout : Panel
         };
         _grip.ResetRequested = ResetPictureWidth;
         Localize();
+    }
+
+    internal MediaInfoSections Sections => _sections;
+    private readonly Border _overlayBackground = new()
+    {
+        Opacity = 0.8, IsHitTestVisible = false, IsVisible = false,
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
+    };
+    private bool _overlay, _obscured = true;
+    internal bool Obscured
+    {
+        get => _obscured;
+        set
+        {
+            if (_obscured == value) return;
+            _obscured = value;
+            UpdateOverlay();
+        }
+    }
+
+    private void UpdateOverlay()
+    {
+        // Opacity preserves the tab sequence even when the pointer leaves the dock.
+        bool visible = !_overlay || !Obscured && (IsPointerOver || _bar.IsKeyboardFocusWithin);
+        _bar.Opacity = visible ? 1 : 0;
+        _bar.IsHitTestVisible = visible;
+        _bar.IsEnabled = !_overlay || !Obscured;
+        _overlayBackground.IsVisible = _overlay && visible && _bar.IsVisible;
     }
 
     internal Action<int>? PictureWidthChanged { get; set; }
@@ -93,19 +129,22 @@ internal sealed class MediaStageLayout : Panel
     private (Rect Picture, Rect Bar, Rect Sections, Rect Grip) BoundsFor(Size size)
     {
         double band = _bar.IsVisible ? DockStageMetrics.BandHeight : 0;
-        double height = DockStageMetrics.StageSlotHeight(size.Height, band);
         if (!_sections.Horizontal)
         {
-            double info = _sections.IsVisible ? Math.Round(height * 0.4) : 0;
-            height -= info;
-            return (new Rect(0, 0, size.Width, height), new Rect(0, height, size.Width, band),
-                new Rect(0, height + band, size.Width, info), default);
+            double free = DockStageMetrics.StageSlotHeight(size.Height, band);
+            double height = _sections.IsVisible && !_overlay ? DockStageMetrics.InfoSlotHeight(free) : free;
+            double width = Horizontal ? Math.Min(size.Width, 640) : size.Width;
+            double y = _overlay ? Math.Max(0, height - band) : height;
+            return (new Rect(0, 0, size.Width, height), new Rect((size.Width - width) / 2, y, width, band),
+                new Rect(0, height + band, size.Width, free - height), default);
         }
-        double picture = DockStageMetrics.StagePictureWidth(size.Width, height, PictureWidth);
+        double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth);
         double split = Math.Min(PanelResizeGrip.DockGap, Math.Max(0, size.Width - picture));
         double left = picture + split;
-        return (new Rect(0, 0, picture, height), new Rect(0, height, picture, band),
-            new Rect(left, 0, Math.Max(0, size.Width - left), size.Height),
+        double right = Math.Max(0, size.Width - left);
+        return (new Rect(0, 0, picture, size.Height),
+            _overlay ? new Rect(0, Math.Max(0, size.Height - band), picture, band) : new Rect(left, 0, right, band),
+            new Rect(left, _overlay ? 0 : band, right, _overlay ? size.Height : Math.Max(0, size.Height - band)),
             new Rect(picture, 0, split, size.Height));
     }
 
@@ -113,11 +152,14 @@ internal sealed class MediaStageLayout : Panel
     {
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
-        _sections.IsVisible = _sections.Sections.Any(section => section.IsVisible);
+        _overlay = size.Height < DockStageMetrics.StageOverlayBelow;
+        UpdateOverlay();
+        _sections.IsVisible = _sections.InfoVisible && _bar.IsVisible;
         _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
             && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
         var bounds = BoundsFor(size);
         _picture.Measure(bounds.Picture.Size);
+        _overlayBackground.Measure(bounds.Bar.Size);
         _bar.Measure(bounds.Bar.Size);
         _grip.Measure(bounds.Grip.Size);
         _sections.Measure(bounds.Sections.Size);
@@ -128,6 +170,7 @@ internal sealed class MediaStageLayout : Panel
     {
         var bounds = BoundsFor(finalSize);
         _picture.Arrange(bounds.Picture);
+        _overlayBackground.Arrange(bounds.Bar);
         _bar.Arrange(bounds.Bar);
         _grip.Arrange(bounds.Grip);
         _sections.Arrange(bounds.Sections);

@@ -27,9 +27,16 @@ internal static class DockStageMetrics
     internal const double InfoColumnMinimum = 280;
     internal const double InfoColumnMaximum = 440;
 
+    internal const double StageInfoShare = 0.58;
+    internal const double StageSlotMinimum = 160;
+    internal const double StageOverlayBelow = 200;
+
     // The host has already removed its fixed header and any tabs.
     internal static double StageSlotHeight(double bodyHeight, double band = BandHeight) =>
-        System.Math.Max(0, bodyHeight - band);
+        System.Math.Max(0, bodyHeight < StageOverlayBelow ? bodyHeight : bodyHeight - band);
+
+    internal static double InfoSlotHeight(double free) =>
+        System.Math.Min(free, System.Math.Max(StageSlotMinimum, System.Math.Round(free * StageInfoShare)));
 
     // A stacked divider stores the picture share of the body below the header.
     // The controls and grip occupy their own space, outside the picture.

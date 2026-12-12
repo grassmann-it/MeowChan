@@ -16,8 +16,6 @@ internal sealed partial class ReaderMediaSidebar
     private bool _dockStage, _dockStageHeader;
     private DockPictureChrome? _stageInfo, _stageFocus;
     private bool _keyboardPictureFocus;
-    private DockViewerBackdrop? _stageBackdrop;
-    internal bool StageBackdropWatchesEnvironment => _stageBackdrop?.IsWatchingEnvironment == true;
     private (string? Medium, double Aspect)? _dockPosterAspect;
 
     internal double? DockPosterAspect => _dockPosterAspect is { } poster && poster.Medium == _mediumKey
@@ -87,22 +85,5 @@ internal sealed partial class ReaderMediaSidebar
     internal bool InStageChrome(object? source) => _dockStage && source is Visual visual
         && (InBar(InfoToggle, visual) || InBar(_videoRow, visual));
 
-    internal void ConfigureStageBackdrop(ViewerBackdropSettings settings, System.Func<bool>? providerPrivacy = null)
-    {
-        if (!_dockStage || _stageBackdrop == null && !ViewerBackdropPolicy.IsConfiguredEnabled(settings)) return;
-        _stageBackdrop ??= new DockViewerBackdrop(_card, () => LocalPreviewPolicy.Get(this)?.IsActive == true
-            || providerPrivacy?.Invoke() == true
-            || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Blur or BooruPreviewTreatment.Hide);
-        _stageBackdrop.Configure(settings);
-        RefreshStageBackdrop();
-    }
-
-    private void RefreshStageBackdrop()
-    {
-        if (_stageBackdrop == null) return;
-        string? identity = _localPictureBinding?.Identity.Version is { Sha256.Length: > 0 } version
-            ? version.Sha256.ToLowerInvariant() + ":" + version.Length : null;
-        _stageBackdrop.Present(_mediumKey, _image.IsVisible && !PictureIsStale ? _bitmap : null, identity);
-    }
 
 }

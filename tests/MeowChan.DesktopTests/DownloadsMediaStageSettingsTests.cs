@@ -18,6 +18,21 @@ public sealed class DownloadsMediaStageSettingsTests
     }
 
     [Fact]
+    public void InspectorTabsRememberTheirOwnInfoPanelAndSingleDisclosure()
+    {
+        Config config = new()
+        {
+            DownloadMediaSections = new() { InfoVisible = true, OpenSection = Desktop.Controls.MediaInfoSectionKind.Post },
+            DownloadPostSections = new() { FileExpanded = true }
+        };
+        Config restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config),
+            ConfigJsonContext.Default.Config)!;
+        Assert.Equal(config.DownloadMediaSections, restored.DownloadMediaSections);
+        Assert.False(restored.DownloadPostSections.InfoVisible);
+        Assert.Equal(Desktop.Controls.MediaInfoSectionKind.None, restored.DownloadPostSections.OpenSection);
+    }
+
+    [Fact]
     public void StageSharesClampAndRoundTripPerPlacementWhileExcludedFromPortableExports()
     {
         Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;

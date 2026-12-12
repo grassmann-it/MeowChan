@@ -16,12 +16,14 @@ public sealed class MediaPostDockTests
     [InlineData(800, 712)]
     [InlineData(990, 902)]
     [InlineData(430, 342)]
-    [InlineData(70, 0)]
+    [InlineData(70, 22)]
+    [InlineData(228, 180)]
+    [InlineData(248, 160)]
     public void FixedStageSlotUsesAllHeightBelowTheHeaderExceptTheActionBand(double dockHeight, double expected) =>
         Assert.Equal(expected, DockStageMetrics.StageSlotHeight(dockHeight - DockStageMetrics.HeaderHeight));
 
     [Fact]
-    public void R55OpenSectionsResetOnceAndNewPreferencesSurvive()
+    public void R55OpenSectionsRemainReadableButDoNotOpenInfo()
     {
         var old = new MediaSectionPreferences { TagsExpanded = true, FileExpanded = true, PostExpanded = true, PictureWidth = 530 };
         Config config = new()
@@ -33,17 +35,21 @@ public sealed class MediaPostDockTests
         static Config Reload(Config value) => JsonSerializer.Deserialize(
             JsonSerializer.Serialize(value, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
         Config upgraded = Reload(config);
-        Assert.Null(upgraded.MediaSidebarPostExpanded);
+        Assert.True(upgraded.MediaSidebarPostExpanded);
         Assert.Equal(old, upgraded.GallerySections);
         foreach (var section in new[] { upgraded.MediaSections, upgraded.DownloadPostSections, upgraded.DownloadMediaSections,
             upgraded.ArchiveSections, upgraded.ReaderSections })
-            Assert.Equal(new MediaSectionPreferences { PictureWidth = 530 }, section);
-        upgraded.MediaSections = old;
+        {
+            Assert.Equal(old, section);
+            Assert.False(section.InfoVisible);
+            Assert.Equal(MediaInfoSectionKind.None, section.OpenSection);
+        }
+        upgraded.MediaSections = old with { InfoVisible = true, OpenSection = MediaInfoSectionKind.Post };
         upgraded.MediaSidebarPostExpanded = true;
         upgraded.ReaderSections = old with { FileExpanded = false };
         Config reopened = Reload(upgraded);
         Assert.True(reopened.MediaSidebarPostExpanded);
-        Assert.Equal(old, reopened.MediaSections);
+        Assert.Equal(upgraded.MediaSections, reopened.MediaSections);
         Assert.Equal(upgraded.ReaderSections, reopened.ReaderSections);
     }
 

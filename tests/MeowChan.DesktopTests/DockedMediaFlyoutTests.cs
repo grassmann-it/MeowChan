@@ -194,10 +194,8 @@ public sealed class DockedMediaFlyoutTests
         TagId tag = (await session.DefinePrivateTagAsync(mouseTag)).Tag;
         await session.SetMediaRatingAsync(key, null);
 
-        ContextGestures.Click(star);
-        QuickTagPopover popup = await ReadyAsync();
-        GalleryDecisionRow rating = Assert.IsType<GalleryDecisionRow>(popup.DecisionRow);
-        ToggleButton mouseStar = rating.StarButtons[2];
+        var bar = star.GetVisualAncestors().OfType<MediaStageBar>().Single();
+        ToggleButton mouseStar = bar[MediaStageSlot.Rating]!.GetVisualDescendants().OfType<ToggleButton>().ElementAt(2);
         Assert.True(mouseStar.IsEffectivelyVisible && mouseStar.IsEffectivelyEnabled);
         TopLevel mouseRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(mouseStar));
         ContextGestures.Settle(mouseRoot);
@@ -208,6 +206,8 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(mouseStar);
         BooruComponentDispatcher.RecordPhase($"waiting for the mouse rating of {prefix} asset {key}");
         await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 3, $"the mouse rating to be stored for {key}");
+        ContextGestures.Click(star);
+        QuickTagPopover popup = await ReadyAsync();
         QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popup.Surface);
         if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
         {
@@ -230,10 +230,10 @@ public sealed class DockedMediaFlyoutTests
         top.KeyPress(Key.T, primary | RawInputModifiers.Shift, PhysicalKey.T, "T");
         top.KeyRelease(Key.T, primary | RawInputModifiers.Shift, PhysicalKey.T, "T");
         QuickTagPopover keyboard = await ReadyAsync();
-        var stars = Assert.IsType<GalleryDecisionRow>(keyboard.DecisionRow);
-        Assert.True(stars.FocusRating());
-        TopLevel root = TopLevel.GetTopLevel(stars)!;
-        Assert.True(stars.IsKeyboardFocusWithin);
+        var field = Assert.IsType<QuickTagSurface>(keyboard.Surface);
+        field.FocusField();
+        TopLevel root = TopLevel.GetTopLevel(field)!;
+        Assert.True(field.Input.IsKeyboardFocusWithin);
         BooruComponentDispatcher.RecordPhase($"pressing Shift+5 for {prefix} asset {key} and tag subject {subject}");
         root.KeyPress(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
         root.KeyRelease(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");

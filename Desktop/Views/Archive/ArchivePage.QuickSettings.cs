@@ -116,6 +116,8 @@ public partial class ArchivePage
         List<ViewRow> shows =
         [
             Toggle(ThreadListViewId, Texts.T("archive.threadList.compact"), !ThreadListHiddenNow, threadReason),
+            Toggle(MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey),
+                (_largeReader ? ReaderSectionPreferences : ArchiveSectionPreferences)?.InfoVisible == true, null),
             Toggle(MediaSidebarViewId, Texts.T("media.layout.panel"), panelOn,
                 CanToggleMediaSidebar ? null : Texts.T("archive.command.busy"))
         ];
@@ -186,6 +188,7 @@ public partial class ArchivePage
             case "archive.threadList.bottom" when ThreadStripOffered: MoveThreadList(ThreadListEdge.Bottom); return;
             case ThreadLeftViewId: MoveThreadList(ThreadListEdge.Left); return;
             case ThreadRightViewId: MoveThreadList(ThreadListEdge.Right); return;
+            case MediaInfoSections.InfoKey: EnsureMediaSidebar().ToggleInfoPanel(); return;
             case MediaLayoutMenu.LockId: SetMediaSidebarLayoutLock(!ReaderMedia.SidebarLayoutLocked); return;
         }
         if (MediaLayoutMenu.PanelPlacementRowIds.Contains(row.Id))

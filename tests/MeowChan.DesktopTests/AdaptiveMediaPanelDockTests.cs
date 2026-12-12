@@ -871,9 +871,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(post.Disclosure.IsEffectivelyVisible && post.Replies.Bounds.Height > 0);
                 Assert.Equal(0, detachCount);
                 Assert.Equal(1, page.PanelVideoController.PlayingCount);
+                Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
                 post.SetExpanded(false);
                 MeasureAt(1440, 900);
-                Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
+                Assert.False(post.Disclosure.IsEffectivelyVisible);
                 Assert.Equal(barBefore, new Rect(post.StageBar.TranslatePoint(default, panel)!.Value, post.StageBar.Bounds.Size));
                 Assert.Equal(0, livePlayer.PauseCalls);
                 Assert.Equal(0, livePlayer.DisposeCalls);

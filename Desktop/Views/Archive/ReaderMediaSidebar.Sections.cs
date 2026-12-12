@@ -41,19 +41,15 @@ internal sealed partial class ReaderMediaSidebar
         _fileSection = new(MediaInfoSectionKind.File, "media.fact.file");
         _sections = post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
         foreach (MediaInfoSection section in _sections.Sections)
+            section.ExpandedChanged = expanded => _sections.Select(section, expanded);
+        _sections.PreferencesChanged = () =>
         {
-            section.HideWhenClosed = true;
-            section.ExpandedChanged = expanded =>
+            _sectionPreferences = _sectionPreferences with
             {
-                _sectionPreferences = section.Kind switch
-                {
-                    MediaInfoSectionKind.Tags => _sectionPreferences with { TagsExpanded = expanded },
-                    MediaInfoSectionKind.Post => _sectionPreferences with { PostExpanded = expanded },
-                    _ => _sectionPreferences with { FileExpanded = expanded }
-                };
-                _saveSections?.Invoke(_sectionPreferences);
+                InfoVisible = _sections.InfoVisible, OpenSection = _sections.OpenSection
             };
-        }
+            _saveSections?.Invoke(_sectionPreferences);
+        };
         ApplySectionPreferences();
         return _sections;
     }
@@ -108,15 +104,11 @@ internal sealed partial class ReaderMediaSidebar
     private void ApplySectionPreferences()
     {
         if (_sectionLayout != null) _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
-        if (_sections == null) return;
-        foreach (MediaInfoSection section in _sections.Sections)
-            section.Restore(section.Kind switch
-            {
-                MediaInfoSectionKind.Tags => _sectionPreferences.TagsExpanded,
-                MediaInfoSectionKind.Post => _sectionPreferences.PostExpanded,
-                _ => _sectionPreferences.FileExpanded
-            });
+        _sections?.Restore(_sectionPreferences.InfoVisible, _sectionPreferences.OpenSection);
     }
+
+    internal bool InfoVisible => _sectionPreferences.InfoVisible;
+    internal void ToggleInfoPanel() => _sections?.ToggleInfo();
 
     internal Control? SectionFocusTarget => _sections?.Sections.FirstOrDefault(section => section.IsEffectivelyVisible)?.Header;
     internal Control? SectionFocusScope => _sections;
@@ -181,8 +173,10 @@ internal sealed partial class ReaderMediaSidebar
                 ClearStageSectionContent();
                 return;
             }
+            if (_sectionLayout != null) _sectionLayout.Obscured = false;
             bool tagsCurrent = _sectionTagPresentationRevision == _mediumRevision && _sectionTagsCurrent?.Invoke() != false;
             IReadOnlyList<string>? currentNames = tagsCurrent ? _tags : null;
+            if (tagsCurrent) _sectionBar?.OnTargetReady();
             _sectionBar?.PresentTags(currentNames?.Count, tagsCurrent ? _sectionColor : null);
             string? currentBlock = tagsCurrent ? _tagsBlocked : null;
             if (!ReferenceEquals(currentNames, _sectionTagNames) || currentBlock != _sectionTagsBlocked || _buildReadOnlyTags == null)
@@ -216,6 +210,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ClearStageSectionContent()
     {
         if (_sections == null) return;
+        if (_sectionLayout != null) _sectionLayout.Obscured = true;
         _sectionBar?.PresentTags(null, null);
         foreach (MediaInfoSection section in _sections.Sections) section.Clear();
         if (_sectionTagAnnouncement != null && _live.Text == _sectionTagAnnouncement) _live.Text = null;
@@ -233,12 +228,22 @@ internal sealed partial class ReaderMediaSidebar
 
     private Control ReadOnlySectionTags(IReadOnlyList<string>? names, string? blocked)
     {
-        if (names is not { Count: > 0 })
-            return new TextBlock { Text = blocked ?? Texts.T("tags.quick.assigned.empty"), Classes = { "workspace-meta" },
-                TextWrapping = TextWrapping.Wrap };
         WrapPanel row = new() { ItemSpacing = 6, LineSpacing = 6 };
-        foreach (string name in names)
-            row.Children.Add(WorkspaceChips.CreateBadge("MediaSectionTagBadge", name, compact: true));
+        if (names is { Count: > 0 })
+            foreach (string name in names)
+                row.Children.Add(WorkspaceChips.CreateBadge("MediaSectionTagBadge", name, compact: true));
+        else
+            row.Children.Add(new TextBlock { Text = blocked ?? Texts.T("tags.quick.assigned.empty"),
+                Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
+        if (_sectionBar?.RateAndTag is { } tags)
+        {
+            Button edit = new() { Content = Texts.T("media.filter.chip.edit"), Classes = { "link" } };
+            edit.Click += (_, _) =>
+            {
+                if (CanExposeStageSections && tags.IsEffectivelyEnabled) tags.RaiseEvent(new(Button.ClickEvent));
+            };
+            row.Children.Add(edit);
+        }
         return row;
     }
 

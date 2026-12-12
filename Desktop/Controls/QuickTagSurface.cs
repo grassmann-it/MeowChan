@@ -885,6 +885,15 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         };
     }
 
+    internal void UseStageEditor(Control? labels)
+    {
+        var body = (Grid)_flow.Content!;
+        body.Children.Remove(_upper);
+        _fieldArea.Children.Insert(0, _upper);
+        if (labels != null) _fieldArea.Children.Insert(0, labels);
+        body.RowSpacing = WorkspaceMetrics.Space4;
+    }
+
     internal void UseDockActions(Button? additional)
     {
         _dockChrome = true;

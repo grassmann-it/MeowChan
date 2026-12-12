@@ -132,6 +132,8 @@ public sealed partial class MediaPage
             new("view.show",
             [
                 Toggle(MediaLayoutMenu.TagListId), Toggle(MediaLayoutMenu.PanelId),
+                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                    { Checked = CurrentPanelSections.InfoVisible }),
                 Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)
             ]),
             new("view.arrange",
@@ -168,7 +170,8 @@ public sealed partial class MediaPage
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
-        if (row.Id == ViewFlyout.MoreId)
+        if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
+        else if (row.Id == ViewFlyout.MoreId)
             Dispatcher.UIThread.Post(() => OpenMediaView(), DispatcherPriority.Background);
         else
             ApplyLayoutChoice(row.Id);
@@ -659,8 +662,6 @@ public sealed partial class MediaPage
             _panelShown = panelShown;
             if (!deferPanel) OnPanelShownChanged(panelShown);
         }
-        if (placementChanged && _panelPostExpanded == null)
-            RestorePanelPost(null);
         if (deferPanel) ScheduleDeferredPanelMount();
         if (_panel is { } aligned)
         {
