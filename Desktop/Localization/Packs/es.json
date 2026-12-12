@@ -5762,6 +5762,7 @@
     "reader.link.failed": "No se pudo abrir el enlace. Compruebe que haya un navegador web predeterminado configurado.",
     "reader.link.failedWith": "No se pudo abrir el enlace: {0}",
     "reader.link.dialogName": "Abrir este enlace en su navegador: {0}",
+    "reader.hideReplies": "Ocultar respuestas",
     "reader.repliesToggle": "Mostrar u ocultar las respuestas",
     "reader.quotedPosts": "Publicaciones citadas",
     "reader.quote.opMarker": "(OP)",

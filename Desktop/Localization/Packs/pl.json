@@ -5585,6 +5585,7 @@
     "reader.link.hint": "Adres jest pokazany tak, jak odczytuje go przeglądarka. Otwieraj tylko linki, którym ufasz.",
     "reader.link.remember": "Nie pytaj ponownie o żaden link w tej sesji",
     "reader.link.open": "Otwórz",
+    "reader.hideReplies": "Ukryj odpowiedzi",
     "reader.repliesToggle": "Pokaż lub ukryj odpowiedzi",
     "reader.quotedPosts": "Cytowane posty",
     "reader.quoteNotCaptured": "(nieprzechwycony)",

@@ -5535,6 +5535,7 @@
     "reader.link.hint": "アドレスはブラウザーが解釈する形で表示されています。信頼できるリンクだけを開いてください。",
     "reader.link.remember": "このセッション中はどのリンクも再度確認しない",
     "reader.link.open": "開く",
+    "reader.hideReplies": "返信を折りたたむ",
     "reader.repliesToggle": "返信の表示／非表示",
     "reader.quotedPosts": "引用された投稿",
     "reader.quoteNotCaptured": "（未取得）",

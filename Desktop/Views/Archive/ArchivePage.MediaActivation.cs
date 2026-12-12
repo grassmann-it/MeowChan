@@ -131,14 +131,17 @@ public partial class ArchivePage
         if (!gallery && PostMediumOutcome(snapshot, choice) == ReaderMediumOutcome.None) return false;
         _readerMediaHeldKeys.Add(e.Key);
         e.Handled = true;
+        ReaderMediaActivationTask = StartPostMediumActivation(source, post, snapshot, choice, gallery, largeReaderOnly);
+        return true;
+    }
+
+    private Task StartPostMediumActivation(Control source, ArchivePostRow post, PostMediaSnapshot snapshot,
+        ReaderMediumChoice choice, bool gallery, bool largeReaderOnly)
+    {
         // An exact request needs only its own file check.
         if (gallery && snapshot.Rows.Count == 1)
-        {
-            ReaderMediaActivationTask = StartReaderMediumGalleryOpen(source, post, snapshot.Rows[choice.Index], largeReaderOnly);
-            return true;
-        }
-        ReaderMediaActivationTask = StartReaderPostMediaAction(source, post, gallery, largeReaderOnly);
-        return true;
+            return StartReaderMediumGalleryOpen(source, post, snapshot.Rows[choice.Index], largeReaderOnly);
+        return StartReaderPostMediaAction(source, post, gallery, largeReaderOnly);
     }
 
     private ReaderMediumOutcome PostMediumOutcome(PostMediaSnapshot snapshot, ReaderMediumChoice choice)

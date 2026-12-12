@@ -5794,6 +5794,7 @@
     "reader.link.failed": "Не удалось открыть ссылку. Проверьте, что настроен браузер по умолчанию.",
     "reader.link.failedWith": "Не удалось открыть ссылку: {0}",
     "reader.link.dialogName": "Открыть эту ссылку в браузере: {0}",
+    "reader.hideReplies": "Свернуть ответы",
     "reader.repliesToggle": "Показать или скрыть ответы",
     "reader.quotedPosts": "Цитируемые посты",
     "reader.quote.opMarker": "(OP)",

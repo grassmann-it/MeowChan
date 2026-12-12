@@ -30,6 +30,7 @@ internal static class ReaderCardsCatalog
         ("reader.link.failed", "The link could not be opened. Check that a default web browser is set up.", "Der Link konnte nicht geöffnet werden. Prüfe, ob ein Standardbrowser eingerichtet ist."),
         ("reader.link.failedWith", "The link could not be opened: {0}", "Der Link konnte nicht geöffnet werden: {0}"),
         ("reader.link.dialogName", "Open this link in your browser: {0}", "Diesen Link im Browser öffnen: {0}"),
+        ("reader.hideReplies", "Hide replies", "Antworten einklappen"),
         ("reader.repliesToggle", "Show or hide the replies", "Antworten ein- oder ausblenden"),
         ("reader.quotedPosts", "Quoted posts", "Zitierte Posts"),
         ("reader.quoteNotCaptured", "(not captured)", "(nicht erfasst)"),

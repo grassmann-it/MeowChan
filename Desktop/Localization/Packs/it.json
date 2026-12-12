@@ -5541,6 +5541,7 @@
     "reader.link.hint": "L’indirizzo è mostrato come lo legge il browser. Apri solo link di cui ti fidi.",
     "reader.link.remember": "Non chiedere più per nessun link in questa sessione",
     "reader.link.open": "Apri",
+    "reader.hideReplies": "Nascondi risposte",
     "reader.repliesToggle": "Mostra o nascondi le risposte",
     "reader.quotedPosts": "Post citati",
     "reader.quoteNotCaptured": "(non acquisito)",

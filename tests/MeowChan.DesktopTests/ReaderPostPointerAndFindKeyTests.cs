@@ -43,7 +43,7 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePostMenuLeadsWithCopyForASelectionThenASeparatorThenTheUnchangedPostMenu()
+    public async Task PostMenuShowsEveryCommandOnTheTopLevel()
     {
         ArchivedThreadView view = await SeedAsync("menu");
         WithPage(page =>
@@ -55,7 +55,12 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
             page.CopyTextForTests = text => { copied.Add(text); return Task.CompletedTask; };
 
             Control[] plain = page.BuildPostMenu(row, posts).Items.Cast<Control>().ToArray();
-            Assert.Equal("post.copy-text", Assert.IsType<MenuItem>(plain[0]).Tag);
+            Assert.Equal(new[]
+            {
+                "post.open-source", "Separator", "post.copy-text", "post.copy-number", "post.copy-link",
+                "Separator", "post.quote-in-draft", "post.open-reply-draft", "post.pin-reference"
+            }, plain.Select(Describe));
+            Assert.All(plain.OfType<MenuItem>(), item => Assert.Empty(item.Items));
             Assert.DoesNotContain(plain, item => item is MenuItem { Tag: "post.copy-selection" });
 
             Control[] selected = page.BuildPostMenu(row, posts, "stored").Items.Cast<Control>().ToArray();
@@ -65,6 +70,7 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
             Assert.IsType<Separator>(selected[1]);
             // The post menu follows as it is without a selection: same entries, same order.
             Assert.Equal(plain.Select(Describe), selected.Skip(2).Select(Describe));
+            Assert.All(selected.OfType<MenuItem>(), item => Assert.Empty(item.Items));
 
             copy.Command!.Execute(null);
             Assert.Equal("stored", Assert.Single(copied)); // the selection, not the post text

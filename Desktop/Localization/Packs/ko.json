@@ -5535,6 +5535,7 @@
     "reader.link.hint": "주소는 브라우저가 해석하는 대로 표시됩니다. 신뢰하는 링크만 여세요.",
     "reader.link.remember": "이 세션에서는 모든 링크에 대해 다시 묻지 않기",
     "reader.link.open": "열기",
+    "reader.hideReplies": "답글 접기",
     "reader.repliesToggle": "답글 표시 또는 숨기기",
     "reader.quotedPosts": "인용된 게시물",
     "reader.quoteNotCaptured": "(캡처되지 않음)",

@@ -16,7 +16,6 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.MediaActions;
 using MeowChan.Persistence;
 
 namespace MeowChan;
@@ -323,23 +322,46 @@ public partial class ArchivePage
         string? link = PostMenuText.Link(thread, _thread.Summary.Url, row.Id);
         ContextMenuBuilder builder = new ContextMenuBuilder();
         Func<bool> CanCopy = () => !_ended;
-        if (!row.IsStub)
+        bool CanCopyBody() => CanUsePostBody(thread, row);
+        bool CurrentPost() => ThreadMenuReady && _thread?.Summary.Id == thread
+            && ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(row) >= 0;
+        if (!row.IsStub && !string.IsNullOrEmpty(selectedText))
+            builder.Item("post.copy-selection", Texts.T("post.copy.selection"), () => _ = CopyPostTextAsync(selectedText, "post.copy.selectionDone"),
+                available: CanCopyBody(), availableWhen: CanCopyBody, icon: "copy").Section();
+        if (row.HasBacklinks)
+            builder.Command("reader.show-replies", () => OpenActions.Start(() => SetRepliesExpandedAsync(row, !row.RepliesExpanded), "reader.show-replies"),
+                available: CurrentPost(), availableWhen: CurrentPost,
+                label: row.RepliesExpanded ? Texts.T("reader.hideReplies") : null);
+        if (row.ShowsMedia && row.Attachments.Count > 0)
         {
-            bool CanCopyBody() => CanUsePostBody(thread, row);
-            // With text selected in the post, "Copy" leads and the post menu follows after a separator.
-            if (!string.IsNullOrEmpty(selectedText))
-                builder.Item("post.copy-selection", Texts.T("post.copy.selection"), () => _ = CopyPostTextAsync(selectedText, "post.copy.selectionDone"),
-                    available: CanCopyBody(), availableWhen: CanCopyBody, icon: "copy").Section();
+            Control target = ArchivePosts.ContainerFromItem(row) as Control ?? ArchivePosts;
+            bool CanActivate() => CurrentPost()
+                && ReaderMediaContextIsCurrent(target, row, needsGallery: false, largeReaderOnly: false)
+                && _readerMediaActivationCancellation == null;
+            bool showsShortcut = CanActivate() && origin is not ReaderBodyTextBlock { HasHiddenSpoilers: true }
+                && !ReaderMediaBelongsToNativeControl(origin, ArchivePosts);
+            builder.Command(ActivateMediumCommandId, () => Dispatcher.UIThread.Post(() =>
+            {
+                if (CanActivate() && SnapshotPostMedia(row, target, videosOnly: false) is { } snapshot && snapshot.Choose() is { } choice)
+                    ReaderMediaActivationTask = StartPostMediumActivation(target, row, snapshot, choice, OpenGallery != null, largeReaderOnly: false);
+                else if (CurrentPost()) ShowReadingPositionMessage(Texts.T("reader.media.activation.missing"));
+            }, DispatcherPriority.Loaded), available: CanActivate(), availableWhen: CanActivate,
+                reason: Texts.T("reader.media.activation.contextChanged"), showShortcut: showsShortcut, keyContext: "reader");
+        }
+        if (OriginLinkMenus.WebAddress(link) is { } sourceUrl)
+            builder.Command("post.open-source", OriginLinkMenus.Open(sourceUrl), available: CurrentPost(), availableWhen: CurrentPost);
+        builder.Section();
+        if (!row.IsStub)
             builder.Command("post.copy-text", () => _ = CopyPostTextAsync(PostMenuText.Text(row), "post.copy.textDone"),
                 available: CanCopyBody(), availableWhen: CanCopyBody);
-        }
         builder.Command("post.copy-number", () => _ = CopyPostTextAsync(PostMenuText.Number(row.Id), "post.copy.numberDone"),
             available: CanCopy(), availableWhen: CanCopy);
         if (link != null)
             builder.Command("post.copy-link", () => _ = CopyPostTextAsync(link, "post.copy.linkDone"),
                 available: CanCopy(), availableWhen: CanCopy);
-        AddReaderReferenceMenuItem(builder, thread, row);
         AddReplyDraftMenuItems(builder, thread, row, selectedText);
+        AddReaderReferenceMenuItem(builder, thread, row);
+        builder.Section();
         if (EditPostBookmark != null)
         {
             Func<bool> CanEdit = () => !_ended && !IsFilenameSearchOpen && EditPostBookmark != null;
@@ -362,7 +384,7 @@ public partial class ArchivePage
                 reason: textAnchor == null ? Texts.T("bookmarks.textSelectionUnavailable") : null);
         }
         AddPostFilterMenuItems(builder, row);
-        return new ContextMenu { ItemsSource = MediaMenuBuilder.GroupRows(builder.ComposeItems()) };
+        return builder.Build()!;
     }
 
     private string? SelectedReaderPostLink() =>

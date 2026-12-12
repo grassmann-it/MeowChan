@@ -5538,6 +5538,7 @@
     "reader.link.hint": "显示的是浏览器所解析的地址。请只打开你信任的链接。",
     "reader.link.remember": "本次会话中对所有链接都不再询问",
     "reader.link.open": "打开",
+    "reader.hideReplies": "收起回复",
     "reader.repliesToggle": "显示或隐藏回复",
     "reader.quotedPosts": "被引用的帖子",
     "reader.quoteNotCaptured": "（未抓取）",

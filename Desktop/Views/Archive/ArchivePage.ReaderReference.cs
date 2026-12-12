@@ -27,7 +27,7 @@ public partial class ArchivePage
         var target = (Thread: thread, Post: row.Id);
         bool pinned = _readerReference == target;
         bool CanPin() => CanUsePostBody(thread, row);
-        menu.Section().Item("post.pin-reference", Texts.T(pinned ? "reader.reference.unpin" : "reader.reference.pin"), () =>
+        menu.Item("post.pin-reference", Texts.T(pinned ? "reader.reference.unpin" : "reader.reference.pin"), () =>
         {
             if (!CanPin()) return;
             if (_readerReference == target)

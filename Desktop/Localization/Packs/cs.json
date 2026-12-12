@@ -5585,6 +5585,7 @@
     "reader.link.hint": "Adresa je zobrazena tak, jak ji čte váš prohlížeč. Otevírejte jen odkazy, kterým důvěřujete.",
     "reader.link.remember": "V této relaci se už neptat u žádného odkazu",
     "reader.link.open": "Otevřít",
+    "reader.hideReplies": "Skrýt odpovědi",
     "reader.repliesToggle": "Zobrazit nebo skrýt odpovědi",
     "reader.quotedPosts": "Citované příspěvky",
     "reader.quoteNotCaptured": "(nezachyceno)",

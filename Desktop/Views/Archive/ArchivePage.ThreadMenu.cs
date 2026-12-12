@@ -94,7 +94,7 @@ public partial class ArchivePage
         string? Reason() => !isCurrent() ? ReaderThreadActionsReason ?? Texts.T("archive.command.busy")
             : eligible?.Invoke() == false ? whyNot?.Invoke() : null;
         builder.Command(commandId, execute, CanExecute(), Reason(), label?.Invoke(), showShortcut: showShortcut,
-            availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label, keyContext: "reader");
+            availableWhen: CanExecute, reasonWhen: Reason, labelWhen: label, dangerous: commandId == "watch.remove", keyContext: "reader");
     }
 
     private ContextMenu? BuildReaderDownloadMenu()

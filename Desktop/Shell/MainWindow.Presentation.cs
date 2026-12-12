@@ -16,6 +16,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
@@ -347,7 +348,7 @@ public partial class MainWindow
             if (grid.ContextMenu is ContextMenu menu)
             {
                 foreach (Control control in menu.GetLogicalDescendants().OfType<Control>()) LocalizeWorkspaceControl(control);
-                foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(item => item.Tag is "watch.check" or "watch.retry-media"))
+                foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu).Where(item => item.Tag is "watch.check" or "watch.retry-media"))
                     CommandBindings.Refresh(item);
             }
             foreach (DataGridColumn column in grid.Columns)
