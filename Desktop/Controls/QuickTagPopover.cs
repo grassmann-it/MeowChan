@@ -76,9 +76,11 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="Step">Changes the selected medium after a Left or Right key closes the flyout.</param>
 /// <param name="DockHeader">The dock header that can still be grabbed while the flyout is open.</param>
 /// <param name="DockArea">The content area for an anchor outside the sidebar's visual tree.</param>
+/// <param name="FocusAfterAnchorShortcut">Where a shortcut pressed on the anchor returns the keyboard when the flyout closes.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
     Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null,
-    PlacementMode? Placement = null, Action<int>? Step = null, Control? DockHeader = null, Control? DockArea = null);
+    PlacementMode? Placement = null, Action<int>? Step = null, Control? DockHeader = null, Control? DockArea = null,
+    Func<NavigationMethod, bool>? FocusAfterAnchorShortcut = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -114,6 +116,7 @@ internal sealed record QuickTagPopoverOptions
     /// keeps neither ↑/↓ nor R for the medium (the focus must never stay null or on a hidden control after the popover closed).
     /// </summary>
     internal Func<NavigationMethod, bool>? FocusFallback { get; init; }
+    internal Func<NavigationMethod, bool>? FocusAfterAnchorShortcut { get; init; }
     internal NavigationMethod? OpenMethod { get; init; }
     internal PlacementMode? Placement { get; init; }
     internal Control? DockHeader { get; init; }
@@ -776,6 +779,9 @@ internal sealed class QuickTagPopover
         TopLevel? root = TopLevel.GetTopLevel(_anchor) ?? (_origin == null ? null : TopLevel.GetTopLevel(_origin));
         if (root == null) return false;
         Control? focused = root.FocusManager?.GetFocusedElement() as Control;
+        if (Reason == QuickTagPopoverCloseReason.Closed && ReferenceEquals(_origin, _anchor)
+            && _options.FocusAfterAnchorShortcut is { } focusAfterAnchorShortcut
+            && (!FocusIsLost(focused, _anchor, _frame, Usable) || focusAfterAnchorShortcut(_returnMethod))) return true;
         if (Reason == QuickTagPopoverCloseReason.Closed && _stageBar?.RateAndTag is { } tags
             && Usable(tags) && tags.IsTabStop && tags.Focus(_returnMethod)) return true;
         if (!FocusIsLost(focused, _anchor, _frame, Usable)) return true;

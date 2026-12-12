@@ -566,7 +566,7 @@ public partial class MainWindow
     }
 
     private Task OpenInspectorSplitRateAndTagAsync(GalleryEntry entry, Control anchor, Func<bool> current,
-        QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput)
+        QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput, bool fromShortcut = false)
     {
         bool Current() => current() && InspectorSplitMedia is
             { IsEffectivelyVisible: true, IsLocalPictureExposed: true, IsShowingStalePicture: false }
@@ -576,7 +576,8 @@ public partial class MainWindow
             ? _inspectorSplitBar.ActionAnchor(MediaStageSlot.Rate, _inspectorSplitRateAndTag) : anchor;
         return OpenArchiveMediaTagPopoverAsync(entry, target, QuickTagPopoverContext.ContextOf(entry, _shownInspectorSplitEntries, null),
             Current, new RateAndTagRequest(initialFocus, FocusFallback: method => InspectorSplitMedia.Focus(method), ColorLabelCurrent: Current,
-                DockHeader: InspectorHeader, DockArea: InspectorSplitPane));
+                DockHeader: InspectorHeader, DockArea: InspectorSplitPane,
+                FocusAfterAnchorShortcut: fromShortcut ? InspectorRecentList.FocusPosts : null));
     }
 
     private void LoadInspectorSplitPicture()
@@ -890,6 +891,6 @@ public partial class MainWindow
         bool Current() => InspectorSplitIsCurrent(entry);
         if (_inspectorSplitBar.RouteRatingKey(e)) { e.Handled = true; return; }
         TryRouteInspectorMediaCommand(e, entry, source, Current,
-            rateAndTag: focus => OpenInspectorSplitRateAndTagAsync(entry, InspectorSplitMedia.FrameArea, Current, focus));
+            rateAndTag: focus => OpenInspectorSplitRateAndTagAsync(entry, InspectorSplitMedia.FrameArea, Current, focus, fromShortcut: true));
     }
 }
