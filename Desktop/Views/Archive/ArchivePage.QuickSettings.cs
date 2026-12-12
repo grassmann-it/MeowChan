@@ -219,6 +219,7 @@ public partial class ArchivePage
     private async Task ResetReaderViewAsync()
     {
         if (QuickSettingsHost is not { } host || ReaderMedia.SidebarLayoutLocked) return;
+        bool largeReader = _largeReader;
         await FlushQuickSettingsAsync();
         Config defaults = new();
         await host.SaveAsync(config =>
@@ -232,11 +233,13 @@ public partial class ArchivePage
             config.ReaderMediaSidebarScope = defaults.ReaderMediaSidebarScope;
             config.ReaderMediaSidebarPlacement = defaults.ReaderMediaSidebarPlacement;
             config.ReaderMediaSidebarSide = defaults.ReaderMediaSidebarSide;
-            config.ArchiveThreadListHidden = defaults.ArchiveThreadListHidden;
+            if (largeReader) config.ReaderLargeThreadListShown = defaults.ReaderLargeThreadListShown;
+            else config.ArchiveThreadListHidden = defaults.ArchiveThreadListHidden;
             config.ArchiveThreadListRight = defaults.ArchiveThreadListRight;
         });
         if (_ended) return;
-        ArchiveThreadListHiddenPreference = defaults.ArchiveThreadListHidden;
+        if (largeReader) ReaderLargeThreadListShownPreference = defaults.ReaderLargeThreadListShown;
+        else ArchiveThreadListHiddenPreference = defaults.ArchiveThreadListHidden;
         ArchiveThreadListRightPreference = defaults.ArchiveThreadListRight;
         if (FollowLive) await SetFollowLiveAsync(false);
         host.Applied?.Invoke([.. ReaderViewFieldIds, SettingsFieldId.ReaderMediaSidebar,

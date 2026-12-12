@@ -128,7 +128,7 @@ internal sealed partial class BooruWorkbenchView
                 ApplyMediaSidebarDockHeight(Config.BooruMediaSidebarDockHeightDefault);
                 ChooseTileSize(MediaTileSize.Medium);
                 ChooseTileFit(BooruTileFit.Crop);
-                ChooseTileInfo(BooruTileInfo.Always);
+                ChooseTileInfo(BooruTileInfo.Hover);
                 break;
             default: _sidebarDock?.Apply(row); break;
         }
