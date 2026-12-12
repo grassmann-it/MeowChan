@@ -2786,6 +2786,8 @@
     "export.openFailed": "无法打开导出文件夹：{0}",
     "export.rememberDirectoryFailed": "无法将导出文件夹保存为上次使用的目标位置：{0}",
     "export.changed": "所选导出已更改。请关闭并重新打开此对话框以进行检查。",
+    "export.markerTooLarge": "导出文件列表过大。请尝试导出时不包含媒体文件。",
+    "export.unsupportedPath": "导出格式不支持某个文件名或文件夹名。请检查名称中是否有反斜杠。",
     "export.failed": "导出未完成。请查看下方的错误和任何已保留的文件夹路径。",
     "export.resultsAction": "导出全部 {0} 个结果",
     "export.resultsScope": "所有结果页中的全部匹配串。页面选择保持不变。",

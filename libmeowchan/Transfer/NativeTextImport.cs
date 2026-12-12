@@ -66,7 +66,7 @@ public sealed partial class ArchiveCatalog
                     if (rows > rowCap || work > 201_000 || textBytes > 32L * 1024 * 1024)
                         return new NativeTextImportPreparation(null, NativeTextImportError.TargetBudgetExceeded);
                 }
-                ArchivedThreadView? target = ArchiveSql.ReadThread(connection, transaction, thread.Id);
+                ArchivedThreadView? target = ArchiveSql.ReadThreadSnapshot(connection, transaction, thread.Id, cancellationToken);
                 if (target == null && thread.PageUrl == null)
                     return new NativeTextImportPreparation(null, NativeTextImportError.MissingPageUrl);
                 Dictionary<string, CapturedPost> posts = target?.Posts.ToDictionary(p => p.PostId, StringComparer.Ordinal) ?? new(StringComparer.Ordinal);

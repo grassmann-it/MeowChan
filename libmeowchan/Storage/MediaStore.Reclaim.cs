@@ -44,7 +44,7 @@ public sealed partial class MediaStore
             BeforeReclaimMoveForTests?.Invoke();
             Directory.Move(root, parked);
         }
-        TryDelete(parked);
+        Directory.Delete(parked, recursive: true);
         return bytes;
     }
 

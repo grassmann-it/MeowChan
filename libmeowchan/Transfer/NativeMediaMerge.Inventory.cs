@@ -308,7 +308,7 @@ public sealed partial class ArchiveCatalog
                 if (rows > cap || work > 201_000 || bytes > 32L * 1024 * 1024)
                     return (instance, generation, (ArchivedThreadView?)null, NativeMediaMergeError.TargetBudgetExceeded);
             }
-            ArchivedThreadView? target = ArchiveSql.ReadThread(connection, transaction, resource);
+            ArchivedThreadView? target = ArchiveSql.ReadThreadSnapshot(connection, transaction, resource, cancellationToken);
             transaction.Commit();
             return (instance, generation, target, target == null ? NativeMediaMergeError.MissingTarget : NativeMediaMergeError.None);
         }, cancellationToken);

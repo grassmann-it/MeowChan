@@ -412,7 +412,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         ValidatePostId(quote.Target);
         return ReadAsync((connection, transaction) =>
         {
-            ArchivedThreadView? view = ArchiveSql.ReadThread(connection, transaction, quote.Target.Thread);
+            ArchivedThreadView? view = ArchiveSql.ReadThreadSnapshot(connection, transaction, quote.Target.Thread, cancellationToken);
             if (view == null) return new ArchiveQuoteResolution(quote, ArchiveQuoteState.MissingThread);
             int index = view.FindPostIndex(quote.Target.PostId);
             return index < 0 ? new ArchiveQuoteResolution(quote, ArchiveQuoteState.MissingPost, view.Summary) { View = view }
