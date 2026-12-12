@@ -1533,6 +1533,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     if (!largeReader)
                     {
                         // Size the reader pane to the exact matrix width/height when testing embedded reader directly.
+                        // Keep the fixed-size pane at the workspace origin as in the stretching production grid.
+                        // Centering it in the extra 60 DIP would move just the dock, not the thread list.
+                        pane.VerticalAlignment = VerticalAlignment.Top;
                         pane.Width = width;
                         pane.Height = height;
                         Settle(window, Math.Max(1400, width + 400), Math.Max(900, height + 60));
@@ -2146,8 +2149,14 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(BooruPreviewTreatment.Hide, presentation.Treatment);
             Assert.False(presentation.IsPictureExposed);
 
-            // Horizontal details keep Info open while the side dock restores its own disclosure.
+            // Hidden media must not expose facts, even in a horizontal dock.
             ContentControl facts = sidebar.Facts;
+            Assert.False(facts.IsEffectivelyVisible);
+            activeTreatment = BooruPreviewTreatment.Show;
+            sidebar.RefreshPreviewTreatment();
+            Settle(window, 640, 900);
+
+            // Horizontal details keep Info open while the side dock restores its own disclosure.
             Assert.True(facts.IsEffectivelyVisible);
             Rect previewBeforeFacts = sidebar.PreviewFrameForTests.Bounds;
             BooruMediaSidebarTests.ExpandInfo(sidebar, window);

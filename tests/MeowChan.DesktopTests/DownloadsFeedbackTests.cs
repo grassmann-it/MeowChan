@@ -250,10 +250,14 @@ public sealed class DownloadsFeedbackTests
         row.StatusColumnVisible = true;
         Assert.False(row.ShowCompactStatus);
         Assert.Contains(nameof(ThreadRow.ShowCompactStatus), changed);
+        string pending = row.Status;
         row.SetPaused(true);
-        Assert.NotEqual(row.Status, row.CompactStatus);
+        Assert.Equal(pending + " · " + Texts.T("work.paused"), row.Status);
+        Assert.Equal(row.Status, row.CompactStatus);
         Assert.False(row.ShowCompactStatus);
         row.SetPaused(false);
+        Assert.Equal(pending, row.Status);
+        Assert.Equal(pending, row.CompactStatus);
         Assert.False(row.ShowCompactStatus);
         row.StatusColumnVisible = false;
         Assert.True(row.ShowCompactStatus);

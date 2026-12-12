@@ -398,8 +398,8 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             Assert.Equal(id, GalleryLayoutMenu.CommandOf(id));
         Assert.Equal("gallery.filmstrip-toggle", GalleryLayoutMenu.CommandOf(GalleryLayoutMenu.FilmstripId));
         Assert.Equal("gallery.tools-toggle", GalleryLayoutMenu.CommandOf(GalleryLayoutMenu.ToolsId));
-        // Only the two scheme defaults (revision 13) yield; the other layout commands stay unbound.
-        Assert.Equal(new[] { "gallery.layout.hints", "gallery.layout.info" },
+        // The two scheme defaults and the View shortcut (revision 49) yield to saved bindings.
+        Assert.Equal(new[] { "gallery.layout-menu", "gallery.layout.hints", "gallery.layout.info" },
             EffectiveShortcutBindings.YieldingDefaultCommandIds.Where(id => id.StartsWith("gallery.layout", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 

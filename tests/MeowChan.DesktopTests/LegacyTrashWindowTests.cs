@@ -817,6 +817,12 @@ public sealed class LegacyTrashWindowTests
             "only the allowed Booru entry is shown");
         Assert.Equal(1, list.ItemCount);
         Assert.Equal(Texts.T("mediaTrash.usageOne", SizeText.Format(generalBytes.Length)), usage.Text);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            dialog.UpdateLayout();
+            return dialog.GetVisualDescendants().OfType<Expander>()
+                .Any(control => control.Name == "LegacyTrashRecoveryDetails" && control.IsEffectivelyVisible);
+        }, "the allowed entry's recovery details");
         Find<Expander>(dialog, "LegacyTrashRecoveryDetails").IsExpanded = true;
         dialog.UpdateLayout();
         Assert.Equal(generalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashOriginalPath").Text);

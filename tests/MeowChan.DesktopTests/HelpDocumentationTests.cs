@@ -1747,13 +1747,15 @@ public sealed class HelpDocumentationTests
             "Reset changes only the unsaved draft", "You still need Save", "Shortcut bindings have their own reset",
             "export uses the saved settings", "invalid or unsaved draft", "does not save, discard or change that draft",
             "Download paths and shortcut bindings are included",
-            "Import validates the schema (schema version 1) and value ranges", "into the unsaved draft only",
+            "Import validates the schema (schema version 1) and value ranges", "loads portable settings into the unsaved draft",
+            "shows a summary and asks before replacing it", "Save to apply the imported settings",
             "Discard draft returns to your saved settings",
             "Zurücksetzen ändert nur den ungespeicherten Entwurf", "Erst Speichern",
             "Tastenkürzel setzt du separat", "Exportiert werden die gespeicherten Einstellungen",
             "Entwurf wird weder gespeichert noch verworfen oder verändert", "Downloadpfade und Tastenkürzel sind enthalten",
-            "Der Import prüft Schema (Schemaversion 1) und Wertebereiche", "ausschließlich in den ungespeicherten Entwurf",
-            "Entwurf verwerfen stellt wieder deine gespeicherten Einstellungen her"
+            "Der Import prüft Schema (Schemaversion 1) und Wertebereiche", "lädt portable Einstellungen in den Entwurf",
+            "fragt vor dem Ersetzen nach", "Speichern übernimmt den Import",
+            "Entwurf verwerfen kehrt dagegen zu deinen gespeicherten Werten zurück"
         }) Assert.Contains(phrase, text, StringComparison.Ordinal);
 
         foreach (string key in new[] { "settings.interface", "r08d.settings.readingMedia", "settings.downloads", "settings.storageLimits",
