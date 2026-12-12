@@ -86,10 +86,10 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                     Assert.Equal(new Thickness(8), preview.Margin);
                     Assert.Equal(64, centre.Mascot!.Width);
                     Assert.Equal(!hideMascots, centre.Mascot.IsEffectivelyVisible);
-                    Assert.False(preview.Mascot.IsEffectivelyVisible);
+                    Assert.Equal(!hideMascots, preview.Mascot.IsEffectivelyVisible);
                     Border icon = Assert.Single(preview.Children.OfType<Border>());
-                    Assert.True(icon.IsEffectivelyVisible);
-                    Assert.Equal(new Size(40, 40), icon.Bounds.Size);
+                    Assert.Equal(hideMascots, icon.IsEffectivelyVisible);
+                    if (hideMascots) Assert.Equal(new Size(40, 40), icon.Bounds.Size);
 
                     double centreY = centre.TranslatePoint(new Point(0, centre.Bounds.Height / 2), pane)!.Value.Y;
                     double previewY = preview.TranslatePoint(new Point(0, preview.Bounds.Height / 2), pane)!.Value.Y;
@@ -145,7 +145,9 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
 
                 sidebar.ShowPlaceholder("Loading");
                 window.UpdateLayout();
-                Assert.False(state.IsVisible);
+                Assert.True(state.IsVisible);
+                Assert.False(state.IsHitTestVisible);
+                Assert.Same(mascot, state.Mascot);
                 Assert.Equal("Loading", sidebar.StatusText);
 
                 sidebar.ShowEmpty();

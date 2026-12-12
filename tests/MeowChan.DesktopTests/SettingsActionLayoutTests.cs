@@ -94,6 +94,7 @@ public sealed class SettingsActionLayoutTests
             Rect downloadsRow = Box("DownloadPathRow");
             Rect downloadsPath = Box("DownloadPathInput");
             Rect downloadsActions = Box("DownloadPathActions");
+            Rect downloadsBrowse = Box("BrowseButton");
             Button manage = editor.FindControl<Button>("ManageDownloadStorageButton")!;
             Assert.True(manage.IsEffectivelyVisible);
             Rect manageBounds = Box(manage.Name!);
@@ -104,13 +105,14 @@ public sealed class SettingsActionLayoutTests
             AssertAligned(manageBounds.Center.X, contentCenter);
 
             editor.SelectCategory("settings.reading-media");
+            editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
             ContextGestures.Settle(window);
             Rect framesPath = Box("GalleryFrameDirectoryInput");
             Rect framesActions = Box("GalleryFrameDirectoryActions");
             Rect framesBrowse = Box("GalleryFrameDirectoryBrowseButton");
             Rect framesReset = Box("GalleryFrameDirectoryResetButton");
             AssertAligned(downloadsPath.Left, framesPath.Left);
-            AssertAligned(Box("BrowseButton").Width, framesBrowse.Width);
+            AssertAligned(downloadsBrowse.Width, framesBrowse.Width);
             if (inline) AssertAligned(WorkspaceTokens.Space(8), framesActions.Left - framesPath.Right);
             else AssertAligned(downloadsPath.Right, framesPath.Right);
             AssertAligned(downloadsActions.Right, framesActions.Right);
@@ -146,6 +148,7 @@ public sealed class SettingsActionLayoutTests
         {
             window.Show();
             editor.SelectCategory("settings.reading-media");
+            editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
             ContextGestures.Settle(window);
             NumericUpDown number = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
             ComboBox selector = editor.FindControl<ComboBox>("ReadingFontSizeInput")!;
