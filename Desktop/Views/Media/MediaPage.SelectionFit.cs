@@ -19,7 +19,7 @@ public sealed partial class MediaPage
     private List<Control> _selectionOverflow = new();
     private Control? _selectionOverflowFocus;
 
-    internal IReadOnlyList<Control> SelectionActionsMovedByWidth => _selectionOverflow;
+    internal IReadOnlyList<Control> SelectionActionsMovedByWidth => _selectionOverflow.Intersect(SelectionTools().Take(6)).ToArray();
 
     private Button[]? _selectionTools;
     private Button[] SelectionTools() => _selectionTools ??=
@@ -153,7 +153,7 @@ public sealed partial class MediaPage
         Button[] available = (single ? tools.AsEnumerable()
                 : new[] { _selQueue, _selTrash, _selGallery, _selTag }.Concat(tools.Skip(4)))
             .Where(OffersSelectionAction).ToArray();
-        Button[] candidates = available.Where(button => Required(button)
+        Button[] candidates = available.Intersect(tools.Take(6)).Where(button => Required(button)
                 || !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, Id(button)))
             .OrderBy(button => Required(button) ? 0 : WorkViewGate.Visible(button, _workView) ? 1 : 2)
             .ThenBy(button => Required(button) ? 0 : ToolbarCustomization.Priority(Id(button), Array.IndexOf(available, button)))

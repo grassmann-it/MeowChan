@@ -51,7 +51,6 @@ internal sealed class TaggingQueueTileView : Border
         _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, CheckInset, 0);
         _selected.RenderTransform = _checkOffset;
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
-        // The badge view lies over the whole slot (the picture is letterboxed inside it): its corners are the slot's, so every tile carries them at one height.
         _badges.View.PlanChanged += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
         _preview.PictureChanged += PlaceBadges;
         DockPanel.SetDock(_number, Dock.Right);
@@ -124,14 +123,12 @@ internal sealed class TaggingQueueTileView : Border
         _badges.Place(_preview.PictureSize, _preview.Bounds.Size);
     }
 
-    /// <summary>
-    /// Lays the selection check in the top-right corner of the slot, beside the badges that sit there (the tagging state, the booru globe),
-    /// never on top of them. The badges and the check share the slot's corner, whatever the picture's shape.
-    /// </summary>
     private void PlaceCheck()
     {
-        double reach = TaggingTileBadges.TopRightReach(_badges.View.Plan, _preview.Bounds.Width);
+        Rect frame = MediaBadgeLayout.TileFrame(_preview.Bounds.Size, _preview.PictureSize);
+        double reach = TaggingTileBadges.TopRightReach(_badges.View.Plan, frame.Right);
         double inset = reach > 0 ? reach + CheckGap : CheckInset;
-        _checkOffset.X = CheckInset - inset;
+        _checkOffset.X = frame.Right - _preview.Bounds.Width + CheckInset - inset;
+        _checkOffset.Y = frame.Top;
     }
 }

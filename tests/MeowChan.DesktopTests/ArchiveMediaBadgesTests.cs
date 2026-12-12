@@ -250,7 +250,7 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
         ArchiveMediaTileView tile = new();
         Assert.Equal(MediaBadgeOptions.ArchiveTile, tile.Badges.Options);   // the grid tile alone is anchored to its slot; rows and reader posts stay on the picture
         Assert.Same(tile.Badges, tile.GetLogicalDescendants().OfType<LetterboxPanel>().Single().Children.OfType<MediaBadgeView>().Single());
-        Assert.True(tile.GetLogicalDescendants().OfType<LetterboxPanel>().Single().MarksOnSlot);
+        Assert.True(tile.GetLogicalDescendants().OfType<LetterboxPanel>().Single().Tile);
         // No former chip, no separate play mark view.
         Assert.Empty(view.GetLogicalDescendants().OfType<VideoPlayMarkView>());
         Assert.DoesNotContain(tile.GetLogicalDescendants().OfType<Control>(), control => control.Name == "ArchiveMediaKind");
@@ -262,17 +262,17 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
     {
         MediaBadgeView badges = new() { Options = options };
         Border check = new() { Width = 16, Height = 16, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
-        LetterboxPanel panel = new() { Width = 170, Height = 125, Aspect = aspect, MarksOnSlot = slotMarks, Children = { new Image(), badges, check } };
+        LetterboxPanel panel = new() { Width = 170, Height = 125, Aspect = aspect, Tile = slotMarks, Children = { new Image(), badges, check } };
         badges.Apply(new MediaBadgeState(Favorite: true, Kind: MediaBadgeKind.Video, Missing: true), new Size(1, 1));
         panel.Measure(new Size(170, 125)); panel.Arrange(new Rect(0, 0, 170, 125));
         return (badges.Bounds, check.Bounds, badges.Plan, badges.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark).Bounds);
     }
 
     [Fact]
-    public void TheGridTileAnchorsItsBadgesToTheSlotAndTheOtherArchiveSurfacesKeepThePicture()
+    public void ArchiveGridTileChecksAndBadgesFollowThePicture()
     {
-        Assert.Equal(MediaBadgeAnchor.Slot, MediaBadgeOptions.ArchiveTile.Anchor);
-        Assert.Equal(MediaBadgeOptions.Archive with { Anchor = MediaBadgeAnchor.Slot }, MediaBadgeOptions.ArchiveTile);
+        Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.ArchiveTile.Anchor);
+        Assert.Equal(MediaBadgeOptions.Archive with { Tile = true }, MediaBadgeOptions.ArchiveTile);
         Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.Archive.Anchor);   // thread-list rows and reader posts
         PlacedBadge[] Chips(MediaBadgePlan plan) => plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
         var portrait = Lay(2d / 3, MediaBadgeOptions.ArchiveTile, true);
@@ -281,12 +281,14 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
         foreach (var tile in new[] { portrait, landscape, wide })
         {
             Assert.Equal(new Rect(0, 0, 170, 125), tile.Badges);   // the view lies on the whole slot
-            Assert.Equal(new Rect(154, 0, 16, 16), tile.Check);    // the check shares the slot's top right corner
+            Assert.InRange(tile.Check.Right, 126, 170);
             Assert.Equal(85, tile.Play.Center.X, 1);               // the play mark is centred on the picture
             Assert.Equal(62.5, tile.Play.Center.Y, 1);
         }
-        Assert.Equal(Chips(portrait.Plan), Chips(landscape.Plan));
-        Assert.Equal(Chips(portrait.Plan), Chips(wide.Plan));
+        Assert.Equal(127, portrait.Check.Right, 0);
+        Assert.Equal(170, landscape.Check.Right);
+        Assert.NotEqual(Chips(portrait.Plan), Chips(landscape.Plan));
+        Assert.NotEqual(Chips(portrait.Plan), Chips(wide.Plan));
         // The thread list and reader keep the old picture hugging: the view is as large as the letterboxed picture.
         var hugging = Lay(2d / 3, MediaBadgeOptions.Archive, false);
         Assert.True(hugging.Badges.Width < 100 && hugging.Badges.Height == 125);
@@ -319,7 +321,7 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
             window.Show();
             window.UpdateLayout();
             Assert.True(tile.Badges.Bounds.Width > 0);
-            Assert.Equal(MediaBadgeAnchor.Slot, tile.Badges.Options.Anchor);
+            Assert.Equal(MediaBadgeAnchor.Picture, tile.Badges.Options.Anchor);
             Assert.Equal(MediaBadgeAnchor.Picture, attachment.Badges.Options.Anchor);
             Assert.Equal(tile.Badges.Bounds.Size, tile.Badges.GetVisualParent()!.Bounds.Size);
             PlacedBadge missing = Assert.Single(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);

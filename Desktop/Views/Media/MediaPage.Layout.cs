@@ -155,6 +155,11 @@ public sealed partial class MediaPage
                     Short(MediaLayoutMenu.SizeSmallId, "view.size.small"), Short(MediaLayoutMenu.SizeMediumId, "view.size.medium"),
                     Short(MediaLayoutMenu.SizeLargeId, "view.size.large")
                 ]),
+                new(Texts.T("booru.tiles.fit"), ViewRowKind.Segment,
+                [
+                    new(LayoutMenuRowKind.Choice, "view.fit", Texts.T("view.fit")) { Checked = !GetValue(SlotImage.CropProperty) },
+                    new(LayoutMenuRowKind.Choice, "view.crop", Texts.T("view.crop")) { Checked = GetValue(SlotImage.CropProperty) }
+                ]),
                 new(Texts.T("view.caption"), ViewRowKind.Chips,
                 [
                     Short(MediaLayoutMenu.CaptionNameId, "view.caption.name"), Short(MediaLayoutMenu.CaptionTagsId, "view.caption.tags"),
@@ -171,6 +176,12 @@ public sealed partial class MediaPage
     {
         if (!row.Enabled) return;
         if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
+        else if (row.Id is "view.fit" or "view.crop")
+        {
+            bool crop = row.Id == "view.crop";
+            ((Control?)TopLevel.GetTopLevel(this) ?? this).SetValue(SlotImage.CropProperty, crop);
+            SavePanelSetting?.Invoke(config => config.MediaTileCrop = crop);
+        }
         else if (row.Id == ViewFlyout.MoreId)
             Dispatcher.UIThread.Post(() => OpenMediaView(), DispatcherPriority.Background);
         else

@@ -292,10 +292,9 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             PanelToggle = bar && !tagInput,
             CollectionOffered = bar && !input.MediaFocus,
             MoveToTrash = bar && input.CanMoveToTrash,
-            // E1: with the panel's decision row on the screen, the panel is the one favourite surface; without it (panel closed) the
-            // button comes back in the tagging mode too, so changing the favourite is never only a key away while the tools show.
-            Favorite = favorite && !menuTools,
-            FavoriteInMenu = favorite && menuTools,
+            // The on-picture heart remains the direct action. Keep the menu command at every width.
+            Favorite = false,
+            FavoriteInMenu = favorite,
             FavoriteSurface = favoriteSurface,
             Tags = movable.Contains("gallery.toolbar.tags"),
             Help = movable.Contains("gallery.toolbar.help"),

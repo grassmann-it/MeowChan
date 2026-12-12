@@ -211,7 +211,7 @@ public sealed class MediaLibraryBadgeTests : IDisposable
         MediaBadgeView badges = new() { Options = options };
         Avalonia.Controls.Border check = new() { Width = 16, Height = 16, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
-        LetterboxPanel panel = new() { Width = 174, Height = 120, Aspect = aspect, MarksOnSlot = slotMarks, Children = { new Avalonia.Controls.Image(), badges, check } };
+        LetterboxPanel panel = new() { Width = 174, Height = 120, Aspect = aspect, Tile = slotMarks, Children = { new Avalonia.Controls.Image(), badges, check } };
         badges.Apply(new MediaBadgeState(Favorite: true, Kind: MediaBadgeKind.Video, Duration: TimeSpan.FromSeconds(9), TagCount: 2, Missing: true), new Size(1, 1));
         panel.Measure(new Size(174, 120)); panel.Arrange(new Rect(0, 0, 174, 120));
         Rect play = badges.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark).Bounds;
@@ -219,29 +219,26 @@ public sealed class MediaLibraryBadgeTests : IDisposable
     }
 
     [Fact]
-    public void TheMediaPageAnchorsItsBadgesToTheSlotAndAPortraitAndALandscapeTileCarryThemAtTheSameHeight()
+    public void MediaPageCentersThePictureAndUsesItsCornersUntilItGetsTooNarrow()
     {
-        Assert.Equal(MediaBadgeAnchor.Slot, MediaBadgeOptions.MediaPage.Anchor);
-        var portrait = Lay(2d / 3, true, MediaBadgeOptions.MediaPage);
-        var landscape = Lay(16d / 9, true, MediaBadgeOptions.MediaPage);
-        var square = Lay(1, true, MediaBadgeOptions.MediaPage);
-        foreach (var (tile, pictureWidth) in new[] { (portrait, 80d), (landscape, 174d), (square, 120d) })
+        Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.MediaPage.Anchor);
+        foreach (double aspect in new[] { 2d / 3, 16d / 9, 1, 0.4 })
         {
-            Assert.Equal(new Rect(0, 0, 174, 120), tile.Badges);   // the view lies on the whole slot
-            Assert.Equal(new Rect(158, 0, 16, 16), tile.Check);    // the selection check is in the slot's corner, beside the badges' corner
-            Assert.Equal((pictureWidth / 2, 60d), (tile.Play.Center.X, tile.Play.Center.Y));
+            var tile = Lay(aspect, true, MediaBadgeOptions.MediaPage);
+            Rect picture = MediaSlotGeometry.Letterbox(new Size(174, 120), aspect);
+            Rect frame = picture.Width < 72 ? new Rect(0, 0, 174, 120) : picture;
+            Assert.Equal(new Rect(0, 0, 174, 120), tile.Badges);
+            Assert.Equal(frame.Right, tile.Check.Right, 0);
+            Assert.Equal(frame.Top, tile.Check.Top, 0);
+            Assert.Equal(new Point(87, 60), tile.Play.Center);
+            Assert.All(tile.Plan.Badges, badge => Assert.True(frame.Contains(badge.Bounds)));
         }
-        PlacedBadge[] Chips(MediaBadgePlan plan) => plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
-        Assert.Equal(Chips(portrait.Plan), Chips(landscape.Plan));
-        Assert.Equal(Chips(portrait.Plan), Chips(square.Plan));
-        // The mark follows the picture: a landscape picture has a smaller circle than a portrait one of the same slot (the shorter side differs).
-        Assert.True(landscape.Play.Width > portrait.Play.Width);
     }
 
     [Fact]
     public void WithThePictureAnchorTheOldPlaceOnTheLetterboxedPictureIsKept()
     {
-        MediaBadgeOptions picture = MediaBadgeOptions.MediaPage with { Anchor = MediaBadgeAnchor.Picture };
+        MediaBadgeOptions picture = MediaBadgeOptions.Everything;
         var portrait = Lay(2d / 3, false, picture);
         var landscape = Lay(16d / 9, false, picture);
         Assert.Equal(80, portrait.Badges.Width, 1);          // 120 x 2/3: the view hugs the picture

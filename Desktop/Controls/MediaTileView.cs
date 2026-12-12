@@ -19,7 +19,8 @@ internal sealed class MediaTileView : Grid
     private const double CornerGap = WorkspaceMetrics.Space4;
     internal const string QuietFavoriteClass = "tile-favorite-quiet";
 
-    private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
+    private readonly LetterboxPanel _preview = new() { Tile = true };
+    private readonly Border _plate = new() { IsHitTestVisible = false };
     private readonly Image _image;
     private readonly SlotImage? _slotImage;
     private readonly Func<bool>? _canRevealBooruPreview;
@@ -61,6 +62,9 @@ internal sealed class MediaTileView : Grid
         favorite.Margin = favoriteAtTopLeft ? new Thickness(CornerInset, CornerInset, 0, 0) : new Thickness(0, 0, CornerInset, CornerInset);
 
         _canRevealBooruPreview = canRevealBooruPreview;
+        _plate[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevation.E1");
+        _plate[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
+        Children.Add(_plate);
         _preview.Children.Add(_image);
         _preview.Children.Add(placeholder);
         _preview.Children.Add(Badges);
@@ -121,6 +125,8 @@ internal sealed class MediaTileView : Grid
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == SlotImage.CropProperty && _slotImage == null)
+            _image.Stretch = GetValue(SlotImage.CropProperty) ? Stretch.UniformToFill : Stretch.Uniform;
         if (change.Property == LocalPreviewPolicy.ActiveProperty && _localBinding.HasValue) RefreshLocalThumbnail();
     }
 
@@ -222,6 +228,8 @@ internal sealed class MediaTileView : Grid
 
     internal void SetPreviewSize(double width, double height, bool stretchWidth = false)
     {
+        _plate.MaxWidth = stretchWidth ? double.PositiveInfinity : width;
+        _plate.Height = height;
         _preview.MaxWidth = _image.MaxWidth = stretchWidth ? double.PositiveInfinity : width;
         _preview.Height = _image.MaxHeight = height;
         RowDefinitions[0].Height = new GridLength(height);
@@ -283,7 +291,7 @@ internal sealed class MediaTileView : Grid
         double reach = 0;
         foreach (PlacedBadge placed in Badges.Plan.Badges)
             if (placed.Badge.Corner == MediaBadgeCorner.TopRight)
-                reach = Math.Max(reach, Badges.Slot.Width - placed.Bounds.Left);
+                reach = Math.Max(reach, MediaBadgeLayout.TileFrame(Badges.Slot, Badges.Picture).Right - placed.Bounds.Left);
         double inset = reach > 0 ? reach + CornerGap : CornerInset;
         if (Badges.FixedSlot) _preview.MarkEndInset = inset - CornerInset;
         else if (_selectionCheck.Margin.Top != CornerInset || _selectionCheck.Margin.Right != inset)

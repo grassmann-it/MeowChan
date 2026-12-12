@@ -33,6 +33,13 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class AdaptiveMediaPanelDockTests : IDisposable
 {
+    [Fact]
+    public void DockEdgesUseFourDistinctPanelIcons()
+    {
+        PanelDragEdge[] order = [PanelDragEdge.Left, PanelDragEdge.Right, PanelDragEdge.Top, PanelDragEdge.Bottom];
+        Assert.Equal(new[] { "panel-left", "panel-right", "panel-top", "panel-bottom" }, order.Select(PanelDragZones.Icon));
+    }
+
     public AdaptiveMediaPanelDockTests()
     {
         Texts.Initialize();
@@ -1211,7 +1218,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             {
                 MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
                 MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
-                MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementAutoId,
+                MediaLayoutMenu.PanelPlacementTopId, MediaLayoutMenu.PanelPlacementBottomId, MediaLayoutMenu.PanelPlacementAutoId,
                 MediaLayoutMenu.ResetId
             })
             {

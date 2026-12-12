@@ -209,6 +209,19 @@ public sealed class MediaBadgeTests : IDisposable
 
     // ---- anchor: picture or slot ----
 
+    [Theory]
+    [InlineData(71, 0)]
+    [InlineData(72, 54)]
+    [InlineData(100, 40)]
+    public void PortraitBadgesUseThePlateOnlyBelow72(double width, double left)
+    {
+        Rect frame = MediaBadgeLayout.TileFrame(new Size(180, 130), new Size(width, 130));
+        Assert.Equal(left, frame.Left);
+        Assert.Equal(180 - left, frame.Right);
+        var plan = MediaBadgeLayout.Plan(new MediaBadgeState(Favorite: true), new Size(width, 130), new Size(180, 130), MediaBadgeOptions.MediaPage);
+        Assert.InRange(Assert.Single(plan.Badges).Bounds.Left - frame.Left, 1, 8);
+    }
+
     private static readonly MediaBadgeOptions SlotOptions = MediaBadgeOptions.Everything with { Anchor = MediaBadgeAnchor.Slot };
 
     private static Rect[] Corners(MediaBadgePlan plan) =>
