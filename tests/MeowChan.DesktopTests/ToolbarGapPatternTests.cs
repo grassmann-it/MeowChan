@@ -330,6 +330,7 @@ public sealed class ToolbarGapPatternTests
                 SetLayout(ToolbarPlacement.Menu);
                 Assert.Contains(pageAction, page.HeaderMoreIds);
                 Assert.Contains(selectionAction, page.SelectionMoreIds);
+                Assert.Contains("media.selection.export", page.SelectionMoreIds);
                 Assert.Contains("media.toolbar.queue-walk", page.HeaderMoreIds);
                 string[] remainingHeader = page.HeaderMoreIds.Where(id => id != pageAction).ToArray();
                 string[] remainingSelection = page.SelectionMoreIds.Where(id => id != selectionAction).ToArray();
@@ -369,8 +370,10 @@ public sealed class ToolbarGapPatternTests
 
             void SetLayout(ToolbarPlacement placement)
             {
-                // Leave unrelated tools at their work view defaults so only these two destinations change.
-                ToolbarItemChoice[] items = [new(pageAction, placement, false), new(selectionAction, placement, false)];
+                // SelectionFit can promote Export into spare room when the contact sheet leaves.
+                // Keep that neighbour in More for both projections, with every other tool at its default.
+                ToolbarItemChoice[] items = [new(pageAction, placement, false), new(selectionAction, placement, false),
+                    new("media.selection.export", ToolbarPlacement.Menu, false)];
                 var layout = new ToolbarLayout(ToolbarLabels.Icons, [], items);
                 ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("MediaToolbar", layout).Format());
                 page.ApplyToolbarLayouts();
@@ -455,8 +458,15 @@ public sealed class ToolbarGapPatternTests
             ContextGestures.Settle(window);
 
             Assert.True(more.IsChecked);
-            Assert.Same(remaining, Assert.Single(overflow.Children));
+            Assert.False(departing.IsEffectivelyVisible);
+            Assert.Same(remaining, Assert.Single(overflow.Children, child => child.IsEffectivelyVisible));
             Assert.Same(remaining, window.FocusManager?.GetFocusedElement());
+
+            // The open popup holds its projection. Closing releases it for the next layout.
+            ContextGestures.KeyStroke(remaining, Key.Escape, PhysicalKey.Escape);
+            ContextGestures.Settle(window);
+            Assert.False(more.IsChecked);
+            Assert.Same(remaining, Assert.Single(overflow.Children));
         }
         finally { window.Close(); }
     });
