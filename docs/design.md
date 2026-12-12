@@ -12,16 +12,37 @@ The rules describe the target. Some 1.2.0 screens still show earlier designs.
 
 ## 1. Principles
 
+### Leitsätze
+
+1. [Use spare space](#panels-and-navigation) for more facts, tags or replies when they fit comfortably. Fill the width with columns and keep panels only as tall as their content needs.
+2. [Fit the picture first](#geometry-and-actions) at its own aspect ratio, up to original size in a dock. Give the remaining space to details.
+3. [Keep app corners square](#2-layout-and-spacing), including focus rings. Only pill shapes such as chips and switches stay round.
+4. [Inset the page once](#2-layout-and-spacing) by 12 DIP and leave 8 DIP between surfaces. Separate cards with space and omit frames.
+5. [Measure before layout](#2-layout-and-spacing) and switch to simpler forms in stages. Never squeeze targets or clip content.
+6. [Show the mascot](#6-empty-states-copy-and-language) with one useful message. In a shallow dock put it beside the text.
+7. [Show progress](#4-lists-grids-and-tiles) only when the bar conveys measurable work. Keep the row still when the bar disappears.
+8. Keep [quick actions](#geometry-and-actions) visible and put display settings in the [View flyout](#view).
+9. [Keep short context menus flat](#context-menus). Above 14 entries or before scrolling, group related commands under Copy ▸, Open/Show ▸, Search ▸, Thread/Filter ▸ and Tags ▸.
+10. [Keep frequent commands with shortcuts at the top](#context-menus) and separate destructive actions at the bottom. Give every entry an icon.
+11. [Flatten a single command](#context-menus) only when no siblings remain. Keep disabled siblings visible and explain why they are unavailable.
+12. [Keep popups and menus inside the window](#popup-placement), clear of toolbars and window buttons.
+13. [Expose every limit](#limits-and-localization) as a setting with its default, minimum, maximum and unit. Use KiB, MiB and GiB for sizes.
+14. [Keep Board, Thread and Reader](#6-empty-states-copy-and-language) in German and use Beiträge for Posts.
+15. [Preserve Booru tags and category names](#limits-and-localization) verbatim in all 12 languages, including underscores.
+16. [Protect performance](#media-grids-and-pickers) when adding visuals. Reuse cached thumbnails and virtualize grids.
+
+### Examples and rationale
+
 | Rule | Why | Do | Don’t | Evidence |
 | --- | --- | --- | --- | --- |
 | Give the picture the available space. | A portrait must still be useful in a narrow dock. | Fit and center it on both axes. | Reserve a fixed 4:3 box for every picture. | Astra 1, Media 01–04 · Stage §2.1 |
-| Keep tools still while paging. | People repeat a decision at the same pointer position. | Size the stage from the panel and keep one action row. | Move the row when video metadata arrives. | Workspace §§2.3–4 · Stage §2 |
+| Keep tools still while paging. | People repeat a decision at the same pointer position. | Keep one action row and use hysteresis for format changes. | Move the row on every small change in aspect ratio. | Workspace §§2.3–4 · r166 1 |
 | Keep quick actions visible. | Rating a series should take one click per item. | Show the heart, five stars, color label and tag button. | Bury them in More to make room for a long counter. | Tom · Astra 2 · R51 14, 31 |
 | Edit local tags in a flyout. | An idle editor takes height from every picture. | Anchor the input and suggestions to the tag button. | Stack them under the bar. | Tom · Stage §§2.2–3 |
 | Identify the object before offering an action. | The two hearts change different favorites. | Put the thread heart before its title and the picture heart by the image. | Prefix a filename or Booru post with a heart. | Workspace addendum, 11 Dec 16:50 · Targets §1 |
 | Make links predictable and the way back explicit. | People need to return to the same item. | Open a thread in Reader and label the return with its origin. | Use a navigation link to write or delete data. | Targets §1 · Workspace §2.8 · R51 22 |
 | Show the conversation once. | Repeating the selected post crowds out the picture. | Indent replies beside a fine rule. Offer Post where the thread is absent. | Put another copy below the Reader image. | Astra 4, Downloads 13–17 · R51 03, 05, 11 |
-| Use width where it helps reading. | Tables need comparison space. Prose needs a readable line length. | Stretch search, filters and tables. Offer full-width posts as an option. | Stretch short numeric inputs or default posts to Full. | Review 3, round 4 a01 · R54 b05 |
+| Use width where it helps reading. | Tables need comparison space. Prose needs a readable line length. | Stretch search, filters and tables. Limit Settings prose and switch forms to two columns at the configured width (default, min, max). | Stretch short numeric inputs or default posts to Full. | Review 3, round 4 a01 · R54 b05 · r166 4 |
 | Show what the user is choosing. | Names alone rarely distinguish media. | Give file lists previews and media pickers a grid and stage. | Make people open each file to compare it. | Review 5 · R48 `favorites-overview-stage`, `search-filename-stage` |
 | Keep each tile visually together. | A badge in empty space can look like its neighbor’s. | Center portraits and keep selection, caption and badges with the picture. | Pin a narrow portrait to the far left of its tile. | Finds a02 → R54 a02 · Astra, Media grid · Stage §5 |
 | Align related actions. | Matching edges make groups easy to scan. | Use equal buttons and center icon and text together on a lone stretched action. | Leave the icon at the far left or wrap into uneven rows. | Review 1–2 · R48 `booru-workbench-error`, `saved-searches-list-de` |
@@ -50,6 +71,12 @@ the evidence without requiring access to a particular checkout.
 | View | `fable-designsprache-2026-12-11.md` | Token and control inventory, in-place settings |
 | Stage | `design-ux-regress-2026-12-12.md` | Fable’s revised stage, replacing Targets §§2.2–2.4 for local media |
 | Astra | `astra-designsprache-regress-2026-12-12.md` | Ten rules and the Beta 1 to R55 comparisons, including the 360 DIP check |
+| r158 | `r158-fixrunde-bilder.md` | Transfer bars, Downloads, page insets, menus and shallow docks |
+| r160 | `r160-astra-abstaende-2026-12-12.md` | Spacing measurements. r158 11 rejects the proposed card frames. |
+| r161 | `r161-fable-review-plan-2026-12-12.md` | Picture fit, unused area and popup measurements |
+| r164 | `r164-fable-gesamturteil-2026-12-12.md` | Review findings and deferred work |
+| r165 | `r165-design-nachzug.md` | Popup bounds, contrast, literal text and Tom’s decisions T1–T3 |
+| r166 | `r166-vier-rest-120.md` | Adaptive stages, video, albums, forms, empty states, submenus and tag strips |
 
 Swipe IDs refer to `urteile*.json` in `ui-sichtung`, `ui-sichtung-r48`, `ui-sichtung-r51`,
 `ui-sichtung-funde` (Finds) and `ui-sichtung-r54`. The five rounds recorded 159, 20, 32, 35
@@ -78,9 +105,20 @@ All measurements are in device-independent pixels (DIP). Read the base values in
 | Window title bar and page navigation | 40 | `Workspace.Layout.Band.TitleBar`, `Workspace.Layout.Band.Footer` |
 
 - Build windows with [WindowChrome](../Desktop/WindowChrome.cs) and `WindowChromeBar`.
-  Use `Workspace.Shape.Radius.Outer` and `Workspace.Shape.Radius.Band` (both zero).
-  Inside, use the same family’s `Control` (4), `Card` (6), `Overlay` (8) and `Pill` for chips.
-  Separate `Workspace.Panel` surfaces with gaps showing `Workspace.Background`. Avoid nested outlines.
+  Set `Workspace.Shape.Radius.Outer` and its peers `Band`, `Control`, `Card`, `Overlay`
+  and `Micro` to 0. Keep cards, buttons, inputs, menus, flyouts, tooltips, clips and focus rings square.
+  Only `Pill` stays round for chips, filter and tag pills and switches. See the
+  [native macOS frame exception](#9-intentional-exceptions).
+- Apply `Workspace.Inset.Page` once around the page (12 DIP). Leave 8 DIP of
+  `Workspace.Background` between `Workspace.Panel` surfaces, including the grip.
+  Omit card borders, extra table margins and padding around dock pictures (r158 11).
+- Measure localized content first. Wrap or reflow, then move secondary actions to
+  overflow before any control clips. For single-line metadata, expose the full value
+  on focus and hover whenever an ellipsis is needed.
+- **Use width where it helps reading.** Limit the line length of Settings prose.
+  Switch forms from one to two columns at a configurable width with default, minimum
+  and maximum in DIP. Reflow after search, Modified only or conditional changes.
+  Tab left to right, then down. Let the list reach the fixed footer.
 - Use `Workspace.Type.Body.Size` and `Workspace.Type.Body.LineHeight` (13/18) for content,
   `Workspace.Type.BodyStrong.Weight` for titles, `Workspace.Type.Small.Size` (12) for controls
   and `Workspace.Type.Caption.Size` (11) for secondary facts. Pair `Workspace.Text` with
@@ -99,6 +137,20 @@ Offer **Left → Right → Top → Bottom**, then Auto where supported. Apply th
 panel-shaped icons to View, panel menus and drag targets. Top must reach the top edge of the
 workspace. Mirror the bottom icon for Top. Tag and thread lists become strips on horizontal edges.
 Keep the panel toggles visible beside View.
+
+Let columns fill the width before adding rows. Fit automatic panel heights to the
+content within the configured limits. Use spare room for available details, tags
+or replies only if complete rows fit and the picture keeps its space.
+The bottom media dock defaults to 340 DIP (`AdaptiveMediaDockRules.BottomHeightDefault`,
+range 160–1200 DIP). Preserve dragged heights. Measure [empty docks](#6-empty-states-copy-and-language) separately.
+
+For the top or bottom Media tag strip, put the title and sort choice above search
+and status in a measured left column. Start tag columns at its top edge, reserve
+Close at the top right and show empty results in the tag area. Fit as many columns
+as possible (at least two at 960 DIP). Use the taller of the header column and
+`ceil(visible entries / columns)` rows, plus padding, within the height limits.
+Recalculate on resize, filtering or collapse unless the user dragged the grip.
+Double-click resets automatic height. Tab through sort, search and tags (r158 12, r166 7).
 
 Use `PanelDockDrag`, `PanelDragZones` and `PanelResizeGrip`. Drag the header outside its buttons.
 A link activates on release below 6 DIP of travel. At 6 DIP, start dragging. Escape cancels.
@@ -135,27 +187,31 @@ Keep the named Thread action discoverable even when the title also links to Read
 
 ### Geometry and actions
 
-1. **Side dock, Info off by default.** Subtract the header, any tabs and the 40 DIP bar from
-   available height. Give the picture the rest. Use uniform fit on `Workspace.Elevation.E0`.
-   Keep the surrounding surface continuous. Limit the video background to the fitted rectangle.
-   Anchor the 28 DIP info button 8 DIP inside the picture’s top right and video controls inside
-   its bottom edge with `DockPictureChrome`, `Workspace.MediaOverlayScrim` and `Workspace.OnMediaOverlayScrim`.
+1. **Side dock.** Subtract the header, tabs and 40 DIP bar. Center the picture with uniform
+   fit on `Workspace.Elevation.E0`, capped at original size. In Media and Tagging on either
+   side, let portraits use the available height. For landscapes use fitted width divided
+   by aspect ratio, bounded by the stage minimum and maximum. Give freed height to details
+   below. This replaces the fixed share in Stage §2.1 (r166 1). Use hysteresis so only
+   substantial format changes resize the stage, without animation. Keep a stable fallback
+   for unknown video dimensions or obscured content. Never reveal protected metadata.
 2. **One row below the picture.** Previous · position · next · 12 DIP · heart · five stars ·
    8 DIP · color label · tags with nonzero count · flexible space · More · enlarge.
    Use `FavoriteStar` with `Workspace.Favorite` and `RatingStar` with `Workspace.Rating`.
-   Each star has a 20 × 32 target. Clicking the current rating clears it. Color opens the
-   label row, Tags opens the input. Put occurrences and secondary commands in More.
-3. **Narrow widths.** At the 360 DIP default keep all four quick actions visible.
-   Move enlarge into More, shorten the position and drop the tag count before sacrificing
-   direct access. Keep navigation, favorite, rating and More reachable without shrinking
-   their targets. Avoid a second row. See the [open question](#open-questions-for-tom) for 320 DIP.
-4. **Info on request.** Offer it through View and the media menu. Remember it per page.
-   In a side dock, Stage §2.1 allocates 58% of the remaining height to the picture
-   (minimum 160). Only the details scroll. Use `MediaInfoSections` as an accordion with
+   Each star has a 20 × 32 target and a transparent resting background, even when checked.
+   Clicking the current rating clears it. Color opens the label row, Tags opens the input.
+   Show each action once, including in [Tagging](#9-intentional-exceptions).
+3. **Narrow widths.** Keep all four quick actions visible at 360 DIP. Move enlarge and
+   occurrences into More and shorten the position. At 320 DIP replace the tag count with
+   the color indicator on Tags and move the separate color command into More.
+   Keep navigation, favorite, rating and More reachable in one row.
+4. **Info.** Start with Info off and remember the choice per page. Anchor the 28 DIP
+   Info button 8 DIP inside the picture’s top right with `DockPictureChrome`. Offer Info
+   through View and the media menu too. Use spare height below landscapes for facts and tags.
+   Only the details scroll. Use `MediaInfoSections` as an accordion with
    at most one section open, initially none. Remember the open section per page.
    Each `DisclosureButton` spans the width with a left-aligned chevron, title and
    optional count, 12 DIP inset and no divider.
-5. **Top or bottom dock.** With Info off the picture uses the full width and the row
+5. **Top or bottom dock.** With Info off the stage uses the full width and the row
    centers beneath it within 640 DIP. With Info on, put the picture left of the remembered
    divider and the bar above the detail columns on the right. Below 200 DIP of free height
    after header and tabs, overlay the bar at the lower edge. Reveal it on pointer entry or
@@ -163,6 +219,7 @@ Keep the named Thread action discoverable even when the title also links to Read
 
 Use the section order **Tags → Post → File**. Tags is read-only with a link to the flyout.
 Omit Post in Archive, Reader and Downloads → Posts where the conversation is already visible.
+Follow the [Downloads → Posts layout](#4-lists-grids-and-tiles) on all four edges.
 Keep quick file facts available through `MediaFactsFlyout`. In Downloads → Media reserve
 space for a complete grid row and the divider before sizing the stage.
 
@@ -170,7 +227,21 @@ space for a complete grid row and the divider before sizing the stage.
 360-wide dock fell from about 341 × 460 to 200 × 270 rendered pixels at 1×. Check the
 painted picture as well as the slot. With room above the bar it should nearly fill the
 inner width. Page to a 1600 × 1000 landscape and then a video with unknown dimensions.
-The bar must stay still. Repeat with saved panel preferences and with Info open.
+Check for jitter between similar formats and while metadata loads. Repeat with saved
+panel preferences and with Info open.
+
+### Video controls
+
+Use one row in Gallery, the media sidebar and inline video. Order it **Play/Pause ·
+time · seek slider · volume · speed · full screen · …**. Give buttons at least
+32 × 32 DIP and leave 8 DIP gaps. Let the slider fill the remaining width (≥ 80 DIP).
+At 240–360 DIP compact the time, then move speed, full screen and other secondary
+controls into … as needed. Keep A–B marks on the track and open volume upward in bounds.
+
+Limit the video background to the fitted rectangle. Keep controls clear of every
+other bar, including a revealed action row. Use `Workspace.MediaOverlayScrim` with
+`Workspace.OnMediaOverlayScrim`. Hide idle controls and reclaim focus after pointer
+input so Space still toggles playback.
 
 ### Quick tagging
 
@@ -186,23 +257,48 @@ identical bytes at another post position. Escape restores focus to the trigger.
 before giving flexible space to the title. Align numeric headings over right-aligned
 values with `Workspace.Type.FontFeatures.Tabular` or `tnum`. Show status as a dot plus
 text (`ThreadStatus`). Drop optional columns as a whole under pressure. Check nine-digit
-thread IDs and the Queued and Active counts on first paint, after closing details and
-after restoring saved widths (Astra, Downloads 11–12 and R54 a13).
+thread IDs and the Queued and Active counts on first paint, after closing details,
+restoring saved widths, changing selection and scrolling horizontally. In Status,
+size the source column to content, keep headings on one line and use short headings
+with full tooltips before numbers or units would clip.
+
+**Progress.** In Downloads keep the transfer count right-aligned on a common baseline.
+Reserve 5 DIP below it for a 2 DIP gap and a 3 DIP bar, inset 12 DIP on both sides.
+Show the track and fill only for `total > 0 && done < total`. Use the accent for active
+work and muted text color for paused progress. Hide both for unknown, zero or completed
+totals (r158 9).
 
 **Posts.** Keep number, author and short date on one line. Trim the author first and
 offer the full date in a tooltip. Reserve the thumbnail column for text-only posts.
 Use a 2 DIP `Workspace.Line.Strong` rule and 12 DIP inset for reply previews, with 8 DIP
 between them. Keep selected and unselected bounds identical. Reserve the 3 DIP left
 accent inside the row (`Workspace.Accent.SelectionBar.LeftThickness`) and use
-`Workspace.SelectionSurface`. In Downloads → Posts, stack picture above posts below
-688 DIP of **usable inner width**. Side by side needs at least 320 for posts, 8 for
-the divider and 360 for media, even after restoring a split (Stage §3).
+`Workspace.SelectionSurface`.
 
-**Media.** Reuse `InspectorMediaGrid` and `DialogMediaStage` for selection in dialogs.
+**Downloads → Posts.** In a left or right dock always put the full-width stage above
+the list, even after restoring a split. Size it by aspect ratio and the saved height
+limit, leaving at least three visible post lines (≥ 60 DIP). In shallow top and bottom
+docks keep posts left and picture right whenever the minimum stage and three lines
+cannot stack. Dock position and height replace the old width trigger (r158 10, r165 6).
+
+### Media grids and pickers
+
+Use a virtualized thumbnail grid in albums and media pickers. Reuse the thumbnail cache
+and keep decoding off the UI thread. Check scrolling and input with 500+ items against
+the [UI performance checklist](development/ui-performance-checklist.md). Drop effects
+that slow either down.
+
+Show the first medium and count in the album list. Use the Media tile size with
+filenames below. Show a placeholder for unavailable files while other thumbnails load.
+Keep selection and focus on the item during drag and keyboard reordering. Follow
+[dialog action order](#dialog-actions).
+
+Reuse `InspectorMediaGrid` and `DialogMediaStage` for selection in dialogs.
 Use the same navigation as Downloads. Keep the chosen item visible through a list/grid
 switch. In Media and Tagging, review `MediaTileView` and `TaggingQueueTileView` together.
 
-- Fit the image in a centered `SlotImage` on a `Workspace.Elevation.E1` tile.
+- Share **Fit / Crop** across Media, Tagging and Downloads → Media via `MediaTileCrop`.
+  Center the image in a `SlotImage` on a `Workspace.Elevation.E1` tile.
   Keep the caption left-aligned to the tile edge, with the full filename available.
 - Use the fitted rectangle from `MediaSlotGeometry` for `MediaBadgeLayout`. Put heart,
   selection check and status badges on picture corners. Below 72 DIP of actual picture
@@ -210,7 +306,7 @@ switch. In Media and Tagging, review `MediaTileView` and `TaggingQueueTileView` 
 - Draw selection inside the tile with a 2 DIP `Workspace.SelectionBorder` and a 1 DIP
   gap. Dim the outline to `Workspace.Muted` when focus leaves the grid. Test a tall
   portrait, square and landscape side by side, including long names and several badges.
-  R54 a02 covers the common edge on wide images. It does not settle cropping in Downloads.
+  R54 a02 covers the common edge on wide images.
 
 ## 5. Flyouts, menus, View and dialogs
 
@@ -224,17 +320,49 @@ switch. In Media and Tagging, review `MediaTileView` and `TaggingQueueTileView` 
 | Immediate display changes | Visible View button | Page-specific presentation settings |
 | A separate task or decision | `DialogWindow`, `DialogFrame`, `DialogFooter` | One title, task content and a predictable exit |
 
-**Flyouts.** Use `Workspace.Overlay`, `Workspace.Elevation.E4.Contour`,
-`Workspace.Shadow.Popup` and the overlay radius. Allow 12 DIP padding for content,
-4 for menus and 32 per menu row. Align the right edge to the trigger with an 8 DIP
-gap. Open above when space below runs out. Keep the header and tabs free. Use
+### Context menus
+
+Use [MediaMenuComposition](../Desktop/MediaActions/MediaMenuComposition.cs) for media
+context menus and stage More. Apply the same rules to every context menu (r166 6).
+
+- Keep short menus flat. If the top level would exceed 14 entries or need scrolling,
+  group related actions under **Copy ▸**, **Open/Show ▸**, **Search ▸**,
+  **Thread/Filter ▸** and **Tags ▸** as applicable.
+- Keep frequent commands with shortcuts at the top, such as Open in gallery and
+  Add to favorites. Separate destructive commands such as Move to trash at the bottom.
+  Give every entry an icon. Use an outline or filled heart for favorites.
+- Right-align effective shortcuts in one column at every level. Keep them active
+  with menus closed. Hover or → opens a submenu and ← returns to its parent.
+- Omit commands that never apply to this surface. Flatten a group only if exactly
+  one item remains. Disabled siblings still count. Keep them visible with a reason
+  tooltip (`MediaMenuReasons`, `ToolTip.SetShowOnDisabled`).
+- In both themes require contrast ≥ 4.5:1 for disabled entries and group headings
+  against the menu, and ≥ 3:1 for disabled navigation arrows against the bar.
+
+### Popup placement
+
+Keep menus, submenus, flyouts and previews fully inside the window and screen.
+Leave at least 8 DIP to window edges, toolbars and caption buttons. Keep the app
+menu trigger clear of those buttons even when startup status changes. Constrain
+quote previews to `ReaderContentSurface`, above or below the link. Keep Booru hover
+previews inside the grid and suppress the competing text tooltip.
+
+Try moving up or left before scrolling. Apply `MenuLayout.IsSubmenuManaged` to
+submenus too. Only scroll a popup when its content exceeds window height minus
+16 DIP. Keep whole menu rows visible and the final action reachable (r165 2, 13).
+
+Use `Workspace.Overlay`, `Workspace.Elevation.E4.Contour` and `Workspace.Shadow.Popup`.
+Keep the host transparent or theme-matched, with no light rim in dark mode.
+Allow 12 DIP padding for content, 4 for menus and 32 per menu row. Align the
+flyout’s right edge to the trigger with an 8 DIP gap. Keep headers and tabs free. Use
 [DockFlyoutPlacement](../Desktop/Controls/Docking/DockFlyoutPlacement.cs) for docked
-flyouts (tags 320, facts 280, occurrences 340). Constrain to the available area and
-let content scroll so the final action remains reachable.
+flyout widths (tags 320, facts 280, occurrences 340 DIP).
 
 ### View
 
 Put the sliders button on the right of the toolbar before the panel toggles.
+Match adjacent controls in height (32 DIP in Downloads). Order thumbnail choices
+**Fit** then **Crop** in Media and Booru, preserving the saved choice.
 Reuse [ViewFlyout](../Desktop/Controls/ViewFlyout.cs), `ViewFlyoutModel`, `ViewGroup`
 and `ViewRow` with `workspace-view-flyout` (320 wide). Preserve this order and skip
 irrelevant groups (View §2).
@@ -255,8 +383,10 @@ section. Keep numeric limits in Settings and temporary Reader filters with Filte
 
 Put the title in the caption once. Use [DialogFooter](../Desktop/Controls/DialogFooter.cs)
 for **management actions → status or progress → Cancel or Close → primary action**.
-The [platform table](../Desktop/PlatformManners.cs) puts the primary action last on
-Windows, Linux and macOS. Leave 8 DIP between actions. Move long status text above
+The [platform table](../Desktop/PlatformManners.cs) uses `PrimaryRight` on Windows,
+Linux and macOS. In Albums put Filter in Media on the left, then Close and finally
+Open in gallery on the far right. Membership-only mode has just Close. Keep Close
+and Cancel text-only. Leave 8 DIP between actions. Move long status text above
 the actions when narrow. During a running operation, swap Close for Cancel and carry
 focus across. A close-only dialog can use the caption close button alone.
 
@@ -266,12 +396,18 @@ choice is needed, put it before Cancel and leave the explicit confirmation last.
 
 ## 6. Empty states, copy and language
 
-Use [WorkspaceEmptyState](../Desktop/Controls/WorkspaceEmptyState.cs) throughout,
-including an unselected sidebar and every waiting state. Center the mascot
-(`Workspace.Size.EmptyStateMascot`, 64), sentence and optional action in the entire
-available region. Limit the reading column to `Workspace.Size.EmptyStateWidth` (420)
-with 8 DIP gaps. Use the component’s fallback icon when the mascot is disabled or
-cannot fit. Keep the warning glyph for errors.
+Use [WorkspaceEmptyState](../Desktop/Controls/WorkspaceEmptyState.cs) for empty,
+unselected and waiting states. Center the mascot (`Workspace.Size.EmptyStateMascot`,
+64 DIP), message and optional action as one group. Limit the reading column to
+`Workspace.Size.EmptyStateWidth` (420 DIP) with 8 DIP gaps.
+
+When the measured stack is too tall, center the mascot to the left of the
+left-aligned title, description and button. Set the empty dock minimum to the
+header plus measured horizontal content plus at least 8 DIP above and below.
+If space is still tight, shrink the mascot to its minimum, then move the description
+to a tooltip, then show just the title and button on one line. Never clip a part.
+Use the fallback icon when the mascot is disabled. Keep the warning glyph for errors
+(r158 14, r166 5).
 
 | State | What to communicate |
 | --- | --- |
@@ -288,6 +424,11 @@ names, help and settings.
 
 | English | German | Meaning |
 | --- | --- | --- |
+| Board | Board | Discussion board |
+| Thread | Thread | Conversation on a board |
+| Reader | Reader | Full thread view |
+| Posts | Beiträge | Messages in a thread |
+| Artist, Copyright, Character, General, Meta, Unknown | Artist, Copyright, Character, General, Meta, Unknown | Booru tag categories in all 12 languages |
 | View | Ansicht | Display options on this page |
 | Media sidebar | Medienleiste | Dockable media preview, including on top or bottom |
 | Filters and sorting | Filter und Sortierung | Archive list controls |
@@ -298,16 +439,25 @@ names, help and settings.
 | Source / provider | Quelle / Anbieter | Configured source / external operator |
 | Storage and limits | Speicher und Grenzen | Settings section |
 
+### Limits and localization
+
 For every limit expose a setting with its **default, minimum, maximum and unit**.
-Use the same values for validation and help. For example, [Config](../Desktop/Config.cs)
+Use the same values for validation, help and first-run setup, even during invalid input.
+For example, [Config](../Desktop/Config.cs)
 defines the media panel width as 360 DIP by default, minimum 240 and maximum 900.
 Explain special values such as “0 = unlimited” in the hint when applicable. Use
 KiB, MiB and GiB for sizes and KiB/s or MiB/s for rates, including the title bar.
 
 Follow the [wording guide](development/terminology.md) and
 [pack glossaries](../Desktop/Localization/Packs/README.md). Update English, German and
-all ten bundled preview packs together. Preserve placeholders, format specifiers and
-each language’s plural forms.
+all ten bundled preview packs together for every new string. Preserve placeholders,
+format specifiers and each language’s plural forms. Never translate Booru tags or
+the six category names in the glossary.
+
+Never pass raw user text, tags, queries, thread titles or filenames through
+`RecognizesAccessKey` in buttons or menus. Use a literal `TextBlock` or escape
+`_` as `__` only for display in access-key templates. Show and reuse `cat_ears`,
+`_start` and `a__b` character for character (r165 3).
 
 ## 7. Keyboard, focus, accessibility and macOS
 
@@ -344,20 +494,30 @@ each language’s plural forms.
 Use the applicable checks for each change. Record the surface, state, dimensions,
 theme, language and platform with the evidence.
 
-- [ ] Shared tokens, frame and controls work in light and dark themes without nested borders.
+- [ ] Check shared tokens in both themes. Only pills are round. Verify 12 DIP page insets, 8 DIP gaps and no card frames.
 - [ ] Narrow, normal and wide windows keep labels readable and controls inside their bounds.
+- [ ] Compare 960 × 700, 1380 × 860 and 1920 × 1040 DIP. Can unused space show more facts, tags or replies? Flag any single empty rectangle over 35% of a panel and explain areas over 50% (r161 D1).
+- [ ] Columns use the available width. Filter Settings on both sides of the two-column threshold and check for gaps and skipped fields.
 - [ ] Peer actions align when wrapped. A stretched button centers its icon and text together.
 - [ ] All four edges, drag cancellation, keyboard resize, lock and restored panel positions work.
 - [ ] The title, heart, links and named return point to the right object and restore selection.
-- [ ] Portrait, landscape and video keep the bar still at 360 DIP. Also check 320 and 420.
-- [ ] Top and bottom docks work at 180 and 280 DIP high, including Tab and Escape.
+- [ ] B1 ≥ 0.95. Divide painted area by the largest area that fits the stage at the original aspect ratio, capped at original size. Check small images at 100%.
+- [ ] Page through portraits, landscapes and unknown-size video at 320, 360 and 420 DIP. Check for jitter and unused bands above details.
+- [ ] Top and bottom docks work at minimum height, the 340 DIP default and restored heights, including Tab and Escape.
+- [ ] In shallow empty states and tag strips count 0 clipped component rectangles. Check both edges at 960 × 700 with long translations, a hidden mascot and a manually minimized dock.
+- [ ] Video has one row, ≥ 32 × 32 DIP targets, 8 DIP gaps and ≥ 80 DIP of slider even at 240 DIP. No bars overlap.
 - [ ] Heart, stars, label and tags are easy to reach. Paging cannot apply an edit to the previous file.
-- [ ] Posts appear once. Check the split at 687 and 688 usable DIP and selection without a jump.
+- [ ] Posts appear once. In Downloads check the full-width stage above three or more lines (≥ 60 DIP) on either side. Shallow horizontal docks keep posts beside the picture.
+- [ ] Transfer bars disappear for zero, unknown or complete totals without moving the counts.
+- [ ] Context menus and stage More have ≤ 14 top-level entries and no scrolling at 860 DIP window height. Check icons, shortcut alignment, → / ←, disabled reasons and single-item groups.
+- [ ] Popups, submenus and quote previews stay inside the window. Overlap with toolbars and caption buttons is 0 px² with ≥ 8 DIP clearance. No light rim appears in dark mode.
+- [ ] In both themes disabled menu text reaches ≥ 4.5:1 contrast and disabled bar arrows ≥ 3:1.
 - [ ] Tall tiles, long names and multiple badges still read as one item. Counts survive a cold start.
 - [ ] Booru keeps source data, Save and Info accessible with one artist and many General tags.
 - [ ] View applies changes in place. Reset and All settings reach the intended scope.
 - [ ] Empty, filtered, waiting and failure states have distinct copy and the appropriate mascot.
-- [ ] Limits show default, minimum, maximum and units. All language packs include new strings.
+- [ ] Limits show default, minimum, maximum and units. Check all 12 languages for new strings and unchanged Booru categories.
+- [ ] Across all 12 languages find 0 size or rate labels matching `KB|MB|GB|kB` and 0 lost `_` characters in buttons, chips and menus.
 - [ ] Keyboard and pointer reach the same actions. Focus returns safely after dismissal.
 - [ ] Accessible names, reduced motion and preview privacy work without leaking hidden content.
 - [ ] Shortcut checks cover macOS system, menu and text-entry conflicts as well as Windows and Linux.
@@ -405,9 +565,10 @@ and [UI performance checklist](development/ui-performance-checklist.md).
   (`Workspace.Footer.TabInset` 16 down to `Workspace.Footer.TabMinInset` 8) and
   4 DIP gaps. Keep the active page’s type size and weight stable (Workspace §2.1).
 - **Full Reader.** Start with the thread list hidden. Archive retains its browsing list.
-  Full-width posts remain opt-in in either host (Review a01 and R53).
+  Full-width posts remain opt-in in either host (Review a01 and R53). Keep the existing
+  Archive Reader dock flush with the workspace edge in 1.2.0 (r158 11).
 - **Tagging and dialogs.** Keep the editor visible during a deliberate tagging pass.
-  Avoid duplicating its stars in the preview bar. `DialogMediaStage` uses the picture
+  Keep its heart, stars and label out of the preview bar. `DialogMediaStage` uses the picture
   and a reduced bar without Info sections (Stage §2.6). Gallery and focus mode retain
   the configurable viewer background.
 - **Booru.** Use the browser pattern below. Source information belongs in the panel
@@ -425,7 +586,8 @@ Saved can lead to the verified copy in Media. A provider favorite count is a sit
 Keep local hearts, stars, labels, tag editing and the archive tab out of the browser.
 F, R and digits must never write local data from a Booru result, even a saved one.
 
-Show **Source tags** open before **Info**. Keep Info reachable even with many tags.
+Start with **Source tags** open and **Info** collapsed. Restore both preferences
+independently. Keep Info reachable even with many tags.
 Group Artist, Copyright and Character in a wrapping row, then give General the full
 width, followed by Meta and Unknown. Keep search terms visible when collapsing long
 groups. Use `Workspace.TagCategory.Artist` and its category peers with text labels.
@@ -436,8 +598,9 @@ opening Info (Browser §§1–5 and Astra, Booru 35–39).
 
 ### Existing tabbed detail panels
 
-The 23 November 2026 panel rules cover Gallery, tagging Gallery, Reader and Media
-where the following components remain in use.
+These legacy rules from 23 November 2026 apply only to the named components still
+in use in Gallery, tagging Gallery, Reader and Media. Use the
+[current stage rules](#3-media-sidebar-and-stage) for new previews.
 
 - `MediaSidebarHeader` uses a 32 DIP row with tabs, `MediaPositionPill` and a visible
   square close button, separated by 8 DIP. Show “No. n / m” with “+” while resolving
@@ -453,11 +616,13 @@ where the following components remain in use.
   filenames in the middle and expose the complete name in the tooltip and Copy action.
   Keep hashes and raw provider values in explicitly opened Gallery details.
 
+### Decisions on 12 December 2026
+
+The [320 DIP tag indicator](#geometry-and-actions) and [shared Fit / Crop](#media-grids-and-pickers)
+settle the earlier stage questions. Tom confirmed square corners except pills, German
+“Beiträge” and the 340 DIP bottom dock default (r165 T1–T3).
+
 ### Open questions for Tom
 
-- At 320 DIP, should the color indicator share the tag button to keep both visible?
-  Astra proposes this alternative to the overflow order in Stage §2.2.
-- Should Booru Info initially expand in a side dock? Review R53 asks for both sections
-  open. Browser §1 starts with only Source tags open.
-- Should Downloads → Media keep its current crop or share a Fit/Crop option with
-  Media and Tagging? Stage §5 proposes a shared setting. The a01 decision covers posts only.
+- Should Booru side docks initially expand Info alongside Source tags (Review R53)?
+  The [current default](#booru-browser) opens only Source tags (Browser §1).
