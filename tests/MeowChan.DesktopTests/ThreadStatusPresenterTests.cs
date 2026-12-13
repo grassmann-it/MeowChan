@@ -240,5 +240,4 @@ public sealed class ThreadStatusPresenterTests
             Work = work
         } };
     }
-    private static ThreadRow? CreateThreadRow(int number) => number <= 11 ? new ThreadRow(Entry(number)) : null;
 }

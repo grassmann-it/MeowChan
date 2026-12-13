@@ -29,7 +29,10 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     private readonly TextBlock _status = Paragraph();
     private readonly TextBlock _result = Paragraph();
     private readonly TextBlock _feedback = Paragraph();
-    private readonly StackPanel _fields = new() { Spacing = WorkspaceMetrics.Space8 };
+    private readonly StackPanel _fields = new()
+    {
+        Spacing = WorkspaceMetrics.Space8, MaxWidth = 400, HorizontalAlignment = HorizontalAlignment.Left
+    };
     private readonly Button _help = new() { Classes = { "link", "wrap-action-text" }, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Button _save = new();
     private readonly Button _test = new();
@@ -52,6 +55,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     {
         _localAccounts = accounts;
         Spacing = WorkspaceMetrics.Space12;
+        SizeChanged += (_, e) => _fields.Width = Math.Min(400, e.NewSize.Width);
         _revoke.Classes.Add("subtle");
         ConfigureAction(_test, "Test", "check-square");
         ConfigureAction(_save, "Save", "save");
