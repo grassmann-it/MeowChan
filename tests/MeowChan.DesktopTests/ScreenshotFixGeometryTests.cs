@@ -15,18 +15,18 @@ public sealed class ScreenshotFixGeometryTests
     [InlineData(0, 0, false)]
     [InlineData(4, 0, false)]
     [InlineData(4, -1, false)]
-    [InlineData(5, 5, false)]
-    [InlineData(6, 5, false)]
+    [InlineData(5, 5, true)]
+    [InlineData(6, 5, true)]
     [InlineData(0, 5, true)]
     [InlineData(2, 5, true)]
-    public void TransferTrackUsesTheSameBandForAllIncompleteRows(int done, int total, bool visible)
+    public void TransferTrackShowsZeroPartialAndCompletedProgress(int done, int total, bool visible)
     {
         var areas = DownloadTransferBar.Rectangles(new Size(126, 3), done, total);
         Assert.Equal(visible, areas.HasValue);
         if (areas is { } bars)
         {
             Assert.Equal(new Rect(0, 0, 126, 3), bars.Track);
-            Assert.Equal(new Rect(0, 0, 126d * done / total, 3), bars.Fill);
+            Assert.Equal(new Rect(0, 0, 126d * Math.Clamp(done, 0, total) / total, 3), bars.Fill);
         }
     }
 

@@ -25,9 +25,9 @@ public sealed class DownloadTransferBar : Control
 
     internal static (Rect Track, Rect Fill)? Rectangles(Size size, int done, int total)
     {
-        if (total <= 0 || done >= total) return null;
+        if (total <= 0) return null;
         Rect track = new(size);
-        return (track, new Rect(0, 0, size.Width * Math.Max(0, done) / total, size.Height));
+        return (track, new Rect(0, 0, size.Width * Math.Clamp(done, 0, total) / total, size.Height));
     }
 
     public override void Render(DrawingContext context)

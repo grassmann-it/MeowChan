@@ -533,6 +533,24 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
+                            <!-- Status Column -->
+                            <DataGridTemplateColumn Header="Status" Width="Auto" MinWidth="{StaticResource Downloads.Table.StatusMinWidth}"
+                                                    MaxWidth="{StaticResource Downloads.Table.StatusMaxWidth}" SortMemberPath="Status">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate x:DataType="desktop:ThreadRow">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}"
+                                              ToolTip.Tip="{Binding StatusTip}">
+                                            <Ellipse Classes="downloads-status-dot" Classes.success="{Binding StatusDotSuccess}"
+                                                     Classes.warning="{Binding StatusDotWarning}" Classes.error="{Binding StatusDotError}"
+                                                     Width="{StaticResource Workspace.Space.8}" Height="{StaticResource Workspace.Space.8}"
+                                                     VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                            <TextBlock Grid.Column="1" Classes="downloads-status-text" Classes.error="{Binding StatusDotError}"
+                                                       VerticalAlignment="Center" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
                             <!-- Title Column -->
                             <DataGridTemplateColumn Header="Thread / title" Width="*" MinWidth="200" SortMemberPath="Title">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -553,30 +571,12 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- Status Column -->
-                            <DataGridTemplateColumn Header="Status" Width="Auto" MinWidth="{StaticResource Downloads.Table.StatusMinWidth}"
-                                                    MaxWidth="{StaticResource Downloads.Table.StatusMaxWidth}" SortMemberPath="Status">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}"
-                                              ToolTip.Tip="{Binding StatusTip}">
-                                            <Ellipse Classes="downloads-status-dot" Classes.success="{Binding StatusDotSuccess}"
-                                                     Classes.warning="{Binding StatusDotWarning}" Classes.error="{Binding StatusDotError}"
-                                                     Width="{StaticResource Workspace.Space.8}" Height="{StaticResource Workspace.Space.8}"
-                                                     VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
-                                            <TextBlock Grid.Column="1" Classes="downloads-status-text" Classes.error="{Binding StatusDotError}"
-                                                       VerticalAlignment="Center" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
                             <!-- Progress Column -->
                             <DataGridTemplateColumn Header="Media / transfer" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}"
                                                     Width="{StaticResource Downloads.Table.TransferWidth}" MinWidth="{StaticResource Downloads.Table.TransferMinWidth}" SortMemberPath="Completion">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <Grid RowDefinitions="5,Auto,2,3" VerticalAlignment="Center" ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
+                                        <Grid RowDefinitions="6,Auto,2,4" VerticalAlignment="Center" ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
                                             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <TextBlock Text="{Binding CompactStatus}" IsVisible="{Binding ShowCompactStatus}" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" Classes="muted compact-work-status" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding CompactStatus}" />
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center" ToolTip.Tip="{Binding Progress}" AutomationProperties.Name="{Binding SavedProgress}">
@@ -588,7 +588,7 @@
                                             <controls:DownloadTransferBar Grid.Row="3" Name="DownloadsTransferBar" IsHitTestVisible="False"
                                                                           AutomationProperties.AccessibilityView="Raw"
                                                                           Done="{Binding CompletedMedia}" Total="{Binding SelectedMedia}" Paused="{Binding TransferPaused}"
-                                                                          Accent="{DynamicResource Workspace.Accent}" Muted="{DynamicResource Workspace.Muted}" />
+                                                                          Accent="{DynamicResource Workspace.Progress}" Muted="{DynamicResource Workspace.Muted}" />
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
