@@ -10,6 +10,7 @@ internal sealed class BooruSidebarTagGroups : StackPanel
 {
     private readonly TagFlow _metadata = new() { Name = "BooruMediaCredits", IsVisible = false };
     private readonly TagFlow _remaining = new() { Name = "BooruMediaRemainingTags", IsVisible = false };
+    private Control? _hint;
 
     internal BooruSidebarTagGroups()
     {
@@ -18,14 +19,18 @@ internal sealed class BooruSidebarTagGroups : StackPanel
         Children.AddRange([_metadata, _remaining]);
     }
 
-    internal double FirstRowsHeight => (_metadata.IsVisible ? _metadata.FirstRowHeight : 0)
-        + (_remaining.IsVisible ? _remaining.FirstRowHeight : 0)
-        + (_metadata.IsVisible && _remaining.IsVisible ? Spacing : 0);
+    internal double LeadingHeight => (_metadata.IsVisible ? _metadata.DesiredSize.Height : 0)
+        + (_remaining.IsVisible ? _remaining.FirstRowHeight : _hint?.DesiredSize.Height ?? 0)
+        + (_metadata.IsVisible && (_remaining.IsVisible || _hint is not null) ? Spacing : 0);
 
     internal void AddGroup(bool metadata, Control heading, IReadOnlyList<Control> chips) =>
         (metadata ? _metadata : _remaining).AddGroup(heading, chips);
 
-    internal void AddHint(Control hint) => Children.Add(hint);
+    internal void AddHint(Control hint)
+    {
+        _hint = hint;
+        Children.Add(hint);
+    }
 
     private sealed class TagFlow : Panel
     {

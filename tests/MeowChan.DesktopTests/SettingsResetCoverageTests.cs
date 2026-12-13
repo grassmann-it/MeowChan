@@ -416,6 +416,8 @@ public sealed class SettingsResetCoverageTests : IDisposable
     private static Control Twin(SettingsEditor defaults, string name) =>
         defaults.FindControl<Control>(name)
         ?? defaults.GetLogicalDescendants().OfType<Control>().SingleOrDefault(control => control.Name == name)
+        ?? defaults.FindControl<StackPanel>("BooruDetailLimitRows")?.GetLogicalDescendants()
+            .OfType<Control>().SingleOrDefault(control => control.Name == name)
         ?? throw new InvalidOperationException("The default editor has no input " + name + ".");
 
     private static string StateOf(Control input) => input switch

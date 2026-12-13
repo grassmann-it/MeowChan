@@ -736,18 +736,14 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Equal(tagsTop - move, In(sidebar.TagsHeader, sidebar).Top, 0);
         ContextGestures.Click(sidebar.Info);
         Settle(window);
-        Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<ScrollViewer>(), viewer =>
-            viewer.IsVisualAncestorOf(sidebar.Facts));
+        Assert.NotNull(TopLevel.GetTopLevel(sidebar.Facts));
+        Assert.True(sidebar.Facts.IsEffectivelyVisible);
+        Assert.DoesNotContain(sidebar.Facts.GetVisualAncestors(), ancestor => ancestor is ScrollViewer);
         Assert.Equal(In(sidebar.Info, sidebar).Top, In(scroll, sidebar).Bottom, 0);
-        if (sidebar.Facts.IsEffectivelyVisible)
+        if (sidebar.IsVisualAncestorOf(sidebar.Facts))
             Assert.True(In(sidebar.Facts, sidebar).Bottom <= sidebar.Bounds.Height);
         else
-        {
-            sidebar.ToggleFacts();
-            Settle(window);
-            Assert.True(sidebar.Facts.IsEffectivelyVisible);
-            Assert.False(sidebar.IsVisualAncestorOf(sidebar.Facts));
-        }
+            Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(sidebar.Facts));
     });
 
     [Theory]

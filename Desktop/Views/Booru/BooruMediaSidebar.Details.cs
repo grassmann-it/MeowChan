@@ -72,6 +72,7 @@ internal sealed partial class BooruMediaSidebar
     private bool _stackedHorizontalActions;
     private bool _compactInfo;
     private bool _splitSections;
+    private double _tagHeightReserved;
     private Func<double?>? _readStageWidth;
     private double? _storedStageWidth;
 
@@ -251,6 +252,12 @@ internal sealed partial class BooruMediaSidebar
         _tagHeadingLayout = new TagHeadingLayout(TagsHeader, _tagsHeading, TagFilter);
         _tagsSection.Children.AddRange([_tagHeadingLayout, Tags]);
         _contentScroll.Content = _tagsSection;
+        LayoutUpdated += (_, _) =>
+        {
+            // Use the width chosen by the tag viewport, including its scrollbar.
+            // Re-measuring the scroll content at the dock width makes the two widths alternate.
+            if (!_splitSections && _tagHeightReserved != MinimumTagsHeight()) InvalidateMeasure();
+        };
         _sections.Children.AddRange([_contentScroll, _infoSection]);
         _actionLine.Children.AddRange([Navigation, Actions]);
         SetColumn(Actions, 1);
@@ -445,6 +452,10 @@ internal sealed partial class BooruMediaSidebar
         UpdateFactsVisibility();
         InvalidateMeasure();
         FactsToggled?.Invoke();
+        if (Info.IsChecked != true || !CanShowBooruDetails) return;
+        // The click may have moved the facts to a popup in a very short dock.
+        UpdateLayout();
+        if (_compactInfo && !_infoPopup.IsOpen) OpenCompactInfo();
     }
 
     internal void ShowFacts(bool visible)
@@ -700,8 +711,8 @@ internal sealed partial class BooruMediaSidebar
             if (split != _splitSections || (split && _sections.ColumnDefinitions[1].Width.Value != DetailOptions.InfoColumnWidth))
                 ArrangeSectionColumns(split);
 
-            double minimumTags = split ? 0 : MeasureMinimumTags(detailsWidth);
-            double infoHeight = MeasureInfo(split ? DetailOptions.InfoColumnWidth : detailsWidth, detailsHeight - minimumTags);
+            _tagHeightReserved = split ? 0 : MinimumTagsHeight();
+            double infoHeight = MeasureInfo(split ? DetailOptions.InfoColumnWidth : detailsWidth, detailsHeight - _tagHeightReserved);
             _contentScroll.MaxHeight = split ? detailsHeight : Math.Max(0, detailsHeight - infoHeight);
         }
         else
@@ -709,9 +720,9 @@ internal sealed partial class BooruMediaSidebar
             SetStageColumnWidth(0);
             FitActions(width);
             double remaining = Math.Max(0, height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40);
-            double minimumTags = MeasureMinimumTags(width);
-            double infoHeight = MeasureInfo(width, remaining - minimumTags);
-            double stageRoom = Math.Max(0, remaining - infoHeight - minimumTags);
+            _tagHeightReserved = MinimumTagsHeight();
+            double infoHeight = MeasureInfo(width, remaining - _tagHeightReserved);
+            double stageRoom = Math.Max(0, remaining - infoHeight - _tagHeightReserved);
             double desiredStage = StageAspect() is { } aspect ? width / aspect : DockStageMetrics.StageSlotMinimum;
             double stage = _showPreview ? Math.Min(desiredStage, stageRoom) : 0;
             _previewFrame.Height = stage;
@@ -720,12 +731,12 @@ internal sealed partial class BooruMediaSidebar
         return base.MeasureOverride(availableSize);
     }
 
-    private double MeasureMinimumTags(double width)
+    private double MinimumTagsHeight()
     {
         if (!_tagsSection.IsVisible) return 0;
-        _tagsSection.Measure(new Size(width, double.PositiveInfinity));
-        double firstRows = Tags.IsVisible && Tags.Content is BooruSidebarTagGroups groups ? groups.FirstRowsHeight : 0;
-        return Math.Min(_tagsSection.DesiredSize.Height, _tagHeadingLayout.DesiredSize.Height + firstRows);
+        double headerHeight = Math.Max(TagsHeader.MinHeight, _tagHeadingLayout.DesiredSize.Height);
+        double leadingHeight = Tags.IsVisible && Tags.Content is BooruSidebarTagGroups groups ? groups.LeadingHeight : 0;
+        return headerHeight + leadingHeight;
     }
 
     private double MeasureInfo(double width, double availableHeight)

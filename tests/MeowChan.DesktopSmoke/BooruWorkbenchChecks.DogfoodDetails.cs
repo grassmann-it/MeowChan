@@ -70,6 +70,9 @@ internal static partial class BooruWorkbenchChecks
             {
                 window.Width = width;
                 window.Height = height;
+                await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - width) <= 1
+                    && Math.Abs(window.ClientSize.Height - height) <= 1,
+                    () => $"Waiting for {width} × {height}, window is {window.ClientSize}");
                 foreach ((string scene, BooruResultView mode, MediaSidebarPlacement placement) in new[] {
                     ("seitendock", BooruResultView.Grid, MediaSidebarPlacement.Right),
                     ("dock-unten", BooruResultView.Grid, MediaSidebarPlacement.Bottom),
