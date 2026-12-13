@@ -163,6 +163,8 @@ public sealed class GalleryVideoPlayerMenuTests
             player.ObserveAudioTracks([new(6, "Single track")], 6);
             rows = Open(player, anchor);
             Assert.DoesNotContain(rows, row => row.Name == "GalleryVideoMenuAudio" || row.Tag is VideoAudioTrackChoice);
+            TopLevel popup = TopLevel.GetTopLevel(rows[0])!;
+            CaptureMenu(popup, "de-single-track", popup.RenderScaling);
             player.PlayerMenu.Hide();
 
             player.ObserveAudioTracks([new(2, "Dub"), new(3, "Director")], 3);
