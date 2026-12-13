@@ -91,6 +91,23 @@ public sealed class SettingsTransferTests
         }
     }
 
+    [Fact]
+    public void MediaDockDesignLimitsRoundTripThroughASettingsDraftAndPortableJson()
+    {
+        Config source = new() { MediaPanelAutoWidthPercent = 47, InspectorMediaInfoWidth = 390 };
+        source.TagDock = source.TagDock with { InlineHeight = 208 };
+        Config copy = new();
+        copy.CopySettingsFieldsFrom(source.Clone());
+        JsonObject portable = SettingsTransfer.Export(copy);
+
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(portable.ToJsonString()).Settings);
+        Assert.Equal(47, imported.MediaPanelAutoWidthPercent);
+        Assert.Equal(390, imported.InspectorMediaInfoWidth);
+        Assert.Equal(208, imported.TagDock.InlineHeight);
+        portable[nameof(Config.MediaPanelAutoWidthPercent)] = Config.MediaPanelAutoWidthPercentMaximum + 1;
+        Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
+    }
+
     private static readonly string[] ExcludedKeys =
     [
         nameof(Config.BooruNewSearchTarget),
