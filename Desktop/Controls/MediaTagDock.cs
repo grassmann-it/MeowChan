@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 
@@ -91,7 +92,10 @@ internal sealed class MediaTagDock : Panel
             Content = editor
         };
         ScrollViewer.SetIsScrollChainingEnabled(_editor, false);
-        Children.AddRange([_head, _rule, _editor]);
+        this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E1");
+        Border top = new() { Height = 1, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        top[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong");
+        Children.AddRange([_head, _rule, _editor, top]);
     }
 
     internal void Present(IReadOnlyList<string>? tags, string? blocked, bool exposed, int previewRows = 2)

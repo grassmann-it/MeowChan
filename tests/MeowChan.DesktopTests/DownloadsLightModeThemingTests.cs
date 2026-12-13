@@ -194,7 +194,14 @@ public sealed class DownloadsLightModeThemingTests
                     Button posts = fixture.Find<Button>("InspectorInfoPostsTile");
                     Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(posts.BorderBrush).Color);
                     Assert.NotNull(posts.FocusAdorner);
-                    Assert.Equal(new Thickness(), fixture.Find<Border>("InspectorInfoWatchCard").BorderThickness);
+                    Border watchCard = fixture.Find<Border>("InspectorInfoWatchCard");
+                    Assert.Equal(new Thickness(), watchCard.BorderThickness);
+                    Color background = ReadBrushColor(window, "Workspace.Background");
+                    Assert.Equal(background, Assert.IsAssignableFrom<ISolidColorBrush>(watchCard.Background).Color);
+                    Assert.Equal(background, Assert.IsAssignableFrom<ISolidColorBrush>(
+                        fixture.Find<Border>("InspectorInfoExcerptSection").Background).Color);
+                    Assert.Equal(ReadBrushColor(window, "Workspace.Elevation.E0"), Assert.IsAssignableFrom<ISolidColorBrush>(
+                        fixture.Find<ContentControl>("InspectorInfoOpeningMedia").Background).Color);
 
                     Panel watcherMetrics = fixture.Find<Panel>("DownloadsWatcherInfoMetrics");
                     Assert.Equal(3, watcherMetrics.Children.Count);

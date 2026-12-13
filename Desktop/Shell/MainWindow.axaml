@@ -588,7 +588,8 @@
                                             <controls:DownloadTransferBar Grid.Row="3" Name="DownloadsTransferBar" IsHitTestVisible="False"
                                                                           AutomationProperties.AccessibilityView="Raw"
                                                                           Done="{Binding CompletedMedia}" Total="{Binding SelectedMedia}" Paused="{Binding TransferPaused}"
-                                                                          Accent="{DynamicResource Workspace.Progress}" Muted="{DynamicResource Workspace.Muted}" />
+                                                                          Accent="{DynamicResource Workspace.Progress}" Muted="{DynamicResource Workspace.Muted}"
+                                                                          Complete="{DynamicResource Workspace.ControlBorder}" Track="{DynamicResource Workspace.ProgressTrack}" />
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -726,7 +727,7 @@
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,Auto,Auto,*">
                         <Grid.Styles>
                             <Style Selector="Border.inspector-info-card">
-                                <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E0}" />
+                                <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E1}" />
                                 <Setter Property="CornerRadius" Value="0" />
                                 <Setter Property="Padding" Value="12" />
                             </Style>
@@ -1052,7 +1053,8 @@
                                         </Expander.Header>
                                         <Border x:Name="InspectorInfoExcerptSection" Classes="inspector-info-card" IsVisible="{Binding #InspectorInfoOpening.IsExpanded}">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                                                <ContentControl x:Name="InspectorInfoOpeningMedia" IsVisible="False" VerticalAlignment="Top" />
+                                                <ContentControl x:Name="InspectorInfoOpeningMedia" Background="{DynamicResource Workspace.Elevation.E0}"
+                                                                IsVisible="False" VerticalAlignment="Top" />
                                                 <StackPanel Grid.Column="1" Spacing="8">
                                                     <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap" MaxLines="4"
                                                                          TextTrimming="CharacterEllipsis" AutomationProperties.LabeledBy="{Binding ElementName=InspectorInfoExcerptHeading}" />
