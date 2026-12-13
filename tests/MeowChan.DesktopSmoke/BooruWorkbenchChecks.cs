@@ -59,6 +59,11 @@ internal static partial class BooruWorkbenchChecks
     internal static async Task RunAsync(MainWindow owner)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_DOGFOOD_SHOTS") is { Length: > 0 } dogfoodShots)
+        {
+            await CaptureDogfoodDetailsAsync(owner, dogfoodShots);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SIDEBAR_SHOTS") is { Length: > 0 } sidebarShots)
         {
             await CaptureMediaSidebarAsync(owner, sidebarShots);
@@ -783,7 +788,6 @@ internal static partial class BooruWorkbenchChecks
                     Capture(window, shots, stem + "-sample");
 
                     BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
-                    Rect frame = sidebar.PreviewFrameForTests.Bounds;
                     Require(sidebar.Tags.IsEffectivelyVisible && !sidebar.Facts.IsEffectivelyVisible,
                         $"{stem}: the source tags should start open and Info closed.");
                     sidebar.ToggleFacts();
@@ -791,10 +795,13 @@ internal static partial class BooruWorkbenchChecks
                     Require(sidebar.Facts.IsEffectivelyVisible && sidebar.Facts.Bounds.Height > 0,
                         $"{stem}: the inline facts did not open.");
                     Capture(window, shots, stem + "-info-open");
+                    Rect openFrame = sidebar.PreviewFrameForTests.Bounds;
                     sidebar.ToggleFacts();
                     await SettleAsync(window);
-                    Require(!sidebar.Facts.IsEffectivelyVisible && sidebar.PreviewFrameForTests.Bounds == frame,
-                        $"{stem}: folding the inline facts changed the preview bounds.");
+                    Rect closedFrame = sidebar.PreviewFrameForTests.Bounds;
+                    Require(!sidebar.Facts.IsEffectivelyVisible && closedFrame.Width == openFrame.Width
+                        && closedFrame.Height >= openFrame.Height,
+                        $"{stem}: folding the inline facts reduced the space for the preview.");
                 }
             }
         }

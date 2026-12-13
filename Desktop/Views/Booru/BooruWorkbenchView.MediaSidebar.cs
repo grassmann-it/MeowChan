@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -72,7 +73,14 @@ internal sealed partial class BooruWorkbenchView
     private ResultCommand[] _sidebarActionCommands = [];
     private int _savingSidebarSections;
     private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, int MaximumPixels)? _sidebarContent;
-    private (BooruResultTarget Target, string Language, (BooruTag Tag, BooruTagDraftState State)[] States)? _sidebarTagContent;
+    private static readonly BooruTagCategory[] SidebarTagOrder =
+    [
+        BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character,
+        BooruTagCategory.Unknown, BooruTagCategory.General, BooruTagCategory.Meta
+    ];
+
+    private (BooruResultTarget Target, string Language, string Filter, Config.BooruDetailOptions Options,
+        (BooruTag Tag, BooruTagDraftState State)[] States)? _sidebarTagContent;
     private (BooruInputMode Mode, string Input)? _sidebarTagDraft;
     private bool _mediaSidebarOpen;
     private bool _sidebarShown;
@@ -166,8 +174,8 @@ internal sealed partial class BooruWorkbenchView
         if (!_closed && _mediaSidebar.IsEffectivelyVisible) RenderMediaSidebar(_model.Search.View);
     }
 
-    internal void ConfigureMediaSidebarTagColumns(int minimumWidth) =>
-        _mediaSidebar.TagColumnsMinimumWidth = minimumWidth;
+    internal void ConfigureMediaSidebarDetails(Config.BooruDetailOptions options) =>
+        _mediaSidebar.ConfigureDetails(options);
 
     internal void ConfigureMediaSidebarStageWidth(Func<double?> read, Func<double?, Task> save) =>
         _mediaSidebar.ConfigureStageWidth(read, save);
@@ -245,7 +253,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (_closed || !_mediaSidebar.TagFilter.IsVisible || _sidebarContent is not { } content
                 || CurrentSidebarResult() is not { } result) return;
-            _sidebarTagDraft = null;
+            _mediaSidebar.ApplyTagFilter();
             RenderSidebarTags(content.Row, result, _model.Search.View);
         };
         _mediaSidebar.TagsToggled = () =>
@@ -1118,7 +1126,7 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruMediaSource", Classes = { "ghost" }, Padding = default, MinHeight = 0, MinWidth = 0,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Content = new TextBlock { Text = source, TextTrimming = TextTrimming.CharacterEllipsis }
+            Content = new TextBlock { Text = source, TextWrapping = TextWrapping.Wrap }
         };
         AutomationProperties.SetAutomationId(button, button.Name);
         AutomationProperties.SetName(button, $"{source} · {open.Name}");
@@ -1273,46 +1281,41 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderSidebarTags(BooruResultRowView row, ResultActions result, BooruSearchView view)
     {
-        var previous = _mediaSidebar.Tags.Content != null && _sidebarTagContent is { } shown
-            && shown.Target == result.Target && shown.Language == Texts.Language ? shown.States : null;
-        if (previous != null && _sidebarTagDraft == (view.Mode, view.Input)) return;
+        if (!_mediaSidebar.CanShowBooruDetails) return;
+        string filter = _mediaSidebar.AppliedTagFilter;
+        Config.BooruDetailOptions options = _mediaSidebar.DetailOptions;
+        var shown = _sidebarTagContent.GetValueOrDefault();
+        var previous = _mediaSidebar.Tags.Content != null && shown.Target == result.Target
+            && shown.Language == Texts.Language && shown.Options == options ? shown.States : null;
+        if (previous != null && shown.Filter == filter && _sidebarTagDraft == (view.Mode, view.Input)) return;
 
-        // Compare in provider order, including collapsed tags that may move to the front.
         var draft = view.Mode == BooruInputMode.Tags
             ? BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, _model.Search.ProfileFor(view)) : null;
-        string filter = _mediaSidebar.TagFilter.Text?.Trim() ?? string.Empty;
         var states = row.Post.Tags.Where(tag => tag.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
             .Select(tag => (Tag: tag, State: BooruTagDraft.State(draft, tag.Name))).ToArray();
-        if (previous == null || !states.AsSpan().SequenceEqual(previous))
+        bool filtered = filter.Length > 0;
+        if (previous == null || filtered != (shown.Filter.Length > 0) || !states.AsSpan().SequenceEqual(previous))
         {
             ReleaseSidebarTags();
-            _sidebarTagContent = (result.Target, Texts.Language, states);
-            _mediaSidebar.Tags.Content = BuildSidebarTags(row, result, states);
+            _mediaSidebar.Tags.Content = BuildSidebarTags(row, result, states, filtered, options);
         }
+        _sidebarTagContent = (result.Target, Texts.Language, filter, options, states);
+        _mediaSidebar.SetTagMatchCount(filtered ? states.Length : null);
         _sidebarTagDraft = (view.Mode, view.Input);
     }
 
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result,
-        (BooruTag Tag, BooruTagDraftState State)[] states)
+        (BooruTag Tag, BooruTagDraftState State)[] states, bool filtered, Config.BooruDetailOptions options)
     {
-        if (states.Length == 0)
-            return new TextBlock
-            {
-                Text = Texts.T(!row.Post.Tags.IsEmpty ? "emptyState.filtered.title"
-                    : row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags)
-                    ? "booru.media.tags.none" : "booru.tags.notProvided"),
-                Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
-            };
         string hint = Texts.T("booru.panel.tagGestures");
         bool untyped = row.Post.Tags.All(tag => tag.Category == BooruTagCategory.Unknown);
         BooruSidebarTagGroups groups = new();
-        groups.Configure(_mediaSidebar.TagColumnsMinimumWidth, _mediaSidebar.IsBottomDock);
-        WrapPanel credits = new() { Name = "BooruMediaCredits", ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.IconTextGap };
-        foreach (BooruTagCategory category in ListTagOrder)
+        foreach (BooruTagCategory category in SidebarTagOrder)
         {
             var tags = states.Where(item => item.Tag.Category == category)
                 .OrderBy(item => item.State == BooruTagDraftState.Absent).ToArray();
             if (tags.Length == 0) continue;
+            int total = row.Post.Tags.Count(tag => tag.Category == category);
             string label = category == BooruTagCategory.Unknown ? "Other" : category.ToString();
             string accessibleCategory = Texts.T("booru.ui.tagCategory." + category);
             string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
@@ -1322,39 +1325,44 @@ internal sealed partial class BooruWorkbenchView
                 [!Border.CornerRadiusProperty] = PillRadiusExtension.ForControl(),
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color)
             };
+            string count = BooruMediaSidebar.FormatTagCount(filtered ? tags.Length : null, total);
+            bool showCount = filtered || total >= options.GroupCountThreshold;
             TextBlock categoryName = new()
             {
-                Text = tags.Length >= 5 ? Texts.T("booru.panel.tagCategoryCount", label, tags.Length) : label,
-                Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center,
+                Text = showCount ? Texts.T("booru.panel.tagCategoryCount", label, count) : label,
+                Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
                 [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Caption.Size"),
                 [!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.Type.Caption.LineHeight")
             };
-            var heading = new StackPanel
+            DockPanel.SetDock(dot, Dock.Left);
+            var heading = new DockPanel
             {
                 Name = "BooruPanelTagGroup:" + category, VerticalAlignment = VerticalAlignment.Center,
-                Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGap,
-                Children = { dot, categoryName }
+                HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dot, categoryName }
             };
+            AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
+            AutomationProperties.SetName(heading, showCount
+                ? Texts.T("booru.panel.tagCategoryCount", accessibleCategory, count) : accessibleCategory);
             int limit = category switch
             {
-                BooruTagCategory.General => 30,
-                BooruTagCategory.Unknown when untyped => 30,
-                BooruTagCategory.Meta or BooruTagCategory.Unknown => 6,
-                _ => tags.Length
+                BooruTagCategory.General => options.MainTagLimit,
+                BooruTagCategory.Unknown when untyped => options.MainTagLimit,
+                BooruTagCategory.Meta or BooruTagCategory.Unknown => options.SecondaryTagLimit,
+                _ => options.CreditTagLimit
             };
-            bool pageable = tags.Length - limit > 4;
+            bool pageable = tags.Length - limit > options.TagLimitTolerance;
             bool expanded = _expandedSidebarTagGroups.Contains(category);
-            WrapPanel chips = new() { ItemSpacing = WorkspaceMetrics.IconTextGap, LineSpacing = WorkspaceMetrics.IconTextGap };
+            List<Control> chips = [];
             foreach (var (tag, state) in tags.Take(pageable && !expanded ? limit : tags.Length))
             {
-                ChipOutline outline = WorkspaceChips.CreateSourceTag(tag.Name, category, compact: true);
+                ChipOutline outline = WorkspaceChips.CreateSourceTag(tag.Name, category, compact: true, wrap: true);
                 outline.Classes.AddRange(["chip-quiet", "booru-sidebar-source-tag"]);
                 outline.Classes.Set(WorkspaceChips.Selected, state == BooruTagDraftState.Included);
                 outline.Classes.Set(WorkspaceChips.Exclude, state is BooruTagDraftState.Excluded or BooruTagDraftState.Both);
                 DraftTagButton chip = new()
                 {
                     Name = "BooruPanelTag:" + tag.Name, Content = outline, Focusable = true, IsTabStop = true,
-                    Classes = { WorkspaceChips.SourceButton }, MaxWidth = 240, Cursor = new Cursor(StandardCursorType.Hand)
+                    Classes = { WorkspaceChips.SourceButton }, Cursor = new Cursor(StandardCursorType.Hand)
                 };
                 string tagAndCategory = Texts.T("media.breakdown.summary", accessibleCategory, tag.Name);
                 string name = state switch
@@ -1370,7 +1378,7 @@ internal sealed partial class BooruWorkbenchView
                 bool clickRemoves = state == BooruTagDraftState.Included;
                 chip.Click += (_, _) =>
                 {
-                    if (!SidebarResultIsCurrent(result)) return;
+                    if (!SidebarTagsAreCurrent(result)) return;
                     if (chip.NewTabOnClick)
                     {
                         SearchTagInNewTab(tag.Name, CaptureResultLink(result.Target));
@@ -1382,10 +1390,10 @@ internal sealed partial class BooruWorkbenchView
                     FocusSidebarHit(result.PostId);
                 };
                 _sidebarTagMenus.Add(new ContextMenuHost(chip,
-                    () => SidebarResultIsCurrent(result) ? ComposeTagMenu(tag.Name, result.Target, clickRemoves: clickRemoves,
-                        afterDraftEdit: () => { if (SidebarResultIsCurrent(result)) FocusSidebarHit(result.PostId); }) : null,
-                    () => { if (SidebarResultIsCurrent(result)) FocusSidebarHit(result.PostId); }));
-                chips.Children.Add(chip);
+                    () => SidebarTagsAreCurrent(result) ? ComposeTagMenu(tag.Name, result.Target, clickRemoves: clickRemoves,
+                        afterDraftEdit: () => { if (SidebarTagsAreCurrent(result)) FocusSidebarHit(result.PostId); }) : null,
+                    () => { if (SidebarTagsAreCurrent(result)) FocusSidebarHit(result.PostId); }));
+                chips.Add(chip);
             }
             if (pageable)
             {
@@ -1393,29 +1401,42 @@ internal sealed partial class BooruWorkbenchView
                 {
                     Name = "BooruPanelTagLimit:" + category, Classes = { "ghost", "booru-tag-limit" },
                     Content = Texts.T(expanded ? "booru.panel.tagLess" : "booru.panel.tagMore", tags.Length - limit),
-                    Height = 24, MinHeight = 0, Padding = new Thickness(WorkspaceMetrics.Space8 + WorkspaceMetrics.Space2, 0)
+                    ContentTemplate = new FuncDataTemplate<string>((text, _) => new TextBlock
+                    {
+                        Text = text, TextWrapping = TextWrapping.Wrap
+                    }),
+                    MinHeight = 24, Padding = new Thickness(WorkspaceMetrics.Space8 + WorkspaceMetrics.Space2, 0)
                 };
                 AutomationProperties.SetAutomationId(toggle, toggle.Name);
+                AutomationProperties.SetName(toggle, toggle.Content as string);
                 toggle.Click += (_, _) =>
                 {
-                    if (!SidebarResultIsCurrent(result)) return;
+                    if (!SidebarTagsAreCurrent(result)) return;
                     if (!_expandedSidebarTagGroups.Add(category)) _expandedSidebarTagGroups.Remove(category);
                     NavigationMethod method = WorkspaceFocusInput.ForTransfer(toggle);
                     RenderSidebarTagGroupExpansion(toggle.Name!, method);
                 };
-                chips.Children.Add(toggle);
+                chips.Add(toggle);
             }
-            if (category is BooruTagCategory.Artist or BooruTagCategory.Copyright or BooruTagCategory.Character)
-            {
-                if (credits.Children.Count == 0) groups.AddGroup(credits);
-                chips.Children.Insert(0, heading);
-                credits.Children.Add(chips);
-            }
-            else groups.AddGroup(new StackPanel { Spacing = 4, Children = { heading, chips } },
-                general: category == BooruTagCategory.General);
+            bool metadata = category is BooruTagCategory.Artist or BooruTagCategory.Copyright or BooruTagCategory.Character
+                || (category == BooruTagCategory.Unknown && !untyped);
+            groups.AddGroup(metadata, heading, chips);
         }
+        if (BooruMediaSidebar.CreateDetailRating(row.Post) is { } rating)
+            groups.AddGroup(metadata: true, rating, []);
+        if (states.Length == 0)
+            groups.AddHint(new TextBlock
+            {
+                Text = Texts.T(!row.Post.Tags.IsEmpty ? "emptyState.filtered.title"
+                    : row.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags)
+                    ? "booru.media.tags.none" : "booru.tags.notProvided"),
+                Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
+            });
         return groups;
     }
+
+    private bool SidebarTagsAreCurrent(ResultActions result) =>
+        _mediaSidebar.Tags.IsEffectivelyVisible && _mediaSidebar.CanShowBooruDetails && SidebarResultIsCurrent(result);
 
     private void RenderSidebarTagGroupExpansion(string name, NavigationMethod method)
     {

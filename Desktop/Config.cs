@@ -715,7 +715,7 @@ namespace MeowChan
         internal const int BooruPreviewCacheMiBDefault = 32;
         internal const int BooruPreviewCacheMiBMinimum = 0;
         internal const int BooruPreviewCacheMiBMaximum = 120;
-        /// <summary>Available width of the Booru details tag area, in DIP, at which tag groups use two columns.</summary>
+        /// <summary>Legacy Booru tag-column width in DIP, retained for profile and settings-file compatibility.</summary>
         public int BooruDetailTagColumnsMinimumWidth { get; set; } = BooruDetailTagColumnsMinimumWidthDefault;
         internal const int BooruDetailTagColumnsMinimumWidthDefault = 560;
         internal const int BooruDetailTagColumnsMinimumWidthMinimum = 320;
@@ -2783,6 +2783,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruPreviewCacheMiB), "BooruPreviewCacheMiB is outside its supported range (" + BooruPreviewCacheMiBMinimum + " to " + BooruPreviewCacheMiBMaximum + ").");
             if (BooruDetailTagColumnsMinimumWidth is < BooruDetailTagColumnsMinimumWidthMinimum or > BooruDetailTagColumnsMinimumWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruDetailTagColumnsMinimumWidth));
+            ValidateBooruDetailLimits();
             ValidateBooruGalleryLimits();
             ValidateBooruListLayout();
             ValidateAccentEffects();
@@ -3288,6 +3289,20 @@ namespace MeowChan
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
                 BooruPreviewCacheMiB = BooruPreviewCacheMiB,
                 BooruDetailTagColumnsMinimumWidth = BooruDetailTagColumnsMinimumWidth,
+                BooruDetailGroupCountThreshold = BooruDetailGroupCountThreshold,
+                BooruDetailFilterThreshold = BooruDetailFilterThreshold,
+                BooruDetailFilterInlineWidth = BooruDetailFilterInlineWidth,
+                BooruDetailFilterMinimumWidth = BooruDetailFilterMinimumWidth,
+                BooruDetailFilterDelayMs = BooruDetailFilterDelayMs,
+                BooruDetailMainTagLimit = BooruDetailMainTagLimit,
+                BooruDetailSecondaryTagLimit = BooruDetailSecondaryTagLimit,
+                BooruDetailCreditTagLimit = BooruDetailCreditTagLimit,
+                BooruDetailTagLimitTolerance = BooruDetailTagLimitTolerance,
+                BooruDetailFactStackWidth = BooruDetailFactStackWidth,
+                BooruDetailFactPairWidth = BooruDetailFactPairWidth,
+                BooruDetailHorizontalTagMinimumWidth = BooruDetailHorizontalTagMinimumWidth,
+                BooruDetailInfoColumnWidth = BooruDetailInfoColumnWidth,
+                BooruDetailHorizontalDetailsMinimumWidth = BooruDetailHorizontalDetailsMinimumWidth,
                 BooruGalleryMaximumPixels = BooruGalleryMaximumPixels,
                 BooruGalleryMaximumWidth = BooruGalleryMaximumWidth,
                 BooruGalleryTimeoutSeconds = BooruGalleryTimeoutSeconds,
@@ -3901,6 +3916,20 @@ namespace MeowChan
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth;
+            BooruDetailGroupCountThreshold = source.BooruDetailGroupCountThreshold;
+            BooruDetailFilterThreshold = source.BooruDetailFilterThreshold;
+            BooruDetailFilterInlineWidth = source.BooruDetailFilterInlineWidth;
+            BooruDetailFilterMinimumWidth = source.BooruDetailFilterMinimumWidth;
+            BooruDetailFilterDelayMs = source.BooruDetailFilterDelayMs;
+            BooruDetailMainTagLimit = source.BooruDetailMainTagLimit;
+            BooruDetailSecondaryTagLimit = source.BooruDetailSecondaryTagLimit;
+            BooruDetailCreditTagLimit = source.BooruDetailCreditTagLimit;
+            BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance;
+            BooruDetailFactStackWidth = source.BooruDetailFactStackWidth;
+            BooruDetailFactPairWidth = source.BooruDetailFactPairWidth;
+            BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth;
+            BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth;
+            BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;
@@ -4388,6 +4417,20 @@ namespace MeowChan
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth;
+            BooruDetailGroupCountThreshold = source.BooruDetailGroupCountThreshold;
+            BooruDetailFilterThreshold = source.BooruDetailFilterThreshold;
+            BooruDetailFilterInlineWidth = source.BooruDetailFilterInlineWidth;
+            BooruDetailFilterMinimumWidth = source.BooruDetailFilterMinimumWidth;
+            BooruDetailFilterDelayMs = source.BooruDetailFilterDelayMs;
+            BooruDetailMainTagLimit = source.BooruDetailMainTagLimit;
+            BooruDetailSecondaryTagLimit = source.BooruDetailSecondaryTagLimit;
+            BooruDetailCreditTagLimit = source.BooruDetailCreditTagLimit;
+            BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance;
+            BooruDetailFactStackWidth = source.BooruDetailFactStackWidth;
+            BooruDetailFactPairWidth = source.BooruDetailFactPairWidth;
+            BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth;
+            BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth;
+            BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;

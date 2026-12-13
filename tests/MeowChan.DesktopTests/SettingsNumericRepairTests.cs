@@ -23,6 +23,8 @@ public sealed class SettingsNumericRepairTests
               "MaxParallelDownloads": "many",
               "BooruSearchTabs": 1000,
               "BooruDetailTagColumnsMinimumWidth": 319,
+              "BooruDetailFilterDelayMs": -1,
+              "BooruDetailMainTagLimit": "many",
               "WindowHeight": 1.5,
               "PhotoHashDistance": -5,
               "ReaderFoldLines": null,
@@ -51,6 +53,8 @@ public sealed class SettingsNumericRepairTests
         Assert.Equal(new Config().MaxParallelDownloads, loaded.MaxParallelDownloads);
         Assert.Equal(Config.BooruSearchTabsMaximum, loaded.BooruSearchTabs);
         Assert.Equal(Config.BooruDetailTagColumnsMinimumWidthMinimum, loaded.BooruDetailTagColumnsMinimumWidth);
+        Assert.Equal(0, loaded.BooruDetailFilterDelayMs);
+        Assert.Equal(Config.BooruDetailMainTagLimitDefault, loaded.BooruDetailMainTagLimit);
         Assert.Equal(240, loaded.WindowHeight);
         Assert.Equal(0, loaded.PhotoHashDistance);
         Assert.Equal(new Config().ReaderFoldLines, loaded.ReaderFoldLines);
@@ -77,7 +81,8 @@ public sealed class SettingsNumericRepairTests
         string notice = Assert.IsType<string>(loaded.TakeNumericRepairNotice());
         Assert.Contains(Path.GetFileName(backup), notice);
         foreach (string key in new[] { "RecheckTimer", "BandwidthLimiter", "MaxParallelDownloads", "BooruSearchTabs",
-            nameof(Config.BooruDetailTagColumnsMinimumWidth),
+            nameof(Config.BooruDetailTagColumnsMinimumWidth), nameof(Config.BooruDetailFilterDelayMs),
+            nameof(Config.BooruDetailMainTagLimit),
             "WindowHeight", "PhotoHashDistance", "ReaderFoldLines", "AdaptiveRecheckStartSeconds",
             "LayoutProfiles.Advanced.ArchiveSplitWidth", "LayoutProfiles.Advanced.ColumnWidths.Title" })
             Assert.Contains(key + " → ", notice);

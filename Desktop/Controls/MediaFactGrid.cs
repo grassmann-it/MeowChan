@@ -19,6 +19,8 @@ internal sealed class MediaFactGrid : Grid
     private bool _pairShortFacts;
     private double _measuredWidth = double.PositiveInfinity;
 
+    internal bool WrapValuesFully { get; init; }
+    internal bool CheckShortFactWidths { get; init; }
     internal double StackBelowWidth { get; init; } = WorkspaceMetrics.MediaFactStackWidth;
     internal bool PairShortFacts
     {
@@ -48,16 +50,21 @@ internal sealed class MediaFactGrid : Grid
     internal void Add(string label, string? value, string? name = null, bool fileName = false, bool shortFact = false)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        AddControl(label, CreateValue(label, value, name, fileName), shortFact);
+        AddControl(label, CreateValue(label, value, name, fileName, wrapFully: WrapValuesFully), shortFact);
     }
 
     internal static SelectableTextBlock CreateValue(string label, string value, string? name = null, bool fileName = false,
-        string? fullValue = null)
+        string? fullValue = null, bool wrapFully = false)
     {
         SelectableTextBlock text = fileName ? new FileNameValue(value) : new SelectableTextBlock
         {
             Text = value, Classes = { "media-fact-value", "tnum" }, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
         };
+        if (wrapFully && !fileName)
+        {
+            text.MaxLines = 0;
+            text.TextTrimming = TextTrimming.None;
+        }
         text.Name = name;
         if (name != null) AutomationProperties.SetAutomationId(text, name);
         text.Background = Brushes.Transparent;
@@ -136,6 +143,14 @@ internal sealed class MediaFactGrid : Grid
         ApplyLayout();
     }
 
+    internal void PrepareSectionMeasure(double width, bool pairShortFacts)
+    {
+        if (_measuredWidth == width && _pairShortFacts == pairShortFacts) return;
+        _measuredWidth = width;
+        _pairShortFacts = pairShortFacts;
+        ApplyLayout();
+    }
+
     internal void ClearFacts()
     {
         Children.Clear();
@@ -146,7 +161,8 @@ internal sealed class MediaFactGrid : Grid
     private void ApplyLayout()
     {
         bool stacked = _measuredWidth < StackBelowWidth;
-        bool paired = !stacked && PairShortFacts && _shortFacts.Count > 1;
+        bool paired = !stacked && PairShortFacts && _shortFacts.Count > 1
+            && (!CheckShortFactWidths || ShortFactsFitPair());
         int columns = paired ? 4 : 2;
         if (ColumnDefinitions.Count != columns)
             ColumnDefinitions = new ColumnDefinitions(paired ? "Auto,*,Auto,*" : "Auto,*");
@@ -172,6 +188,22 @@ internal sealed class MediaFactGrid : Grid
             SetRow(child, stacked ? i : i / 2);
             child.Margin = new Thickness(0, stacked && i > 0 ? label ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space2 : 0, 0, 0);
         }
+    }
+
+    private bool ShortFactsFitPair()
+    {
+        double pairWidth = (_measuredWidth - 3 * ColumnSpacing) / 2;
+        double labelLimit = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.2);
+        double widestLabel = 0, widestValue = 0;
+        foreach (int fact in _shortFacts)
+        {
+            Control label = Children[2 * fact], value = Children[2 * fact + 1];
+            label.Measure(Size.Infinity);
+            value.Measure(Size.Infinity);
+            widestLabel = Math.Max(widestLabel, label.DesiredSize.Width);
+            widestValue = Math.Max(widestValue, value.DesiredSize.Width);
+        }
+        return widestLabel <= labelLimit && widestLabel + widestValue <= pairWidth;
     }
 
     private void ArrangePairs()

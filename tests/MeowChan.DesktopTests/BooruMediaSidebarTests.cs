@@ -320,11 +320,11 @@ public sealed class BooruMediaSidebarTests
                 (int imageWidth, int imageHeight) = pictures[id];
                 double aspect = (double)imageWidth / imageHeight;
                 double available = sidebar.Bounds.Height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40;
-                double limit = DockStageMetrics.InfoSlotHeight(available);
-                double expectedHeight = Math.Min(width / aspect, limit);
+                double details = sidebar.ContentScroll.Bounds.Height + sidebar.Info.Bounds.Height;
+                double expectedHeight = Math.Min(width / aspect, available - details);
                 Rect preview = In(sidebar.PreviewFrameForTests, sidebar);
                 Assert.InRange(preview.Height, expectedHeight - 1, expectedHeight + 1);
-                Assert.InRange(preview.Width, expectedHeight * aspect - 1, expectedHeight * aspect + 1);
+                Assert.Equal(width, preview.Width, precision: 0);
                 Assert.InRange(preview.Center.X, width / 2.0 - 1, width / 2.0 + 1);
                 Assert.Equal(preview.Bottom, In(bar, sidebar).Top, 0);
             }
@@ -358,16 +358,15 @@ public sealed class BooruMediaSidebarTests
             Assert.True(tags.Right < info.Left);
             var groups = Assert.IsType<BooruSidebarTagGroups>(sidebar.Tags.Content);
             Assert.Collection(groups.Children,
-                credits => Assert.IsType<WrapPanel>(credits),
-                general => Assert.IsType<StackPanel>(general));
-            Rect creditsColumn = In(groups.Children[0], sidebar);
-            Rect generalColumn = In(groups.Children[1], sidebar);
-            Assert.Equal(creditsColumn.Top, generalColumn.Top, 0);
-            Assert.True(creditsColumn.Right < generalColumn.Left);
-            Assert.True(generalColumn.Width > creditsColumn.Width);
+                metadata => Assert.Equal("BooruMediaCredits", metadata.Name),
+                tagsFlow => Assert.Equal("BooruMediaRemainingTags", tagsFlow.Name));
+            Rect creditsArea = In(groups.Children[0], sidebar);
+            Rect generalArea = In(groups.Children[1], sidebar);
+            Assert.True(creditsArea.Bottom < generalArea.Top);
+            Assert.Equal(creditsArea.Width, generalArea.Width, 0);
             Rect artist = In(SourceTag(sidebar, "sky"), sidebar);
             Rect generalTag = In(SourceTag(sidebar, "blue_eyes"), sidebar);
-            Assert.True(artist.Right < generalTag.Left && generalTag.Right < info.Left);
+            Assert.True(artist.Bottom < generalTag.Top && generalTag.Right < info.Left);
             Assert.False(sidebar.Info.IsEffectivelyVisible);
             Assert.True(sidebar.Facts.IsEffectivelyVisible);
             Assert.Equal(In(sidebar.HeaderRow, sidebar).Center.Y, In(sidebar.Navigation, sidebar).Center.Y, 0);
@@ -895,7 +894,7 @@ public sealed class BooruMediaSidebarTests
             return Task.FromResult(new BooruLoadResult(BooruLoadStatus.AlreadyLoaded));
         };
         ExpandInfo(sidebar, window);
-        string? ratingBeforeSave = Fact<SelectableTextBlock>(sidebar, "BooruMediaRating").Text;
+        string? ratingBeforeSave = ById<SelectableTextBlock>(sidebar.Tags, "BooruMediaRating").Text;
         string? scoreBeforeSave = Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text;
         string? tagsBeforeSave = AutomationProperties.GetName(sidebar.TagsHeader);
         ContextGestures.Click(sidebar.Info);
@@ -909,7 +908,7 @@ public sealed class BooruMediaSidebarTests
         // Tom, 25.11. 14:48: no local rating, tag count or tag editor in the Booru sidebar, saved or not.
         AssertNoLocalEditing(sidebar);
         ExpandInfo(sidebar, window);
-        Assert.Equal(ratingBeforeSave, Fact<SelectableTextBlock>(sidebar, "BooruMediaRating").Text);
+        Assert.Equal(ratingBeforeSave, ById<SelectableTextBlock>(sidebar.Tags, "BooruMediaRating").Text);
         Assert.Equal(scoreBeforeSave, Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         Assert.Equal(tagsBeforeSave, AutomationProperties.GetName(sidebar.TagsHeader));
         Button archive = ById<Button>(sidebar, "BooruPanelBooruShowInMedia:102");
@@ -1018,7 +1017,7 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         ExpandInfo(Sidebar(view), window);
         Control facts = Sidebar(view).Facts;
-        Assert.DoesNotContain(facts.GetVisualDescendants(), control => control is Control item
+        Assert.DoesNotContain(Sidebar(view).GetVisualDescendants(), control => control is Control item
             && AutomationProperties.GetAutomationId(item) == "BooruMediaRating");
         Assert.DoesNotContain(facts.GetVisualDescendants(), control => control is Control item
             && AutomationProperties.GetAutomationId(item) == "BooruMediaScore");
@@ -1513,11 +1512,36 @@ public sealed class BooruMediaSidebarTests
         Assert.True(saved.Matches(key, facts, "reader"));
     }
 
+    [Fact]
+    public void ListStageReclaimsHeightAndFitsThePanelWidthAfterFoldingBothSections() => InWindow((harness, model, view, window) =>
+    {
+        window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+        harness.Previews.OnPreview = _ => Png(400, 400);
+        harness.Serve(pages: 1, perPage: 1);
+        view.SetResultView(BooruResultView.List, save: false);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
+        Search(model, view);
+        view.ApplyMediaSidebarWidthForTests(580);
+        BooruMediaSidebar sidebar = Sidebar(view);
+        SettlePreview(sidebar, window);
+        ExpandInfo(sidebar, window);
+        Rect expanded = sidebar.PreviewFrameForTests.Bounds;
+        Assert.Equal(sidebar.Bounds.Width, expanded.Width, 0);
+        Assert.True(expanded.Height < expanded.Width);
+        ContextGestures.Click(sidebar.Info);
+        ToggleSourceTags(sidebar);
+        Settle(window);
+        Rect collapsed = sidebar.PreviewFrameForTests.Bounds;
+        Assert.Equal(expanded.Width, collapsed.Width, 0);
+        Assert.True(collapsed.Height > expanded.Height);
+        Assert.Equal(collapsed.Width, collapsed.Height, 0);
+    });
+
     [Theory]
     [InlineData(nameof(BooruResultView.List))]
     [InlineData(nameof(BooruResultView.Grid))]
     [InlineData(nameof(BooruResultView.Gallery))]
-    public void InlineFactsTrackTheCurrentPostWithoutResizingThePanel(string resultView) => InWindow((harness, model, view, window) =>
+    public void InlineFactsTrackTheCurrentPostAndReclaimStageHeightWhenCollapsed(string resultView) => InWindow((harness, model, view, window) =>
     {
         BooruResultView mode = Enum.Parse<BooruResultView>(resultView);
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
@@ -1538,15 +1562,14 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal(mode != BooruResultView.Gallery, sidebar.OpenGallery.IsEffectivelyVisible);
         Size panelSize = sidebar.Bounds.Size;
         Rect preview = sidebar.PreviewFrameForTests.Bounds;
-        Rect actions = sidebar.Actions.Bounds;
 
         ExpandInfo(sidebar, window);
         Assert.Contains("101.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaSize")));
         Assert.True(Fact<Control>(sidebar, "BooruMediaShown").IsEffectivelyVisible);
         Assert.Equal(panelSize, sidebar.Bounds.Size);
-        Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
-        Assert.Equal(actions, sidebar.Actions.Bounds);
+        Assert.Equal(preview.Width, sidebar.PreviewFrameForTests.Bounds.Width);
+        Assert.True(sidebar.PreviewFrameForTests.Bounds.Height <= preview.Height);
 
         if (mode == BooruResultView.Gallery) Assert.True(view.OpenGallery("102"));
         else view.SetCursor("102");
@@ -1555,11 +1578,14 @@ public sealed class BooruMediaSidebarTests
         Assert.True(sidebar.Facts.IsEffectivelyVisible);
         Assert.Equal("0", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         Assert.Contains("102.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
+        double openHeight = sidebar.PreviewFrameForTests.Bounds.Height;
         ContextGestures.Click(sidebar.Info);
+        ToggleSourceTags(sidebar);
+        Settle(window);
         Assert.False(sidebar.Facts.IsEffectivelyVisible);
         Assert.Equal(panelSize, sidebar.Bounds.Size);
-        Assert.Equal(preview, sidebar.PreviewFrameForTests.Bounds);
-        Assert.Equal(actions, sidebar.Actions.Bounds);
+        Assert.Equal(preview.Width, sidebar.PreviewFrameForTests.Bounds.Width);
+        Assert.True(sidebar.PreviewFrameForTests.Bounds.Height >= openHeight);
         AssertNoLocalEditing(sidebar);
     });
 

@@ -355,9 +355,10 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
 
     private void PresentSummary(BooruPostView post)
     {
-        string? rating = post.Rating == BooruRating.Unknown
-            ? string.IsNullOrWhiteSpace(post.RawRating) ? null : post.RawRating
-            : BooruTileMetrics.RatingCode(post.Rating);
+        string? rating = null;
+        if (CanShowBooruDetails)
+            rating = post.Rating != BooruRating.Unknown ? BooruTileMetrics.RatingCode(post.Rating)
+                : string.IsNullOrWhiteSpace(post.RawRating) ? null : post.RawRating;
         string? score = post.Score is { } value ? Texts.T("booru.ui.result.short.score", value.ToString(Texts.Culture)) : null;
         string? dimensions = post.Original is { Width: > 0, Height: > 0 } original
             ? MediaFactGrid.FormatDimensions(original.Width.Value, original.Height.Value) : null;
@@ -369,6 +370,32 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         _summaryRating.IsVisible = rating is not null;
         _summaryRating[!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating));
         ToolTip.SetTip(_summary, _summary.Text);
+    }
+
+    internal bool CanShowBooruDetails => _presentation.IsPictureExposed
+        && _row is { } row && AllowsMedia?.Invoke(row.Post) != false;
+
+    internal static Control? CreateDetailRating(BooruPostView post)
+    {
+        string? rating = post.Rating != BooruRating.Unknown ? BooruText.Rating(post.Rating)
+            : string.IsNullOrWhiteSpace(post.RawRating) ? null : BooruText.Rating(post.Rating) + " (" + post.RawRating + ")";
+        if (rating is null) return null;
+        string label = Texts.T("booru.facts.rating");
+        string description = Texts.T("booru.rating.badge", rating);
+        SelectableTextBlock value = MediaFactGrid.CreateValue(label, rating, "BooruMediaRating", wrapFully: true);
+        value.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetName(value, description);
+        ToolTip.SetTip(value, description);
+        Border dot = new()
+        {
+            Name = "BooruMediaRatingDot", Width = RatingDotSize, Height = RatingDotSize,
+            CornerRadius = new CornerRadius(RatingDotSize / 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating))
+        };
+        AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
+        DockPanel.SetDock(dot, Dock.Left);
+        return new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dot, value } };
     }
 
     /// <summary>The stage of the gallery reports its picture and sample here; the panel shows them under "Shown" (it has no picture of its own there).</summary>
@@ -383,7 +410,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     /// <summary>Rebuilds the fact grid when the post, the shown picture, the sample state or the language changed.</summary>
     private void PresentFacts()
     {
-        if (_row is not { } row || !_presentation.IsPictureExposed)
+        if (_row is not { } row || !CanShowBooruDetails)
         {
             _factsKey = null;
             Facts.Content = null;
@@ -403,35 +430,15 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         int? width = post.Original?.Width;
         int? height = post.Original?.Height;
         string? dimensions = width is > 0 && height is > 0 ? MediaFactGrid.FormatDimensions(width.Value, height.Value) : null;
-        string? rating = post.Rating != BooruRating.Unknown ? BooruText.Rating(post.Rating)
-            : string.IsNullOrWhiteSpace(post.RawRating) ? null : BooruText.Rating(post.Rating) + " (" + post.RawRating + ")";
         string? score = post.Score?.ToString(Texts.Culture);
         string? favorites = post.FavoriteCount?.ToString(Texts.Culture);
-        string? ratingName = rating is null ? null : Texts.T("booru.rating.badge", rating);
         string? scoreName = score is null ? null : Texts.T("booru.media.provider.score", score);
 
         string? sizeText = post.Original?.ExpectedSize is { } size ? SizeText.Format(size) : null;
-        MediaFactGrid facts = new("BooruMediaFactGrid") { StackBelowWidth = 0 };
-        if (rating is not null)
+        MediaFactGrid facts = new("BooruMediaFactGrid")
         {
-            string label = Texts.T("booru.facts.rating");
-            SelectableTextBlock value = MediaFactGrid.CreateValue(label, rating, "BooruMediaRating");
-            AutomationProperties.SetName(value, ratingName);
-            ToolTip.SetTip(value, ratingName);
-            Border dot = new()
-            {
-                Name = "BooruMediaRatingDot", Width = RatingDotSize, Height = RatingDotSize,
-                CornerRadius = new CornerRadius(RatingDotSize / 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                [!Border.BackgroundProperty] = new DynamicResourceExtension(BooruText.RatingBrush(post.Rating))
-            };
-            SetColumn(value, 1);
-            facts.AddControl(label, new Grid
-            {
-                ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
-                Children = { dot, value }
-            }, shortFact: true);
-        }
+            StackBelowWidth = DetailOptions.FactStackWidth, WrapValuesFully = true, CheckShortFactWidths = true
+        };
         AddFact(Texts.T("booru.facts.score"), score, scoreName, "BooruMediaScore");
         facts.Add(Texts.T("media.fact.dimensions"), dimensions, "BooruMediaDimensions", shortFact: true);
         (string sourceName, _) = SplitSourceName(
@@ -553,7 +560,8 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
 
     private void RefreshPictureExposure()
     {
-        if (_row is null) return;
+        if (_row is not { } row) return;
+        PresentSummary(row.Post);
         UpdateTagsVisibility();
         DescribeTagsHeader();
         RefreshPlayback();
@@ -565,6 +573,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     {
         if (_disposed || _target is not { } target) return;
         _presentation.SetTreatment(TreatmentFor(target.Post), resetReveal: true);
+        if (_row is { } row) PresentSummary(row.Post);
         RefreshArchiveThumbnail();
         UpdateTagsVisibility();
         DescribeTagsHeader();
@@ -781,10 +790,12 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         PreviewReady = Task.CompletedTask;
         _sample.Reset(offered: false);
         SampleLoad = Task.CompletedTask;
+        _infoPopup.IsOpen = false;
         Facts.Content = null;
         Tags.Content = null;
         _postTitle = string.Empty;
         _title.Text = _summary.Text = _tagsHeading.Text = null;
+        _summaryRating.IsVisible = false;
         ToolTip.SetTip(_title, null);
         ToolTip.SetTip(_summary, null);
         ToolTip.SetTip(TagsHeader, null);
