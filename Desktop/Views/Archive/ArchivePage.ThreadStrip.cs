@@ -705,6 +705,7 @@ public partial class ArchivePage
         ArchiveListPane.IsVisible = true;
         _threadStripHost = host;
         if (!_threadStripApplied) EnterThreadStripLayout();
+        else FitThreadStrip(CurrentStripPaneWidth(), CurrentStripPaneHeight());
         _threadStripApplied = true;
         // The chosen card stays in view when the strip appears or the window changes width.
         if (ArchiveThreads.SelectedItem is { } chosen)
