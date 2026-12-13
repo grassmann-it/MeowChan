@@ -247,8 +247,6 @@ internal sealed partial class ReaderMediaSidebar
             ClearStageSectionContent();
             return;
         }
-        _sectionTargetInvalidated = false;
-        SyncStageLayoutState();
         bool tagsCurrent = _sectionTagPresentationRevision == _mediumRevision && _sectionTagsCurrent?.Invoke() != false;
         IReadOnlyList<string>? currentNames = tagsCurrent ? _tags : null;
         if (tagsCurrent) _sectionBar?.OnTargetReady();
@@ -280,6 +278,9 @@ internal sealed partial class ReaderMediaSidebar
             _sectionWasExposed = true;
             _sectionExposure?.Invoke(true);
         }
+        if (revision != _mediumRevision) return;
+        _sectionTargetInvalidated = false;
+        SyncStageLayoutState();
         _sectionLayout?.InvalidateMeasure();
     }
 

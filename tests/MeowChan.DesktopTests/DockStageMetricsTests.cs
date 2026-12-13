@@ -316,7 +316,7 @@ public sealed class DockStageMetricsTests
             string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, threadId);
             await ArchiveCleanupFixtures.AssetsAsync(directory,
                 new("p1", "original", "a-portrait-1.png", "a-portrait-1.png", PngBytes(360, 640)),
-                new("p2", "original", "b-portrait-2.png", "b-portrait-2.png", PngBytes(360, 640)),
+                new("p2", "original", "b-portrait-2.png", "b-portrait-2.png", PngBytes(360, 640, SKColors.LightBlue)),
                 new("l3", "original", "c-landscape-3.png", "c-landscape-3.png", PngBytes(640, 360)));
             using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
             {
@@ -367,8 +367,7 @@ public sealed class DockStageMetricsTests
                     (MediaSidebarPlacement.Top, 960, 700, 200)
                 })
                 {
-                    mediaWindow.Width = winW;
-                    mediaWindow.Height = winH;
+                    mediaWindow.PlatformImpl!.Resize(new Size(winW, winH), WindowResizeReason.User);
                     mediaPage.RestorePanelDock(placement, dockH);
                     mediaPage.Grid.SelectedIndex = idxP1;
                     ContextGestures.Settle(mediaWindow);
@@ -466,8 +465,7 @@ public sealed class DockStageMetricsTests
                 }
 
                 // MediaPage Preview privacy at 1380x860 bottom dock.
-                mediaWindow.Width = 1380;
-                mediaWindow.Height = 860;
+                mediaWindow.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
                 mediaPage.RestorePanelDock(MediaSidebarPlacement.Bottom, 280);
                 mediaPage.Grid.SelectedIndex = idxP1;
                 ContextGestures.Settle(mediaWindow);
@@ -528,8 +526,7 @@ public sealed class DockStageMetricsTests
                         (MediaSidebarPlacement.Bottom, 960, 700, 200)
                     })
                     {
-                        readerWindow.Width = winW;
-                        readerWindow.Height = winH;
+                        readerWindow.PlatformImpl!.Resize(new Size(winW, winH), WindowResizeReason.User);
                         archivePage.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
                         {
                             ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
@@ -720,7 +717,7 @@ public sealed class DockStageMetricsTests
 
                 foreach (var (w, h) in new[] { (607, 280), (900, 130) }) // 130 total -> 82 (< 96) stage body below 48 header
                 {
-                    window.Width = w;
+                    BooruReviewTestPlatform.Resize(window, w);
                     sidebar.Height = h;
                     sidebar.SetDockPlacement(atBottom: true, width: w);
                     ContextGestures.Settle(window);
@@ -757,7 +754,7 @@ public sealed class DockStageMetricsTests
                 }
 
                 // Enlarging above thresholds restores horizontal sections automatically because preference stayed intact.
-                window.Width = 1380;
+                BooruReviewTestPlatform.Resize(window, 1380);
                 sidebar.Height = 320;
                 sidebar.SetDockPlacement(atBottom: true, width: 1380);
                 ContextGestures.Settle(window);
@@ -848,7 +845,7 @@ public sealed class DockStageMetricsTests
                 Assert.False(panel.FactsFlyout.IsOpen);
                 Assert.NotSame(dock.Disclosure, pageWindow.FocusManager?.GetFocusedElement());
 
-                pageWindow.Width = 1380;
+                BooruReviewTestPlatform.Resize(pageWindow, 1380);
                 ContextGestures.Settle(pageWindow);
                 Assert.True(panel.HorizontalInfoAvailable);
                 Assert.True(page.ReadMediaView().Find(MediaInfoSections.InfoKey)!.Checked);
@@ -903,7 +900,7 @@ public sealed class DockStageMetricsTests
                 Assert.False(sidebarInArchive.HorizontalInfoAvailable);
                 Assert.False(archivePage.ReadReaderView(new Config()).Find(MediaInfoSections.InfoKey)!.Checked);
 
-                archiveWindow.Width = 1380;
+                BooruReviewTestPlatform.Resize(archiveWindow, 1380);
                 ContextGestures.Settle(archiveWindow);
                 Assert.True(sidebarInArchive.HorizontalInfoAvailable);
                 Assert.True(archivePage.ReadReaderView(new Config()).Find(MediaInfoSections.InfoKey)!.Checked);
@@ -968,11 +965,11 @@ public sealed class DockStageMetricsTests
     private static Rect[] VisibleColumnBounds(MediaInfoSections sections) =>
         sections.Children.OfType<ScrollViewer>().Where(column => column.IsVisible).Select(column => column.Bounds).ToArray();
 
-    private static byte[] PngBytes(int width, int height)
+    private static byte[] PngBytes(int width, int height, SKColor? color = null)
     {
         using SKSurface surface = SKSurface.Create(new SKImageInfo(width, height));
         surface.Canvas.Clear(SKColors.SlateGray);
-        using SKPaint paint = new() { Color = SKColors.LightGray };
+        using SKPaint paint = new() { Color = color ?? SKColors.LightGray };
         surface.Canvas.DrawCircle(width / 2f, height / 2f, Math.Min(width, height) / 4f, paint);
         using SKImage image = surface.Snapshot();
         using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
