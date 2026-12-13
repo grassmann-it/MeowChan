@@ -967,8 +967,8 @@ public partial class SettingsEditor
         if (node is Control control)
         {
             if (IsSettingInput(control)) inputs.Add(control);
-            if (control is HelpButton help && help.Resolve() is { } content)
-                foreach (string paragraph in content.Paragraphs) texts.Add(new TextBlock { Text = paragraph });
+            if (control is HelpButton help && help.Resolve() is { } helpContent)
+                foreach (string paragraph in helpContent.Paragraphs) texts.Add(new TextBlock { Text = paragraph });
             if (control is TextBlock block && !IsStatusText(block) && !string.IsNullOrWhiteSpace(block.Text))
                 texts.Add(block);
             if (firstContentString == null && control is ContentControl content && content.Content is string text && !string.IsNullOrWhiteSpace(text))

@@ -27,6 +27,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     private static readonly (string Property, string LabelKey, string Minimum, string Maximum, string Page)[] Numbers =
     {
         (nameof(Config.ReaderThumbnailWidth), "settings.reader.thumbnailWidth", nameof(SettingsEditor.ReaderThumbnailWidthMinimum), nameof(SettingsEditor.ReaderThumbnailWidthMaximum), "SettingsReadingMediaPage"),
+        (nameof(Config.ReaderOpeningMediaWidth), "settings.reader.openingMediaWidth", nameof(SettingsEditor.ReaderOpeningMediaWidthMinimum), nameof(SettingsEditor.ReaderOpeningMediaWidthMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ArchiveThreadPreviewSize), "settings.archive.threadPreviewSize", nameof(SettingsEditor.ArchiveThreadPreviewSizeMinimum), nameof(SettingsEditor.ArchiveThreadPreviewSizeMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderFoldLines), "settings.reader.foldLines", nameof(SettingsEditor.ReaderFoldLinesMinimum), nameof(SettingsEditor.ReaderFoldLinesMaximum), "SettingsReadingMediaPage"),
         (nameof(Config.ReaderPreviewLines), "settings.reader.previewLines", nameof(SettingsEditor.ReaderPreviewLinesMinimum), nameof(SettingsEditor.ReaderPreviewLinesMaximum), "SettingsReadingMediaPage"),

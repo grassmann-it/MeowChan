@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -930,7 +931,11 @@ public sealed class InspectorMiniReaderHeaderTests
             AssertMissing("InspectorInfoLastCheck");
             AssertMissing("InspectorInfoNextCheck");
             Assert.Equal("Opening post …", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
-            Assert.True(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+            Expander opening = fixture.Find<Expander>("InspectorInfoOpening");
+            Assert.True(opening.IsEffectivelyVisible);
+            Assert.False(opening.IsExpanded);
+            Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+            Assert.Empty(fixture.Find<ScrollViewer>("InspectorInfoBody").GetLogicalDescendants().OfType<InspectorMediaGrid>());
             fixture.Window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
             fixture.Layout();
             fixture.Layout();
@@ -1050,8 +1055,12 @@ public sealed class InspectorMiniReaderHeaderTests
         await page.WaitForReaderViewAsync();
         Assert.Equal("2", page.CurrentReaderPostId);
 
+        Expander opening = fixture.Find<Expander>("InspectorInfoOpening");
+        opening.IsExpanded = true;
+        fixture.Layout();
+        Assert.True(fixture.WindowField<Config>("_config").DownloadsOpeningPostExpanded);
         SelectableTextBlock excerpt = fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt");
-        Assert.Equal(fixture.Find<ScrollViewer>("InspectorInfoBody").Bounds.Height < 120 ? 1 : 4, excerpt.MaxLines);
+        Assert.Equal(fixture.Find<Grid>("InspectorLayout").Bounds.Height < 260 ? 2 : 4, excerpt.MaxLines);
         excerpt.SelectionStart = 0;
         excerpt.SelectionEnd = "Opening".Length;
         Assert.Equal("Opening", excerpt.SelectedText);
@@ -1155,6 +1164,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
         Border source = fixture.Find<Border>("InspectorInfoSourceCard");
         Border quote = fixture.Find<Border>("InspectorInfoExcerptSection");
+        Border metricsCard = fixture.Find<Border>("InspectorInfoLead");
         Control tabs = fixture.Find<Control>("InspectorPreviewHeader");
         Control settings = fixture.Find<Control>("InspectorMediaSettings");
         TabItem infoTab = fixture.Find<TabItem>("InspectorInfoTab");
@@ -1179,34 +1189,36 @@ public sealed class InspectorMiniReaderHeaderTests
                 {
                     fixture.Layout();
                     return quote.IsEffectivelyVisible && quote.IsArrangeValid
-                        && (At(watch).X > At(quote).X) == wide
+                        && (At(watch).X > At(metricsCard).X) == wide
                         && (Math.Abs(layout.Bounds.Width - width) < 0.5);
                 }, $"the arranged Info content at {width} DIP ({(bottom ? "bottom" : "right")} dock)");
                 Assert.Equal(width, layout.Bounds.Width, 0);
 
                 Assert.Equal(tabs.Margin.Left, At(tabs).X, 0);
-                Assert.Equal(infoContent.Margin.Left, At(metrics).X, 0);
+                Assert.Equal(infoContent.Margin.Left, At(metricsCard).X, 0);
                 Assert.Equal(At(tabs).X, At(infoTab).X, 0);
-                Assert.Equal(At(metrics).X, At(quote).X, 0);
-                Assert.Equal(metrics.Bounds.Width, quote.Bounds.Width, 0);
+                Assert.Equal(At(metricsCard).X, At(quote).X, 0);
+                Assert.True(quote.Bounds.Width >= metricsCard.Bounds.Width);
+                Assert.True(At(quote).Y >= At(metrics).Y + metrics.Bounds.Height);
                 Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(postsTab).X, 0);
                 Assert.True(At(mediaTab).X + mediaTab.Bounds.Width <= At(settings).X);
                 Assert.Equal(At(watch).X, At(source).X, 0);
                 Assert.Equal(At(watch).Y + watch.Bounds.Height + 12, At(source).Y, 0);
-                Assert.True(At(metrics).Y + metrics.Bounds.Height <= At(quote).Y);
+
                 if (wide)
                 {
-                    Assert.Equal(At(quote).X + quote.Bounds.Width + 16, At(watch).X, 0);
-                    Assert.Equal(At(metrics).Y, At(watch).Y, 0);
+                    Assert.Equal(At(metricsCard).X + metricsCard.Bounds.Width + 16, At(watch).X, 0);
+                    Assert.Equal(At(metricsCard).Y, At(watch).Y, 0);
                 }
                 else
                 {
                     Assert.Equal(At(quote).X, At(watch).X, 0);
-                    Assert.Equal(At(actions).Y + actions.Bounds.Height + 12, At(watch).Y, 0);
+                    Assert.Equal(At(metricsCard).Y + metricsCard.Bounds.Height + 12, At(watch).Y, 0);
                 }
 
-                Assert.Equal(At(quote).X, At(actions).X, 0);
-                Assert.True(At(quote).Y + quote.Bounds.Height <= At(actions).Y);
+                Assert.Equal(At(metrics).X, At(actions).X, 0);
+                Assert.True(At(metrics).Y + metrics.Bounds.Height <= At(actions).Y);
+                Assert.True(At(actions).Y + actions.Bounds.Height <= At(metricsCard).Y + metricsCard.Bounds.Height);
                 Assert.All(actions.Children, button =>
                 {
                     Assert.True(button.IsEffectivelyVisible);

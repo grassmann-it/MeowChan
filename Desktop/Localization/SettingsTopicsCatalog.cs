@@ -2,7 +2,7 @@ namespace MeowChan.Desktop.Localization;
 
 internal static class SettingsTopicsCatalog
 {
-    internal static readonly (string Key, string En, string De)[] Entries =
+    internal static readonly (string Key, string English, string German)[] Entries =
     [
         ("settings.topic.general", "General", "Allgemein"),
         ("settings.topic.booruTools", "Booru tools", "Booru-Werkzeuge"),
