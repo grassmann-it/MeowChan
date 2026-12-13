@@ -312,6 +312,7 @@ public partial class MainWindow
             config.InspectorSplitPostsPercent = Config.InspectorSplitPostsPercentDefault;
             config.InspectorStageRightPercent = Config.InspectorStageRightPercentDefault;
             config.InspectorStageBottomPercent = Config.InspectorStageBottomPercentDefault;
+            config.DownloadMediaSections = config.DownloadMediaSections.RestoreAutomatic();
         }
 
         // A pending splitter save must not reapply the dimensions that were just reset.
@@ -324,6 +325,7 @@ public partial class MainWindow
         _inspectorStageDragging = false;
         _keepDownloadsDockContent = DownloadsStageOpen || DownloadsSplitInUse;
         ResetGeometry(_config);
+        InspectorMediaStage?.ConfigureStageSections(_config.DownloadMediaSections);
         SetDownloadsDockPlacement(ThreadPreviewPlacement.Auto);
         QueueInspectorContentLayout();
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(ResetGeometry), "downloads.dock.reset");

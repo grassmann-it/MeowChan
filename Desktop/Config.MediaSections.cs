@@ -31,6 +31,9 @@ namespace MeowChan.Desktop.Controls
         internal bool ShowsInfo(bool horizontal) => horizontal ? !HorizontalInfoHidden
             : InfoVisible || AutoExpand == null && UsesAutomaticSections;
 
+        internal MediaSectionPreferences RestoreAutomatic() =>
+            this with { InfoVisible = true, AutoExpand = true, OpenSection = MediaInfoSectionKind.None };
+
         // Gallery keeps independent disclosures. Docks ignore these legacy values.
         public bool TagsExpanded { get; init; }
         public bool PostExpanded { get; init; }

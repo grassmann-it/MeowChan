@@ -200,11 +200,7 @@ public partial class MainWindow
             ToggleDownloadsDetails(focusContent: false);
         else if (row.Id == MediaLayoutMenu.ResetId)
         {
-            if (!_config.DownloadsLayoutLocked)
-            {
-                InspectorMediaStage?.SetAutomaticSections(true);
-                ResetDownloadsDockLayout();
-            }
+            if (!_config.DownloadsLayoutLocked) ResetDownloadsDockLayout();
             if (!IsDownloadsWatcherTab)
                 OpenActions.Start(() => ResetDownloadColumnsAsync(DownloadsViewGrid, _config.WorkspaceMode), "downloads.columns.reset");
         }

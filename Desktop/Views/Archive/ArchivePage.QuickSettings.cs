@@ -252,12 +252,23 @@ public partial class ArchivePage
             config.ReaderMediaSidebarScope = defaults.ReaderMediaSidebarScope;
             config.ReaderMediaSidebarPlacement = defaults.ReaderMediaSidebarPlacement;
             config.ReaderMediaSidebarSide = defaults.ReaderMediaSidebarSide;
-            if (largeReader) config.ReaderLargeThreadListShown = defaults.ReaderLargeThreadListShown;
-            else config.ArchiveThreadListHidden = defaults.ArchiveThreadListHidden;
+            if (largeReader)
+            {
+                config.ReaderLargeThreadListShown = defaults.ReaderLargeThreadListShown;
+                config.ReaderSections = config.ReaderSections.RestoreAutomatic();
+            }
+            else
+            {
+                config.ArchiveThreadListHidden = defaults.ArchiveThreadListHidden;
+                config.ArchiveSections = config.ArchiveSections.RestoreAutomatic();
+            }
             config.ArchiveThreadListRight = defaults.ArchiveThreadListRight;
         });
         if (_ended) return;
-        EnsureMediaSidebar().SetAutomaticSections(true);
+        if (largeReader) ReaderSectionPreferences = (ReaderSectionPreferences ?? new()).RestoreAutomatic();
+        else ArchiveSectionPreferences = (ArchiveSectionPreferences ?? new()).RestoreAutomatic();
+        if (_largeReader == largeReader)
+            _mediaSidebar?.ConfigureStageSections(largeReader ? ReaderSectionPreferences : ArchiveSectionPreferences);
         if (largeReader) ReaderLargeThreadListShownPreference = defaults.ReaderLargeThreadListShown;
         else ArchiveThreadListHiddenPreference = defaults.ArchiveThreadListHidden;
         ArchiveThreadListRightPreference = defaults.ArchiveThreadListRight;

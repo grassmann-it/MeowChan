@@ -287,6 +287,8 @@ internal sealed class MediaInfoSections : Panel
     private bool _useHorizontalPreference;
     private int _visibleMask;
     private double? _automaticHeight;
+    private double _automaticWidth;
+    private int _measuredBodies, _openBodies;
     private bool _automatic, _protected, _loading;
 
     internal MediaInfoSections(params MediaInfoSection[] sections)
@@ -337,7 +339,11 @@ internal sealed class MediaInfoSections : Panel
     internal void ToggleInfo()
     {
         if (_useHorizontalPreference) HorizontalInfoHidden = !HorizontalInfoHidden;
-        else SideInfoVisible = !SideInfoVisible;
+        else
+        {
+            SideInfoVisible = !SideInfoVisible;
+            _automaticHeight = null;
+        }
         PresentSections();
         PreferencesChanged?.Invoke();
     }
@@ -404,27 +410,39 @@ internal sealed class MediaInfoSections : Panel
         }
         double headers = MeasureHeaders(slot.Width, out double threshold);
         if (headers == 0) return;
-        if (_automaticHeight is not { } last || Math.Abs(slot.Height - last) > threshold)
-            _automaticHeight = slot.Height;
-        double remaining = Math.Max(0, Math.Min(slot.Height, _automaticHeight.Value) - headers);
-        foreach (var section in _sections)
+        if (_automaticHeight is not { } last || Math.Abs(slot.Height - last) > threshold || Math.Abs(slot.Width - _automaticWidth) > threshold)
         {
+            _automaticHeight = slot.Height;
+            _automaticWidth = slot.Width;
+            _measuredBodies = _openBodies = 0;
+        }
+        double remaining = Math.Max(0, Math.Min(slot.Height, _automaticHeight.Value) - headers);
+        for (int index = 0; index < _sections.Length; index++)
+        {
+            MediaInfoSection section = _sections[index];
+            int bit = 1 << index;
             bool expand = false;
             double? tagsHeight = null;
-            if (section.CanMeasureAutomatically && remaining > 0)
+            if (section.CanMeasureAutomatically && ((_measuredBodies & bit) == 0 || (_openBodies & bit) != 0))
             {
-                double height = section.MeasureBody(slot.Width);
-                if (height <= remaining)
+                _measuredBodies |= bit;
+                if (remaining > 0)
                 {
-                    expand = true;
-                    remaining -= height;
+                    double height = section.MeasureBody(slot.Width);
+                    if (height <= remaining)
+                    {
+                        expand = true;
+                        remaining -= height;
+                    }
+                    else if (section.FittingTagRowsHeight(slot.Width, remaining) is var rows && rows <= remaining)
+                    {
+                        expand = true;
+                        tagsHeight = rows;
+                        remaining = 0;
+                    }
                 }
-                else if (section.FittingTagRowsHeight(slot.Width, remaining) is var rows && rows <= remaining)
-                {
-                    expand = true;
-                    tagsHeight = rows;
-                    remaining = 0;
-                }
+                if (expand) _openBodies |= bit;
+                else _openBodies &= ~bit;
             }
             section.SetAutomaticBody(true, tagsHeight);
             section.Restore(expand);
