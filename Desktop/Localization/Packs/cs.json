@@ -1800,6 +1800,8 @@
     "detail.infoOpenGallery": "Otevřít galerii",
     "detail.infoExportHtml": "Exportovat HTML…",
     "detail.infoMediaHidden": "Média jsou skryta nastavením profilu obsahu",
+    "detail.infoMetrics": "Přehled",
+    "detail.infoTimes": "Časy",
     "detail.infoSourceTimes": "Zdroj a časy",
     "detail.infoMediaRule": "Pravidlo pro média",
     "detail.infoCheckInterval": "Interval kontrol",

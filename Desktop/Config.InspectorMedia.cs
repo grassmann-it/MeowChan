@@ -104,6 +104,8 @@ public partial class Config
     }
 
     public InspectorDetailTab InspectorStartupTab { get; set; } = InspectorDetailTab.Posts;
+    public bool DownloadsOpeningPostExpanded { get; set; }
+
     public InspectorDetailTab LastInspectorTab { get; set; } = InspectorDetailTab.Posts;
     [JsonConverter(typeof(WatcherInspectorDetailTabConverter))]
     public InspectorDetailTab LastWatcherInspectorTab { get; set; } = InspectorDetailTab.Info;

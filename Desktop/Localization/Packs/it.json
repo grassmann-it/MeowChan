@@ -1774,6 +1774,8 @@
     "detail.infoOpenGallery": "Apri galleria",
     "detail.infoExportHtml": "Esporta HTML…",
     "detail.infoMediaHidden": "Contenuti multimediali nascosti dal profilo dei contenuti",
+    "detail.infoMetrics": "Indicatori",
+    "detail.infoTimes": "Date e orari",
     "detail.infoSourceTimes": "Fonte e date",
     "detail.infoMediaRule": "Regola per i media",
     "detail.infoCheckInterval": "Intervallo di controllo",

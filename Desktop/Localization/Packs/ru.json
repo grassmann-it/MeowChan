@@ -2084,6 +2084,8 @@
     "detail.infoOpenGallery": "Открыть галерею",
     "detail.infoExportHtml": "Экспортировать HTML…",
     "detail.infoMediaHidden": "Медиа скрыты профилем содержимого",
+    "detail.infoMetrics": "Показатели",
+    "detail.infoTimes": "Даты и время",
     "detail.infoSourceTimes": "Источник и время",
     "detail.infoMediaRule": "Правило для медиа",
     "detail.infoCheckInterval": "Интервал проверки",

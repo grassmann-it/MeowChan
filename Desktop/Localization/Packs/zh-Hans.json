@@ -2026,6 +2026,8 @@
     "detail.infoOpenGallery": "打开图库",
     "detail.infoExportHtml": "导出 HTML…",
     "detail.infoMediaHidden": "媒体已被内容配置隐藏",
+    "detail.infoMetrics": "统计",
+    "detail.infoTimes": "时间",
     "detail.infoSourceTimes": "来源与时间",
     "detail.infoMediaRule": "媒体规则",
     "detail.infoCheckInterval": "检查间隔",

@@ -26,16 +26,16 @@ public partial class MainWindow
 
     private void UpdateInspectorInfoSectionsLayout()
     {
-        InspectorInfoSourceCard.IsVisible = InspectorInfoCreated.Parent is Control { IsVisible: true }
-            || InspectorInfoLastPost.Parent is Control { IsVisible: true }
-            || InspectorSourceDetails.IsVisible;
-        InspectorInfoFacts.IsVisible = InspectorInfoWatchCard.IsVisible || InspectorInfoSourceCard.IsVisible;
+        InspectorInfoSourceCard.IsVisible = InspectorSourceDetails.IsVisible;
+        InspectorInfoTimesCard.IsVisible = InspectorInfoCreated.Parent is Control { IsVisible: true }
+            || InspectorInfoLastPost.Parent is Control { IsVisible: true };
+        InspectorInfoFacts.IsVisible = InspectorInfoWatchCard.IsVisible || InspectorInfoSourceCard.IsVisible || InspectorInfoTimesCard.IsVisible;
         InspectorInfoLead.IsVisible = InspectorThreadInfo.IsVisible || InspectorInfoFiltered.IsVisible
-            || InspectorInfoExcerptSection.IsVisible || InspectorInfoActions.IsVisible || InspectorInfoBoardStatus.IsVisible;
+            || InspectorInfoActions.IsVisible || InspectorInfoBoardStatus.IsVisible;
         bool narrow = InspectorLayout.Bounds.Width < InspectorInfoNarrowWidth;
         InspectorInfoBody.Classes.Set("inspector-info-narrow", narrow);
         DownloadsWatcherInspector.Classes.Set("inspector-info-narrow", narrow);
-        InspectorInfoExcerpt.MaxLines = InspectorInfoBody.Bounds.Height < 120 ? 1 : 4;
+        InspectorInfoExcerpt.MaxLines = InspectorLayout.Bounds.Height < 260 ? 2 : 4;
         ArrangeInspectorInfoSections(InspectorInfoSections, InspectorInfoLead, InspectorInfoFacts, InspectorInfoUsesColumns);
         ArrangeInspectorInfoSections(DownloadsWatcherInfoSections, DownloadsWatcherInfoLead, DownloadsWatcherInfoFacts, InspectorInfoUsesColumns);
     }

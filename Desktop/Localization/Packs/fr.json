@@ -2060,6 +2060,8 @@
     "detail.infoOpenGallery": "Ouvrir la galerie",
     "detail.infoExportHtml": "Exporter en HTML…",
     "detail.infoMediaHidden": "Médias masqués par le profil de contenu",
+    "detail.infoMetrics": "Indicateurs",
+    "detail.infoTimes": "Dates et heures",
     "detail.infoSourceTimes": "Source et dates",
     "detail.infoMediaRule": "Règle des médias",
     "detail.infoCheckInterval": "Intervalle de vérification",

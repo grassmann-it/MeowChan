@@ -2026,6 +2026,8 @@
     "detail.infoOpenGallery": "갤러리 열기",
     "detail.infoExportHtml": "HTML 내보내기…",
     "detail.infoMediaHidden": "콘텐츠 프로필로 미디어가 숨겨졌습니다",
+    "detail.infoMetrics": "통계",
+    "detail.infoTimes": "시간",
     "detail.infoSourceTimes": "출처 및 시간",
     "detail.infoMediaRule": "미디어 규칙",
     "detail.infoCheckInterval": "확인 간격",

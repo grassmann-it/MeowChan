@@ -3109,6 +3109,7 @@ namespace MeowChan
                 InspectorPostLimit = InspectorPostLimit,
                 InspectorStartupTab = InspectorStartupTab,
                 LastInspectorTab = LastInspectorTab,
+                DownloadsOpeningPostExpanded = DownloadsOpeningPostExpanded,
                 LastWatcherInspectorTab = LastWatcherInspectorTab,
                 InspectorSplitMode = InspectorSplitMode,
                 InspectorSplitPostsPercent = InspectorSplitPostsPercent,
@@ -3750,6 +3751,7 @@ namespace MeowChan
             InspectorPostLimit = source.InspectorPostLimit;
             InspectorStartupTab = source.InspectorStartupTab;
             LastInspectorTab = source.LastInspectorTab;
+            DownloadsOpeningPostExpanded = source.DownloadsOpeningPostExpanded;
             LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;

@@ -431,6 +431,8 @@ internal static class BuiltInCatalog
         ("detail.infoOpenGallery", "Open gallery", "Galerie öffnen"),
         ("detail.infoExportHtml", "Export HTML…", "HTML exportieren…"),
         ("detail.infoMediaHidden", "Media hidden by the content profile", "Medien durch das Inhaltsprofil ausgeblendet"),
+        ("detail.infoMetrics", "Metrics", "Kennzahlen"),
+        ("detail.infoTimes", "Times", "Zeiten"),
         ("detail.infoSourceTimes", "Source and times", "Quelle und Zeiten"),
         ("detail.infoMediaRule", "Media rule", "Medienregel"),
         ("detail.infoCheckInterval", "Check interval", "Prüfintervall"),

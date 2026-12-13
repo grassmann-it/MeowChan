@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
@@ -32,6 +33,68 @@ public partial class MainWindow
     private ArchivedThreadFacts? _inspectorThreadFacts;
     private double? _inspectorStoredBytes;
     private string? _inspectorOpeningExcerpt;
+    private InspectorThreadInfoKey? _openingPreviewKey;
+    private QuotePreviewMedia? _openingPreviewMedia;
+    private bool _openingPreviewReady;
+
+    private void InitializeInspectorOpeningPreview()
+    {
+        InspectorInfoOpening.IsExpanded = _config.DownloadsOpeningPostExpanded;
+        InspectorInfoOpening.EffectiveViewportChanged += (_, _) => RefreshOpeningPreview();
+        _openingPreviewReady = true;
+    }
+
+    private void OnInspectorOpeningChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_openingPreviewReady || _isClosing || !ReferenceEquals(e.Source, InspectorInfoOpening)) return;
+        bool expanded = InspectorInfoOpening.IsExpanded;
+        if (_config.DownloadsOpeningPostExpanded != expanded)
+        {
+            _config.DownloadsOpeningPostExpanded = expanded;
+            OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsOpeningPostExpanded = expanded),
+                "inspector.opening-preview");
+        }
+        RefreshOpeningPreview();
+    }
+
+    private void RefreshOpeningPreview()
+    {
+        if (_isClosing || !InspectorInfoOpening.IsExpanded || !InspectorInfoOpening.IsEffectivelyVisible
+            || !CanShowInspectorPreviews() || _inspectorThreadInfoKey is not { IncludePosts: true } key
+            || _inspectorThreadInfoRead is not { IsCancellationRequested: false } read)
+        {
+            _openingPreviewKey = null;
+            _openingPreviewMedia?.Clear();
+            InspectorInfoOpeningMedia.IsVisible = false;
+            return;
+        }
+        if (_openingPreviewKey == key) return;
+        _openingPreviewKey = key;
+        OpenActions.Start(() => ReadOpeningPreviewMediaAsync(key, read.Token), "inspector.opening-preview.media");
+    }
+
+    private async Task ReadOpeningPreviewMediaAsync(InspectorThreadInfoKey key, CancellationToken token)
+    {
+        bool Current() => !token.IsCancellationRequested && !_isClosing && _openingPreviewKey == key
+            && _inspectorThreadInfoKey == key && CanShowInspectorPreviews() && InspectorInfoOpening.IsExpanded
+            && InspectorInfoOpening.IsEffectivelyVisible && AllowsInspectorThread(key.Thread.Thread)
+            && CanIncludeInspectorInfoPosts(key.Thread.Thread);
+        ArchivedThreadView? thread = await ReadInspectorArchiveThreadAsync(key.Thread.Thread, token);
+        if (!Current() || thread == null || ArchivePresentation.OpeningPostId(thread) is not { } postId) return;
+        int index = thread.FindPostIndex(postId);
+        if (index < 0) return;
+        CapturedPost post = thread.Posts[index];
+        if (QuotePreviewMediaRules.FirstMedium(post.Attachments) is not { } attachment) return;
+
+        ArchiveAttachmentRow medium = MiniReaderQuoteContent.SavedMedium(thread, post, attachment, InspectorRecentList.PreviewGate,
+            ct => InspectorThreadReads.ReadManifestSetAsync(thread.MediaDirectories, thread.ProfileDirectory,
+                (directory, _, readToken) => MediaAssetReader.OpenForBudgetedPreviewAsync(directory, readToken), ct),
+            allowSavedVersions: true);
+        _openingPreviewMedia ??= new QuotePreviewMedia { Autoplay = false, AllowsMedia = entry => AllowsInspectorThread(entry.Key.Thread) };
+        InspectorInfoOpeningMedia.Content = _openingPreviewMedia.View;
+        InspectorInfoOpeningMedia.IsVisible = true;
+        _openingPreviewMedia.Show(medium, post.Attachments?.Count ?? 0, new Size(80, 80), RenderScaling, ReaderInlineVideoOptions.Default);
+    }
 
     private void RefreshInspectorThreadInfo(ThreadRow? row)
     {
@@ -173,7 +236,8 @@ public partial class MainWindow
         InspectorThreadInfo.IsVisible = InspectorInfoPostsTile.IsVisible || InspectorInfoMediaTile.IsVisible || InspectorInfoStorage.IsVisible;
         InspectorInfoFiltered.IsVisible = row != null && InspectorPostFiltersReady && InspectorPostFilters.AppliesTo(row.Snapshot.Id);
         InspectorInfoExcerpt.Text = _inspectorOpeningExcerpt;
-        InspectorInfoExcerptSection.IsVisible = !string.IsNullOrWhiteSpace(_inspectorOpeningExcerpt);
+        InspectorInfoOpening.IsVisible = facts is { PostCount: > 0 };
+        RefreshOpeningPreview();
         UpdateInspectorInfoSectionsLayout();
     }
 
@@ -379,5 +443,8 @@ public partial class MainWindow
         _inspectorThreadFacts = null;
         _inspectorStoredBytes = null;
         _inspectorOpeningExcerpt = null;
+        _openingPreviewKey = null;
+        _openingPreviewMedia?.Clear();
+        InspectorInfoOpeningMedia.IsVisible = false;
     }
 }

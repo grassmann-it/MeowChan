@@ -2026,6 +2026,8 @@
     "detail.infoOpenGallery": "ギャラリーを開く",
     "detail.infoExportHtml": "HTML をエクスポート…",
     "detail.infoMediaHidden": "コンテンツプロファイルによりメディアが非表示です",
+    "detail.infoMetrics": "件数と容量",
+    "detail.infoTimes": "日時",
     "detail.infoSourceTimes": "ソースと日時",
     "detail.infoMediaRule": "メディアルール",
     "detail.infoCheckInterval": "確認間隔",

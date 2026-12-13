@@ -64,6 +64,7 @@ public partial class MainWindow
         LocalPreviewPolicy privacy = LocalMediaPreviewPrivacy.For(LocalPreviewArea.Downloads);
         _inspectorPrivacyRoot = privacy.AttachTo(InspectorPreviewSlot);
         InspectorQuotePreview.PrivacyPolicy = privacy;
+        InitializeInspectorOpeningPreview();
         ArchivePageHost.PropertyChanged += (_, change) =>
         {
             if (change.Property == ContentControl.ContentProperty && ArchivePageHost.Content is ArchivePage currentArchive)
