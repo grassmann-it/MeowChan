@@ -170,7 +170,9 @@ internal sealed class MediaTagDock : Panel
         _top.Measure(availableSize);
         double chrome = header + _rule.DesiredSize.Height;
         _editor.Measure(new Size(availableSize.Width, Math.Max(0, availableSize.Height - chrome)));
-        return new Size(availableSize.Width, chrome + _editor.DesiredSize.Height);
+        double width = double.IsFinite(availableSize.Width) ? availableSize.Width
+            : Math.Max(_head.DesiredSize.Width, _editor.DesiredSize.Width);
+        return new Size(width, chrome + _editor.DesiredSize.Height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
