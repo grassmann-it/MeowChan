@@ -473,6 +473,7 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
+            _mountedCategory = SettingsInterfacePage;
             BandwidthInput.RejectDraft = (text, rate) => Config.IsBandwidthRoundedToZero(text, rate) ||
                 !Config.TryConvertBandwidthMiB(rate, out _);
             _videoAutoplayInput = VideoAutoplayFieldLabel.FindLogicalAncestorOfType<Grid>()?.Children.OfType<ToggleSwitch>().FirstOrDefault();
