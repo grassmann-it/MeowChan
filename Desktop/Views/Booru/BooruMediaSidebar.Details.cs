@@ -408,13 +408,14 @@ internal sealed partial class BooruMediaSidebar
 
     private void UpdateTagsVisibility()
     {
-        _tagsSection.IsVisible = _row is not null && _presentation.Treatment != BooruPreviewTreatment.Hide;
-        bool showTags = TagsOpen && _tagsSection.IsVisible && _presentation.IsPictureExposed;
+        bool showSection = _row is not null && _presentation.Treatment != BooruPreviewTreatment.Hide;
+        bool showTags = TagsOpen && showSection && _presentation.IsPictureExposed;
         if (!showTags && (Tags.IsKeyboardFocusWithin || TagFilter.IsKeyboardFocusWithin))
         {
-            if (_tagsSection.IsVisible) TagsHeader.Focus();
+            if (showSection) TagsHeader.Focus();
             else Close.Focus();
         }
+        _tagsSection.IsVisible = showSection;
         Tags.IsVisible = showTags;
         if (!_presentation.IsPictureExposed) Tags.Content = null;
         TagFilter.IsVisible = Tags.IsVisible && _row?.Post.Tags.Length >= TagFilterThreshold;

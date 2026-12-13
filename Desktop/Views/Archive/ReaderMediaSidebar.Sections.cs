@@ -224,7 +224,12 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout?.InvalidateMeasure();
         if (_keepInlineEditor)
         {
-            if (_tagLineProtected != !IsPictureVisiblyExposed) PresentTagLine();
+            bool covered = !IsPictureVisiblyExposed;
+            if (_tagLineProtected != covered)
+            {
+                PresentTagLine();
+                if (covered) InvalidateTagEditor();
+            }
             UpdateBottomTags();
         }
         if (_sections == null) return;

@@ -94,8 +94,7 @@ public sealed class DownloadsLocalPreviewPrivacyTests
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.False(Masked(FirstTile()));
-            var firstContainer = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
-            string originalName = Assert.IsType<string>(AutomationProperties.GetName(firstContainer));
+            Assert.NotEqual(originalName, AutomationProperties.GetName(Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0))));
             Assert.True(Masked(stage.Picture));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
         }

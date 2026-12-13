@@ -577,6 +577,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         TagQueueKey? focused = FocusedResultKey();
         TagQueueKey[] selected = carry ?? SelectedKeys();
         TagQueueKey? lead = carry != null ? carryLead : Lead?.Key;
+        bool hadRows = _rows.Count > 0;
         _rendering = true;
         try
         {
@@ -627,6 +628,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         AutomationProperties.SetHelpText(_filter, filter);
         _header.InvalidateMetrics();
         bool empty = _rows.Count == 0;
+        if (hadRows != !empty && _panelAtBottom) ApplyPanelLayout();
         _emptyState.IsVisible = empty && _queueWork.Loaded && _queueWork.ErrorText == null;
         _list.IsVisible = !empty && _viewMode == TaggingViewMode.List;
         _grid.IsVisible = !empty && _viewMode == TaggingViewMode.Grid;

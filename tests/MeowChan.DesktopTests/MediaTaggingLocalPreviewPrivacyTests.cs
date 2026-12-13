@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -8,6 +9,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Updates;
@@ -154,6 +156,97 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             entry => entry.Id == "mediaPrivacy.session").Checked);
         Assert.All(page.GetVisualDescendants().OfType<TaggingThumbnail>().Where(tile => tile.HasPicture),
             tile => Assert.False(IsMasked(tile)));
+    });
+
+    [Fact]
+    public void PrivacyWithdrawsAnInlineTagLoadBeforeItCanPublish() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        TagQueueItem item = (await CreateQueueItems(fixture.Path))[0];
+        var subject = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(item.ToLibraryEntry()));
+        LocalMediaOccurrenceId occurrence = new(Guid.NewGuid());
+        LocalMediaRevision revision = new(new LocalMediaRevisionId(Guid.NewGuid()), item.AssetId, item.Length, item.Sha256);
+        LocalMediaTagTarget assignedTo = new(occurrence, revision.Id);
+        LocalMediaRegistry registry = new([new LocalMediaOccurrence(occurrence, subject.Observation.Locator, [revision])]);
+        PrivateTagDefinition[] tags = Enumerable.Range(1, 72).Select(index =>
+        {
+            Assert.True(PrivateTagName.TryCreate($"private fixture {index:D2}", out var name, out _));
+            return new PrivateTagDefinition(new TagId(Guid.NewGuid()), name!);
+        }).ToArray();
+        PrivateTagStoreSnapshot snapshot = new(1, string.Empty, tags, [], [], registry,
+            tags.Select(tag => new PrivateLocalMediaTagAssignment(tag.Id, assignedTo)));
+        var loaded = new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, snapshot, null);
+
+        using LocalPreviewScope scope = new();
+        ReaderMediaSidebar sidebar = new(keepInlineEditor: true);
+        MediaStageBar bar = sidebar.AttachStageBar("TaggingStage", rate: false, favorite: false, fileOnly: true);
+        sidebar.SetDockPlacement(true, 1356);
+        using IDisposable attachment = scope.For(LocalPreviewArea.Tagging).AttachTo(sidebar);
+        using Bitmap picture = Thumbnail();
+        Window window = new() { Content = sidebar, Width = 1356, Height = 328 };
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        var services = new MediaSelectionTagServices(() =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                started.TrySetResult();
+                release.Task.GetAwaiter().GetResult();
+                returned.TrySetResult();
+            }
+            return loaded;
+        }, (_, _, _, _) => throw new InvalidOperationException(), (_, _, _, _, _) => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            sidebar.Describe("1", item.Name, string.Empty, true, mediumKey: "tag-privacy");
+            sidebar.SetImageVerification(true);
+            sidebar.BindLocalPicture(new(default, BooruPreviewTreatment.Show, () => true));
+            sidebar.SetTags(tags.Select(tag => tag.Name.Display).ToArray(), null);
+            sidebar.ShowPicture(picture, _ => { }, false, 1356, 328, "tag-privacy", picture.PixelSize);
+            sidebar.SetBottomTagTarget(subject, services);
+            await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            ContextGestures.Settle(window);
+            Rect before = bar.Bounds;
+
+            scope.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
+            release.TrySetResult();
+            await returned.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            ContextGestures.Settle(window);
+            Assert.Equal(before, bar.Bounds);
+            Assert.Empty(sidebar.GetVisualDescendants().OfType<QuickTagSurface>());
+            AssertNoPrivateTags();
+
+            scope.Apply(new Config());
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                return sidebar.GetVisualDescendants().OfType<QuickTagSurface>().Any();
+            }, "the current Tagging editor after exposing the preview");
+            scope.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
+            ContextGestures.Settle(window);
+            Assert.Empty(sidebar.GetVisualDescendants().OfType<QuickTagSurface>());
+            AssertNoPrivateTags();
+        }
+        finally
+        {
+            release.TrySetResult();
+            window.Close();
+        }
+
+        void AssertNoPrivateTags()
+        {
+            foreach (Control control in sidebar.GetVisualDescendants().OfType<Control>())
+            {
+                string metadata = string.Join(" ", AutomationProperties.GetName(control),
+                    AutomationProperties.GetHelpText(control), ToolTip.GetTip(control) as string, (control as TextBlock)?.Text);
+                Assert.DoesNotContain("private fixture", metadata);
+            }
+        }
     });
 
     [Theory]
