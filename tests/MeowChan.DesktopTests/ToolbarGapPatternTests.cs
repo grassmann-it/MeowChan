@@ -164,8 +164,13 @@ public sealed class ToolbarGapPatternTests
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(plain).Background));
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(toggle).Background));
             Assert.Equal(Colors.Transparent, ColorOf(split.Background));
-            Assert.Equal(Token("Workspace.Accent"), ColorOf(Presenter(toolbarToggle).BorderBrush));
+            Assert.Equal(Colors.Transparent, ColorOf(Presenter(toolbarToggle).BorderBrush));
             Assert.Equal(Token("Workspace.ToolbarToggleSurface"), ColorOf(Presenter(toolbarToggle).Background));
+            var toolbarToggleState = (IPseudoClasses)toolbarToggle.Classes;
+            toolbarToggleState.Set(":pointerover", true);
+            Assert.Equal(Token("Workspace.Accent"), ColorOf(Presenter(toolbarToggle).BorderBrush));
+            toolbarToggleState.Set(":pointerover", false);
+            Assert.Equal(Colors.Transparent, ColorOf(Presenter(toolbarToggle).BorderBrush));
             Assert.True(segment.CornerRadius.TopLeft > 0);
             Assert.Equal(0, segment.CornerRadius.TopRight);
             Assert.Equal(0, segment.CornerRadius.BottomRight);

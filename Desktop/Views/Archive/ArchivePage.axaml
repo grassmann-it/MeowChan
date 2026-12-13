@@ -1040,7 +1040,7 @@
                             </Style>
                             <Style Selector="ToggleButton.find-option:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.find-pill:checked /template/ ContentPresenter#PART_ContentPresenter">
                                 <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
                                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
                             </Style>
