@@ -141,7 +141,7 @@ public sealed class ArchiveReaderLightModeContrastTests
             Assert.True(ContrastRules.Contrast(cardEdge, overlay) > 1.1, $"{name}: CardEdge must separate cards from Overlay.");
         }
 
-        Assert.Equal(19, checkedPalettes);
+        Assert.Equal(18, checkedPalettes);
     });
 
     [Fact]

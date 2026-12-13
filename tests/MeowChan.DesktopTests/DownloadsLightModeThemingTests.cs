@@ -104,7 +104,7 @@ public sealed class DownloadsLightModeThemingTests
             }
         }
 
-        Assert.Equal(19, palettesChecked);
+        Assert.Equal(18, palettesChecked);
     }
 
     [Fact]

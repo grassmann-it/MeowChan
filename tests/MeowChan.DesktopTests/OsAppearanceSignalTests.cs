@@ -145,6 +145,7 @@ public sealed class OsAppearanceSignalTests
         host.ApplyOverrides(saved);
         ThemePalette baseline = host.Current(ThemeTokenTheme.Dark)!;
         ThemePalette? sepia = host.Current(ThemePreference.SepiaVariant);
+        ThemePalette soft = host.Current(ThemePreference.DarkSoftVariant)!;
 
         Assert.True(host.NeedsApply(saved, osColor));
         Assert.True(host.ApplyOverrides(saved, osColor).Changed);
@@ -153,7 +154,11 @@ public sealed class OsAppearanceSignalTests
         Assert.Equal(osColor, dark.Colors[accent]);
         Assert.NotEqual(baseline.Colors["Workspace.AccentHover"], dark.Colors["Workspace.AccentHover"]);
         ThemePalette activeSepia = host.Current(ThemePreference.SepiaVariant)!;
-        Assert.NotEqual(sepia!.Colors[accent], activeSepia.Colors[accent]);
+        Assert.Equal(sepia!.Colors[accent], activeSepia.Colors[accent]);
+        ThemePalette activeSoft = host.Current(ThemePreference.DarkSoftVariant)!;
+        Assert.Equal(osColor, activeSoft.Colors[accent]);
+        Assert.NotEqual(soft.Colors[accent], activeSoft.Colors[accent]);
+        Assert.Equal(soft.Colors["Workspace.Background"], activeSoft.Colors["Workspace.Background"]);
         Assert.Equal(sepia.Colors["Workspace.Background"], activeSepia.Colors["Workspace.Background"]);
         Assert.True(ContrastRules.Contrast(ThemeColorMath.Format(activeSepia.Colors["Workspace.OnAccent"]),
             ThemeColorMath.Format(activeSepia.Colors[accent])) >= 4.5);

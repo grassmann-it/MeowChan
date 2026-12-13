@@ -60,7 +60,7 @@ public sealed class LightModeCoreContrastTests
                 $"{name} failed semantic WCAG AA checks:\n" + string.Join("\n", failures.Select(f =>
                     $"  {f.Rule.Foreground} on {f.Rule.Background} = {f.Ratio:0.00}:1 (needs {f.Rule.Minimum:0.0}:1)")));
         }
-        Assert.Equal(19, count);
+        Assert.Equal(18, count);
     }
 
     [Fact]

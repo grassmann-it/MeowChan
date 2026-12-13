@@ -193,7 +193,7 @@ public sealed class BooruLightModeThemingTests
                 $"{name}: selected tag chip Text on ChipSelectedFill < 4.5:1.");
         }
 
-        Assert.Equal(19, paletteCount);
+        Assert.Equal(18, paletteCount);
     });
 
     [Fact]

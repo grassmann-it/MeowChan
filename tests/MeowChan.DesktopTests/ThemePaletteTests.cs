@@ -214,7 +214,8 @@ public sealed class ThemePaletteTests
         Assert.Equal("#2E7D32", ThemePalette.Hex(Green));
         Assert.Equal("#662E7D32", ThemePalette.Hex(ThemePalette.WithAlpha(Green, ThemePalette.PreviewAlpha)));
         Assert.Equal(102, ThemePalette.PreviewAlpha); // 40 %
-        Assert.Equal("#73000000", ThemePalette.Hex(Base(ThemeTokenTheme.Dark).Colors["Workspace.Scrim"]));
+        Assert.Equal("#66000000", ThemePalette.Hex(Base(ThemeTokenTheme.Dark).Colors["Workspace.Scrim"]));
+        Assert.Equal("#73000000", ThemePalette.Hex(WorkspaceThemePresets.BuildDarkSoft(Base(ThemeTokenTheme.Dark)).Colors["Workspace.Scrim"]));
     }
 
     [Fact]

@@ -62,7 +62,7 @@ public sealed class LightModeMediaContrastTests
             Assert.True(ratio >= minimum,
                 $"{name}: StampBadge Workspace.OnAccent ({onAccent}) on Workspace.Accent ({accent}) = {ratio:0.00}:1 (< {minimum:0.0}:1).");
         }
-        Assert.Equal(19, checkedPalettes);
+        Assert.Equal(18, checkedPalettes);
 
         BooruComponentDispatcher.Run(() =>
         {
@@ -129,7 +129,7 @@ public sealed class LightModeMediaContrastTests
                     $"{name}: A-B loop range ({top}) on {surfaceKey} ({surface}) -> {composite} = {ratio:0.00}:1 (< 3.0:1).");
             }
         }
-        Assert.Equal(19, checkedPalettes);
+        Assert.Equal(18, checkedPalettes);
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public sealed class LightModeMediaContrastTests
                 }
             }
         }
-        Assert.Equal(19, checkedPalettes);
+        Assert.Equal(18, checkedPalettes);
     }
 
     [Fact]
