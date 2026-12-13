@@ -4344,6 +4344,7 @@ namespace MeowChan
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
+            InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight };
             MinimizeToTray = source.MinimizeToTray;

@@ -604,8 +604,8 @@ public partial class MainWindow
         MediaInfoSection facts = new(MediaInfoSectionKind.File, "media.fact.file");
         facts.Restore(_inspectorStageFactsExpanded);
         facts.ExpandedChanged = open => _inspectorStageFactsExpanded = open;
-        facts.Present(() => ReaderMediaSidebar.BuildFileFacts(dimensions, entry.Asset.Length, null,
-            entry.Attachment?.ExpectedSize, hash: entry.Asset.Sha256));
+        facts.Present(() => ReaderMediaSidebar.BuildDockFileFacts(dimensions, entry.Asset.Length, entry.Asset.PreviewFileName,
+            entry.Asset.Path, TimestampText.Detail(entry.Post?.PostedAt)));
         content.Children.Add(facts);
         string[]? tags = MediaTagSubjects.Of(entry) is { } subject ? _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject)
             .Select(tag => tag.Name.Display).ToArray() : null;
