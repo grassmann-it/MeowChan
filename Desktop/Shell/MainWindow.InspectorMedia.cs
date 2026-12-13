@@ -411,6 +411,8 @@ public partial class MainWindow
     {
         bool compact = InspectorCompactContent;
         UpdateInspectorMediaLayout();
+        InspectorPostFilterBar.Settings = _config.DownloadsPostsLayout;
+        InspectorRecentList.SetPostsLayout(_config.DownloadsPostsLayout);
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorProblemsBody.Classes.Set("compact-contents", compact);
         Panel retryHost = compact ? InspectorTabProblemActions : InspectorProblemBodyActions;

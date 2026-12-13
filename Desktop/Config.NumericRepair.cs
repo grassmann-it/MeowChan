@@ -441,6 +441,19 @@ public partial class Config
         [nameof(MeowChan.Desktop.Theming.PersonalAppearance.ReaderLineHeightPercent)] = new(MeowChan.Desktop.Theming.PersonalAppearance.ReaderLineHeightPercentMinimum, MeowChan.Desktop.Theming.PersonalAppearance.ReaderLineHeightPercentMaximum, Nullable: true),
     };
 
+    private static readonly Dictionary<string, NumericRange> DownloadsPostsNumericRanges = new(StringComparer.Ordinal)
+    {
+        [nameof(DownloadsPostsLayoutSettings.ShortPostMaxChars)] = new(DownloadsPostsLayoutSettings.ShortPostMaxCharsMinimum, DownloadsPostsLayoutSettings.ShortPostMaxCharsMaximum),
+        [nameof(DownloadsPostsLayoutSettings.ShortPostMaxLines)] = new(DownloadsPostsLayoutSettings.ShortPostMaxLinesMinimum, DownloadsPostsLayoutSettings.ShortPostMaxLinesMaximum),
+        [nameof(DownloadsPostsLayoutSettings.SidePostTextMinWidth)] = new(DownloadsPostsLayoutSettings.SidePostTextMinWidthMinimum, DownloadsPostsLayoutSettings.SidePostTextMinWidthMaximum),
+        [nameof(DownloadsPostsLayoutSettings.SideReplyMinWidth)] = new(DownloadsPostsLayoutSettings.SideReplyMinWidthMinimum, DownloadsPostsLayoutSettings.SideReplyMinWidthMaximum),
+        [nameof(DownloadsPostsLayoutSettings.SideReplyMaxWidth)] = new(DownloadsPostsLayoutSettings.SideReplyMaxWidthMinimum, DownloadsPostsLayoutSettings.SideReplyMaxWidthMaximum),
+        [nameof(DownloadsPostsLayoutSettings.ReplyPreviewMaxLines)] = new(DownloadsPostsLayoutSettings.ReplyPreviewMaxLinesMinimum, DownloadsPostsLayoutSettings.ReplyPreviewMaxLinesMaximum),
+        [nameof(DownloadsPostsLayoutSettings.InitialVisibleReplies)] = new(DownloadsPostsLayoutSettings.InitialVisibleRepliesMinimum, DownloadsPostsLayoutSettings.InitialVisibleRepliesMaximum),
+        [nameof(DownloadsPostsLayoutSettings.FilterActionLabelsWidth)] = new(DownloadsPostsLayoutSettings.FilterActionLabelsWidthMinimum, DownloadsPostsLayoutSettings.FilterActionLabelsWidthMaximum),
+        [nameof(DownloadsPostsLayoutSettings.FilterSearchMinWidth)] = new(DownloadsPostsLayoutSettings.FilterSearchMinWidthMinimum, DownloadsPostsLayoutSettings.FilterSearchMinWidthMaximum),
+    };
+
     private sealed record SettingsNumericRepair(string Original, string Corrected, string[] Values, bool IsCorrupt);
 
     private SettingsNumericRepair? _numericRepair;
@@ -525,6 +538,28 @@ public partial class Config
                 if (PersonalNumericRanges.TryGetValue(property.Name, out NumericRange range)
                     && TryCorrect(range, property.Value, out JsonNode? value))
                     Set(Result()[nameof(PersonalAppearance)]!.AsObject(), property.Name, value, nameof(PersonalAppearance) + ".");
+        }
+
+        if (root.TryGetProperty(nameof(DownloadsPostsLayout), out JsonElement postsLayout) && postsLayout.ValueKind == JsonValueKind.Object)
+        {
+            const string prefix = nameof(DownloadsPostsLayout) + ".";
+            JsonObject Defaults() => NumericDefaults.Value[nameof(DownloadsPostsLayout)]!.AsObject();
+            foreach (JsonProperty property in postsLayout.EnumerateObject())
+                if (DownloadsPostsNumericRanges.TryGetValue(property.Name, out NumericRange range)
+                    && TryCorrect(range, property.Value, out JsonNode? value))
+                    Set(Result()[nameof(DownloadsPostsLayout)]!.AsObject(), property.Name, value ?? Defaults()[property.Name]?.DeepClone(), prefix);
+
+            int ReadPostsInt(string key, int fallback)
+            {
+                if (changes.TryGetValue(prefix + key, out string? replacement)) return int.Parse(replacement, CultureInfo.InvariantCulture);
+                if (postsLayout.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number))
+                    return number;
+                return fallback;
+            }
+            int minReply = ReadPostsInt(nameof(DownloadsPostsLayoutSettings.SideReplyMinWidth), DownloadsPostsLayoutSettings.SideReplyMinWidthDefault);
+            int maxReply = ReadPostsInt(nameof(DownloadsPostsLayoutSettings.SideReplyMaxWidth), DownloadsPostsLayoutSettings.SideReplyMaxWidthDefault);
+            if (maxReply < minReply)
+                Set(Result()[nameof(DownloadsPostsLayout)]!.AsObject(), nameof(DownloadsPostsLayoutSettings.SideReplyMaxWidth), JsonValue.Create((long)minReply), prefix);
         }
 
         void RepairColumnNumbers(JsonElement source, Func<JsonObject> target, string prefix)

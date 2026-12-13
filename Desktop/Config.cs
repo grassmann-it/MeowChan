@@ -3174,6 +3174,7 @@ namespace MeowChan
                 DownloadsOpeningPostExpanded = DownloadsOpeningPostExpanded,
                 DownloadsOpeningPostChoice = DownloadsOpeningPostChoice,
                 DownloadsInfoLayout = DownloadsInfoLayout,
+                DownloadsPostsLayout = DownloadsPostsLayout,
                 InspectorPostsWithMedia = InspectorPostsWithMedia,
                 LastWatcherInspectorTab = LastWatcherInspectorTab,
                 InspectorSplitMode = InspectorSplitMode,
@@ -3848,6 +3849,7 @@ namespace MeowChan
             DownloadsOpeningPostExpanded = source.DownloadsOpeningPostExpanded;
             DownloadsOpeningPostChoice = source.DownloadsOpeningPostChoice;
             DownloadsInfoLayout = source.DownloadsInfoLayout;
+            DownloadsPostsLayout = source.DownloadsPostsLayout;
             InspectorPostsWithMedia = source.InspectorPostsWithMedia;
             LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
@@ -4372,6 +4374,7 @@ namespace MeowChan
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             DownloadsInfoLayout = source.DownloadsInfoLayout;
+            DownloadsPostsLayout = source.DownloadsPostsLayout;
             TagDock = TagDock with
             {
                 FlyoutWidth = source.TagDock.FlyoutWidth,

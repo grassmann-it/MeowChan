@@ -776,6 +776,7 @@ public static class SettingsTransfer
             BooruGalleryTileInfo = source.BooruGalleryTileInfo,
             DownloadsOpeningPostChoice = source.DownloadsOpeningPostChoice,
             DownloadsInfoLayout = source.DownloadsInfoLayout,
+            DownloadsPostsLayout = source.DownloadsPostsLayout,
             InspectorPostsWithMedia = source.InspectorPostsWithMedia,
             BooruDetailSections = source.BooruDetailSections,
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth,

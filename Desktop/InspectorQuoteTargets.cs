@@ -26,6 +26,7 @@ internal sealed record InspectorReplyRef(string Id, string Label)
     internal string Posted { get; init; } = string.Empty;
     internal string PostedFull { get; init; } = string.Empty;
     internal string Excerpt { get; init; } = string.Empty;
+    internal string FullText { get; init; } = string.Empty;
     internal bool ExcerptShortened { get; init; }
 }
 
@@ -33,6 +34,7 @@ internal sealed record InspectorReplyRef(string Id, string Label)
 internal sealed record InspectorReplyList(IReadOnlyList<InspectorReplyRef> Shown, int More)
 {
     internal static InspectorReplyList Empty { get; } = new([], 0);
+    internal int TotalCount => Shown.Count + More;
 }
 
 internal static class InspectorQuoteTargets
@@ -67,12 +69,14 @@ internal static class InspectorQuoteTargets
             var post = thread.Posts[source];
             string text = InspectorPostProjection.VisibleText(post.Html, spoilers).Trim();
             string excerpt = ArchivePage.ShortenText(text, 3, 384);
+            string fullText = text.Length <= 4096 ? text : text[..4096] + "…";
             shown.Add(new(post.PostId, ">>" + post.PostId)
             {
                 Metadata = post.Author ?? string.Empty,
                 Posted = ReaderDateText.Summary(post.PostedAt, dateStyle, openingAt, now),
                 PostedFull = ReaderDateText.PostedFull(post.PostedAt),
                 Excerpt = excerpt,
+                FullText = fullText,
                 ExcerptShortened = !string.Equals(text, excerpt, StringComparison.Ordinal)
             });
         }

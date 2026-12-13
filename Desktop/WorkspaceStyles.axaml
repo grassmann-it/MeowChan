@@ -2461,6 +2461,116 @@
     <Style Selector="ToggleButton.filter-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.filter-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.filter-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
+    <!-- D51: Flat, square filter bar for Downloads -> Posts (Astra design: 2 DIP accent underline, quiet tabular counts, frameless ghost actions). -->
+    <Style Selector="Border.posts-filter-bar-host">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E2}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Subtle}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Band}" />
+        <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Secondary}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0,0,0,2" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0,0,0,2" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.posts-filter-segment:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Primary}" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment:checked /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.posts-filter-segment:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.posts-filter-segment:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Primary}" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment TextBlock.posts-filter-label">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Secondary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment:pointerover TextBlock.posts-filter-label,
+                     ToggleButton.posts-filter-segment:checked TextBlock.posts-filter-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Primary}" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment TextBlock.posts-filter-count">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Secondary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment:disabled,
+                     ToggleButton.posts-filter-segment:pointerover:disabled,
+                     ToggleButton.posts-filter-segment:pressed:disabled,
+                     ToggleButton.posts-filter-segment:checked:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="ToggleButton.posts-filter-segment:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.posts-filter-segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.posts-toolbar-action">
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Normal}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button.inspector-reply-toggle">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Secondary}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.inspector-reply-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Primary}" />
+    </Style>
+    <Style Selector="Button.inspector-reply-more">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.inspector-reply-more:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <!-- A status badge that also carries a filter (shortcuts window: the conflict count): no button frame of its own, the badge inside is the
          look; hover tints it, checked (filter on) draws an accent ring around it. -->
     <Style Selector="ToggleButton.status-toggle">

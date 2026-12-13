@@ -338,7 +338,7 @@
                     <Setter Property="Padding" Value="{StaticResource Downloads.PostInset}" />
                 </Style>
                 <Style Selector="Button.inspector-reply-row">
-                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
                 </Style>
                 <Style Selector="Button.inspector-reply-row:pointerover, ListBoxItem:selected Button.inspector-reply-row">
                     <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
@@ -1295,22 +1295,23 @@
                                     <TextBlock x:Name="InspectorPostNotice" Margin="12,4" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
                                     <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="0,0,*" IsVisible="False">
-                                        <Grid x:Name="InspectorPostListHost" Grid.Row="2" RowDefinitions="Auto,Auto,*,Auto">
-                                            <Grid x:Name="InspectorPostFilterBar" Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="4" Margin="12,4">
-                                                <ToggleButton x:Name="InspectorPostsAll" Classes="toolbar-toggle" />
-                                                <ToggleButton x:Name="InspectorPostsWithMedia" Grid.Column="1" Classes="toolbar-toggle" />
-                                                <controls:SearchBox x:Name="InspectorPostsSearch" Grid.Column="2" MinWidth="0" />
-                                                <Button x:Name="InspectorPostsReader" Grid.Column="3" Classes="subtle" />
-                                                <Button x:Name="InspectorPostsGallery" Grid.Column="4" Classes="subtle" />
-                                            </Grid>
+                                        <Grid x:Name="InspectorPostListHost" Grid.Row="2" RowDefinitions="Auto,Auto,*">
+                                            <Border x:Name="InspectorPostFilterHost" Grid.Row="1" Classes="posts-filter-bar-host">
+                                                <controls:InspectorPostFilterBar x:Name="InspectorPostFilterBar">
+                                                    <StackPanel x:Name="InspectorPostsFilterGroup" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                                                        <ToggleButton x:Name="InspectorPostsAll" Classes="posts-filter-segment" />
+                                                        <ToggleButton x:Name="InspectorPostsWithMedia" Classes="posts-filter-segment" />
+                                                    </StackPanel>
+                                                    <controls:SearchBox x:Name="InspectorPostsSearch" MinWidth="0" Height="32" />
+                                                    <StackPanel x:Name="InspectorPostsActions" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                        <Button x:Name="InspectorPostsReader" Classes="ghost posts-toolbar-action" />
+                                                        <Button x:Name="InspectorPostsGallery" Classes="ghost posts-toolbar-action" />
+                                                    </StackPanel>
+                                                </controls:InspectorPostFilterBar>
+                                            </Border>
                                             <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="2" Classes="inspector-recent-posts downloads-posts"
                                                      KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                                            <StackPanel x:Name="InspectorPostFooter" Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right"
-                                                        Spacing="8" Margin="12,4">
-                                                <Button x:Name="InspectorPostFooterReader" Classes="localized subtle" Tag="detail.openRecentPost" />
-                                                <Button x:Name="InspectorPostFooterGallery" Classes="localized subtle" Tag="detail.infoOpenGallery" />
-                                            </StackPanel>
                                         </Grid>
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Row="1" Orientation="Horizontal" ResizeDirection="Rows"
                                                                  DrawHandleOnly="True" Background="Transparent"
