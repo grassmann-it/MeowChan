@@ -272,6 +272,7 @@ public sealed partial class MediaPage
         // Leave the active page-level Escape step to OnPageEscape or the grid.
         if (!dock.OwnsPostSource(source) && (_focusMode || _exportAllAsk.IsVisible || _queueAsk.IsVisible || _stampRequest != null))
             return false;
+        if (_panel?.UsingAutomaticSections == true && !dock.OwnsPostSource(source)) return false;
         if (dock.IsExpanded && dock.Replies.FoldReply()) { e.Handled = true; return true; }
         if (dock.IsExpanded && CanTogglePanelPost) { e.Handled = true; TogglePanelPost(); return true; }
         // A collapsed post must not consume Escape from the picture in the tunnel.
