@@ -13,13 +13,18 @@ public partial class MainWindow
 
     private void OnInspectorInfoSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (!e.WidthChanged && !e.HeightChanged || _inspectorInfoLayoutQueued) return;
+        if (e.WidthChanged || e.HeightChanged) QueueInspectorInfoLayout();
+    }
+
+    private void QueueInspectorInfoLayout()
+    {
+        if (_isClosing || _inspectorInfoLayoutQueued) return;
         _inspectorInfoLayoutQueued = true;
-        // Apply the current dimensions after layout, including an intervening change of dock placement.
+        // A post-filter refresh can run during measure. Move the cells and replace their definitions after that pass.
         Dispatcher.UIThread.Post(() =>
         {
             _inspectorInfoLayoutQueued = false;
-            if (!_isClosing) UpdateInspectorInfoSectionsLayout();
+            if (!_isClosing) ArrangeInspectorInfoLayout();
         }, DispatcherPriority.Background);
     }
 
@@ -34,6 +39,11 @@ public partial class MainWindow
         InspectorInfoFacts.IsVisible = InspectorInfoWatchCard.IsVisible || InspectorInfoSourceCard.IsVisible || InspectorInfoTimesCard.IsVisible;
         InspectorInfoLead.IsVisible = InspectorThreadInfo.IsVisible || InspectorInfoFiltered.IsVisible
             || InspectorInfoActions.IsVisible || InspectorInfoBoardStatus.IsVisible;
+        QueueInspectorInfoLayout();
+    }
+
+    private void ArrangeInspectorInfoLayout()
+    {
         bool narrow = InspectorLayout.Bounds.Width < InspectorInfoNarrowWidth;
         InspectorInfoBody.Classes.Set("inspector-info-narrow", narrow);
         DownloadsWatcherInspector.Classes.Set("inspector-info-narrow", narrow);
