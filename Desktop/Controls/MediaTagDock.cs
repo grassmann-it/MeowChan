@@ -38,7 +38,8 @@ internal sealed class MediaTagDock : Panel
         ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Border _rule = new() { Classes = { "thread-dock-rule" }, Height = 1, IsVisible = false, IsHitTestVisible = false };
-    private readonly ScrollViewer _editor;
+    private readonly ScrollViewer _editor, _summaryViewport;
+    private int _previewRows;
     private readonly TextBlock _notice = new() { IsVisible = false, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     internal WrapPanel Decisions { get; } = new()
     {
@@ -71,8 +72,13 @@ internal sealed class MediaTagDock : Panel
             Requested?.Invoke(e.Key == Key.Right);
             e.Handled = true;
         };
-        Grid row = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { Header, _summary } };
-        Grid.SetColumn(_summary, 1);
+        _summaryViewport = new ScrollViewer
+        {
+            Content = _summary, VerticalAlignment = VerticalAlignment.Center, Focusable = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        Grid row = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { Header, _summaryViewport } };
+        Grid.SetColumn(_summaryViewport, 1);
         _head.Margin = new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space4);
         _head.Children.AddRange([Decisions, row]);
         StackPanel editor = new() { Spacing = WorkspaceMetrics.Space4, Children = { EditorHost, _notice },
@@ -87,11 +93,13 @@ internal sealed class MediaTagDock : Panel
         Children.AddRange([_head, _rule, _editor]);
     }
 
-    internal void Present(IReadOnlyList<string>? tags, string? blocked, bool exposed)
+    internal void Present(IReadOnlyList<string>? tags, string? blocked, bool exposed, int previewRows = 2)
     {
-        bool changed = !ReferenceEquals(_tags, tags) || _blocked != blocked;
+        bool changed = !ReferenceEquals(_tags, tags) || _blocked != blocked || _previewRows != previewRows;
         _tags = tags;
         _blocked = blocked;
+        _previewRows = previewRows;
+        _summaryViewport.MaxHeight = previewRows * QuickTagSurface.SuggestionRowHeight;
         if (changed) Localize();
         if (!exposed)
         {
@@ -110,7 +118,7 @@ internal sealed class MediaTagDock : Panel
         _summary.Children.Clear();
         if (_tags is not { Count: > 0 } tags) return;
         // The caption carries the count. The first assignments preview the current target in the collapsed row.
-        int count = Math.Min(tags.Count, 2);
+        int count = Math.Min(tags.Count, _previewRows);
         for (int i = 0; i < count; ++i)
         {
             Border chip = WorkspaceChips.CreateBadge("MediaTagDockAssignment", tags[i], compact: true);
@@ -133,7 +141,7 @@ internal sealed class MediaTagDock : Panel
     {
         if (!expanded && _editor.IsKeyboardFocusWithin && Header.IsEffectivelyVisible) Header.Focus(WorkspaceFocusInput.Current);
         BottomDockDisclosure.Show(Header, _rule, _editor, expanded);
-        _summary.IsVisible = !expanded;
+        _summaryViewport.IsVisible = !expanded && _summary.Children.Count > 0;
     }
 
     internal double MeasureHeader(double width)

@@ -28,7 +28,11 @@ internal sealed partial class ReaderMediaSidebar
         _tagDock.Localize();
     }
 
-    internal void RefreshTagDockLayout() => _sectionLayout?.InvalidateMeasure();
+    internal void RefreshTagDockLayout()
+    {
+        PresentSideTagDock();
+        _sectionLayout?.ResetTagDockFit();
+    }
 
     private bool SideTagDockActive => _tagDock != null && !_isBottomDock;
     private bool CompactTagDockActive => SideTagDockActive || _horizontalMediaTagEdit;
@@ -57,7 +61,7 @@ internal sealed partial class ReaderMediaSidebar
             _tagDock.Present(null, null, false);
             return;
         }
-        _tagDock.Present(_tags, _tagsBlocked, true);
+        _tagDock.Present(_tags, _tagsBlocked, true, TagDockPreferences.ReadOnlyTagRows);
     }
 
     private void OnTagDockRequested(bool open)

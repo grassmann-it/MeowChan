@@ -70,6 +70,13 @@ public sealed class GalleryPanelPresentationTests
                     p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
                 Button[] pair = actions.Children.OfType<Button>().ToArray();
                 Assert.Equal(new[] { "GalleryReadPost", "GalleryPostTagsEdit" }, pair.Select(button => button.Name));
+                Control[] content = viewer.SidePanel.GetVisualDescendants().OfType<Control>()
+                    .Where(control => control.IsEffectivelyVisible && control.Name is
+                        ("GalleryPostDecisionSection" or "GalleryPostFileFacts" or "MediaSectionPost" or "GalleryPostTags")).ToArray();
+                Assert.Equal(new[] { "GalleryPostDecisionSection", "GalleryPostFileFacts", "MediaSectionPost", "GalleryPostTags" },
+                    content.Select(control => control.Name));
+                Assert.DoesNotContain(viewer.SidePanel.GetVisualDescendants().OfType<QuickTagSurface>(), editor => editor.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("gallery.post.tags.tagMedia"), pair[1].Content);
                 double rowWidth = actions.Bounds.Width;
                 bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
                 if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
