@@ -260,14 +260,19 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             _accepting = false;
             followUp = _followUp;
         }
-        await _stop.CancelAsync().ConfigureAwait(false);
         try
         {
+            await _stop.CancelAsync().ConfigureAwait(false);
             if (followUp != null) await followUp.ConfigureAwait(false);
         }
         finally
         {
             await _operation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            lock (_lifetime)
+            {
+                _activeFollowUp?.Dispose();
+                _activeFollowUp = null;
+            }
             _operation.Dispose();
             _stop.Dispose();
         }
@@ -289,18 +294,20 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     internal async Task FollowUpOnceAsync()
     {
         CancellationTokenSource pause;
+        CancellationToken pauseToken;
         Task<StorageRelocationStatus> operation;
         lock (_lifetime)
         {
-            if (!_accepting || _operation.CurrentCount == 0 ||
+            if (!_accepting || _activeFollowUp != null || _operation.CurrentCount == 0 ||
                 Volatile.Read(ref _status)?.State != StorageRelocationState.WaitingForTransfers) return;
             // Publish the pause handle and take the operation slot together.
             _activeFollowUp = pause = new();
+            pauseToken = pause.Token;
             operation = RunAsync((journal, admission, token) => journal is { State: StorageRelocationState.WaitingForTransfers }
-                ? Process(journal, admission, token) : RequireJournal(journal), pause.Token, background: true);
+                ? Process(journal, admission, token) : RequireJournal(journal), pauseToken, background: true);
         }
         try { await operation.ConfigureAwait(false); }
-        catch (OperationCanceledException) when (pause.IsCancellationRequested) { } // Paused before admission.
+        catch (OperationCanceledException) when (pauseToken.IsCancellationRequested) { } // Paused before admission.
         catch (Exception error) when (!_stop.IsCancellationRequested && error is not OutOfMemoryException)
         {
             // Admission may be temporarily reserved, or even the blocked checkpoint may be unwritable.
@@ -308,8 +315,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }
         finally
         {
-            lock (_lifetime) _activeFollowUp = null;
-            pause.Dispose();
+            lock (_lifetime)
+            {
+                if (ReferenceEquals(_activeFollowUp, pause))
+                {
+                    _activeFollowUp.Dispose();
+                    _activeFollowUp = null;
+                }
+            }
         }
     }
 
