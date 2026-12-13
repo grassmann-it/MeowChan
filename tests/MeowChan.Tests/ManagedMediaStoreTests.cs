@@ -289,6 +289,7 @@ public sealed class ManagedMediaStoreTests
         ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = temp.Path,
         };
         start.ArgumentList.Add("vstest");
         start.ArgumentList.Add(typeof(ManagedMediaStoreTests).Assembly.Location);

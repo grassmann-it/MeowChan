@@ -696,6 +696,7 @@ internal sealed class CoreProcessProbe(Type testClass, string childMethod, TimeS
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
+            WorkingDirectory = Root,
             RedirectStandardError = true
         };
         start.ArgumentList.Add("vstest"); // Use the existing assembly without restore or build.
