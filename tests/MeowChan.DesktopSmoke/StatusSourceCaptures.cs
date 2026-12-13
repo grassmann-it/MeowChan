@@ -58,11 +58,12 @@ internal static class StatusSourceCaptures
             Require(window.ShowStatistics(), "Could not open statistics.");
             var page = (StatisticsPage)window.StatisticsPageHost.Content!;
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - width) <= 1
+                && Math.Abs(window.ClientSize.Height - height) <= 1
                 && page.RowsGrid.IsEffectivelyVisible && page.Rows.Any(row => row.Key == "e926" && row.Errors == "4"));
             page.Apply(snapshot);
-            page.RowsGrid.BringIntoView();
             window.UpdateLayout();
 
+            ScrollViewer scroll = page.FindControl<ScrollViewer>("StatisticsScroll")!;
             ToggleButton inactive = page.FindControl<ToggleButton>("InactiveSourcesToggle")!;
             IEnumerable<StatisticsRow> visible = page.RowsGrid.ItemsSource!.Cast<StatisticsRow>();
             Require(inactive.IsEffectivelyVisible && inactive.IsChecked != true
@@ -73,13 +74,18 @@ internal static class StatusSourceCaptures
             Require(page.RowsGrid.Columns.All(column => column.Header is TextBlock header
                 && Equals(ToolTip.GetTip(header), header.Text) && header.Bounds.Height >= header.DesiredSize.Height - 1),
                 "A column header was clipped or lacks its full label.");
-            if (output != null) Program.CaptureWindow(window, $"D12-nachher-{width}.png", output);
+            if (output != null)
+            {
+                scroll.ScrollToEnd();
+                Program.CaptureWindow(window, $"D12-nachher-{width}.png", output);
+            }
             inactive.IsChecked = true;
             Require(visible.Count(row => idleSources.Contains(row.Key)) == idleSources.Length && visible.Last().IsTotal,
                 "Opening the idle rows lost sources or the total.");
             if (output != null)
             {
-                inactive.BringIntoView();
+                window.UpdateLayout();
+                scroll.ScrollToEnd();
                 Program.CaptureWindow(window, $"D12-nachher-inaktiv-offen-{width}.png", output);
             }
             inactive.IsChecked = false;
