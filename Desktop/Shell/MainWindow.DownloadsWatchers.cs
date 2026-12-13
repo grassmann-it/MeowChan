@@ -994,6 +994,12 @@ public partial class MainWindow
         };
     }
 
+    private bool DownloadsWatcherHasNoLatestLocal(WatcherSource source, BooruWatcherRowView row) =>
+        _downloadsWatcherDetails is { Findings: { } findings } details
+        && ReferenceEquals(details.Owner, source) && details.Key.WatcherId == row.WatcherId
+        && ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter)
+        && details.FindingsRevision == source.Model.FindingsRevision && findings.LatestLocal is null;
+
     private string? DownloadsWatcherActionProblem(WatcherSource source, BooruWatcherRowView row, WatcherAction action)
     {
         if (action is WatcherAction.OpenBooru or WatcherAction.OpenPost)
@@ -1001,12 +1007,7 @@ public partial class MainWindow
         if (action == WatcherAction.OpenLatestLocal)
         {
             if (DownloadsWatcherContentProblem() is { } problem) return problem;
-            if (_downloadsWatcherDetails is { Findings: { } findings } details
-                && ReferenceEquals(details.Owner, source) && details.Key.WatcherId == row.WatcherId
-                && ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter)
-                && details.FindingsRevision == source.Model.FindingsRevision && findings.LatestLocal is null)
-                return Texts.T("downloads.watcher.noLatestLocal");
-            return null;
+            return DownloadsWatcherHasNoLatestLocal(source, row) ? Texts.T("downloads.watcher.noLatestLocal") : null;
         }
         if (action == WatcherAction.Remove)
         {
@@ -1112,7 +1113,7 @@ public partial class MainWindow
         if (!ActionLabelRow.OnRow(DownloadsWatcherPause) && DownloadsWatcherActionProblem(source, row, pause) is null) yield return pause;
         if (!ActionLabelRow.OnRow(DownloadsWatcherOpenBooru) && DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru) is null)
             yield return WatcherAction.OpenBooru;
-        if (!ActionLabelRow.OnRow(DownloadsWatcherOpenLatestLocal))
+        if (!ActionLabelRow.OnRow(DownloadsWatcherOpenLatestLocal) || DownloadsWatcherHasNoLatestLocal(source, row))
             yield return WatcherAction.OpenLatestLocal;
         if (!row.ConfirmingRemoval
             && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)

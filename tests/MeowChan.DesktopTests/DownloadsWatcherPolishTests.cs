@@ -919,6 +919,7 @@ public sealed class DownloadsWatcherPolishTests
             Button more = window.FindControl<Button>("InspectorMoreActions")!;
             Click(window, more);
             ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+            CheckLatestDisabled(menu);
             string[] actions = menu.Items.OfType<MenuItem>().Select(item => (string)item.Tag!).ToArray();
             Assert.Contains("downloads.watcher.pauseForOneHour", actions);
             Assert.Contains("downloads.watcher.pauseUntilTomorrow", actions);
@@ -933,12 +934,9 @@ public sealed class DownloadsWatcherPolishTests
             watchers.SelectedIndex = 1;
             Assert.False(menu.IsOpen);
             BooruReviewTestPlatform.Resize(window, 550);
-            await BooruTestSupport.WaitAsync(() => !latest.IsEnabled && !ActionLabelRow.OnRow(latest),
-                "the latest saved file action moved to overflow");
             Assert.True(more.Focus(NavigationMethod.Tab));
             Press(window, Key.Enter, PhysicalKey.Enter);
             ContextMenu pausedMenu = Assert.IsType<ContextMenu>(more.ContextMenu);
-            CheckLatestDisabled(pausedMenu);
             Assert.Equal("watch.remove", pausedMenu.Items.OfType<MenuItem>().Last().Tag);
 
             void CheckLatestDisabled(ContextMenu current)
@@ -946,7 +944,7 @@ public sealed class DownloadsWatcherPolishTests
                 var item = Assert.Single(current.Items.OfType<MenuItem>(),
                     item => Equals(item.Tag, "downloads.watcher.openLatestLocal"));
                 Assert.False(item.IsEnabled);
-                Assert.Equal(noLatest, ToolTip.GetTip(item));
+                Assert.Equal(Texts.T("downloads.watcher.openLatestLocal") + " · " + noLatest, ToolTip.GetTip(item));
                 Assert.True(ToolTip.GetShowOnDisabled(item));
             }
         });
