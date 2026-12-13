@@ -1805,7 +1805,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 probe.DetachedFromVisualTree += (_, _) => detachCount++;
                 panel.FrameArea.Children.Add(probe);
 
-                panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true);
+                panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true, mediumKey: panel.DescribedMediumKey);
                 Assert.True(panel.Open.Focus(NavigationMethod.Tab));
                 Assert.True(panel.IsKeyboardFocusWithin);
 
@@ -1902,7 +1902,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     if (width == 360) Assert.False(panel.UsesHorizontalContentLayout);
                     if (expectBottom && width >= 640)
                     {
-                        panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true);
+                        panel.Describe("No. 1", "clip-1.mp4", "1920×1080", canOpen: true, mediumKey: panel.DescribedMediumKey);
                         Settle(window, width, 900);
                         Assert.True(panel.UsesHorizontalContentLayout);
                         Assert.True(panel.Details.IsVisible);

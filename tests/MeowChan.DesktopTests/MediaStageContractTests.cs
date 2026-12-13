@@ -616,6 +616,8 @@ public sealed class MediaStageContractTests
                 foreach (bool? preference in new bool?[] { null, false, true })
                 {
                     page.RestorePanelPost(preference);
+                    if (preference == true)
+                        await BooruTestSupport.WaitAsync(() => dock.Replies.Opening is not null, $"the expanded post at {edge}");
                     ContextGestures.Settle(window);
                     Assert.Same(panel, page.Panel);
                     Assert.Same(dock, page.PostDock);
@@ -691,6 +693,16 @@ public sealed class MediaStageContractTests
                         $"{state}: picture {picture} must be inside stage {card}");
                     double fitted = Math.Min(card.Width / pictureWidth, card.Height / pictureHeight);
                     if (!video) fitted = Math.Min(1, fitted);
+                    if (!video)
+                    {
+                        // A wider dock requests a larger picture without removing the current decode.
+                        await BooruTestSupport.WaitAsync(() =>
+                        {
+                            window.UpdateLayout();
+                            picture = Bounds(panel.Picture, panel);
+                            return Math.Abs(picture.Width - pictureWidth * fitted) <= 2;
+                        }, $"the picture fit at {state}");
+                    }
                     Assert.InRange(picture.Width, pictureWidth * fitted - 2, pictureWidth * fitted + 2);
                     Assert.InRange(picture.Height, pictureHeight * fitted - 2, pictureHeight * fitted + 2);
                     Assert.InRange(picture.Center.X, card.Center.X - 1.5, card.Center.X + 1.5);
