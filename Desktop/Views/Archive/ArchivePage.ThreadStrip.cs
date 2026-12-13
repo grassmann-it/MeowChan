@@ -569,9 +569,9 @@ public partial class ArchivePage
             parts.Add(Texts.T(spec.CaptureEnabled.Value ? "archive.captureEnabled" : "archive.captureDisabled"));
         if (spec.HasPosts.HasValue)
             parts.Add(Texts.T(spec.HasPosts.Value ? "archive.withPosts" : "archive.withoutPosts"));
-        if (spec.WorkFilter != ArchiveWorkFilter.All)
+        if (spec.WorkFilter != MeowChan.Archive.ArchiveWorkFilter.All)
             parts.Add(Texts.T(new[] { "gallery.allWork", "gallery.watching", "gallery.followup", "gallery.intervention", "gallery.completed", "gallery.stopped" }[WorkIndex(spec.WorkFilter)]));
-        if (spec.Scope != ArchiveSearchScope.AllPosts)
+        if (spec.Scope != MeowChan.Archive.ArchiveSearchScope.AllPosts)
             parts.Add(TextScopeLabel(spec.Scope));
         if (spec.DateRange is { } date)
             parts.Add(Texts.T("archive.dateChip", TimestampText.Date(date.StartDate) ?? "…", TimestampText.Date(date.EndDate) ?? "…", date.TimeZoneId));
