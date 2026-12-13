@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Input;
@@ -73,19 +74,23 @@ public sealed partial class TaggingPage
 
     private ViewFlyoutModel ReadTaggingView()
     {
-        EnsureTaggingPanel();
+        ReaderMediaSidebar sidebar = EnsureTaggingPanel();
         LayoutMenuModel dock = _taggingDock!.Menu();
         string panel = Texts.T("media.layout.panel");
+        List<ViewRow> shows = [ViewRow.Switch(new(LayoutMenuRowKind.Toggle, PanelViewId, panel)
+        {
+            Checked = _panelEnabled,
+            DisabledReason = _tagBusy ? Texts.T("view.taggingBusy") : null
+        })];
+        if (sidebar.CanConfigureAutomaticSections)
+        {
+            shows.Add(ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                { Checked = sidebar.InfoVisible, IconKey = "info" }));
+            shows.Add(ViewRow.Switch(MediaInfoSections.AutomaticRow(sidebar.AutomaticSections)));
+        }
         return new(
         [
-            new("view.show",
-            [
-                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, PanelViewId, panel)
-                {
-                    Checked = _panelEnabled,
-                    DisabledReason = _tagBusy ? Texts.T("view.taggingBusy") : null
-                })
-            ]),
+            new("view.show", shows),
             new("view.arrange", [ViewFlyout.Placement(panel, dock), ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)]),
             new("view.rows",
             [
@@ -103,12 +108,15 @@ public sealed partial class TaggingPage
         switch (row.Id)
         {
             case PanelViewId: TogglePanel(); break;
+            case MediaInfoSections.InfoKey: EnsureTaggingPanel().ToggleInfoPanel(); break;
+            case MediaInfoSections.AutomaticKey: EnsureTaggingPanel().SetAutomaticSections(!row.Checked); break;
             case PreviewColumnId: TogglePreviewColumn(); break;
             case MediaLayoutMenu.ResetId:
                 SetPreviewColumnVisible(true);
                 if (!_panelEnabled) TogglePanel();
                 ApplyPanelPlacement(MediaSidebarPlacement.Auto);
                 ApplyPanelDockHeight(Config.TaggingPanelDockHeightDefault);
+                EnsureTaggingPanel().SetAutomaticSections(true);
                 break;
             default: _taggingDock?.Apply(row); break;
         }

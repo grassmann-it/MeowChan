@@ -54,14 +54,16 @@ internal sealed class MediaStageBar : Panel
     private Button? _colorButton;
     private MediaInfoSections? _details;
     private Action? _toggleDetails;
+    private Func<bool>? _canConfigureAutomaticSections;
     private Ellipse? _labelDot;
     private Ellipse? _compactLabelDot;
     private TextBlock? _tagCount, _colorCaption;
 
-    internal void AttachDetails(MediaInfoSections sections, Action? toggle = null)
+    internal void AttachDetails(MediaInfoSections sections, Action? toggle = null, Func<bool>? canConfigureAutomatic = null)
     {
         _details = sections;
         _toggleDetails = toggle ?? sections.ToggleInfo;
+        _canConfigureAutomaticSections = canConfigureAutomatic;
         if (RateAndTag is { } tags) AddTagIndicator(tags);
     }
 
@@ -605,17 +607,19 @@ internal sealed class MediaStageBar : Panel
             };
             items.Add(item);
         }
-        if (_details != null)
+        if (_details != null && (Parent is not MediaStageLayout { SideOnlySections: true, Horizontal: true }))
         {
             bool infoChecked = Parent is MediaStageLayout layout ? layout.InfoChecked : _details.InfoVisible;
             MenuItem info = new()
             {
                 Tag = MediaInfoSections.InfoKey, Header = Texts.T(MediaInfoSections.InfoKey),
                 ToggleType = MenuItemToggleType.CheckBox, IsChecked = infoChecked,
+                Classes = { "menu-choice-icon" },
                 Icon = CommandBindings.NamedIcon("info")
             };
             info.Click += (_, _) => { if (current()) _toggleDetails?.Invoke(); };
             items.Add(info);
+            if (_canConfigureAutomaticSections?.Invoke() == true) items.Add(_details.AutomaticMenuItem(current));
         }
         return items;
     }

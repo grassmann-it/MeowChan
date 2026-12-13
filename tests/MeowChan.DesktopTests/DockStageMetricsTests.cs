@@ -105,12 +105,13 @@ public sealed class DockStageMetricsTests
             Assert.True(saved.HorizontalInfoHidden);
             stage.Horizontal = false;
             sidebar.ToggleInfoPanel();
-            Assert.True(saved.InfoVisible);
+            Assert.False(saved.InfoVisible);
+            Assert.True(saved.UsesAutomaticSections);
             Assert.True(saved.HorizontalInfoHidden);
 
             var posts = new ReaderMediaSidebar();
             posts.ConfigureStageSections(old.DownloadPostSections);
-            var postsStage = posts.PlaceStageSections(new Border(), new MediaStageBar("Posts"), horizontalInfo: false);
+            var postsStage = posts.PlaceStageSections(new Border(), new MediaStageBar("Posts"), allowAutomatic: false);
             postsStage.Horizontal = true;
             postsStage.Obscured = false;
             ReaderMediaSidebarLayoutTests.Layout(postsStage, new Size(1380, 292));
@@ -922,6 +923,7 @@ public sealed class DockStageMetricsTests
             Texts.SetLanguage("en");
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ReaderMediaSidebar sidebar = new();
+            sidebar.ConfigureStageSections(new() { AutoExpand = false });
             MediaStageBar bar = sidebar.AttachStageBar("VerticalFocusBar", sections: true);
             MediaStageLayout stage = Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageLayout>());
             Window window = new() { Content = sidebar, Width = 420, Height = 820, Classes = { MotionPolicy.OffClass } };

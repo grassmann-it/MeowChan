@@ -10,6 +10,7 @@ namespace MeowChan
         public MediaSectionPreferences ReaderSections { get; set; } = new();
         public MediaSectionPreferences DownloadPostSections { get; set; } = new();
         public MediaSectionPreferences DownloadMediaSections { get; set; } = new();
+        public MediaSectionPreferences TaggingSections { get; set; } = new();
         public MediaSectionPreferences GallerySections { get; set; } = MediaSectionPreferences.GalleryDefaults;
     }
 }
@@ -23,8 +24,12 @@ namespace MeowChan.Desktop.Controls
         public bool InfoVisible { get; init; }
         public bool HorizontalInfoHidden { get; init; }
         public MediaInfoSectionKind OpenSection { get; init; }
+        public bool? AutoExpand { get; init; }
 
-        internal bool ShowsInfo(bool horizontal) => horizontal ? !HorizontalInfoHidden : InfoVisible;
+        // Older profiles only recorded a choice once the panel or a disclosure was used.
+        internal bool UsesAutomaticSections => AutoExpand ?? (!InfoVisible && OpenSection == MediaInfoSectionKind.None);
+        internal bool ShowsInfo(bool horizontal) => horizontal ? !HorizontalInfoHidden
+            : InfoVisible || AutoExpand == null && UsesAutomaticSections;
 
         // Gallery keeps independent disclosures. Docks ignore these legacy values.
         public bool TagsExpanded { get; init; }

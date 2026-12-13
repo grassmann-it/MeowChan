@@ -66,7 +66,7 @@ public partial class MainWindow
                 && !InspectorSplitMedia.CanExposeStageSections)
                 e.Handled = FocusInspectorPreviewTabs();
         };
-        InspectorSplitPane.Children.Add(InspectorSplitMedia.PlaceStageSections(InspectorSplitMedia, _inspectorSplitBar));
+        InspectorSplitPane.Children.Add(InspectorSplitMedia.PlaceStageSections(InspectorSplitMedia, _inspectorSplitBar, allowAutomatic: false));
         ConfigureInspectorSections(InspectorSplitMedia, posts: true);
     }
 

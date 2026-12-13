@@ -118,6 +118,8 @@ public partial class MainWindow
             ]),
             new("view.arrange", [ViewFlyout.Placement(details, dock), ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)])
         ];
+        if (InspectorInfoTarget is { CanConfigureAutomaticSections: true } target)
+            groups[0] = groups[0] with { Rows = [.. groups[0].Rows, ViewRow.Switch(MediaInfoSections.AutomaticRow(target.AutomaticSections))] };
         if (!IsDownloadsWatcherTab)
             groups.Add(new("view.rows",
             [
@@ -193,11 +195,16 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized || _isClosing || _selectedPage != WorkspacePage.Downloads || !row.Enabled) return;
         if (row.Id == MediaInfoSections.InfoKey) { InspectorInfoTarget?.ToggleInfoPanel(); return; }
+        if (row.Id == MediaInfoSections.AutomaticKey) { InspectorInfoTarget?.SetAutomaticSections(!row.Checked); return; }
         if (row.Id == DownloadsDetailsViewId)
             ToggleDownloadsDetails(focusContent: false);
         else if (row.Id == MediaLayoutMenu.ResetId)
         {
-            if (!_config.DownloadsLayoutLocked) ResetDownloadsDockLayout();
+            if (!_config.DownloadsLayoutLocked)
+            {
+                InspectorMediaStage?.SetAutomaticSections(true);
+                ResetDownloadsDockLayout();
+            }
             if (!IsDownloadsWatcherTab)
                 OpenActions.Start(() => ResetDownloadColumnsAsync(DownloadsViewGrid, _config.WorkspaceMode), "downloads.columns.reset");
         }

@@ -33,22 +33,40 @@ internal sealed partial class ReaderMediaSidebar
     private (string Dimensions, long? Bytes, TimeSpan? Duration, long? SourceBytes)? _sectionFacts;
     private bool _sectionWasExposed;
     private LocalPreviewScope? _sectionPrivacy;
+    private bool _allowAutomaticSections;
 
     internal MediaInfoSection CreatePostSection() => new(MediaInfoSectionKind.Post, "media.sections.post");
 
-    private MediaInfoSections CreateStageSections(MediaInfoSection? post)
+    private MediaInfoSections CreateStageSections(MediaInfoSection? post, bool fileOnly)
     {
-        _tagsSection = new(MediaInfoSectionKind.Tags, "media.sections.tags");
         _fileSection = new(MediaInfoSectionKind.File, "media.fact.file");
-        _sections = post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
+        _tagsSection = fileOnly ? null : new(MediaInfoSectionKind.Tags, "media.sections.tags");
+        _sections = _tagsSection == null ? new(_fileSection)
+            : post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
         foreach (MediaInfoSection section in _sections.Sections)
+        {
             section.ExpandedChanged = expanded => _sections.Select(section, expanded);
+            if (_allowAutomaticSections)
+            {
+                var menu = new ContextMenu();
+                menu.Opening += (_, e) =>
+                {
+                    if (!CanConfigureAutomaticSections) { e.Cancel = true; return; }
+                    menu.Items.Clear();
+                    menu.Items.Add(_sections.AutomaticMenuItem(() => CanConfigureAutomaticSections));
+                };
+                section.Header.ContextMenu = menu;
+            }
+        }
         _sections.PreferencesChanged = () =>
         {
             _sectionPreferences = _sectionPreferences with
             {
-                InfoVisible = _sections.SideInfoVisible, HorizontalInfoHidden = _sections.HorizontalInfoHidden,
-                OpenSection = _sections.OpenSection
+                InfoVisible = _sections.UsesHorizontalPreference ? _sectionPreferences.InfoVisible : _sections.SideInfoVisible,
+                HorizontalInfoHidden = _sections.HorizontalInfoHidden,
+                OpenSection = _sections.OpenSection,
+                AutoExpand = _allowAutomaticSections && !_sections.UsesHorizontalPreference
+                    ? _sections.SideAutomatic : _sectionPreferences.AutoExpand
             };
             _saveSections?.Invoke(_sectionPreferences);
         };
@@ -57,15 +75,17 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null,
-        bool horizontalInfo = false)
+        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true)
     {
         _horizontalStageInfo = horizontalInfo;
+        _allowAutomaticSections = allowAutomatic;
         _sectionBar = bar;
-        var sections = CreateStageSections(post);
-        bar.AttachDetails(sections, ToggleInfoPanel);
+        var sections = CreateStageSections(post, fileOnly);
+        bar.AttachDetails(sections, ToggleInfoPanel, () => CanConfigureAutomaticSections);
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
-            Horizontal = _isBottomDock, PictureAspect = SideStageAspect, TransportVisible = () => _videoRow.IsVisible
+            SideOnlySections = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
+            TransportVisible = () => _videoRow.IsVisible
         };
         _sectionLayout.PictureWidthChanged = width =>
         {
@@ -111,11 +131,17 @@ internal sealed partial class ReaderMediaSidebar
     private void ApplySectionPreferences()
     {
         if (_sectionLayout != null) _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
-        _sections?.Restore(_sectionPreferences.InfoVisible, _sectionPreferences.OpenSection, _sectionPreferences.HorizontalInfoHidden);
+        _sections?.Restore(_allowAutomaticSections ? _sectionPreferences.ShowsInfo(false) : _sectionPreferences.InfoVisible,
+            _sectionPreferences.OpenSection, _sectionPreferences.HorizontalInfoHidden,
+            automatic: _allowAutomaticSections && _sectionPreferences.UsesAutomaticSections);
     }
 
     private bool _horizontalStageInfo;
     internal bool HorizontalInfoAvailable => _sectionLayout?.HorizontalInfoAvailable == true;
+    internal bool CanConfigureAutomaticSections => _allowAutomaticSections && !_isBottomDock;
+    internal bool AutomaticSections => _sections?.SideAutomatic ?? _sectionPreferences.UsesAutomaticSections;
+    internal bool UsingAutomaticSections => !_isBottomDock && _sections?.UsingAutomatic == true;
+    internal void SetAutomaticSections(bool enabled) => _sections?.SetAutomatic(enabled);
     internal bool InfoVisible => _sectionLayout != null
         ? _sectionLayout.InfoChecked
         : _sections?.InfoVisible ?? _sectionPreferences.InfoVisible;
@@ -236,9 +262,9 @@ internal sealed partial class ReaderMediaSidebar
             _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
         }
         if (tagsCurrent)
-            _tagsSection!.Present(_buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
+            _tagsSection?.Present(_buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
         else
-            _tagsSection!.Clear();
+            _tagsSection?.Clear();
         TimeSpan? duration = _videoDuration;
         if (duration == null && _bottomVideoEntry is { } video && VideoPosterCache.TryGetInfo(video.Asset, out var cached)
             && cached.DurationMs > 0 && cached.DurationMs <= TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond)
@@ -254,6 +280,7 @@ internal sealed partial class ReaderMediaSidebar
             _sectionWasExposed = true;
             _sectionExposure?.Invoke(true);
         }
+        _sectionLayout?.InvalidateMeasure();
     }
 
     private void ClearStageSectionContent()
@@ -284,7 +311,11 @@ internal sealed partial class ReaderMediaSidebar
         WrapPanel row = new() { ItemSpacing = 6, LineSpacing = 6 };
         if (names is { Count: > 0 })
             foreach (string name in names)
-                row.Children.Add(WorkspaceChips.CreateBadge("MediaSectionTagBadge", name, compact: true));
+            {
+                Border badge = WorkspaceChips.CreateBadge("MediaSectionTagBadge", name, compact: true);
+                if (badge.Child is TextBlock label) label.TextWrapping = TextWrapping.Wrap;
+                row.Children.Add(badge);
+            }
         else
             row.Children.Add(new TextBlock { Text = blocked ?? Texts.T("tags.quick.assigned.empty"),
                 Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });

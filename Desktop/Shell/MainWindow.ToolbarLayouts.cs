@@ -41,6 +41,8 @@ public partial class MainWindow
             InspectorSplitMedia?.ConfigureStageSections(_config.DownloadPostSections);
         if (imported.Contains(nameof(Config.DownloadMediaSections)))
             InspectorMediaStage?.ConfigureStageSections(_config.DownloadMediaSections);
+        if (imported.Contains(nameof(Config.TaggingSections)))
+            _taggingPage?.RestorePanelSections(_config.TaggingSections);
         if (_archivePage is { } archive)
         {
             if (imported.Contains(nameof(Config.ArchiveSections)))

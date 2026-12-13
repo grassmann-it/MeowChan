@@ -732,6 +732,7 @@
     "media.fact.author": "投稿者",
     "media.fact.dimensions": "画像寸法",
     "media.sections.info": "情報パネル",
+    "media.sections.automatic": "セクションを自動的に展開",
     "media.sections.tags": "タグ",
     "media.sections.post": "投稿",
     "media.sections.disclosure": "折りたたむ、または展開する",

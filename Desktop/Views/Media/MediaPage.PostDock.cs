@@ -32,6 +32,8 @@ public sealed partial class MediaPage
     private (ArchivePostId Id, long Revision)? _postTarget;
     private CancellationTokenSource? _postCountRead;
     private int? _postCount;
+    private string? _postText;
+    private MediaPostCapture? _postCapture;
     private Button? _stageOccurrences;
     private Flyout? _postOccurrenceMenu;
 
@@ -50,7 +52,7 @@ public sealed partial class MediaPage
 
     internal void RestorePanelPost(bool? expanded) => RestorePanelSections(CurrentPanelSections with
     {
-        InfoVisible = expanded == true,
+        InfoVisible = expanded == true, AutoExpand = false,
         HorizontalInfoHidden = expanded != true,
         OpenSection = expanded == true ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None
     });
@@ -81,7 +83,7 @@ public sealed partial class MediaPage
         });
         post.Read.Click += (_, _) =>
         {
-            if (replies.Opening is { } opening) ReadPanelPost?.Invoke(opening, _grid);
+            if ((replies.Opening ?? post.AutomaticCapture) is { } opening) ReadPanelPost?.Invoke(opening, _grid);
         };
         MediaStageBar bar = post.StageBar;
         bar.Step = StepMediaStage;
@@ -206,7 +208,6 @@ public sealed partial class MediaPage
                 _panelTitleEntry?.Thread == current.Thread ? _panelThreadTitle : null);
             PresentPanelPostLinks(dock, row, current, _postTarget, title);
             dock.SetSummary(_postCount);
-            dock.Read.IsEnabled = dock.Replies.Opening != null;
             UpdatePanelPostRead();
         }
         else
@@ -286,6 +287,8 @@ public sealed partial class MediaPage
         CancelPostCount();
         _postTarget = null;
         _postCount = null;
+        _postText = null;
+        _postCapture = null;
         _postDock?.Clear();
         _postDock?.SetSummary(null);
         _postDock?.PresentLinks(null, null, null);
@@ -304,7 +307,9 @@ public sealed partial class MediaPage
     private void UpdatePanelPostRead()
     {
         if (_postDock is not { HasPost: true } dock || _postTarget is not { } post || !CanRunPanel || _panelObscured) return;
-        if (dock.IsExpanded)
+        bool automatic = _panel?.UsingAutomaticSections == true;
+        dock.PresentAutomaticText(automatic, _postText, _postCapture);
+        if (!automatic && dock.IsExpanded)
         {
             CancelPostCount();
             dock.Replies.Select(post.Id);
@@ -312,6 +317,7 @@ public sealed partial class MediaPage
             return;
         }
         dock.Replies.Clear();
+        dock.Read.IsEnabled = automatic && _postCapture != null;
         if (_postCount != null || _postCountRead != null || PanelPostOptions() is not { } options) return;
         var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         OpenActions.Start(() => ReadPostCountAsync(post, options, request), "media.post.summary");
@@ -323,11 +329,14 @@ public sealed partial class MediaPage
         try
         {
             await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
-            var (count, _, _) = await Task.Run(() => _postReader!.SummaryAsync(post.Id, options, token), token);
-            if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post || _postDock is not { IsExpanded: false, HasPost: true } dock) return;
+            var (count, body, capture) = await Task.Run(() => _postReader!.SummaryAsync(post.Id, options, token), token);
+            if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post
+                || _panel?.CanExposeStageSections != true || _postDock is not { HasPost: true } dock) return;
             _postCount = count;
-            RefreshPanelPost();
+            _postText = body;
+            _postCapture = capture;
             dock.SetSummary(count);
+            UpdatePanelPostRead();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)

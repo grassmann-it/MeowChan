@@ -732,6 +732,7 @@
     "media.fact.author": "작성자",
     "media.fact.dimensions": "픽셀 크기",
     "media.sections.info": "정보 패널",
+    "media.sections.automatic": "섹션 자동 펼치기",
     "media.sections.tags": "태그",
     "media.sections.post": "게시물",
     "media.sections.disclosure": "접기 또는 펼치기",

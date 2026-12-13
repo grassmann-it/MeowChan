@@ -114,7 +114,8 @@ internal sealed partial class ReaderMediaSidebar
     /// <see cref="MediaStageBar"/> is its own 40 DIP row under it (‹ position › · ★ ♡ · … ⤢); ⓘ stays at the picture corner. No filmstrip:
     /// ‹ › step instead. The header above (file, location, ⋯, ✕) is the Media page's.
     /// </summary>
-    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true, bool sections = false)
+    internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true,
+        bool sections = false, bool fileOnly = false)
     {
         if (_stageBar != null) return _stageBar;
         UseDockStage();
@@ -125,7 +126,7 @@ internal sealed partial class ReaderMediaSidebar
         _layout.Children.RemoveAt(index);
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
-        MediaStageLayout stage = sections ? PlaceStageSections(_bottomColumns, bar, horizontalInfo: true)
+        MediaStageLayout stage = sections || fileOnly ? PlaceStageSections(_bottomColumns, bar, horizontalInfo: !fileOnly, fileOnly: fileOnly)
             : _sectionLayout = new MediaStageLayout(_bottomColumns, bar)
             {
                 Horizontal = _isBottomDock, PictureAspect = _keepInlineEditor ? SideStageAspect : null,

@@ -23,7 +23,7 @@ public sealed class MediaPostDockTests
         Assert.Equal(expected, DockStageMetrics.StageSlotHeight(dockHeight - DockStageMetrics.HeaderHeight));
 
     [Fact]
-    public void R55OpenSectionsRemainReadableButDoNotOpenInfo()
+    public void R55OpenSectionsRemainReadableAndDockDisclosuresStartAutomatically()
     {
         var old = new MediaSectionPreferences { TagsExpanded = true, FileExpanded = true, PostExpanded = true, PictureWidth = 530 };
         Config config = new()
@@ -42,6 +42,8 @@ public sealed class MediaPostDockTests
         {
             Assert.Equal(old, section);
             Assert.False(section.InfoVisible);
+            Assert.True(section.UsesAutomaticSections);
+            Assert.True(section.ShowsInfo(false));
             Assert.Equal(MediaInfoSectionKind.None, section.OpenSection);
         }
         upgraded.MediaSections = old with { InfoVisible = true, OpenSection = MediaInfoSectionKind.Post };
@@ -50,6 +52,7 @@ public sealed class MediaPostDockTests
         Config reopened = Reload(upgraded);
         Assert.True(reopened.MediaSidebarPostExpanded);
         Assert.Equal(upgraded.MediaSections, reopened.MediaSections);
+        Assert.False(reopened.MediaSections.UsesAutomaticSections);
         Assert.Equal(upgraded.ReaderSections, reopened.ReaderSections);
     }
 

@@ -458,7 +458,9 @@ public sealed partial class TaggingPage
         };
         panel.UseQuietEmptyState();
         // The Tagging editor owns the rating and tag controls.
-        MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false);
+        MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false, fileOnly: true);
+        panel.ConfigureStageSections(_host.Config.TaggingSections,
+            preferences => SavePanelSetting?.Invoke(config => config.TaggingSections = preferences));
         stageBar.Step = StepTaggingStage;
         stageBar.BindPositionJump(panel, number => SelectTaggingStagePosition(number - 1));
         panel.SingleClickActs = true;
@@ -514,6 +516,8 @@ public sealed partial class TaggingPage
         _panelBody.Children.Add(panel);
         return panel;
     }
+
+    internal void RestorePanelSections(MediaSectionPreferences preferences) => _taggingPanel?.ConfigureStageSections(preferences);
 
     private void InstallPanelPictureMenu(ReaderMediaSidebar panel)
     {

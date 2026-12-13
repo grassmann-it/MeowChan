@@ -130,15 +130,15 @@ public sealed partial class MediaPage
         LayoutMenuRow SizeChoice(string id, string labelKey) =>
             Short(id, labelKey) with { AccessibleName = Row(id).Label };
         LayoutMenuRow[] PanelPositions() => model.Rows.Where(row => row.Group == MediaLayoutMenu.PanelSideGroup).ToArray();
+        List<ViewRow> shows = [Toggle(MediaLayoutMenu.TagListId), Toggle(MediaLayoutMenu.PanelId),
+            ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                { Checked = _panel is { } panel ? panel.InfoVisible : !_panelAtBottom && CurrentPanelSections.ShowsInfo(false) })];
+        if (!_panelAtBottom)
+            shows.Add(ViewRow.Switch(MediaInfoSections.AutomaticRow(_panel?.AutomaticSections ?? CurrentPanelSections.UsesAutomaticSections)));
+        shows.AddRange([Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)]);
         return new(
         [
-            new("view.show",
-            [
-                Toggle(MediaLayoutMenu.TagListId), Toggle(MediaLayoutMenu.PanelId),
-                ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
-                    { Checked = _panel is { } panel ? panel.InfoVisible : !_panelAtBottom && CurrentPanelSections.ShowsInfo(false) }),
-                Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)
-            ]),
+            new("view.show", shows),
             new("view.arrange",
             [
                 new(Texts.T("media.tagList"), ViewRowKind.Segment,
@@ -181,6 +181,7 @@ public sealed partial class MediaPage
     {
         if (!row.Enabled) return;
         if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
+        else if (row.Id == MediaInfoSections.AutomaticKey) EnsurePanel().SetAutomaticSections(!row.Checked);
         else if (row.Id is "view.fit" or "view.crop")
         {
             bool crop = row.Id == "view.crop";
@@ -201,6 +202,7 @@ public sealed partial class MediaPage
         if (rowId is MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)
             next = next with { Layout = ResolveTagListSide(next.Layout) };
         ApplyLayoutChoice(next, save);
+        if (rowId == MediaLayoutMenu.ResetId && save) EnsurePanel().SetAutomaticSections(true);
         return true;
     }
 

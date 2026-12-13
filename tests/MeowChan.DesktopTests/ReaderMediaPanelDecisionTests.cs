@@ -25,6 +25,7 @@ public sealed class ReaderMediaPanelDecisionTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ReaderMediaSidebar sidebar = new();
+            sidebar.ConfigureStageSections(new() { AutoExpand = false });
             MediaStageBar bar = sidebar.AttachStageBar("SectionPrivacyStage", sections: true);
             ContentControl labelHost = new();
             Window window = new() { Width = 420, Height = 800, Content = new Grid { Children = { sidebar, labelHost } } };

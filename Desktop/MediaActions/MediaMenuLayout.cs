@@ -38,7 +38,7 @@ internal static class MediaMenuLayout
         (Slot.Search, new[] { PhotoSimilarityMenu.CommandId, "media.occurrences", MediaSourceMenu.SearchId, MediaSourceMenu.SearchId + ".saucenao",
             MediaSourceMenu.SearchId + ".iqdb", MediaSourceMenu.SearchId + ".lens", "booru.menu.search-other-source",
             MediaSourceMenu.Md5Id, "booru.md5.batch.selected" }),
-        (Slot.View, new[] { "media.sections.info", "media.stage.overflow.media.post.toggle", "media.stage.overflow.ColorLabel",
+        (Slot.View, new[] { "media.sections.info", "media.sections.automatic", "media.stage.overflow.media.post.toggle", "media.stage.overflow.ColorLabel",
             "media.stage.overflow.gallery.open", "media.stage.overflow.media.rating.edit", "media.stage.overflow.CopyLink",
             "media.stage.overflow.OpenSource", "media.stage.overflow.Occurrences", "media.sidebar.showAllTags",
             "booru.menu.fold-tags", "gallery.overflow.label" }),

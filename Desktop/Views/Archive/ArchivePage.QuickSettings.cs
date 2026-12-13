@@ -131,6 +131,10 @@ public partial class ArchivePage
             Toggle(MediaSidebarViewId, Texts.T("media.layout.panel"), panelOn,
                 CanToggleMediaSidebar ? null : Texts.T("archive.command.busy"))
         ];
+        if (_mediaSidebar?.CanConfigureAutomaticSections == true || _mediaSidebar == null
+            && ReaderMedia.SidebarPlacement is not (MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom))
+            shows.Insert(2, ViewRow.Switch(MediaInfoSections.AutomaticRow(_mediaSidebar?.AutomaticSections
+                ?? ((_largeReader ? ReaderSectionPreferences : ArchiveSectionPreferences) ?? new()).UsesAutomaticSections)));
         if (live != null)
             shows.Add(Toggle(FollowLiveViewId, CommandCatalog.Label(FollowLiveViewId), live.IsChecked?.Invoke() == true,
                 live.IsEnabled?.Invoke() == false ? LiveDisabledReason() : null));
@@ -200,6 +204,7 @@ public partial class ArchivePage
             case ThreadLeftViewId: MoveThreadList(ThreadListEdge.Left); return;
             case ThreadRightViewId: MoveThreadList(ThreadListEdge.Right); return;
             case MediaInfoSections.InfoKey: EnsureMediaSidebar().ToggleInfoPanel(); return;
+            case MediaInfoSections.AutomaticKey: EnsureMediaSidebar().SetAutomaticSections(!row.Checked); return;
             case MediaLayoutMenu.LockId: SetMediaSidebarLayoutLock(!ReaderMedia.SidebarLayoutLocked); return;
         }
         if (MediaLayoutMenu.PanelPlacementRowIds.Contains(row.Id))
@@ -252,6 +257,7 @@ public partial class ArchivePage
             config.ArchiveThreadListRight = defaults.ArchiveThreadListRight;
         });
         if (_ended) return;
+        EnsureMediaSidebar().SetAutomaticSections(true);
         if (largeReader) ReaderLargeThreadListShownPreference = defaults.ReaderLargeThreadListShown;
         else ArchiveThreadListHiddenPreference = defaults.ArchiveThreadListHidden;
         ArchiveThreadListRightPreference = defaults.ArchiveThreadListRight;

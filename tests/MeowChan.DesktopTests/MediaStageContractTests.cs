@@ -124,7 +124,7 @@ public sealed class MediaStageContractTests
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             ReaderMediaSidebar sidebar = new();
-            MediaSectionPreferences saved = new() { TagsExpanded = true, FileExpanded = true };
+            MediaSectionPreferences saved = new() { TagsExpanded = true, FileExpanded = true, AutoExpand = false };
             sidebar.ConfigureStageSections(saved, value => saved = value);
             var picture = new Border();
             var bar = new MediaStageBar("Accordion");
@@ -363,8 +363,7 @@ public sealed class MediaStageContractTests
                 Assert.Equal(410, picture.Bounds.Height);
 
                 stage.Horizontal = true;
-                window.Width = 1900;
-                window.Height = 382;
+                window.PlatformImpl!.Resize(new Size(1900, 382), WindowResizeReason.User);
                 ContextGestures.Settle(window);
                 Assert.Equal(342, picture.Bounds.Height);
                 Assert.Equal(1900, picture.Bounds.Width);

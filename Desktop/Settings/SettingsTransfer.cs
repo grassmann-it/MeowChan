@@ -788,6 +788,7 @@ public static class SettingsTransfer
             ReaderSections = source.ReaderSections,
             DownloadPostSections = source.DownloadPostSections,
             DownloadMediaSections = source.DownloadMediaSections,
+            TaggingSections = source.TaggingSections,
             GallerySections = source.GallerySections,
             ToolbarLayouts = source.ToolbarLayouts, // R15: the toolbar layouts travel with the profile settings
             ArchiveMediaTileSize = source.ArchiveMediaTileSize,

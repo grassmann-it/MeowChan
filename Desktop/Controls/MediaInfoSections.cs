@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -23,8 +24,11 @@ internal sealed class MediaInfoSection : StackPanel
     private readonly StackPanel _headerContent;
     private readonly Border _body = new() { Padding = new Thickness(12, 0, 12, 10) };
     private Func<Control>? _build;
+    private Control? _content;
+    private ScrollViewer? _tagScroll;
     private string? _suffix;
     private bool _restoring;
+    private bool _automaticBody, _canMeasureAutomatically;
     private bool _keepSlot, _protected, _loading;
 
     internal MediaInfoSection(MediaInfoSectionKind kind, string titleKey)
@@ -46,10 +50,9 @@ internal sealed class MediaInfoSection : StackPanel
         {
             Name = "MediaSection" + kind,
             Classes = { "disclosure" },
-            Height = DockStageMetrics.SectionHeaderHeight,
+            MinHeight = DockStageMetrics.SectionHeaderHeight,
             Focusable = true, IsTabStop = true,
             Padding = new Thickness(WorkspaceMetrics.Space12, 0),
-            MinHeight = 0,
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -63,7 +66,9 @@ internal sealed class MediaInfoSection : StackPanel
         Header.KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right)) return;
-            Header.IsChecked = e.Key == Key.Right;
+            bool expand = e.Key == Key.Right;
+            if (Expanded != expand) Header.IsChecked = expand;
+            else ExpandedChanged?.Invoke(expand);
             e.Handled = true;
         };
         Children.AddRange([Header, _body]);
@@ -73,6 +78,7 @@ internal sealed class MediaInfoSection : StackPanel
     internal MediaInfoSectionKind Kind { get; }
     internal DisclosureButton Header { get; }
     internal bool HasContent => _build != null;
+    internal bool CanMeasureAutomatically => HasContent && _canMeasureAutomatically && !_protected;
 
     internal string Title => Texts.T(_titleKey);
     internal bool Expanded => Header.IsChecked == true;
@@ -80,19 +86,98 @@ internal sealed class MediaInfoSection : StackPanel
 
     internal void Restore(bool expanded)
     {
+        if (!expanded && _body.IsKeyboardFocusWithin && Header.IsEffectivelyVisible && Header.IsEffectivelyEnabled)
+            Header.Focus(WorkspaceFocusInput.Current);
         _restoring = true;
         try { Header.IsChecked = expanded; }
         finally { _restoring = false; }
     }
 
-    internal void Present(Func<Control> build, string? suffix = null)
+    internal void Present(Func<Control> build, string? suffix = null, bool autoReady = true)
     {
-        if (ReferenceEquals(_build, build) && _suffix == suffix) return;
+        if (ReferenceEquals(_build, build) && _suffix == suffix && _canMeasureAutomatically == autoReady) return;
         if (!ReferenceEquals(_build, build)) ReleaseBody();
         _build = build;
         _suffix = suffix;
+        _canMeasureAutomatically = autoReady;
         Localize();
         RefreshBody();
+        InvalidateMeasure();
+    }
+
+    internal double MeasureHeader(double width)
+    {
+        Header.Measure(new Size(width, double.PositiveInfinity));
+        return Header.DesiredSize.Height;
+    }
+
+    internal double MeasureBody(double width)
+    {
+        _automaticBody = true;
+        EnsureBody();
+        double inner = Math.Max(0, width - _body.Padding.Left - _body.Padding.Right);
+        if (_content is MediaFactGrid facts) facts.PrepareSectionMeasure(inner);
+        _content!.Measure(new Size(inner, double.PositiveInfinity));
+        return Math.Ceiling(_content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
+    }
+
+    internal double FittingTagRowsHeight(double width, double available)
+    {
+        if (Kind != MediaInfoSectionKind.Tags || _content is not WrapPanel tags) return double.PositiveInfinity;
+        double room = Math.Max(0, width - _body.Padding.Left - _body.Padding.Right);
+        double x = 0, height = 0, used = _body.Padding.Top + _body.Padding.Bottom;
+        int lines = 0;
+        foreach (Control child in tags.Children)
+        {
+            double next = child.DesiredSize.Width;
+            if (x > 0 && x + tags.ItemSpacing + next > room)
+            {
+                if (!TryAddLine()) break;
+                x = height = 0;
+            }
+            x += x > 0 ? tags.ItemSpacing + next : next;
+            height = Math.Max(height, child.DesiredSize.Height);
+        }
+        TryAddLine();
+        return lines < 2 ? double.PositiveInfinity : Math.Ceiling(used);
+
+        bool TryAddLine()
+        {
+            double next = used + (lines > 0 ? tags.LineSpacing : 0) + height;
+            if (height == 0 || Math.Ceiling(next) > available) return false;
+            used = next;
+            lines++;
+            return true;
+        }
+    }
+
+    internal void SetAutomaticBody(bool automatic, double? tagsHeight = null)
+    {
+        _automaticBody = automatic;
+        if (_content != null && tagsHeight.HasValue)
+        {
+            if (_tagScroll == null)
+            {
+                _body.Child = null;
+                _tagScroll = new ScrollViewer
+                {
+                    Content = _content,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                    Focusable = false,
+                    ClipToBounds = true
+                };
+                _body.Child = _tagScroll;
+            }
+            _tagScroll.Height = tagsHeight.Value - _body.Padding.Top - _body.Padding.Bottom;
+        }
+        else if (_tagScroll != null)
+        {
+            _tagScroll.Content = null;
+            _tagScroll = null;
+            _body.Child = _content;
+        }
+        if (!automatic && !Expanded && _content != null) ReleaseBody();
     }
 
     internal void SetSlotMode(bool keepSlot, bool isProtected, bool isLoading)
@@ -168,18 +253,26 @@ internal sealed class MediaInfoSection : StackPanel
         bool exposed = HasContent && !_protected;
         IsVisible = exposed || _keepSlot || (!_protected && _loading && Header.IsFocused);
         _chevron.Role = Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
-        if (Expanded && exposed && _build != null)
-            _body.Child ??= _build();
-        else
+        if (Expanded && exposed) EnsureBody();
+        else if (!_automaticBody || !exposed)
             ReleaseBody();
-        _body.IsVisible = _body.Child != null;
+        _body.IsVisible = Expanded && exposed;
+    }
+
+    private void EnsureBody()
+    {
+        if (_content != null) return;
+        _content = _build!();
+        _body.Child = _content;
     }
 
     private void ReleaseBody()
     {
-        Control? child = _body.Child;
+        if (_tagScroll != null) _tagScroll.Content = null;
+        _tagScroll = null;
         _body.Child = null;
-        (child as IDisposable)?.Dispose();
+        (_content as IDisposable)?.Dispose();
+        _content = null;
         _body.IsVisible = false;
     }
 }
@@ -193,6 +286,8 @@ internal sealed class MediaInfoSections : Panel
     private bool _horizontal;
     private bool _useHorizontalPreference;
     private int _visibleMask;
+    private double? _automaticHeight;
+    private bool _automatic, _protected, _loading;
 
     internal MediaInfoSections(params MediaInfoSection[] sections)
     {
@@ -211,15 +306,21 @@ internal sealed class MediaInfoSections : Panel
     }
 
     internal const string InfoKey = "media.sections.info";
+    internal const string AutomaticKey = "media.sections.automatic";
     internal bool InfoVisible => _useHorizontalPreference ? !HorizontalInfoHidden : SideInfoVisible;
+    internal bool UsesHorizontalPreference => _useHorizontalPreference;
     internal bool SideInfoVisible { get; private set; }
     internal bool HorizontalInfoHidden { get; private set; }
     internal MediaInfoSectionKind OpenSection { get; private set; }
+    internal bool SideAutomatic => _automatic;
+    internal bool UsingAutomatic => !_useHorizontalPreference && !Horizontal && _automatic && SideInfoVisible;
     internal Action? PreferencesChanged { get; set; }
     internal event Action? PresentationChanged;
 
-    internal void Restore(bool visible, MediaInfoSectionKind open, bool horizontalHidden = false)
+    internal void Restore(bool visible, MediaInfoSectionKind open, bool horizontalHidden = false, bool automatic = false)
     {
+        if (_automatic != automatic || SideInfoVisible != visible) _automaticHeight = null;
+        _automatic = automatic;
         SideInfoVisible = visible;
         HorizontalInfoHidden = horizontalHidden;
         OpenSection = open;
@@ -248,11 +349,36 @@ internal sealed class MediaInfoSections : Panel
         PreferencesChanged?.Invoke();
     }
 
+    internal static LayoutMenuRow AutomaticRow(bool active) =>
+        new(LayoutMenuRowKind.Toggle, AutomaticKey, Texts.T(AutomaticKey)) { Checked = active, IconKey = "chevrons-down" };
+
+    internal MenuItem AutomaticMenuItem(Func<bool> current)
+    {
+        var row = AutomaticRow(SideAutomatic);
+        MenuItem item = new()
+        {
+            Tag = row.Id, Header = row.Label, Icon = CommandBindings.NamedIcon(row.IconKey!),
+            Classes = { "menu-choice-icon" },
+            ToggleType = MenuItemToggleType.CheckBox, IsChecked = row.Checked
+        };
+        item.Click += (_, _) => { if (current()) SetAutomatic(!SideAutomatic); };
+        return item;
+    }
+
+    internal void SetAutomatic(bool enabled)
+    {
+        if (_automatic == enabled && (!enabled || SideInfoVisible)) return;
+        Restore(enabled || SideInfoVisible, enabled ? MediaInfoSectionKind.None : OpenSection, HorizontalInfoHidden, enabled);
+        PreferencesChanged?.Invoke();
+    }
+
     private void PresentSections()
     {
         foreach (var section in _sections)
         {
             section.Header.IsEnabled = !Horizontal;
+            if (UsingAutomatic) continue;
+            section.SetAutomaticBody(false);
             section.Restore(InfoVisible && (Horizontal || !_useHorizontalPreference && OpenSection == section.Kind));
         }
         PresentationChanged?.Invoke();
@@ -261,8 +387,62 @@ internal sealed class MediaInfoSections : Panel
     internal IReadOnlyList<MediaInfoSection> Sections => _sections;
     internal void SetSlotMode(bool keepSlots, bool isProtected, bool isLoading)
     {
+        if (isProtected) _automaticHeight = null;
+        _protected = isProtected;
+        _loading = isLoading;
         foreach (MediaInfoSection section in _sections)
             section.SetSlotMode(keepSlots, isProtected, isLoading);
+    }
+
+    internal void FitAutomaticSections(Size slot, bool canExpose)
+    {
+        if (!UsingAutomatic) return;
+        if (!canExpose || _protected || _loading)
+        {
+            foreach (var section in _sections) section.Restore(false);
+            return;
+        }
+        double headers = MeasureHeaders(slot.Width, out double threshold);
+        if (headers == 0) return;
+        if (_automaticHeight is not { } last || Math.Abs(slot.Height - last) > threshold)
+            _automaticHeight = slot.Height;
+        double remaining = Math.Max(0, Math.Min(slot.Height, _automaticHeight.Value) - headers);
+        foreach (var section in _sections)
+        {
+            bool expand = false;
+            double? tagsHeight = null;
+            if (section.CanMeasureAutomatically && remaining > 0)
+            {
+                double height = section.MeasureBody(slot.Width);
+                if (height <= remaining)
+                {
+                    expand = true;
+                    remaining -= height;
+                }
+                else if (section.FittingTagRowsHeight(slot.Width, remaining) is var rows && rows <= remaining)
+                {
+                    expand = true;
+                    tagsHeight = rows;
+                    remaining = 0;
+                }
+            }
+            section.SetAutomaticBody(true, tagsHeight);
+            section.Restore(expand);
+        }
+    }
+
+    internal double MeasureHeaders(double width, out double tallest)
+    {
+        double total = 0;
+        tallest = 0;
+        foreach (var section in _sections)
+        {
+            if (!section.IsVisible) continue;
+            double height = section.MeasureHeader(width);
+            total += height;
+            tallest = Math.Max(tallest, height);
+        }
+        return total;
     }
 
     internal bool Horizontal

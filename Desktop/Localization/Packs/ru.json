@@ -763,6 +763,7 @@
     "media.fact.author": "Автор",
     "media.fact.dimensions": "Размеры",
     "media.sections.info": "Панель информации",
+    "media.sections.automatic": "Разворачивать разделы автоматически",
     "media.sections.tags": "Теги",
     "media.sections.post": "Пост",
     "media.sections.disclosure": "Свернуть или развернуть",

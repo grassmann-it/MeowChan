@@ -129,6 +129,13 @@ internal sealed class MediaFactGrid : Grid
         return base.MeasureOverride(availableSize);
     }
 
+    internal void PrepareSectionMeasure(double width)
+    {
+        if (_measuredWidth == width) return;
+        _measuredWidth = width;
+        ApplyLayout();
+    }
+
     internal void ClearFacts()
     {
         Children.Clear();

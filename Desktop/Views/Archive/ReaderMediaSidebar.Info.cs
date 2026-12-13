@@ -229,12 +229,6 @@ internal sealed partial class ReaderMediaSidebar
                 return;
             }
         }
-        if (_sections != null && CanExposeStageSections && !_isBottomDock && SideStageAspect() is > 1.16)
-        {
-            ToggleInfoPanel();
-            InfoToggle.IsChecked = InfoVisible;
-            return;
-        }
         if (!_postWithoutMedia && _fileName.Length > 0 && !_sectionsObscured && !IsStageSectionProtected)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();

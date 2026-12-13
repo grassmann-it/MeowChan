@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 
@@ -12,11 +13,17 @@ internal sealed class MediaStagePostSection : Decorator
 {
     private readonly MediaInfoSection _post;
     private readonly StackPanel _body;
+    private readonly TextBlock _automaticText = new()
+    {
+        Name = "MediaStagePostText", Classes = { "workspace-body-text" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
+    };
     private readonly Func<Control> _build;
     private readonly InlineLinkText _postLink = new(), _boardLink = new(), _threadLink = new();
     private readonly Grid _links = new() { ColumnDefinitions = new("Auto,Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4 };
     private string? _number;
     private int? _replyCount;
+    private bool _automatic;
+    internal MediaPostCapture? AutomaticCapture { get; private set; }
 
     internal MediaStagePostSection(ReaderMediaSidebar sidebar, Control picture, MediaPostRepliesView replies)
     {
@@ -26,7 +33,7 @@ internal sealed class MediaStagePostSection : Decorator
         Grid.SetColumn(_boardLink, 1);
         Grid.SetColumn(_threadLink, 2);
         _links.Children.AddRange([_postLink, _boardLink, _threadLink]);
-        _body = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _links, Replies, Read } };
+        _body = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _links, _automaticText, Replies, Read } };
         _build = () => _body;
         _post = sidebar.CreatePostSection();
         _post.Header.Name = "MediaPostDisclosure";
@@ -65,11 +72,21 @@ internal sealed class MediaStagePostSection : Decorator
         if (_number != null) Present();
     }
 
+    internal void PresentAutomaticText(bool automatic, string? text, MediaPostCapture? capture)
+    {
+        _automatic = automatic;
+        AutomaticCapture = capture;
+        Replies.IsVisible = !automatic;
+        _automaticText.Text = text;
+        _automaticText.IsVisible = automatic && !string.IsNullOrWhiteSpace(text);
+        if (_number != null) Present();
+    }
+
     private void Present()
     {
         _post.Present(_build, _replyCount is { } count
             ? "#" + _number + " · " + Texts.Count("media.post.replyCount", count)
-            : "#" + _number);
+            : "#" + _number, autoReady: _automatic && AutomaticCapture != null);
     }
 
     internal void PresentLinks(InlineLinkTarget? number, InlineLinkTarget? board, InlineLinkTarget? title)
@@ -85,6 +102,9 @@ internal sealed class MediaStagePostSection : Decorator
         PresentLinks(null, null, null);
         _number = null;
         _replyCount = null;
+        _automaticText.Text = null;
+        _automaticText.IsVisible = false;
+        AutomaticCapture = null;
         _post.Clear();
         Replies.Clear();
         Read.IsEnabled = false;

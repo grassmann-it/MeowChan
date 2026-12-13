@@ -732,6 +732,7 @@
     "media.fact.author": "作者",
     "media.fact.dimensions": "尺寸",
     "media.sections.info": "信息面板",
+    "media.sections.automatic": "自动展开各节",
     "media.sections.tags": "标签",
     "media.sections.post": "帖子",
     "media.sections.disclosure": "折叠或展开",

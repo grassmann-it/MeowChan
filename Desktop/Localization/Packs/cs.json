@@ -762,6 +762,7 @@
     "media.fact.author": "Autor",
     "media.fact.dimensions": "Rozměry",
     "media.sections.info": "Panel informací",
+    "media.sections.automatic": "Automaticky rozbalovat sekce",
     "media.sections.tags": "Štítky",
     "media.sections.post": "Příspěvek",
     "media.sections.disclosure": "Sbalit nebo rozbalit",

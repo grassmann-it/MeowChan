@@ -65,9 +65,12 @@ public sealed class ReaderSideStageTests
                         ContextGestures.Settle(window);
                         Assert.False(stage.Horizontal);
                         double free = stage.Bounds.Height - DockStageMetrics.BandHeight;
-                        double expected = DockStageMetrics.SidePictureHeight(stage.Bounds.Width, free, landscape ? 2 : 0);
+                        double headers = stage.Sections.Sections.Where(section => section.IsVisible)
+                            .Sum(section => section.Header.Bounds.Height);
+                        double expected = Math.Min(free - headers, Math.Ceiling(stage.Bounds.Width / (landscape ? 2 : 0.5)));
                         Assert.Equal(expected, sidebar.StageBar!.Bounds.Top, 0);
-                        Assert.Equal(landscape, stage.Sections.IsVisible);
+                        Assert.True(stage.Sections.IsVisible);
+                        Assert.True(stage.Sections.UsingAutomatic);
                         Assert.Equal(side == MediaSidebarPlacement.Right, sidebar.TranslatePoint(default, window)!.Value.X > width / 2);
                     }
                 }

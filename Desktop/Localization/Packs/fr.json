@@ -751,6 +751,7 @@
     "media.fact.author": "Auteur",
     "media.fact.dimensions": "Dimensions",
     "media.sections.info": "Volet d’informations",
+    "media.sections.automatic": "Développer les sections automatiquement",
     "media.sections.tags": "Étiquettes",
     "media.sections.post": "Publication",
     "media.sections.disclosure": "Réduire ou développer",

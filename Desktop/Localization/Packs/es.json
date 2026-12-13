@@ -751,6 +751,7 @@
     "media.fact.author": "Autor",
     "media.fact.dimensions": "Dimensiones",
     "media.sections.info": "Panel de información",
+    "media.sections.automatic": "Expandir las secciones automáticamente",
     "media.sections.tags": "Etiquetas",
     "media.sections.post": "Publicación",
     "media.sections.disclosure": "Contraer o expandir",

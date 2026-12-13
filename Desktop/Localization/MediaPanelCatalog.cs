@@ -40,6 +40,7 @@ internal static class MediaPanelCatalog
         ("media.menu.group.copy", "Copy", "Kopieren"),
         ("media.menu.group.search", "Search", "Suchen"),
         ("media.sections.info", "Info panel", "Infobereich"),
+        ("media.sections.automatic", "Expand sections automatically", "Sektionen automatisch aufklappen"),
         ("media.sections.tags", "Tags", "Tags"),
         ("media.sections.post", "Post", "Post"),
         ("media.sections.disclosure", "Collapse or expand", "Ein- oder ausklappen"),

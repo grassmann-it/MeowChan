@@ -138,7 +138,7 @@ namespace MeowChan
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 9;
+        internal const int CurrentPreferenceDefaultsRevision = 10;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1755,6 +1755,7 @@ namespace MeowChan
                 if (InspectorStageRightPercent is not (55 or InspectorStageRightPercentDefault))
                     InspectorStageStackedPercent = InspectorStageRightPercent;
             }
+            // Dock disclosure defaults are evaluated per surface so an older explicit choice stays effective.
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -3465,6 +3466,7 @@ namespace MeowChan
                 ReaderSections = ReaderSections,
                 DownloadPostSections = DownloadPostSections,
                 DownloadMediaSections = DownloadMediaSections,
+                TaggingSections = TaggingSections,
                 GallerySections = GallerySections,
                 MediaSidebarFacts = MediaSidebarFacts,
                 MediaSidebarPinned = MediaSidebarPinned,
@@ -4022,6 +4024,7 @@ namespace MeowChan
             ReaderSections = source.ReaderSections;
             DownloadPostSections = source.DownloadPostSections;
             DownloadMediaSections = source.DownloadMediaSections;
+            TaggingSections = source.TaggingSections;
             GallerySections = source.GallerySections;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;

@@ -25,8 +25,8 @@ internal sealed class MediaStageLayout : Panel
     };
     private bool _horizontal;
     private int _pictureWidth;
-    private double _dragStart, _sideAspect, _editorHeight;
-    private double? _horizontalAspect;
+    private double _dragStart, _sideAspect, _editorHeight, _sideHeadersHeight;
+    private double? _pictureAspect;
     internal Func<double?>? PictureAspect { get; set; }
     internal Func<bool>? TransportVisible { get; set; }
     internal Control? SideEditor { get; set; }
@@ -83,6 +83,7 @@ internal sealed class MediaStageLayout : Panel
     };
     private bool _overlay, _obscured = true, _protected, _loading;
     internal bool IsOverlay => _overlay;
+    internal bool SideOnlySections { get; init; }
     internal bool HorizontalInfoAvailable { get; private set; }
     internal bool InfoChecked => _sections != null && (_horizontalInfo && Horizontal
         ? _sections.InfoVisible && HorizontalInfoAvailable
@@ -96,7 +97,7 @@ internal sealed class MediaStageLayout : Panel
             _obscured = value;
             if (value)
             {
-                _horizontalAspect = null;
+                _pictureAspect = null;
                 _sideAspect = 0;
                 HorizontalInfoAvailable = false;
             }
@@ -115,7 +116,7 @@ internal sealed class MediaStageLayout : Panel
             _protected = value;
             if (value)
             {
-                _horizontalAspect = null;
+                _pictureAspect = null;
                 _sideAspect = 0;
                 HorizontalInfoAvailable = false;
             }
@@ -186,29 +187,41 @@ internal sealed class MediaStageLayout : Panel
         PictureWidthChanged?.Invoke(PictureWidth);
     }
 
-    private (Rect Picture, Rect Bar, Rect Sections, Rect Grip) BoundsFor(Size size)
+    private (Rect Picture, Rect Bar, Rect Sections, Rect Grip, Rect Editor) BoundsFor(Size size)
     {
         double band = _bar.IsVisible ? DockStageMetrics.BandHeight : 0;
         if (_sections?.Horizontal != true)
         {
             double free = _overlay ? size.Height : Math.Max(0, size.Height - band);
-            if (SideEditor?.IsVisible == true)
+            bool editorShown = SideEditor?.IsVisible == true;
+            bool sectionsShown = _sections?.IsVisible == true;
+            double editor = editorShown ? Math.Min(_editorHeight, free / 2) : 0;
+            double available = free - editor;
+            bool automatic = sectionsShown && _sections!.UsingAutomatic;
+            double height;
+            if (automatic)
             {
-                double available = Math.Max(0, free - Math.Min(_editorHeight, free / 2));
-                double fitted = DockStageMetrics.SidePictureHeight(size.Width, available, _sideAspect);
-                return (new Rect(0, 0, size.Width, fitted), new Rect(0, fitted, size.Width, band),
-                    new Rect(0, fitted + band, size.Width, free - fitted), default);
+                double pictureRoom = Math.Max(0, available - _sideHeadersHeight);
+                height = _pictureAspect is > 0
+                    ? Math.Min(pictureRoom, Math.Ceiling(size.Width / _pictureAspect.Value))
+                    : pictureRoom;
             }
-            bool landscape = !Horizontal && _sideAspect > 0;
-            double height = landscape ? DockStageMetrics.SidePictureHeight(size.Width, free, _sideAspect)
-                : _sections?.IsVisible == true && !_overlay ? DockStageMetrics.InfoSlotHeight(free) : free;
+            else if (!Horizontal && _sideAspect > 0)
+                height = DockStageMetrics.SidePictureHeight(size.Width, available, _sideAspect);
+            else if (sectionsShown && !_overlay)
+                height = DockStageMetrics.InfoSlotHeight(available);
+            else
+                height = available;
+            if (editorShown && !sectionsShown) editor = free - height;
             double width = Horizontal ? Math.Min(size.Width, 640) : size.Width;
             double y = _overlay ? Math.Max(0, height - band) : height;
+            double detailsStart = _overlay ? height : height + band;
             return (new Rect(0, 0, size.Width, height), new Rect((size.Width - width) / 2, y, width, band),
-                new Rect(0, height + band, size.Width, free - height), default);
+                new Rect(0, detailsStart + editor, size.Width, Math.Max(0, free - height - editor)), default,
+                new Rect(0, detailsStart, size.Width, editor));
         }
         double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth,
-            _horizontalInfo && !Obscured && !Protected ? _horizontalAspect : null,
+            _horizontalInfo && !Obscured && !Protected ? _pictureAspect : null,
             _horizontalInfo ? MediaSectionPreferences.PictureWidthMinimum : 0);
         // The overlay lives on the picture, not in the wide facts column. Keep its
         // navigation, five stars and menu usable even with a narrow saved split.
@@ -219,7 +232,7 @@ internal sealed class MediaStageLayout : Panel
         return (new Rect(0, 0, picture, size.Height),
             _overlay ? new Rect(0, Math.Max(0, size.Height - band), picture, band) : new Rect(left, 0, right, band),
             new Rect(left, _overlay ? 0 : band, right, _overlay ? size.Height : Math.Max(0, size.Height - band)),
-            new Rect(picture, 0, split, size.Height));
+            new Rect(picture, 0, split, size.Height), default);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -229,16 +242,17 @@ internal sealed class MediaStageLayout : Panel
         if (Obscured || Protected)
         {
             _sideAspect = 0;
-            _horizontalAspect = null;
+            _pictureAspect = null;
         }
         else
         {
             double? aspect = PictureAspect?.Invoke();
             _sideAspect = DockStageMetrics.UpdateSideAspect(_sideAspect, aspect);
             if (aspect is double ratio && double.IsFinite(ratio) && ratio > 0)
-                _horizontalAspect = ratio;
+                _pictureAspect = ratio;
         }
-        _overlay = _sections != null && size.Height < DockStageMetrics.StageOverlayBelow && TransportVisible?.Invoke() != true;
+        _overlay = _sections != null && !SideOnlySections && size.Height < DockStageMetrics.StageOverlayBelow
+            && TransportVisible?.Invoke() != true;
         _bar.Classes.Set("stage-overlay", _overlay);
         UpdateOverlay();
         if (_sections != null)
@@ -250,10 +264,14 @@ internal sealed class MediaStageLayout : Panel
             bool horizontalLayout = _horizontalInfo && horizontalRoom && !Obscured;
             _sections.IsVisible = _bar.IsVisible && (Horizontal && _horizontalInfo
                 ? horizontalLayout && _sections.InfoVisible
-                : _sections.InfoVisible || !Horizontal && _sideAspect > 0 && !Obscured && !Protected);
+                : Horizontal
+                    ? !SideOnlySections && _sections.InfoVisible
+                    : _sections.InfoVisible && (!_sections.UsingAutomatic || !Obscured && !Protected));
             _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
                 && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
             SyncSectionsSlotMode();
+            if (_sections.IsVisible && _sections.UsingAutomatic && !Loading)
+                _sideHeadersHeight = _sections.MeasureHeaders(size.Width, out _);
         }
         if (SideEditor is { IsVisible: true } editor)
         {
@@ -265,8 +283,9 @@ internal sealed class MediaStageLayout : Panel
         _overlayBackground.Measure(bounds.Bar.Size);
         _bar.Measure(bounds.Bar.Size);
         _grip.Measure(bounds.Grip.Size);
+        _sections?.FitAutomaticSections(bounds.Sections.Size, _sections.IsVisible && !Obscured && !Protected);
         _sections?.Measure(bounds.Sections.Size);
-        SideEditor?.Measure(bounds.Sections.Size);
+        SideEditor?.Measure(bounds.Editor.Size);
         return size;
     }
 
@@ -278,7 +297,7 @@ internal sealed class MediaStageLayout : Panel
         _bar.Arrange(bounds.Bar);
         _grip.Arrange(bounds.Grip);
         _sections?.Arrange(bounds.Sections);
-        SideEditor?.Arrange(bounds.Sections);
+        SideEditor?.Arrange(bounds.Editor);
         return finalSize;
     }
 }
