@@ -250,7 +250,7 @@ public sealed class DownloadsPostsLayoutTests
     });
 
     [Fact]
-    public void ShortPostsPlaceRepliesBesideOnSharedAxisWhileLongAndNarrowPostsStack() => BooruComponentDispatcher.Run(async () =>
+    public void RepliesFlowUnderImageCaptionWhileTextOnlyPostsUseSideColumnOrStack() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -312,14 +312,28 @@ public sealed class DownloadsPostsLayoutTests
                 return WorkspaceToolTipTests.Bounds(replies, window);
             }
 
-            // All three short posts align on the exact same vertical reply axis.
-            Rect opReplies = RepliesBounds(0);
             Rect textReplies = RepliesBounds(1);
-            Rect imageReplies = RepliesBounds(2);
             Rect longReplies = RepliesBounds(3);
-            Assert.InRange(textReplies.X, opReplies.X - 1, opReplies.X + 1);
-            Assert.InRange(imageReplies.X, opReplies.X - 1, opReplies.X + 1);
-            Assert.True(longReplies.X < opReplies.X - 100);
+            Assert.True(longReplies.X < textReplies.X - 100);
+
+            (Rect Image, Rect Reply) ImageAndReply(int index, string replyId)
+            {
+                Control row = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(index));
+                Border image = row.GetVisualDescendants().OfType<Border>().Single(c => c.Name == "RecentPostThumbnail");
+                Button reply = row.GetVisualDescendants().OfType<Button>().Single(c => Equals(c.Tag, replyId));
+                return (WorkspaceToolTipTests.Bounds(image, window), WorkspaceToolTipTests.Bounds(reply, window));
+            }
+
+            var (opImage, firstReply) = ImageAndReply(0, "11");
+            var (replyImage, imageReply) = ImageAndReply(2, "31");
+            Assert.InRange(firstReply.Left - opImage.Right, 11, 13);
+            Assert.InRange(imageReply.Left - replyImage.Right, 11, 13);
+            Assert.True(firstReply.Bottom <= opImage.Bottom + 1);
+            Assert.True(imageReply.Bottom <= replyImage.Bottom + 1);
+            Control opRow = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+            Control caption = opRow.GetVisualDescendants().OfType<Control>()
+                .Single(c => (c.Name is "RecentPostExcerpt" or "RecentPostText") && c.IsEffectivelyVisible);
+            Assert.True(firstReply.Top >= WorkspaceToolTipTests.Bounds(caption, window).Bottom);
 
             // Initial reply cap shows 2 replies + "+2 more replies"; clicking expands in-place while staying beside.
             Control post2Row = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(1));
@@ -330,12 +344,11 @@ public sealed class DownloadsPostsLayoutTests
             ContextGestures.Settle(window);
             Assert.Equal(4, post2Replies.Children.OfType<Button>().Count());
             Assert.True(list.IsRepliesBeside("2"));
-            Assert.InRange(RepliesBounds(1).X, opReplies.X - 1, opReplies.X + 1);
+            Assert.InRange(RepliesBounds(1).X, textReplies.X - 1, textReplies.X + 1);
 
             // Long reply text shows "more" and expands in-place without opening Reader or breaking side alignment.
             bool openedReader = false;
             list.NestedReaderRequested += (_, _) => openedReader = true;
-            Control opRow = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
             Button moreReply = opRow.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RecentPostReplyMore" && button.IsVisible);
             Assert.Equal("more", moreReply.Content);
             moreReply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -343,6 +356,10 @@ public sealed class DownloadsPostsLayoutTests
             Assert.False(openedReader);
             Assert.True(list.IsReplyTextExpanded("1", "12"));
             Assert.True(list.IsRepliesBeside("1"));
+            var (expandedImage, fullReply) = ImageAndReply(0, "12");
+            Assert.True(fullReply.Top >= expandedImage.Bottom);
+            Assert.InRange(fullReply.Left, expandedImage.Left - 1, expandedImage.Left + 1);
+            Assert.True(fullReply.Width > firstReply.Width);
             Button lessReply = opRow.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RecentPostReplyMore" && button.IsVisible);
             Assert.Equal("less", lessReply.Content);
 

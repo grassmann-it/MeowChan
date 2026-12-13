@@ -1230,7 +1230,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly ActionLabelRow _actions;
         private readonly ContextMenuHost _moreMenu;
         // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
-        private readonly StackPanel _replies = new()
+        private readonly PostReplies _replies = new()
         {
             Name = "RecentPostReplies", IsVisible = false, Spacing = WorkspaceMetrics.Space8
         };
@@ -1252,7 +1252,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private bool _repliesBeside;
         private double _mediaWidth, _textWidth, _detailsTop, _detailsBottom, _postChrome;
         private double _leftColumnWidth, _repliesColumnWidth, _repliesColumnLeft;
-        internal bool RepliesBeside => _repliesBeside;
+        internal bool RepliesBeside => _repliesBeside || _replies.HasReplyBeside;
         internal bool HasVisibleReplies => _replies.IsVisible;
         private double TextLeft => _mediaWidth + InspectorPostMediaLayout.PostColumnGap;
         private string? _actionsLanguage;
@@ -1518,7 +1518,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             double leftColumnWidth = width;
             double replyColumnWidth = 0;
             double replyColumnLeft = 0;
-            if (DownloadsPosts && !beside && _replies.IsVisible && DataContext is InspectorRecentPost post)
+            if (DownloadsPosts && TextInset == 0 && !beside && _replies.IsVisible && DataContext is InspectorRecentPost post)
             {
                 bool hasSubject = _subject.IsVisible;
                 SideReplyPlacement candidate = DownloadsPostsLayoutRules.EvaluateSideReplies(
@@ -1661,6 +1661,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private sealed class PostDetails(Row row) : StackPanel
         {
             private double TextTop => row._beside && row._summary.IsVisible ? row._summary.DesiredSize.Height + Spacing : 0;
+            private bool FlowRepliesBesideImage => row.DownloadsPosts && row.TextInset > 0 && !row._nested.IsVisible
+                && !row._media.IsVisible && row._owner._postsLayout.SideRepliesEnabled
+                && row._textWidth >= row._owner._postsLayout.SidePostTextMinWidth + row._owner._postsLayout.SideReplyMinWidth
+                && row._textWidth - row.TextInset >= row._owner._postsLayout.SidePostTextMinWidth;
 
             private bool UsesFullWidth(Control child) => ReferenceEquals(child, row._actions) || ReferenceEquals(child, row._replies);
             private double Inset(Control child) =>
@@ -1668,13 +1672,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     ? 0 : row.TextInset;
 
             private double ChildGap(Control child, double gap) =>
-                gap > 0 && row.DownloadsPosts && ReferenceEquals(child, row._replies)
+                gap > 0 && row.DownloadsPosts && ReferenceEquals(child, row._replies) && !FlowRepliesBesideImage
                     ? DownloadsPostsLayoutRules.StackedReplyTopGap
                     : gap;
 
             private double ChildTop(Control child, double top)
             {
                 if (!UsesFullWidth(child) || row.TextInset <= 0) return top;
+                if (FlowRepliesBesideImage && ReferenceEquals(child, row._replies)) return top;
                 double thumbGap = row.DownloadsPosts && ReferenceEquals(child, row._replies)
                     ? DownloadsPostsLayoutRules.StackedReplyTopGap
                     : WorkspaceMetrics.Space8;
@@ -1685,6 +1690,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 if (row._repliesBeside)
                 {
+                    row._replies.SetImageFlow(0, 0);
                     double leftY = row.SharesSplitHeader
                         ? row._summaryHeader.DesiredSize.Height + row._summaryText.Spacing
                         : row._summary.DesiredSize.Height + Spacing;
@@ -1721,9 +1727,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 {
                     if (!child.IsVisible || ReferenceEquals(child, row._media)) continue;
                     double inset = Inset(child);
+                    double top = ChildTop(child, textHeight + ChildGap(child, gap));
+                    if (ReferenceEquals(child, row._replies))
+                        row._replies.SetImageFlow(FlowRepliesBesideImage ? row.TextInset : 0,
+                            Math.Max(0, row.ThumbnailSize - row._detailsTop - top));
                     child.Measure(new Size(Math.Max(0, row._textWidth - inset), double.PositiveInfinity));
                     width = Math.Max(width, inset + child.DesiredSize.Width);
-                    textHeight = ChildTop(child, textHeight + ChildGap(child, gap)) + child.DesiredSize.Height;
+                    textHeight = top + child.DesiredSize.Height;
                     gap = Spacing;
                 }
                 if (!row._media.IsVisible) return new Size(width, textHeight);
@@ -1792,6 +1802,71 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     child.Arrange(new Rect(x, top, width, child.DesiredSize.Height));
                     y = top + child.DesiredSize.Height;
                     gap = Spacing;
+                }
+                return finalSize;
+            }
+        }
+
+        private sealed class PostReplies : StackPanel
+        {
+            private double _inset, _room;
+            private int _besideCount;
+            internal bool HasReplyBeside => IsVisible && _besideCount >= 2;
+
+            internal void SetImageFlow(double inset, double room)
+            {
+                if (_inset == inset && _room == room) return;
+                _inset = inset;
+                _room = room;
+                InvalidateMeasure();
+            }
+
+            protected override Size MeasureOverride(Size availableSize)
+            {
+                _besideCount = 0;
+                if (_inset == 0) return base.MeasureOverride(availableSize);
+
+                Control[] visible = Children.Where(child => child.IsVisible).ToArray();
+                double besideHeight = 0;
+                foreach (Control child in visible)
+                {
+                    child.Measure(new Size(availableSize.Width - _inset, double.PositiveInfinity));
+                    double next = besideHeight + (_besideCount == 0 ? 0 : Spacing) + child.DesiredSize.Height;
+                    if (next > _room) break;
+                    besideHeight = next;
+                    _besideCount++;
+                }
+                // Keep the heading with the first answer. A collapsed group has only its heading.
+                if (_besideCount == 1 && visible.Length > 1)
+                {
+                    _besideCount = 0;
+                    besideHeight = 0;
+                }
+                double height = besideHeight;
+                for (int i = _besideCount; i < visible.Length; i++)
+                {
+                    Control child = visible[i];
+                    child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+                    height = i == _besideCount
+                        ? Math.Max(height, _room) + DownloadsPostsLayoutRules.StackedReplyTopGap + child.DesiredSize.Height
+                        : height + Spacing + child.DesiredSize.Height;
+                }
+                return new Size(availableSize.Width, height);
+            }
+
+            protected override Size ArrangeOverride(Size finalSize)
+            {
+                if (_inset == 0) return base.ArrangeOverride(finalSize);
+                double y = 0;
+                int index = 0;
+                foreach (Control child in Children)
+                {
+                    if (!child.IsVisible) continue;
+                    double left = index < _besideCount ? _inset : 0;
+                    if (index == _besideCount) y = Math.Max(y - Spacing, _room) + DownloadsPostsLayoutRules.StackedReplyTopGap;
+                    child.Arrange(new Rect(left, y, Math.Max(0, finalSize.Width - left), child.DesiredSize.Height));
+                    y += child.DesiredSize.Height + Spacing;
+                    index++;
                 }
                 return finalSize;
             }
