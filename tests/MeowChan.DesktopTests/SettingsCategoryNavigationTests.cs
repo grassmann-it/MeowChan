@@ -91,7 +91,7 @@ public sealed class SettingsCategoryNavigationTests
         InWindow((editor, window) =>
         {
             window.Width = width;
-            window.PlatformImpl!.Resize(new Size(width, 1040), Avalonia.Platform.WindowResizeReason.User);
+            window.PlatformImpl!.Resize(new Size(width, 1040), WindowResizeReason.User);
             Settle(window);
             var wrapper = editor.FindControl<Expander>("SettingsLimitsGroup")!;
             Control limits = editor.FindControl<Control>("SettingsWorkerBudgetsPage")!;
