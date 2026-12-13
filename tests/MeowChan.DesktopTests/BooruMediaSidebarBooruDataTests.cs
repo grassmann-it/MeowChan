@@ -463,7 +463,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
                 AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
 
-                Assert.True(sidebar.Navigation.Next.IsEffectivelyEnabled);
+                Assert.True(sidebar.Navigation.Next.IsEffectivelyEnabled,
+                    $"The next arrow is disabled at {sidebar.Navigation.Position.Text}, showing {sidebar.CurrentTarget?.Post.PostId}; "
+                    + $"visible hits: {string.Join(", ", model.Search.View.VisibleRows.Select(row => row.Post.PostId))}.");
                 ContextGestures.Click(sidebar.Navigation.Next);
                 BooruComponentDispatcher.WaitUntil(() =>
                 {

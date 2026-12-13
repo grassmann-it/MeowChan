@@ -619,11 +619,11 @@ public sealed class MediaStageContractTests
                     ContextGestures.Settle(window);
                     Assert.Same(panel, page.Panel);
                     Assert.Same(dock, page.PostDock);
-                    Assert.Equal(bottom, panel.IsBottomDock);
-                    Assert.Equal(edge == "unten", page.IsPanelAtBottom);
+                    Assert.True(bottom == panel.IsBottomDock, $"{edge}: panel reports horizontal dock {panel.IsBottomDock}");
+                    Assert.True((edge == "unten") == page.IsPanelAtBottom, $"{edge}: page reports bottom dock {page.IsPanelAtBottom}");
                     Assert.True(dock.HasPost);
                     bool expanded = preference ?? false;
-                    Assert.Equal(expanded, dock.IsExpanded);
+                    Assert.True(expanded == dock.IsExpanded, $"{edge}: post expanded {dock.IsExpanded}, expected {expanded}");
                     if (video)
                     {
                         panel.SetVideoFrameAspect((double)pictureWidth / pictureHeight);
@@ -641,7 +641,8 @@ public sealed class MediaStageContractTests
                     Assert.Null(bar[MediaStageSlot.Post]);
                     double ratio = (double)pictureWidth / pictureHeight;
                     bool landscapeSide = !bottom && ratio > 1.16;
-                    Assert.Equal(expanded, dock.Disclosure.IsEffectivelyVisible && dock.Disclosure.IsAttachedToVisualTree());
+                    Assert.True(expanded == (dock.Disclosure.IsEffectivelyVisible && dock.Disclosure.IsAttachedToVisualTree()),
+                        $"{state}: disclosure visible {dock.Disclosure.IsEffectivelyVisible}, attached {dock.Disclosure.IsAttachedToVisualTree()}");
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
@@ -696,7 +697,8 @@ public sealed class MediaStageContractTests
                     Assert.InRange(picture.Center.Y, card.Center.Y - 1.5, card.Center.Y + 1.5);
                     Assert.DoesNotContain(panel.Card.GetVisualDescendants().OfType<Border>(), border => border.IsEffectivelyVisible
                         && border.TemplatedParent == null && border.BorderThickness != default);
-                    Assert.Equal(expanded, dock.Replies.IsEffectivelyVisible && dock.Replies.IsAttachedToVisualTree());
+                    Assert.True(expanded == (dock.Replies.IsEffectivelyVisible && dock.Replies.IsAttachedToVisualTree()),
+                        $"{state}: replies visible {dock.Replies.IsEffectivelyVisible}, attached {dock.Replies.IsAttachedToVisualTree()}");
                     if (!video && preference.HasValue) Capture(window, $"media-{state}");
                 }
             }
