@@ -150,28 +150,11 @@ public partial class ArchivePage
         }
 
         ResourceId id = thread.Summary.Id;
-        string title = ReaderTitleOf(thread);
-        Action? filter = ShowThreadInMediaRequested == null ? null
-            : OriginLinkMenus.Guard(Current, () => ShowThreadInMediaRequested(id, title));
-        sidebar.SetStageHeaderCommands(showOnlyThread: filter);
-        InlineLinkTarget? board = ShowBoardInMediaRequested == null ? null
-            : OriginLinkMenus.Board(id, Current, () => ShowBoardInMediaRequested(id),
-                BoardMediaMenu == null ? null : (origin, current) => BoardMediaMenu(id, origin, current));
+        sidebar.SetStageHeaderCommands();
         string? post = savedTab ? _savedStagePost is { } held && ReferenceEquals(held.Row, saved) ? held.Post : null : shown?.Post.Id;
         InlineLinkTarget? number = post == null ? null : OriginLinkMenus.PostNumber(post, (id, post), Texts.T("media.link.jumpPost"),
             Current, _ => Jump(post));
-        InlineLinkTarget? threadLink = null;
-        if (id.Thread is { } opening && filter != null)
-        {
-            Action read = OriginLinkMenus.Guard(Current, () => Jump(opening));
-            string? address = OriginLinkMenus.WebAddress(thread.Summary.Url);
-            threadLink = new(title, Texts.T("media.link.thread"), id,
-                (_, alternate) => { if (alternate) filter(); else read(); },
-                origin => Current() ? OriginLinkMenus.Thread(read, filter,
-                    address == null ? null : OriginLinkMenus.Guard(Current, OriginLinkMenus.Open(address)),
-                    address == null ? null : OriginLinkMenus.Guard(Current, () => OriginLinkMenus.Copy(origin, address))) : null);
-        }
-        sidebar.DescribeMediaHeader(ThreadTitlePresentation.WithBoard(id, title), board, threadLink, title, prefix: number);
+        sidebar.DescribeMediaHeader(null, prefix: number);
 
         void Jump(string postId)
         {

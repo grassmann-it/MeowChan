@@ -137,7 +137,7 @@ internal sealed class MediaCompactHeader : Grid
         _title.MinWidth = 0;
         _title.MaxWidth = double.PositiveInfinity;
         SetColumnSpan(_metadata, 2);
-        SetRowSpan(_actions, 1);
+        SetRowSpan(_actions, 2);
         _actions.VerticalAlignment = VerticalAlignment.Center;
         foreach (Button action in stageActions) _actions.Children.Remove(action);
         foreach (Control action in _actions.Children)

@@ -488,7 +488,9 @@ public partial class MainWindow
             string key = InspectorSplitKey(entry);
             string dimensions = entry.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
                 ? MediaFactGrid.FormatDimensions(width, height) : string.Empty;
-            view.Describe(string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
+            string? postNumber = entry.Post == null ? null : Texts.T("reader.postNumber", entry.Post.PostId);
+            view.Describe(postNumber ?? string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
+            view.DescribeMediaHeader(postNumber);
             view.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
             view.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
                 () => ReferenceEquals(_inspectorStagedEntry, entry) && CanPresentInspectorStage(entry)), video);

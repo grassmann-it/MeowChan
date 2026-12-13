@@ -448,6 +448,7 @@ public partial class MainWindow
         InspectorSplitMedia.Describe(post, file, dimensions, canOpen: true,
             threadPosition: new GalleryTagPanelPosition(InspectorSplitPosition, InspectorSplitMediaCount, false),
             savedBytes: entry.Asset.Length, mediumKey: key);
+        InspectorSplitMedia.DescribeMediaHeader(post);
         if (newMedium)
         {
             InspectorSplitMedia.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
