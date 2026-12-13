@@ -72,7 +72,6 @@ public partial class SettingsEditor
             {
                 body.Children.RemoveAt(0);
                 heading.DataContext = this;
-                heading.Margin = default;
                 group.Header = new TopicHeading(heading);
             }
             else if (group.Header == null && !group.IsSet(HeaderedContentControl.HeaderProperty))
@@ -80,10 +79,16 @@ public partial class SettingsEditor
 
             group.HeaderTemplate = new FuncDataTemplate<object>((title, _) =>
             {
-                var label = (title as TopicHeading)?.Label ?? new TextBlock
+                var label = new TextBlock
                 {
-                    Text = title as string, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
+                    FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
                 };
+                // A header template can be instantiated again while the old presenter still owns its label.
+                if (title is TopicHeading boundHeading)
+                    label.Bind(TextBlock.TextProperty, boundHeading.Label.GetObservable(TextBlock.TextProperty));
+                else
+                    label.Text = title as string;
                 var value = new TextBlock { Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
                 value.Bind(TextBlock.TextProperty, summary.GetObservable(TextBlock.TextProperty));
                 var header = new Grid { FlowDirection = FlowDirection.LeftToRight,
