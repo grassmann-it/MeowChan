@@ -639,7 +639,7 @@ public sealed class MediaStageContractTests
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Null(bar[MediaStageSlot.Post]);
-                    double ratio = video ? panel.DockPosterAspect ?? 0 : (double)pictureWidth / pictureHeight;
+                    double ratio = (double)pictureWidth / pictureHeight;
                     bool landscapeSide = !bottom && ratio > 1.16;
                     Assert.Equal(expanded, dock.Disclosure.IsEffectivelyVisible && dock.Disclosure.IsAttachedToVisualTree());
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());

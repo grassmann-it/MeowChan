@@ -463,8 +463,13 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
                 AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
 
+                Assert.True(sidebar.Navigation.Next.IsEffectivelyEnabled);
                 ContextGestures.Click(sidebar.Navigation.Next);
-                Settle(window);
+                BooruComponentDispatcher.WaitUntil(() =>
+                {
+                    Settle(window);
+                    return sidebar.CurrentTarget?.Post.PostId == "103";
+                }, "the third result with the largest supported source tag count");
                 Assert.True(sidebar.TagFilter.IsVisible);
                 Assert.Equal(Texts.T("booru.tags.sourceCount", wideTagCount), heading.Text);
                 header.Width = 320;

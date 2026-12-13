@@ -95,7 +95,9 @@ public sealed class ThreadStatusHeaderTests
                 Publish(ThreadStatusPresenterTests.Entry(3));
                 Assert.Equal(ThreadStatusKind.Saving, reader.Presentation?.Kind);
                 Assert.Equal(titleBounds, Bounds(title, header));
-                Assert.Equal(width == 640 ? "12 / 64" : Texts.T("reader.status.saving", 12, 64), reader.Label);
+                bool compact = width < ReaderHeaderDetails.CompactStatusBelow || reader.Bounds.Width < 105;
+                Assert.Equal(compact ? "12 / 64" : Texts.T("reader.status.saving", 12, 64), reader.Label);
+                Assert.Equal(reader.Presentation!.AutomationName, AutomationProperties.GetName(reader.MenuButton));
                 Capture(window, $"reader-status-laden-{width}", language, light);
 
                 Publish(failed);

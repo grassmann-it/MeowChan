@@ -23,6 +23,7 @@ public sealed class ReaderSideStageTests
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
             page.IsReadable = true;
+            page.ArchiveThreadListHiddenPreference = true;
             page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
             {
                 ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
@@ -54,14 +55,21 @@ public sealed class ReaderSideStageTests
                     {
                         SidebarPlacement = side, SidebarRight = side == MediaSidebarPlacement.Right
                     });
+                    ContextGestures.Settle(window);
+                    await page.MediaSidebarTask;
                     foreach (var (picture, landscape) in new[] { (landscapePicture, true), (portraitPicture, false) })
                     {
                         PixelSize pixels = picture.PixelSize;
-                        sidebar.Describe("No. 500", "picture.png", $"{pixels.Width}×{pixels.Height}", true,
-                            mediumKey: sidebar.DescribedMediumKey);
+                        string key = landscape ? "fixture-landscape" : "fixture-portrait";
+                        sidebar.SetPostWithoutMedia(false);
+                        sidebar.Describe("No. 500", "picture.png", $"{pixels.Width}×{pixels.Height}", true, mediumKey: key);
                         sidebar.SetImageVerification(true);
+                        sidebar.SetTags(["fixture tag"], null);
+                        sidebar.LoadMetadata(_ => Task.FromResult(key), _ => true,
+                            () => sidebar.DescribedMediumKey == key, _ => { });
                         sidebar.ShowPicture(picture, _ => { }, playable: false,
-                            double.PositiveInfinity, double.PositiveInfinity, sidebar.DescribedMediumKey, pixels);
+                            double.PositiveInfinity, double.PositiveInfinity, key, pixels);
+                        await sidebar.MetadataTask;
                         await BooruTestSupport.WaitAsync(() => sidebar.CanExposeStageSections && !stage.Loading,
                             "the current picture and sections");
                         ContextGestures.Settle(window);
