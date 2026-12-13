@@ -554,6 +554,7 @@ public sealed class MediaStageContractTests
             OpenGallery = (_, _) => Task.CompletedTask
         };
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+        page.RestorePanelPost(false);
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = panelSize, TagList = false }, save: false);
         Window window = new() { Content = page, Width = 1916, Height = 1035, Classes = { MotionPolicy.OffClass } };
         try
@@ -640,7 +641,7 @@ public sealed class MediaStageContractTests
                     Assert.Null(bar[MediaStageSlot.Post]);
                     double ratio = video ? panel.DockPosterAspect ?? 0 : (double)pictureWidth / pictureHeight;
                     bool landscapeSide = !bottom && ratio > 1.16;
-                    Assert.Equal(expanded || landscapeSide, dock.Disclosure.IsVisible && dock.Disclosure.IsAttachedToVisualTree());
+                    Assert.Equal(expanded, dock.Disclosure.IsEffectivelyVisible && dock.Disclosure.IsAttachedToVisualTree());
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
@@ -683,7 +684,7 @@ public sealed class MediaStageContractTests
                         double expected = landscapeSide ? DockStageMetrics.SidePictureHeight(card.Width, available, ratio) : available;
                         Assert.Equal(expected, card.Height, 0.5);
                         Assert.Equal(dock.Bounds.Width, card.Width, 0.5);
-                        if (!landscapeSide) Assert.Null(panel.SectionFocusTarget);
+                        Assert.Null(panel.SectionFocusTarget);
                     }
                     Assert.True(picture.Width > 0 && picture.Height > 0 && card.Inflate(0.5).Contains(picture),
                         $"{state}: picture {picture} must be inside stage {card}");
