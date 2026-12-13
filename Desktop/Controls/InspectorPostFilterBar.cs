@@ -23,7 +23,7 @@ internal sealed class InspectorPostFilterBar : Panel
 {
     private const double ControlHeight = WorkspaceMetrics.InputHeight;
     private const double RowGap = WorkspaceMetrics.Space8;
-    private const double ActionIconSize = WorkspaceMetrics.IconNormal;
+    private const int ActionIconSize = 16;
 
     private DownloadsPostsLayoutSettings _settings = new();
     private PostsFilterBarLayout _layout = new(false, false, DownloadsPostsLayoutRules.FilterNarrowGroupGap);

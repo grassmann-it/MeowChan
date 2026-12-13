@@ -47,6 +47,7 @@ public partial class MainWindow
     private void InitializeInspectorPosts()
     {
         InspectorPostFilterBar.Settings = _config.DownloadsPostsLayout;
+        InspectorRecentList.SetPostsLayout(_config.DownloadsPostsLayout);
         InspectorPostsAll.Click += (_, _) => SetInspectorPostMediaFilter(false);
         InspectorPostsWithMedia.Click += (_, _) => SetInspectorPostMediaFilter(true);
         InspectorPostsFilterGroup.KeyDown += OnInspectorPostFilterKeyDown;
@@ -369,6 +370,7 @@ public partial class MainWindow
     {
         InspectorOpeningPost? opening = result?.Projection.Opening;
         InspectorPostFilterBar.Settings = _config.DownloadsPostsLayout;
+        InspectorRecentList.SetPostsLayout(_config.DownloadsPostsLayout);
         InspectorRecentList.SetSpoilerMode(spoilers);
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);

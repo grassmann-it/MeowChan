@@ -2539,6 +2539,38 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
         <Setter Property="FontWeight" Value="Medium" />
     </Style>
+    <Style Selector="Button.inspector-reply-toggle">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Secondary}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.inspector-reply-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Primary}" />
+    </Style>
+    <Style Selector="Button.inspector-reply-more">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.inspector-reply-more:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <!-- A status badge that also carries a filter (shortcuts window: the conflict count): no button frame of its own, the badge inside is the
          look; hover tints it, checked (filter on) draws an accent ring around it. -->
     <Style Selector="ToggleButton.status-toggle">
