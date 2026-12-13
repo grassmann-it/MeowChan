@@ -180,7 +180,7 @@ public sealed class DownloadsLayoutPolishTests
                 double numbersBottom = numbers[0].TranslatePoint(new Point(0, numbers[0].Bounds.Height), row)!.Value.Y;
                 Assert.InRange(barTop - numbersBottom, 1, 3);
                 Assert.Equal(4, bar.Bounds.Height);
-                var (track, _) = DownloadTransferBar.Rectangles(bar.Bounds.Size, 1, 2)!.Value;
+                var (track, _) = DownloadTransferBar.Rectangles(bar.Bounds.Size, 1, 2);
                 Point barRight = bar.TranslatePoint(track.BottomRight, grid)!.Value;
                 Point countRight = numbers[^1].TranslatePoint(new Point(numbers[^1].Bounds.Width, 0), grid)!.Value;
                 Assert.InRange(barRight.X - countRight.X, -1, 1);

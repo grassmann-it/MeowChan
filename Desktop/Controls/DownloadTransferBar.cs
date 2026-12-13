@@ -23,16 +23,15 @@ public sealed class DownloadTransferBar : Control
     public IBrush? Accent { get => GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     public IBrush? Muted { get => GetValue(MutedProperty); set => SetValue(MutedProperty, value); }
 
-    internal static (Rect Track, Rect Fill)? Rectangles(Size size, int done, int total)
+    internal static (Rect Track, Rect Fill) Rectangles(Size size, int done, int total)
     {
-        if (total <= 0) return null;
-        Rect track = new(size);
-        return (track, new Rect(0, 0, size.Width * Math.Clamp(done, 0, total) / total, size.Height));
+        double fraction = total > 0 ? (double)Math.Clamp(done, 0, total) / total : 0;
+        return (new Rect(size), new Rect(0, 0, size.Width * fraction, size.Height));
     }
 
     public override void Render(DrawingContext context)
     {
-        if (Rectangles(Bounds.Size, Done, Total) is not { } bars) return;
+        var bars = Rectangles(Bounds.Size, Done, Total);
         if (Muted is { } track)
         {
             using var opacity = context.PushOpacity(0.12);

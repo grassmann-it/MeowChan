@@ -12,22 +12,19 @@ namespace MeowChan.DesktopTests;
 public sealed class ScreenshotFixGeometryTests
 {
     [Theory]
-    [InlineData(0, 0, false)]
-    [InlineData(4, 0, false)]
-    [InlineData(4, -1, false)]
-    [InlineData(5, 5, true)]
-    [InlineData(6, 5, true)]
-    [InlineData(0, 5, true)]
-    [InlineData(2, 5, true)]
-    public void TransferTrackShowsZeroPartialAndCompletedProgress(int done, int total, bool visible)
+    [InlineData(0, 0, 0)]
+    [InlineData(4, 0, 0)]
+    [InlineData(4, -1, 0)]
+    [InlineData(5, 5, 126)]
+    [InlineData(6, 5, 126)]
+    [InlineData(0, 5, 0)]
+    [InlineData(2, 5, 50.4)]
+    public void TransferTrackShowsZeroPartialAndCompletedProgress(int done, int total, double fillWidth)
     {
-        var areas = DownloadTransferBar.Rectangles(new Size(126, 3), done, total);
-        Assert.Equal(visible, areas.HasValue);
-        if (areas is { } bars)
-        {
-            Assert.Equal(new Rect(0, 0, 126, 3), bars.Track);
-            Assert.Equal(new Rect(0, 0, 126d * Math.Clamp(done, 0, total) / total, 3), bars.Fill);
-        }
+        var (track, fill) = DownloadTransferBar.Rectangles(new Size(126, 3), done, total);
+        Assert.Equal(new Rect(0, 0, 126, 3), track);
+        Assert.Equal(fillWidth, fill.Width, 6);
+        Assert.Equal(3, fill.Height);
     }
 
     [Theory]
