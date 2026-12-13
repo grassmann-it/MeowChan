@@ -297,10 +297,15 @@ internal static class BooruMediaProjection
                 null, null, null, null, record.OriginalIdentity.StorageId, BooruOriginalDownloadPlan.Variant, localName,
                 SavedMediaTypes.Classify(localName ?? string.Empty), MediaLibraryPresence.Missing, false, false) { BooruPostId = postId };
         string name = asset.OriginalFileName ?? Path.GetFileName(asset.Path);
+        BooruPostClaimMedia? original = record.Post.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original);
         return new MediaLibraryEntry(thread, title, 0, record.FirstSeenAtUtc, record.LastSeenAtUtc, null, null, null, null, null,
             directory, asset.AssetId, asset.Sha256.ToLowerInvariant(), asset.Length, asset.MediaIdentifier, asset.Variant, name,
             SavedMediaTypes.Classify(name), MediaLibraryPresence.Present, Unassigned: true, Historical: !asset.IsCurrent,
-            LocalSlot: asset.RequestedFileName) { BooruPostId = postId };
+            LocalSlot: asset.RequestedFileName)
+        {
+            BooruPostId = postId,
+            DisplayAspect = MediaLibraryEntry.AspectOf(original?.Width, original?.Height)
+        };
     }
 }
 

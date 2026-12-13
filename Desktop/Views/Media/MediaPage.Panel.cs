@@ -712,6 +712,7 @@ public sealed partial class MediaPage
         if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad();
         if (!SamePanelMediumOccurrence(_panelWanted?.Entry, row?.Entry))
         {
+            if (row != null) _panel?.HoldMediaSideGeometry();
             _panelMetadata = null;
             _panel?.BeginMetadataLoad();
             _panel?.InvalidateDecisionTarget();
@@ -753,6 +754,7 @@ public sealed partial class MediaPage
     {
         _panel?.Load.Cancel();
         _panel?.CancelMetadataLoad();
+        _panel?.ReleaseMediaSideGeometry();
         CancellationTokenSource? loading = _panelLoading;
         _panelLoading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
@@ -776,6 +778,7 @@ public sealed partial class MediaPage
         if (!same) { _panelDimensions = string.Empty; }
         if (row == null)
         {
+            panel.ReleaseMediaSideGeometry();
             ResetPanelLocalPreview();
             OfferPanelVideo(null);
             panel.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
@@ -784,6 +787,12 @@ public sealed partial class MediaPage
             return;
         }
         MediaLibraryEntry entry = PanelEntry(row);
+        string mediumKey = PanelVideoKey(entry);
+        if (panel.Load.ShownKey != mediumKey)
+        {
+            panel.HoldMediaSideGeometry();
+            panel.PlanMediaSideAspect(mediumKey, entry.DisplayAspect);
+        }
         panel.BeginMetadataLoad();
         if (SetPanelBooruPictureTreatment(panel, row, resetReveal: !same) == BooruPreviewTreatment.Hide)
         {
@@ -792,12 +801,12 @@ public sealed partial class MediaPage
             DescribePanel(panel, row);
             PanelTask = panel.MetadataTask;
             OfferPanelVideo(row);
+            panel.ReleaseMediaSideGeometry();
             return;
         }
         // Tom (16.11.2026): the medium already shown (a larger frame, a changed fit limit, a rebuilt grid) keeps its picture: no load while it covers the
         // frame, otherwise a larger decode that swaps in place (ReaderMediaSidebarLoadState).
-        string mediumKey = PanelVideoKey(entry);
-        (double Width, double Height) target = PanelTarget(panel);
+        (double Width, double Height) target = PanelTarget(panel, entry.DisplayAspect);
         ReaderMediaLoadTicket ticket = panel.Load.Begin(mediumKey, target);
         if (!ticket.UpToDate && !ticket.SameMedium)
             panel.SetImageVerification(entry is { Kind: SavedMediaKind.Image, Presence: MediaLibraryPresence.Present } ? null : true);
@@ -820,12 +829,24 @@ public sealed partial class MediaPage
                 _panelDimensions = MediaFactGrid.FormatDimensions(source.Width, source.Height);
                 panel.SetDetail(_panelDimensions);
             }
+            panel.ReleaseMediaSideGeometry();
             return;
         }
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _panelLoading = loading;
-        PanelTask = OpenActions.StartObserved(() =>
-            Task.WhenAll(panel.MetadataTask, LoadPanelAsync(panel, row, entry, mediumKey, ticket, target, loading.Token)), "media.sidebar.load");
+        Task metadata = panel.MetadataTask;
+        CancellationToken token = loading.Token;
+        PanelTask = OpenActions.StartObserved(async () =>
+        {
+            try
+            {
+                await Task.WhenAll(metadata, LoadPanelAsync(panel, row, entry, mediumKey, ticket, target, metadata, token));
+            }
+            finally
+            {
+                if (ReferenceEquals(_panelLoading, loading)) panel.ReleaseMediaSideGeometry();
+            }
+        }, "media.sidebar.load");
     }
 
     private void SetPanelRow(MediaLibraryTileRow? row)
@@ -984,7 +1005,8 @@ public sealed partial class MediaPage
                 Kind = version.Kind, Historical = version.Historical,
                 AttachmentRevisionKey = version.AttachmentResolution?.Binding?.Reference.RevisionKey,
                 LocalSlot = version.LocalTagEligible ? version.Asset.RequestedFileName : null,
-                IsDifferentSavedVersion = version.IsDifferentSavedVersion
+                IsDifferentSavedVersion = version.IsDifferentSavedVersion,
+                DisplayAspect = null
             }
             : row.Entry;
 
@@ -1011,7 +1033,7 @@ public sealed partial class MediaPage
         && !PanelShowsAlternateVersion(row);
 
     // The frame's size in physical pixels; before the first layout an estimate from the configured width and the window height.
-    private (double Width, double Height) PanelTarget(ReaderMediaSidebar panel)
+    private (double Width, double Height) PanelTarget(ReaderMediaSidebar panel, double? aspect = null)
     {
         Size frame = panel.Frame.Bounds.Size;
         if (frame.Width < 1 || frame.Height < 1)
@@ -1019,6 +1041,8 @@ public sealed partial class MediaPage
             double height = TopLevel.GetTopLevel(this)?.ClientSize.Height ?? 720;
             frame = new Size(Math.Max(1, _layout.PanelWidth - 32), Math.Max(1, height - 200));
         }
+        if (!panel.IsBottomDock && aspect is > 0 && panel.Bounds.Height > DockStageMetrics.BandHeight)
+            frame = new Size(frame.Width, Math.Min(frame.Width / aspect.Value, panel.Bounds.Height - DockStageMetrics.BandHeight));
         return ReaderMediaSidebarRules.PhysicalTarget(frame, TopLevel.GetTopLevel(panel)?.RenderScaling ?? TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
     }
 
@@ -1039,7 +1063,7 @@ public sealed partial class MediaPage
     }
 
     private Task LoadPanelAsync(ReaderMediaSidebar panel, MediaLibraryTileRow row, MediaLibraryEntry targetEntry, string key, ReaderMediaLoadTicket ticket,
-        (double Width, double Height) target, CancellationToken token)
+        (double Width, double Height) target, Task metadata, CancellationToken token)
     {
         bool protectedPreview = row.Tile.Occurrences.Any(IsProviderThumbnail);
         bool Current() => IsCurrentPanelRequest(ticket.Request) && _panelRow is { } shown
@@ -1063,8 +1087,21 @@ public sealed partial class MediaPage
                 _panelSavedVersion = entry;
                 panel.SetSavedVersion(entry, version => SelectPanelSavedVersion(row, version));
             }
+            if (!ticket.SameMedium && !panel.IsBottomDock)
+            {
+                await PreparePanelPostLayoutAsync(ct);
+                await metadata;
+                ct.ThrowIfCancellationRequested();
+                if (!Current()) return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
+            }
             if (entry.Kind == SavedMediaKind.Image)
             {
+                if (!ticket.SameMedium && !panel.IsBottomDock && targetEntry.DisplayAspect == null
+                    && await ReadPanelImageAspectAsync(entry, ct) is { } aspect && Current())
+                {
+                    panel.PlanMediaSideAspect(key, aspect);
+                    target = PanelTarget(panel, aspect);
+                }
                 if (panel.BeforePreviewDecodeForTests is { } beforeDecode) await beforeDecode(entry.Asset.Path, ct);
                 if (protectedPreview && !await AuthorizePictureAsync(ct))
                     return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
@@ -1072,6 +1109,12 @@ public sealed partial class MediaPage
             }
             if (entry.Kind == SavedMediaKind.Video)
             {
+                if (!panel.IsBottomDock && VideoPosterCache.TryGetInfo(entry.Asset, out var videoInfo)
+                    && MediaLibraryEntry.AspectOf((int)videoInfo.Width, (int)videoInfo.Height) is { } aspect)
+                {
+                    panel.PlanMediaSideAspect(key, aspect);
+                    target = PanelTarget(panel, aspect);
+                }
                 if (protectedPreview && !await AuthorizePictureAsync(ct))
                     return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
                 int width = (int)target.Width, height = (int)target.Height;
@@ -1085,6 +1128,8 @@ public sealed partial class MediaPage
                 : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
         }, picture =>
         {
+            if (!panel.IsBottomDock && picture.Source is { Width: > 0, Height: > 0 } size)
+                panel.PlanMediaSideAspect(key, (double)size.Width / size.Height);
             _panelDimensions = picture.Source is { } source ? MediaFactGrid.FormatDimensions(source.Width, source.Height) : string.Empty;
             panel.SetDetail(_panelDimensions);
         }, authorizePicture: protectedPreview ? AuthorizePictureAsync : null);

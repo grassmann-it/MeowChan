@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -337,6 +338,122 @@ public sealed class MediaLiveDownloadStabilityTests
             }
         });
 
+    [Fact]
+    public void MixedAspectNavigationCommitsOneSideDockLayoutPerMedium() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            string profile = Path.Combine(temp.Path, "profile");
+            string downloads = Path.Combine(temp.Path, "downloads");
+            Directory.CreateDirectory(profile);
+            Directory.CreateDirectory(downloads);
+            var files = Enumerable.Range(0, 11).Select(i => ($"shape-{i:D2}.bmp", (byte)i)).ToArray();
+            await CaptureThreadAsync(profile, downloads, ArchiveCleanupFixtures.Id("300"), files,
+                postHtml: "Text available before the preview", mixedAspects: true);
+            using CancellationTokenSource lifetime = new(Deadline);
+            ArchiveIndexSession index = CreateIndex(profile, downloads, lifetime.Token);
+            await index.RefreshAsync().WaitAsync(Deadline);
+            PrivateTagStoreSnapshot tags;
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+                tags = new PrivateTagStore(profile, lease).ReadSnapshot();
+            MediaPage page = new(token => ArchiveReader.OpenAsync(profile, token), profileDirectory: profile)
+            {
+                ArchiveIndex = index, IsAvailable = true,
+                ReadUserData = () => new MediaLibraryUserData(tags, [], [])
+            };
+            page.ApplyLayout(page.PageLayout with
+            {
+                Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 480,
+                TagList = true, TagListSide = MediaTagListSide.Bottom
+            }, save: false);
+            page.RestorePanelSections(new MediaSectionPreferences { InfoVisible = true, AutoExpand = true });
+            Window window = new()
+            {
+                Width = 1920, Height = 1080, Content = page, ShowInTaskbar = false, Classes = { MotionPolicy.OffClass }
+            };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await page.ActivateAsync().WaitAsync(Deadline);
+                await page.PresentTask.WaitAsync(Deadline);
+                page.Grid.SelectedIndex = 0;
+                await WaitForPictureAsync(0);
+                ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
+                MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
+                (Rect Picture, Rect Bar, Rect Sections) Geometry() =>
+                    (stage.Children[0].Bounds, dock.StageBar.Bounds, stage.Sections.Bounds);
+                for (int step = 1; step <= 10; step++)
+                {
+                    var before = Geometry();
+                    var changes = new List<(Rect Picture, Rect Bar, Rect Sections)>();
+                    var last = before;
+                    void Observe(object? sender, EventArgs args)
+                    {
+                        var current = Geometry();
+                        if (current != last) changes.Add(current);
+                        last = current;
+                    }
+                    TaskCompletionSource decoderEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    TaskCompletionSource allowDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    sidebar.BeforePreviewDecodeForTests = (_, token) =>
+                    {
+                        decoderEntered.TrySetResult();
+                        return allowDecode.Task.WaitAsync(token);
+                    };
+                    stage.LayoutUpdated += Observe;
+                    try
+                    {
+                        page.Grid.SelectedIndex = step;
+                        await decoderEntered.Task.WaitAsync(Deadline);
+                        ContextGestures.Settle(window);
+                        Assert.Equal(before, Geometry());
+                        allowDecode.TrySetResult();
+                        await WaitForPictureAsync(step);
+                        Assert.Single(changes);
+                        bool portrait = sidebar.Load.ShownSource is { Width: 1, Height: 2 };
+                        if (portrait)
+                        {
+                            Assert.All(stage.Sections.Sections, section => Assert.False(section.Expanded));
+                            Assert.True(Geometry().Picture.Height > 540);
+                        }
+                        else
+                        {
+                            Assert.True(Geometry().Picture.Height <= Math.Ceiling(stage.Bounds.Width / 2));
+                            Assert.Contains(stage.Sections.Sections, section => section.Expanded);
+                        }
+                    }
+                    finally
+                    {
+                        allowDecode.TrySetResult();
+                        sidebar.BeforePreviewDecodeForTests = null;
+                        stage.LayoutUpdated -= Observe;
+                    }
+                }
+            }
+            finally
+            {
+                page.EndLifetime();
+                window.Close();
+                lifetime.Cancel();
+                try { await index.DrainAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (OperationCanceledException) { }
+            }
+
+            async Task WaitForPictureAsync(int selected)
+            {
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.PanelRow?.Index == selected && page.PanelTask.IsCompleted
+                        && page.Panel is { CanExposeStageSections: true, IsReadingMetadata: false };
+                }, "media side dock picture and sections");
+                ContextGestures.Settle(window);
+            }
+        });
+
     private static List<ListBoxItem> VisibleTileContainers(ListBox grid) =>
         grid.GetRealizedContainers()
             .OfType<ListBoxItem>()
@@ -357,11 +474,12 @@ public sealed class MediaLiveDownloadStabilityTests
                 MediaLibraryIndexCache.DefaultThreadLimit), lifetime);
 
     private static async Task CaptureThreadAsync(string profile, string downloads, ResourceId thread,
-        IReadOnlyList<(string Name, byte Seed)> files, string? postHtml = null)
+        IReadOnlyList<(string Name, byte Seed)> files, string? postHtml = null, bool mixedAspects = false)
     {
         string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
         ArchiveCleanupFixtures.Asset[] assets = files.Select((item, idx) =>
-            new ArchiveCleanupFixtures.Asset("media-" + idx, "original", item.Name, item.Name, CreateBmp(item.Seed))).ToArray();
+            new ArchiveCleanupFixtures.Asset("media-" + idx, "original", item.Name, item.Name,
+                CreateBmp(item.Seed, mixedAspects && idx % 2 == 0 ? 2 : 1, mixedAspects && idx % 2 != 0 ? 2 : 1))).ToArray();
         await ArchiveCleanupFixtures.AssetsAsync(directory, assets);
 
         List<CapturedPost> posts = new(files.Count);
@@ -376,7 +494,11 @@ public sealed class MediaLiveDownloadStabilityTests
                 Attachments:
                 [
                     new(0, "media-" + i, Url: "https://offline.invalid/" + fileName,
-                        OriginalFileName: fileName, PlannedPath: path, ExpectedSize: 58)
+                        OriginalFileName: fileName, PlannedPath: path, ExpectedSize: mixedAspects ? 62 : 58)
+                    {
+                        Width = mixedAspects ? (i % 2 == 0 ? 2 : 1) : null,
+                        Height = mixedAspects ? (i % 2 == 0 ? 1 : 2) : null
+                    }
                 ]));
         }
 
@@ -386,10 +508,15 @@ public sealed class MediaLiveDownloadStabilityTests
             "Cat General", ThreadSourceState.Active, DateTimeOffset.UnixEpoch.AddMinutes(files.Count), directory, posts));
     }
 
-    private static byte[] CreateBmp(byte seed)
+    private static byte[] CreateBmp(byte seed, int width, int height)
     {
         byte[] bmp = Convert.FromHexString(
             "424D3A00000000000000360000002800000001000000010000000100180000000000040000000000000000000000000000000000000000000000");
+        Array.Resize(ref bmp, 54 + ((width * 3 + 3) & ~3) * height);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(2), bmp.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(18), width);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(22), height);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(34), bmp.Length - 54);
         bmp[54] = seed;
         return bmp;
     }

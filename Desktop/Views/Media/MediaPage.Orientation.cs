@@ -41,6 +41,14 @@ public sealed partial class MediaPage
     }
 
     internal static string? ReadImageOrientation(Stream bytes, CancellationToken token) => ImageOrientation.ReadShape(bytes, token).Orientation;
+
+    private Task<double?> ReadPanelImageAspectAsync(GalleryEntry entry, CancellationToken token) =>
+        Task.Run<double?>(async () =>
+        {
+            ImageHeaderShape shape = await _orientationShapes.GetOrReadAsync(entry.Asset.Path, entry.Asset.Length,
+                entry.Asset.Sha256, cancel => GallerySidebarOriginal.OpenAsync(entry, cancel), token).ConfigureAwait(false);
+            return shape.Readable ? MediaLibraryEntry.AspectOf(shape.DisplaySize.Width, shape.DisplaySize.Height) : null;
+        }, token);
 }
 
 /// <summary>The file behind one library entry: where it is, what the manifest says its bytes are, and how to open them verified.</summary>

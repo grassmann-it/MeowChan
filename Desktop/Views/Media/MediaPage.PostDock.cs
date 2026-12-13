@@ -326,6 +326,24 @@ public sealed partial class MediaPage
         _postCountRead = null;
     }
 
+    private async Task PreparePanelPostLayoutAsync(CancellationToken token)
+    {
+        if (_panel?.UsingAutomaticSections != true || _postCount != null
+            || _postTarget is not { } target || PanelPostOptions() is not { } options) return;
+        try
+        {
+            var (count, body, capture) = await Task.Run(() => _postReader!.SummaryAsync(target.Id, options, token), token);
+            if (token.IsCancellationRequested || _postTarget != target || PanelPostOptions() != options) return;
+            _postCount = count;
+            _postText = body;
+            _postCapture = capture;
+        }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Serilog.Log.Debug("Could not prepare the media post summary ({FailureType}).", error.GetType().Name);
+        }
+    }
+
     private void UpdatePanelPostRead()
     {
         if (_postDock is not { HasPost: true } dock || _postTarget is not { } post || !CanRunPanel || _panelObscured) return;

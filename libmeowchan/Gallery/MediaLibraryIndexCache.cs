@@ -623,6 +623,7 @@ internal static class MediaLibraryIndexCache
             long revision = 0;
             long? ordinal = null, length = null;
             int? position = null, kind = null;
+            double? aspect = null;
             DateTimeOffset first = default;
             DateTimeOffset? last = null, at = null;
             bool missing = false, loose = false, old = false, different = false, versions = false;
@@ -655,6 +656,10 @@ internal static class MediaLibraryIndexCache
                     case "Old": old = Boolean(ref value); break;
                     case "Different": different = Boolean(ref value); break;
                     case "Versions": versions = Boolean(ref value); break;
+                    case "Aspect":
+                        if (!value.TryGetDouble(out double ratio) || !double.IsFinite(ratio) || ratio <= 0) throw Damaged();
+                        aspect = ratio;
+                        break;
                     case "Slot": slot = ReadText(ref value); break;
                     case "Bp": providerPost = ReadText(ref value); break;
                     case "Im": importItem = ReadText(ref value); if (importItem != null) shared.SawImport = true; break;
@@ -673,7 +678,7 @@ internal static class MediaLibraryIndexCache
                 loose, old, slot)
             {
                 BooruPostId = providerPost, ImportItemId = importItem,
-                IsDifferentSavedVersion = different, HasSavedVersionChoices = versions
+                IsDifferentSavedVersion = different, HasSavedVersionChoices = versions, DisplayAspect = aspect
             };
         }
 
@@ -705,6 +710,7 @@ internal static class MediaLibraryIndexCache
             writer.WriteBoolean("Old", entry.Historical);
             if (entry.IsDifferentSavedVersion) writer.WriteBoolean("Different", true);
             if (entry.HasSavedVersionChoices) writer.WriteBoolean("Versions", true);
+            if (entry.DisplayAspect is { } aspect) writer.WriteNumber("Aspect", aspect);
             Optional(writer, "Slot", entry.LocalSlot);
             Optional(writer, "Bp", entry.BooruPostId);
             Optional(writer, "Im", entry.ImportItemId);

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -34,6 +35,7 @@ internal sealed class MediaStagePostSection : Decorator
         : this(sidebar, replies)
     {
         var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
+        layout.FitMediaSideStage = true;
         Child = layout;
         AttachSections(layout.Sections);
     }

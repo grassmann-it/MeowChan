@@ -32,6 +32,7 @@ internal sealed class MediaStageLayout : Panel
     internal Func<int>? ReadMinimumStage { get; set; }
     internal Func<int>? ReadMaximumStage { get; set; }
     internal bool TagDockPriority { get; set; }
+    internal bool FitMediaSideStage { get; set; }
     internal Control? SideEditor { get; set; }
 
     private MediaTagDock? _tagDock;
@@ -40,9 +41,22 @@ internal sealed class MediaStageLayout : Panel
     private Func<bool>? _tagDockAvailable;
     private Action<double>? _tagDockPlanChanged;
     private (Rect Picture, Rect Bar, Rect Sections, Rect Dock)? _verticalBounds;
+    private (Rect Picture, Rect Bar, Rect Sections, Rect Dock)? _heldVerticalBounds;
+    private Size _verticalSize;
     private bool? _tagDockFit;
     internal bool CanOpenTagDock { get; private set; }
     internal double TagDockEditorRoom { get; private set; }
+
+    internal void HoldSideGeometry()
+    {
+        if (FitMediaSideStage && !Horizontal) _heldVerticalBounds ??= _verticalBounds;
+    }
+
+    internal void ReleaseSideGeometry()
+    {
+        _heldVerticalBounds = null;
+        InvalidateMeasure();
+    }
 
     internal void AttachTagDock(MediaTagDock dock, Func<MediaTagDockPreferences> preferences, Func<bool?> choice,
         Func<bool> available, Action<double> planChanged)
@@ -89,6 +103,7 @@ internal sealed class MediaStageLayout : Panel
         double stageMinimum = Math.Min(free, ReadMinimumStage?.Invoke() ?? dockPrefs?.MinimumStage ?? MediaTagDockPreferences.MinimumStageDefault);
         double configuredMaximum = ReadMaximumStage?.Invoke() ?? dockPrefs?.MaximumStage ?? MediaTagDockPreferences.MaximumStageDefault;
         double stageMaximum = Math.Clamp(configuredMaximum, stageMinimum, free);
+        if (FitMediaSideStage && _pictureAspect is > 0 and < 1) stageMaximum = free;
         double detailLimit = free - stageMinimum;
         double naturalPicture = _pictureAspect is > 0
             ? Math.Clamp(Math.Ceiling(size.Width / _pictureAspect.Value), stageMinimum, stageMaximum) : stageMaximum;
@@ -170,7 +185,8 @@ internal sealed class MediaStageLayout : Panel
             Size finalSlot = new(size.Width, Math.Max(0, detailLimit - dockHeight));
             if (finalSlot != provisionalSlot) sections.Measure(finalSlot);
             double finalSections = Math.Min(finalSlot.Height, sections.DesiredSize.Height);
-            double finalPicture = Math.Max(0, free - dockHeight - finalSections);
+            double finalPicture = PictureHeight(free - dockHeight - finalSections);
+            if (FitMediaSideStage) finalSections = Math.Max(0, free - dockHeight - finalPicture);
             _verticalBounds = (new Rect(0, 0, size.Width, finalPicture), new Rect(0, finalPicture, size.Width, band),
                 new Rect(0, finalPicture + band, size.Width, finalSections),
                 new Rect(0, Math.Max(0, size.Height - dockHeight), size.Width, dockHeight));
@@ -182,10 +198,13 @@ internal sealed class MediaStageLayout : Panel
         sections.FitAutomaticSections(size.Width, autoBodies, sections.IsVisible);
         sections.Measure(slot);
         double usedSections = Math.Min(slot.Height, sections.DesiredSize.Height);
-        double stageHeight = Math.Max(0, free - usedSections);
+        double stageHeight = PictureHeight(free - usedSections);
+        if (FitMediaSideStage) usedSections = Math.Max(0, free - stageHeight);
         _verticalBounds = (new Rect(0, 0, size.Width, stageHeight), new Rect(0, stageHeight, size.Width, band),
             new Rect(0, stageHeight + band, size.Width, usedSections), default);
         return true;
+
+        double PictureHeight(double rest) => Math.Max(0, FitMediaSideStage ? Math.Min(rest, naturalPicture) : rest);
     }
 
     internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null, bool horizontalInfo = false)
@@ -406,6 +425,17 @@ internal sealed class MediaStageLayout : Panel
     {
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
+        if (_heldVerticalBounds is { } held && !Horizontal && _verticalSize == size)
+        {
+            _verticalBounds = held;
+            _picture.Measure(held.Picture.Size);
+            _bar.Measure(held.Bar.Size);
+            _sections!.Measure(held.Sections.Size);
+            _tagDock?.Measure(held.Dock.Size);
+            return size;
+        }
+        _heldVerticalBounds = null;
+        _verticalSize = size;
         if (Obscured || Protected)
         {
             _sideAspect = 0;

@@ -59,6 +59,10 @@ internal sealed record MediaLibraryEntry(
     internal Guid? ManagedImageId { get; init; }
     internal bool IsDifferentSavedVersion { get; init; }
     internal bool HasSavedVersionChoices { get; init; }
+    // A source claim for sizing the stage before opening the original.
+    internal double? DisplayAspect { get; init; }
+    internal static double? AspectOf(int? width, int? height) =>
+        width is > 0 && height is > 0 ? (double)width.Value / height.Value : null;
 
     /// <summary>True for an entry that comes from a local catalog (Danbooru, manual import, folder source) instead of an archived thread.</summary>
     internal bool IsCatalogMedium => BooruPostId != null || ImportItemId != null || FolderItemId != null;
@@ -679,7 +683,9 @@ internal static class MediaLibraryIndexBuilder
             entry.LocalTagEligible ? entry.Asset.RequestedFileName : null)
         {
             IsDifferentSavedVersion = entry.IsDifferentSavedVersion,
-            HasSavedVersionChoices = entry.AttachmentResolution?.SavedVersions is { Count: > 1 }
+            HasSavedVersionChoices = entry.AttachmentResolution?.SavedVersions is { Count: > 1 },
+            DisplayAspect = ArchivePreviewMedia.IsPreviewVariant(entry.Asset.Variant) || entry.IsDifferentSavedVersion
+                ? null : MediaLibraryEntry.AspectOf(entry.Attachment?.Width, entry.Attachment?.Height)
         };
     }
 

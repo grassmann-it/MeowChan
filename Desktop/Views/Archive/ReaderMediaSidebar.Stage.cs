@@ -17,10 +17,20 @@ internal sealed partial class ReaderMediaSidebar
     private DockPictureChrome? _stageInfo, _stageFocus;
     private bool _keyboardPictureFocus;
     private (string? Medium, double Aspect)? _dockPosterAspect;
+    private (string Medium, double Aspect)? _plannedSideAspect;
+
+    internal void HoldMediaSideGeometry() => _sectionLayout?.HoldSideGeometry();
+    internal void ReleaseMediaSideGeometry() => _sectionLayout?.ReleaseSideGeometry();
+    internal void PlanMediaSideAspect(string medium, double? aspect)
+    {
+        _plannedSideAspect = aspect is > 0 ? (medium, aspect.Value) : null;
+        _sectionLayout?.InvalidateMeasure();
+    }
 
     private double? SideStageAspect() =>
         _sectionsObscured || IsStageSectionProtected
             || PictureIsStale || _postWithoutMedia || _fileName.Length == 0 ? null
+        : _plannedSideAspect is { } planned && planned.Medium == _mediumKey ? planned.Aspect
         : _pictureKind == MediaBadgeKind.Video ? _videoSize is { Height: > 0 } video ? (double)video.Width / video.Height : DockPosterAspect
         : _bitmap is { PixelSize.Height: > 0 } ? BottomPictureAspect() : null;
 
