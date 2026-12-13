@@ -58,6 +58,7 @@ public sealed class SettingsTextInputWidthTests
 
                 // Interface: empty MascotLicenseInput must not collapse to ~26 DIP.
                 TextBox license = editor.FindControl<TextBox>("MascotLicenseInput")!;
+                OpenTopics(license, expectClosed: true);
                 AssertFieldWidth(license, expectedMin, contentWidth, "MascotLicenseInput");
                 license.Text = new string('L', 180);
                 ContextGestures.Settle(window);
@@ -70,6 +71,7 @@ public sealed class SettingsTextInputWidthTests
 
                 TextBox titleFormat = editor.FindControl<TextBox>("BooruTabTitleFormatInput")!;
                 TextBox sourcePrefix = editor.FindControl<TextBox>("BooruTabSourcePrefixInput")!;
+                OpenTopics(titleFormat, expectClosed: true);
                 titleFormat.Text = string.Empty;
                 sourcePrefix.Text = string.Empty;
                 ContextGestures.Settle(window);
@@ -83,6 +85,7 @@ public sealed class SettingsTextInputWidthTests
                 editor.SelectCategory("settings.downloads");
                 ContextGestures.Settle(window);
                 TextBox exportTemplate = editor.FindControl<TextBox>("ExportFilenameTemplateInput")!;
+                OpenTopics(exportTemplate, expectClosed: true);
                 AssertFieldWidth(exportTemplate, expectedMin, contentWidth, "ExportFilenameTemplateInput(empty)");
                 exportTemplate.Text = "{source}_{board}_{thread}_{post}_{hash}.{ext}";
                 ContextGestures.Settle(window);
@@ -95,6 +98,7 @@ public sealed class SettingsTextInputWidthTests
                 ContextGestures.Settle(window);
                 TextBox quietStart = editor.FindControl<TextBox>("SystemNotificationQuietHoursStartInput")!;
                 TextBox quietEnd = editor.FindControl<TextBox>("SystemNotificationQuietHoursEndInput")!;
+                OpenTopics(quietStart, expectClosed: true);
                 AssertFieldWidth(quietStart, expectedMin, contentWidth, "SystemNotificationQuietHoursStartInput");
                 AssertFieldWidth(quietEnd, expectedMin, contentWidth, "SystemNotificationQuietHoursEndInput");
                 quietStart.Text = "99:99";
@@ -110,11 +114,24 @@ public sealed class SettingsTextInputWidthTests
                     control => control.Name == "WorkViewOverviewTextFilter");
                 Assert.Equal(0d, overviewFilter.MinWidth);
 
+                void OpenTopics(Control control, bool expectClosed)
+                {
+                    Expander[] groups = control.GetLogicalAncestors().OfType<Expander>().Reverse().ToArray();
+                    if (expectClosed) Assert.Contains(groups, group => !group.IsExpanded);
+                    foreach (Expander group in groups) group.IsExpanded = true;
+                    ContextGestures.Settle(window);
+                }
+
                 void AssertFieldWidth(TextBox box, double minExpected, double maxColumn, string label)
                 {
                     Assert.True(box.IsEffectivelyVisible, label);
                     double actual = box.Bounds.Width;
-                    double upper = Math.Min(400, maxColumn);
+                    Grid? row = box.GetLogicalAncestors().OfType<Grid>()
+                        .FirstOrDefault(candidate => candidate.Classes.Contains("settings-row"));
+                    double usable = row == null ? maxColumn : row.ColumnDefinitions[1].Width.Value > 0
+                        ? row.ColumnDefinitions[1].Width.Value : row.Bounds.Width;
+                    double upper = Math.Min(400, usable);
+                    minExpected = Math.Min(minExpected, usable);
                     Assert.InRange(actual, minExpected - 1, upper + 1);
                     Rect boxRect = Box(box);
                     Rect hostRect = Box(content);
@@ -249,6 +266,11 @@ public sealed class SettingsTextInputWidthTests
                 Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
                 TextBox login = ById<TextBox>(editor, "BooruAccountField-login");
                 TextBox key = ById<TextBox>(editor, "BooruAccountField-key");
+                Expander danbooru = editor.FindControl<Expander>("SettingsDanbooruAgentTopic")!;
+                Assert.True(danbooru.IsVisible);
+                Assert.False(danbooru.IsExpanded);
+                danbooru.IsExpanded = true;
+                ContextGestures.Settle(window);
                 TextBox userAgent = ById<TextBox>(editor, "DanbooruUserAgentId");
                 Button enable = ById<Button>(editor, "DanbooruUserAgentEnable");
 

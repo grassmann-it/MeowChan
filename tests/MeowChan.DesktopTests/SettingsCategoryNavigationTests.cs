@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
@@ -63,6 +64,9 @@ public sealed class SettingsCategoryNavigationTests
             AssertSynced(editor, "settings.interface");
 
             // Scrolling within the active category keeps the left navigation pinned to that category.
+            foreach (Expander group in SettingsEditor.SettingsControls(editor.FindControl<Control>("SettingsInterfacePage")!).OfType<Expander>())
+                group.IsExpanded = true;
+            Settle(window);
             ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
             double maximum = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
             Assert.True(maximum > 0, "Expected SettingsInterfacePage to be scrollable at 1920x1040.");
@@ -75,6 +79,42 @@ public sealed class SettingsCategoryNavigationTests
             Settle(window);
             AssertSynced(editor, "settings.interface");
         });
+
+    [Theory]
+    [InlineData(960, "Barebones")]
+    [InlineData(1920, "Barebones")]
+    [InlineData(960, "Simple")]
+    [InlineData(1920, "Simple")]
+    [InlineData(960, "Advanced")]
+    [InlineData(1920, "Advanced")]
+    public void ExplicitLimitsEntryShowsTheListAndRemembersItsTopics(double width, string mode) =>
+        InWindow((editor, window) =>
+        {
+            window.Width = width;
+            window.PlatformImpl!.Resize(new Size(width, 1040), Avalonia.Platform.WindowResizeReason.User);
+            Settle(window);
+            var wrapper = editor.FindControl<Expander>("SettingsLimitsGroup")!;
+            Control limits = editor.FindControl<Control>("SettingsWorkerBudgetsPage")!;
+            Expander catalogs = SettingsEditor.SettingsControls(limits).OfType<Expander>()
+                .Single(group => Equals(group.Tag, "settings.topic.catalogs"));
+
+            ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
+            Settle(window);
+            AssertSynced(editor, "settings.worker-budgets");
+            if (wrapper.Content is Control) Assert.True(wrapper.IsExpanded);
+            Assert.True(catalogs.IsAttachedToVisualTree());
+            Assert.False(catalogs.IsExpanded);
+            catalogs.IsExpanded = true;
+            ContextGestures.Click(CategoryButton(editor, "settings.interface"));
+            Settle(window);
+            ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
+            Settle(window);
+            Assert.True(catalogs.IsExpanded);
+            ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
+            Settle(window);
+            Assert.True(catalogs.IsExpanded);
+            Assert.False(editor.HasUnsavedChanges);
+        }, mode);
 
     [Fact]
     public void AutomationToggleProviderNavigatesAndNeverLeavesZeroOrTwoCategoriesChecked() =>
@@ -177,13 +217,13 @@ public sealed class SettingsCategoryNavigationTests
             }
         });
 
-    private static void InWindow(Action<SettingsEditor, Window> run) => BooruComponentDispatcher.Run(() =>
+    private static void InWindow(Action<SettingsEditor, Window> run, string mode = "Barebones") => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
         Texts.Initialize();
         Texts.SetLanguage("en");
-        Config config = new() { DownloadPath = profile.Path };
+        Config config = new() { DownloadPath = profile.Path, WorkspaceMode = mode };
         using SettingsEditor editor = new(config, _ => throw new InvalidOperationException("Navigation tests must not save."))
         {
             IsAvailable = true

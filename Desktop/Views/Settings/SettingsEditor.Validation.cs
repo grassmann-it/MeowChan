@@ -620,12 +620,12 @@ public partial class SettingsEditor
 
     private void QueueInvalidFieldFocus(Control field)
     {
+        NumericUpDown? numeric = field as NumericUpDown;
+        string? rawDraft = numeric?.Text;
         OpenSettingsPath(field);
         long revision = ++_errorRevealRevision;
         long searchRevision = ++_searchJumpRevision;
         string category = _selectedCategoryId;
-        NumericUpDown? numeric = field as NumericUpDown;
-        string? rawDraft = numeric?.Text;
         TopLevel? owner = TopLevel.GetTopLevel(this);
         IInputElement? focused = owner?.FocusManager?.GetFocusedElement();
         Dispatcher.UIThread.Post(() =>

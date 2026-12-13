@@ -195,7 +195,11 @@ internal sealed class SettingsSearchGroups
     {
         if (_applying || e.Property != Expander.IsExpandedProperty || sender is not Expander group) return;
         State state = _states[group];
-        if (state.Filter) state.FilterChoice = group.IsExpanded;
+        if (state.Filter)
+        {
+            state.FilterChoice = group.IsExpanded;
+            state.Search = false;
+        }
         else
         {
             state.Base = group.IsExpanded;
@@ -205,7 +209,7 @@ internal sealed class SettingsSearchGroups
 
     private void Apply(Expander group, State state)
     {
-        bool expanded = state.FilterChoice ?? (state.Base || state.Search || state.Filter);
+        bool expanded = state.Search || (state.FilterChoice ?? (state.Base || state.Filter));
         if (expanded == group.IsExpanded) return;
         _applying = true;
         try { group.SetCurrentValue(Expander.IsExpandedProperty, expanded); }

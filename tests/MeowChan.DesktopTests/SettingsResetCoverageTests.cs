@@ -296,7 +296,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
     }
 
     private static T ById<T>(SettingsEditor editor, string id) where T : Control =>
-        Assert.Single(editor.GetLogicalDescendants().OfType<T>(),
+        Assert.Single(editor.SettingsFormControls().OfType<T>(),
             control => ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == id);
 
     [Fact]
@@ -403,7 +403,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         foreach ((string page, SettingsEditor.SettingsResetScope scope) in Sections)
         {
             Control root = editor.FindControl<Control>(page) ?? throw new InvalidOperationException("The settings page " + page + " is missing.");
-            foreach (Control control in root.GetLogicalDescendants().OfType<Control>())
+            foreach (Control control in SettingsEditor.SettingsControls(root))
                 if (control.Name is { } name && name.EndsWith("Input", StringComparison.Ordinal))
                     probes.Add(new Probe(control, name, scope));
         }
@@ -415,7 +415,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
 
     private static Control Twin(SettingsEditor defaults, string name) =>
         defaults.FindControl<Control>(name)
-        ?? defaults.GetLogicalDescendants().OfType<Control>().SingleOrDefault(control => control.Name == name)
+        ?? defaults.SettingsFormControls().SingleOrDefault(control => control.Name == name)
         ?? throw new InvalidOperationException("The default editor has no input " + name + ".");
 
     private static string StateOf(Control input) => input switch
@@ -519,7 +519,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
     [Fact]
     public void PostFilterLimitHintCountsEnabledSupportedRulesAcrossResetAndLanguageChange() => WithEditors((editor, _) =>
     {
-        var hint = Assert.Single(editor.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text == editor.PostFilterRuleLimitHint);
+        var hint = Assert.Single(editor.SettingsFormControls().OfType<TextBlock>(), text => text.Text == editor.PostFilterRuleLimitHint);
         PostFilterRule enabled = new(Guid.NewGuid(), true, PostFilterField.Text, PostFilterMatch.Contains, "visible",
             PostFilterAction.Hide, false, null, null);
         PostFilterRule disabled = enabled with { Enabled = false };
@@ -616,7 +616,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         foreach ((string page, _) in Sections)
         {
             Control root = editor.FindControl<Control>(page)!;
-            foreach (Control control in root.GetLogicalDescendants().OfType<Control>())
+            foreach (Control control in SettingsEditor.SettingsControls(root))
             {
                 if (control.TemplatedParent != null || control is not (TextBox or ComboBox or CheckBox or NumericUpDown or ToggleSwitch or Slider or RadioButton))
                     continue;

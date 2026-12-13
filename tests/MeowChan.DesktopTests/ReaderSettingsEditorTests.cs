@@ -218,7 +218,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Config config = new();
         property.SetValue(config, min);
         using SettingsEditor editor = new(config) { IsAvailable = true };
-        NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+        NumericUpDown input = Assert.Single(editor.SettingsFormControls().OfType<NumericUpDown>(),
             control => control.Name == name + "Input");
         Assert.Equal((decimal)min, input.Minimum);
         Assert.Equal((decimal)max, input.Maximum);
@@ -593,8 +593,8 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Config config = new() { ReaderMediaSidebar = true };
         using SettingsEditor editor = new(config, applySettings: _ => Task.CompletedTask);
-        Assert.Contains(editor.GetLogicalDescendants().OfType<Control>(), control => AutomationId(control) == "MediaSidebarInfoInput");
-        Assert.DoesNotContain(editor.GetLogicalDescendants().OfType<Control>(), control => AutomationId(control) == "MediaSidebarInfoMinimumFreeInput");
+        Assert.Contains(editor.SettingsFormControls(), control => AutomationId(control) == "MediaSidebarInfoInput");
+        Assert.DoesNotContain(editor.SettingsFormControls(), control => AutomationId(control) == "MediaSidebarInfoMinimumFreeInput");
 
         ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
         page.QuickSettingsHost = new QuickSettingsHost { CurrentConfig = () => config, SaveAsync = _ => Task.CompletedTask };

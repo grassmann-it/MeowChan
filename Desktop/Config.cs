@@ -1711,7 +1711,8 @@ namespace MeowChan
             if (UnrecognizedSettings is { } unrecognized)
                 foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
                     "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorPreviewStartup",
-                    "InspectorHeaderPercent", "DownloadsPreviewDockHeight", "SettingsColumnsWidth" })
+                    "InspectorHeaderPercent", "DownloadsPreviewDockHeight", "SettingsColumnsWidth",
+                    "ReaderPageSize", "MediaSidebarInfoMinimumFree" })
                     unrecognized.Remove(key);
 
             // The new profiles win even if a hand-edited file places legacy active

@@ -63,8 +63,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.True(resetButton.IsEnabled);
 
             // Live draft edit creates and hides the indicator on demand.
-            ToggleSwitch autoplayInput = editor.GetLogicalDescendants().OfType<ToggleSwitch>()
-                .Single(control => control.Name == "VideoAutoplayInput");
+            ToggleSwitch autoplayInput = editor.FindControl<ToggleSwitch>("VideoAutoplayInput")!;
             Border autoplayRow = EnclosingRow(autoplayInput);
             Assert.Null(FindBadge(autoplayRow));
 
@@ -140,6 +139,8 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.False(emptyState.IsVisible);
 
             // Turn filter on: collapsed expander opens, modified row stays visible, default rows and empty group headings hide.
+            limitsExpander.IsExpanded = false;
+            Assert.False(limitsExpander.IsExpanded);
             toggle.IsChecked = true;
             ContextGestures.Settle(window);
 

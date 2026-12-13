@@ -43,6 +43,7 @@ public partial class SettingsEditor
     private List<GroupSlot>? _technicalSlots;
     private WorkView _currentWorkView = WorkView.Barebones;
     private bool _groupSweepQueued;
+    private bool _workViewApplied;
 
     /// <summary>The view this editor last applied (the saved setting of its profile until the window tells otherwise).</summary>
     internal WorkView CurrentWorkView => _currentWorkView;
@@ -124,6 +125,8 @@ public partial class SettingsEditor
     internal void ApplyWorkView(WorkView view, bool viewChanged = true)
     {
         if (_isClosed) return;
+        viewChanged &= !_workViewApplied || view != _currentWorkView;
+        _workViewApplied = true;
         _currentWorkView = view;
         _workViewOverview?.SetActiveView(view);
         if (_groupSlots == null) return;

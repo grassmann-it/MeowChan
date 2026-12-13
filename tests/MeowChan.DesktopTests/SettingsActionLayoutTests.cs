@@ -156,6 +156,11 @@ public sealed class SettingsActionLayoutTests
             editor.SelectCategory("settings.reading-media");
             editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
             ContextGestures.Settle(window);
+            TextBox frames = editor.FindControl<TextBox>("GalleryFrameDirectoryInput")!;
+            Expander gallery = frames.GetLogicalAncestors().OfType<Expander>().First();
+            Assert.False(gallery.IsExpanded);
+            gallery.IsExpanded = true;
+            ContextGestures.Settle(window);
             Rect framesPath = Box("GalleryFrameDirectoryInput");
             Rect framesActions = Box("GalleryFrameDirectoryActions");
             Rect framesBrowse = Box("GalleryFrameDirectoryBrowseButton");
@@ -257,7 +262,7 @@ public sealed class SettingsActionLayoutTests
 
             editor.SelectCategory("settings.interface");
             ContextGestures.Settle(window);
-            Assert.False(table.IsEffectivelyVisible);
+            Assert.False(table.IsAttachedToVisualTree());
             Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
             Assert.True(scroll.Viewport.Height > 0);
         }

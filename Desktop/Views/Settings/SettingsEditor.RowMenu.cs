@@ -81,14 +81,17 @@ public partial class SettingsEditor
         List<SearchEntryBuilder> entries;
         try { entries = ScanSearchEntries(); }
         finally { _inputMemo = null; }
+        var ancestors = target.GetSelfAndVisualAncestors().ToHashSet();
+        if (target is Control control)
+            ancestors.UnionWith(control.GetSelfAndLogicalAncestors().OfType<Visual>());
         SearchEntryBuilder? best = null;
         int bestDepth = -1;
         foreach (SearchEntryBuilder entry in entries)
         {
             // A heading or a group title is not a setting; a row has an input and so a key (or at least an input to reset).
             if (entry.Element is TextBlock || entry.Element is Expander) continue;
-            if (!target.GetSelfAndVisualAncestors().Contains(entry.Element)) continue;
-            int depth = entry.Element.GetVisualAncestors().Count();
+            if (!ancestors.Contains(entry.Element)) continue;
+            int depth = Math.Max(entry.Element.GetVisualAncestors().Count(), entry.Element.GetLogicalAncestors().Count());
             if (depth > bestDepth) { best = entry; bestDepth = depth; }
         }
         return best == null ? null : (best.Element, best.Label, best.Key);

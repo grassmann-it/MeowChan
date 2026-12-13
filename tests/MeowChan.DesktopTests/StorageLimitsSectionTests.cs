@@ -88,7 +88,9 @@ public sealed class StorageLimitsSectionTests : IDisposable
         XElement downloads = Named(markup, "SettingsDownloadsPage");
         XElement line = Named(markup, "ParallelEffectiveLine");
         Assert.Contains(downloads, line.Ancestors());
-        Assert.DoesNotContain(line.Ancestors(), e => e.Name.LocalName == "Expander");
+        XElement transfer = Assert.Single(line.Ancestors(), e => e.Name.LocalName == "Expander");
+        Assert.Equal("settings.topic.destination", (string?)transfer.Attribute("Tag"));
+        Assert.Equal("True", (string?)transfer.Attribute("IsExpanded"));
         Assert.Equal("{Binding ParallelEffectiveText}", (string?)line.Attribute("Text"));
         foreach ((string name, string property) in new[]
         {
@@ -211,7 +213,7 @@ public sealed class StorageLimitsSectionTests : IDisposable
             .Select(text => text!["{Binding ".Length..^1]).ToHashSet(StringComparer.Ordinal);
         XElement pluginExpander = Named(markup, "SettingsWorkerBudgetsHeading");
         XElement taggerLimits = Named(markup, "SettingsLocalTaggerLimits");
-        XElement taggerRestartHint = Assert.Single(taggerLimits.Elements(),
+        XElement taggerRestartHint = Assert.Single(taggerLimits.Descendants(),
             e => (string?)e.Attribute("Text") == "{Binding BudgetRestartHint}");
         XElement[] liveTaggerFields = [Named(markup, "TagSuggestionConfidencePercentInput"), Named(markup, "TagSuggestionStoreMiBInput")];
         Assert.All(liveTaggerFields, field =>
