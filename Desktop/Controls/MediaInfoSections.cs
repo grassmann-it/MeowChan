@@ -303,6 +303,7 @@ internal sealed class MediaInfoSections : Panel
     private double? _automaticHeight;
     private double _automaticWidth;
     private int _measuredBodies, _openBodies;
+    private int _overriddenBodies, _forcedOpenBodies;
     private bool _automatic, _protected, _loading;
 
     internal MediaInfoSections(params MediaInfoSection[] sections)
@@ -338,6 +339,7 @@ internal sealed class MediaInfoSections : Panel
     internal void Restore(bool visible, MediaInfoSectionKind open, bool horizontalHidden = false, bool automatic = false)
     {
         if (_automatic != automatic || SideInfoVisible != visible) _automaticHeight = null;
+        if (_automatic != automatic) ResetAutomaticOverrides();
         _automatic = automatic;
         SideInfoVisible = visible;
         HorizontalInfoHidden = horizontalHidden;
@@ -367,8 +369,26 @@ internal sealed class MediaInfoSections : Panel
     internal void Select(MediaInfoSection section, bool expanded)
     {
         if (Horizontal || _useHorizontalPreference) return;
+        if (UsingAutomatic)
+        {
+            if (_protected || _loading || !section.HasContent) return;
+            int bit = 1 << Array.IndexOf(_sections, section);
+            _overriddenBodies |= bit;
+            if (expanded) _forcedOpenBodies |= bit;
+            else _forcedOpenBodies &= ~bit;
+            _measuredBodies = _openBodies = 0;
+            InvalidateMeasure();
+            return;
+        }
         Restore(true, expanded ? section.Kind : MediaInfoSectionKind.None, HorizontalInfoHidden);
         PreferencesChanged?.Invoke();
+    }
+
+    internal void ResetAutomaticOverrides()
+    {
+        _overriddenBodies = _forcedOpenBodies = 0;
+        _measuredBodies = _openBodies = 0;
+        InvalidateMeasure();
     }
 
     internal static LayoutMenuRow AutomaticRow(bool active) =>
@@ -436,10 +456,18 @@ internal sealed class MediaInfoSections : Panel
         for (int index = 0; index < _sections.Length; index++)
         {
             MediaInfoSection section = _sections[index];
+            if ((_forcedOpenBodies & (1 << index)) != 0 && section.HasContent)
+                remaining = Math.Max(0, remaining - section.MeasureBody(slot.Width));
+        }
+        for (int index = 0; index < _sections.Length; index++)
+        {
+            MediaInfoSection section = _sections[index];
             int bit = 1 << index;
             bool expand = false;
             double? tagsHeight = null;
-            if (section.CanMeasureAutomatically && ((_measuredBodies & bit) == 0 || (_openBodies & bit) != 0))
+            if ((_overriddenBodies & bit) != 0)
+                expand = (_forcedOpenBodies & bit) != 0 && section.HasContent;
+            else if (section.CanMeasureAutomatically && ((_measuredBodies & bit) == 0 || (_openBodies & bit) != 0))
             {
                 _measuredBodies |= bit;
                 if (remaining > 0)

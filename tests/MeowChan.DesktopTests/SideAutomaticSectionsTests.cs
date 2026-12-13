@@ -144,8 +144,20 @@ public sealed class SideAutomaticSectionsTests
             stage.Protected = false;
             Layout(500);
             sections[1].Header.IsChecked = false;
-            Assert.False(stage.Sections.SideAutomatic);
+            Assert.True(stage.Sections.SideAutomatic);
             Layout(620);
+            Assert.False(sections[1].Expanded);
+            Assert.True(sections[0].Expanded);
+            Assert.True(sections[2].Expanded);
+            Assert.Equal(0, saves);
+
+            stage.Sections.ResetAutomaticOverrides();
+            Layout(620);
+            Assert.All(sections, section => Assert.True(section.Expanded));
+
+            stage.Sections.SetAutomatic(false);
+            Layout(620);
+            Assert.False(stage.Sections.SideAutomatic);
             Assert.DoesNotContain(sections, section => section.Expanded);
             sections[2].Header.IsChecked = true;
             Layout(370);

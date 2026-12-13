@@ -1050,6 +1050,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         FactsFlyout.Hide();
         _mediumRevision++;
+        _sections?.ResetAutomaticOverrides();
         InvalidateSectionTagTarget();
         StageBar?.PresentRating(null, null);
         _header.SetStageCommands(null, null);
