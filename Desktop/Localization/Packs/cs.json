@@ -2506,6 +2506,7 @@
     "wizard.batchPending": "Načtených náhledů boardů: {0}/{1} · Boardů s neplatnými pravidly: {2}",
     "wizard.loading": "Načítá se katalog…",
     "wizard.failed": "Katalog se nepodařilo načíst: {0}. Opakujte nebo zrušte; připravené volby zůstanou zachovány.",
+    "wizard.catalogDeferred": "Katalog lze znovu načíst od {0}.",
     "wizard.retry": "Znovu načíst katalog",
     "wizard.ruleAdd": "Přidat textové pravidlo",
     "wizard.titleField": "Název",

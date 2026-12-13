@@ -2477,6 +2477,7 @@
     "wizard.batchPending": "Anteprime delle board caricate: {0}/{1} · Board con regole non valide: {2}",
     "wizard.loading": "Caricamento del catalogo…",
     "wizard.failed": "Impossibile caricare il catalogo: {0}. Riprova o annulla; le scelte preparate vengono mantenute.",
+    "wizard.catalogDeferred": "Il catalogo potrà essere caricato di nuovo a partire da {0}.",
     "wizard.retry": "Riprova catalogo",
     "wizard.ruleAdd": "Aggiungi regola di testo",
     "wizard.titleField": "Titolo",

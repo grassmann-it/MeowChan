@@ -2867,6 +2867,7 @@
     "wizard.batchPending": "読み込み済みの板プレビュー: {0}/{1} · 無効なルールのある板: {2}",
     "wizard.loading": "カタログを読み込んでいます…",
     "wizard.failed": "カタログを読み込めませんでした: {0}。再試行するかキャンセルしてください。準備した選択は保持されます。",
+    "wizard.catalogDeferred": "{0} からカタログを再読み込みできます。",
     "wizard.retry": "カタログを再試行",
     "wizard.ruleAdd": "テキストルールを追加",
     "wizard.titleField": "タイトル",

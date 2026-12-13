@@ -2867,6 +2867,7 @@
     "wizard.batchPending": "已加载版块预览：{0}/{1} · 规则无效的版块：{2}",
     "wizard.loading": "正在加载目录…",
     "wizard.failed": "无法加载目录：{0}。请重试或取消；你准备好的选择会被保留。",
+    "wizard.catalogDeferred": "从 {0} 起可重新加载目录。",
     "wizard.retry": "重试加载目录",
     "wizard.ruleAdd": "添加文本规则",
     "wizard.titleField": "标题",

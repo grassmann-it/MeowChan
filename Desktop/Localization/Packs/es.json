@@ -3016,6 +3016,7 @@
     "wizard.batchPending": "Vistas previas de tablones cargadas: {0}/{1} · Tablones con reglas no válidas: {2}",
     "wizard.loading": "Cargando catálogo…",
     "wizard.failed": "No se pudo cargar el catálogo: {0}. Reintente o cancele; sus elecciones preparadas se conservan.",
+    "wizard.catalogDeferred": "El catálogo se puede volver a cargar a partir de {0}.",
     "wizard.retry": "Reintentar catálogo",
     "wizard.ruleAdd": "Añadir regla de texto",
     "wizard.titleField": "Título",

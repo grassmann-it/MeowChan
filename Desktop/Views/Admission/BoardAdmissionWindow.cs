@@ -19,6 +19,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
+using MeowChan.Boards.Base;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -53,7 +54,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         public required TextBlock Status;
         public required ListBox List;
         public required Button Retry;
-        public string? Failure; // Provider/backend detail stays verbatim; only the host wrapper is localized.
+        public Exception? Failure;
         public bool Loaded;
         public bool Loading;
         public SuggestionPanel? Suggestions;
@@ -150,7 +151,8 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             list.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
             { Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) } });
-            var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false, Classes = { "stretch-action" } }, c => c.Content = Texts.T("wizard.retry"));
+            var retry = Localized(new Button { Name = "BoardAdmissionRetry", IsVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Left }, c => c.Content = Texts.T("wizard.retry"));
             var add = Localized(new Button { Name = "BoardAdmissionAddRule" }, c =>
             {
                 c.Content = Texts.T("wizard.ruleAdd");
@@ -337,7 +339,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
                 foreach (var row in draft.Rows) row.RefreshTexts();
                 RefreshCommandHelp(draft.Retry, "admission.retry-catalog");
                 RefreshCommandHelp(draft.Reinclude, "admission.reinclude");
-                draft.Status.Text = draft.Failure != null ? Texts.T("wizard.failed", draft.Failure)
+                draft.Status.Text = draft.Failure != null ? CatalogFailureText(draft.Failure)
                     : !draft.Loaded ? Texts.T("wizard.loading")
                     : draft.Rows.Count == 0 ? Texts.T("wizard.empty") : Texts.T("wizard.previewLoaded");
                 // Refresh even hidden materialized action text.
@@ -659,8 +661,8 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         {
             if (!_closing)
             {
-                draft.Failure = exception.Message;
-                draft.Status.Text = Texts.T("wizard.failed", draft.Failure);
+                draft.Failure = exception;
+                draft.Status.Text = CatalogFailureText(exception);
                 draft.Status.Classes.Set("workspace-error", true);
                 draft.Retry.IsVisible = true;
                 RefreshTotal();
@@ -668,6 +670,21 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         }
         finally { draft.Loading = false; if (!_closing && !_disposed) draft.Retry.IsEnabled = true; }
     }
+
+    private static string CatalogFailureText(Exception exception)
+    {
+        if (exception is SourceCheckDeferredException deferred)
+            return Texts.T("wizard.catalogDeferred", TimestampText.Detail(deferred.RetryAt));
+
+        string message = exception.Message.TrimEnd();
+        if (message.Length == 0 || !".!?…。！？".Contains(message[^1]))
+            return Texts.T("wizard.failed", message);
+
+        string format = Texts.T("wizard.failed").Replace("{0}.", "{0}", StringComparison.Ordinal)
+            .Replace("{0}。", "{0}", StringComparison.Ordinal);
+        return string.Format(Texts.Culture, format, message);
+    }
+
     private void Accept()
     {
         if (!CanApply) return;

@@ -3016,6 +3016,7 @@
     "wizard.batchPending": "Aperçus de tableaux chargés : {0}/{1} · Tableaux avec règles non valides : {2}",
     "wizard.loading": "Chargement du catalogue…",
     "wizard.failed": "Impossible de charger le catalogue : {0}. Réessayez ou annulez ; vos choix préparés sont conservés.",
+    "wizard.catalogDeferred": "Le catalogue pourra être chargé de nouveau à partir de {0}.",
     "wizard.retry": "Réessayer le catalogue",
     "wizard.ruleAdd": "Ajouter une règle textuelle",
     "wizard.titleField": "Titre",

@@ -2477,6 +2477,7 @@
     "wizard.batchPending": "Prévias de boards carregadas: {0}/{1} · Boards com regras inválidas: {2}",
     "wizard.loading": "Carregando catálogo…",
     "wizard.failed": "Não foi possível carregar o catálogo: {0}. Tente de novo ou cancele; suas escolhas preparadas são mantidas.",
+    "wizard.catalogDeferred": "O catálogo poderá ser carregado novamente a partir de {0}.",
     "wizard.retry": "Carregar catálogo de novo",
     "wizard.ruleAdd": "Adicionar regra de texto",
     "wizard.titleField": "Título",

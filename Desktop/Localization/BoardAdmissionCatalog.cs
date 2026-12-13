@@ -78,6 +78,7 @@ internal static class BoardAdmissionCatalog
         ("wizard.batchPending", "Board previews loaded: {0}/{1} · Boards with invalid rules: {2}", "Board-Vorschauen geladen: {0}/{1} · Boards mit ungültigen Regeln: {2}"),
         ("wizard.loading", "Loading catalog…", "Katalog wird geladen…"),
         ("wizard.failed", "Catalog could not be loaded: {0}. Retry or cancel; your prepared choices are retained.", "Katalog konnte nicht geladen werden: {0}. Erneut laden oder abbrechen; deine vorbereiteten Eingaben bleiben erhalten."),
+        ("wizard.catalogDeferred", "The catalog can be loaded again from {0}.", "Der Katalog kann ab {0} erneut geladen werden."),
         ("wizard.retry", "Retry catalog", "Katalog erneut laden"),
         ("wizard.ruleAdd", "Add text rule", "Textregel hinzufügen"),
         ("wizard.titleField", "Title", "Titel"),

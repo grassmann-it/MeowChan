@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Archive;
+using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -165,12 +166,43 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void DeferredCatalogUsesLocalTimeAndRetryStaysAtTextWidth() => Run(() =>
+    {
+        var deferred = new SourceCheckDeferredException(Now.AddMinutes(48), "cooldown", initialNoSend: true);
+        using BoardAdmissionWindow dialog = NewDialog(_ => BoardAdmissionPolicy.All,
+            (_, _) => Task.FromException<BoardAdmissionPreview>(deferred));
+        dialog.Show();
+        try
+        {
+            Layout(dialog);
+            var status = Find<TextBlock>(dialog, "BoardAdmissionStatus");
+            string expectedTime = deferred.RetryAt.ToLocalTime().ToString("t", Texts.Culture);
+            Assert.StartsWith("The catalog can be loaded again from ", status.Text);
+            Assert.Contains(expectedTime, status.Text);
+            Assert.DoesNotContain("T12:48", status.Text);
+            Assert.DoesNotContain("+00:00", status.Text);
+            Assert.DoesNotContain("cooldown", status.Text);
+            Assert.DoesNotContain("..", status.Text);
+            var retry = Find<Button>(dialog, "BoardAdmissionRetry");
+            Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+            Assert.Equal(Avalonia.Layout.HorizontalAlignment.Left, retry.HorizontalAlignment);
+            Assert.DoesNotContain("stretch-action", retry.Classes);
+            Assert.InRange(retry.Bounds.Width, retry.DesiredSize.Width - 1, retry.DesiredSize.Width + 1);
+
+            Texts.SetLanguage("de");
+            Layout(dialog);
+            Assert.Equal(Texts.T("wizard.catalogDeferred", TimestampText.Detail(deferred.RetryAt)), status.Text);
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+    });
+
+    [Fact]
     public void CatalogFailureKeepsTheDraftAndLanguageRefreshUpdatesTheOpenBarebonesDialog() => Run(() =>
     {
         var initial = new BoardAdmissionPolicy([Manual]);
         int requests = 0;
         using BoardAdmissionWindow dialog = NewDialog(_ => initial, (_, _) => ++requests == 1
-            ? Task.FromException<BoardAdmissionPreview>(new IOException("fixture catalog unavailable"))
+            ? Task.FromException<BoardAdmissionPreview>(new IOException("fixture catalog unavailable."))
             : Task.FromResult(Preview(initial)), WorkView.Barebones, existing: true);
         dialog.Show();
         try
@@ -185,7 +217,9 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
             Assert.True(check.IsChecked);
             Assert.True(warning.IsEffectivelyVisible);
             Assert.False(Find<Button>(dialog, "BoardAdmissionApply").IsEnabled);
-            Assert.Contains("fixture catalog unavailable", Find<TextBlock>(dialog, "BoardAdmissionStatus").Text);
+            string? error = Find<TextBlock>(dialog, "BoardAdmissionStatus").Text;
+            Assert.Contains("fixture catalog unavailable. Retry", error);
+            Assert.DoesNotContain("..", error);
             Assert.DoesNotContain("in the catalog now", details.Text);
 
             Click(Find<Button>(dialog, "BoardAdmissionRetry"));
