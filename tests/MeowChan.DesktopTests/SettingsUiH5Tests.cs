@@ -40,10 +40,12 @@ public sealed class SettingsUiH5Tests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
+            // Collapsed content can remain in the logical tree without an arranged rectangle.
+            Grid[] rows = editor.GetVisualDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
+            double currentFormWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
             Assert.NotEmpty(rows);
-            Assert.All(rows, row => AssertCompactRow(row, row.Bounds.Width >= 560));
+            Assert.All(rows, row => AssertCompactRow(row, currentFormWidth >= 560));
 
             Button colors = editor.FindControl<Button>("ThemeColorsButton")!;
             Button create = editor.FindControl<Button>("CreateThemeButton")!;
@@ -189,10 +191,12 @@ public sealed class SettingsUiH5Tests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
+            // Collapsed content can remain in the logical tree without an arranged rectangle.
+            Grid[] rows = editor.GetVisualDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
+            double currentFormWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
             Assert.NotEmpty(rows);
-            Assert.All(rows, row => AssertCompactRow(row, row.Bounds.Width >= 560));
+            Assert.All(rows, row => AssertCompactRow(row, currentFormWidth >= 560));
 
             // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
             TextBlock windowMaterialHeading = editor.FindControl<TextBlock>("SettingsWindowMaterialEffectsHeading")!;
