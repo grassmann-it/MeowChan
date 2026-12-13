@@ -531,6 +531,21 @@ right when there is room. In Archive these are **Columns** and the compact
 **List/Table** pair. Downloads has **View** and **Details**. Tagging has **View**,
 **List/Grid** and **Help**.
 
+**View** (**Alt+V**) is a flyout, not a menu. Its sections depend on the page:
+**Show** switches panes and bars, **Arrange** places and locks them, and pages add
+**Tiles**, **Posts** or **Playback**. Changes apply immediately and the flyout stays
+open. **Tab** and the arrow keys move between controls, **Space** toggles, **Esc**
+closes the flyout and returns focus to the button. **Reset view** and the link to
+all settings are at the bottom.
+
+**Deutsch:** **Ansicht** (**Alt+V**) ist ein Flyout, kein Menü. Die Abschnitte
+hängen von der Seite ab: **Anzeigen** schaltet Leisten ein und aus, **Anordnen**
+platziert und sperrt sie, dazu kommen je nach Seite **Kacheln**, **Posts** oder
+**Wiedergabe**. Änderungen wirken sofort, das Flyout bleibt offen. **Tab** und die
+Pfeiltasten wechseln die Bedienelemente, die **Leertaste** schaltet um, **Esc**
+schließt das Flyout und setzt den Fokus zurück auf den Knopf. Unten stehen
+**Ansicht zurücksetzen** und der Weg zu allen Einstellungen.
+
 Actions stay directly on the toolbar as long as they fit, so a wide window shows
 more of them than a narrow one. Only when the width runs out do actions move
 into the **More** menu (the **…** button at the end of the bar), in a fixed order
@@ -1983,6 +1998,7 @@ More defaults that are easy to miss (F1 lists every key of the current area):
 | Esc | Media post: fold the opened reply, then close the post, then focus the grid |
 | Shift+I | Show or hide facts in the gallery or media sidebar |
 | Ctrl/⌘+Shift+M | Show or hide the media sidebar in the Reader, Archive, Media, Tagging or Booru |
+| F6 / Shift+F6 | Move focus to the next / previous visible area of the current page; hidden areas are skipped |
 | Esc (in Media, Tagging or Booru sidebar) | Return focus to the grid, list or gallery stage and keep the sidebar open |
 
 The video keys belong to the gallery; play/pause, mute, repeat, the step keys, speed and the next frame also act on the video of the reader and of the Media page's sidebar.
@@ -2289,8 +2305,9 @@ on the right, above, or below the list. **Automatic** puts it below the Download
 in narrow windows. A fixed side opens as an overlay in narrow windows. On the
 left, the media stage sits at the outer edge, beside the posts or media grid.
 Booru, Media, Archive, Reader, and Tagging offer the same directions.
-A top dock sits below the toolbar and leaves the Downloads URL field above it.
-Resize it at its lower edge. The top and bottom positions share the saved height.
+A top dock stands at the very top of the page, above every tool row and side
+list; this applies on every page. Resize it at its lower edge. The top and
+bottom positions share the saved height.
 Drag the bottom dock’s top grip to resize it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
 the height. MeowChan remembers the height, starting at 300 DIP, with a minimum
 pinned height of 160 DIP and a maximum of 70% of the available content height.
@@ -2345,9 +2362,10 @@ oder unterhalb der Liste anzudocken. **Automatisch** platziert sie in schmalen F
 unter der Downloadliste. Bei einer festen Seitenposition öffnet sie sich in
 schmalen Fenstern als Überlagerung. Links steht die Medienbühne außen, neben
 den Posts oder dem Medienraster. Booru, Medien, Archiv, Reader und Tagging
-bieten dieselben Richtungen. Oben sitzt das Dock unter der Werkzeugleiste und
-unter dem URL-Feld in Downloads. Ziehe am unteren Rand, um seine Höhe zu
-ändern. Für oben und unten merkt sich MeowChan dieselbe Höhe.
+bieten dieselben Richtungen. Oben steht das Dock ganz oben auf der Seite, über
+allen Werkzeugzeilen und Seitenlisten; das gilt auf allen Seiten. Ziehe am
+unteren Rand, um seine Höhe zu ändern. Für oben und unten merkt sich MeowChan
+dieselbe Höhe.
 Ziehe für die Höhe des unteren Docks am
 oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
 **Enter** oder Doppelklick stellt die Standardhöhe wieder her. MeowChan
@@ -4004,14 +4022,31 @@ The large reader starts with the thread list hidden. Use **Thread list** in the 
 toolbar or page menu, or assign a shortcut to **Thread list** in Settings. The large
 reader remembers its own choice. The Archive defaults to showing its list, and both
 views share its dock position and width. In the large reader, **F6** visits the list
-only while it is shown. Previous and next thread work with the list hidden.
+only while it is shown. **F6** and **Shift+F6** move focus forward and backward
+between the visible areas of the current page; hidden areas are skipped.
+Previous and next thread work with the list hidden.
+
+In Archive and the large reader, **View → Arrange** can place the thread list as a
+strip at the top or bottom: one row of cards with search, filters and sorting at its
+start and the pager at its end. Drag the splitter to set 120–240 DIP. The wheel
+scrolls sideways, and **←/→** step through the threads like **↑/↓** in the list.
+The strip is offered for the card list; the table keeps its side.
 
 **Deutsch:** Im großen Reader ist die **Threadliste** anfangs ausgeblendet. Über
 den Schalter in der Werkzeugleiste, das Seitenmenü oder ein in den Einstellungen
 zugewiesenes Kürzel lässt sie sich ein- und ausblenden. Der große Reader merkt sich
 die Wahl getrennt vom Archiv. Dort ist die Liste standardmäßig sichtbar. Kante und
 Breite gelten für beide Ansichten. **F6** wechselt im großen Reader nur zur Liste,
-wenn sie sichtbar ist. Vorheriger und nächster Thread funktionieren auch ohne Liste.
+wenn sie sichtbar ist. **F6** und **Umschalt+F6** wechseln vorwärts und rückwärts
+zwischen den sichtbaren Bereichen der aktuellen Seite; ausgeblendete Bereiche
+werden übersprungen. Vorheriger und nächster Thread funktionieren auch ohne Liste.
+
+Im Archiv und im großen Reader kannst du die Threadliste unter **Ansicht →
+Anordnen** auch als Streifen oben oder unten platzieren: eine Reihe Karten mit
+Suche, Filtern und Sortierung am Anfang und dem Pager am Ende. Ziehe am Teiler,
+um 120–240 DIP einzustellen. Das Rad scrollt seitwärts, **←/→** wechseln die
+Threads wie **↑/↓** in der Liste. Den Streifen gibt es für die Kartenliste; die
+Tabelle bleibt an der Seite.
 
 The lower-right navigation cross is an **auto-hiding overlay**. It reserves no
 side lane, does not shorten the viewport and adds no extra scrollable tail after
@@ -4506,6 +4541,10 @@ search the list. Each group shows its most frequent tags first; how many is set
 under Settings › **Storage and limits** (tags shown per group), and **Show all**
 lists the rest. The list stays visible in focus mode.
 
+Under **View → Arrange**, the tag list can also stand at the top or bottom. There it
+becomes a strip of columns that fill from top to bottom; drag its splitter to change
+the height (Settings › **Storage and limits** › **Tag list height**).
+
 **Deutsch:** Die **Tag-Liste** (früher Booru-Modus; der Knopf in der
 Medien-Werkzeugleiste heißt **Booru-Modus (Tag-Liste)**, in Minimal unter Mehr)
 listet neben dem Raster alle Tags der aktuellen Treffer, eigene Tags und
@@ -4515,6 +4554,11 @@ nimmt das Tag aus dem Filter; Enter, Entf und die Menütaste gehen per Tastatur.
 Sortierbar nach **Anzahl** oder **Name**, durchsuchbar; jede Gruppe zeigt zuerst die
 häufigsten Tags (Anzahl unter Einstellungen › **Speicher und Grenzen**), **Alle
 anzeigen** listet den Rest. Die Liste bleibt im Fokusmodus sichtbar.
+
+Unter **Ansicht → Anordnen** kann die Tag-Liste auch oben oder unten stehen. Dort
+wird sie zu einem Streifen aus Spalten, die von oben nach unten gefüllt werden;
+die Höhe änderst du am Teiler (Einstellungen › **Speicher und Grenzen** › **Höhe
+der Tag-Liste**).
 
 ### Reading posts as cards
 
