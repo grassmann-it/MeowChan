@@ -1327,7 +1327,7 @@ namespace MeowChan
         // The tile size (Small, Medium, Large) of the archive's saved-media tiles (the reader's Media tab, tile view); a view preference of the profile.
         // The media page and the tagging grid share the size inside MediaLayout; the archive tiles are another surface with their own measures. An
         // unknown or empty text reads as Medium, so a damaged entry never makes the settings file invalid.
-        public bool MediaTileCrop { get; set; }
+        public bool MediaTileCrop { get; set; } = true;
         private string _archiveMediaTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string ArchiveMediaTileSize

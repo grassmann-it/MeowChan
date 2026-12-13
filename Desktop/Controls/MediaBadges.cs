@@ -376,8 +376,7 @@ internal static class MediaBadgeLayout
     }
 
     internal static Rect TileFrame(Size slot, Size picture) =>
-        ShortSide(slot) <= 0 ? new Rect(picture) :
-        picture.Width < 72 ? new Rect(slot) : PictureIn(slot, picture);
+        ShortSide(slot) <= 0 ? new Rect(picture) : new Rect(slot);
 
     /// <summary>The plan of a picture in a slot with the limits in force.</summary>
     internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slot, in MediaBadgeOptions options) =>

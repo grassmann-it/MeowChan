@@ -119,6 +119,33 @@ public sealed class MediaStageContractTests
             Assert.False(bar[MediaStageSlot.ColorLabel]!.IsVisible);
         });
 
+    [Theory]
+    [InlineData(656, 3)]
+    [InlineData(767, 4)]
+    public void MediaGridFillsWidthWithWholeColumnsAndKeepsOverlayBadgesInTheSlot(int width, int expectedColumns)
+    {
+        const double gap = 8;
+        var (columns, cellWidth) = MediaTilePanel.FitMediaGridColumns(width, 188, gap);
+        Assert.Equal(expectedColumns, columns);
+        Assert.Equal(width, columns * cellWidth, 6);
+        Size image = new(cellWidth - gap, MediaTileMetrics.ImageHeight(cellWidth - gap));
+        Assert.Equal(1.5, image.Width / image.Height, 6);
+        Rect slot = new(image);
+        MediaBadgePlan badges = MediaBadgeLayout.Plan(new(Favorite: true, Rating: 4, TagCount: 6, Label: "red"),
+            new Size(image.Width / 2, image.Height), image, MediaBadgeOptions.MediaPage);
+        Assert.Contains(badges.Badges, item => item.Badge.Id == MediaBadgeId.Favorite && item.Bounds.Left == 6);
+        Assert.Contains(badges.Badges, item => item.Badge.Id == MediaBadgeId.TagCount && image.Width - item.Bounds.Right == 6);
+        Assert.All(badges.Badges, item => Assert.True(slot.Contains(item.Bounds)));
+    }
+
+    [Fact]
+    public void AnExplicitFitPreferenceSurvivesTheCropDefault()
+    {
+        Assert.True(new Config().MediaTileCrop);
+        var fit = System.Text.Json.JsonSerializer.Deserialize<Config>("""{"MediaTileCrop":false}""")!;
+        Assert.False(fit.Clone().MediaTileCrop);
+    }
+
     [Fact]
     public void SideAccordionRestoresOnlyItsLastChoiceAfterHorizontalInfoAndHiding() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>

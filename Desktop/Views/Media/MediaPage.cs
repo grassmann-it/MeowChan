@@ -259,13 +259,18 @@ public sealed partial class MediaPage : UserControl
             MountDropDestinations();
         }
         _pageHeader.Children.Add(BuildMediaStampFeedback());
-        _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
+        _grid.ItemsPanel = new FuncTemplate<Panel?>(() =>
         {
-            ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
-            // Mounted containers can be rebound in the same layout pass as a scroll.
-            // Keep a small buffer and the existing spare row instead of measuring a viewport of offscreen cards.
-            CacheLength = .125, NavigateAcrossRowEdges = true,
-            StageInitialMediaViewport = ArchiveIndex != null
+            MediaTilePanel panel = new()
+            {
+                ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
+                // Mounted containers can be rebound in the same layout pass as a scroll.
+                // Keep a small buffer and the existing spare row instead of measuring a viewport of offscreen cards.
+                CacheLength = .125, NavigateAcrossRowEdges = true,
+                StageInitialMediaViewport = ArchiveIndex != null
+            };
+            panel.SetMediaGridGeometry(_tileAppearance.Gap, _tileAppearance.CaptionHeight);
+            return panel;
         });
         _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) =>
         {

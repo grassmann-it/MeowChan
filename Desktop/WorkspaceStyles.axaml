@@ -4440,6 +4440,17 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Elevation.E0}" />
         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Media.TileEdgeThickness}" />
     </Style>
+    <Style Selector="Border.tile-selection-ring.tile-grid-outline">
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Border.tile-selection-ring.tile-grid-outline > Border.tile-selection-gap">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ListBox.inspector-media-tiles:not(.inspector-media-rows) > ListBoxItem">
+        <Setter Property="Padding" Value="4" />
+    </Style>
     <Style Selector="ListBox:focus-within Border.tile-selection-ring, controls|GalleryFilmstrip:focus-within Border.tile-selection-ring">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.SelectionBorder}" />
     </Style>

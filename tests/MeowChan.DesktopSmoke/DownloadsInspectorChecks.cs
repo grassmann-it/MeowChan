@@ -635,10 +635,11 @@ internal static class DownloadsInspectorChecks
         bool Near(double actual, double expected) => Math.Abs(actual - expected) * scale <= 1 + precision;
         bool HasEvenInsets(Size outer, Size inner) => inner.Width > 0 && inner.Height > 0
             && Near(outer.Width - inner.Width, outer.Height - inner.Height);
-        Require(panel.ItemWidth is >= 144 and <= 240 && panel.ItemHeight is >= 144 and <= 240
+        Require(panel.ItemWidth >= 168 && Near(panel.ItemHeight, MediaTileMetrics.ImageHeight(panel.ItemWidth - 8) + 8)
             && Math.Abs(outline.Left + outline.Right - outline.Top - outline.Bottom) <= precision
             && Near(tile.Bounds.Width, panel.ItemWidth) && Near(tile.Bounds.Height, panel.ItemHeight)
-            && HasEvenInsets(tile.Bounds.Size, frame.Bounds.Size) && HasEvenInsets(frame.Bounds.Size, image.Bounds.Size),
+            && HasEvenInsets(tile.Bounds.Size, frame.Bounds.Size) && HasEvenInsets(frame.Bounds.Size, image.Bounds.Size)
+            && Near(frame.Bounds.Width, frame.Bounds.Height * 1.5),
             "The preview did not match the bounded cell dimensions to device-pixel precision. " + dimensions);
     }
 

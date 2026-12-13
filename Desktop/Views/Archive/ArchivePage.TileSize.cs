@@ -37,7 +37,7 @@ public partial class ArchivePage
         {
             ArchiveTileAppearance appearance = ArchiveTileMetrics.For(_tileSize);
             var panel = new MediaTilePanel { ColumnWidth = appearance.CellWidth, ItemHeight = appearance.CellHeight };
-            panel.SetTileEdgeRange(Config.InspectorTileMinimumEdgeDefault, Config.InspectorTileMaximumEdgeDefault);
+            panel.SetMediaGridGeometry(WorkspaceMetrics.Space8, ArchiveTileMetrics.CaptionHeight);
             return panel;
         });
         ArchiveMediaTileView.SetTileSize(ArchiveMediaTiles, _tileSize);
@@ -64,7 +64,7 @@ public partial class ArchivePage
     {
         size = Enum.IsDefined(size) ? size : MediaTileSize.Medium;
         MediaTilePanel? panel = TilePanel();
-        if (size == _tileSize && (panel == null || panel.ItemHeight == ArchiveTileMetrics.For(size).CellHeight)) return;
+        if (size == _tileSize) return;
         (int Index, double Offset)? anchor = panel?.CaptureAnchor();
         _tileSize = size;
         ArchiveMediaTileView.SetTileSize(ArchiveMediaTiles, size);

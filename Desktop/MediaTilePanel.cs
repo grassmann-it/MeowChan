@@ -73,7 +73,27 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     private (int Minimum, int Maximum)? _tileEdges;
     private bool _fillViewportHeight;
     private double _fitViewportHeight;
-    private bool FitsRowHeight => FitSquareCells || _fillViewportHeight;
+    private (double Gap, double Captions)? _mediaGrid;
+    private const int MinimumGridPictureWidth = 160;
+
+    internal void SetMediaGridGeometry(double gap, double captions)
+    {
+        if (_mediaGrid == (gap, captions)) return;
+        _mediaGrid = (gap, captions);
+        InvalidateMeasure();
+    }
+
+    internal static (int Columns, double Width) FitMediaGridColumns(double width, double target, double gap,
+        int minimum = MinimumGridPictureWidth, int maximum = int.MaxValue)
+    {
+        int most = Math.Max(1, (int)Math.Floor(width / (Math.Max(minimum, MinimumGridPictureWidth) + gap)));
+        int fewest = Math.Min(most, Math.Max(1, (int)Math.Ceiling(width / ((double)maximum + gap))));
+        int preferred = (int)Math.Round(width / target, MidpointRounding.AwayFromZero);
+        int columns = Math.Clamp(preferred, fewest, most);
+        return (columns, width / columns);
+    }
+
+    private bool FitsRowHeight => FitSquareCells || _fillViewportHeight || _mediaGrid.HasValue;
 
     internal void SetTileEdgeRange(int minimum, int maximum, bool fillViewportHeight = false)
     {
@@ -154,7 +174,13 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                 int columns;
                 double cellWidth;
                 double cellHeight;
-                if (_tileEdges is { } edges)
+                if (_mediaGrid is { } grid)
+                {
+                    (int minimum, int maximum) = _tileEdges ?? (MinimumGridPictureWidth, int.MaxValue);
+                    (columns, cellWidth) = FitMediaGridColumns(width, _columnWidth, grid.Gap, minimum, maximum);
+                    cellHeight = MediaTileMetrics.ImageHeight(cellWidth - grid.Gap) + grid.Gap + grid.Captions;
+                }
+                else if (_tileEdges is { } edges)
                 {
                     (columns, cellWidth) = FitTileColumns(width, _columnWidth, edges.Minimum, edges.Maximum);
                     cellHeight = Math.Max(edges.Minimum, cellWidth);
@@ -363,7 +389,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         base.OnDetachedFromVisualTree(e);
     }
 
-    private double CellLayoutScale() => (FillColumns || FitSquareCells || _tileEdges.HasValue) && UseLayoutRounding && VisualRoot is not null
+    private double CellLayoutScale() => (FillColumns || FitSquareCells || _tileEdges.HasValue || _mediaGrid.HasValue) && UseLayoutRounding && VisualRoot is not null
         ? LayoutHelper.GetLayoutScale(this) : 0;
 
     private Rect CellRect(int index) => CellRect(index, CellLayoutScale());

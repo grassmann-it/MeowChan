@@ -10,7 +10,7 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class SlotImage : Image
 {
     internal static readonly AttachedProperty<bool> CropProperty =
-        AvaloniaProperty.RegisterAttached<SlotImage, Control, bool>("Crop", false, inherits: true);
+        AvaloniaProperty.RegisterAttached<SlotImage, Control, bool>("Crop", true, inherits: true);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -48,7 +48,7 @@ internal sealed class SlotImage : Image
 
     private sealed class SlotSource : IImage
     {
-        internal bool Crop { get; set; }
+        internal bool Crop { get; set; } = true;
         internal Bitmap? Bitmap { get; set; }
         public Size Size => new(1, 1);
 

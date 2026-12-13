@@ -201,16 +201,18 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     internal double MinimumRowSpace(double width, double height, int minimum, int maximum)
     {
         double inner = Math.Max(1, width - 2 * WorkspaceMetrics.Space8);
-        var (_, cell) = MediaTilePanel.FitTileColumns(inner, _panel.ColumnWidth, minimum, maximum);
+        var (_, cell) = MediaTilePanel.FitMediaGridColumns(inner, _panel.ColumnWidth, WorkspaceMetrics.Space8, minimum, maximum);
         return Math.Min(Math.Max(0, height - DetailsDockRules.Grip - Config.InspectorStageMinimumPaneHeight),
-            Math.Ceiling(Math.Max(minimum, cell)) + 2 * WorkspaceMetrics.Space4);
+            Math.Ceiling(MediaTileMetrics.ImageHeight(cell - WorkspaceMetrics.Space8)) + 2 * WorkspaceMetrics.Space8);
     }
 
     internal void FitSquareCellsToViewport() => _panel.FitSquareCells = true;
 
     internal void FitCellsToViewport(int minimum = Config.InspectorTileMinimumEdgeDefault, int maximum = Config.InspectorTileMaximumEdgeDefault)
     {
-        _panel.SetTileEdgeRange(minimum, maximum, fillViewportHeight: true);
+        Classes.Add("inspector-media-tiles");
+        _panel.SetTileEdgeRange(minimum, maximum);
+        _panel.SetMediaGridGeometry(WorkspaceMetrics.Space8, 0);
         _panel.ColumnWidth = (minimum + maximum) / 2.0;
         _panel.SetFitViewportHeight(Bounds.Height);
     }
@@ -797,6 +799,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 _findingBadge = new() { FixedSlot = true, Name = "InspectorMediaFindingBadge" };
             }
             AutomationProperties.SetAccessibilityView(_newBadge, AccessibilityView.Raw);
+            if (owner.Classes.Contains("inspector-media-tiles"))
+            {
+                BorderThickness = new Thickness(0);
+                CornerRadius = new CornerRadius(0);
+                this[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
+                _image.Stretch = owner.GetValue(SlotImage.CropProperty) ? Stretch.UniformToFill : Stretch.Uniform;
+            }
             _frame = new Grid { ClipToBounds = true, Children = { _loadingSkeleton, _placeholder, _postNumber, (Control?)_protectedPreview ?? _image } };
             if (!owner.UseKeyedItems) _frame.Background = Brushes.Transparent;
             if (!owner.UseKeyedItems)
@@ -873,6 +882,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             {
                 Border selectionFrame = WorkspaceChips.CreateTileFrame();
                 selectionFrame.Classes.Add("tile-container-selection");
+                if (owner.Classes.Contains("inspector-media-tiles")) selectionFrame.Classes.Add("tile-grid-outline");
                 tile.Children.Add(WorkspaceChips.CreateTileHover());
                 tile.Children.Add(selectionFrame);
             }

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
@@ -31,7 +32,7 @@ internal sealed class TaggingQueueTileView : Border
     private readonly TaggingQueueNextMarker _next = new();
     private readonly TextBlock _group = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "muted" } };
     /// <summary>The space the selection check keeps from the slot's right edge when no badge sits in that corner (dip).</summary>
-    internal const double CheckInset = WorkspaceMetrics.Space4, CheckGap = WorkspaceMetrics.Space4;
+    internal const double CheckInset = 6, CheckGap = WorkspaceMetrics.Space4;
     private IDisposable? _selection;
 
     internal TaggingQueueTileView(TaggingThumbnails thumbnails, MediaTileAppearance appearance,
@@ -42,14 +43,13 @@ internal sealed class TaggingQueueTileView : Border
         _readBadges = readBadges;
         _name.LineHeight = _number.LineHeight = _group.LineHeight = lineHeight;
         _name.Height = _number.Height = _group.Height = lineHeight;
-        MaxWidth = appearance.CellWidth;
-        Height = appearance.CellHeight;
         Classes.Add("tagging-tile");
         _preview = new TaggingThumbnail(showText: true) { Source = thumbnails, Height = appearance.PreviewHeight };
         AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
         _selected.HorizontalAlignment = HorizontalAlignment.Right;
         _selected.VerticalAlignment = VerticalAlignment.Top;
-        _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, CheckInset, 0);
+        _selected.Margin = new Thickness(0, CheckInset, CheckInset, 0);
+        _preview[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         _selected.RenderTransform = _checkOffset;
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
         _badges.View.PlanChanged += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
@@ -65,16 +65,19 @@ internal sealed class TaggingQueueTileView : Border
         Grid.SetRow(caption, 1);
         Grid.SetRow(_group, 2);
         AutomationProperties.SetAutomationId(_group, "TaggingTileGroup");
+        Border selection = WorkspaceChips.CreateTileFrame();
+        selection.Classes.Add("tile-container-selection");
+        selection.Classes.Add("tile-grid-outline");
         Child = new Grid
         {
-            Margin = new Thickness(WorkspaceMetrics.Space8), RowSpacing = WorkspaceMetrics.Space4,
+            Margin = new Thickness(WorkspaceMetrics.Space4), RowSpacing = WorkspaceMetrics.Space4,
             RowDefinitions = new RowDefinitions
             {
-                new RowDefinition(appearance.PreviewHeight, GridUnitType.Pixel),
+                new RowDefinition(GridLength.Auto),
                 new RowDefinition(lineHeight, GridUnitType.Pixel),
                 new RowDefinition(lineHeight, GridUnitType.Pixel)
             },
-            Children = { _preview, _badges.View, _selected, caption, _group }
+            Children = { _preview, _badges.View, _selected, selection, caption, _group }
         };
         AttachedToVisualTree += (_, _) => { _selection?.Dispose(); _selection = WorkspaceChips.ObserveSelection(this, _selected, keepLayout: true); };
         DetachedFromVisualTree += (_, _) =>
@@ -83,6 +86,13 @@ internal sealed class TaggingQueueTileView : Border
             _selection = null;
             WorkspaceChips.ShowSelection(_selected, false, keepLayout: true);
         };
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (double.IsFinite(availableSize.Width))
+            _preview.Height = MediaTileMetrics.ImageHeight(availableSize.Width - WorkspaceMetrics.Space8);
+        return base.MeasureOverride(availableSize);
     }
 
     internal TaggingQueueRow? Row { get; private set; }

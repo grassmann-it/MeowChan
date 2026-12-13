@@ -112,11 +112,11 @@ public sealed partial class TaggingPage
         // The row at the top of the view stays at the top of the view while the cells grow or shrink (the panel and the tiles are made again).
         (int Index, double Offset)? anchor = force ? null : _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.CaptureAnchor();
         _tileAppearance = next;
-        _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
+        _grid.ItemsPanel = new FuncTemplate<Panel?>(() =>
         {
-            ColumnWidth = _tileAppearance.CellWidth,
-            ItemHeight = _tileAppearance.CellHeight,
-            NavigateAcrossRowEdges = true
+            var panel = new MediaTilePanel { ColumnWidth = next.CellWidth, ItemHeight = next.CellHeight, NavigateAcrossRowEdges = true };
+            panel.SetMediaGridGeometry(next.Gap, next.CaptionHeight);
+            return panel;
         });
         _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) =>
             new TaggingQueueTileView(_thumbnails, next, GridBadgeDataOf, captionLineHeight));

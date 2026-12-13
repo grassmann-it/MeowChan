@@ -277,16 +277,19 @@ internal readonly record struct MediaTileAppearance(double CellWidth, double Cel
 {
     /// <summary>The longest side of the picture: the cell minus half of the configured gap on each side.</summary>
     internal double PictureWidth => CellWidth - Gap;
+    internal double CaptionHeight => CellHeight - PreviewHeight - Gap;
     internal bool Shows(MediaTileCaption part) => (Caption & part) == part;
 }
 
 /// <summary>The measures of the tile sizes (pure).</summary>
 internal static class MediaTileMetrics
 {
-    internal const double SmallCellWidth = 150, MediumCellWidth = 190, LargeCellWidth = 250;
-    internal const double SmallPreviewHeight = 90, MediumPreviewHeight = 120, LargePreviewHeight = 170;
+    internal const double SmallCellWidth = 168, MediumCellWidth = 200, LargeCellWidth = 256;
+    internal const double SmallPreviewHeight = (SmallCellWidth - 8) * 2d / 3,
+        MediumPreviewHeight = (MediumCellWidth - 8) * 2d / 3, LargePreviewHeight = (LargeCellWidth - 8) * 2d / 3;
+    internal static double ImageHeight(double width) => Math.Max(0, width) * 2 / 3;
     /// <summary>What the rows under the picture take besides the name, source and optional detail lines: margins, the size line, the tag row and the row gaps.</summary>
-    internal const double BaseBelowPreview = 94 + MeowChan.Config.MediaTileGapDefault;
+    internal const double BaseBelowPreview = NameLine + SourceLine + DetailsLine + MeowChan.Config.MediaTileGapDefault;
     /// <summary>Code mirror of the workspace-selection-bar's reserved 3 dip start edge (WorkspaceStyles.axaml). The tile's inset on the start side
     /// gives it back, so the tile content keeps the designed 8 dip on every side of the selection card.</summary>
     internal const double SelectionBar = DesignTokenBounds.SelectionBarWidthDip;
@@ -302,10 +305,11 @@ internal static class MediaTileMetrics
 
     internal static MediaTileAppearance For(MediaTileSize size, MediaTileCaption caption, int? gap = null)
     {
-        (double width, double preview) = DimensionsFor(size);
+        (double width, _) = DimensionsFor(size);
         double tileGap = Math.Clamp(gap ?? MeowChan.Config.MediaTileGapDefault, MeowChan.Config.MediaTileGapMinimum, MeowChan.Config.MediaTileGapMaximum);
         MediaTileCaption shown = caption & MediaTileCaption.All;
-        double height = preview + 94 + tileGap
+        double preview = ImageHeight(width - tileGap);
+        double height = preview + BaseBelowPreview - MeowChan.Config.MediaTileGapDefault + tileGap
             - (shown.HasFlag(MediaTileCaption.Name) ? 0 : NameLine)
             - (shown.HasFlag(MediaTileCaption.Source) ? 0 : SourceLine)
             - (shown.HasFlag(MediaTileCaption.Details) ? 0 : DetailsLine);
@@ -315,8 +319,8 @@ internal static class MediaTileMetrics
     internal static MediaTileAppearance ForTagging(MediaTileSize size, double? captionLineHeight = null)
     {
         (double width, double preview) = DimensionsFor(size);
-        // The file name and group each follow a 4 DIP gap. The content has 8 DIP on all sides.
-        double height = preview + 2 * (WorkspaceMetrics.Space8 + WorkspaceMetrics.Space4 + (captionLineHeight ?? DefaultTaggingCaptionLineHeight));
+        double height = preview + WorkspaceMetrics.Space8
+            + 2 * (WorkspaceMetrics.Space4 + (captionLineHeight ?? DefaultTaggingCaptionLineHeight));
         return new MediaTileAppearance(width, height, preview, MediaTileCaption.All);
     }
 

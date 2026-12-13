@@ -255,7 +255,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private void ApplyAppearance()
     {
         MediaTileAppearance a = _appearance;
-        MaxWidth = StretchToCell ? double.PositiveInfinity : a.CellWidth; Height = a.CellHeight;
+        MaxWidth = StretchToCell ? double.PositiveInfinity : a.CellWidth;
+        Height = StretchToCell ? double.NaN : a.CellHeight;
         _tile.Margin = new Thickness(a.Gap / 2);
         _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight, StretchToCell);
         _tile.Title.IsVisible = a.Shows(MediaTileCaption.Name);
@@ -277,6 +278,13 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (DataContext is MediaLibraryTileRow) Present(); // the badges and the tile's name follow; the preview and its bitmap stay
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (StretchToCell && double.IsFinite(availableSize.Width))
+            _tile.SetPreviewSize(0, MediaTileMetrics.ImageHeight(availableSize.Width - _appearance.Gap), stretchWidth: true);
+        return base.MeasureOverride(availableSize);
+    }
+
     /// <summary>Taller than an archive cell: preview, name, thread, footer and the favorite/tag row plus margins. The page's panel uses it as cell height.</summary>
     internal const double TileHeight = MediaTileMetrics.MediumPreviewHeight + MediaTileMetrics.BaseBelowPreview - MediaTileMetrics.DetailsLine;
 
@@ -287,7 +295,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _appearance = appearance;
         _stretchToCell = stretchToCell;
         _deferHiddenCaptionRows = stretchToCell;
-        Height = _appearance.CellHeight;
+        Height = stretchToCell ? double.NaN : _appearance.CellHeight;
         AutomationProperties.SetAutomationId(_placeholder, "MediaTilePreviewStatus");
         _favoriteToggle.IsVisible = false;
         _favoriteToggle.Focusable = false;

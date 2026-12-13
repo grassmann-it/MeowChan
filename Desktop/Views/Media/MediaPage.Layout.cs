@@ -825,6 +825,7 @@ public sealed partial class MediaPage
         if (panel == null) return;
         panel.ColumnWidth = appearance.CellWidth;
         panel.ItemHeight = appearance.CellHeight;
+        panel.SetMediaGridGeometry(appearance.Gap, appearance.CaptionHeight);
         panel.InvalidateMeasure();
         // The row at the top of the view stays at the top of the view while the cells grow or shrink.
         if (anchor is { } kept)

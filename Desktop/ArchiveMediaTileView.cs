@@ -125,7 +125,7 @@ public sealed class ArchiveMediaTileView : UserControl
         MediaBadgeView badges = new() { Name = "ArchiveMediaBadges", Options = MediaBadgeOptions.ArchiveTile, IsTabStop = false };
         MediaTileView grid = _tile = new(_message, _favorite, badges, "ArchiveMediaSelected", selectionRing: true)
         {
-            Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4
+            Margin = new Thickness(WorkspaceMetrics.Space4), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4
         };
         grid.Children.Add(_rating); Grid.SetRow(_rating, 2);
         WireRatingCaption();
@@ -189,9 +189,14 @@ public sealed class ArchiveMediaTileView : UserControl
     {
         if (appearance == _appearance) return;
         _appearance = appearance;
-        MaxWidth = appearance.CellWidth;
-        Height = appearance.CellHeight;
-        _tile.SetPreviewSize(appearance.PictureWidth, appearance.PreviewHeight);
+        _tile.SetPreviewSize(appearance.PictureWidth, appearance.PreviewHeight, stretchWidth: true);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (double.IsFinite(availableSize.Width))
+            _tile.SetPreviewSize(0, MediaTileMetrics.ImageHeight(availableSize.Width - WorkspaceMetrics.Space8), stretchWidth: true);
+        return base.MeasureOverride(availableSize);
     }
 
     private void OnAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

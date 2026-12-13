@@ -9,17 +9,18 @@ using Avalonia.Media.Imaging;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Motion;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>Tile presentation over a host-owned preview, badge state and actions.</summary>
 internal sealed class MediaTileView : Grid
 {
-    private const double CornerInset = WorkspaceMetrics.Space4;
+    private const double CornerInset = 6;
     private const double CornerGap = WorkspaceMetrics.Space4;
     internal const string QuietFavoriteClass = "tile-favorite-quiet";
 
-    private readonly LetterboxPanel _preview = new() { Tile = true };
+    private readonly LetterboxPanel _preview = new() { Tile = true, ClipToBounds = true };
     private readonly Border _plate = new() { IsHitTestVisible = false };
     private readonly Image _image;
     private readonly SlotImage? _slotImage;
@@ -53,7 +54,10 @@ internal sealed class MediaTileView : Grid
             _slotImage = new SlotImage();
             _preview.PictureUsesSlot = true;
         }
-        _image = _slotImage is { } slot ? slot : new Image { Stretch = Stretch.Uniform };
+        _image = _slotImage is { } slot ? slot : new Image
+        {
+            Stretch = GetValue(SlotImage.CropProperty) ? Stretch.UniformToFill : Stretch.Uniform
+        };
         UpdateSelectionInset();
         Badges.PlanChanged += UpdateSelectionInset;
         favorite.Classes.Add(QuietFavoriteClass);
@@ -63,7 +67,7 @@ internal sealed class MediaTileView : Grid
 
         _canRevealBooruPreview = canRevealBooruPreview;
         _plate[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Elevation.E1");
-        _plate[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Micro");
+        _preview[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         Children.Add(_plate);
         _preview.Children.Add(_image);
         _preview.Children.Add(placeholder);
@@ -84,6 +88,7 @@ internal sealed class MediaTileView : Grid
         if (_selectionRing != null)
         {
             Children.Add(WorkspaceChips.CreateTileHover());
+            _selectionRing.Classes.Add("tile-grid-outline");
             Children.Add(_selectionRing);
         }
     }
@@ -232,7 +237,8 @@ internal sealed class MediaTileView : Grid
         _plate.Height = height;
         _preview.MaxWidth = _image.MaxWidth = stretchWidth ? double.PositiveInfinity : width;
         _preview.Height = _image.MaxHeight = height;
-        RowDefinitions[0].Height = new GridLength(height);
+        var row = new GridLength(height);
+        if (RowDefinitions[0].Height != row) RowDefinitions[0].Height = row;
     }
 
     internal void ShowBadges(in MediaBadgeState state) => Badges.Apply(state, _preview.PictureBounds.Size, _preview.Bounds.Size);
