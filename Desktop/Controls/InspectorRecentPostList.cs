@@ -1107,6 +1107,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         };
         private readonly ImageBrush _thumbnail = new() { Stretch = Stretch.UniformToFill };
         private readonly Border _thumbnailPicture;
+        private readonly Grid _thumbnailHost = new();
         private readonly ArchiveFavoriteButton? _thumbnailFavorite;
         private Panel? _thumbnailPixels;
         private LocalPreviewPresentation? _localPreview;
@@ -1187,7 +1188,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _thumbnailPicture = new() { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
-            _thumbnailFrame.Child = _thumbnailPicture;
+            _thumbnailHost.Children.Insert(0, _thumbnailPicture);
+            _thumbnailFrame.Child = _thumbnailHost;
             if (DownloadsPosts)
             {
                 _thumbnailFavorite = new()
@@ -1195,7 +1197,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     Name = "RecentPostThumbnailFavorite", KeyContext = "downloads", IsVisible = false,
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
                 };
-                _thumbnailFrame.Child = new Grid { Children = { _thumbnailPicture, _thumbnailFavorite } };
+                _thumbnailHost.Children.Add(_thumbnailFavorite);
             }
             _summary = new PostSummary(this)
             {
@@ -1966,9 +1968,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
             }
             if (_thumbnailPixels is null)
             {
-                _thumbnailFrame.Child = null;
+                _thumbnailHost.Children.Remove(_thumbnailPicture);
                 _thumbnailPixels = new Panel { Children = { _thumbnailPicture } };
-                _thumbnailFrame.Child = _thumbnailPixels;
+                _thumbnailHost.Children.Insert(0, _thumbnailPixels);
             }
             LocalPreviewBinding binding = new(LocalPreviewIdentity.FromEntry(entry),
                 BooruPreviewTreatment.Show, () => _inViewport && !_owner._paused && ReferenceEquals(_entry, entry)
@@ -1983,17 +1985,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _localPreview?.Dispose();
             _localPreview = null;
             _thumbnailPixels.Children.Remove(_thumbnailPicture);
+            _thumbnailHost.Children.Remove(_thumbnailPixels);
             _thumbnailPixels = null;
-            _thumbnailFrame.Child = _thumbnailPicture;
-            if (DownloadsPosts)
-            {
-                _thumbnailFavorite = new()
-                {
-                    Name = "RecentPostThumbnailFavorite", KeyContext = "downloads", IsVisible = false,
-                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
-                };
-                _thumbnailFrame.Child = new Grid { Children = { _thumbnailPicture, _thumbnailFavorite } };
-            }
+            _thumbnailHost.Children.Insert(0, _thumbnailPicture);
         }
 
         private static void ReturnThumbnail(GalleryEntry entry, Bitmap bitmap)
