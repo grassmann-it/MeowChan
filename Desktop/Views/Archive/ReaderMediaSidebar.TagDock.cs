@@ -59,7 +59,8 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_tagDock == null) return;
         stage.AttachTagDock(_tagDock, () => TagDockPreferences, () => _sectionPreferences.TagDockExpanded,
-            () => _tagDockPlanWritable && CanExposeStageSections && _cancelTagEditor == null, OnTagDockPlan);
+            () => _tagDockPlanWritable && _bottomTagsCurrent?.Invoke() != false && CanExposeStageSections && _cancelTagEditor == null,
+            OnTagDockPlan);
         MoveTagDockContents();
     }
 
@@ -88,8 +89,14 @@ internal sealed partial class ReaderMediaSidebar
 
     private bool TryOpenSideTagDock(Control? origin)
     {
-        if (!AutoTagDockAvailable() || _sectionLayout?.CanOpenTagDock != true
-            && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin)) return false;
+        if (!AutoTagDockAvailable()) return false;
+        if (_sectionLayout?.CanOpenTagDock != true && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin))
+        {
+            _sectionLayout?.InvalidateMeasure();
+            TopLevel.GetTopLevel(this)?.UpdateLayout();
+            if (_sectionLayout?.CanOpenTagDock != true && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin))
+                return false;
+        }
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         SaveTagDockChoice(true);
         if (_sections is { SideInfoVisible: true, SideAutomatic: false }) _sections.SelectSideTags();
