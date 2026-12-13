@@ -1131,6 +1131,7 @@
     "sources.appliesTogether": "함께 적용되는 대상: {0}",
     "sources.countActive": "소스: {0} · 활성: {1}",
     "sources.overview.lastError": "최근 오류",
+    "sources.overview.lastErrors": "활성 소스: {1}개 중 {0}개 · 마지막 가져오기에 실패한 소스: {2}개",
     "sources.overview.noActive": "활성 소스가 없습니다.",
     "sources.overview.title": "소스 개요",
     "sources.overview.attention": "확인 필요: {0}",

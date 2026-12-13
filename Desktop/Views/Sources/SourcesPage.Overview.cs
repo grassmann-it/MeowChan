@@ -55,22 +55,23 @@ public partial class SourcesPage
         SourceOverviewAction[] active = issues.Where(item => item.Row.Enabled ?? item.Row.Active).Select(item => item.Action).ToArray();
         SourceOverviewAction[] inactive = issues.Where(item => !(item.Row.Enabled ?? item.Row.Active)).Select(item => item.Action).ToArray();
         PluginListRow[] activeSources = _sourceListRows.Where(row => row.Active).ToArray();
-        string allGood = Texts.T("sources.overview.allGood", activeSources.Length, _sourceListRows.Count);
+        int lastErrors = activeSources.Count(row => byId[row.Id].Source.LastError != null);
+        string summary = issues.Length == 0 && lastErrors == 0
+            ? Texts.T("sources.overview.allGood", activeSources.Length, _sourceListRows.Count)
+            : Texts.T("sources.overview.lastErrors", activeSources.Length, _sourceListRows.Count, lastErrors);
         string activeText = Texts.Count("sources.overview.attentionActive", active.Length);
         string inactiveText = Texts.Count("sources.overview.attentionOff", inactive.Length);
 
         this.FindControl<TextBlock>("SourceOverviewTitle")!.Text = Texts.T("sources.overview.title");
         this.FindControl<TextBlock>("SourceOverviewTitle")!.IsVisible = !_narrow;
         var status = this.FindControl<TextBlock>("SourceOverviewStatus")!;
-        status.Text = Texts.T("sources.countActive", _sourceListRows.Count, activeSources.Length);
-        status.IsVisible = active.Length + inactive.Length > 0;
+        status.Text = string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
+            inactive.Length > 0 ? inactiveText : null }.OfType<string>());
+        status.IsVisible = issues.Length > 0;
         var attention = this.FindControl<TextBlock>("SourceOverviewAttention")!;
-        attention.Text = active.Length + inactive.Length == 0 ? allGood : active.Length == 0 ? inactiveText : activeText;
+        attention.Text = summary;
         attention.IsVisible = !_narrow;
-        attention.Classes.Set("workspace-status-warning", active.Length > 0);
-        string summary = active.Length + inactive.Length == 0 ? allGood
-            : string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
-                inactive.Length > 0 ? inactiveText : null }.Where(part => part != null));
+        status.Classes.Set("workspace-status-warning", active.Length > 0);
         this.FindControl<TextBlock>("SourceOverviewSummary")!.Text = summary;
         this.FindControl<IconGlyph>("SourceOverviewChevron")!.Role = disclosure.IsChecked == true
             ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;

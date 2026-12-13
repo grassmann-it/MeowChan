@@ -1168,6 +1168,7 @@
     "sources.appliesTogether": "Obowiązuje wspólnie z: {0}",
     "sources.countActive": "Źródła: {0} · Aktywne: {1}",
     "sources.overview.lastError": "Ostatni błąd",
+    "sources.overview.lastErrors": "Aktywne źródła: {0} z {1} · ostatnie pobranie nie powiodło się dla {2}",
     "sources.overview.noActive": "Brak aktywnych źródeł.",
     "sources.overview.title": "Przegląd źródeł",
     "sources.overview.attention": "Wymagają uwagi: {0}",

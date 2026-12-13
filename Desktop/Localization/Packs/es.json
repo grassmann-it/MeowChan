@@ -1153,6 +1153,7 @@
     "sources.appliesTogether": "Se aplica junto con: {0}",
     "sources.countActive": "Fuentes: {0} · Activas: {1}",
     "sources.overview.lastError": "Último error",
+    "sources.overview.lastErrors": "Fuentes activas: {0} de {1} · el último intento de obtención falló en {2}",
     "sources.overview.noActive": "No hay fuentes activas.",
     "sources.overview.title": "Resumen de fuentes",
     "sources.overview.attention": "Requieren atención: {0}",

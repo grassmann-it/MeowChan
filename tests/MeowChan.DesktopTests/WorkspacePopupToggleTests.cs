@@ -1263,6 +1263,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         {
             var panel = sources.FindControl<Border>("SourceOverviewPanel")!;
             var attention = sources.FindControl<TextBlock>("SourceOverviewAttention")!;
+            var status = sources.FindControl<TextBlock>("SourceOverviewStatus")!;
             var activeActions = sources.FindControl<StackPanel>("SourceOverviewActions")!;
             var inactiveActions = sources.FindControl<StackPanel>("SourceOverviewInactiveActions")!;
             var inactive = sources.FindControl<Expander>("SourceOverviewInactive")!;
@@ -1300,7 +1301,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             var problemRows = list.Matches.Where(row => row.Warning).ToArray();
             Assert.Equal(issueIds, problemRows.Select(row => row.Id).Order(StringComparer.Ordinal));
             Assert.All(problemRows, row => Assert.Equal(activeIds.Contains(row.Id), row.Enabled ?? row.Active));
-            Assert.Equal(Texts.Count("sources.overview.attentionActive", 4), attention.Text);
+            Assert.Contains(Texts.Count("sources.overview.attentionActive", 4), status.Text);
+            Assert.EndsWith(" · 0 with a failed last fetch", attention.Text);
             AssertIssueRows(activeActions, activeIds);
             AssertIssueRows(inactiveActions, inactiveIds);
             Assert.False(inactive.IsExpanded);
@@ -1310,9 +1312,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             await services.ProfileStore.SetEnabledAsync(enabledId, false, profile.Revision);
             await plugins.RefreshAsync();
             Layout(window);
-            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), attention.Text);
-            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
-                sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text);
+            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), status.Text);
+            Assert.EndsWith(" · 0 with a failed last fetch", attention.Text);
+            Assert.Equal(attention.Text, sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text);
             Assert.Empty(activeActions.Children);
             AssertIssueRows(inactiveActions, issueIds);
 

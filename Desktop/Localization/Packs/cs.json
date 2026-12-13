@@ -1169,6 +1169,7 @@
     "sources.appliesTogether": "Platí společně s: {0}",
     "sources.countActive": "Zdroje: {0} · Aktivní: {1}",
     "sources.overview.lastError": "Poslední chyba",
+    "sources.overview.lastErrors": "Aktivní zdroje: {0} z {1} · poslední načtení selhalo u {2}",
     "sources.overview.noActive": "Žádné aktivní zdroje.",
     "sources.overview.title": "Přehled zdrojů",
     "sources.overview.attention": "Vyžaduje pozornost: {0}",

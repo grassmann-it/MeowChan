@@ -1169,6 +1169,7 @@
     "sources.appliesTogether": "Применяется вместе с: {0}",
     "sources.countActive": "Источники: {0} · Активные: {1}",
     "sources.overview.lastError": "Последняя ошибка",
+    "sources.overview.lastErrors": "Активные источники: {0} из {1} · последняя загрузка завершилась ошибкой у {2}",
     "sources.overview.noActive": "Нет активных источников.",
     "sources.overview.title": "Обзор источников",
     "sources.overview.attention": "Требуют внимания: {0}",

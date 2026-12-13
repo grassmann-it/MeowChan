@@ -1131,6 +1131,7 @@
     "sources.appliesTogether": "同时适用于：{0}",
     "sources.countActive": "来源：{0} · 已激活：{1}",
     "sources.overview.lastError": "最近的错误",
+    "sources.overview.lastErrors": "活跃来源：{0}/{1} · {2} 个来源上次获取失败",
     "sources.overview.noActive": "没有活动来源。",
     "sources.overview.title": "来源概览",
     "sources.overview.attention": "需要处理：{0}",
