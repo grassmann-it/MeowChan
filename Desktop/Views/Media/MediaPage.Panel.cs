@@ -863,8 +863,10 @@ public sealed partial class MediaPage
         bool LabelCurrent() => Current() && PanelOccurrenceIsCurrent(row) && SingleTagScopeIsCurrent(query, boundary)
             && !_selectionBusy && !panel.IsShowingStalePicture && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null;
         // The projected row already carries the saved label. Publish it with the row, before deferred metadata.
-        panel.ColorLabelEditor?.Configure(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
-            rowState?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent));
+        panel.StageBar?.UseDirectColorEditor();
+        (panel.StageBar?.DirectColorEditor ?? panel.ColorLabelEditor)?.Configure(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
+            rowState?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent),
+            panel.VerifyImageActionAsync);
         panel.LoadMetadata(token =>
         {
             token.ThrowIfCancellationRequested();

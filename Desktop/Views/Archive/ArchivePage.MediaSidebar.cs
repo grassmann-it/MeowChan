@@ -204,6 +204,7 @@ public partial class ArchivePage
     internal MediaSectionPreferences? ArchiveSectionPreferences { get; set; }
     internal MediaSectionPreferences? ReaderSectionPreferences { get; set; }
     internal Func<FavoriteAssetKey, (bool Known, string? Color)>? SidebarSectionLabel { get; set; }
+    internal Func<FavoriteAssetKey, string?, Task>? SetSidebarSectionLabel { get; set; }
 
     private ReaderMediaSidebar EnsureMediaSidebar()
     {
@@ -1398,8 +1399,13 @@ public partial class ArchivePage
 
     private void PresentSidebarSectionTags(ReaderMediaSidebar sidebar, ArchiveAssetRow? saved, ResourceId thread, Func<bool> current)
     {
-        string? color = saved != null && SidebarSectionLabel?.Invoke(FavoriteAssetKey.From(thread, saved.Asset)) is (true, var label)
-            ? label : null;
+        sidebar.StageBar?.UseDirectColorEditor();
+        var key = saved != null ? FavoriteAssetKey.From(thread, saved.Asset) : default;
+        var (known, color) = saved != null && SidebarSectionLabel != null ? SidebarSectionLabel(key) : (false, null);
+        bool Writable() => current() && sidebar.CanUseMediaActions && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
+        sidebar.StageBar?.DirectColorEditor?.Configure(saved == null ? null : Writable, known, color,
+            SetSidebarSectionLabel == null || saved?.Asset.PreviewOnly != false ? null : value => SetSidebarSectionLabel(key, value),
+            sidebar.VerifyImageActionAsync);
         sidebar.SetSectionTagTarget(current, color);
     }
 

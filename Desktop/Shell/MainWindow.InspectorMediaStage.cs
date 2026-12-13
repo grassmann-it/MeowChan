@@ -380,7 +380,7 @@ public partial class MainWindow
 
         MediaStageBar navigation = new("InspectorStageBar")
         {
-            Step = StepInspectorStage, KeepFullPosition = true,
+            Step = StepInspectorStage, KeepFullPosition = true, DistributeActions = true,
             CompactNavigation = true
         };
         navigation.Position.TextTrimming = Avalonia.Media.TextTrimming.None;
@@ -409,6 +409,7 @@ public partial class MainWindow
         navigation.EnableRating();
         navigation.Attach(MediaStageSlot.More, more);
         navigation.Attach(MediaStageSlot.Enlarge, gallery);
+        navigation.UseDirectColorEditor();
         _inspectorStageRate = rate;
         _inspectorStageFavorite = favorite;
         _inspectorStageGallery = gallery;

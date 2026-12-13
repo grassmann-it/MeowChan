@@ -34,6 +34,8 @@ public partial class MainWindow
 
     private void RefreshInspectorTags()
     {
+        PresentInspectorStageBar();
+        RefreshInspectorSplitRateAndTag();
         if (InspectorSplitCurrent is { } post && InspectorSplitIsCurrent(post))
             PresentInspectorTags(InspectorSplitMedia, post, () => InspectorSplitIsCurrent(post));
     }

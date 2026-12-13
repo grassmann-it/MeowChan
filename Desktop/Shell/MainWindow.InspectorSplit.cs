@@ -501,6 +501,7 @@ public partial class MainWindow
 
     private void PresentInspectorRateAndTag(MediaStageBar bar, Button button, GalleryEntry? entry, Func<bool> current, ReaderMediaSidebar picture)
     {
+        bar.UseDirectColorEditor();
         bool present = entry != null && current() && MediaFileActions.IsPresent(entry);
         button.IsVisible = present;
         bool exposed = present && !picture.IsShowingStalePicture && picture.IsLocalPictureExposed;
@@ -510,6 +511,8 @@ public partial class MainWindow
             AutomationProperties.SetName(button, null);
             AutomationProperties.SetHelpText(button, null);
             bar.PresentRating(null, null, visible: present);
+            bar.PresentTags(null, null);
+            bar.DirectColorEditor?.Configure(null, false, null, null);
             return;
         }
 
@@ -542,9 +545,13 @@ public partial class MainWindow
             }
             : null, (entry.EntryKey, revision));
 
-        if (MediaTagSubjects.Of(entry) is { } subject
-            && _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Count is int count && count > 0)
-            summary.Add(Texts.T("tags.media.buttonCount", count));
+        int? count = MediaTagSubjects.Of(entry) is { } subject
+            ? _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Count : null;
+        if (count is > 0) summary.Add(Texts.T("tags.media.buttonCount", count.Value));
+        var (labelKnown, color) = PublishedSectionLabel(key);
+        bar.PresentTags(count, color);
+        bar.DirectColorEditor?.Configure(CanWrite, labelKnown, color, entry.Asset.PreviewOnly ? null : value => SetMediaLabelAsync(key, value),
+            picture.VerifyImageActionAsync);
         string name = string.Join(" · ", summary);
         string tip = ShortcutHelp.Append(name, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "media") ?? string.Empty);
         AutomationProperties.SetName(button, name);

@@ -58,7 +58,20 @@ internal sealed class MediaStageBar : Panel
     private Func<bool>? _canConfigureAutomaticSections;
     private Ellipse? _labelDot;
     private Ellipse? _compactLabelDot;
-    private TextBlock? _tagCount, _colorCaption;
+    private TextBlock? _tagCount;
+    internal bool DistributeActions { get; init; }
+    internal MediaColorLabelEditor? DirectColorEditor { get; private set; }
+
+    internal void UseDirectColorEditor()
+    {
+        if (DirectColorEditor != null) return;
+        var editor = DirectColorEditor = new MediaColorLabelEditor(_part + "ColorButton");
+        Attach(MediaStageSlot.ColorLabel, editor);
+        editor.UseDotOnly();
+        editor.Configure(null, false, null, null);
+        _colorButton = editor;
+        if (_tagCount == null && RateAndTag is { } tags) AddTagIndicator(tags);
+    }
 
     internal void AttachDetails(MediaInfoSections sections, Action? toggle = null, Func<bool>? canConfigureAutomatic = null)
     {
@@ -76,29 +89,21 @@ internal sealed class MediaStageBar : Panel
             [!Ellipse.StrokeProperty] = new DynamicResourceExtension("Workspace.Line.Strong"),
             VerticalAlignment = VerticalAlignment.Center
         };
-        _colorButton = Action(_part + "ColorButton", "tag", null, () =>
+        if (DirectColorEditor == null)
         {
-            if (button.IsEffectivelyEnabled && button.IsEffectivelyVisible)
+            _colorButton = Action(_part + "ColorButton", "tag", null, () =>
             {
-                FocusLabel = true;
-                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            }
-        });
-        _colorCaption = new TextBlock
-        {
-            Name = _part + "ColorLabelText", TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" }
-        };
-        _colorButton.Content = new Grid
-        {
-            ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4,
-            Children = { _labelDot, _colorCaption }
-        };
-        Grid.SetColumn(_colorCaption, 1);
-        _colorButton.Bind(IsEnabledProperty, button.GetObservable(IsEnabledProperty));
-        _colorButton.Bind(IsVisibleProperty, button.GetObservable(IsVisibleProperty));
-        Attach(MediaStageSlot.ColorLabel, _colorButton);
-        _colorButton.Width = 68;
+                if (button.IsEffectivelyEnabled && button.IsEffectivelyVisible)
+                {
+                    FocusLabel = true;
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+            });
+            _colorButton.Content = _labelDot;
+            _colorButton.Bind(IsEnabledProperty, button.GetObservable(IsEnabledProperty));
+            _colorButton.Bind(IsVisibleProperty, button.GetObservable(IsVisibleProperty));
+            Attach(MediaStageSlot.ColorLabel, _colorButton);
+        }
         button.AddHandler(PointerPressedEvent, (_, _) => FocusLabel = false, RoutingStrategies.Tunnel);
         button.AddHandler(KeyDownEvent, (_, _) => FocusLabel = false, RoutingStrategies.Tunnel);
         _tagCount = new TextBlock
@@ -134,10 +139,13 @@ internal sealed class MediaStageBar : Panel
         _labelDot.StrokeThickness = _compactLabelDot.StrokeThickness = color == null ? 1 : 0;
         _tagCount.Text = count is > 0 ? count.Value.ToString(Texts.Culture) : null;
         string caption = color == null ? Texts.T("media.label.none") : MediaLabelText.Name(color);
-        if (_colorCaption != null) _colorCaption.Text = color == null ? null : caption;
+
         string label = Texts.T("media.rating.accessibleValue", Texts.T("media.filter.label"), caption);
-        AutomationProperties.SetName(_colorButton!, label);
-        ToolTip.SetTip(_colorButton!, label);
+        if (DirectColorEditor == null)
+        {
+            AutomationProperties.SetName(_colorButton!, label);
+            ToolTip.SetTip(_colorButton!, label);
+        }
         string? help = count.HasValue ? Texts.T("media.sections.tags") + " · " + count.Value.ToString("N0", Texts.Culture) : null;
         help = help == null ? label : help + " · " + label;
         AutomationProperties.SetItemStatus(button, help ?? string.Empty);
@@ -603,8 +611,10 @@ internal sealed class MediaStageBar : Panel
             };
             item.Click += (_, _) =>
             {
-                if (current() && button.IsEffectivelyEnabled && button.IsEffectivelyVisible && ReferenceEquals(this[slot], button))
-                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!current() || !button.IsEffectivelyEnabled || !button.IsEffectivelyVisible || !ReferenceEquals(this[slot], button)) return;
+                if (button is MediaColorLabelEditor editor && More is { } anchor)
+                    Dispatcher.UIThread.Post(() => { if (current()) editor.Flyout?.ShowAt(anchor); }, DispatcherPriority.Input);
+                else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             };
             items.Add(item);
         }
@@ -648,7 +658,7 @@ internal sealed class MediaStageBar : Panel
             _compactLabelDot.IsVisible = compactTags;
             _tagCount.IsVisible = !compactTags;
             tags.Width = compactTags ? Control : availableSize.Width < 400 ? 40 : TagActionWidth;
-            if (_colorButton != null) _colorButton.Width = availableSize.Width < 480 ? 44 : 68;
+            if (_colorButton != null) _colorButton.Width = DockStageMetrics.CompactControl;
         }
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
         if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
@@ -670,7 +680,7 @@ internal sealed class MediaStageBar : Panel
     {
         MediaStageSlot.Rating => _stars.Length * starWidth,
         MediaStageSlot.ColorLabel => (_colorButton?.Width ?? DockStageMetrics.CompactControl) + WorkspaceMetrics.Space4,
-        MediaStageSlot.Rate when _details != null => RateAndTag?.Width ?? TagActionWidth,
+        MediaStageSlot.Rate when _tagCount != null => RateAndTag?.Width ?? TagActionWidth,
         MediaStageSlot.View or MediaStageSlot.Save => Math.Max(DockStageMetrics.StagePrimaryActionMinimumWidth,
             Math.Max(this[MediaStageSlot.View]?.DesiredSize.Width ?? 0, this[MediaStageSlot.Save]?.DesiredSize.Width ?? 0)),
         _ => Control
@@ -723,6 +733,9 @@ internal sealed class MediaStageBar : Panel
         x += NavigationButtonWidth + LeftGroupGap(gap);
         double right = finalSize.Width - Inset - Order.Where(slot => slot >= MediaStageSlot.More
             && IsOffered(slot) && !_overflow.Contains(slot)).Sum(slot => SlotWidth(slot, starWidth));
+        double whitespace = Math.Max(0, width - NavigationWidth - positionWidth - actions - LeftGroupGap(gap));
+        double distributedGap = DistributeActions && whitespace >= WorkspaceMetrics.Space16 ? whitespace / 3 : 0;
+        x += distributedGap;
         foreach (MediaStageSlot slot in Order)
         {
             if (this[slot] is not { } control) continue;
@@ -734,6 +747,7 @@ internal sealed class MediaStageBar : Panel
             double length = SlotWidth(slot, starWidth);
             if (slot < MediaStageSlot.More)
             {
+                if (slot is MediaStageSlot.ColorLabel or MediaStageSlot.Rate) x += distributedGap;
                 double inset = slot == MediaStageSlot.ColorLabel ? WorkspaceMetrics.Space4 : 0;
                 control.Arrange(new Rect(x + inset, top, length - inset, Control));
                 x += length;
