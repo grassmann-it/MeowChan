@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
@@ -109,11 +110,11 @@ public partial class DiagnosticsPage
             && entry?.Operation == MainWindow.MediaTrashMoveFailureOperation;
         RenderDiagnosticActionFeedback();
     }
-    private async void OnOpenTrashFromSessionFeedback(object? sender, RoutedEventArgs e)
+    private void OnOpenTrashFromSessionFeedback(object? sender, RoutedEventArgs e)
     {
         if (!_ended && _openTrashFromFeedback is { } openTrash
             && this.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem is SessionFeedback { Operation: MainWindow.MediaTrashMoveFailureOperation })
-            await openTrash();
+            OpenActions.Start(openTrash, "diagnostics.feedback.trash");
     }
     private void OnDismissFeedback(object? sender, RoutedEventArgs e)
     {

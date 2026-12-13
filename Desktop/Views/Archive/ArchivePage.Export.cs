@@ -407,21 +407,21 @@ public partial class ArchivePage
     }
     private async void OnExportOpen(object? sender, RoutedEventArgs e)
     { if (ExportRequestIsCurrent(_exportRequest) && !_exportRunning && !_exportPicking && !_exportLoading && PublishedExportDirectory is string destination) await TryOpenExportFolderAsync(destination); }
-    private async void OnExportPrevious(object? sender, RoutedEventArgs e)
+    private void OnExportPrevious(object? sender, RoutedEventArgs e)
     {
         if (!ExportRequestIsCurrent(_exportRequest)) return;
-        if (IsCollectionExport) { await OpenPreviousCollectionExportAsync(); return; }
+        if (IsCollectionExport) { OpenActions.Start(OpenPreviousCollectionExportAsync, "archive.export.previous"); return; }
         if (_exportRunning || _exportPicking || _exportLoading || SelectedExport == null || _exportThread == null) return;
         PreviousExport previous = SelectedExport;
         if (previous.Inspection == null) return;
         ArchiveExportInspection expected = previous.Inspection;
         string destination = previous.Destination; ResourceId id = _exportThread;
-        await InspectAndOpenExportAsync(async token =>
+        OpenActions.Start(() => InspectAndOpenExportAsync(async token =>
         {
             ArchiveExportInspection current = await ArchiveHtmlExporter.InspectAsync(destination, id, token);
             return current.Metadata.ExportId == expected.Metadata.ExportId && current.Metadata.Generation == expected.Metadata.Generation
                 ? destination : null;
-        });
+        }), "archive.export.previous");
     }
     private async Task InspectAndOpenExportAsync(Func<CancellationToken, Task<string?>> inspect)
     {

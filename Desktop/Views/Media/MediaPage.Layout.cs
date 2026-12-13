@@ -404,7 +404,7 @@ public sealed partial class MediaPage
     private void SaveLayoutLock()
     {
         if (SaveLayoutLockAsync is not { } saveLock || _lifetime.IsCancellationRequested) return;
-        _ = SaveQuietlyAsync(saveLock(_layoutLocked));
+        OpenActions.Start(() => saveLock(_layoutLocked), "media.layout.lock");
     }
 
     private void ApplyTagHandleCursor()
@@ -437,7 +437,7 @@ public sealed partial class MediaPage
     private void SaveLayout()
     {
         if (SaveLayoutAsync is not { } saveLayout || _lifetime.IsCancellationRequested) return;
-        _ = SaveQuietlyAsync(saveLayout(_layout));
+        OpenActions.Start(() => saveLayout(_layout), "media.layout.save");
     }
 
     // Visibility, columns and tile size only: no presentation, no rebuilt row, no thumbnail loaded again.

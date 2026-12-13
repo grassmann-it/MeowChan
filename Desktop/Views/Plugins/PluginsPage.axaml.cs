@@ -692,7 +692,7 @@ public partial class PluginsPage : UserControl, IDisposable
         if (Filter == SourcesPluginsFilter.Sources) SourceOverviewRequested?.Invoke(this, EventArgs.Empty);
     }
     private async void OnRefreshClick(object? sender, RoutedEventArgs e) => await RefreshAsync();
-    private async void OnRetryServicesClick(object? sender, RoutedEventArgs e)
+    private void OnRetryServicesClick(object? sender, RoutedEventArgs e) => OpenActions.Start(async () =>
     {
         if (_ended || _services != null) return;
         if (GetManagementServices?.Invoke() is { } services)
@@ -702,7 +702,7 @@ public partial class PluginsPage : UserControl, IDisposable
             if (restoreFocus) FocusListOrFilter();
         }
         await RefreshAsync();
-    }
+    }, "plugins.retry-services");
     private async void OnFolderClick(object? sender, RoutedEventArgs e)
     { try { if (_services != null) await ExternalLauncher.OpenAsync(_services.PluginDirectory); } catch (Exception error) { if (!_ended) ErrorFailure("plugins.error.folder", error); } }
     private void OnWatchesClick(object? sender, RoutedEventArgs e)
