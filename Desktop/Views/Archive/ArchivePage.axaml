@@ -489,6 +489,7 @@
                                                                 <Grid ColumnDefinitions="*,Auto">
                                                                     <desktop:ReaderPostScrollContentPresenter Name="PART_ContentPresenter"
                                                                             Grid.ColumnSpan="2"
+                                                                            Margin="{StaticResource Workspace.Scroll.VerticalGutter}"
                                                                             Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
                                                                             HorizontalSnapPointsAlignment="{TemplateBinding HorizontalSnapPointsAlignment}"
                                                                             HorizontalSnapPointsType="{TemplateBinding HorizontalSnapPointsType}"

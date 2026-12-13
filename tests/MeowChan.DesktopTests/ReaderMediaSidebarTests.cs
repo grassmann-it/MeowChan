@@ -194,7 +194,7 @@ public sealed class ReaderMediaSidebarTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, 726)]
+    [InlineData(true, 738)]
     [InlineData(false, 738)]
     public void TheSidebarOnlyFitsWhenItsMinimumAndThePostsFitTogether(bool largeReader, double minimum)
     {
