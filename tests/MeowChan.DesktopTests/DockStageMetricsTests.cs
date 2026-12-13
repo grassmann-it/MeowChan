@@ -75,15 +75,15 @@ public sealed class DockStageMetricsTests
         });
 
     [Theory]
-    [InlineData(.89, 225)]
-    [InlineData(.90, 400)]
-    [InlineData(null, 400)]
-    public void AutomaticPictureWidthUsesTwoStepsAndAStoredWidthWins(double? aspect, double expected)
-    {
-        Assert.Equal(expected, DockStageMetrics.StagePictureWidth(1380, 300, aspect: aspect));
-        Assert.Equal(560, DockStageMetrics.StagePictureWidth(1380, 300, 560, aspect));
-        Assert.Equal(280, 608 - 8 - DockStageMetrics.StagePictureWidth(608, 600, 560, aspect));
-    }
+    [InlineData(1356, 254, 0, 338.66666667)]
+    [InlineData(1896, 280, 0, 373.33333333)]
+    [InlineData(2536, 280, 0, 373.33333333)]
+    [InlineData(1008, 292, 0, 389.33333333)]
+    [InlineData(1356, 254, 500, 500)]
+    [InlineData(608, 600, 560, 320)]
+    public void AutomaticPictureWidthFollowsTheDockAndAStoredWidthWins(
+        double width, double height, int stored, double expected) =>
+        Assert.Equal(expected, DockStageMetrics.StagePictureWidth(width, height, stored), 7);
 
     [Fact]
     public void OldPreferencesAndTheTwoInfoTogglesAreIndependent() =>

@@ -221,7 +221,6 @@ internal sealed class MediaStageLayout : Panel
                 new Rect(0, detailsStart, size.Width, editor));
         }
         double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth,
-            _horizontalInfo && !Obscured && !Protected ? _pictureAspect : null,
             _horizontalInfo ? MediaSectionPreferences.PictureWidthMinimum : 0);
         // The overlay lives on the picture, not in the wide facts column. Keep its
         // navigation, five stars and menu usable even with a narrow saved split.
