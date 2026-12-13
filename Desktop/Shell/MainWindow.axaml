@@ -831,24 +831,23 @@
                             <StackPanel x:Name="InspectorSelection" IsVisible="False">
                                 <Grid x:Name="InspectorSelectionHeader" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto"
                                       VerticalAlignment="Top">
-                                    <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto" MinHeight="48">
-                                        <Grid x:Name="InspectorTitleLine" ColumnDefinitions="Auto,*">
+                                    <Grid x:Name="InspectorTitleRow" Grid.ColumnSpan="3" MinHeight="34">
+                                        <controls:DownloadsTitleLine x:Name="InspectorTitleLine">
                                             <desktop:ArchiveThreadFavoriteButton x:Name="InspectorThreadFavorite"
                                                         AutomationProperties.AutomationId="InspectorThreadFavorite" UseTitlePresentation="True"
-                                                        IsVisible="False" VerticalAlignment="Top" Margin="0,0,4,0" />
-                                            <SelectableTextBlock x:Name="InspectorTitle" Grid.Column="1" Classes="card-title"
+                                                        IsVisible="False" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                            <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title"
                                                                  TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
                                                                  FontSize="{DynamicResource Workspace.Type.BodyStrong.Size}"
                                                                  FontWeight="{DynamicResource Workspace.Type.BodyStrong.Weight}"
                                                                  LineHeight="{DynamicResource Workspace.Type.BodyStrong.LineHeight}"
                                                                  VerticalAlignment="Center" />
-                                            <controls:InlineLinkText x:Name="InspectorThreadTitleLink" Grid.Column="1" Classes="card-title"
+                                            <controls:InlineLinkText x:Name="InspectorThreadTitleLink" Classes="card-title"
                                                                      IsVisible="False" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
                                                                      FontSize="{DynamicResource Workspace.Type.BodyStrong.Size}"
                                                                      FontWeight="{DynamicResource Workspace.Type.BodyStrong.Weight}"
                                                                      LineHeight="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
-                                        </Grid>
-                                        <DockPanel x:Name="InspectorMetadata" Grid.Row="1" HorizontalAlignment="Left">
+                                            <DockPanel x:Name="InspectorMetadata" VerticalAlignment="Center">
                                             <controls:ThreadStatus x:Name="InspectorThreadStatus" Classes="caption" DockPanel.Dock="Right" />
                                             <controls:InlineLinkRow x:Name="InspectorOriginLinks" Margin="0,0,4,0" IsVisible="False" />
                                             <TextBlock x:Name="InspectorSource" Classes="workspace-meta" Margin="0,0,4,0"
@@ -856,7 +855,8 @@
                                                        FontSize="{DynamicResource Workspace.Type.Caption.Size}"
                                                        LineHeight="{DynamicResource Workspace.Type.Caption.LineHeight}"
                                                        VerticalAlignment="Center" />
-                                        </DockPanel>
+                                            </DockPanel>
+                                        </controls:DownloadsTitleLine>
                                     </Grid>
                                     <TextBlock x:Name="InspectorInfoBoard" Classes="localized" Tag="detail.infoBoardSource" IsVisible="False" />
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" IsVisible="False" />

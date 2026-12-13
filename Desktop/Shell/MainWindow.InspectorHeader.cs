@@ -132,12 +132,9 @@ public partial class MainWindow
         Grid.SetColumnSpan(InspectorSelection, singleLine ? 1 : 2);
         InspectorSelection.Margin = singleLine ? default : new Thickness(0, 0, InspectorHeadEndInset, WorkspaceMetrics.Space4);
         InspectorTitleRow.Margin = singleLine ? new Thickness(0, 0, WorkspaceMetrics.Space4, 0) : default;
-        // In the stacked header the origin and status can use the space under the header buttons.
         InspectorTitleLine.Margin = singleLine ? default : new Thickness(0, 0, buttonsWidth, 0);
         InspectorTitleLine.MinHeight = singleLine ? 0 : Math.Max(buttons.Height, WorkspaceMetrics.InputHeight);
-        InspectorMetadata.Margin = singleLine ? default : new Thickness(0, 0, Math.Max(InspectorCloseButton.Bounds.Width, WorkspaceMetrics.InputHeight), 0);
         InspectorTitleRow.Height = singleLine ? DockStageMetrics.HeaderHeight : double.NaN;
-        InspectorTitleRow.RowDefinitions[0].Height = singleLine ? GridLength.Star : GridLength.Auto;
         Grid.SetColumnSpan(InspectorTitleRow, singleLine ? 1 : 3);
         Grid.SetRow(InspectorActionRow, singleLine ? 0 : 1);
         Grid.SetColumn(InspectorActionRow, singleLine ? 2 : 0);

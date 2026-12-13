@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -37,6 +38,7 @@ internal sealed class ThreadStatus : Grid
     private bool _compact;
     private bool _countOnly;
     private bool _separated;
+    private bool _watchingDotOnly;
 
     public ThreadStatus()
     {
@@ -135,8 +137,9 @@ internal sealed class ThreadStatus : Grid
         }
         if (status.Icon == ThreadStatusPresenter.ProgressRing) _progress.Value = status.Progress;
         UpdateLabel();
+        UpdateWatchingPresentation();
         Control surface = clickable ? _button : _passive;
-        if (!Equals(ToolTip.GetTip(surface), status.Tip)) ToolTip.SetTip(surface, status.Tip);
+        if (!_watchingDotOnly && !Equals(ToolTip.GetTip(surface), status.Tip)) ToolTip.SetTip(surface, status.Tip);
         AccessibilityView view = clickable ? AccessibilityView.Raw : AccessibilityView.Content;
         AutomationProperties.SetAccessibilityView(_face, view);
         AutomationProperties.SetAccessibilityView(_label, view);
@@ -164,6 +167,35 @@ internal sealed class ThreadStatus : Grid
         if (_separated == separated) return;
         _separated = separated;
         _separator.IsVisible = separated;
+    }
+
+    internal double HiddenWatchingWidth
+    {
+        get
+        {
+            if (!_watchingDotOnly || _presentation is not { Kind: ThreadStatusKind.Watching } status) return 0;
+            var typeface = new Typeface(_label.FontFamily, _label.FontStyle, _label.FontWeight, _label.FontStretch);
+            using var layout = new TextLayout(status.Label, typeface, _label.FontSize, foreground: null);
+            return Math.Ceiling(layout.Width) + 12 + WorkspaceMetrics.Space8;
+        }
+    }
+
+    internal bool SetWatchingDotOnly(bool compact)
+    {
+        bool enabled = compact && _presentation?.Kind == ThreadStatusKind.Watching;
+        if (enabled == _watchingDotOnly) return false;
+        _watchingDotOnly = enabled;
+        UpdateWatchingPresentation();
+        return true;
+    }
+
+    private void UpdateWatchingPresentation()
+    {
+        bool dot = _watchingDotOnly && _presentation?.Kind == ThreadStatusKind.Watching;
+        _label.IsVisible = !dot;
+        _chevron.IsVisible = _button.IsVisible && !dot;
+        if (_presentation is { } status)
+            ToolTip.SetTip(_button, dot ? status.Label + " · " + status.Tip : status.Tip);
     }
 
     private void UpdateCheckingAnimation()
