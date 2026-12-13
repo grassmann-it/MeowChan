@@ -22,6 +22,7 @@ public sealed class CascadingMenuTests
         MenuItem row = fixture.Menu.Row;
         MenuItem latest = Assert.IsType<MenuItem>(row.Items[0]);
         MenuItem all = Assert.IsType<MenuItem>(row.Items[1]);
+        Assert.Equal("layers", MenuIcons.KeyOf(row));
         Assert.False(row.IsSubMenuOpen);
         Assert.True(all.IsChecked);
         Assert.Equal("All saved versions", row.GetValue(CascadingMenu.CurrentValueProperty));
@@ -138,7 +139,7 @@ public sealed class CascadingMenuTests
             ToolBar.SetOverflowMode(Selector, OverflowMode.AsNeeded);
             Bar.Items.Add(pinned);
             Bar.Items.Add(Selector);
-            Bar.UseOverflowChoices(Selector, () => "Versions");
+            Bar.UseOverflowChoices(Selector, () => "Versions", "layers");
             Window = new Window { Width = 1000, Height = 500, Content = Bar };
             Window.Show();
             ContextGestures.Settle(Window);
