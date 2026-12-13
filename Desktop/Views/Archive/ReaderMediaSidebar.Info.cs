@@ -233,7 +233,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
             FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
-                _infoPreferences.MediaSidebarInfoMaximumShare);
+                maximumShare: 100);
             InfoToggle.IsChecked = FactsFlyout.IsOpen;
         }
         else
