@@ -62,7 +62,7 @@ public sealed class TaggingShortcutRegistryTests
         string previous = section.Raw.GetRawText();
         var bindings = EffectiveShortcutBindings.Build(section, platform);
 
-        Assert.Equal(49, EffectiveShortcutBindings.DefaultsRevision);
+        Assert.Equal(50, EffectiveShortcutBindings.DefaultsRevision);
         Assert.Equal(previous, section.Raw.GetRawText());
         Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave);
         var enter = new KeyEventArgs { Key = Key.Enter };
