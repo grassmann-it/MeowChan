@@ -565,16 +565,19 @@ internal sealed partial class GalleryVideoPlayer
         _playerMenuAudio.Items.Clear();
         _playerMenuAudioChoices.Clear();
         bool grouped = _audioTrackChoices.Count >= 3;
-        foreach (VideoAudioTrackChoice track in _audioTrackChoices)
+        if (_audioTrackChoices.Count > 1)
         {
-            MenuItem item = new()
+            foreach (VideoAudioTrackChoice track in _audioTrackChoices)
             {
-                Tag = track, ToggleType = MenuItemToggleType.Radio, GroupName = "GalleryVideoAudioTracks",
-                IsChecked = track.Id == _audioTrackCurrent, IsEnabled = _playPause.IsEnabled
-            };
-            AutomationProperties.SetAutomationId(item, "GalleryVideoAudioTrack:" + track.Id);
-            item.Click += (_, _) => SelectAudioTrack(track.Id);
-            _playerMenuAudioChoices.Add(item);
+                MenuItem item = new()
+                {
+                    Tag = track, ToggleType = MenuItemToggleType.Radio, GroupName = "GalleryVideoAudioTracks",
+                    IsChecked = track.Id == _audioTrackCurrent, IsEnabled = _playPause.IsEnabled
+                };
+                AutomationProperties.SetAutomationId(item, "GalleryVideoAudioTrack:" + track.Id);
+                item.Click += (_, _) => SelectAudioTrack(track.Id);
+                _playerMenuAudioChoices.Add(item);
+            }
         }
         if (grouped)
         {
