@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -89,7 +90,10 @@ public sealed class BooruSidebarInteractionTests
         Assert.Same(last, SourceTag(sidebar, "tag_60"));
         filter.Text = "missing";
         filter.FlushQuery();
-        Assert.Equal(Texts.T("emptyState.filtered.title"), Assert.IsType<TextBlock>(sidebar.Tags.Content).Text);
+        Assert.Contains(sidebar.Tags.GetVisualDescendants().OfType<TextBlock>(),
+            label => label.Text == Texts.T("emptyState.filtered.title"));
+        Assert.True(ById<SelectableTextBlock>(sidebar.Tags, "BooruMediaRating").IsEffectivelyVisible);
+        Assert.Equal(Texts.T("booru.tags.sourceCount", "0/60"), AutomationProperties.GetName(sidebar.TagsHeader));
         ContextGestures.KeyStroke(filter, Key.Escape, PhysicalKey.Escape);
         Assert.False(filter.HasText);
         Assert.True(SourceTag(sidebar, "tag_1").IsEffectivelyVisible);

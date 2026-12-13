@@ -4272,7 +4272,7 @@
     </Style>
 
     <Style Selector="controls|ChipOutline.chip-source.booru-sidebar-source-tag">
-        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="10,0" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source.booru-sidebar-source-tag TextBlock.chip-label">

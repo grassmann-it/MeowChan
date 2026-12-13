@@ -372,6 +372,8 @@ public sealed class BooruPreviewPrivacyTests
             Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(sidebar.TagsHeader));
             Assert.False(sidebar.TagFilter.IsVisible);
             Assert.Null(sidebar.Tags.Content);
+            Assert.False(SidePanelDesignTests.ById<Border>(sidebar, "BooruMediaSummaryRating").IsVisible);
+            Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Control>(), child => child.Name == "BooruMediaRating");
             foreach (Control control in sidebar.GetVisualDescendants().OfType<Control>())
             {
                 string metadata = string.Join(" ", AutomationProperties.GetName(control),

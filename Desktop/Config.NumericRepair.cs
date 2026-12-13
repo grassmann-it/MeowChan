@@ -410,6 +410,19 @@ public partial class Config
         [nameof(YtDlpSocketTimeoutSeconds)] = new(YtDlpSocketTimeoutSecondsMinimum, YtDlpSocketTimeoutSecondsMaximum),
     };
 
+    private static bool TryGetNumericRange(string name, out NumericRange range)
+    {
+        if (NumericRanges.TryGetValue(name, out range)) return true;
+        if (!name.StartsWith("BooruDetail", StringComparison.Ordinal)) return false;
+        foreach (BooruDetailLimit limit in BooruDetailLimits)
+        {
+            if (limit.Name != name) continue;
+            range = new(limit.Minimum, limit.Maximum);
+            return true;
+        }
+        return false;
+    }
+
     private static readonly Dictionary<string, NumericRange> PersonalNumericRanges = new(StringComparer.Ordinal)
     {
         [nameof(MeowChan.Desktop.Theming.PersonalAppearance.ShapePercent)] = new(MeowChan.Desktop.Theming.PersonalAppearance.ShapePercentMinimum, MeowChan.Desktop.Theming.PersonalAppearance.ShapePercentMaximum, Nullable: true),
@@ -467,7 +480,7 @@ public partial class Config
         // Scan only present keys for independent limits, including legacy aliases.
         foreach (JsonProperty property in root.EnumerateObject())
         {
-            if (NumericRanges.TryGetValue(property.Name, out NumericRange range)
+            if (TryGetNumericRange(property.Name, out NumericRange range)
                 && range.TryCorrect(property.Value, out JsonNode? value))
                 Set(Result(), property.Name, value ?? NumericDefaults.Value[property.Name]?.DeepClone());
         }

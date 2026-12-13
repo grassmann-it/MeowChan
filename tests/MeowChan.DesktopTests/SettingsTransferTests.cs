@@ -67,6 +67,30 @@ public sealed class SettingsBooruImportTests
 
 public sealed class SettingsTransferTests
 {
+    [Theory]
+    [InlineData(320)]
+    [InlineData(560)]
+    [InlineData(731)]
+    [InlineData(850)]
+    public void BooruDetailLimitsAndLegacyWidthRoundTripThroughSettingsTransfer(int legacy)
+    {
+        Config source = new() { BooruDetailTagColumnsMinimumWidth = legacy };
+        foreach (Config.BooruDetailLimit limit in Config.BooruDetailLimits)
+            limit.Write(source, limit.Maximum);
+        Config copy = new();
+        copy.CopySettingsFieldsFrom(source.Clone());
+        JsonObject portable = SettingsTransfer.Export(copy);
+        Config result = Assert.IsType<Config>(SettingsTransfer.TryImport(portable.ToJsonString()).Settings);
+        Assert.Equal(legacy, result.BooruDetailTagColumnsMinimumWidth);
+        foreach (Config.BooruDetailLimit limit in Config.BooruDetailLimits)
+        {
+            Assert.Equal(limit.Maximum, limit.Read(result));
+            portable[limit.Name] = limit.Minimum - 1;
+            Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
+            portable[limit.Name] = limit.Maximum;
+        }
+    }
+
     private static readonly string[] ExcludedKeys =
     [
         nameof(Config.BooruNewSearchTarget),

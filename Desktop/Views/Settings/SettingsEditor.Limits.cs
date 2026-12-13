@@ -37,8 +37,13 @@ public partial class SettingsEditor
     public string SourceHeapMiBHint => NumberHint("budgets.sourceHeapHint", SourceHeapMiBInput, ResetDefaults.Values.PluginSourceHeapMiB);
     public string FilterHeapMiBHint => NumberHint("budgets.filterHeapHint", FilterHeapMiBInput, ResetDefaults.Values.PluginFilterHeapMiB);
 
+    public string BooruDetailLimitsLabel => Texts.T("settings.booruDetails.limits");
+
     private void InitializeCatalogLimitRows()
     {
+        foreach (Config.BooruDetailLimit limit in Config.BooruDetailLimits)
+            AddCatalogLimitRow(limit.Name, limit.Label, limit.Default, limit.Minimum, limit.Maximum, limit.Read, limit.Write,
+                limit.Unit, host: BooruDetailLimitRows, scope: SettingsResetScope.WorkerBudgets, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(Config.GtkCssImportLimitKiB), "settings.userThemes.gtkCssLimit",
             GtkCssColorExtractor.DefaultKiB, GtkCssColorExtractor.MinimumKiB, GtkCssColorExtractor.MaximumKiB,
             config => config.GtkCssImportLimitKiB, (config, value) => config.GtkCssImportLimitKiB = value,
@@ -562,6 +567,7 @@ public partial class SettingsEditor
 
     private void UpdateCatalogLimitTexts()
     {
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(BooruDetailLimitsLabel)));
         foreach (LimitRow row in _catalogLimitRows)
         {
             row.Label.Text = Texts.T(row.Key);

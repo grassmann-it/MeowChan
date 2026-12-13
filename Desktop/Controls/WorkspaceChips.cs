@@ -132,11 +132,17 @@ internal static class WorkspaceChips
     /// A provider tag: dashed outline, a 3-px category mark (colour is an addition, the category is also named by the caller)
     /// and the provider's exact spelling. Not focusable; a list item or card around it owns input.
     /// </summary>
-    internal static ChipOutline CreateSourceTag<TCategory>(string name, TCategory category, bool compact) where TCategory : struct, Enum
+    internal static ChipOutline CreateSourceTag<TCategory>(string name, TCategory category, bool compact, bool wrap = false) where TCategory : struct, Enum
     {
         Border mark = new() { Classes = { CategoryMark }, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         TextBlock label = new() { Text = name, Classes = { Label }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        if (wrap)
+        {
+            label.TextWrapping = TextWrapping.Wrap;
+            label.TextTrimming = TextTrimming.None;
+            label.MaxLines = 0;
+        }
         DockPanel content = new() { Children = { mark, label } };
         DockPanel.SetDock(mark, Dock.Left);
         ChipOutline chip = new() { Child = content, Classes = { Chip, Source, CategoryClass(category) }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };

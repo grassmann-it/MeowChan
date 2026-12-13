@@ -1,87 +1,103 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
+using Avalonia.Layout;
 
 namespace MeowChan.Desktop.Booru;
 
-internal sealed class BooruSidebarTagGroups : Panel
+internal sealed class BooruSidebarTagGroups : StackPanel
 {
-    private const double GroupSpacing = WorkspaceMetrics.Space8;
-    private const double ColumnSpacing = WorkspaceMetrics.Space16;
-    private const double HorizontalDockLeftShare = 0.4;
-    private Control? _general;
-    private int _minimumWidth;
-    private bool _horizontalDock;
-    private bool _twoColumns;
+    private readonly TagFlow _metadata = new() { Name = "BooruMediaCredits", IsVisible = false };
+    private readonly TagFlow _remaining = new() { Name = "BooruMediaRemainingTags", IsVisible = false };
 
     internal BooruSidebarTagGroups()
     {
         Name = "BooruMediaTagGroups";
-        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Local);
+        Spacing = WorkspaceMetrics.Space8;
+        Children.AddRange([_metadata, _remaining]);
     }
 
-    internal void AddGroup(Control group, bool general = false)
-    {
-        // Keep the same controls when the sidebar is resized so a focused chip keeps focus.
-        KeyboardNavigation.SetTabNavigation(group, KeyboardNavigationMode.Local);
-        group.TabIndex = Children.Count;
-        Children.Add(group);
-        if (general) _general = group;
-    }
+    internal double FirstRowsHeight => (_metadata.IsVisible ? _metadata.FirstRowHeight : 0)
+        + (_remaining.IsVisible ? _remaining.FirstRowHeight : 0)
+        + (_metadata.IsVisible && _remaining.IsVisible ? Spacing : 0);
 
-    internal void Configure(int minimumWidth, bool horizontalDock)
-    {
-        if (_minimumWidth == minimumWidth && _horizontalDock == horizontalDock) return;
-        _minimumWidth = minimumWidth;
-        _horizontalDock = horizontalDock;
-        InvalidateMeasure();
-    }
+    internal void AddGroup(bool metadata, Control heading, IReadOnlyList<Control> chips) =>
+        (metadata ? _metadata : _remaining).AddGroup(heading, chips);
 
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        _twoColumns = _general != null && Children.Count > 1 && double.IsFinite(availableSize.Width)
-            && availableSize.Width >= _minimumWidth;
-        if (_general != null)
-            _general.TabIndex = _twoColumns ? Children.Count : Children.IndexOf(_general);
+    internal void AddHint(Control hint) => Children.Add(hint);
 
-        double leftWidth = LeftColumnWidth(availableSize.Width);
-        double rightWidth = availableSize.Width - leftWidth - ColumnSpacing;
-        double leftHeight = 0, rightHeight = 0, width = 0;
-        foreach (Control child in Children)
+    private sealed class TagFlow : Panel
+    {
+        private readonly HashSet<int> _headings = [];
+
+        internal double FirstRowHeight { get; private set; }
+
+        internal void AddGroup(Control heading, IReadOnlyList<Control> chips)
         {
-            bool right = IsRightColumn(child);
-            child.Measure(new Size(right ? rightWidth : leftWidth, availableSize.Height));
-            if (right) rightHeight = child.DesiredSize.Height;
-            else leftHeight = NextTop(leftHeight) + child.DesiredSize.Height;
-            width = Math.Max(width, child.DesiredSize.Width);
+            IsVisible = true;
+            _headings.Add(Children.Count);
+            Children.Add(heading);
+            Children.AddRange(chips);
         }
-        return new Size(_twoColumns ? availableSize.Width : width, Math.Max(leftHeight, rightHeight));
-    }
 
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        double leftWidth = LeftColumnWidth(finalSize.Width);
-        double rightStart = leftWidth + ColumnSpacing;
-        double leftHeight = 0;
-        foreach (Control child in Children)
+        protected override Size MeasureOverride(Size availableSize)
         {
-            double height = child.DesiredSize.Height;
-            if (IsRightColumn(child))
-                child.Arrange(new Rect(rightStart, 0, finalSize.Width - rightStart, height));
-            else
+            foreach (Control child in Children)
+                child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+            return LayoutRows(availableSize.Width, arrange: false);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            LayoutRows(finalSize.Width, arrange: true);
+            return finalSize;
+        }
+
+        private Size LayoutRows(double width, bool arrange)
+        {
+            double left = 0, top = 0, lineHeight = 0, usedWidth = 0;
+            int first = 0;
+            for (int i = 0; i < Children.Count; i++)
             {
-                double top = NextTop(leftHeight);
-                child.Arrange(new Rect(0, top, leftWidth, height));
-                leftHeight = top + height;
+                bool heading = _headings.Contains(i);
+                double gap = heading ? WorkspaceMetrics.Space12 : WorkspaceMetrics.IconTextGap;
+                Size size = Children[i].DesiredSize;
+                double groupStartWidth = size.Width;
+                if (heading && i + 1 < Children.Count && !_headings.Contains(i + 1))
+                {
+                    double pair = size.Width + WorkspaceMetrics.IconTextGap + Children[i + 1].DesiredSize.Width;
+                    // If the pair cannot fit on any line, let the chip wrap on its own full line.
+                    if (pair <= width) groupStartWidth = pair;
+                }
+                if (i > first && left + gap + groupStartWidth > width)
+                {
+                    FinishLine(i);
+                    top += lineHeight + WorkspaceMetrics.IconTextGap;
+                    first = i;
+                    lineHeight = left = 0;
+                }
+                left += (i == first ? 0 : gap) + size.Width;
+                lineHeight = Math.Max(lineHeight, size.Height);
+            }
+            FinishLine(Children.Count);
+            return new Size(usedWidth, top + lineHeight);
+
+            void FinishLine(int end)
+            {
+                if (first == 0) FirstRowHeight = lineHeight;
+                usedWidth = Math.Max(usedWidth, left);
+                if (!arrange) return;
+                double x = 0;
+                for (int i = first; i < end; i++)
+                {
+                    if (i > first) x += _headings.Contains(i) ? WorkspaceMetrics.Space12 : WorkspaceMetrics.IconTextGap;
+                    Control child = Children[i];
+                    Size size = child.DesiredSize;
+                    child.Arrange(new Rect(x, top + (lineHeight - size.Height) / 2, size.Width, size.Height));
+                    x += size.Width;
+                }
             }
         }
-        return finalSize;
     }
-
-    private bool IsRightColumn(Control group) => _twoColumns && group == _general;
-    private double LeftColumnWidth(double width) => _twoColumns
-        ? (width - ColumnSpacing) * (_horizontalDock ? HorizontalDockLeftShare : 0.5)
-        : width;
-    private static double NextTop(double height) => height == 0 ? 0 : height + GroupSpacing;
 }

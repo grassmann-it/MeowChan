@@ -711,7 +711,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         ("BooruGallerySampleMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("BooruGalleryCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("BooruPreviewCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
-        ("BooruDetailTagColumnsMinimumWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
+        ("BooruDetailMainTagLimitInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaTagListWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaTileGapInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
@@ -738,7 +738,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         List<string> problems = [];
         foreach ((string name, SettingsEditor.SettingsResetScope scope) in FormerlyMissing)
         {
-            Control input = editor.FindControl<Control>(name) ?? throw new InvalidOperationException("Missing " + name);
+            Control input = Twin(editor, name);
             Control twin = Twin(defaults, name);
             Assert.True(Perturb(input, twin), name + " could not be moved away from its default.");
 
