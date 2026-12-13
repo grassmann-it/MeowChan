@@ -9,6 +9,8 @@ using Avalonia.LogicalTree;
 using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Layout;
 using Avalonia.Controls.Primitives;
 using MeowChan.Desktop.Commands;
@@ -49,11 +51,7 @@ public partial class SettingsEditor
         SettingsScrollViewer.VerticalScrollBarVisibility = showOverview ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         foreach (var item in CategoryPages()) item.Page.IsVisible = item.Id == id;
         foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
-        foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
-        {
-            bool selected = Equals(button.Tag, id);
-            button.IsChecked = selected;
-        }
+        SyncCategorySelection();
         if (id == "settings.workviews") EnsureWorkViewOverview();
         if (id == "settings.worker-budgets") EnsureMediaFolders();
         if (id == "settings.booru-accounts") RefreshBooruAccounts();
@@ -204,6 +202,92 @@ public partial class SettingsEditor
         DetachedFromVisualTree += (_, _) => { _sectionFocusTransferRevision++; _pendingSectionFocusTransfer = null; };
     }
 
+    private void ActivateCategory(string id)
+    {
+        SettingsSections.Navigate(id);
+        SyncCategorySelection();
+    }
+
+    private void SyncCategorySelection()
+    {
+        foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
+        {
+            if (button is SettingsCategoryButton category) category.SyncSelection();
+            else button.IsChecked = Equals(button.Tag, _selectedCategoryId);
+        }
+    }
+
+    private sealed class SettingsCategoryButton : ToggleButton
+    {
+        private readonly Func<bool> _isSelected;
+        private readonly Action _activate;
+        private bool _syncingSelection;
+        private bool _inClick;
+
+        internal SettingsCategoryButton(string id, string title, Func<bool> isSelected, Action activate)
+        {
+            _isSelected = isSelected;
+            _activate = activate;
+            Tag = id;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            HorizontalContentAlignment = HorizontalAlignment.Left;
+            Content = new TextBlock { Text = title, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            Classes.Add("settings-category");
+            AutomationProperties.SetName(this, title);
+            CommandBindings.BindExisting(this, "sections.go-to");
+            SyncSelection();
+        }
+
+        protected override Type StyleKeyOverride => typeof(ToggleButton);
+        protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        internal void SyncSelection()
+        {
+            if (_isSelected is null) return;
+            bool selected = _isSelected();
+            if (IsChecked == selected) return;
+            _syncingSelection = true;
+            try { IsChecked = selected; }
+            finally { _syncingSelection = false; }
+        }
+
+        // SettingsEditor owns which category is selected; never flip IsChecked locally on click or Toggle().
+        protected override void Toggle()
+        {
+            if (!_inClick) ActivateFromToggle();
+            else SyncSelection();
+        }
+
+        protected override void OnClick()
+        {
+            _inClick = true;
+            try { base.OnClick(); }
+            finally { _inClick = false; }
+            SyncSelection();
+        }
+
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (!_syncingSelection && change.Property == IsCheckedProperty) SyncSelection();
+        }
+
+        private void ActivateFromToggle()
+        {
+            _activate();
+            SyncSelection();
+        }
+
+        private sealed class Peer(SettingsCategoryButton owner) : ToggleButtonAutomationPeer(owner), IToggleProvider
+        {
+            void IToggleProvider.Toggle()
+            {
+                EnsureEnabled();
+                owner.ActivateFromToggle();
+            }
+        }
+    }
+
     private void RefreshCategoryLinks(IReadOnlyList<SectionDescriptor> sections)
     {
         // Both presentations share the controller, targets and explicit navigation.
@@ -213,16 +297,16 @@ public partial class SettingsEditor
         SettingsCategoryLinks.Children.Clear();
         foreach (SectionDescriptor section in sections)
         {
-            var button = new ToggleButton { Tag = section.Id, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new TextBlock { Text = section.Title, TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
-            button.Classes.Add("settings-category");
-            AutomationProperties.SetName(button, section.Title);
-            CommandBindings.BindExisting(button, "sections.go-to");
+            string sectionId = section.Id;
+            var button = new SettingsCategoryButton(
+                sectionId,
+                section.Title,
+                () => string.Equals(_selectedCategoryId, sectionId, StringComparison.Ordinal),
+                () => ActivateCategory(sectionId));
             // A later Tab/focus back into navigation supersedes an older queued
             // section-target reveal. Normal activation focuses before Click.
             button.GotFocus += (_, _) => _sectionNavigation?.CancelPendingNavigation();
-            button.Click += (_, _) => SettingsSections.Navigate(section.Id);
+            button.Click += (_, _) => ActivateCategory(sectionId);
             SettingsCategoryLinks.Children.Add(button);
         }
         // Rebuilding labels must not turn an already-open WV12 Details visit into a normal entry.
@@ -267,8 +351,7 @@ public partial class SettingsEditor
         }
         else
         {
-            foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
-                button.IsChecked = Equals(button.Tag, _selectedCategoryId);
+            SyncCategorySelection();
         }
 
         // The form starts at the scroll target while focus goes to the heading above the viewport.

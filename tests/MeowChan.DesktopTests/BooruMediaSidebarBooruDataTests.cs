@@ -408,6 +408,206 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         });
 
     [Fact]
+    public void TagHeadingRemeasuresAcrossLanguagesCountsCollapseAndKeepsFilterFocusAndEnglishCategories() =>
+        InWindow((harness, model, view, window) =>
+        {
+            BooruTag[] BuildTags(int total)
+            {
+                BooruTag[] typed =
+                [
+                    new("artist_demo", BooruTagCategory.Artist),
+                    new("series_demo", BooruTagCategory.Copyright),
+                    new("hero_demo", BooruTagCategory.Character),
+                    new("highres", BooruTagCategory.Meta)
+                ];
+                return typed.Concat(Enumerable.Range(1, total - typed.Length)
+                    .Select(i => new BooruTag($"general_{i}", BooruTagCategory.General))).ToArray();
+            }
+
+            BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with { Tags = BuildTags(count) });
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, Post("101", 59), Post("102", 121), Post("103", 12_450))));
+            window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+            window.Activate();
+            Texts.SetLanguage("en");
+            Search(model, view);
+            Settle(window);
+
+            BooruMediaSidebar sidebar = Sidebar(view);
+            Panel header = Assert.IsAssignableFrom<Panel>(sidebar.TagFilter.Parent);
+            StackPanel tagsSection = Assert.IsType<StackPanel>(header.Parent);
+            TextBlock heading = ById<TextBlock>(sidebar, "BooruMediaTagsCount");
+
+            try
+            {
+                // Tab / tree order: TagsHeader -> TagFilter -> Tags.
+                Assert.Equal(new Control[] { sidebar.TagsHeader, sidebar.TagFilter }, header.Children.ToArray());
+                Assert.Equal(new Control[] { header, sidebar.Tags }, tagsSection.Children.ToArray());
+
+                // 59 tags: filter stays hidden and heading takes the full row with no dead height.
+                header.Width = 360;
+                Settle(window);
+                Assert.False(sidebar.TagFilter.IsVisible);
+                Assert.Equal(Texts.T("booru.tags.sourceCount", 59), heading.Text);
+                Assert.Equal(sidebar.TagsHeader.Bounds.Height, header.Bounds.Height, precision: 1);
+                Assert.Equal(360, sidebar.TagsHeader.Bounds.Width, precision: 1);
+                AssertHeadingNotClipped(heading);
+                AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
+
+                // 59 -> 121 -> 12,450: filter appears and heading re-measures for multi-digit counts.
+                ContextGestures.Click(sidebar.Navigation.Next);
+                Settle(window);
+                Assert.True(sidebar.TagFilter.IsVisible);
+                Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
+                AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
+
+                ContextGestures.Click(sidebar.Navigation.Next);
+                Settle(window);
+                Assert.True(sidebar.TagFilter.IsVisible);
+                Assert.Equal(Texts.T("booru.tags.sourceCount", 12_450), heading.Text);
+                header.Width = 320;
+                Settle(window);
+                AssertValidHeaderLayout(sidebar, heading, expectedInline: null);
+                header.Width = 360;
+                Settle(window);
+                AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
+                AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
+
+                // Back to 121 tags: collapse / expand removes dead height in both inline and two-line forms.
+                ContextGestures.Click(sidebar.Navigation.Previous);
+                Settle(window);
+                foreach (double width in new[] { 360d, 319d })
+                {
+                    header.Width = width;
+                    Settle(window);
+                    Assert.True(sidebar.TagFilter.IsVisible);
+                    double openHeight = header.Bounds.Height;
+                    if (width < 320) Assert.True(openHeight > sidebar.TagsHeader.Bounds.Height + 20);
+
+                    sidebar.SetTagsOpen(false);
+                    Settle(window);
+                    Assert.False(sidebar.TagFilter.IsVisible);
+                    Assert.Equal(sidebar.TagsHeader.Bounds.Height, header.Bounds.Height, precision: 1);
+                    Assert.Equal(width, sidebar.TagsHeader.Bounds.Width, precision: 1);
+                    AssertHeadingNotClipped(heading);
+                    AssertTagsHeaderMetadata(sidebar, heading.Text!, open: false);
+
+                    sidebar.SetTagsOpen(true);
+                    Settle(window);
+                    Assert.True(sidebar.TagFilter.IsVisible);
+                    AssertValidHeaderLayout(sidebar, heading, expectedInline: width >= 320);
+                    AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
+                }
+
+                // Reflow (inline <-> two-line) and live language switches preserve text, caret, focus and parent,
+                // keep headings unclipped across all 12 languages, and keep core Booru categories in English.
+                header.Width = 360;
+                Settle(window);
+                sidebar.TagFilter.Text = "general_1";
+                Assert.True(sidebar.TagFilter.Focus(NavigationMethod.Pointer));
+                Settle(window);
+                sidebar.TagFilter.CaretIndex = 4;
+                Settle(window);
+                Assert.True(sidebar.TagFilter.IsKeyboardFocusWithin);
+                Assert.Equal(4, sidebar.TagFilter.CaretIndex);
+
+                foreach (double width in new[] { 319d, 320d, 480d, 320d })
+                {
+                    header.Width = width;
+                    Settle(window);
+                    Assert.Same(header, sidebar.TagFilter.Parent);
+                    Assert.Equal("general_1", sidebar.TagFilter.Text);
+                    Assert.Equal(4, sidebar.TagFilter.CaretIndex);
+                    Assert.True(sidebar.TagFilter.IsKeyboardFocusWithin);
+                    AssertValidHeaderLayout(sidebar, heading, expectedInline: width >= 320);
+                }
+
+                string[] languages = new[] { "en", "ru", "de" }.Concat(Texts.BundledPackCodes()).Distinct().ToArray();
+                foreach (string language in languages)
+                {
+                    Texts.SetLanguage(language);
+                    Settle(window);
+                    Assert.Same(header, sidebar.TagFilter.Parent);
+                    Assert.Equal("general_1", sidebar.TagFilter.Text);
+                    Assert.Equal(4, sidebar.TagFilter.CaretIndex);
+                    Assert.True(sidebar.TagFilter.IsKeyboardFocusWithin);
+                    Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
+                    AssertValidHeaderLayout(sidebar, heading, expectedInline: null);
+                    AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
+                }
+
+                // Verify core Booru tag category headers stay English across languages when unfiltered.
+                sidebar.TagFilter.ClearAndFocus();
+                Settle(window);
+                foreach (string language in new[] { "en", "de", "ru", "ja", "es" })
+                {
+                    Texts.SetLanguage(language);
+                    Settle(window);
+                    foreach (string category in new[] { "Artist", "Copyright", "Character", "General", "Meta" })
+                    {
+                        StackPanel group = sidebar.Tags.GetVisualDescendants().OfType<StackPanel>()
+                            .Single(panel => panel.Name == "BooruPanelTagGroup:" + category);
+                        TextBlock groupLabel = group.Children.OfType<TextBlock>().Single();
+                        Assert.StartsWith(category, groupLabel.Text, StringComparison.Ordinal);
+                    }
+                }
+
+                // All four dock placements remain unclipped across en -> ru -> de.
+                foreach (MediaSidebarPlacement placement in new[]
+                {
+                    MediaSidebarPlacement.Right, MediaSidebarPlacement.Left,
+                    MediaSidebarPlacement.Bottom, MediaSidebarPlacement.Top
+                })
+                {
+                    view.RestoreMediaSidebarDock(placement, 280);
+                    header.Width = placement is MediaSidebarPlacement.Bottom or MediaSidebarPlacement.Top ? 480 : 360;
+                    foreach (string language in new[] { "en", "ru", "de" })
+                    {
+                        Texts.SetLanguage(language);
+                        Settle(window);
+                        AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
+                    }
+                }
+            }
+            finally
+            {
+                Texts.SetLanguage("en");
+            }
+
+            static void AssertHeadingNotClipped(TextBlock heading)
+            {
+                Assert.Single(heading.TextLayout.TextLines);
+                Assert.DoesNotContain(heading.TextLayout.TextLines, line => line.HasCollapsed);
+            }
+
+            static void AssertTagsHeaderMetadata(BooruMediaSidebar sidebar, string expectedLabel, bool open)
+            {
+                string gestures = Texts.T("booru.panel.tagGestures");
+                string toggle = Texts.T(open ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");
+                Assert.Equal(expectedLabel, AutomationProperties.GetName(sidebar.TagsHeader));
+                Assert.Equal(toggle + Environment.NewLine + gestures, AutomationProperties.GetHelpText(sidebar.TagsHeader));
+                Assert.Equal(expectedLabel + Environment.NewLine + gestures, ToolTip.GetTip(sidebar.TagsHeader));
+            }
+
+            static void AssertValidHeaderLayout(BooruMediaSidebar sidebar, TextBlock heading, bool? expectedInline)
+            {
+                AssertHeadingNotClipped(heading);
+                bool inline = sidebar.TagFilter.Bounds.Top == sidebar.TagsHeader.Bounds.Top;
+                if (expectedInline is { } expected) Assert.Equal(expected, inline);
+                if (inline)
+                {
+                    Assert.True(sidebar.TagFilter.Bounds.Left >= sidebar.TagsHeader.Bounds.Right);
+                    Assert.True(sidebar.TagFilter.Bounds.Width >= 140);
+                }
+                else
+                {
+                    Assert.True(sidebar.TagFilter.Bounds.Top >= sidebar.TagsHeader.Bounds.Bottom);
+                    Assert.False(sidebar.TagsHeader.Bounds.Intersects(sidebar.TagFilter.Bounds));
+                }
+            }
+        });
+
+    [Fact]
     public void SourceTagsKeepTheFirstCategoriesAndRememberExpandedGroupsAcrossPosts() =>
         InWindow((harness, model, view, window) =>
         {
