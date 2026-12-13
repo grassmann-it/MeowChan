@@ -19,15 +19,15 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            ["cs"] = (9114, 158, "8d82af3ecac25efef94ca6882f3f3f21608621d7b039d7cb7c1ee96f50446ee3"),
-            ["es"] = (9031, 157, "ffe3d1f426192d3acaa04a7ad7c33ac23c3acbff3aa7e7c40d0f519b7a65a298"),
+            ["cs"] = (9114, 159, "6c152a47f8b6065eeb57e3b5cf2b60f1c869fd1177b64cbad56aa9df7a53f6f2"),
+            ["es"] = (9031, 158, "2b52add47015a7a69ea7e711135eb7cdb3dd771da5bc3e6b2978cfe372aca16c"),
             ["fr"] = (9031, 210, "55b22eeae1368ac0c3c2c00df2700775512046c5de72011e59d71b2437cbd785"),
-            ["it"] = (9037, 206, "408c2212649fe9aba077283d69520703d5a70f84b6020dc947b9d243008ca6c8"),
+            ["it"] = (9037, 207, "d5068cdb016c9fe5fa3748376b78640140ee78ca40d88b36b4b33ca5868fee42"),
             ["ja"] = (8880, 108, "35e236368d5f3716bfbdfe0c6396252f0804c1bb8b6615e904139c6734800e61"),
-            ["ko"] = (8880, 106, "6fd99a155671943f9175f678f40e1175e546b062a66c8c79dea463a9eea39758"),
-            ["pl"] = (9114, 165, "33876544322f84377af154042af84d760ee8f3d577fc33199767bf83e64c2749"),
-            ["pt-BR"] = (9037, 219, "7191305f1946066f41099c545e42a6ca9913b196d00b3a087abf8e9c4f535af1"),
-            ["ru"] = (9093, 111, "a5c75842c3b6f9ac7e8d9e760e63d25dd3c923d1c7c9737d8c1ba2c7e0096e85"),
+            ["ko"] = (8880, 107, "406e75a635c0653da19de403d74c085a9de54a46c2349171ed1cc994dcfcda49"),
+            ["pl"] = (9114, 166, "030602b0bac49aee86b8c008c70519a61a28c6f19613c02a5542156f4f1e7dea"),
+            ["pt-BR"] = (9037, 220, "123184b168fe24413953cebe1a34f8920523ae39d7de6450a2997bd02e4c7b74"),
+            ["ru"] = (9093, 112, "88417dd23f206ef7d45f645bd9a0c82fb3abd68120b2a1ecf0a28b2857b85c1b"),
             ["zh-Hans"] = (8880, 96, "4df7a507c47b1b4e1403916b5d5252d3c472185fbdd60922e173a3be9a1388af"),
         };
 
@@ -48,7 +48,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
     [Fact]
     public void BuiltInCatalogsHaveTheAuditedInventoryAndTheSameKeys()
     {
-        Assert.Equal(9022, BuiltInCatalog.English.Count);
+        Assert.Equal(9032, BuiltInCatalog.English.Count);
         Assert.Equal(BuiltInCatalog.English.Keys.Order(StringComparer.Ordinal), BuiltInCatalog.German.Keys.Order(StringComparer.Ordinal));
     }
 
@@ -153,6 +153,9 @@ public sealed class IdenticalLocalizationStringsAuditTests
             ["mediaTrash.sha256"] = "SHA-256",
             ["archive.details.sha1"] = "SHA-1"
         };
+        // These packs join two translated labels with the same colon and spacing as English.
+        if (code is "cs" or "es" or "it" or "ko" or "pl" or "pt-BR" or "ru")
+            approved.Add("menu.inlineChoice", "{0}: {1}");
         foreach (JsonProperty entry in allowlist.RootElement.EnumerateObject())
         {
             JsonElement reason = entry.Value.GetProperty("reason");
