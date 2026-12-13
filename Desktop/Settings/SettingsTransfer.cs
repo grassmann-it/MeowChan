@@ -312,6 +312,7 @@ public static class SettingsTransfer
         // These are persisted view/notice state rather than user settings.
         nameof(Config.LastInspectorTab),
         nameof(Config.LastWatcherInspectorTab),
+        nameof(Config.DownloadsOpeningPostExpanded),
         nameof(Config.InspectorStageRightPercent),
         nameof(Config.InspectorStageStackedPercent),
         nameof(Config.InspectorStageBottomPercent),

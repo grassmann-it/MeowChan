@@ -236,7 +236,7 @@ public sealed class SettingsUniformLayoutTests
         (string Topic, string Reset)[] expected =
         [
             ("catalogs", "limits-catalogs"), ("lists", "limits-lists"), ("previews", "limits-previews"),
-            ("mascotLimits", "limits-mascot"), ("import", "limits-import"), ("folderLimits", "limits-folder"),
+            ("mascotLimits", "limits-mascot"), ("import", "limits-import"), ("folderLimits", "limits-folder-sources"),
             ("archiveIndex", "limits-archive-index"), ("localTagger", "limits-local-tagger"), ("quickTag", "limits-quick-tag")
         ];
         foreach (var (topic, resetId) in expected)
