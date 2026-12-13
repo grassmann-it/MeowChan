@@ -43,11 +43,21 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<TrashPurgeReview>>? VerifyParked = null,
         Func<MediaLibraryEntry, CancellationToken, Task<string?>>? ReadThreadTitle = null);
 
+    private const double MaxLargeDetailCardHeight = 280;
+    private const double FallbackTwoLineRowHeight = 44;
+    private const double DefaultDetailCardChromeHeight = 26;
+    private const double MinCompactDetailScrollHeight = 44;
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ListBox _entries = CreateList();
     private readonly RowDefinition _detailRow = new(new GridLength(0));
     private readonly Border _detailCard = new() { IsVisible = false, Classes = { "dialog-section-card" } };
+    private readonly Grid _body;
+    private readonly StackPanel _summary;
+    private readonly ScrollViewer _detailScroll;
+    private readonly WrapPanel _entryActions;
+    private Control? _observedEntryRow;
+    private Control? _observedPendingRow;
     private readonly StackPanel _details = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Expander _recoveryDetails = new()
     {
@@ -138,7 +148,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
                 _recoveryDetails.Content = null;
         };
 
-        var entryActions = new WrapPanel
+        _entryActions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -146,9 +156,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             LineSpacing = WorkspaceMetrics.Space8,
             Children = { _return, _recheck, _restore, _release, _purgeSelected, _keepPending, _parkPending }
         };
-        InitializePreview();
-        InitializeMigrationList();
-        ScrollViewer detailScroll = new()
+        _detailScroll = new ScrollViewer
         {
             Name = "LegacyTrashDetailScroll",
             ClipToBounds = true,
@@ -160,31 +168,30 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
                 Children = { _detailHeader, _pendingHint, _recoveryDetails, _purgeUnavailable }
             }
         };
-        Grid.SetRow(entryActions, 1);
+        Grid.SetRow(_entryActions, 1);
         _detailCard.Child = new Grid
         {
             RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8,
-            Children = { detailScroll, entryActions }
+            Children = { _detailScroll, _entryActions }
         };
         Grid listHost = new() { Children = { _entries, _pending, _emptyState } };
-        StackPanel summary = new() { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } };
+        _summary = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _usage, _sizeWarning, _switchList } };
         Grid.SetRow(listHost, 1);
         Grid.SetRow(_detailCard, 2);
-        Grid body = new()
+        _body = new Grid
         {
             RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), _detailRow },
             RowSpacing = WorkspaceMetrics.Space8,
-            Children = { summary, listHost, _detailCard }
+            Children = { _summary, listHost, _detailCard }
         };
-        void FitDetailRow()
-        {
-            double available = body.Bounds.Height - summary.Bounds.Height - 2 * body.RowSpacing - 3 * WorkspaceMetrics.InputHeight;
-            _detailRow.MaxHeight = _largePreview && body.Bounds.Height > 0 ? Math.Clamp(available, 0, 280) : double.PositiveInfinity;
-        }
-        SizeChanged += (_, _) => FitDetailRow();
-        body.SizeChanged += (_, _) => FitDetailRow();
-        summary.SizeChanged += (_, _) => FitDetailRow();
-        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(
+        InitializePreview();
+        InitializeMigrationList();
+        WatchFirstRow(_entries, pending: false);
+        WatchFirstRow(_pending, pending: true);
+        _body.SizeChanged += (_, _) => ArrangeDetailHeader();
+        _summary.SizeChanged += (_, _) => ArrangeDetailHeader();
+        _entryActions.SizeChanged += (_, _) => ArrangeDetailHeader();
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(_body), DialogFooter.Build(
             _close, [_cancelRestore], status: _status, statusAbove: true, leading: [_refresh, _emptyBin]), DialogFrame.ErrorStrip(_error),
             fillBody: true), modal: true);
         DialogEscape.Attach(this, tryCancelLocal: CancelRestore, isBusy: () => _busy);
@@ -258,13 +265,149 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         }
         _pendingHint.IsVisible = _showPending && _pending.SelectedItem != null;
         _detailCard.IsVisible = entry != null || _purgeUnavailable.IsVisible || _pendingHint.IsVisible;
-        UpdateDetailRow();
         UpdatePreviewForSelection(entry);
         UpdateActions();
+        ArrangeDetailHeader();
     }
 
-    private void UpdateDetailRow() => _detailRow.Height = !_detailCard.IsVisible ? new GridLength(0)
-        : _largePreview ? GridLength.Auto : GridLength.Star;
+    private void WatchFirstRow(ListBox list, bool pending)
+    {
+        list.ContainerPrepared += (_, e) =>
+        {
+            if (e.Index != 0) return;
+            ref Control? slot = ref (pending ? ref _observedPendingRow : ref _observedEntryRow);
+            if (ReferenceEquals(slot, e.Container)) return;
+            if (slot != null) slot.SizeChanged -= OnObservedRowSizeChanged;
+            slot = e.Container;
+            slot.SizeChanged += OnObservedRowSizeChanged;
+            if (e.Container.Bounds.Height > 0) ArrangeDetailHeader();
+        };
+        list.ContainerClearing += (_, e) =>
+        {
+            ref Control? slot = ref (pending ? ref _observedPendingRow : ref _observedEntryRow);
+            if (!ReferenceEquals(slot, e.Container)) return;
+            slot.SizeChanged -= OnObservedRowSizeChanged;
+            slot = null;
+        };
+    }
+
+    private void OnObservedRowSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height > 0) ArrangeDetailHeader();
+    }
+
+    private bool CanFitLargeDetail(out double detailCap)
+    {
+        if (_body.Bounds.Height <= 0)
+        {
+            detailCap = MaxLargeDetailCardHeight;
+            return true;
+        }
+
+        double available = AvailableLargeDetailHeight();
+        double cap = Math.Min(available, MaxLargeDetailCardHeight);
+        double minimum = MinimumLargeDetailCardHeight();
+        if (cap < minimum)
+        {
+            detailCap = double.PositiveInfinity;
+            return false;
+        }
+
+        detailCap = cap;
+        return true;
+    }
+
+    private double AvailableLargeDetailHeight()
+    {
+        double listReserve = Math.Ceiling(3 * MeasureListRowHeight());
+        return _body.Bounds.Height - _summary.Bounds.Height - 2 * _body.RowSpacing - listReserve;
+    }
+
+    private double MeasureListRowHeight()
+    {
+        ListBox list = _showPending ? _pending : _entries;
+        if (list.ItemCount > 0)
+        {
+            if (list.ContainerFromIndex(0) is Control first && first.Bounds.Height > 0)
+                return first.Bounds.Height;
+            foreach (ListBoxItem item in list.GetVisualDescendants().OfType<ListBoxItem>())
+                if (item.Bounds.Height > 0) return item.Bounds.Height;
+        }
+        return _showPending ? WorkspaceMetrics.InputHeight : FallbackTwoLineRowHeight;
+    }
+
+    private double DetailCardChromeHeight()
+    {
+        double chrome = _detailCard.BorderThickness.Top + _detailCard.BorderThickness.Bottom
+            + _detailCard.Padding.Top + _detailCard.Padding.Bottom;
+        return chrome > 0 ? chrome : DefaultDetailCardChromeHeight;
+    }
+
+    private double MeasureEntryActionsHeight()
+    {
+        bool anyVisible = false;
+        foreach (Control child in _entryActions.Children)
+        {
+            if (child.IsVisible) { anyVisible = true; break; }
+        }
+        if (!anyVisible) return 0;
+        double measured = _entryActions.Bounds.Height > 0 ? _entryActions.Bounds.Height : _entryActions.DesiredSize.Height;
+        return Math.Max(WorkspaceMetrics.InputHeight, Math.Ceiling(measured));
+    }
+
+    private double MinimumLargeDetailCardHeight()
+    {
+        double actionsHeight = MeasureEntryActionsHeight();
+        double minScroll = _detailHeader.IsVisible ? LargePreviewHeightDip : MinCompactDetailScrollHeight;
+        double gap = actionsHeight > 0 ? WorkspaceMetrics.Space8 : 0;
+        return DetailCardChromeHeight() + minScroll + gap + actionsHeight;
+    }
+
+    private double ComputeCompactDetailMinHeight()
+    {
+        if (!_detailCard.IsVisible || _body.Bounds.Height <= 0) return 0;
+        double actionsHeight = MeasureEntryActionsHeight();
+        double gap = actionsHeight > 0 ? WorkspaceMetrics.Space8 : 0;
+        double desiredMin = DetailCardChromeHeight() + MinCompactDetailScrollHeight + gap + actionsHeight;
+        double available = Math.Max(0, _body.Bounds.Height - _summary.Bounds.Height - 2 * _body.RowSpacing);
+        if (desiredMin <= available / 2) return 0;
+        double oneRow = Math.Ceiling(MeasureListRowHeight());
+        return Math.Min(desiredMin, Math.Max(0, available - oneRow));
+    }
+
+    private void UpdateDetailRow(double largeCap)
+    {
+        if (!_detailCard.IsVisible)
+        {
+            SetDetailMetrics(new GridLength(0), minHeight: 0, cardMaxHeight: double.PositiveInfinity);
+            return;
+        }
+
+        if (_largePreview)
+        {
+            double cap = double.IsFinite(largeCap) ? Math.Max(0, Math.Floor(largeCap)) : MaxLargeDetailCardHeight;
+            SetDetailMetrics(GridLength.Auto, minHeight: 0, cardMaxHeight: cap);
+            return;
+        }
+
+        SetDetailMetrics(GridLength.Star, minHeight: ComputeCompactDetailMinHeight(), cardMaxHeight: double.PositiveInfinity);
+    }
+
+    private void SetDetailMetrics(GridLength rowHeight, double minHeight, double cardMaxHeight)
+    {
+        if (_detailRow.Height != rowHeight) _detailRow.Height = rowHeight;
+        if (Math.Abs(_detailRow.MinHeight - minHeight) > 0.5) _detailRow.MinHeight = minHeight;
+        if (!double.IsPositiveInfinity(_detailRow.MaxHeight)) _detailRow.MaxHeight = double.PositiveInfinity;
+        if (double.IsPositiveInfinity(cardMaxHeight))
+        {
+            if (!double.IsPositiveInfinity(_detailCard.MaxHeight))
+                _detailCard.MaxHeight = double.PositiveInfinity;
+        }
+        else if (double.IsPositiveInfinity(_detailCard.MaxHeight) || Math.Abs(_detailCard.MaxHeight - cardMaxHeight) > 0.5)
+        {
+            _detailCard.MaxHeight = cardMaxHeight;
+        }
+    }
 
     private void UpdateActions()
     {
@@ -860,6 +1003,8 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        if (_observedEntryRow != null) { _observedEntryRow.SizeChanged -= OnObservedRowSizeChanged; _observedEntryRow = null; }
+        if (_observedPendingRow != null) { _observedPendingRow.SizeChanged -= OnObservedRowSizeChanged; _observedPendingRow = null; }
         if (_actions.LocalPreview is { } preview) preview.Scope.Changed -= RefreshPreviewPrivacy;
         DisposePreview();
         _lifetime.Cancel();

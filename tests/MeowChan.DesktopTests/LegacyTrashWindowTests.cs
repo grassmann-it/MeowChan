@@ -1667,6 +1667,187 @@ public sealed class LegacyTrashWindowTests
         finally { Texts.SetLanguage(previous); }
     }
 
+    [Fact]
+    public void LargeDialogFallsBackToCompactLayoutWhenWarningsSqueezeAvailableDetailHeight() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        LegacyTrashEntry parked = ParkedEntryOnDisk(temp.Path, "large-sample.png", EncodeTestPng(24, 18, SKColors.SteelBlue));
+        parked = parked with
+        {
+            Snapshot = parked.Snapshot with { Evidence = parked.Snapshot.Evidence with { Length = 1024L * 1024 * 1024 } }
+        };
+        LegacyTrashEntry[] rows = [parked, .. Enumerable.Range(1, 5).Select(_ => parked with { Id = Guid.NewGuid() })];
+        FavoriteAssetKey[] pending =
+        [
+            new(new ResourceId("4chan", "g", "100"), "media-1", "original", new string('a', 64))
+        ];
+        var actions = ReadOnly(() => rows) with
+        {
+            ReadPolicy = () => new MediaTrashPolicy(0, 1, 80),
+            Restore = (_, _) => throw new LegacyTrashNameConflictException(),
+            Migration = new LegacyTrashWindow.MigrationActions(
+                _ => Task.FromResult<IReadOnlyList<FavoriteAssetKey>>(pending),
+                (_, _) => Task.CompletedTask,
+                (_, _) => throw new NotSupportedException(),
+                (_, _, _) => throw new NotSupportedException())
+        };
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(actions) { Width = 640, Height = 560, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            Button restore = Find<Button>(dialog, "LegacyTrashRestore");
+            Button purge = Find<Button>(dialog, "MediaTrashPurgeSelected");
+            await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyVisible && restore.IsEffectivelyEnabled,
+                "squeezed trash actions available");
+            Click(restore);
+            await AssertDialogErrorAsync(dialog, "legacyTrash.nameConflict");
+            ContextGestures.Settle(dialog);
+
+            Border preview = Find<Border>(dialog, "LegacyTrashPreview");
+            ScrollViewer scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
+            Expander expander = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+            Button refresh = Find<Button>(dialog, "LegacyTrashRefresh");
+
+            Assert.True(Find<TextBlock>(dialog, "MediaTrashSizeWarning").IsEffectivelyVisible);
+            Assert.True(Find<Button>(dialog, "MediaTrashSwitchList").IsEffectivelyVisible);
+            Assert.Equal(new Size(128, 96), preview.Bounds.Size);
+            Assert.True(scroll.Bounds.Height >= 40, $"Detail scroll height {scroll.Bounds.Height} collapsed under banners.");
+            AssertActionsAboveFooter();
+
+            expander.IsExpanded = true;
+            ContextGestures.Settle(dialog);
+            SelectableTextBlock originalPath = Find<SelectableTextBlock>(expander, "LegacyTrashOriginalPath");
+            originalPath.BringIntoView();
+            ContextGestures.Settle(dialog);
+            Assert.True(InDialog(scroll).Contains(InDialog(originalPath)));
+            AssertActionsAboveFooter();
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+
+            Rect InDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);
+
+            void AssertActionsAboveFooter()
+            {
+                Rect viewport = InDialog(scroll), restoreRect = InDialog(restore), purgeRect = InDialog(purge);
+                Assert.True(viewport.Height >= 40 && restoreRect.Height > 0 && purgeRect.Height > 0);
+                Assert.True(new Rect(dialog.ClientSize).Contains(restoreRect));
+                Assert.True(new Rect(dialog.ClientSize).Contains(purgeRect));
+                Assert.Equal(viewport.Right, purgeRect.Right, 1);
+                Assert.Equal(WorkspaceMetrics.Space8, restoreRect.Top - viewport.Bottom, 1);
+                Assert.True(Math.Max(restoreRect.Bottom, purgeRect.Bottom) < InDialog(refresh).Top);
+            }
+        }
+        finally { owner.Close(); }
+    });
+
+    [Theory]
+    [InlineData("de", false)]
+    [InlineData("ru", false)]
+    [InlineData("fr", false)]
+    [InlineData("pl", false)]
+    [InlineData("ru", true)]
+    [InlineData("de", true)]
+    public void MultiRowEntryActionsStayRightAlignedAboveFooterWithUsableScrollViewport(string language, bool minimumSize) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string previous = Texts.Language;
+            Texts.Initialize();
+            Texts.SetLanguage(language);
+            using var temp = new TempDirectory();
+            LegacyTrashEntry conflict = Entry("conflict-photo.png", LegacyTrashPhase.RecoveryRequired);
+            LegacyTrashLocation source = new(Path.Combine(conflict.Snapshot.Root, conflict.StageName), "stage-id", "payload");
+            var identity = new LegacyTrashObjectId("vol-2", "file-7", "creation-8");
+            conflict = conflict with
+            {
+                RecoveryReason = LegacyTrashRecoveryReason.ReturnConflict,
+                RecoveryRevision = 3,
+                Displaced = new(LegacyTrashEntryKind.Regular, identity),
+                DisplacedLocation = source,
+                DisplacedFrom = conflict.Snapshot.Original with { Name = "occupied.png" }
+            };
+            LegacyTrashEntry parkedOne = ParkedEntryOnDisk(temp.Path, "one.png", EncodeTestPng(24, 18, SKColors.SteelBlue));
+            LegacyTrashEntry parkedTwo = ParkedEntryOnDisk(temp.Path, "two.png", EncodeTestPng(24, 18, SKColors.SeaGreen));
+            Window owner = OpenOwner();
+            using var dialog = new LegacyTrashWindow(ReadOnly(() => [conflict, parkedOne, parkedTwo]))
+            {
+                Classes = { MotionPolicy.OffClass }
+            };
+            Size size = minimumSize ? new Size(dialog.MinWidth, dialog.MinHeight) : new Size(768, 648);
+            dialog.Width = size.Width;
+            dialog.Height = size.Height;
+            try
+            {
+                Task shown = dialog.ShowDialog(owner);
+                ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
+                await BooruTestSupport.WaitAsync(() => list.ItemCount == 3, "conflict and parked entries loaded");
+                list.SelectedItems!.Clear();
+                list.SelectedItems.Add(conflict);
+                list.SelectedItems.Add(parkedOne);
+                list.SelectedItems.Add(parkedTwo);
+                ContextGestures.Settle(dialog);
+
+                ScrollViewer scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
+                Expander expander = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+                Button refresh = Find<Button>(dialog, "LegacyTrashRefresh");
+                Button[] multiActions =
+                [
+                    Find<Button>(dialog, "LegacyTrashReturn"),
+                    Find<Button>(dialog, "LegacyTrashRecheck"),
+                    Find<Button>(dialog, "LegacyTrashRestore"),
+                    Find<Button>(dialog, "MediaTrashPurgeSelected")
+                ];
+                Assert.All(multiActions, button => Assert.True(button.IsEffectivelyVisible, $"{language}: {button.Name}"));
+                Assert.Contains("2", Assert.IsType<string>(Find<Button>(dialog, "LegacyTrashRestore").Content));
+                AssertActionsLayout(multiActions);
+
+                list.SelectedItems.Clear();
+                list.SelectedItems.Add(conflict);
+                ContextGestures.Settle(dialog);
+                Assert.True(expander.IsVisible);
+                expander.IsExpanded = true;
+                ContextGestures.Settle(dialog);
+                SelectableTextBlock originalPath = Find<SelectableTextBlock>(expander, "LegacyTrashOriginalPath");
+                originalPath.BringIntoView();
+                ContextGestures.Settle(dialog);
+                Assert.True(InDialog(scroll).Contains(InDialog(originalPath)),
+                    $"{language} ({minimumSize}): original path outside scroll viewport {InDialog(scroll)}.");
+                AssertActionsLayout([Find<Button>(dialog, "LegacyTrashReturn"), Find<Button>(dialog, "LegacyTrashRecheck")]);
+
+                Escape(dialog);
+                await shown;
+
+                Rect InDialog(Control control) => new(control.TranslatePoint(default, dialog)!.Value, control.Bounds.Size);
+
+                void AssertActionsLayout(Button[] visibleActions)
+                {
+                    Rect viewport = InDialog(scroll);
+                    Assert.True(viewport.Height >= 40, $"{language} ({minimumSize}): detail scroll height {viewport.Height} too small.");
+                    double footerTop = InDialog(refresh).Top;
+                    foreach (Button action in visibleActions)
+                    {
+                        Rect box = InDialog(action);
+                        Assert.True(box.Width > 0 && box.Height > 0, $"{language}: {action.Name} bounds {box}");
+                        Assert.True(new Rect(dialog.ClientSize).Contains(box), $"{language}: {action.Name} clipped {box}");
+                        Assert.True(box.Top >= viewport.Bottom + WorkspaceMetrics.Space8 - 1,
+                            $"{language}: {action.Name} {box} overlaps detail scroll {viewport}");
+                        Assert.True(box.Bottom < footerTop, $"{language}: {action.Name} {box} crosses footer top {footerTop}");
+                        Assert.True(box.Right <= viewport.Right + 1, $"{language}: {action.Name} {box} exceeds right edge {viewport.Right}");
+                    }
+                    double rightmostAction = visibleActions.Max(action => InDialog(action).Right);
+                    Assert.Equal(viewport.Right, rightmostAction, 1);
+                }
+            }
+            finally
+            {
+                owner.Close();
+                Texts.SetLanguage(previous);
+            }
+        });
+
     private static LegacyTrashEntry ParkedEntryOnDisk(
         string baseDirectory,
         string name,

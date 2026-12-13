@@ -1563,9 +1563,12 @@ namespace MeowChan
 
         private void ApplyCategoryRowLayout(string categoryId, bool narrow, double width)
         {
-            if (_compactCategories.Add(categoryId)
-                && CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page is { } page)
+            const double formTextFieldMinWidth = 320;
+            const double minimumTwoColumnWidth = 440;
+            Control? page = CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page;
+            if (_compactCategories.Add(categoryId) && page is not null)
             {
+                List<TextBox> standaloneTextInputs = [];
                 foreach (Grid row in page.GetLogicalDescendants().OfType<Grid>()
                     .Where(row => row.Classes.Contains("settings-row")))
                 {
@@ -1579,7 +1582,23 @@ namespace MeowChan
                     Grid.SetRow(editor, inline ? 0 : 1);
                     foreach (Control input in editor.GetSelfAndLogicalDescendants().OfType<Control>())
                     {
-                        if (input is ComboBox or TextBox)
+                        if (input is TextBox textBox)
+                        {
+                            if (IsCompositeTextRow(textBox, out Grid? compositeRow))
+                            {
+                                compositeRow!.ColumnDefinitions[0].MaxWidth = FormFieldWidth;
+                                textBox.MaxWidth = Math.Min(textBox.MaxWidth, FormFieldWidth);
+                                textBox.MinWidth = 0;
+                                textBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                            else
+                            {
+                                textBox.MaxWidth = Math.Min(textBox.MaxWidth, FormFieldWidth);
+                                textBox.HorizontalAlignment = HorizontalAlignment.Left;
+                                standaloneTextInputs.Add(textBox);
+                            }
+                        }
+                        else if (input is ComboBox)
                         {
                             input.MaxWidth = Math.Min(input.MaxWidth, FormFieldWidth);
                             input.HorizontalAlignment = HorizontalAlignment.Left;
@@ -1588,10 +1607,23 @@ namespace MeowChan
                             input.HorizontalAlignment = HorizontalAlignment.Left;
                     }
                 }
+                _categoryTextInputs[categoryId] = [.. standaloneTextInputs];
             }
+
+            double columnAvailable = Math.Max(0, Math.Min(width, SettingsFormRows.ReadingWidth));
+            if (_formWide && width >= 2 * minimumTwoColumnWidth + WorkspaceMetrics.Space24)
+                columnAvailable = Math.Min(columnAvailable, (width - WorkspaceMetrics.Space24) / 2);
+            double textMinWidth = Math.Min(formTextFieldMinWidth, columnAvailable);
+            if (_categoryTextInputs.TryGetValue(categoryId, out TextBox[]? textInputs))
+            {
+                foreach (TextBox textBox in textInputs)
+                    textBox.MinWidth = textMinWidth;
+            }
+
             switch (categoryId)
             {
                 case "settings.downloads":
+                    ExportFilenameTemplateInput.MinWidth = Math.Min(formTextFieldMinWidth, Math.Max(0, width));
                     ExportFilenameTemplateInput.MaxWidth = FormFieldWidth;
                     ExportFilenameTemplateInput.HorizontalAlignment = HorizontalAlignment.Left;
                     ApplyFolderRowLayout(DownloadPathRow, DownloadPathInput, DownloadPathActions);
@@ -1599,6 +1631,25 @@ namespace MeowChan
                 case "settings.reading-media":
                     ApplyFolderRowLayout(GalleryFrameDirectoryRow, GalleryFrameDirectoryInput, GalleryFrameDirectoryActions);
                     break;
+                case "settings.booru-accounts":
+                    SettingsBooruAccountsPage.HorizontalAlignment = HorizontalAlignment.Left;
+                    SettingsBooruAccountsPage.Width = Math.Max(0, Math.Min(width, SettingsFormRows.ReadingWidth));
+                    break;
+            }
+
+            static bool IsCompositeTextRow(TextBox textBox, out Grid? compositeRow)
+            {
+                if (textBox.Parent is Grid parent
+                    && !parent.Classes.Contains("settings-row")
+                    && parent.ColumnDefinitions.Count >= 2
+                    && Grid.GetColumn(textBox) == 0
+                    && parent.ColumnDefinitions[0].Width.IsStar)
+                {
+                    compositeRow = parent;
+                    return true;
+                }
+                compositeRow = null;
+                return false;
             }
 
             void ApplyFolderRowLayout(Grid row, TextBox input, Grid actions)
@@ -1616,6 +1667,8 @@ namespace MeowChan
                 Grid.SetRow(actions, narrow ? 1 : 0);
             }
         }
+
+        private readonly Dictionary<string, TextBox[]> _categoryTextInputs = new(StringComparer.Ordinal);
 
         private void OnLanguageChanged(object? sender, EventArgs e)
         {

@@ -133,7 +133,19 @@ public sealed class ThreadStatusHeaderTests
                     BooruReviewTestPlatform.Resize(window, width);
                     for (int state = 1; state <= 15; state++)
                     {
-                        using ThreadRow? row = state <= 11 ? new(ThreadStatusPresenterTests.Entry(state)) : null;
+                        if (state <= 11)
+                        {
+                            using ThreadRow row = new(ThreadStatusPresenterTests.Entry(state));
+                            CaptureState(state, row);
+                        }
+                        else
+                        {
+                            CaptureState(state, null);
+                        }
+                    }
+
+                    void CaptureState(int state, ThreadRow? row)
+                    {
                         var source = state switch
                         {
                             13 => MeowChan.Interfaces.ThreadSourceState.Archived,
