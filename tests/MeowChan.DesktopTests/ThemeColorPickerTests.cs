@@ -99,7 +99,7 @@ public sealed class ThemeColorPickerContractTests : IDisposable
         [
             "settings.accentColor.label",
             "settings.accentColor.hint",
-            "settings.accentColor.sepiaHint",
+            "settings.accentColor.fixedHint",
             "settings.accentColor.classicHint",
             "theme.classicDark",
             "theme.classicLight",
@@ -378,18 +378,16 @@ public sealed class ThemeColorPickerUiTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(editor.CanEditAccentColor);
                 Assert.False(editor.CanResetAccentColor);
-                Assert.Equal(Texts.T("settings.accentColor.sepiaHint"), editor.AccentColorHint);
+                Assert.Equal(Texts.T("settings.accentColor.fixedHint"), editor.AccentColorHint);
 
-                // Both Klassisch themes are fixed palettes too, with their own hint and their own base swatch.
-                foreach ((string preference, string accent) in new[] { (ThemePreference.ClassicDark, "#82B3FF"), (ThemePreference.ClassicLight, "#803B06") })
-                {
-                    themeInput.SelectedItem = editor.ThemeChoices.Single(choice => choice.Value == preference);
-                    Dispatcher.UIThread.RunJobs();
-                    Assert.False(editor.CanEditAccentColor);
-                    Assert.False(editor.CanResetAccentColor);
-                    Assert.Equal(accent, editor.AccentColorHex);
-                    Assert.Equal(Texts.T("settings.accentColor.classicHint"), editor.AccentColorHint);
-                }
+                Assert.False(editor.CanUseSystemAccent);
+                themeInput.SelectedItem = editor.ThemeChoices.Single(choice => choice.Value == ThemePreference.DarkSoft);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(editor.CanEditAccentColor);
+                Assert.True(editor.CanUseSystemAccent);
+                Assert.False(editor.CanOpenThemeColors);
+                Assert.Equal("#82B3FF", editor.AccentColorHex);
+                Assert.Equal(Texts.T("settings.accentColor.fixedHint"), editor.ThemeColorsHint);
             }
             finally
             {

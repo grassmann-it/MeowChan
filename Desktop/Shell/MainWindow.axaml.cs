@@ -562,9 +562,8 @@ public partial class MainWindow : Window
     private void ShowNumericRepairNotice()
     {
         if (_config.TakeNumericRepairNotice() is not { } message) return;
-        Window dialog = Desktop.Controls.DialogPrompt.BuildNotice(Texts.T("settings.load.numericRepairTitle"),
-            message, Texts.T("action.close"), "SettingsNumericRepair", selectable: true);
-        _ = dialog.ShowDialog(this);
+        ShowNotification(Texts.T("settings.load.numericRepairTitle"), message, NotificationType.Warning,
+            operation: "config.numeric-repair");
     }
 
     private async Task RestoreSessionAsync()

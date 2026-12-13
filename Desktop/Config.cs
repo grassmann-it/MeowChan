@@ -1526,7 +1526,7 @@ namespace MeowChan
         public bool FollowSystemAccent { get; set; }
 
         [JsonIgnore]
-        internal bool UsesSystemAccent => FollowSystemAccent;
+        internal bool UsesSystemAccent => FollowSystemAccent && ThemePreference.SupportsAccent(Theme);
 
         /// <summary>
         /// TH2: the user's colour overrides per base theme, <c>{ "Light": { seed: "#RRGGBB" | "#AARRGGBB" }, "Dark": { … } }</c>.
@@ -3173,6 +3173,7 @@ namespace MeowChan
                 LastInspectorTab = LastInspectorTab,
                 DownloadsOpeningPostExpanded = DownloadsOpeningPostExpanded,
                 DownloadsOpeningPostChoice = DownloadsOpeningPostChoice,
+                DownloadsInfoLayout = DownloadsInfoLayout,
                 InspectorPostsWithMedia = InspectorPostsWithMedia,
                 LastWatcherInspectorTab = LastWatcherInspectorTab,
                 InspectorSplitMode = InspectorSplitMode,
@@ -3846,6 +3847,7 @@ namespace MeowChan
             LastInspectorTab = source.LastInspectorTab;
             DownloadsOpeningPostExpanded = source.DownloadsOpeningPostExpanded;
             DownloadsOpeningPostChoice = source.DownloadsOpeningPostChoice;
+            DownloadsInfoLayout = source.DownloadsInfoLayout;
             InspectorPostsWithMedia = source.InspectorPostsWithMedia;
             LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
@@ -4369,6 +4371,7 @@ namespace MeowChan
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
+            DownloadsInfoLayout = source.DownloadsInfoLayout;
             TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight, MinimumStage = source.TagDock.MinimumStage };
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
@@ -4896,7 +4899,7 @@ namespace MeowChan
             if (currentStatus == LoadStatus.Valid && backupStatus == LoadStatus.Invalid)
                 AtomicJsonFile.PreserveFile(backupPath);
 
-            if (previous?._numericRepair != null)
+            if (previous?._numericRepair is { IsCorrupt: true })
                 AtomicJsonFile.PreserveFile(filePath);
 
             PendingThemePack? installed = PendingThemePack;

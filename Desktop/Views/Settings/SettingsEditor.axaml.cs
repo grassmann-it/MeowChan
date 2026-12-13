@@ -467,6 +467,14 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
+            ThemeInput.ContainerPrepared += (_, e) =>
+            {
+                if (e.Container is ComboBoxItem { Content: SettingsChoice choice } item)
+                {
+                    item.IsEnabled = !choice.IsHeader;
+                    item.Focusable = !choice.IsHeader;
+                }
+            };
             _mountedCategory = SettingsInterfacePage;
             BandwidthInput.RejectDraft = (text, rate) => Config.IsBandwidthRoundedToZero(text, rate) ||
                 !Config.TryConvertBandwidthMiB(rate, out _);
@@ -1018,7 +1026,7 @@ namespace MeowChan
             get => _selectedTheme;
             set
             {
-                if (_selectedTheme == value) return;
+                if (_selectedTheme == value || value is { IsHeader: true }) return;
                 SetField(ref _selectedTheme, value, nameof(SelectedTheme));
                 RaiseSelectedThemeActions();
             }
@@ -1601,7 +1609,7 @@ namespace MeowChan
                     nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
-                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(EffectsTitleLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
+                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(ThemeHint), nameof(EffectsTitleLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
                     nameof(DensityLabel), nameof(CompactLabel), nameof(ModeHint), nameof(SaveLabel),
                     nameof(CancelLabel), nameof(RememberReadingPositionLabel), nameof(ReadingPositionHint), nameof(ForgetReadingPositionLabel),
@@ -2304,5 +2312,5 @@ namespace MeowChan
         }
     }
 
-    public sealed record SettingsChoice(string Value, string Label);
+    public sealed record SettingsChoice(string Value, string Label, bool IsHeader = false);
 }

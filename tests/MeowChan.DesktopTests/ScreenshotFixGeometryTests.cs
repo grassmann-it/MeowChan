@@ -28,14 +28,12 @@ public sealed class ScreenshotFixGeometryTests
     }
 
     [Theory]
-    [InlineData(759, 3, 1)]
-    [InlineData(760, 3, 2)]
-    [InlineData(1179, 3, 2)]
-    [InlineData(1180, 3, 3)]
-    [InlineData(1920, 2, 2)]
-    [InlineData(1920, 1, 1)]
-    public void InfoCardsUseThreeColumnsAtTheirGridBreakpoints(double width, int cards, int columns) =>
-        Assert.Equal(columns, MainWindow.InspectorInfoCardColumns(width, cards));
+    [InlineData("4chan", "s", "/s/ - s", "4chan · /s/")]
+    [InlineData("4chan", "wg", "/wg/ — Wallpapers/General", "4chan · /wg/ — Wallpapers/General")]
+    [InlineData("4chan", "wg", "Wallpapers/General", "4chan · /wg/ — Wallpapers/General")]
+    [InlineData("4chan", "wg", null, "4chan · /wg/")]
+    public void InfoSourceShowsTheBoardCodeOnce(string host, string board, string? title, string expected) =>
+        Assert.Equal(expected, MainWindow.FormatBoardSource(host, board, title));
 
     [Fact]
     public void AStoredStackedShareCarriesOverToMediaAndPostsGetsItsOwnDefault()

@@ -55,8 +55,11 @@ public sealed class ThemePaletteTests
         const string toolbar = "Workspace.ToolbarToggleSurface";
         const string scrollHover = "ScrollBarThumbPointeroverForeground";
         ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark));
-        Assert.Equal(toolbar, Assert.Single(dark.Pinned));
-        Assert.Equal("#2D3549", ThemePalette.Hex(dark.Colors[toolbar]));
+        Assert.Empty(dark.Pinned);
+        Assert.Equal("#202B41", ThemePalette.Hex(dark.Colors[toolbar]));
+        ThemePalette soft = WorkspaceThemePresets.BuildDarkSoft(Base(ThemeTokenTheme.Dark));
+        Assert.Equal(toolbar, Assert.Single(soft.Pinned));
+        Assert.Equal("#2D3549", ThemePalette.Hex(soft.Colors[toolbar]));
 
         ThemePaletteBase light = Base(ThemeTokenTheme.Light);
         ThemePalette palette = ThemePalette.Build(light);
@@ -66,7 +69,7 @@ public sealed class ThemePaletteTests
         Assert.Equal("#5B5346", ThemePalette.Hex(rule.Derive(seed => light.Colors[seed])));
         Assert.Equal(light.Colors[scrollHover], palette.Colors[scrollHover]);
 
-        foreach (ThemePalette basePalette in new[] { dark, palette })
+        foreach (ThemePalette basePalette in new[] { dark, soft, palette })
             Assert.True(ContrastRules.Contrast(ThemePalette.Hex(basePalette.Colors["Workspace.ToolbarToggleForeground"]),
                 ThemePalette.Hex(basePalette.Colors[toolbar])) >= 4.5);
     }
@@ -126,9 +129,9 @@ public sealed class ThemePaletteTests
     {
         Color outline = Color.Parse("#8090A0");
         ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
-        Assert.Equal("Workspace.ToolbarToggleSurface", Assert.Single(dark.Pinned));
-        // The disabled outline rounds the midpoint between #8090A0 and #212125 away from zero.
-        Assert.Equal("#515963", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
+        Assert.Empty(dark.Pinned);
+        // The disabled outline rounds the midpoint between #8090A0 and #101014 away from zero.
+        Assert.Equal("#48505A", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
         Assert.Equal(outline, dark.Colors["TextBoxDefaultBorderBrush"]);
 
         ThemePalette light = ThemePalette.Build(Base(ThemeTokenTheme.Light), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });

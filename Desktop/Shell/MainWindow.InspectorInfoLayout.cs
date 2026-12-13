@@ -6,6 +6,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -49,57 +50,72 @@ public partial class MainWindow
     {
         bool narrow = InspectorLayout.Bounds.Width < InspectorInfoNarrowWidth;
 
+        QueueInspectorHeaderLayout();
         DownloadsWatcherInspector.Classes.Set("inspector-info-narrow", narrow);
+        _inspectorOpeningWide = InspectorInfoAbove(InspectorLayout.Bounds.Width, _config.DownloadsInfoLayout.ThreeColumnsWidth, _inspectorOpeningWide);
         ArrangeInspectorInfoCards();
         ArrangeInspectorOpening();
         ArrangeInspectorInfoSections(DownloadsWatcherInfoSections, DownloadsWatcherInfoLead, DownloadsWatcherInfoFacts, InspectorInfoUsesColumns);
     }
 
-    internal static int InspectorInfoCardColumns(double width, int count) =>
-        Math.Min(Math.Max(1, count), width >= 1180 ? 3 : width >= 760 ? 2 : 1);
+    private bool _arrangingInspectorFolds;
+    private bool? _inspectorWatchFoldChoice, _inspectorSourceFoldChoice;
+    private bool _inspectorWatchAutoOpen, _inspectorSourceAutoOpen, _inspectorInfoAcross;
+
+    private static bool InspectorInfoAbove(double value, double threshold, bool previous) =>
+        value >= threshold + (previous ? -16 : 0);
+
+    private void OnInspectorInfoFoldChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_arrangingInspectorFolds || e.Source is not Expander fold) return;
+        if (ReferenceEquals(fold, InspectorInfoWatchFold)) _inspectorWatchFoldChoice = fold.IsExpanded;
+        if (ReferenceEquals(fold, InspectorInfoSourceFold)) _inspectorSourceFoldChoice = fold.IsExpanded;
+    }
 
     private void ArrangeInspectorInfoCards()
     {
         double width = InspectorInfoSections.Bounds.Width;
         if (width <= 0) return;
-        Border[] cards = [InspectorInfoLead, InspectorInfoWatchCard, InspectorInfoSourceCard];
-        Border[] visible = cards.Where(card => card.IsVisible).ToArray();
-        int columns = InspectorInfoCardColumns(width, visible.Length);
-        int rows = Math.Max(1, (visible.Length + columns - 1) / columns);
-        bool changeColumns = InspectorInfoSections.ColumnDefinitions.Count != columns;
-        SetInspectorInfoGridSize(InspectorInfoSections, columns, rows);
-        double[] weights = columns == 3 ? [1, 1.1, 1.35] : columns == 2 ? [1, 1.1] : [1];
-        if (changeColumns)
-            for (int i = 0; i < columns; i++)
-                InspectorInfoSections.ColumnDefinitions[i].Width = new GridLength(weights[i], GridUnitType.Star);
-
-        for (int i = 0; i < visible.Length; i++)
+        DownloadsInfoLayoutSettings limits = _config.DownloadsInfoLayout;
+        _inspectorInfoAcross = InspectorInfoAbove(InspectorLayout.Bounds.Width, limits.TwoColumnsWidth, _inspectorInfoAcross);
+        bool columns = _inspectorInfoAcross && InspectorInfoWatchCard.IsVisible && InspectorInfoSourceCard.IsVisible;
+        SetInspectorInfoGridSize(InspectorInfoSections, columns ? 2 : 1, columns ? 2 : 3);
+        Grid.SetColumnSpan(InspectorInfoLead, columns ? 2 : 1);
+        Grid.SetRow(InspectorInfoWatchCard, 1);
+        Grid.SetColumn(InspectorInfoSourceCard, columns ? 1 : 0);
+        Grid.SetRow(InspectorInfoSourceCard, columns || !InspectorInfoWatchCard.IsVisible ? 1 : 2);
+        double height = InspectorInfoPane.Bounds.Height;
+        _inspectorWatchAutoOpen = InspectorInfoAbove(height, limits.WatchHeight, _inspectorWatchAutoOpen);
+        _inspectorSourceAutoOpen = InspectorInfoAbove(height, limits.SourceHeight, _inspectorSourceAutoOpen);
+        _arrangingInspectorFolds = true;
+        try
         {
-            Border card = visible[i];
-            int column = i % columns;
-            bool span = columns == 2 && i == 2;
-            Grid.SetColumn(card, column);
-            Grid.SetRow(card, i / columns);
-            Grid.SetColumnSpan(card, span ? 2 : 1);
-            double cardWidth = span ? width : (width - (columns - 1) * WorkspaceMetrics.Space8) * weights[column] / weights.Sum();
-            double innerWidth = cardWidth - card.Padding.Left - card.Padding.Right;
+            InspectorInfoWatchFold.IsExpanded = _inspectorWatchFoldChoice ?? _inspectorWatchAutoOpen;
+            InspectorInfoSourceFold.IsExpanded = _inspectorSourceFoldChoice ?? _inspectorSourceAutoOpen;
+        }
+        finally { _arrangingInspectorFolds = false; }
+
+        InspectorInfoLeadLayout.ColumnDefinitions[1].Width = _inspectorOpeningWide ? GridLength.Auto : new GridLength(0);
+        Grid.SetRow(InspectorInfoActions, _inspectorOpeningWide ? 0 : 1);
+        Grid.SetColumn(InspectorInfoActions, _inspectorOpeningWide ? 1 : 0);
+        FitInspectorCardActions(InspectorInfoActions, _inspectorOpeningWide ? width * .40
+            : width - InspectorInfoLead.Padding.Left - InspectorInfoLead.Padding.Right);
+        double detailWidth = columns ? (width - WorkspaceMetrics.Space8) / 2 : width;
+        FitInspectorCardActions(InspectorInfoWatchActions, detailWidth - InspectorInfoWatchCard.Padding.Left - InspectorInfoWatchCard.Padding.Right);
+        foreach (Border card in new[] { InspectorInfoLead, InspectorInfoWatchCard, InspectorInfoSourceCard })
+        {
+            if (!card.IsVisible) continue;
+            double innerWidth = (ReferenceEquals(card, InspectorInfoLead) ? width : detailWidth) - card.Padding.Left - card.Padding.Right;
             foreach (Grid fact in card.GetVisualDescendants().OfType<Grid>()
                          .Where(fact => fact.Classes.Contains("inspector-info-fact") && fact.IsVisible))
             {
                 if (fact.Children.Count < 2) continue;
                 Control label = fact.Children[0];
-                Control value = fact.Children[1];
-                var natural = new Size(double.PositiveInfinity, double.PositiveInfinity);
-                label.Measure(natural);
-                // URLs and paths have their own bounded, middle-trimmed value column.
-                double valueWidth = 80;
-                if (value is TextBlock valueText)
-                    valueWidth = MeasureInspectorHeaderText(valueText.Text ?? string.Empty, valueText);
+                label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double valueWidth = fact.Children[1] is TextBlock value
+                    ? MeasureInspectorHeaderText(value.Text ?? string.Empty, value) : 80;
                 fact.Classes.Set("inspector-fact-stacked", label.DesiredSize.Width + 16 + valueWidth > innerWidth);
             }
-
-            if (ReferenceEquals(card, InspectorInfoLead)) FitInspectorCardActions(InspectorInfoActions, innerWidth);
-            if (ReferenceEquals(card, InspectorInfoWatchCard)) FitInspectorCardActions(InspectorInfoWatchActions, innerWidth);
         }
 
         InspectorInfoNotice.Classes.Set("inspector-info-pause",
@@ -120,49 +136,52 @@ public partial class MainWindow
         }
     }
 
-    private const double InspectorOpeningHeaderHeight = 40;
-    private const double InspectorOpeningStackedBelow = 680;
-    private const double InspectorOpeningAutomaticRoom = 220;
+    private bool _inspectorOpeningWide;
 
     private void ArrangeInspectorOpening()
     {
         if (!InspectorInfoPane.IsEffectivelyVisible || !InspectorInfoOpening.IsVisible) return;
-        bool stacked = InspectorLayout.Bounds.Width < InspectorOpeningStackedBelow;
-        if (stacked) MoveInspectorControl(InspectorOpeningHost, InspectorInfoContent);
-        else if (!ReferenceEquals(InspectorOpeningHost.Parent, InspectorInfoPane))
-        {
-            InspectorInfoContent.Children.Remove(InspectorOpeningHost);
-            InspectorInfoPane.Children.Insert(0, InspectorOpeningHost);
-        }
-        InspectorOpeningHost.Margin = stacked ? default : new Thickness(12, 0);
-        int rows = stacked ? 2 : 1;
-        if (InspectorInfoOpeningBody.RowDefinitions.Count != rows)
-            InspectorInfoOpeningBody.RowDefinitions = stacked ? new("Auto,*") : new("*");
-        InspectorInfoOpeningBody.ColumnDefinitions[0].Width = stacked ? new GridLength(0) : GridLength.Auto;
-        Grid.SetColumn(InspectorInfoOpeningMedia, stacked ? 1 : 0);
-        Grid.SetRow(InspectorInfoOpeningText, stacked ? 1 : 0);
-        InspectorInfoOpeningMedia.Height = stacked ? 192 : double.NaN;
-        InspectorInfoOpeningText.HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        double cardsHeight = InspectorInfoSections.Bounds.Height;
-        double bannerHeight = InspectorInfoNotice.IsVisible ? InspectorInfoNotice.Bounds.Height + InspectorInfoContent.Spacing : 0;
-        double room = InspectorInfoPane.Bounds.Height - cardsHeight - bannerHeight
-            - InspectorInfoContent.Margin.Top - InspectorInfoContent.Margin.Bottom - InspectorInfoContent.Spacing;
-        bool expanded = _config.DownloadsOpeningPostChoice
-            ?? (_config.DownloadsOpeningPostExpanded || room >= InspectorOpeningAutomaticRoom);
+        double width = InspectorInfoContent.Bounds.Width;
+        double height = InspectorInfoPane.Bounds.Height;
+        if (width <= 0 || height <= 0) return;
+        bool expanded = _config.DownloadsOpeningPostChoice ?? (_config.DownloadsOpeningPostExpanded || height >= 220);
         if (InspectorInfoOpening.IsExpanded != expanded)
         {
             _arrangingInspectorOpening = true;
             try { InspectorInfoOpening.IsExpanded = expanded; }
             finally { _arrangingInspectorOpening = false; }
         }
-        InspectorInfoOpening.Height = expanded ? Math.Max(InspectorOpeningAutomaticRoom, room) : InspectorOpeningHeaderHeight;
         if (!expanded) return;
-        InspectorInfoExcerptSection.Height = Math.Max(0, InspectorInfoOpening.Height - InspectorOpeningHeaderHeight - WorkspaceMetrics.Space4);
-        UpdateInspectorOpeningMediaSize();
-        ArrangeInspectorOpeningReplies();
-        double textWidth = InspectorInfoOpeningBody.Bounds.Width - InspectorInfoOpeningBody.ColumnDefinitions[0].ActualWidth
-            - InspectorInfoOpeningBody.ColumnDefinitions[2].ActualWidth - 2 * InspectorInfoOpeningBody.ColumnSpacing;
-        if (textWidth > 0) InspectorInfoOpeningText.Width = Math.Min(760, textWidth);
+
+        DownloadsInfoLayoutSettings limits = _config.DownloadsInfoLayout;
+        bool hasMedium = InspectorInfoOpeningMedium.IsVisible;
+        bool portrait = _openingPreviewAspect < 1.15;
+        bool sidePicture = hasMedium && !_openingPreviewUnavailable && (_inspectorInfoAcross || width >= 436 && portrait);
+        double bodyWidth = Math.Max(1, width - InspectorInfoExcerptSection.Padding.Left - InspectorInfoExcerptSection.Padding.Right);
+        double pictureWidth = sidePicture ? Math.Min(bodyWidth * (_inspectorOpeningWide ? .30 : .40), _inspectorOpeningWide ? 540 : 380) : bodyWidth;
+        if (!hasMedium) pictureWidth = 0;
+        double pictureHeight = pictureWidth > 0 ? Math.Clamp(pictureWidth / _openingPreviewAspect, 96, Math.Clamp(height * .64, 188, 360)) : 0;
+        if (sidePicture && portrait) pictureWidth = Math.Min(pictureWidth, pictureHeight * _openingPreviewAspect);
+        InspectorInfoOpeningBody.ColumnDefinitions[0].Width = new GridLength(sidePicture ? pictureWidth : 0);
+        InspectorInfoOpeningBody.ColumnSpacing = sidePicture || _inspectorOpeningWide ? 12 : 0;
+        Grid.SetColumn(InspectorInfoOpeningMedium, sidePicture ? 0 : 1);
+        Grid.SetRow(InspectorInfoOpeningText, hasMedium && !sidePicture ? 1 : 0);
+        InspectorInfoOpeningExcerptScroll.MaxHeight = Math.Clamp(height * .60, 110, 340);
+        if (InspectorInfoOpeningMedia.IsVisible && !_openingPreviewUnavailable && _openingPreviewMedia != null && pictureWidth > 0)
+        {
+            InspectorInfoOpeningMedia.Height = pictureHeight;
+            _openingPreviewMedia.ResizeFixedFrame(new Size(pictureWidth, pictureHeight));
+            _openingPreviewMedia.Picture.Stretch = Stretch.Uniform;
+        }
+        int replies = Math.Min(limits.ReplyLimit, _inspectorOpeningWide ? 8 : width >= 436 ? 3 : 2);
+        ArrangeInspectorOpeningReplies(replies);
+        bool repliesBeside = _inspectorOpeningWide && InspectorInfoOpeningReplyHost.IsVisible;
+        InspectorInfoOpeningBody.ColumnDefinitions[2].Width = repliesBeside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        MoveInspectorControl(InspectorInfoOpeningReplyHost, repliesBeside ? InspectorInfoOpeningBody : InspectorInfoOpeningText);
+        Grid.SetColumn(InspectorInfoOpeningReplyHost, repliesBeside ? 2 : 0);
+        Grid.SetRow(InspectorInfoOpeningReplyHost, repliesBeside ? 0 : 3);
+        InspectorInfoOpeningReplyHost.BorderThickness = repliesBeside ? new Thickness(1, 0, 0, 0) : new Thickness(0, 1, 0, 0);
+        InspectorInfoOpeningReplyHost.Padding = repliesBeside ? new Thickness(12, 0, 0, 0) : new Thickness(0, 8, 0, 0);
     }
 
     private static void ArrangeInspectorInfoSections(Grid grid, Control lead, Control facts, bool wide)

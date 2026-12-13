@@ -12,7 +12,7 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// r36-lightmode-media: targeted WCAG AA/AAA contrast and live-theming checks for Media, Gallery,
 /// Filmstrip, Viewer, Video transport, and Tagging controls across Light, Dark, fixed presets
-/// (Sepia, ClassicDark, ClassicLight), all six Theme Studio accent presets, and OS High Contrast.
+/// (Sepia and DarkSoft), all six Theme Studio accent presets, and OS High Contrast.
 /// </summary>
 [Collection("Avalonia global state")]
 public sealed class LightModeMediaContrastTests
@@ -24,8 +24,7 @@ public sealed class LightModeMediaContrastTests
 
         yield return ("Dark", false, false, ThemePalette.Build(dark));
         yield return ("Light", true, false, ThemePalette.Build(light));
-        yield return (ThemePreference.ClassicDark, false, false, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark));
-        yield return (ThemePreference.ClassicLight, true, false, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight));
+        yield return (ThemePreference.DarkSoft, false, false, WorkspaceThemePresets.BuildDarkSoft(dark));
         yield return (ThemePreference.Sepia, true, false, WorkspaceThemePresets.BuildSepia(light));
         yield return (WorkspaceThemePresets.HighContrastDark, false, true, WorkspaceThemePresets.BuildHighContrast(dark));
         yield return (WorkspaceThemePresets.HighContrastLight, true, true, WorkspaceThemePresets.BuildHighContrast(light));

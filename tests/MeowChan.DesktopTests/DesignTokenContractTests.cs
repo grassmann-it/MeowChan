@@ -23,7 +23,7 @@ public sealed class DesignTokenContractTests
 
     [Theory]
     [InlineData(true, "#E9E7E3 #F6F5F2 #EEECE8 #FFFFFF #FFFFFF #FFFFFF")]
-    [InlineData(false, "#131315 #1A1A1D #212125 #2A2A2F #323238 #323238")]
+    [InlineData(false, "#000000 #000000 #101014 #101013 #17171B #17171B")]
     public void BuiltInElevationAndTextContrastMatchTheDesign(bool light, string fills)
     {
         ThemeTokenTheme theme = light ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;

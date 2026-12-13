@@ -278,15 +278,23 @@ public sealed class SettingsTransferTests
     [InlineData("OLED", "Dark")]
     [InlineData("light", "Light")]
     [InlineData("sepia", "Sepia")]
-    [InlineData("classicdark", "ClassicDark")]
-    [InlineData("ClassicLight", "ClassicLight")]
+    [InlineData("Dark", "Dark")]
+    [InlineData("DarkSoft", "DarkSoft")]
+    [InlineData("classicdark", "Dark")]
+    [InlineData("ClassicLight", "Light")]
     [InlineData("system", "System")]
     public void ColorPreferencesSurviveProfileLoadCloneSettingsCopyAndPortableJson(string storedTheme, string expectedTheme)
     {
         string profile = $$"""
             { "Theme": "{{storedTheme}}", "FollowSystemAccent": true, "ReaderColorScheme": "yotsuba b", "ThemeOverrides": { "Dark": { "Workspace.Accent": "#4CC38A" } } }
             """;
-        Config source = JsonSerializer.Deserialize(profile, ConfigJsonContext.Default.Config)!;
+        using TempDirectory folder = new();
+        File.WriteAllText(Path.Combine(folder.Path, "settings.json"), profile);
+        Assert.Equal(expectedTheme, Config.ReadStartupAppearance(folder.Path).Theme);
+        Config source = Config.LoadConfig(folder.Path);
+        var import = SettingsTransfer.TryImport(profile);
+        Assert.Equal(SettingsImportError.None, import.Error);
+        Assert.Equal(expectedTheme, import.Settings!.Theme);
         Config restored = JsonSerializer.Deserialize(SettingsTransfer.Export(source.Clone(), "1.2.0").ToJsonString(), ConfigJsonContext.Default.Config)!;
         Config copy = new();
         // A portable snapshot has no editing baseline. Copying an unchanged draft would keep the destination's Reader palette.

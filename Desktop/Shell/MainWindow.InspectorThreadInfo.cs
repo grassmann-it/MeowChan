@@ -39,11 +39,11 @@ public partial class MainWindow
     private InspectorThreadInfoKey? _openingPreviewKey;
     private QuotePreviewMedia? _openingPreviewMedia;
     private bool _openingPreviewReady;
+    private bool _openingPreviewUnavailable;
     private bool _arrangingInspectorOpening;
     private double _openingPreviewAspect = 4d / 3;
-    private InspectorPostRead? _openingReplySource;
-    private bool _openingRepliesBeside;
-    private string? _openingPostId;
+    private (string Id, string Text)[] _openingReplies = [];
+    private int _openingRepliesShown = -1;
 
     private void InitializeInspectorOpeningPreview()
     {
@@ -74,7 +74,7 @@ public partial class MainWindow
         {
             _openingPreviewKey = null;
             _openingPreviewMedia?.Clear();
-            InspectorInfoOpeningMedia.IsVisible = false;
+            InspectorInfoOpeningMedia.IsVisible = InspectorInfoOpeningMedium.IsVisible = InspectorInfoOpeningGallery.IsVisible = false;
             return;
         }
         if (_openingPreviewKey == key) return;
@@ -93,8 +93,14 @@ public partial class MainWindow
         int index = thread.FindPostIndex(postId);
         if (index < 0) return;
         CapturedPost post = thread.Posts[index];
-        _openingPostId = post.PostId;
-        _openingReplySource = null;
+        _openingReplies = thread.Posts.Where(reply => reply.PostId != post.PostId && !reply.IsDeleted
+                && ArchiveQuoteParser.Parse(thread.Summary.Id, thread.Summary.Url, reply)
+                    .Any(quote => quote.Target is { } target && target.Thread == thread.Summary.Id && target.PostId == post.PostId))
+            .Select(reply => (Id: reply.PostId, Text: InspectorPostProjection.VisibleText(reply.Html, key.Spoilers)))
+            .Where(reply => !string.IsNullOrWhiteSpace(reply.Text))
+            .Take(DownloadsInfoLayoutSettings.ReplyLimitMaximum)
+            .Select(reply => (reply.Id, reply.Text!)).ToArray();
+        _openingRepliesShown = -1;
         InspectorInfoOpeningByline.Text = string.Join(" · ", new[] { "#" + post.PostId,
             string.IsNullOrWhiteSpace(post.Author) ? Texts.T("theme.studio.sample.author") : post.Author,
             TimestampText.Detail(post.PostedAt) }.OfType<string>());
@@ -102,6 +108,7 @@ public partial class MainWindow
             Texts.Count("media.count.media", post.Attachments?.Count ?? 0));
         QueueInspectorInfoLayout();
         if (QuotePreviewMediaRules.FirstMedium(post.Attachments) is not { } attachment) return;
+        _openingPreviewUnavailable = false;
         _openingPreviewAspect = attachment is { Width: > 0 and int width, Height: > 0 and int height }
             ? (double)width / height : 4d / 3;
         InspectorInfoOpeningFile.Text = string.Join(" · ", new[] { attachment.OriginalFileName,
@@ -123,62 +130,39 @@ public partial class MainWindow
             }
         };
         InspectorInfoOpeningMedia.Content = _openingPreviewMedia.View;
-        InspectorInfoOpeningMedia.IsVisible = true;
-        UpdateInspectorOpeningMediaSize();
+        InspectorInfoOpeningMedia.IsVisible = InspectorInfoOpeningMedium.IsVisible = true;
+        InspectorInfoOpeningGallery.IsVisible = false;
+        ArrangeInspectorOpening();
         _openingPreviewMedia.Show(medium, 0,
             _openingPreviewMedia.FixedFrame ?? new Size(160, 136), RenderScaling, ReaderInlineVideoOptions.Default);
+        await _openingPreviewMedia.LoadTask;
+        if (!Current()) return;
+        _openingPreviewUnavailable = !_openingPreviewMedia.ShowsMedium;
+        InspectorInfoOpeningGallery.IsVisible = !_openingPreviewUnavailable;
+        if (_openingPreviewUnavailable) InspectorInfoOpeningMedia.Height = double.NaN;
+        else if ((attachment.Width is not > 0 || attachment.Height is not > 0) && _openingPreviewMedia.Shown is { } bitmap)
+            _openingPreviewAspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
+        QueueInspectorInfoLayout();
     }
 
-    private void UpdateInspectorOpeningMediaSize()
+    private void ArrangeInspectorOpeningReplies(int limit)
     {
-        if (_openingPreviewMedia is null || !InspectorInfoOpeningMedia.IsVisible) return;
-        double height = InspectorInfoExcerptSection.Height - InspectorInfoExcerptSection.Padding.Top
-            - InspectorInfoExcerptSection.Padding.Bottom;
-        double innerWidth = InspectorInfoOpening.Bounds.Width - InspectorInfoExcerptSection.Padding.Left
-            - InspectorInfoExcerptSection.Padding.Right;
-        if (!(height > 0) || !(innerWidth > 0)) return;
-        if (InspectorLayout.Bounds.Width < InspectorOpeningStackedBelow)
-        {
-            InspectorInfoOpeningMedia.Width = double.NaN;
-            _openingPreviewMedia.ResizeFixedFrame(new Size(innerWidth, InspectorInfoOpeningMedia.Height));
-            return;
-        }
-        double maxWidth = innerWidth * .4;
-        double width = Math.Clamp(height * _openingPreviewAspect, Math.Min(160, maxWidth), maxWidth);
-        InspectorInfoOpeningMedia.Width = width;
-        _openingPreviewMedia.ResizeFixedFrame(new Size(width, height));
-    }
-
-    private void ArrangeInspectorOpeningReplies()
-    {
-        bool beside = InspectorInfoOpening.Bounds.Width >= 1400;
-        InspectorPostRead? loaded = _inspectorPostResult is { } result && _inspectorThreadInfoKey is { } key
-            && result.Stamp.Capture == key.Thread.Content ? result : null;
-        if (ReferenceEquals(loaded, _openingReplySource) && beside == _openingRepliesBeside) return;
-        _openingReplySource = loaded;
-        _openingRepliesBeside = beside;
+        int count = Math.Min(limit, _openingReplies.Length);
+        if (count == _openingRepliesShown) return;
+        _openingRepliesShown = count;
         var panel = InspectorInfoOpeningReplies;
         panel.Children.Clear();
-        if (loaded is not null && _openingPostId is { } opening)
+        for (int i = 0; i < count; i++)
         {
-            var thread = loaded.Thread;
-            // Only the already loaded Posts projection participates in this preview.
-            foreach (CapturedPost reply in thread.Posts.Reverse())
-            {
-                if (reply.PostId == opening || reply.IsDeleted) continue;
-                if (!ArchiveQuoteParser.Parse(thread.Summary.Id, thread.Summary.Url, reply)
-                        .Any(quote => quote.Target is { } target && target.Thread == thread.Summary.Id && target.PostId == opening))
-                    continue;
-                string? text = InspectorPostProjection.VisibleText(reply.Html, loaded.Stamp.Spoilers);
-                if (string.IsNullOrWhiteSpace(text)) continue;
-                panel.Children.Add(new TextBlock { Text = $"#{reply.PostId} · {text}", TextWrapping = TextWrapping.Wrap, MaxLines = 3 });
-                if (panel.Children.Count == (beside ? 3 : 2)) break;
-            }
+            var reply = _openingReplies[i];
+            panel.Children.Add(new TextBlock { Text = $"#{reply.Id} · {reply.Text}", TextWrapping = TextWrapping.Wrap, MaxLines = 3 });
         }
-        InspectorInfoOpeningReplyHost.IsVisible = panel.Children.Count > 0;
-        InspectorInfoOpeningBody.ColumnDefinitions[2].Width = beside && panel.Children.Count > 0
-            ? new GridLength(.62, GridUnitType.Star) : new GridLength(0);
-        MoveInspectorControl(InspectorInfoOpeningReplyHost, beside ? InspectorInfoOpeningBody : InspectorInfoOpeningText);
+        InspectorInfoOpeningReplyHost.IsVisible = count > 0;
+    }
+
+    private void OnInspectorInfoAllPostsClick(object? sender, RoutedEventArgs e)
+    {
+        if (InspectorPostTab.IsVisible) InspectorPreviewTabs.SelectedItem = InspectorPostTab;
     }
 
     private void OnInspectorOpeningGalleryClick(object? sender, RoutedEventArgs e) => _openingPreviewMedia?.OpenCurrent();
@@ -202,12 +186,23 @@ public partial class MainWindow
         excerpt.Inlines = inlines;
     }
 
+    internal static string FormatBoardSource(string site, string? board, string? rawBoardTitle)
+    {
+        board = board?.Trim().Trim('/');
+        if (string.IsNullOrEmpty(board)) return site;
+        string label = $"/{board}/";
+        string title = rawBoardTitle?.Trim() ?? string.Empty;
+        if (title.StartsWith(label, StringComparison.OrdinalIgnoreCase))
+            title = title[label.Length..].TrimStart(' ', '\t', '-', '–', '—').TrimEnd();
+        if (title.Length == 0 || string.Equals(title, board, StringComparison.OrdinalIgnoreCase))
+            return $"{site} · {label}";
+        return $"{site} · {label} — {title}";
+    }
+
     private void RefreshInspectorThreadInfo(ThreadRow? row)
     {
         InspectorInfoWatchCard.IsVisible = InspectorInfoWatchSettings.IsVisible = row != null;
-        InspectorInfoSourceName.Text = row is null ? null : string.IsNullOrWhiteSpace(row.BoardName)
-            ? $"{row.HostName} · {row.BoardLabel}" : $"{row.HostName} · {row.BoardLabel} — {row.BoardName}";
-        SetInspectorInfoFact(InspectorInfoFiles, row?.CompletedMedia.ToString("N0", Texts.Culture));
+        InspectorInfoSourceName.Text = row is null ? null : FormatBoardSource(row.HostName, row.Snapshot.Id.Board, row.BoardName);
         SetInspectorInfoValue(InspectorInfoBoardStatus, InspectorInfoBoardStatus, null);
         if (row == null)
         {
@@ -571,8 +566,8 @@ public partial class MainWindow
         _inspectorThreadInfoRead = null;
         _inspectorThreadInfoKey = null;
         _inspectorThreadFacts = null;
-        _openingPostId = null;
-        _openingReplySource = null;
+        _openingReplies = [];
+        _openingRepliesShown = -1;
         InspectorInfoOpeningReplies.Children.Clear();
         InspectorInfoOpeningReplyHost.IsVisible = false;
         InspectorInfoOpeningByline.Text = InspectorInfoOpeningFile.Text = InspectorInfoOpeningCounts.Text = null;
@@ -580,6 +575,6 @@ public partial class MainWindow
         _inspectorOpeningExcerpt = null;
         _openingPreviewKey = null;
         _openingPreviewMedia?.Clear();
-        InspectorInfoOpeningMedia.IsVisible = false;
+        InspectorInfoOpeningMedia.IsVisible = InspectorInfoOpeningMedium.IsVisible = InspectorInfoOpeningGallery.IsVisible = false;
     }
 }

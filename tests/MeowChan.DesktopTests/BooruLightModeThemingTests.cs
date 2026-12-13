@@ -59,8 +59,7 @@ public sealed class BooruLightModeThemingTests
 
         yield return ("Dark", ThemeTokenTheme.Dark, ThemePalette.Build(dark).Colors);
         yield return ("Light", ThemeTokenTheme.Light, ThemePalette.Build(light).Colors);
-        yield return (ThemePreference.ClassicDark, ThemeTokenTheme.Dark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark).Colors);
-        yield return (ThemePreference.ClassicLight, ThemeTokenTheme.Light, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight).Colors);
+        yield return (ThemePreference.DarkSoft, ThemeTokenTheme.Dark, WorkspaceThemePresets.BuildDarkSoft(dark).Colors);
         yield return (ThemePreference.Sepia, ThemeTokenTheme.Light, WorkspaceThemePresets.BuildSepia(light).Colors);
 
         foreach (ThemeAccentPreset preset in ThemeAccentPresets.All)

@@ -8,7 +8,7 @@ namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// r36-lightmode-core: WCAG AA/AAA contrast and general theming verification across Light, Dark,
-/// fixed presets (Sepia, ClassicDark, ClassicLight), all six Theme Studio accent presets, and OS High Contrast.
+/// fixed presets (Sepia and DarkSoft), all six Theme Studio accent presets, and OS High Contrast.
 /// Palette checks use plain ResourceDictionaries on an owned dispatcher where transitions are published.
 /// </summary>
 [Collection("Avalonia global state")]
@@ -30,8 +30,7 @@ public sealed class LightModeCoreContrastTests
 
         yield return ("Dark", ThemePalette.Build(dark));
         yield return ("Light", ThemePalette.Build(light));
-        yield return (ThemePreference.ClassicDark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark));
-        yield return (ThemePreference.ClassicLight, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight));
+        yield return (ThemePreference.DarkSoft, WorkspaceThemePresets.BuildDarkSoft(dark));
         yield return (ThemePreference.Sepia, WorkspaceThemePresets.BuildSepia(light));
         yield return (WorkspaceThemePresets.HighContrastDark, WorkspaceThemePresets.BuildHighContrast(dark));
         yield return (WorkspaceThemePresets.HighContrastLight, WorkspaceThemePresets.BuildHighContrast(light));
@@ -146,7 +145,7 @@ public sealed class LightModeCoreContrastTests
         ThemeVariant[] allVariants =
         [
             ThemeVariant.Dark, ThemeVariant.Light,
-            ThemePreference.SepiaVariant, ThemePreference.ClassicDarkVariant, ThemePreference.ClassicLightVariant,
+            ThemePreference.SepiaVariant, ThemePreference.DarkSoftVariant,
         ];
         string[] surfaces = ["Workspace.Background", "Workspace.Panel", "Workspace.Card", "Workspace.Overlay"];
 
@@ -223,8 +222,8 @@ public sealed class LightModeCoreContrastTests
             Assert.Equal((accent.R, accent.G, accent.B), (hoverGlow[0].Color.R, hoverGlow[0].Color.G, hoverGlow[0].Color.B));
         }
 
-        // Fixed presets (Sepia, ClassicDark, ClassicLight) synchronize Elevation E1..E4 and TextRole tokens.
-        foreach (ThemeVariant presetVariant in new[] { ThemePreference.SepiaVariant, ThemePreference.ClassicDarkVariant, ThemePreference.ClassicLightVariant })
+        // Fixed presets (Sepia and DarkSoft) synchronize Elevation E1..E4 and TextRole tokens.
+        foreach (ThemeVariant presetVariant in new[] { ThemePreference.SepiaVariant, ThemePreference.DarkSoftVariant })
         {
             ResourceDictionary dict = ThemeDictionary(resources, presetVariant);
             Color bg = Assert.IsType<SolidColorBrush>(dict["Workspace.Background"]).Color;
@@ -264,12 +263,11 @@ public sealed class LightModeCoreContrastTests
     });
 
     [Fact]
-    public void ClassicDarkVariantIsRecognizedAsDarkForWindowMaterial()
+    public void DarkSoftVariantIsRecognizedAsDarkForWindowMaterial()
     {
         Assert.True(ThemePreference.IsDark(ThemeVariant.Dark));
-        Assert.True(ThemePreference.IsDark(ThemePreference.ClassicDarkVariant));
+        Assert.True(ThemePreference.IsDark(ThemePreference.DarkSoftVariant));
         Assert.False(ThemePreference.IsDark(ThemeVariant.Light));
-        Assert.False(ThemePreference.IsDark(ThemePreference.ClassicLightVariant));
         Assert.False(ThemePreference.IsDark(ThemePreference.SepiaVariant));
     }
 }

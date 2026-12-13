@@ -99,6 +99,48 @@ public sealed class SettingsNumericRepairTests
     }
 
     [Fact]
+    public void AProfileWithOldDockAndColumnWidthsLoadsAndSavesWithoutCorruptionNotice()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, "settings.json");
+        File.WriteAllText(path, """
+            {"SchemaVersion":1,"Theme":"ClassicDark","InspectorMediaInfoWidth":260,"WindowWidth":952,"WindowHeight":682,
+             "WindowPositionX":581,"WindowPositionY":0,"DownloadsDetailsListRows":1,
+             "LayoutProfiles":{"Advanced":{"ColumnWidths":{"Title":12,"Size":145}}}}
+            """);
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        using var admission = lease.Admission.EnterStartupWriter();
+        Config loaded = Config.LoadConfig(profile.Path, lease);
+        Assert.True(loaded.AllowsOrdinaryWrites);
+        Assert.Equal(260, loaded.InspectorMediaInfoWidth);
+        Assert.Equal(0d, loaded.WindowPositionY);
+        Assert.Equal(Config.DownloadsDetailsListRowsMinimum, loaded.DownloadsDetailsListRows);
+        Assert.Equal(24d, loaded.GetLayoutProfile("Advanced").ColumnWidths["Title"]);
+        Assert.Equal("Dark", loaded.Theme);
+        loaded.PersistNumericRepair(lease, admission);
+        Assert.Null(loaded.TakeNumericRepairNotice());
+        Assert.Empty(Directory.GetFiles(profile.Path, "settings.json.corrupt-*"));
+        var persisted = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.Equal(260, persisted["InspectorMediaInfoWidth"]!.GetValue<int>());
+        Assert.Equal("Dark", persisted["Theme"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AnOldMediaWidthAboveTheNewMaximumClampsSilently()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, "settings.json");
+        File.WriteAllText(path, """{"SchemaVersion":1,"InspectorMediaInfoWidth":600}""");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        using var admission = lease.Admission.EnterStartupWriter();
+        Config loaded = Config.LoadConfig(profile.Path, lease);
+        Assert.Equal(Config.InspectorMediaInfoWidthMaximum, loaded.InspectorMediaInfoWidth);
+        loaded.PersistNumericRepair(lease, admission);
+        Assert.Null(loaded.TakeNumericRepairNotice());
+        Assert.Empty(Directory.GetFiles(profile.Path, "settings.json.corrupt-*"));
+    }
+
+    [Fact]
     public void SavedDefaultsAndTheAutomaticDockWidthNeedNoRepair()
     {
         using TempDirectory profile = new();

@@ -53,11 +53,14 @@ public sealed class OsAppearanceSignalTests
         loaded.Theme = custom!.Preference;
         Assert.True(loaded.UsesSystemAccent);
         foreach (string preference in new[] { ThemePreference.System, ThemePreference.Dark, ThemePreference.Light,
-            ThemePreference.Sepia, ThemePreference.ClassicDark, ThemePreference.ClassicLight })
+            ThemePreference.DarkSoft })
         {
             loaded.Theme = preference;
             Assert.True(loaded.UsesSystemAccent);
         }
+        loaded.Theme = ThemePreference.Sepia;
+        Assert.False(loaded.UsesSystemAccent);
+        Assert.True(loaded.FollowSystemAccent);
     }
 
     [Fact]

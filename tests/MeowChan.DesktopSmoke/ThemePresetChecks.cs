@@ -21,6 +21,7 @@ internal static class ThemePresetChecks
     {
         SettingsEditor editor = window.SettingsEditor;
         await SelectAsync("Dark", "Yotsuba");
+        await SelectAsync("Light", "Tomorrow");
         await SelectAsync("Sepia", "Tomorrow");
 
         async Task SelectAsync(string theme, string scheme)
@@ -44,7 +45,15 @@ internal static class ThemePresetChecks
 
             string tag = theme.ToLowerInvariant();
             await SettingsSectionChecks.OpenAsync(editor, "settings.interface");
-            WorkViewCaptures.Click(editor.FindControl<Button>("ThemeColorsButton")!);
+            Button themeColors = editor.FindControl<Button>("ThemeColorsButton")!;
+            if (ThemePreference.IsFixedPalette(theme))
+            {
+                if (themeColors.IsEnabled || editor.CanEditAccentColor || editor.CanUseSystemAccent)
+                    throw new InvalidOperationException("Sepia exposed editable palette controls.");
+                await CheckDownloadsAsync(window, theme, tag);
+                return;
+            }
+            WorkViewCaptures.Click(themeColors);
             await Program.WaitUntilAsync(() => editor.ThemeColorsWindow is { IsVisible: true, ActualThemeVariant: var actual } && actual == variant);
             var dialog = editor.ThemeColorsWindow!;
             await Dispatcher.UIThread.InvokeAsync(dialog.UpdateLayout, DispatcherPriority.Background);
@@ -92,16 +101,7 @@ internal static class ThemePresetChecks
                 throw new InvalidOperationException("Cancel did not restore the saved reader palette overrides.");
             Program.CaptureWindow(window, $"smoke-r1d-{tag}-dialog-cancel.png");
 
-            WorkViewCaptures.Click(window.FindControl<Button>("DownloadsNavigationButton")!);
-            await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
-            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Color expected = Color.Parse(theme == "Dark" ? "#1A1A1D" : "#EBD8AE");
-            Grid canvas = window.FindControl<Grid>("WorkspaceRoot")!;
-            if (Solid(canvas.Background) != expected)
-                throw new InvalidOperationException($"The live Downloads window did not use {theme}'s canvas.");
-            Readable(window.Foreground, canvas.Background, "Downloads window foreground");
-            Program.CaptureWindow(window, $"smoke-r1d-{tag}-downloads.png");
-            await ReaderIdeaChecks.CheckPalettesAsync(window, window.SessionHost.Config.ReaderColorScheme, tag);
+            await CheckDownloadsAsync(window, theme, tag);
 
             async Task WaitForTrialAsync(ThemeTokenTheme baseTheme)
             {
@@ -122,6 +122,21 @@ internal static class ThemePresetChecks
                 Readable(intro.Foreground, backdrop, $"{theme} dialog introduction during {baseTheme} trial");
             }
         }
+    }
+
+    private static async Task CheckDownloadsAsync(MainWindow window, string theme, string tag)
+    {
+        WorkViewCaptures.Click(window.FindControl<Button>("DownloadsNavigationButton")!);
+        await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        Color expected = Color.Parse(theme switch { "Dark" => "#000000", "Light" => "#F6F5F2", _ => "#EBD8AE" });
+        Grid canvas = window.FindControl<Grid>("WorkspaceRoot")!;
+        if (Solid(canvas.Background) != expected)
+            throw new InvalidOperationException($"The live Downloads window did not use {theme}'s canvas.");
+        Readable(window.Foreground, canvas.Background, "Downloads window foreground");
+        Program.CaptureWindow(window, $"smoke-r1d-{tag}-downloads.png");
+        await ReaderIdeaChecks.CheckPalettesAsync(window, window.SessionHost.Config.ReaderColorScheme, tag);
+
     }
 
     internal static void VerifyAfterClose(string profile, ProfileLease lease)

@@ -57,6 +57,41 @@ public partial class SettingsEditor
             Config.InspectorCompactThumbnailBelowDefault, Config.InspectorCompactThumbnailBelowMinimum, Config.InspectorCompactThumbnailBelowMaximum,
             config => config.InspectorCompactThumbnailBelow, (config, value) => config.InspectorCompactThumbnailBelow = value,
             "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.HeaderWidth), "settings.downloads.info.headerWidth",
+            DownloadsInfoLayoutSettings.HeaderWidthDefault, DownloadsInfoLayoutSettings.HeaderWidthMinimum, DownloadsInfoLayoutSettings.HeaderWidthMaximum,
+            config => config.DownloadsInfoLayout.HeaderWidth,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { HeaderWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.HeaderLabelsWidth), "settings.downloads.info.headerLabelsWidth",
+            DownloadsInfoLayoutSettings.HeaderLabelsWidthDefault, DownloadsInfoLayoutSettings.HeaderLabelsWidthMinimum, DownloadsInfoLayoutSettings.HeaderLabelsWidthMaximum,
+            config => config.DownloadsInfoLayout.HeaderLabelsWidth,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { HeaderLabelsWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.TwoColumnsWidth), "settings.downloads.info.twoColumnsWidth",
+            DownloadsInfoLayoutSettings.TwoColumnsWidthDefault, DownloadsInfoLayoutSettings.TwoColumnsWidthMinimum, DownloadsInfoLayoutSettings.TwoColumnsWidthMaximum,
+            config => config.DownloadsInfoLayout.TwoColumnsWidth,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { TwoColumnsWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.ThreeColumnsWidth), "settings.downloads.info.threeColumnsWidth",
+            DownloadsInfoLayoutSettings.ThreeColumnsWidthDefault, DownloadsInfoLayoutSettings.ThreeColumnsWidthMinimum, DownloadsInfoLayoutSettings.ThreeColumnsWidthMaximum,
+            config => config.DownloadsInfoLayout.ThreeColumnsWidth,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { ThreeColumnsWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.WatchHeight), "settings.downloads.info.watchHeight",
+            DownloadsInfoLayoutSettings.WatchHeightDefault, DownloadsInfoLayoutSettings.WatchHeightMinimum, DownloadsInfoLayoutSettings.WatchHeightMaximum,
+            config => config.DownloadsInfoLayout.WatchHeight,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { WatchHeight = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.SourceHeight), "settings.downloads.info.sourceHeight",
+            DownloadsInfoLayoutSettings.SourceHeightDefault, DownloadsInfoLayoutSettings.SourceHeightMinimum, DownloadsInfoLayoutSettings.SourceHeightMaximum,
+            config => config.DownloadsInfoLayout.SourceHeight,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { SourceHeight = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.ReplyLimit), "settings.downloads.info.replyLimit",
+            DownloadsInfoLayoutSettings.ReplyLimitDefault, DownloadsInfoLayoutSettings.ReplyLimitMinimum, DownloadsInfoLayoutSettings.ReplyLimitMaximum,
+            config => config.DownloadsInfoLayout.ReplyLimit,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { ReplyLimit = value },
+            "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(MediaTagDockPreferences.FlyoutWidth), "settings.media.tagFlyoutWidth",
             MediaTagDockPreferences.FlyoutWidthDefault, MediaTagDockPreferences.FlyoutWidthMinimum, MediaTagDockPreferences.FlyoutWidthMaximum,
             config => config.TagDock.FlyoutWidth, (config, value) => config.TagDock = config.TagDock with { FlyoutWidth = value },

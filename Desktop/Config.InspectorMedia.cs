@@ -53,7 +53,7 @@ public partial class Config
         set => _inspectorCompactThumbnailBelow = Math.Clamp(value, InspectorCompactThumbnailBelowMinimum, InspectorCompactThumbnailBelowMaximum);
     }
 
-    internal const int InspectorMediaInfoWidthDefault = 320, InspectorMediaInfoWidthMinimum = 280, InspectorMediaInfoWidthMaximum = 400;
+    internal const int InspectorMediaInfoWidthDefault = 320, InspectorMediaInfoWidthMinimum = 200, InspectorMediaInfoWidthMaximum = 400;
     private int _inspectorMediaInfoWidth = InspectorMediaInfoWidthDefault;
 
     public int InspectorMediaInfoWidth

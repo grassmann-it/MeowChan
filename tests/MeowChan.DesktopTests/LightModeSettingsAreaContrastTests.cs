@@ -8,7 +8,7 @@ namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// r36-lightmode-settings: targeted WCAG AA contrast and theming-contract verification for all changed views,
-/// dialogs and standalone windows across Light, Dark, fixed presets (Sepia, ClassicDark, ClassicLight) and all
+/// dialogs and standalone windows across Light, Dark, fixed presets (Sepia and DarkSoft) and all
 /// Theme Studio accent presets. Runs purely against markup, source and ThemePalette data (no Avalonia host needed).
 /// </summary>
 public sealed class LightModeSettingsAreaContrastTests
@@ -70,8 +70,7 @@ public sealed class LightModeSettingsAreaContrastTests
 
         yield return ("Dark", ThemePalette.Build(dark));
         yield return ("Light", ThemePalette.Build(light));
-        yield return (ThemePreference.ClassicDark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark));
-        yield return (ThemePreference.ClassicLight, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight));
+        yield return (ThemePreference.DarkSoft, WorkspaceThemePresets.BuildDarkSoft(dark));
         yield return (ThemePreference.Sepia, WorkspaceThemePresets.BuildSepia(light));
 
         foreach (ThemeAccentPreset preset in ThemeAccentPresets.All)

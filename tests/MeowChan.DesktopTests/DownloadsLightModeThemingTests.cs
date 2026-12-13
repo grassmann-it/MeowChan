@@ -27,8 +27,7 @@ public sealed class DownloadsLightModeThemingTests
 
         yield return ("Dark", ThemePalette.Build(dark));
         yield return ("Light", ThemePalette.Build(light));
-        yield return (ThemePreference.ClassicDark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark));
-        yield return (ThemePreference.ClassicLight, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight));
+        yield return (ThemePreference.DarkSoft, WorkspaceThemePresets.BuildDarkSoft(dark));
         yield return (ThemePreference.Sepia, WorkspaceThemePresets.BuildSepia(light));
         yield return (WorkspaceThemePresets.HighContrastDark, WorkspaceThemePresets.BuildHighContrast(dark));
         yield return (WorkspaceThemePresets.HighContrastLight, WorkspaceThemePresets.BuildHighContrast(light));

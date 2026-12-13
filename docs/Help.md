@@ -3007,14 +3007,14 @@ exact diagnostic text; changed error details can represent a separate occurrence
 
 ### App themes and colors
 
-Open **Settings → Interface**. Under **Theme**, choose **Light**, **Dark**,
-**System**, **Sepia**, **Classic (dark)** or **Classic (light)**, then select
-**Save**. **Dark** starts with the soft surface-step palette (no pure black): page,
-panels, fields and popups are told apart by lightness instead of outlines, and
-fields are lighter than the page in **Light**. **System** uses your Light or Dark
-colors according to the system setting. Profiles that previously used **OLED
-Black** now use **Dark**. **Sepia** and the two **Classic** themes use fixed
-colors; **Classic** keeps the earlier look (pure black page in the dark variant).
+Open **Settings → Interface**. In the **Theme** list, choose **Dark**,
+**Dark (soft)**, **Light**, **Sepia** or **System (Light/Dark)** and select **Save**.
+**Dark** uses pure black for OLED screens. **Dark (soft)** retains the softer
+gray surfaces and uses your saved Dark accent. **Sepia** has fixed colors.
+**System (Light/Dark)** selects Light or Dark according to the operating system.
+The system accent is available in both dark themes and Light. Saved Classic
+(dark) and OLED themes load as Dark. Classic (light) loads as Light.
+Saved and imported themes appear under **Your themes**.
 
 To edit the built-in palettes, select **Customize colors…**. Choose **Light** or
 **Dark** in the editor and change the accent or individual colors. **Apply**
@@ -3081,16 +3081,14 @@ If it was active, MeowChan uses its built-in Light or Dark base afterward.
 
 ### App-Farbschemata und eigene Themes
 
-Öffne **Einstellungen → Oberfläche**. Wähle unter **Farbschema** **Hell**,
-**Dunkel**, **System**, **Sepia**, **Klassisch (dunkel)** oder **Klassisch (hell)**
-und klicke auf **Speichern**. **Dunkel** verwendet standardmäßig die weiche
-Flächenleiter-Palette (kein reines Schwarz): Seite, Panels, Felder und Popups
-unterscheiden sich durch Helligkeit statt durch Rahmen, und in **Hell** sind
-Felder heller als die Seite. **System** wählt je nach Systemeinstellung deine
-Farben für Hell oder Dunkel. Profile, die bisher **OLED-Schwarz** verwendeten,
-nutzen jetzt **Dunkel**. **Sepia** und die beiden **Klassisch**-Themes haben feste
-Farben; **Klassisch** behält den früheren Look (reines Schwarz in der dunklen
-Variante).
+Öffne **Einstellungen → Oberfläche**. Wähle unter **Farbschema** **Dunkel**,
+**Dunkel (weich)**, **Hell**, **Sepia** oder **System (Hell/Dunkel)** und klicke
+auf **Speichern**. **Dunkel** verwendet reines Schwarz für OLED-Bildschirme.
+**Dunkel (weich)** behält die sanfteren Grautöne und verwendet deinen Dunkel-Akzent.
+**Sepia** hat feste Farben. **System (Hell/Dunkel)** folgt der Systemeinstellung.
+Den Systemakzent kannst du für beide Dunkelvarianten und für Hell verwenden.
+Klassisch (dunkel) und OLED-Schwarz werden zu Dunkel. Klassisch (hell) wird zu Hell.
+Gespeicherte und importierte Farbschemata stehen unter **Eigene Themes**.
 
 Mit **Farben anpassen…** bearbeitest du die eingebauten Paletten. Wähle im
 Editor **Hell** oder **Dunkel** und ändere den Akzent oder einzelne Farben.

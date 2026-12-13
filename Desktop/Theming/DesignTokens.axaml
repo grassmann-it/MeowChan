@@ -6,24 +6,24 @@
          and are never themeable. -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-            <!-- Elevation ladder E0..E5: in Dark mode depth comes from luminance; shadows appear only from E4 upward. -->
-            <SolidColorBrush x:Key="Workspace.Elevation.E0">#131315</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E1">#1A1A1D</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E2">#212125</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E2.MaterialFallback">#212125</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E3">#2A2A2F</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E4">#323238</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Elevation.E5">#323238</SolidColorBrush>
+            <!-- Elevation ladder E0..E5: OLED Dark uses black at E0/E1. Dark (soft) retains the r225 surface steps. -->
+            <SolidColorBrush x:Key="Workspace.Elevation.E0">#000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E1">#000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E2">#101014</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E2.MaterialFallback">#101014</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E3">#101013</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E4">#17171B</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E5">#17171B</SolidColorBrush>
             <BoxShadows x:Key="Workspace.Elevation.E4.Shadow">0 8 24 0 #66000000</BoxShadows>
             <BoxShadows x:Key="Workspace.Elevation.E5.Shadow">0 16 48 0 #73000000</BoxShadows>
             <SolidColorBrush x:Key="Workspace.Elevation.E5.Scrim">#73000000</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.Elevation.E4.Contour">#00000000</SolidColorBrush>
             <!-- Text hierarchy and hairline roles derived from primary text (8% subtle, 14% strong). -->
-            <SolidColorBrush x:Key="Workspace.TextRole.Primary">#ECECEE</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#A9A9B2</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Primary">#F2F1F6</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#AAA9B7</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#9E9EA8</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Line.Subtle">#14ECECEE</SolidColorBrush>
-            <SolidColorBrush x:Key="Workspace.Line.Strong">#24ECECEE</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Line.Subtle">#14F2F1F6</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Line.Strong">#24F2F1F6</SolidColorBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <!-- Elevation ladder E0..E5: elevated cards/inputs (E3) are lighter than content (E1) and chrome (E2). -->

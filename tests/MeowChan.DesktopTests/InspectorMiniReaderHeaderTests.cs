@@ -1067,9 +1067,10 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal("2", page.CurrentReaderPostId);
 
         Expander opening = fixture.Find<Expander>("InspectorInfoOpening");
+        opening.IsExpanded = false;
         opening.IsExpanded = true;
         fixture.Layout();
-        Assert.True(fixture.WindowField<Config>("_config").DownloadsOpeningPostExpanded);
+        Assert.True(fixture.WindowField<Config>("_config").DownloadsOpeningPostChoice);
         SelectableTextBlock excerpt = fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt");
         Assert.Equal(0, excerpt.MaxLines);
         Assert.Equal(TextTrimming.None, excerpt.TextTrimming);
@@ -1189,6 +1190,8 @@ public sealed class InspectorMiniReaderHeaderTests
         TabItem mediaTab = fixture.Find<TabItem>("InspectorMediaTab");
         Point At(Control control) => control.TranslatePoint(default, layout)!.Value;
 
+        fixture.Find<Expander>("InspectorInfoWatchFold").IsExpanded = true;
+        fixture.Find<Expander>("InspectorInfoSourceFold").IsExpanded = true;
         foreach (bool bottom in new[] { false, true })
         {
             config.ThreadPreviewPlacement = bottom ? ThreadPreviewPlacement.Bottom : ThreadPreviewPlacement.Right;
@@ -1201,7 +1204,7 @@ public sealed class InspectorMiniReaderHeaderTests
             {
                 if (bottom) inspector.Width = width + chrome;
                 else rightHost.ColumnDefinitions[2].Width = new GridLength(width + chrome);
-                int columns = MainWindow.InspectorInfoCardColumns(width - 24, 3);
+                int columns = width >= DownloadsInfoLayoutSettings.TwoColumnsWidthDefault ? 2 : 1;
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     fixture.Layout();
@@ -1214,31 +1217,36 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(infoContent.Margin.Left, At(metricsCard).X, 0);
                 Assert.Equal(At(tabs).X, At(infoTab).X, 0);
                 Control opening = fixture.Find<Control>("InspectorInfoOpening");
-                Assert.InRange(Math.Abs(At(opening).Y + opening.Bounds.Height - layout.Bounds.Height), 0, 1);
+                Assert.True(At(opening).Y + opening.Bounds.Height <= At(metricsCard).Y);
                 if (quote.IsEffectivelyVisible)
                 {
                     Assert.Equal(At(metricsCard).X, At(quote).X, 0);
                     Assert.True(quote.Bounds.Width >= metricsCard.Bounds.Width);
-                    Assert.True(At(quote).Y >= At(metrics).Y + metrics.Bounds.Height);
+                    Assert.True(At(quote).Y + quote.Bounds.Height <= At(metricsCard).Y);
+                    Control read = fixture.Find<Control>("InspectorInfoOpenPost");
+                    Control file = fixture.Find<Control>("InspectorInfoOpeningFile");
+                    if (file.IsEffectivelyVisible)
+                        Assert.False(new Rect(At(read), read.Bounds.Size).Intersects(new Rect(At(file), file.Bounds.Size)));
                 }
                 Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(postsTab).X, 0);
                 Assert.True(At(mediaTab).X + mediaTab.Bounds.Width <= At(settings).X);
-                Border[] cards = [metricsCard, watch, source];
-                for (int i = 0; i < cards.Length; i++)
+                Assert.Equal(columns, Grid.GetColumnSpan(metricsCard));
+                Assert.Equal(1, Grid.GetRow(watch));
+                Assert.Equal(columns == 2 ? 1 : 2, Grid.GetRow(source));
+                Assert.Equal(columns - 1, Grid.GetColumn(source));
+                if (columns == 2)
                 {
-                    Assert.Equal(i % columns, Grid.GetColumn(cards[i]));
-                    Assert.Equal(i / columns, Grid.GetRow(cards[i]));
-                    Assert.Equal(columns == 2 && i == 2 ? 2 : 1, Grid.GetColumnSpan(cards[i]));
-                    if (i % columns > 0)
-                    {
-                        Assert.InRange(At(cards[i]).X - At(cards[i - 1]).X - cards[i - 1].Bounds.Width, 7, 9);
-                        Assert.InRange(Math.Abs(At(cards[i]).Y - At(cards[i - 1]).Y), 0, 1);
-                        Assert.InRange(Math.Abs(cards[i].Bounds.Height - cards[i - 1].Bounds.Height), 0, 1);
-                    }
+                    Assert.InRange(At(source).X - At(watch).X - watch.Bounds.Width, 7, 9);
+                    Assert.InRange(Math.Abs(At(watch).Y - At(source).Y), 0, 1);
+                    Assert.InRange(Math.Abs(watch.Bounds.Height - source.Bounds.Height), 0, 1);
                 }
 
-                Assert.Equal(At(metrics).X, At(actions).X, 0);
-                Assert.True(At(metrics).Y + metrics.Bounds.Height <= At(actions).Y);
+                if (width < DownloadsInfoLayoutSettings.ThreeColumnsWidthDefault)
+                {
+                    Assert.Equal(At(metrics).X, At(actions).X, 0);
+                    Assert.True(At(metrics).Y + metrics.Bounds.Height <= At(actions).Y);
+                }
+                else Assert.True(At(metrics).X + metrics.Bounds.Width <= At(actions).X);
                 Assert.True(At(actions).Y + actions.Bounds.Height <= At(metricsCard).Y + metricsCard.Bounds.Height);
                 Assert.All(actions.Children, button =>
                 {
@@ -1258,7 +1266,7 @@ public sealed class InspectorMiniReaderHeaderTests
                 // Equal segments: under the stacked head the tabs fill the row up to the settings button.
                 Assert.Equal(infoTab.Bounds.Width, postsTab.Bounds.Width, 1);
                 Assert.Equal(postsTab.Bounds.Width, mediaTab.Bounds.Width, 1);
-                if (!bottom || width < 640) Assert.InRange(At(settings).X - At(mediaTab).X - mediaTab.Bounds.Width, 0, 4);
+                if (!bottom || width < DownloadsInfoLayoutSettings.HeaderWidthDefault) Assert.InRange(At(settings).X - At(mediaTab).X - mediaTab.Bounds.Width, 0, 4);
                 else Assert.Equal(112, infoTab.Bounds.Width, 1);
                 TextBlock label = fixture.Find<TextBlock>("InspectorInfoIntervalLabel");
                 TextBlock value = fixture.Find<TextBlock>("InspectorInfoInterval");

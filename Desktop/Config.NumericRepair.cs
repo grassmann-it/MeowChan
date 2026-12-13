@@ -24,6 +24,9 @@ public partial class Config
     // Missing keys still follow the normal defaults and migration rules.
     private readonly record struct NumericRange(double Minimum, double Maximum, bool Fractional = false, bool Nullable = false, bool ZeroIsAutomatic = false)
     {
+        internal bool HasInvalidType(JsonElement value) => value.ValueKind != JsonValueKind.Number
+            || (!Fractional && value.GetRawText().AsSpan().IndexOfAny('.', 'e', 'E') >= 0);
+
         internal bool TryCorrect(JsonElement value, out JsonNode? corrected)
         {
             corrected = null;
@@ -438,7 +441,7 @@ public partial class Config
         [nameof(MeowChan.Desktop.Theming.PersonalAppearance.ReaderLineHeightPercent)] = new(MeowChan.Desktop.Theming.PersonalAppearance.ReaderLineHeightPercentMinimum, MeowChan.Desktop.Theming.PersonalAppearance.ReaderLineHeightPercentMaximum, Nullable: true),
     };
 
-    private sealed record SettingsNumericRepair(string Original, string Corrected, string[] Values);
+    private sealed record SettingsNumericRepair(string Original, string Corrected, string[] Values, bool IsCorrupt);
 
     private SettingsNumericRepair? _numericRepair;
     private (string Backup, string[] Values)? _numericRepairNotice;
@@ -454,17 +457,21 @@ public partial class Config
     {
         if (_numericRepair is not { } repair) return;
         string path = Path.Combine(lease.ProfileDirectory, SettingsFileName);
-        string backup = lease.RunStoreWrite(admission, () =>
+        string? backup = lease.RunStoreWrite(admission, () =>
         {
             if (ReadSettingsText(path) != repair.Original)
                 throw new IOException("The settings file changed before its numeric values could be corrected.");
-            string saved = AtomicJsonFile.PreserveFile(path);
+            string? saved = repair.IsCorrupt ? Path.GetFileName(AtomicJsonFile.PreserveFile(path)) : null;
             AtomicJsonFile.ReplaceAllText(path, repair.Corrected, default);
-            return Path.GetFileName(saved);
+            return saved;
         });
         _numericRepair = null;
-        _numericRepairNotice = (backup, repair.Values);
-        Log.Warning("Corrected numeric settings: {Settings}. Original saved as {Backup}", string.Join(", ", repair.Values), backup);
+        if (backup != null)
+        {
+            _numericRepairNotice = (backup, repair.Values);
+            Log.Warning("Corrected numeric settings: {Settings}. Original saved as {Backup}", string.Join(", ", repair.Values), backup);
+        }
+        else Log.Information("Normalized settings: {Settings}", string.Join(", ", repair.Values));
     }
 
     private static SettingsNumericRepair? RepairNumericSettings(string json, JsonElement root)
@@ -475,6 +482,7 @@ public partial class Config
             return null;
 
         JsonObject? corrected = null;
+        bool isCorrupt = false;
         Dictionary<string, string> changes = new(StringComparer.Ordinal);
         JsonObject Result() => corrected ??= JsonNode.Parse(json)!.AsObject();
 
@@ -484,11 +492,22 @@ public partial class Config
             changes[prefix + name] = (value?.ToJsonString() ?? "null");
         }
 
+        bool TryCorrect(NumericRange range, JsonElement input, out JsonNode? value)
+        {
+            if (!range.TryCorrect(input, out value)) return false;
+            isCorrupt |= range.HasInvalidType(input);
+            return true;
+        }
+
+        if (root.TryGetProperty(nameof(Theme), out JsonElement storedTheme) && storedTheme.ValueKind == JsonValueKind.String
+            && storedTheme.GetString() is { } rawTheme && ThemePreference.Normalize(rawTheme) is { } theme && rawTheme != theme)
+            Set(Result(), nameof(Theme), JsonValue.Create(theme));
+
         // Scan only present keys for independent limits, including legacy aliases.
         foreach (JsonProperty property in root.EnumerateObject())
         {
             if (TryGetNumericRange(property.Name, out NumericRange range)
-                && range.TryCorrect(property.Value, out JsonNode? value))
+                && TryCorrect(range, property.Value, out JsonNode? value))
                 Set(Result(), property.Name, value ?? NumericDefaults.Value[property.Name]?.DeepClone());
         }
 
@@ -496,7 +515,7 @@ public partial class Config
         {
             string key = "BooruList" + field.Name;
             if (root.TryGetProperty(key, out JsonElement input)
-                && new NumericRange(field.Min, field.Max).TryCorrect(input, out JsonNode? value))
+                && TryCorrect(new NumericRange(field.Min, field.Max), input, out JsonNode? value))
                 Set(Result(), key, value ?? JsonValue.Create(field.Read(BooruListLayoutSettings.Default)));
         }
 
@@ -504,7 +523,7 @@ public partial class Config
         {
             foreach (JsonProperty property in appearance.EnumerateObject())
                 if (PersonalNumericRanges.TryGetValue(property.Name, out NumericRange range)
-                    && range.TryCorrect(property.Value, out JsonNode? value))
+                    && TryCorrect(range, property.Value, out JsonNode? value))
                     Set(Result()[nameof(PersonalAppearance)]!.AsObject(), property.Name, value, nameof(PersonalAppearance) + ".");
         }
 
@@ -515,7 +534,7 @@ public partial class Config
             {
                 if (!source.TryGetProperty(key, out JsonElement columns) || columns.ValueKind != JsonValueKind.Object) continue;
                 foreach (JsonProperty column in columns.EnumerateObject())
-                    if (range.TryCorrect(column.Value, out JsonNode? value))
+                    if (TryCorrect(range, column.Value, out JsonNode? value))
                         Set(target()[key]!.AsObject(), column.Name, value ?? JsonValue.Create(range.Minimum), prefix + key + ".");
             }
         }
@@ -529,7 +548,7 @@ public partial class Config
                 string prefix = nameof(LayoutProfiles) + "." + profile.Name + ".";
                 JsonObject Profile() => Result()[nameof(LayoutProfiles)]![profile.Name]!.AsObject();
                 if (profile.Value.TryGetProperty(nameof(ArchiveSplitWidth), out JsonElement width)
-                    && NumericRanges[nameof(ArchiveSplitWidth)].TryCorrect(width, out JsonNode? value))
+                    && TryCorrect(NumericRanges[nameof(ArchiveSplitWidth)], width, out JsonNode? value))
                     Set(Profile(), nameof(ArchiveSplitWidth), value ?? JsonValue.Create(ArchiveSplitWidthDefault), prefix);
                 RepairColumnNumbers(profile.Value, Profile, prefix);
             }
@@ -574,6 +593,6 @@ public partial class Config
         SetIfDifferent(nameof(BooruListWideRowHeight), Math.Max(list.WideRowHeight, wideHeight + BooruListLayoutSettings.MinimumFrameAndActions));
 
         return corrected == null ? null : new(json, corrected.ToJsonString(),
-            changes.Select(change => change.Key + " → " + change.Value).ToArray());
+            changes.Select(change => change.Key + " → " + change.Value).ToArray(), isCorrupt);
     }
 }

@@ -19,9 +19,9 @@ public sealed class WorkspaceTokenTests
 
     [Theory]
     // UIX-01 surface ladder: E3 card, E4 overlay, the modal scrim at 45 % and the E4 shadow 0/8/24.
-    [InlineData("Dark", "Workspace.Card", "#2A2A2F")]
+    [InlineData("Dark", "Workspace.Card", "#101013")]
     [InlineData("Dark", "Workspace.CardEdge", "#707080")]
-    [InlineData("Dark", "Workspace.Overlay", "#323238")]
+    [InlineData("Dark", "Workspace.Overlay", "#17171B")]
     [InlineData("Dark", "Workspace.Scrim", "#73000000")]
     [InlineData("Dark", "Workspace.Shadow.Overlay", "0 8 24 0 #66000000")]
     [InlineData("Light", "Workspace.Card", "#FFFFFF")]

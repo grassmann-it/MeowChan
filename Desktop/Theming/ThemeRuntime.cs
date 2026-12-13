@@ -27,9 +27,9 @@ internal sealed class ThemeRuntimeHost
 {
     private readonly IResourceDictionary _target;
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
-    private ThemePalette _sepia;
-    private ThemePalette _classicDark;
-    private ThemePalette _classicLight;
+    private readonly ThemePalette _sepia;
+    private readonly ThemePalette _darkSoftBuiltIn;
+    private ThemePalette _darkSoft;
     private readonly ThemePalette _highContrastDark;
     private readonly ThemePalette _highContrastLight;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
@@ -58,8 +58,7 @@ internal sealed class ThemeRuntimeHost
             throw new ArgumentException("The Dark and Light bases must be the Dark and Light palettes.");
         _bases = new Dictionary<ThemeTokenTheme, ThemePaletteBase> { [ThemeTokenTheme.Dark] = dark, [ThemeTokenTheme.Light] = light }.ToFrozenDictionary();
         _sepia = WorkspaceThemePresets.BuildSepia(light);
-        _classicDark = WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark);
-        _classicLight = WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight);
+        _darkSoft = _darkSoftBuiltIn = WorkspaceThemePresets.BuildDarkSoft(dark);
         _highContrastDark = WorkspaceThemePresets.BuildHighContrast(dark);
         _highContrastLight = WorkspaceThemePresets.BuildHighContrast(light);
     }
@@ -80,8 +79,7 @@ internal sealed class ThemeRuntimeHost
         _system.HighContrast
             ? HighContrastPalette(ThemeRuntime.Base(variant))
             : variant == ThemePreference.SepiaVariant ? _sepia
-            : variant == ThemePreference.ClassicDarkVariant ? _classicDark
-            : variant == ThemePreference.ClassicLightVariant ? _classicLight
+            : variant == ThemePreference.DarkSoftVariant ? _darkSoft
             : Current(ThemeRuntime.Base(variant));
 
     private ThemePalette HighContrastPalette(ThemeTokenTheme theme) =>
@@ -92,8 +90,7 @@ internal sealed class ThemeRuntimeHost
 
     internal ThemePalette? BaseApplied(ThemeVariant variant) =>
         variant == ThemePreference.SepiaVariant ? _sepia
-            : variant == ThemePreference.ClassicDarkVariant ? _classicDark
-            : variant == ThemePreference.ClassicLightVariant ? _classicLight
+            : variant == ThemePreference.DarkSoftVariant ? _darkSoft
             : BaseApplied(ThemeRuntime.Base(variant));
 
     internal ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => theme == ThemeTokenTheme.Dark ? _darkTokens : _lightTokens;
@@ -272,9 +269,6 @@ internal sealed class ThemeRuntimeHost
         Publish();
     }
 
-    private ThemePalette PresetWithAccent(string preference, ThemeTokenTheme theme) =>
-        WorkspaceThemePresets.WithAccent(WorkspaceThemePresets.BuildFixed(_bases[theme], preference), _legacy, _systemAccent);
-
     private void Publish()
     {
         _fontScript = ReaderFonts.PreferredScript(Localization.Texts.Language);
@@ -283,12 +277,9 @@ internal sealed class ThemeRuntimeHost
         foreach (var (key, palette) in _palettes)
             next.ThemeDictionaries[ThemeRuntime.Variant(key)] = WithTokens(palette);
 
-        _sepia = PresetWithAccent(ThemePreference.Sepia, ThemeTokenTheme.Light);
-        _classicDark = PresetWithAccent(ThemePreference.ClassicDark, ThemeTokenTheme.Dark);
-        _classicLight = PresetWithAccent(ThemePreference.ClassicLight, ThemeTokenTheme.Light);
+        _darkSoft = WorkspaceThemePresets.WithAccent(_darkSoftBuiltIn, _legacy, _systemAccent);
         next.ThemeDictionaries[ThemePreference.SepiaVariant] = WithTokens(_sepia);
-        next.ThemeDictionaries[ThemePreference.ClassicDarkVariant] = WithTokens(_classicDark);
-        next.ThemeDictionaries[ThemePreference.ClassicLightVariant] = WithTokens(_classicLight);
+        next.ThemeDictionaries[ThemePreference.DarkSoftVariant] = WithTokens(_darkSoft);
 
         int previous = _generated == null ? -1 : _target.MergedDictionaries.IndexOf(_generated);
         _generated = next;
@@ -330,8 +321,8 @@ internal sealed class ThemeRuntimeHost
         {
             ResolvedDesignTokens effectiveTokens = _system.HighContrast
                 ? SynchronizeHighContrastTokens(tokens, effective)
-                : (_document == null || ReferenceEquals(palette, _sepia) || ReferenceEquals(palette, _classicDark) || ReferenceEquals(palette, _classicLight))
-                    ? SynchronizePaletteTokens(tokens, effective)
+                : (_document == null || ReferenceEquals(palette, _sepia) || ReferenceEquals(palette, _darkSoft))
+                    ? SynchronizePaletteTokens(tokens, effective, ReferenceEquals(palette, _darkSoft) ? Color.Parse("#131315") : null)
                     : tokens;
             DesignTokenRuntime.WriteResources(resources, effectiveTokens);
             ThemeRuntime.WriteOverlayShadows(resources, effective, effectiveTokens.Elevation);
@@ -376,7 +367,7 @@ internal sealed class ThemeRuntimeHost
         };
     }
 
-    private static ResolvedDesignTokens SynchronizePaletteTokens(ResolvedDesignTokens tokens, ThemePalette palette)
+    private static ResolvedDesignTokens SynchronizePaletteTokens(ResolvedDesignTokens tokens, ThemePalette palette, Color? canvas)
     {
         IReadOnlyDictionary<string, Color> c = palette.Colors;
         ElevationTokens el = tokens.Elevation;
@@ -386,11 +377,11 @@ internal sealed class ThemeRuntimeHost
         Color e4 = c["Workspace.Overlay"];
         Color textPrimary = c["Workspace.Text"];
         Color textSecondary = c["Workspace.Muted"];
-        if (e1 == el.E1 && e2 == el.E2 && e3 == el.E3 && e4 == el.E4 && e4 == el.E5
+        if ((canvas == null || canvas == el.E0) && e1 == el.E1 && e2 == el.E2 && e3 == el.E3 && e4 == el.E4 && e4 == el.E5
             && textPrimary == el.TextPrimary && textSecondary == el.TextSecondary)
             return tokens;
 
-        Color e0 = e1 == el.E1 ? el.E0 : ThemePalette.Scale(e1, palette.Theme == ThemeTokenTheme.Dark ? 0.78 : 0.96);
+        Color e0 = canvas ?? (e1 == el.E1 ? el.E0 : ThemePalette.Scale(e1, palette.Theme == ThemeTokenTheme.Dark ? 0.78 : 0.96));
         if (!PassesTextContrast(textPrimary, e0) || !PassesTextContrast(textSecondary, e0))
             e0 = e1;
         Color textTertiary = PassesTextContrast(el.TextTertiary, e0, e1, e2, e3, e4) ? el.TextTertiary : textSecondary;

@@ -16,6 +16,7 @@ public partial class MainWindow
 {
     private DispatcherTimer? _windowPreferenceTimer;
     private bool _windowPreferencesReady;
+    private bool _startupMaximizePending;
     private double? _pendingInspectorDockWidth;
     private (DetailsDockSize Size, double Height, int Rows)? _pendingDownloadsDetailsDock;
     private readonly Dictionary<string, Dictionary<string, double>> _pendingColumnWidths = new(StringComparer.Ordinal);
@@ -66,6 +67,7 @@ public partial class MainWindow
 
     private void RestoreWindowPreferences()
     {
+        _startupMaximizePending = _config.WindowMaximized;
         Width = _config.WindowWidth;
         Height = _config.WindowHeight;
         if (_config.WindowPositionX is double x && _config.WindowPositionY is double y)
@@ -91,11 +93,12 @@ public partial class MainWindow
             if (_isClosing) return;
             FitStartupWindowToWorkingArea();
             RememberNormalGeometry();
-            if ((_startupWindowClient != null || _startupFrameClient != null) && _config.WindowMaximized)
+            if (_startupMaximizePending)
             {
+                _startupMaximizePending = false;
                 if (_startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized)
                     _minimizeRestore.PrimeRestoreTarget(WindowState.Maximized);
-                else
+                else if (WindowState == WindowState.Normal && CanMaximize)
                     WindowState = WindowState.Maximized;
             }
             _windowPreferencesReady = true;

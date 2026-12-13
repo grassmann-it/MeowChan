@@ -9,29 +9,26 @@ namespace MeowChan.Desktop.Theming;
 /// </summary>
 internal static class ThemePreference
 {
-    internal const string System = "System", Light = "Light", Dark = "Dark", Sepia = "Sepia";
-    /// <summary>"Klassisch": the look from before the 1.2.0 surface ladder, as one fixed dark and one fixed light theme.</summary>
-    internal const string ClassicDark = "ClassicDark", ClassicLight = "ClassicLight";
+    internal const string System = "System", Light = "Light", Dark = "Dark", DarkSoft = "DarkSoft", Sepia = "Sepia";
     private const string UserPrefix = "User:";
 
     internal static readonly ThemeVariant SepiaVariant = new(Sepia, ThemeVariant.Light);
-    internal static readonly ThemeVariant ClassicDarkVariant = new(ClassicDark, ThemeVariant.Dark);
-    internal static readonly ThemeVariant ClassicLightVariant = new(ClassicLight, ThemeVariant.Light);
+    internal static readonly ThemeVariant DarkSoftVariant = new(DarkSoft, ThemeVariant.Dark);
 
-    /// <summary>The themes with a fixed palette of their own (no accent or colour editing): Sepia and both Klassisch themes.</summary>
-    internal static bool IsFixedPalette(string? preference) => Normalize(preference) is Sepia or ClassicDark or ClassicLight;
+    internal static bool IsFixedPalette(string? preference) => Normalize(preference) is Sepia or DarkSoft;
+
+    internal static bool SupportsAccent(string? preference) => Normalize(preference) != Sepia;
 
     internal static string Normalize(string? preference)
     {
         string? text = preference?.Trim();
         return TryGetUserId(text, out Guid id) ? ForUser(id) : text?.ToUpperInvariant() switch
         {
-            "LIGHT" => Light,
+            "LIGHT" or "CLASSICLIGHT" => Light,
             "SYSTEM" => System,
-            "DARK" or "OLED" => Dark,
+            "DARK" or "OLED" or "CLASSICDARK" => Dark,
+            "DARKSOFT" => DarkSoft,
             "SEPIA" => Sepia,
-            "CLASSICDARK" => ClassicDark,
-            "CLASSICLIGHT" => ClassicLight,
             _ => Dark
         };
     }
@@ -50,8 +47,7 @@ internal static class ThemePreference
         Light => ThemeVariant.Light,
         System => ThemeVariant.Default,
         Sepia => SepiaVariant,
-        ClassicDark => ClassicDarkVariant,
-        ClassicLight => ClassicLightVariant,
+        DarkSoft => DarkSoftVariant,
         _ => ThemeVariant.Dark
     };
 

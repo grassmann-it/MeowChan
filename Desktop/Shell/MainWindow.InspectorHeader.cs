@@ -95,7 +95,7 @@ public partial class MainWindow
 
         _inspectorHeaderInMedia.IsVisible = InspectorSelection.IsVisible && SingleSelectedThread() != null;
         _inspectorHeaderInMedia.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
-        bool wide = width >= (_downloadsDetailsAtBottom ? DockStageMetrics.HeaderLabelWidth : 640);
+        bool wide = width >= _config.DownloadsInfoLayout.HeaderLabelsWidth;
         MediaCompactHeader.PresentStageCommand(_inspectorHeaderInMedia, "media.stage.inMedia", "thread.show-in-media", "downloads", wide);
         if (InspectorReadPosts.Content is IconLabel read)
         {
@@ -124,9 +124,13 @@ public partial class MainWindow
         if (InspectorMoreActions.Flyout?.IsOpen == true) return;
         double width = InspectorLayout.Bounds.Width;
         PresentDownloadsHeaderActions(width);
-        bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
+        bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= _config.DownloadsInfoLayout.HeaderWidth);
         _inspectorSingleLineHead = singleLine;
-        InspectorHeader.Height = singleLine ? 44 : double.NaN;
+        InspectorHeader.Height = singleLine ? 40 : double.NaN;
+        bool wrapTitle = !singleLine && InspectorInfoBody.IsVisible;
+        InspectorTitle.TextWrapping = InspectorThreadTitleLink.TextWrapping = wrapTitle ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        InspectorTitle.TextTrimming = InspectorThreadTitleLink.TextTrimming = wrapTitle ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        InspectorTitle.MaxLines = InspectorThreadTitleLink.MaxLines = wrapTitle ? 0 : 1;
         Size buttons = InspectorHeaderButtons.Bounds.Size;
         double buttonsWidth = buttons.Width > 0 ? buttons.Width : WorkspaceMetrics.InputHeight;
         Grid.SetColumnSpan(InspectorSelection, singleLine ? 1 : 2);

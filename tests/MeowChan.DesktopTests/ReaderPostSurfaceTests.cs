@@ -20,7 +20,7 @@ public sealed class ReaderPostSurfaceTests
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
     private static readonly XNamespace Desktop = "clr-namespace:MeowChan.Desktop";
     [Theory]
-    [InlineData("Dark", "#1A1A1D", "#2A2A2F", "#707080")]
+    [InlineData("Dark", "#000000", "#101013", "#666676")]
     [InlineData("Light", "#F6F5F2", "#FFFFFF", "#726858")]
     public void PostCardsUseTheCurrentWorkspacePaletteRoles(string theme, string page, string card, string edge)
     {
@@ -29,7 +29,7 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal(card, Resource(dictionary, "Workspace.Card").Value);
         Assert.Equal(edge, Resource(dictionary, "Workspace.CardEdge").Value);
         Assert.Equal(theme == "Dark" ? "#303037" : "#948A7D", Resource(dictionary, "Workspace.Border").Value);
-        Assert.Equal(theme == "Dark" ? "#212125" : "#EEECE8", Resource(dictionary, "Workspace.Panel").Value);
+        Assert.Equal(theme == "Dark" ? "#101014" : "#EEECE8", Resource(dictionary, "Workspace.Panel").Value);
         foreach (string retired in new[] { "Workspace.ReaderActiveSurface", "Workspace.ReaderPostSeparatorHeight", "Workspace.ReaderPage", "Workspace.ReaderPostSurface", "Workspace.ReaderPostEdge" })
             Assert.DoesNotContain(dictionary.Elements(), element => (string?)element.Attribute(X + "Key") == retired);
     }

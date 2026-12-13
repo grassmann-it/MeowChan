@@ -7,6 +7,9 @@
 - **Downloads dock and mini reader**
   Read saved posts and inline replies in **Downloads → Details → Posts**.
   In **Media**, open a photo or video on the resizable stage beside the grid.
+- **OLED and soft dark themes**
+  Dark uses pure black. Dark (soft) preserves the softer gray palette. Both use
+  your saved or system accent, and the theme picker groups your own themes.
 - **Booru sources and search watchers**
   Search Danbooru, AIBooru, e621, e926, Safebooru.org, Konachan, yande.re,
   Derpibooru and Gelbooru.com in separate tabs. Use supported search watchers

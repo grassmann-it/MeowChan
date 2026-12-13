@@ -59,30 +59,29 @@ public partial class MainWindow
 
     private void ToggleWindowMaximized()
     {
-        if (WindowState == WindowState.FullScreen) return;
-        if (WindowState == WindowState.Maximized)
+        WindowState current = WindowState;
+        WindowState next = WindowChromePolicy.ToggleMaximize(current, CanMaximize, CanResize);
+        if (next == current) return;
+        Size normal = _startupWindowClient ?? _lastNormalClient;
+        bool fitting = _startupWindowClient.HasValue;
+        _startupMaximizePending = false;
+        CancelStartupWindowFit();
+        if (next == WindowState.Normal)
         {
-            if (CanResize)
+            _captionRestorePending = _captionRestoreSize.HasValue;
+            _captionRestoreFromSize = Bounds.Size;
+        }
+        else if (current == WindowState.Normal)
+        {
+            // A queued X11 ConfigureNotify can briefly report the old maximum
+            // after Normal was acknowledged. Preserve the real normal snapshot.
+            if (!_captionRestorePending || Bounds.Size != _captionRestoreFromSize)
             {
-                _captionRestorePending = _captionRestoreSize.HasValue;
-                _captionRestoreFromSize = Bounds.Size;
-                WindowState = WindowState.Normal;
+                _captionRestoreSize = fitting ? normal : Bounds.Size;
+                _captionRestoreMode = _config.WorkspaceMode;
             }
         }
-        else if (CanMaximize)
-        {
-            if (WindowState == WindowState.Normal)
-            {
-                // A queued X11 ConfigureNotify can briefly report the old maximum
-                // after Normal was acknowledged. Preserve the real normal snapshot.
-                if (!_captionRestorePending || Bounds.Size != _captionRestoreFromSize)
-                {
-                    _captionRestoreSize = Bounds.Size;
-                    _captionRestoreMode = _config.WorkspaceMode;
-                }
-            }
-            WindowState = WindowState.Maximized;
-        }
+        WindowState = next;
     }
 
     // Use the same close path as the former OS caption, including CloseToTray

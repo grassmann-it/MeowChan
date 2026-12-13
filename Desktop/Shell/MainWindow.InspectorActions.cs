@@ -63,6 +63,8 @@ public partial class MainWindow
         SetInspectorIcon(InspectorMoreActions, "more-horizontal", "detail.moreActions");
         SetInspectorIcon(InspectorCopyUrlButton, "copy", "action.copyUrl");
         SetInspectorIcon(InspectorCopyDirectoryButton, "copy", "detail.copyDirectory");
+        SetInspectorIcon(InspectorInfoOpenBrowser, "external-link", "detail.browser");
+        SetInspectorIcon(InspectorInfoOpenFolder, "folder", "action.openFolder");
         InspectorUrlIcon.Content ??= CommandBindings.NamedIcon("link", 14);
         InspectorDirectoryIcon.Content ??= CommandBindings.NamedIcon("folder", 14);
         AutomationProperties.SetName(InspectorUrl, Texts.T("detail.url"));
@@ -412,8 +414,8 @@ public partial class MainWindow
         if (WorkspaceCommandBusy || CaptureInspectorMenuSelection() is not { Target.WatchIds.Length: 1 } menu
             || !CanUseInspectorMenu(menu)) return;
         DownloadMenuTarget target = menu.Target;
-        if (ReferenceEquals(sender, InspectorFolderAction) && InspectorFolderAction.IsEnabled) OpenWatchFolders(target.Lead, target.Folder);
-        else if (ReferenceEquals(sender, InspectorBrowserAction) && InspectorBrowserAction.IsEnabled) OpenTarget(target.Url);
+        if ((ReferenceEquals(sender, InspectorFolderAction) || ReferenceEquals(sender, InspectorInfoOpenFolder)) && InspectorFolderAction.IsEnabled) OpenWatchFolders(target.Lead, target.Folder);
+        else if ((ReferenceEquals(sender, InspectorBrowserAction) || ReferenceEquals(sender, InspectorInfoOpenBrowser)) && InspectorBrowserAction.IsEnabled) OpenTarget(target.Url);
     }
 
     private void OnInspectorRemoveActionClick(object? sender, RoutedEventArgs e)

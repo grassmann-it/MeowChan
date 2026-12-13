@@ -30,8 +30,7 @@ public sealed class ArchiveReaderLightModeContrastTests
 
         yield return ("Dark", ThemePalette.Build(dark), false);
         yield return ("Light", ThemePalette.Build(light), false);
-        yield return (ThemePreference.ClassicDark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark), false);
-        yield return (ThemePreference.ClassicLight, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight), false);
+        yield return (ThemePreference.DarkSoft, WorkspaceThemePresets.BuildDarkSoft(dark), false);
         yield return (ThemePreference.Sepia, WorkspaceThemePresets.BuildSepia(light), false);
 
         foreach (ThemeAccentPreset preset in ThemeAccentPresets.All)

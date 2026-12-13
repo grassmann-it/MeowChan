@@ -5,9 +5,7 @@ using Avalonia.Media;
 
 namespace MeowChan.Desktop.Theming;
 
-// Sepia and the two Klassisch themes use the same seed expansion as the customizable Light and Dark palettes: a preset is a set of
-// seeds laid over the built-in base of its theme (Sepia and ClassicLight over Light, ClassicDark over Dark). Klassisch lists every
-// seed of the former Dark and Light dictionaries, so nothing of the new surface ladder shows through.
+// The workspace presets use the same seed expansion as the customizable Light and Dark palettes.
 internal static class WorkspaceThemePresets
 {
     internal const string HighContrastDark = "HighContrastDark";
@@ -23,26 +21,24 @@ internal static class WorkspaceThemePresets
         return ThemePalette.Build(basis, Seeds(preset));
     }
 
-    /// <summary>The Klassisch palette of <paramref name="preference"/> (<see cref="ThemePreference.ClassicDark"/> or <see cref="ThemePreference.ClassicLight"/>) over its base.</summary>
-    internal static ThemePalette BuildClassic(ThemePaletteBase basis, string preference)
+    internal static ThemePalette BuildDarkSoft(ThemePaletteBase dark)
     {
-        ArgumentNullException.ThrowIfNull(basis);
-        ThemeTokenTheme theme = ClassicBase(preference);
-        if (basis.Theme != theme) throw new ArgumentException($"{preference} is built on the {theme} base, not {basis.Theme}.", nameof(basis));
-        return ThemePalette.Build(basis, Seeds(preference));
+        ThemePalette palette = ThemePalette.Build(dark, Seeds(ThemePreference.DarkSoft));
+        // This r225 brush is pinned on the default accent and derived when its accent seeds change.
+        var colors = new Dictionary<string, Color>(palette.Colors, StringComparer.Ordinal)
+        {
+            ["Workspace.ToolbarToggleSurface"] = ThemeCustomization.ParseHex(
+                ThemePresetColors.For(ThemePreference.DarkSoft)["ToolbarToggleSurface"])
+        };
+        return ThemePalette.Build(new ThemePaletteBase(dark.Theme, colors, palette.Shadows));
     }
 
-    /// <summary>The built-in base a Klassisch preference is laid over.</summary>
-    internal static ThemeTokenTheme ClassicBase(string preference) => preference switch
+    internal static ThemePalette BuildFixed(ThemePaletteBase basis, string preference) => preference switch
     {
-        ThemePreference.ClassicDark => ThemeTokenTheme.Dark,
-        ThemePreference.ClassicLight => ThemeTokenTheme.Light,
-        _ => throw new ArgumentOutOfRangeException(nameof(preference), preference, "Not a Klassisch theme.")
+        ThemePreference.Sepia => BuildSepia(basis),
+        ThemePreference.DarkSoft => BuildDarkSoft(basis),
+        _ => throw new ArgumentOutOfRangeException(nameof(preference), preference, "Expected a fixed workspace palette.")
     };
-
-    /// <summary>The fixed palette of a Sepia or Klassisch preference over the built-in base of its theme.</summary>
-    internal static ThemePalette BuildFixed(ThemePaletteBase basis, string preference) =>
-        preference == ThemePreference.Sepia ? BuildSepia(basis) : BuildClassic(basis, preference);
 
     internal static ThemePalette WithAccent(ThemePalette palette, ThemeColorOverrides overrides, Color? systemAccent)
     {
@@ -60,8 +56,7 @@ internal static class WorkspaceThemePresets
     private static readonly FrozenDictionary<string, IReadOnlyDictionary<string, Color>> Presets = new Dictionary<string, IReadOnlyDictionary<string, Color>>(StringComparer.Ordinal)
     {
         [ThemePreference.Sepia] = ReadSeeds(ThemePreference.Sepia),
-        [ThemePreference.ClassicDark] = ReadSeeds(ThemePreference.ClassicDark),
-        [ThemePreference.ClassicLight] = ReadSeeds(ThemePreference.ClassicLight),
+        [ThemePreference.DarkSoft] = ReadSeeds(ThemePreference.DarkSoft),
         [HighContrastDark] = ReadSeeds(HighContrastDark),
         [HighContrastLight] = ReadSeeds(HighContrastLight),
     }.ToFrozenDictionary(StringComparer.Ordinal);
@@ -72,7 +67,8 @@ internal static class WorkspaceThemePresets
     {
         var colors = new Dictionary<string, Color>(StringComparer.Ordinal);
         foreach (var (role, hex) in ThemePresetColors.For(preference))
-            colors.Add("Workspace." + role, ThemeCustomization.ParseHex(hex));
+            if (preference != ThemePreference.DarkSoft || role != "ToolbarToggleSurface")
+                colors.Add("Workspace." + role, ThemeCustomization.ParseHex(hex));
         return colors;
     }
 }

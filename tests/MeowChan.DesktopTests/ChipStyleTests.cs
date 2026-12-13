@@ -259,8 +259,7 @@ public sealed class ChipStyleTests
         ThemePaletteBase light = ThemePaletteTests.Base(ThemeTokenTheme.Light);
         Check("Dark", ThemePalette.Build(dark));
         Check("Light", ThemePalette.Build(light));
-        Check(ThemePreference.ClassicDark, WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark));
-        Check(ThemePreference.ClassicLight, WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight));
+        Check(ThemePreference.DarkSoft, WorkspaceThemePresets.BuildDarkSoft(dark));
         Check(ThemePreference.Sepia, WorkspaceThemePresets.BuildSepia(light));
         Check(WorkspaceThemePresets.HighContrastDark, WorkspaceThemePresets.BuildHighContrast(dark));
         Check(WorkspaceThemePresets.HighContrastLight, WorkspaceThemePresets.BuildHighContrast(light));
