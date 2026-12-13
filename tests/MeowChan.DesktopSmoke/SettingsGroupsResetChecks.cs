@@ -151,6 +151,9 @@ internal static class SettingsGroupsResetChecks
                 var jump = editor.ProbeSearchJump(query);
                 Require(jump is { CategoryId: "settings.downloads", AllOpen: true } && downloadsPerf.IsExpanded,
                     $"Settings search '{query}' ({language}) did not jump into Downloads and open its collapsed performance group: {jump}.");
+                await Program.WaitUntilAsync(() => hoursInput.IsKeyboardFocusWithin,
+                    () => $"Search '{query}' opened Downloads without focusing the verification field.");
+                Require(hoursInput.IsEffectivelyVisible, $"Search '{query}' focused a hidden field.");
                 editor.EndSearchVisit();
             }
 

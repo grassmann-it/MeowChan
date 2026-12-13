@@ -88,9 +88,9 @@ public sealed class StorageLimitsSectionTests : IDisposable
         XElement downloads = Named(markup, "SettingsDownloadsPage");
         XElement line = Named(markup, "ParallelEffectiveLine");
         Assert.Contains(downloads, line.Ancestors());
-        XElement transfer = Assert.Single(line.Ancestors(), e => e.Name.LocalName == "Expander");
-        Assert.Equal("settings.topic.destination", (string?)transfer.Attribute("Tag"));
-        Assert.Equal("True", (string?)transfer.Attribute("IsExpanded"));
+        Assert.DoesNotContain(line.Ancestors(), e => e.Name.LocalName == "Expander");
+        XElement transfer = Assert.Single(line.Ancestors(), e => (string?)e.Attribute("Tag") == "settings.topic.destination");
+        Assert.Equal("StackPanel", transfer.Name.LocalName);
         Assert.Equal("{Binding ParallelEffectiveText}", (string?)line.Attribute("Text"));
         foreach ((string name, string property) in new[]
         {

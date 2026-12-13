@@ -879,19 +879,27 @@ public partial class SettingsEditor
                 output.Add(last);
                 continue;
             }
-            if (child is Expander topic && topic.Content is Panel topicBody && _settingsTopics.TryGetValue(topic, out var registration))
+            if (child is StackPanel section && section.Classes.Contains("settings-topic"))
             {
-                string title = TopicTitle(topic, registration);
-                var path = expanders.Append(topic).ToArray();
-                var entry = new SearchEntryBuilder { Element = topic, CategoryId = categoryId, Group = group,
-                    Label = title, Key = registration.Id == "settings.topic.folderLimits" ? "FolderSourceLimits" : registration.Id, Expanders = path };
-                output.Add(entry);
-                ScanFlow(topicBody.Children, categoryId, pageTitle, pageTitle + Texts.BreadcrumbSeparator + title,
-                    path, output, pageRoot: false, entry);
+                Control? first = section.Children.FirstOrDefault();
+                TextBlock? title = first as TextBlock ?? (first == null ? null : SectionHeadingOf(first));
+                if (title is { Text: { Length: > 0 } text } && IsSearchHeading(title))
+                {
+                    var entry = new SearchEntryBuilder
+                    {
+                        Element = title, CategoryId = categoryId, Group = group, Label = text, Expanders = expanders,
+                        Key = Equals(section.Tag, "settings.topic.folderLimits") ? "FolderSourceLimits" : section.Tag as string
+                    };
+                    output.Add(entry);
+                    ScanFlow(section.Children.Skip(1), categoryId, pageTitle, pageTitle + Texts.BreadcrumbSeparator + text,
+                        expanders, output, pageRoot: false, entry);
+                }
+                else
+                    ScanFlow(section.Children, categoryId, pageTitle, group, expanders, output, pageRoot: false);
                 last = null;
                 continue;
             }
-            if (child is Expander expander && expander.Content is Panel inner && IsComposite(inner))
+            if (child is Expander expander && expander.Content is Panel inner && (expander.Classes.Contains("settings-disclosure") || IsComposite(inner)))
             {
                 string header = expander.Header as string ?? string.Empty;
                 bool namedExpander = !string.IsNullOrWhiteSpace(header) && WorkViewElement.GetId(expander) == null;
@@ -900,7 +908,7 @@ public partial class SettingsEditor
                 if (namedExpander)
                 {
                     expanderEntry = new SearchEntryBuilder { Element = expander, CategoryId = categoryId, Group = group, Label = header,
-                        Expanders = expanders };
+                        Expanders = expanders.Append(expander).ToArray(), Key = expander.Tag as string };
                     output.Add(expanderEntry);
                 }
                 string innerGroup = namedExpander ? pageTitle + Texts.BreadcrumbSeparator + header : group;
@@ -990,7 +998,7 @@ public partial class SettingsEditor
         control is TextBox or ComboBox or CheckBox or NumericUpDown or ToggleSwitch or Slider or RadioButton;
 
     private static bool IsSearchHeading(TextBlock block) =>
-        block.Classes.Contains("section-title") || block.Name?.EndsWith("Heading", StringComparison.Ordinal) == true
+        block.Classes.Contains("section-title") || block.Classes.Contains("settings-subheading") || block.Name?.EndsWith("Heading", StringComparison.Ordinal) == true
         || block.Classes.Contains("workspace-field-label") && block.FontWeight >= FontWeight.SemiBold;
 
     private static bool IsStatusText(TextBlock block) =>

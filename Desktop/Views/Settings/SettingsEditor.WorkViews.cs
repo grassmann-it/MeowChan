@@ -269,6 +269,5 @@ public partial class SettingsEditor
         }
         SweepTopicDrafts();
         RefreshGroupHeaders();
-        RefreshTopicSummaries();
     }
 }

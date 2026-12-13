@@ -54,15 +54,14 @@ public sealed class SettingsTextInputWidthTests
 
                 Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
                 double contentWidth = content.Bounds.Width;
-                double expectedMin = Math.Min(320, contentWidth);
 
                 // Interface: empty MascotLicenseInput must not collapse to ~26 DIP.
                 TextBox license = editor.FindControl<TextBox>("MascotLicenseInput")!;
-                OpenTopics(license, expectClosed: true);
-                AssertFieldWidth(license, expectedMin, contentWidth, "MascotLicenseInput");
+                Assert.True(license.IsEffectivelyVisible);
+                AssertFieldWidth(license, contentWidth, "MascotLicenseInput");
                 license.Text = new string('L', 180);
                 ContextGestures.Settle(window);
-                AssertFieldWidth(license, expectedMin, contentWidth, "MascotLicenseInput(long)");
+                AssertFieldWidth(license, contentWidth, "MascotLicenseInput(long)");
 
                 // Reading & media: BooruTabTitleFormatInput & BooruTabSourcePrefixInput + 120 DIP NumericUpDown contract.
                 editor.SelectCategory("settings.reading-media");
@@ -71,12 +70,12 @@ public sealed class SettingsTextInputWidthTests
 
                 TextBox titleFormat = editor.FindControl<TextBox>("BooruTabTitleFormatInput")!;
                 TextBox sourcePrefix = editor.FindControl<TextBox>("BooruTabSourcePrefixInput")!;
-                OpenTopics(titleFormat, expectClosed: true);
+                Assert.True(titleFormat.IsEffectivelyVisible);
                 titleFormat.Text = string.Empty;
                 sourcePrefix.Text = string.Empty;
                 ContextGestures.Settle(window);
-                AssertFieldWidth(titleFormat, expectedMin, contentWidth, "BooruTabTitleFormatInput(empty)");
-                AssertFieldWidth(sourcePrefix, expectedMin, contentWidth, "BooruTabSourcePrefixInput(empty)");
+                AssertFieldWidth(titleFormat, contentWidth, "BooruTabTitleFormatInput(empty)");
+                AssertFieldWidth(sourcePrefix, contentWidth, "BooruTabSourcePrefixInput(empty)");
 
                 NumericUpDown readerFont = editor.FindControl<NumericUpDown>("ReaderFontDipInput")!;
                 Assert.Equal(120d, readerFont.Bounds.Width, precision: 1);
@@ -85,11 +84,11 @@ public sealed class SettingsTextInputWidthTests
                 editor.SelectCategory("settings.downloads");
                 ContextGestures.Settle(window);
                 TextBox exportTemplate = editor.FindControl<TextBox>("ExportFilenameTemplateInput")!;
-                OpenTopics(exportTemplate, expectClosed: true);
-                AssertFieldWidth(exportTemplate, expectedMin, contentWidth, "ExportFilenameTemplateInput(empty)");
+                Assert.True(exportTemplate.IsEffectivelyVisible);
+                AssertFieldWidth(exportTemplate, contentWidth, "ExportFilenameTemplateInput(empty)");
                 exportTemplate.Text = "{source}_{board}_{thread}_{post}_{hash}.{ext}";
                 ContextGestures.Settle(window);
-                AssertFieldWidth(exportTemplate, expectedMin, contentWidth, "ExportFilenameTemplateInput(long)");
+                AssertFieldWidth(exportTemplate, contentWidth, "ExportFilenameTemplateInput(long)");
                 Assert.Equal(120d, editor.FindControl<NumericUpDown>("BandwidthInput")!.Bounds.Width, precision: 1);
 
                 // Notifications: Quiet hours time inputs + localized validation error wrapping inside column.
@@ -98,9 +97,9 @@ public sealed class SettingsTextInputWidthTests
                 ContextGestures.Settle(window);
                 TextBox quietStart = editor.FindControl<TextBox>("SystemNotificationQuietHoursStartInput")!;
                 TextBox quietEnd = editor.FindControl<TextBox>("SystemNotificationQuietHoursEndInput")!;
-                OpenTopics(quietStart, expectClosed: true);
-                AssertFieldWidth(quietStart, expectedMin, contentWidth, "SystemNotificationQuietHoursStartInput");
-                AssertFieldWidth(quietEnd, expectedMin, contentWidth, "SystemNotificationQuietHoursEndInput");
+                Assert.True(quietStart.IsEffectivelyVisible);
+                AssertFieldWidth(quietStart, contentWidth, "SystemNotificationQuietHoursStartInput");
+                AssertFieldWidth(quietEnd, contentWidth, "SystemNotificationQuietHoursEndInput");
                 quietStart.Text = "99:99";
                 quietEnd.Text = "bad";
                 ContextGestures.Settle(window);
@@ -114,15 +113,7 @@ public sealed class SettingsTextInputWidthTests
                     control => control.Name == "WorkViewOverviewTextFilter");
                 Assert.Equal(0d, overviewFilter.MinWidth);
 
-                void OpenTopics(Control control, bool expectClosed)
-                {
-                    Expander[] groups = control.GetLogicalAncestors().OfType<Expander>().Reverse().ToArray();
-                    if (expectClosed) Assert.Contains(groups, group => !group.IsExpanded);
-                    foreach (Expander group in groups) group.IsExpanded = true;
-                    ContextGestures.Settle(window);
-                }
-
-                void AssertFieldWidth(TextBox box, double minExpected, double maxColumn, string label)
+                void AssertFieldWidth(TextBox box, double maxColumn, string label)
                 {
                     Assert.True(box.IsEffectivelyVisible, label);
                     double actual = box.Bounds.Width;
@@ -130,9 +121,9 @@ public sealed class SettingsTextInputWidthTests
                         .FirstOrDefault(candidate => candidate.Classes.Contains("settings-row"));
                     double usable = row == null ? maxColumn : row.ColumnDefinitions[1].Width.Value > 0
                         ? row.ColumnDefinitions[1].Width.Value : row.Bounds.Width;
-                    double upper = Math.Min(400, usable);
-                    minExpected = Math.Min(minExpected, usable);
-                    Assert.InRange(actual, minExpected - 1, upper + 1);
+                    double available = Math.Min(400, usable);
+                    double resetWidth = ResetWidth(box);
+                    Assert.InRange(actual, available - resetWidth - 1, available + 1);
                     Rect boxRect = Box(box);
                     Rect hostRect = Box(content);
                     Assert.True(boxRect.Left >= hostRect.Left - 1 && boxRect.Right <= hostRect.Right + 1,
@@ -144,7 +135,7 @@ public sealed class SettingsTextInputWidthTests
                     Assert.True(error.IsEffectivelyVisible);
                     Assert.False(string.IsNullOrWhiteSpace(error.Text));
                     Rect errorRect = Box(error);
-                    Rect parentRect = Box(Assert.IsType<StackPanel>(box.Parent));
+                    Rect parentRect = Box(box.FindLogicalAncestorOfType<StackPanel>()!);
                     Assert.True(errorRect.Width > 0 && errorRect.Height > 0);
                     Assert.True(errorRect.Left >= parentRect.Left - 1 && errorRect.Right <= parentRect.Right + 1,
                         $"{language} {width}x{height}: error {errorRect} overflows column {parentRect}");
@@ -198,7 +189,7 @@ public sealed class SettingsTextInputWidthTests
                 ContextGestures.Settle(window);
 
                 Button browse = editor.FindControl<Button>("YtDlpExecutablePathBrowseButton")!;
-                Grid rowGrid = Assert.IsType<Grid>(pathInput.Parent);
+                Grid rowGrid = pathInput.FindLogicalAncestorOfType<Grid>()!;
                 Assert.True(pathInput.IsEffectivelyVisible && browse.IsEffectivelyVisible);
 
                 Rect inputRect = Box(pathInput);
@@ -206,7 +197,8 @@ public sealed class SettingsTextInputWidthTests
                 Rect rowRect = Box(rowGrid);
                 Rect contentRect = Box(editor.FindControl<Grid>("SettingsContentLayout")!);
 
-                Assert.True(inputRect.Width >= 160 && inputRect.Width <= 400 + 1,
+                Assert.True(inputRect.Width >= Math.Min(160, rowRect.Width - browseRect.Width - 8 - ResetWidth(pathInput)) - 1
+                    && inputRect.Width <= 400 + 1,
                     $"{language} {width}x{height}: yt-dlp input width {inputRect.Width} out of range (row width {rowRect.Width}).");
                 Assert.InRange(browseRect.Left - inputRect.Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
                 Assert.True(browseRect.Right <= rowRect.Right + 1,
@@ -266,11 +258,9 @@ public sealed class SettingsTextInputWidthTests
                 Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
                 TextBox login = ById<TextBox>(editor, "BooruAccountField-login");
                 TextBox key = ById<TextBox>(editor, "BooruAccountField-key");
-                Expander danbooru = editor.FindControl<Expander>("SettingsDanbooruAgentTopic")!;
-                Assert.True(danbooru.IsVisible);
-                Assert.False(danbooru.IsExpanded);
-                danbooru.IsExpanded = true;
-                ContextGestures.Settle(window);
+                StackPanel danbooru = editor.FindControl<StackPanel>("SettingsDanbooruAgentTopic")!;
+                Assert.True(danbooru.IsEffectivelyVisible);
+                Assert.Contains(danbooru.Children.OfType<TextBlock>(), heading => heading.Classes.Contains("settings-subheading"));
                 TextBox userAgent = ById<TextBox>(editor, "DanbooruUserAgentId");
                 Button enable = ById<Button>(editor, "DanbooruUserAgentEnable");
 
@@ -286,6 +276,11 @@ public sealed class SettingsTextInputWidthTests
             static T ById<T>(Control root, string id) where T : Control =>
                 Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
         });
+
+    private static double ResetWidth(Control input) =>
+        input.Parent is DockPanel dock
+            ? dock.Children.OfType<Button>().Where(button => button.IsVisible).Sum(button => button.Bounds.Width + button.Margin.Right)
+            : 0;
 
     private sealed class StubHttpHandler : HttpMessageHandler
     {

@@ -69,7 +69,8 @@ public sealed class TextPassB8Tests : IDisposable
 
                 TextBlock preview = editor.FindControl<TextBlock>("NormalizedDestinationPreview")!;
                 TextBlock scope = editor.FindControl<TextBlock>("DestinationScopeHintText")!;
-                TextBlock policy = editor.FindControl<TextBlock>("DestinationPolicyHintText")!;
+                HelpButton help = Assert.Single(scope.GetLogicalAncestors().OfType<StackPanel>().First()
+                    .GetLogicalDescendants().OfType<HelpButton>());
                 TextBlock status = editor.FindControl<TextBlock>("DestinationCheckStatus")!;
 
                 Assert.False(editor.ShowNormalizedDestinationPreview);
@@ -77,8 +78,9 @@ public sealed class TextPassB8Tests : IDisposable
                 Assert.False(editor.HasDestinationStatus);
                 Assert.False(status.IsVisible);
                 Assert.True(scope.IsVisible);
-                Assert.True(policy.IsVisible);
-                Assert.Equal(Texts.T("destination.policy"), policy.Text);
+                Assert.True(help.IsEffectivelyVisible);
+                Assert.Contains(Texts.T("destination.policy"), help.Resolve()!.Paragraphs);
+                Assert.Contains(scope.Text, help.Resolve()!.Paragraphs);
 
                 editor.DownloadPath = "relative-folder";
                 BooruComponentDispatcher.DrainJobs();
