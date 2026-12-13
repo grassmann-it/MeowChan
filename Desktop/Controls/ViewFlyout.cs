@@ -49,6 +49,7 @@ internal sealed class ViewFlyout
     private Button? _settings;
     private readonly List<TextBlock> _titles = [];
     private TextBlock? _resetReason;
+    private ViewFlyoutModel? _builtModel;
     private bool _refreshing, _restoreFocus, _disposed;
     private NavigationMethod _method;
     private long _openRevision;
@@ -97,7 +98,7 @@ internal sealed class ViewFlyout
                     viewport.MaxHeight = Math.Max(96, (aboveAnchor ? edge.Y : root.ClientSize.Height - edge.Y) - 36);
             }
             viewport.Offset = default;
-            Build();
+            Build(_read());
         };
         Flyout.Opened += (_, _) =>
         {
@@ -206,13 +207,13 @@ internal sealed class ViewFlyout
         else Dispatcher.UIThread.Post(Refresh);
     }
 
-    private void Build()
+    private void Build(ViewFlyoutModel model)
     {
         Surface.Children.Clear();
         _editors.Clear();
         _refreshRows.Clear();
         _titles.Clear();
-        ViewFlyoutModel model = _read();
+        _builtModel = model;
         foreach (ViewGroup group in model.Groups)
         {
             StackPanel section = new();
@@ -252,6 +253,12 @@ internal sealed class ViewFlyout
 
     private void Refresh(ViewFlyoutModel model)
     {
+        if (_builtModel is { } previous && !SameStructure(previous, model))
+        {
+            Rebuild(model, previous);
+            return;
+        }
+
         _refreshing = true;
         try
         {
@@ -268,6 +275,48 @@ internal sealed class ViewFlyout
             ShowReason(_resetReason!, model.Reset.DisabledReason);
         }
         finally { _refreshing = false; }
+    }
+
+    private static bool SameStructure(ViewFlyoutModel previous, ViewFlyoutModel next)
+        => previous.Reset.Id == next.Reset.Id && previous.Groups.Count == next.Groups.Count &&
+            previous.Groups.Zip(next.Groups).All(groups => groups.First.Rows.Count == groups.Second.Rows.Count &&
+                groups.First.Rows.Zip(groups.Second.Rows).All(rows =>
+                    rows.First.Kind == rows.Second.Kind && rows.First.Stacked == rows.Second.Stacked &&
+                    rows.First.Options.Select(option => option.Id).SequenceEqual(rows.Second.Options.Select(option => option.Id))));
+
+    private void Rebuild(ViewFlyoutModel model, ViewFlyoutModel previous)
+    {
+        string? focusedId = _editors.FirstOrDefault(entry => entry.Value.IsKeyboardFocusWithin).Key;
+        ViewRow? oldRow = previous.Groups.SelectMany(group => group.Rows)
+            .FirstOrDefault(row => row.Options.Any(option => option.Id == focusedId));
+        if (focusedId != null && EditorOf(focusedId) is ComboBox { SelectedIndex: >= 0 } combo && oldRow != null)
+            focusedId = oldRow.Options[combo.SelectedIndex].Id;
+
+        Build(model);
+        if (focusedId == null) return;
+        if (EditorOf(focusedId) is { IsEffectivelyEnabled: true } preferred && model.Find(focusedId)?.Enabled != false)
+        {
+            preferred.Focus(WorkspaceFocusInput.Current);
+            return;
+        }
+
+        ViewRow? row = model.Groups.SelectMany(group => group.Rows)
+            .FirstOrDefault(candidate => candidate.Options.Any(option => option.Id == focusedId));
+        if (row == null && oldRow != null)
+        {
+            // A surviving option identifies the old row even if it moved.
+            row = model.Groups.SelectMany(group => group.Rows).FirstOrDefault(candidate =>
+                candidate.Options.Any(option => oldRow.Options.Any(old => old.Id == option.Id)));
+            if (row == null)
+            {
+                int groupIndex = previous.Groups.ToList().FindIndex(group => group.Rows.Contains(oldRow));
+                int rowIndex = previous.Groups[groupIndex].Rows.ToList().IndexOf(oldRow);
+                if (groupIndex < model.Groups.Count && rowIndex < model.Groups[groupIndex].Rows.Count)
+                    row = model.Groups[groupIndex].Rows[rowIndex];
+            }
+        }
+        Control? fallback = row?.Options.Where(option => option.Enabled).Select(option => EditorOf(option.Id)).FirstOrDefault();
+        (fallback ?? TabStops().FirstOrDefault())?.Focus(WorkspaceFocusInput.Current);
     }
 
     private Control BuildRow(ViewRow row)
