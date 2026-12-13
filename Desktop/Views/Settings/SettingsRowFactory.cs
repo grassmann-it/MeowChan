@@ -77,8 +77,9 @@ internal static class SettingsRowFactory
             if (_hints.Length == 0) return;
             foreach (TextBlock hint in _hints)
             {
-                hint.TextWrapping = TextWrapping.NoWrap;
-                hint.TextTrimming = TextTrimming.CharacterEllipsis;
+                hint.TextWrapping = TextWrapping.Wrap;
+                hint.TextTrimming = TextTrimming.None;
+                hint.MaxWidth = 650;
             }
             if (_label!.Children.FirstOrDefault() is not Control label || label is LabelHelpPanel) return;
             _help = new HelpButton
@@ -99,7 +100,7 @@ internal static class SettingsRowFactory
             _row.ColumnDefinitions[1].Width = new GridLength(inline ? ControlColumnWidth : 0);
             _row.ColumnSpacing = inline ? ColumnGap : 0;
             _row.RowSpacing = inline ? 0 : 8;
-            HorizontalAlignment compactAlignment = inline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            HorizontalAlignment compactAlignment = HorizontalAlignment.Right;
             if (_alignValue) _editor.HorizontalAlignment = compactAlignment;
             foreach (Control compact in _compactFields) compact.HorizontalAlignment = compactAlignment;
 
@@ -119,14 +120,7 @@ internal static class SettingsRowFactory
                     pair.ColumnDefinitions[0].MaxWidth = maximum;
             }
 
-            if (_help != null)
-            {
-                double labelWidth = width - labelInset - (inline ? ControlColumnWidth + ColumnGap : 0);
-                _help.IsVisible = _hints.Any(hint => hint.Text is { Length: > 0 } text &&
-                    new FormattedText(text, Texts.Culture, hint.FlowDirection,
-                        new Typeface(hint.FontFamily, hint.FontStyle, hint.FontWeight, hint.FontStretch),
-                        hint.FontSize, Brushes.Transparent).Width > labelWidth);
-            }
+            if (_help != null) _help.IsVisible = _hints.Any(hint => !string.IsNullOrWhiteSpace(hint.Text));
         }
 
         private static bool IsCompactValue(Control control) =>

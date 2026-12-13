@@ -58,7 +58,7 @@ public partial class SettingsEditor
 
     private readonly List<ModifiedRowSlot> _modifiedRows = new();
     private readonly Dictionary<Control, ModifiedRowSlot[]> _modifiedRowsByContainer = new();
-    private readonly Dictionary<TextBlock, Border> _modifiedDots = new();
+    private readonly Dictionary<Control, Border> _modifiedMarks = new();
     private readonly Dictionary<Control, IDisposable> _modifiedFilterHidden = new();
     private readonly List<(Control Control, EventHandler<AvaloniaPropertyChangedEventArgs> Handler)> _modifiedInputSubscriptions = new();
     private ToggleButton? _modifiedOnlyToggle;
@@ -274,30 +274,26 @@ public partial class SettingsEditor
 
     private void AttachModifiedControls(ModifiedRowSlot slot, Control labelHost)
     {
-        TextBlock? label = (AutomationProperties.GetLabeledBy(slot.Input) as TextBlock)
-            ?? labelHost.GetSelfAndLogicalDescendants().OfType<TextBlock>()
-                .FirstOrDefault(block => block.Classes.Contains("workspace-field-label"));
-        if (label != null && !_modifiedDots.TryGetValue(label, out slot.Dot) && label.Parent is Panel labels)
+        if (!_modifiedMarks.TryGetValue(slot.Row, out slot.Dot) && slot.Row is Border { Child: Grid content } row)
         {
-            var dot = new Border
+            var mark = new Border
             {
                 Name = "SettingModifiedDot", Classes = { "settings-modified-dot" },
-                Width = 5, Height = 5, CornerRadius = new CornerRadius(3),
-                Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false,
-                VerticalAlignment = VerticalAlignment.Center, IsVisible = false
+                Width = 2, Margin = new Thickness(-8, -4, 0, -4), HorizontalAlignment = HorizontalAlignment.Left,
+                IsHitTestVisible = false, IsVisible = false
             };
-            DockPanel.SetDock(dot, Dock.Left);
-            var marker = new DockPanel { Classes = { "settings-label" } };
-            PlaceAround(labels, label, marker, dot);
-            slot.Dot = dot;
-            _modifiedDots.Add(label, dot);
+            // Overlay the existing grid so the marker never changes the label or action columns.
+            Grid.SetRowSpan(mark, content.RowDefinitions.Count);
+            content.Children.Add(mark);
+            slot.Dot = mark;
+            _modifiedMarks.Add(row, mark);
         }
 
         if (slot.Input.Parent is not Panel parent) return;
         var reset = new Button
         {
-            Name = "SettingModifiedResetButton", Classes = { "settings-reset-icon" },
-            Width = 28, Height = 28, MinHeight = 28, Margin = new Thickness(0, 0, 6, 0),
+            Name = "SettingModifiedResetButton", Classes = { "settings-reset-icon", "ghost" },
+            Width = 28, Height = 28, MinHeight = 28,
             VerticalAlignment = VerticalAlignment.Center, IsVisible = false
         };
         IconButtons.Apply(reset, "rotate-ccw", string.Empty);
@@ -310,7 +306,8 @@ public partial class SettingsEditor
             slot.Setting.Apply(ResetDefaults.Values);
             ShowDraftResetStatus();
         };
-        DockPanel.SetDock(reset, Dock.Left);
+        Border resetSlot = new() { Width = 36, Padding = new Thickness(0, 0, 8, 0), Child = reset };
+        DockPanel.SetDock(resetSlot, Dock.Left);
         bool compact = slot.Input is ToggleSwitch or NumericUpDown or CheckBox or RadioButton;
         var value = new DockPanel
         {
@@ -319,7 +316,7 @@ public partial class SettingsEditor
             VerticalAlignment = slot.Input.VerticalAlignment
         };
         if (compact) value.Classes.Add("settings-compact-value");
-        PlaceAround(parent, slot.Input, value, reset);
+        PlaceAround(parent, slot.Input, value, resetSlot);
         slot.ResetButton = reset;
 
         static void PlaceAround(Panel parent, Control child, DockPanel wrapper, Control adornment)

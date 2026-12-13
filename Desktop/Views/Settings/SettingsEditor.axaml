@@ -4,7 +4,7 @@
             <TextBlock Text="{Binding Label}" />
         </DataTemplate>
         <DataTemplate x:Key="SelectedFontTemplate" x:DataType="local:SettingsChoice">
-            <TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
         </DataTemplate>
     </UserControl.Resources>
     <UserControl.Styles>
@@ -152,6 +152,9 @@
             <Setter Property="MinWidth" Value="28" />
             <Setter Property="Padding" Value="4,0" />
         </Style>
+        <Style Selector="TextBlock.settings-limit-range">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Tertiary}" />
+        </Style>
         <Style Selector="Border.settings-modified-dot">
             <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" />
         </Style>
@@ -162,10 +165,31 @@
         <!-- Numbers are right-aligned in their field (the unit is named by the label and the help text). -->
         <Style Selector="NumericUpDown">
             <Setter Property="Width" Value="{StaticResource Workspace.Size.NumberFieldWidth}" />
-            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
             <Setter Property="TextAlignment" Value="Right" />
         </Style>
+        <Style Selector="NumericUpDown /template/ ButtonSpinner">
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+            <Setter Property="CornerRadius" Value="0" />
+        </Style>
+        <Style Selector="NumericUpDown:focus-within /template/ ButtonSpinner">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+        </Style>
+        <Style Selector="NumericUpDown /template/ ButtonSpinner /template/ :is(Button)#PART_IncreaseButton,
+                         NumericUpDown /template/ ButtonSpinner /template/ :is(Button)#PART_DecreaseButton">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="MinWidth" Value="22" />
+            <Setter Property="BorderThickness" Value="1,0,0,0" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Subtle}" />
+        </Style>
         <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="4,0,8,0" />
             <Setter Property="TextAlignment" Value="Right" />
             <Setter Property="AutomationProperties.Name" Value="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource TemplatedParent}}" />
             <Setter Property="AutomationProperties.LabeledBy" Value="{Binding (AutomationProperties.LabeledBy), RelativeSource={RelativeSource TemplatedParent}}" />
@@ -570,7 +594,7 @@
                                 <TextBlock x:Name="FooterLayoutHeading" Text="{Binding FooterLayoutLabel}" Classes="workspace-field-label" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <controls:HelpButton x:Name="FooterLayoutHelpButton" />
                             </controls:LabelHelpPanel>
-                            <TextBlock Text="{Binding FooterLayoutHelp}" Classes="workspace-help" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding FooterLayoutHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                         </StackPanel>
                         <ContentControl x:Name="FooterLayoutHost" HorizontalContentAlignment="Stretch" Margin="0,8,0,8" />
                     </StackPanel>
@@ -2816,8 +2840,9 @@
                     <StackPanel x:Name="ProfileFolderRow" Classes="workspace-field settings-wide" Spacing="{StaticResource Workspace.Space.4}">
                         <TextBlock x:Name="ProfileFolderFieldLabel" Text="{Binding ProfileFolderLabel}" Classes="workspace-field-label" />
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                            <SelectableTextBlock x:Name="ProfileFolderPathText" Text="{Binding ProfileFolderPath}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ProfileFolderFieldLabel}" AutomationProperties.Name="{Binding ProfileFolderLabel}" />
-                            <Button x:Name="ProfileFolderOpenButton" Grid.Column="1" Content="{Binding ProfileFolderOpenLabel}" AutomationProperties.Name="{Binding ProfileFolderOpenLabel}" Click="OnOpenProfileFolderClick" />
+                            <SelectableTextBlock x:Name="ProfileFolderPathText" Text="{Binding ProfileFolderPath}" TextWrapping="NoWrap" TextTrimming="PathSegmentEllipsis"
+                                                 ToolTip.Tip="{Binding ProfileFolderPath}" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ProfileFolderFieldLabel}" AutomationProperties.Name="{Binding ProfileFolderLabel}" />
+                            <Button x:Name="ProfileFolderOpenButton" Grid.Column="1" Width="152" HorizontalAlignment="Right" Content="{Binding ProfileFolderOpenLabel}" AutomationProperties.Name="{Binding ProfileFolderOpenLabel}" Click="OnOpenProfileFolderClick" />
                         </Grid>
                         <TextBlock Text="{Binding ProfileFolderHint}" Classes="workspace-help" TextWrapping="Wrap" />
                         <TextBlock x:Name="ProfileFolderOpenError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
@@ -4838,7 +4863,7 @@
                     <TextBlock x:Name="SettingsFooterStatusText" Text="{Binding BusyStatusMessage}" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
                                IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
                 </DockPanel>
-                <UniformGrid x:Name="SettingsFooterActions" Columns="2" ColumnSpacing="{StaticResource Workspace.Space.8}" wv:WorkViewElement.Id="settings.footer.actions" Grid.Column="1" Margin="0,0,8,0" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right">
+                <UniformGrid x:Name="SettingsFooterActions" Columns="2" ColumnSpacing="{StaticResource Workspace.Space.8}" wv:WorkViewElement.Id="settings.footer.actions" Grid.Column="1" Margin="0,0,10,0" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right">
                     <Button x:Name="CancelSettingsButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Click="OnCancelButtonClick" />
                     <Button x:Name="SaveSettingsButton" Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Click="OnSaveButtonClick"
                             ToolTip.Tip="{Binding SettingsSaveHint}" AutomationProperties.HelpText="{Binding SettingsSaveHint}" />

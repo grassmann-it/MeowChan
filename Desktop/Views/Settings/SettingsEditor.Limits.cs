@@ -591,7 +591,21 @@ public partial class SettingsEditor
         foreach (LimitRow row in _catalogLimitRows)
         {
             row.Label.Text = Texts.T(row.Key);
-            row.Hint.Text = Texts.T(row.HintKey, row.Default, row.Minimum, row.Maximum);
+            string? unit = row.UnitKey switch
+            {
+                "settings.unitKiB" => "KiB",
+                "settings.unitMiB" => "MiB",
+                "settings.unitGiB" => "GiB",
+                "settings.unitDip" => "DIP",
+                "settings.unitPercent" => "%",
+                "settings.unitMilliseconds" => "ms",
+                "settings.unitSeconds" => "s",
+                "settings.unitMinutes" => "min",
+                "settings.unitPixels" => "px",
+                _ => null
+            };
+            row.Hint.Text = DefaultAndRange(row.Default, row.Minimum, row.Maximum, unit);
+            row.Hint.Classes.Add("settings-limit-range");
             row.Tooltip.Text = row.Hint.Text;
             AutomationProperties.SetName(row.Input, row.Label.Text);
         }
