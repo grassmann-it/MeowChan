@@ -43,7 +43,8 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_tagDock == null) return;
         stage.AttachTagDock(_tagDock, () => TagDockPreferences, () => _tagDockChoice,
-            () => _tagDockPlanWritable && CanExposeStageSections && _cancelTagEditor == null, OnTagDockPlan);
+            () => _tagDockPlanWritable && CanExposeStageSections && _cancelTagEditor == null, OnTagDockPlan,
+            inlineWhenRoomAllows: _keepInlineEditor);
         MoveTagDockContents();
     }
 
@@ -92,9 +93,8 @@ internal sealed partial class ReaderMediaSidebar
         if (_tagDock == null || _keepInlineEditor || !_isBottomDock || !HorizontalInfoAvailable
             || _tagsSection is not { IsEffectivelyVisible: true } section || !AutoTagDockAvailable()) return false;
         MediaTagDockPreferences limits = TagDockPreferences;
-        double width = section.Bounds.Width - WorkspaceMetrics.SectionInset * 2;
         double height = (_sections?.Bounds.Height ?? 0) - section.Header.Bounds.Height;
-        if (!_horizontalMediaTagEdit && (width < limits.InlineWidth || height < limits.InlineHeight)) return false;
+        if (!_horizontalMediaTagEdit && height < limits.InlineHeight) return false;
         _horizontalMediaTagEdit = true;
         _inlineFocusRequested = true;
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;

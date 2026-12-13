@@ -370,8 +370,12 @@ internal sealed class QuickTagPopover
                 decisionRow.ReturnFocus = () => createdSurface.FocusField(NavigationMethod.Pointer);
                 if (anchor.GetVisualAncestors().OfType<MediaStageBar>().Any())
                 {
-                    if (options.ColorLabelEditor is { } editor) decisionRow.Children.Remove(editor);
-                    createdSurface.UseStageEditor(options.ColorLabelEditor?.AsSwatchRow());
+                    if (options.ColorLabelEditor is { } editor)
+                    {
+                        decisionRow.Children.Remove(editor);
+                        editor.UseDotOnly();
+                    }
+                    createdSurface.UseStageEditor(options.ColorLabelEditor);
                 }
                 else createdSurface.DecisionContent = decisionRow;
             }
@@ -471,6 +475,7 @@ internal sealed class QuickTagPopover
 
     private static void AddColorLabel(GalleryDecisionRow decision, MediaColorLabelEditor editor)
     {
+        editor.UseDotOnly();
         decision.Children.Add(editor);
         if (editor.TargetName is { } name)
         {
@@ -682,7 +687,9 @@ internal sealed class QuickTagPopover
     private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => FitFrame(e.NewSize);
 
     private bool FitDockFrame() => _dockArea != null && DockFlyoutPlacement.Prepare(
-        _flyout, _frame, _anchor, _dockArea, _dockHeader, DockFlyoutPlacement.RatingWidth);
+        _flyout, _frame, _anchor, _dockArea, _dockHeader,
+        (TopLevel.GetTopLevel(_anchor) as MainWindow)?.SessionHost.Config.TagDock.FlyoutWidth
+            ?? MediaTagDockPreferences.FlyoutWidthDefault, extendOutsideDock: true);
 
     private void FitFrame(Size size)
     {

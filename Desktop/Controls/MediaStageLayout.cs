@@ -35,6 +35,7 @@ internal sealed class MediaStageLayout : Panel
     private Func<MediaTagDockPreferences>? _tagDockPreferences;
     private Func<bool?>? _tagDockChoice;
     private Func<bool>? _tagDockAvailable;
+    private bool _inlineWhenRoomAllows;
     private Action<double>? _tagDockPlanChanged;
     private (Rect Picture, Rect Bar, Rect Sections, Rect Dock)? _sideTagBounds;
     private bool? _tagDockFit;
@@ -43,13 +44,14 @@ internal sealed class MediaStageLayout : Panel
     internal double TagDockEditorRoom { get; private set; }
 
     internal void AttachTagDock(MediaTagDock dock, Func<MediaTagDockPreferences> preferences, Func<bool?> choice,
-        Func<bool> available, Action<double> planChanged)
+        Func<bool> available, Action<double> planChanged, bool inlineWhenRoomAllows = false)
     {
         _tagDock = dock;
         _tagDockPreferences = preferences;
         _tagDockChoice = choice;
         _tagDockAvailable = available;
         _tagDockPlanChanged = planChanged;
+        _inlineWhenRoomAllows = inlineWhenRoomAllows;
         Children.Add(dock);
     }
 
@@ -81,11 +83,9 @@ internal sealed class MediaStageLayout : Panel
         double free = Math.Max(0, size.Height - band);
         double heads = info ? sections.MeasureHeaders(size.Width, out _) : 0;
         double header = dock.MeasureHeader(size.Width);
-        double inlineWidth = Math.Max(0, size.Width - WorkspaceMetrics.SectionInset * 2);
-        CanOpenTagDock = inlineWidth >= prefs.InlineWidth
-            && free >= prefs.MinimumStage + heads + header + prefs.InlineHeight;
-        bool manual = choice == true && writable;
-        if (manual && !CanOpenTagDock && !wasExpanded) manual = false;
+        CanOpenTagDock = free >= prefs.MinimumStage + heads + header + prefs.InlineHeight;
+        bool manual = (choice == true || _inlineWhenRoomAllows) && writable;
+        if (manual && !CanOpenTagDock && (!wasExpanded || _inlineWhenRoomAllows)) manual = false;
         bool shown = info || manual;
         dock.IsVisible = shown;
         if (!shown)
@@ -106,7 +106,7 @@ internal sealed class MediaStageLayout : Panel
             && writable && _pictureAspect is > 0;
         bool resizing = _tagDockFitWidth != size.Width || _tagDockFitHeight != size.Height;
         double threshold = prefs.InlineHeight + (resizing && _tagDockFit == false ? prefs.ReopenMargin : 0);
-        bool fits = inlineWidth >= prefs.InlineWidth && budget >= threshold;
+        bool fits = budget >= threshold;
         bool expanded = manual || auto && fits || wasExpanded && writable && choice != false && dock.EditorHost.IsKeyboardFocusWithin;
         _tagDockFit = auto ? fits : null;
         _tagDockFitWidth = size.Width;

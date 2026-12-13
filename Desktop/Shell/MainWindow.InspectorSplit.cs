@@ -551,7 +551,7 @@ public partial class MainWindow
         var (labelKnown, color) = PublishedSectionLabel(key);
         bar.PresentTags(count, color);
         bar.DirectColorEditor?.Configure(CanWrite, labelKnown, color, entry.Asset.PreviewOnly ? null : value => SetMediaLabelAsync(key, value),
-            picture.VerifyImageActionAsync);
+            () => picture.VerifyImageActionAsync());
         string name = string.Join(" · ", summary);
         string tip = ShortcutHelp.Append(name, CommandCatalog.ShortcutTooltipDisplay("media.rating.edit", "media") ?? string.Empty);
         AutomationProperties.SetName(button, name);

@@ -14,6 +14,7 @@ using Avalonia.Media;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 

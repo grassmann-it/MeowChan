@@ -866,7 +866,7 @@ public sealed partial class MediaPage
         panel.StageBar?.UseDirectColorEditor();
         (panel.StageBar?.DirectColorEditor ?? panel.ColorLabelEditor)?.Configure(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
             rowState?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent),
-            panel.VerifyImageActionAsync);
+            () => panel.VerifyImageActionAsync());
         panel.LoadMetadata(token =>
         {
             token.ThrowIfCancellationRequested();

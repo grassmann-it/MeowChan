@@ -11,7 +11,7 @@ namespace MeowChan.Desktop.Controls.Docking;
 /// <summary>Places a media flyout inside the dock content, with its chrome excluded from the available rectangle.</summary>
 internal static class DockFlyoutPlacement
 {
-    internal const double RatingWidth = 320, FactsWidth = 280, OccurrencesWidth = 340;
+    internal const double FactsWidth = 280, OccurrencesWidth = 340;
     private const double Gap = WorkspaceMetrics.Space8;
     private const double MinimumUsableHeight = 2 * WorkspaceMetrics.InputHeight + 2 * WorkspaceMetrics.Space12;
 
@@ -40,12 +40,18 @@ internal static class DockFlyoutPlacement
         return height > 0 ? new Plan(area, anchor, opensAbove, height) : null;
     }
 
-    internal static Plan? For(Control anchor, Control region, Control? header)
+    internal static Plan? For(Control anchor, Control region, Control? header, double expandToWidth = 0)
     {
         if (TopLevel.GetTopLevel(anchor) is not { } root
             || BoundsIn(region, root) is not { } bounds || BoundsIn(anchor, root) is not { } target) return null;
         Rect viewport = ViewportToolTip.OverlayArea(root);
         Rect area = bounds.Intersect(viewport);
+        if (expandToWidth > area.Width)
+        {
+            double width = Math.Min(viewport.Width, expandToWidth);
+            double left = Math.Clamp(area.Right - width, viewport.Left, viewport.Right - width);
+            area = new Rect(left, area.Top, width, area.Height);
+        }
         // In overlay mode the entire dock can be shorter than the tag editor.
         // Keep its horizontal alignment but allow it to open into the workspace.
         if (anchor.FindAncestorOfType<MediaStageLayout>() is { IsOverlay: true })
@@ -59,9 +65,9 @@ internal static class DockFlyoutPlacement
     }
 
     internal static bool Prepare(PopupFlyoutBase flyout, Control frame, Control anchor, Control region, Control? header,
-        double width, int maximumShare = 100)
+        double width, int maximumShare = 100, bool extendOutsideDock = false)
     {
-        if (For(anchor, region, header) is not { } plan) return false;
+        if (For(anchor, region, header, extendOutsideDock ? width : 0) is not { } plan) return false;
         bool updateQueued = false;
         FitFrame(plan);
         flyout.Popup.ShouldUseOverlayLayer = true;
@@ -82,13 +88,13 @@ internal static class DockFlyoutPlacement
 
         void OnLayoutUpdated(object? sender, EventArgs e)
         {
-            if (updateQueued || For(anchor, region, header) == plan) return;
+            if (updateQueued || For(anchor, region, header, extendOutsideDock ? width : 0) == plan) return;
             updateQueued = true;
             Dispatcher.UIThread.Post(() =>
             {
                 updateQueued = false;
                 if (!flyout.IsOpen || !ReferenceEquals(flyout.Target, anchor)) return;
-                if (For(anchor, region, header) is not { } next) { flyout.Hide(); return; }
+                if (For(anchor, region, header, extendOutsideDock ? width : 0) is not { } next) { flyout.Hide(); return; }
                 if (next == plan) return;
                 plan = next;
                 FitFrame(plan);

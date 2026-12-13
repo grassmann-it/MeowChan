@@ -57,12 +57,16 @@ namespace MeowChan.Desktop.Controls
     {
         public bool FillFreeSpace { get; init; } = true;
 
-        private int _inlineWidth = 280, _inlineHeight = 88, _shortPostHeight = 64, _repliesHeight = 176,
+        internal const int FlyoutWidthDefault = 400, FlyoutWidthMinimum = 380, FlyoutWidthMaximum = 680;
+        internal const int InlineHeightDefault = 88, InlineHeightMinimum = 72, InlineHeightMaximum = 240;
+        private int _flyoutWidth = FlyoutWidthDefault;
+        private int _inlineWidth = 280, _inlineHeight = InlineHeightDefault, _shortPostHeight = 64, _repliesHeight = 176,
             _readerHeight = 440, _fileHeight = 48, _minimumStage = 160, _reopenMargin = 32,
             _suggestionRows = 4, _replyLimit = 8, _readOnlyTagRows = 2;
 
         public int InlineWidth { get => _inlineWidth; init => _inlineWidth = Math.Clamp(value, 200, 600); }
-        public int InlineHeight { get => _inlineHeight; init => _inlineHeight = Math.Clamp(value, 72, 240); }
+        public int InlineHeight { get => _inlineHeight; init => _inlineHeight = Math.Clamp(value, InlineHeightMinimum, InlineHeightMaximum); }
+        public int FlyoutWidth { get => _flyoutWidth; init => _flyoutWidth = Math.Clamp(value, FlyoutWidthMinimum, FlyoutWidthMaximum); }
         public int ShortPostHeight { get => _shortPostHeight; init => _shortPostHeight = Math.Clamp(value, 40, 240); }
         public int RepliesHeight { get => _repliesHeight; init => _repliesHeight = Math.Clamp(value, 120, 480); }
         public int ReaderHeight { get => _readerHeight; init => _readerHeight = Math.Clamp(value, 176, 1200); }
