@@ -148,6 +148,14 @@ internal sealed class WorkspaceEmptyState : StackPanel
         if (IsCompact) return base.MeasureOverride(availableSize);
         double height = double.IsFinite(availableSize.Height) ? availableSize.Height
             : Math.Max(0, _availableHeight - Margin.Top - Margin.Bottom);
+        if (DockHorizontal)
+        {
+            // A horizontal dock already chose the layout. Keep the graphic's fitted
+            // limits until the next horizontal measurement has computed a new size.
+            _horizontal = true;
+            Classes.Set("workspace-empty-horizontal", true);
+            return MeasureHorizontal(availableSize.Width, height, fit: true);
+        }
         _mascot.MaxWidth = _mascot.MaxHeight = _iconField.MaxWidth = _iconField.MaxHeight = double.PositiveInfinity;
         double fullHeight = 0;
         foreach (Control child in Children)
@@ -156,7 +164,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
             child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
             fullHeight += (fullHeight > 0 ? Spacing : 0) + child.DesiredSize.Height;
         }
-        _horizontal = DockHorizontal || (_mascot.IsVisible || _iconField.IsVisible) && fullHeight > height;
+        _horizontal = (_mascot.IsVisible || _iconField.IsVisible) && fullHeight > height;
         Classes.Set("workspace-empty-horizontal", _horizontal);
         return _horizontal ? MeasureHorizontal(availableSize.Width, height, fit: true) : base.MeasureOverride(availableSize);
     }

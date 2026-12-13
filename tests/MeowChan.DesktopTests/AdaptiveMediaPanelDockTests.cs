@@ -22,6 +22,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -951,7 +952,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.True(grip.ResizeKey!(Key.Up));
             MeasureAt(950, 900);
             Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + 8, page.PanelDockHeight);
-            Assert.Equal(page.PanelDockHeight, panel.Bounds.Height + WorkspaceMetrics.Space8, 1);
+            double dockInset = DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.PageInset.Bottom;
+            Assert.Equal(page.PanelDockHeight, panel.Bounds.Height + dockInset, 1);
             Assert.Equal(sharedPanelWidth, page.PageLayout.PanelWidth);
             Assert.Empty(savedLayouts);
             Assert.Contains(savedDock, item => item.Height == page.PanelDockHeight);
