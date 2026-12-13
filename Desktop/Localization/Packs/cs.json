@@ -7932,6 +7932,8 @@
     "booru.gallery.openWindow": "Otevřít v novém okně",
     "settings.limits.booruGallerySampleMiB": "Galerie Booru: největší obrázek (MiB)",
     "settings.limits.booruGallerySampleMiB.hint": "Největší zmenšený obrázek, který galerie načte k zobrazení. Originál se k zobrazení nikdy nenačítá.",
+    "settings.limits.booruDetailTagColumnsMinimumWidth": "Podrobnosti Booru – minimální šířka pro dva sloupce štítků (DIP)",
+    "settings.limits.booruDetailTagColumnsMinimumWidth.hint": "Od této šířky se skupiny štítků zobrazují ve dvou sloupcích.",
     "settings.limits.booruGalleryCacheMiB": "Galerie Booru: paměť obrázků (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Kolik MiB načtených obrázků galerie zůstává v paměti, aby je listování zpět nenačítalo znovu. Na disk se nic neukládá.",
     "settings.limits.booruPreviewCacheMiB": "Hledání Booru: paměť náhledů (MiB)",

@@ -715,6 +715,11 @@ namespace MeowChan
         internal const int BooruPreviewCacheMiBDefault = 32;
         internal const int BooruPreviewCacheMiBMinimum = 0;
         internal const int BooruPreviewCacheMiBMaximum = 120;
+        /// <summary>Available width of the Booru details tag area, in DIP, at which tag groups use two columns.</summary>
+        public int BooruDetailTagColumnsMinimumWidth { get; set; } = BooruDetailTagColumnsMinimumWidthDefault;
+        internal const int BooruDetailTagColumnsMinimumWidthDefault = 560;
+        internal const int BooruDetailTagColumnsMinimumWidthMinimum = 320;
+        internal const int BooruDetailTagColumnsMinimumWidthMaximum = 850;
         /// <summary>MP5: the width of the media page's tag list in dip, set by dragging its edge (kept in <see cref="MediaLayout"/>, brought into this range when read).</summary>
         internal const int MediaTagListWidthDefault = 256;
         internal const int MediaTagListWidthMinimum = 180;
@@ -2767,6 +2772,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruGalleryCacheMiB), "BooruGalleryCacheMiB is outside its supported range (" + BooruGalleryCacheMiBMinimum + " to " + BooruGalleryCacheMiBMaximum + ").");
             if (BooruPreviewCacheMiB is < BooruPreviewCacheMiBMinimum or > BooruPreviewCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruPreviewCacheMiB), "BooruPreviewCacheMiB is outside its supported range (" + BooruPreviewCacheMiBMinimum + " to " + BooruPreviewCacheMiBMaximum + ").");
+            if (BooruDetailTagColumnsMinimumWidth is < BooruDetailTagColumnsMinimumWidthMinimum or > BooruDetailTagColumnsMinimumWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruDetailTagColumnsMinimumWidth));
             ValidateBooruGalleryLimits();
             ValidateBooruListLayout();
             ValidateAccentEffects();
@@ -3266,6 +3273,7 @@ namespace MeowChan
                 BooruVideoAutoplayMaxMiB = BooruVideoAutoplayMaxMiB,
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
                 BooruPreviewCacheMiB = BooruPreviewCacheMiB,
+                BooruDetailTagColumnsMinimumWidth = BooruDetailTagColumnsMinimumWidth,
                 BooruGalleryMaximumPixels = BooruGalleryMaximumPixels,
                 BooruGalleryMaximumWidth = BooruGalleryMaximumWidth,
                 BooruGalleryTimeoutSeconds = BooruGalleryTimeoutSeconds,
@@ -3876,6 +3884,7 @@ namespace MeowChan
             BooruGallerySampleMiB = source.BooruGallerySampleMiB;
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
+            BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;
@@ -4361,6 +4370,7 @@ namespace MeowChan
             BooruGallerySampleMiB = source.BooruGallerySampleMiB;
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
             BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
+            BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;

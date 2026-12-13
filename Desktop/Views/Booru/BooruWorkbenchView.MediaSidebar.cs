@@ -166,6 +166,9 @@ internal sealed partial class BooruWorkbenchView
         if (!_closed && _mediaSidebar.IsEffectivelyVisible) RenderMediaSidebar(_model.Search.View);
     }
 
+    internal void ConfigureMediaSidebarTagColumns(int minimumWidth) =>
+        _mediaSidebar.TagColumnsMinimumWidth = minimumWidth;
+
     internal void ConfigureMediaSidebarStageWidth(Func<double?> read, Func<double?, Task> save) =>
         _mediaSidebar.ConfigureStageWidth(read, save);
 
@@ -1302,14 +1305,16 @@ internal sealed partial class BooruWorkbenchView
             };
         string hint = Texts.T("booru.panel.tagGestures");
         bool untyped = row.Post.Tags.All(tag => tag.Category == BooruTagCategory.Unknown);
-        StackPanel groups = new() { Name = "BooruMediaTagGroups", Spacing = 8 };
+        BooruSidebarTagGroups groups = new();
+        groups.Configure(_mediaSidebar.TagColumnsMinimumWidth, _mediaSidebar.IsBottomDock);
         WrapPanel credits = new() { Name = "BooruMediaCredits", ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.IconTextGap };
         foreach (BooruTagCategory category in ListTagOrder)
         {
             var tags = states.Where(item => item.Tag.Category == category)
                 .OrderBy(item => item.State == BooruTagDraftState.Absent).ToArray();
             if (tags.Length == 0) continue;
-            string label = Texts.T("booru.ui.tagCategory." + category);
+            string label = category == BooruTagCategory.Unknown ? "Other" : category.ToString();
+            string accessibleCategory = Texts.T("booru.ui.tagCategory." + category);
             string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
             Border dot = new()
             {
@@ -1351,12 +1356,12 @@ internal sealed partial class BooruWorkbenchView
                     Name = "BooruPanelTag:" + tag.Name, Content = outline, Focusable = true, IsTabStop = true,
                     Classes = { WorkspaceChips.SourceButton }, MaxWidth = 240, Cursor = new Cursor(StandardCursorType.Hand)
                 };
-                string tagAndCategory = Texts.T("media.breakdown.summary", label, tag.Name);
+                string tagAndCategory = Texts.T("media.breakdown.summary", accessibleCategory, tag.Name);
                 string name = state switch
                 {
                     BooruTagDraftState.Included => Texts.T("booru.ui.tags.alreadyInSearch", tagAndCategory),
                     BooruTagDraftState.Excluded or BooruTagDraftState.Both => Texts.T("media.filter.combo.excluded", tagAndCategory),
-                    _ => Texts.T("booru.ui.tags.addFor", tag.Name, label)
+                    _ => Texts.T("booru.ui.tags.addFor", tag.Name, accessibleCategory)
                 };
                 AutomationProperties.SetAutomationId(chip, chip.Name);
                 AutomationProperties.SetName(chip, name);
@@ -1402,11 +1407,12 @@ internal sealed partial class BooruWorkbenchView
             }
             if (category is BooruTagCategory.Artist or BooruTagCategory.Copyright or BooruTagCategory.Character)
             {
-                if (credits.Children.Count == 0) groups.Children.Add(credits);
+                if (credits.Children.Count == 0) groups.AddGroup(credits);
                 chips.Children.Insert(0, heading);
                 credits.Children.Add(chips);
             }
-            else groups.Children.Add(new StackPanel { Spacing = 4, Children = { heading, chips } });
+            else groups.AddGroup(new StackPanel { Spacing = 4, Children = { heading, chips } },
+                general: category == BooruTagCategory.General);
         }
         return groups;
     }

@@ -7855,6 +7855,8 @@
     "booru.gallery.openWindow": "Abrir en una ventana nueva",
     "settings.limits.booruGallerySampleMiB": "Galería de Booru: imagen más grande (MiB)",
     "settings.limits.booruGallerySampleMiB.hint": "Imagen reducida más grande que la galería carga para mostrar. El original nunca se carga para mostrarlo.",
+    "settings.limits.booruDetailTagColumnsMinimumWidth": "Detalles de Booru – anchura mínima para dos columnas de etiquetas (DIP)",
+    "settings.limits.booruDetailTagColumnsMinimumWidth.hint": "A partir de esta anchura, los grupos de etiquetas se muestran en dos columnas.",
     "settings.limits.booruGalleryCacheMiB": "Galería de Booru: memoria de imágenes (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Cuántos MiB de imágenes cargadas de la galería se conservan en memoria para que volver atrás no las cargue de nuevo. No se guarda nada en el disco.",
     "settings.limits.booruPreviewCacheMiB": "Búsqueda Booru: memoria de miniaturas (MiB)",

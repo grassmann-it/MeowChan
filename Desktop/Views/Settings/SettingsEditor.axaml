@@ -3216,6 +3216,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruDetailTagColumnsMinimumWidthFieldLabel" Text="{Binding BooruDetailTagColumnsMinimumWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruDetailTagColumnsMinimumWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruDetailTagColumnsMinimumWidthInput" Value="{Binding BooruDetailTagColumnsMinimumWidth, Mode=TwoWay}" Minimum="{Binding BooruDetailTagColumnsMinimumWidthMinimum}" Maximum="{Binding BooruDetailTagColumnsMinimumWidthMaximum}" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=BooruDetailTagColumnsMinimumWidthFieldLabel}" AutomationProperties.Name="{Binding BooruDetailTagColumnsMinimumWidthLabel}" AutomationProperties.HelpText="{Binding BooruDetailTagColumnsMinimumWidthHelp}" />
+                                <TextBlock x:Name="BooruDetailTagColumnsMinimumWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MediaTagListWidthFieldLabel" Text="{Binding MediaTagListWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MediaTagListWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

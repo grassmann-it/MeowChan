@@ -7932,6 +7932,8 @@
     "booru.gallery.openWindow": "Otwórz w nowym oknie",
     "settings.limits.booruGallerySampleMiB": "Galeria Booru: największy obraz (MiB)",
     "settings.limits.booruGallerySampleMiB.hint": "Największy pomniejszony obraz, który galeria wczytuje do wyświetlenia. Oryginał nigdy nie jest wczytywany do wyświetlenia.",
+    "settings.limits.booruDetailTagColumnsMinimumWidth": "Szczegóły Booru – minimalna szerokość dla dwóch kolumn tagów (DIP)",
+    "settings.limits.booruDetailTagColumnsMinimumWidth.hint": "Od tej szerokości grupy tagów są wyświetlane w dwóch kolumnach.",
     "settings.limits.booruGalleryCacheMiB": "Galeria Booru: pamięć obrazów (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Ile MiB wczytanych obrazów galerii pozostaje w pamięci, aby cofanie ich nie wczytywało ponownie. Nic nie jest zapisywane na dysku.",
     "settings.limits.booruPreviewCacheMiB": "Wyszukiwanie Booru: pamięć miniatur (MiB)",

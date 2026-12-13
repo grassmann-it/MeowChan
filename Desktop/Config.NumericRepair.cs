@@ -86,6 +86,7 @@ public partial class Config
         [nameof(BooruPinnedTagLimit)] = new(BooruPinnedTagLimitMinimum, BooruPinnedTagLimitMaximum),
         [nameof(BooruPreviewBackoffSeconds)] = new(BooruPreviewBackoffSecondsMinimum, BooruPreviewBackoffSecondsMaximum),
         [nameof(BooruPreviewCacheMiB)] = new(BooruPreviewCacheMiBMinimum, BooruPreviewCacheMiBMaximum),
+        [nameof(BooruDetailTagColumnsMinimumWidth)] = new(BooruDetailTagColumnsMinimumWidthMinimum, BooruDetailTagColumnsMinimumWidthMaximum),
         [nameof(BooruPreviewRetries)] = new(BooruPreviewRetriesMinimum, BooruPreviewRetriesMaximum),
         [nameof(BooruResultTagsShown)] = new(BooruResultTagsShownMinimum, BooruResultTagsShownMaximum),
         [nameof(BooruRetryAfterCooldownHours)] = new(BooruRetryAfterCooldownMinimumHours, BooruRetryAfterCooldownMaximumHours),

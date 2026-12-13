@@ -7861,6 +7861,8 @@
     "booru.gallery.openWindow": "Abrir em nova janela",
     "settings.limits.booruGallerySampleMiB": "Galeria do Booru: maior imagem (MiB)",
     "settings.limits.booruGallerySampleMiB.hint": "Maior imagem reduzida que a galeria carrega para exibição. O original nunca é carregado para exibição.",
+    "settings.limits.booruDetailTagColumnsMinimumWidth": "Detalhes do Booru – largura mínima para duas colunas de tags (DIP)",
+    "settings.limits.booruDetailTagColumnsMinimumWidth.hint": "A partir desta largura, os grupos de tags são exibidos em duas colunas.",
     "settings.limits.booruGalleryCacheMiB": "Galeria do Booru: memória de imagens (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Quantos MiB de imagens carregadas da galeria ficam na memória para que voltar não as carregue de novo. Nada é salvo no disco.",
     "settings.limits.booruPreviewCacheMiB": "Busca Booru: memória de miniaturas (MiB)",

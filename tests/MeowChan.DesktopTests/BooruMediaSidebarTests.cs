@@ -356,14 +356,18 @@ public sealed class BooruMediaSidebarTests
             Rect info = In(ById<TextBlock>(sidebar, "BooruMediaBottomInfoHeading"), sidebar), tags = In(sidebar.TagsHeader, sidebar);
             Assert.Equal(info.Top, tags.Top, 0);
             Assert.True(tags.Right < info.Left);
-            var groups = Assert.IsType<StackPanel>(sidebar.Tags.Content);
+            var groups = Assert.IsType<BooruSidebarTagGroups>(sidebar.Tags.Content);
             Assert.Collection(groups.Children,
                 credits => Assert.IsType<WrapPanel>(credits),
                 general => Assert.IsType<StackPanel>(general));
-            Assert.Equal(groups.Bounds.Width, groups.Children[1].Bounds.Width, 0);
+            Rect creditsColumn = In(groups.Children[0], sidebar);
+            Rect generalColumn = In(groups.Children[1], sidebar);
+            Assert.Equal(creditsColumn.Top, generalColumn.Top, 0);
+            Assert.True(creditsColumn.Right < generalColumn.Left);
+            Assert.True(generalColumn.Width > creditsColumn.Width);
             Rect artist = In(SourceTag(sidebar, "sky"), sidebar);
             Rect generalTag = In(SourceTag(sidebar, "blue_eyes"), sidebar);
-            Assert.True(artist.Bottom < generalTag.Top && generalTag.Right < info.Left);
+            Assert.True(artist.Right < generalTag.Left && generalTag.Right < info.Left);
             Assert.False(sidebar.Info.IsEffectivelyVisible);
             Assert.True(sidebar.Facts.IsEffectivelyVisible);
             Assert.Equal(In(sidebar.HeaderRow, sidebar).Center.Y, In(sidebar.Navigation, sidebar).Center.Y, 0);

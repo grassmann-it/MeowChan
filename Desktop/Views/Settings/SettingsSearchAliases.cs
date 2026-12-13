@@ -161,6 +161,7 @@ internal static class SettingsSearchAliases
         ["BooruVideoAutoplayMaxMiB"] = "booru danbooru e621 video gif automatic playback size limit mib autoplay wiedergabe größe hover",
         ["BooruGallerySampleMiB"] = "booru danbooru gallery inline image sample larger largest size limit mib megabytes reduced booru-galerie bild größe größtes limit verkleinert",
         ["BooruPreviewCacheMiB"] = "booru danbooru search thumbnails previews memory cache keep paging back mib vorschau vorschaubilder suche speicher zwischenspeicher",
+        ["BooruDetailTagColumnsMinimumWidth"] = "booru details tag columns two split minimum width threshold detailleiste tags zweispaltig spalten mindestbreite schwelle",
         ["BooruGalleryCacheMiB"] = "booru danbooru gallery inline image cache memory samples keep paging back mib booru-galerie bild speicher zwischenspeicher blättern zurück",
         ["MediaTagListWidth"] = "tag list width sidebar handle resize wide narrow booru layout breite tag-liste seitenleiste layout schmal breit",
         ["MediaTagListHeight"] = "tag list height top bottom resize höhe tag-liste oben unten",

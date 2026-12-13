@@ -75,6 +75,8 @@ internal static class BooruGalleryCatalog
         ("settings.limits.booruGalleryCacheMiB.hint", "How many MiB of loaded gallery images are kept in memory so paging back does not load them again. Nothing is stored on disk.", "So viele MiB geladener Galeriebilder bleiben im Arbeitsspeicher, damit das Zurückblättern sie nicht erneut lädt. Nichts wird auf der Festplatte gespeichert."),
         ("settings.limits.booruPreviewCacheMiB", "Booru search: thumbnail memory (MiB)", "Booru-Suche: Vorschauspeicher (MiB)"),
         ("settings.limits.booruPreviewCacheMiB.hint", "Shared memory limit for cached search thumbnails across sources and tabs. 0 keeps only the open page's previews.", "Gemeinsame Speichergrenze für zwischengespeicherte Suchvorschauen aller Quellen und Tabs. Bei 0 bleiben nur die Vorschauen der geöffneten Seite erhalten."),
+        ("settings.limits.booruDetailTagColumnsMinimumWidth", "Booru details – minimum width for two tag columns (DIP)", "Booru-Details – Mindestbreite für zwei Tag-Spalten (DIP)"),
+        ("settings.limits.booruDetailTagColumnsMinimumWidth.hint", "The tag area switches to two columns at this width.", "Ab dieser Breite zeigt der Tag-Bereich die Gruppen in zwei Spalten."),
         ("booru.gallery.sample.pixelLimit", "The larger version exceeds the limit of {0:N0} pixels.", "Die größere Fassung überschreitet die Grenze von {0:N0} Pixeln."),
         ("booru.gallery.sample.timeout", "The larger version did not arrive within {0} s.", "Die größere Fassung wurde nicht innerhalb von {0} s geliefert."),
         ("settings.limits.booruGalleryMaximumPixels", "Booru gallery: image pixel limit", "Booru-Galerie: maximale Pixelzahl"),
