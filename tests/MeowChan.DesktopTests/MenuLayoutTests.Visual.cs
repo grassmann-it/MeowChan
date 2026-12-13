@@ -31,16 +31,22 @@ public sealed partial class MenuIconLayoutTests
     public void AThreadTagsToggleRendersItsCatalogMaskAndThenTheCheckInTheSubmenu() => OnUi(() =>
     {
         Button anchor = new() { Content = "Menu" };
+        var choices = new ContextMenuBuilder().Check("thread.tags", false, () => { });
+        using var host = new ContextMenuHost(anchor, () =>
+            new ContextMenuBuilder().Submenu("tags", "Tags", choices.ToModel(), icon: "tag"));
         WithWindow(anchor, window =>
         {
-            var submenu = new ContextMenuBuilder().Check("thread.tags", false, () => { });
-            ContextMenu menu = new ContextMenuBuilder().Submenu("tags", "Tags", submenu.ToModel(), icon: "tag").Build()!;
-            menu.Open(anchor);
+            Assert.True(anchor.Focus(NavigationMethod.Tab));
+            SendMenuKey(anchor, Key.F10, KeyModifiers.Shift);
+            ContextMenu menu = Assert.IsType<ContextMenu>(host.OpenMenu);
             try
             {
-                Item(menu, "tags").IsSubMenuOpen = true;
+                MenuItem submenu = Item(menu, "tags");
+                Assert.True(submenu.Focus(NavigationMethod.Directional));
+                SendMenuKey(submenu, Key.Right);
+                Assert.True(submenu.IsSubMenuOpen);
                 ContextGestures.Settle(window);
-                MenuItem action = Item(Item(menu, "tags"), "thread.tags");
+                MenuItem action = Item(submenu, "thread.tags");
                 MenuStateChip chip = IconSlot(action);
                 AssertMask(action, Assert.IsType<Border>(chip.Content), "tag");
                 Assert.True(Part<Viewbox>(chip, "PART_ChoiceIcon").IsEffectivelyVisible);
@@ -48,7 +54,7 @@ public sealed partial class MenuIconLayoutTests
                 ContextGestures.Settle(window);
                 Assert.True(Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
             }
-            finally { menu.Close(); }
+            finally { host.Close(); }
         });
     });
 

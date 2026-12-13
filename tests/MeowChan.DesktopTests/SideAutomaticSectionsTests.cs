@@ -18,67 +18,74 @@ public sealed class SideAutomaticSectionsTests
     public void BodiesFitOnEitherSideInBothFormats(int width, int height, int dockWidth) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
-            foreach (bool left in new[] { false, true })
-            foreach (double aspect in new[] { 0.67, 1.65 })
-            foreach (int tagCount in new[] { 2, 120 })
-            foreach (bool longPost in new[] { false, true })
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Window window = new() { Width = width, Height = height };
+            window.Show();
+            try
             {
-                var (stage, picture, bar, sections) = CreateStage(aspect);
-                WrapPanel tags = new() { ItemSpacing = 6, LineSpacing = 6 };
-                for (int i = 0; i < tagCount; i++)
-                    tags.Children.Add(new Border { Width = 84, Height = 24 });
-                TextBlock post = new()
+                foreach (bool left in new[] { false, true })
+                foreach (double aspect in new[] { 0.67, 1.65 })
+                foreach (int tagCount in new[] { 2, 120 })
+                foreach (bool longPost in new[] { false, true })
                 {
-                    Text = longPost ? string.Concat(Enumerable.Repeat("Long text from the current post. ", 200)) : string.Empty,
-                    TextWrapping = TextWrapping.Wrap
-                };
-                StackPanel postBody = new() { Children = { new Border { Height = 32 }, post } };
-                MediaFactGrid file = new("AutoTestFacts");
-                file.Add("Größe", "11 MB");
-                file.Add("Abmessungen", "3508 × 4961");
-                sections[0].Present(() => tags);
-                sections[1].Present(() => postBody);
-                sections[2].Present(() => file);
-                stage.Width = dockWidth;
-                stage.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-                Grid window = new() { Children = { stage } };
-                ReaderMediaSidebarLayoutTests.Layout(window, new Size(width, height));
+                    var (stage, picture, bar, sections) = CreateStage(aspect);
+                    WrapPanel tags = new() { ItemSpacing = 6, LineSpacing = 6 };
+                    for (int i = 0; i < tagCount; i++)
+                        tags.Children.Add(new Border { Width = 84, Height = 24 });
+                    TextBlock post = new()
+                    {
+                        Text = longPost ? string.Concat(Enumerable.Repeat("Long text from the current post. ", 200)) : string.Empty,
+                        TextWrapping = TextWrapping.Wrap
+                    };
+                    StackPanel postBody = new() { Children = { new Border { Height = 32 }, post } };
+                    MediaFactGrid file = new("AutoTestFacts");
+                    file.Add("Größe", "11 MB");
+                    file.Add("Abmessungen", "3508 × 4961");
+                    sections[0].Present(() => tags);
+                    sections[1].Present(() => postBody);
+                    sections[2].Present(() => file);
+                    stage.Width = dockWidth;
+                    stage.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                    window.Content = new Grid { Children = { stage } };
+                    ContextGestures.Settle(window);
 
-                Assert.Equal(left ? 0 : width - dockWidth, stage.Bounds.X);
-                Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Top);
-                Assert.Equal(bar.Bounds.Bottom, stage.Sections.Bounds.Top);
-                var viewport = Assert.IsType<ScrollViewer>(stage.Sections.Children[0]);
-                Assert.True(viewport.Extent.Height <= viewport.Viewport.Height + 1);
-                if (longPost) Assert.False(sections[1].Expanded);
-                double previous = bar.Bounds.Bottom;
-                foreach (MediaInfoSection section in sections)
-                {
-                    Rect bounds = section.TranslatePoint(default, stage) is { } origin
-                        ? new Rect(origin, section.Bounds.Size) : throw new InvalidOperationException();
-                    Assert.True(bounds.Top >= previous - 1);
-                    Assert.True(bounds.Bottom <= height + 1);
-                    Assert.True(bounds.Right <= dockWidth + 1);
-                    Assert.True(section.Bounds.Height >= section.Header.Bounds.Height);
-                    if (section.Expanded) Assert.True(section.Bounds.Height > section.Header.Bounds.Height);
-                    previous = bounds.Bottom;
-                }
-                if (stage.Sections.Bounds.Height >= 160)
-                {
-                    Assert.True(sections[0].Expanded);
-                    if (tagCount == 120)
+                    Assert.Equal(left ? 0 : width - dockWidth, stage.Bounds.X);
+                    Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Top);
+                    Assert.Equal(bar.Bounds.Bottom, stage.Sections.Bounds.Top);
+                    var viewport = Assert.IsType<ScrollViewer>(stage.Sections.Children[0]);
+                    Assert.True(viewport.Extent.Height <= viewport.Viewport.Height + 1);
+                    if (longPost) Assert.False(sections[1].Expanded);
+                    double previous = bar.Bounds.Bottom;
+                    foreach (MediaInfoSection section in sections)
                     {
-                        var tagViewport = tags.FindAncestorOfType<ScrollViewer>()!;
-                        Assert.True(tagViewport.Bounds.Height >= 54);
-                        Assert.False(sections[1].Expanded);
-                        Assert.False(sections[2].Expanded);
+                        Rect bounds = section.TranslatePoint(default, stage) is { } origin
+                            ? new Rect(origin, section.Bounds.Size) : throw new InvalidOperationException();
+                        Assert.True(bounds.Top >= previous - 1);
+                        Assert.True(bounds.Bottom <= height + 1);
+                        Assert.True(bounds.Right <= dockWidth + 1);
+                        Assert.True(section.Bounds.Height >= section.Header.Bounds.Height);
+                        if (section.Expanded) Assert.True(section.Bounds.Height > section.Header.Bounds.Height);
+                        previous = bounds.Bottom;
                     }
-                    else if (!longPost && stage.Sections.Bounds.Height >= 260)
+                    if (stage.Sections.Bounds.Height >= 160)
                     {
-                        Assert.True(sections[1].Expanded);
-                        Assert.True(sections[2].Expanded);
+                        Assert.True(sections[0].Expanded);
+                        if (tagCount == 120)
+                        {
+                            var tagViewport = tags.FindAncestorOfType<ScrollViewer>()!;
+                            Assert.True(tagViewport.Bounds.Height >= 54);
+                            Assert.False(sections[1].Expanded);
+                            Assert.False(sections[2].Expanded);
+                        }
+                        else if (!longPost && stage.Sections.Bounds.Height >= 260)
+                        {
+                            Assert.True(sections[1].Expanded);
+                            Assert.True(sections[2].Expanded);
+                        }
                     }
                 }
             }
+            finally { window.Close(); }
         });
 
     [Fact]
