@@ -46,23 +46,23 @@ public partial class MainWindow
 
     private void InitializeInspectorPosts()
     {
+        InspectorPostFilterBar.Settings = _config.DownloadsPostsLayout;
         InspectorPostsAll.Click += (_, _) => SetInspectorPostMediaFilter(false);
         InspectorPostsWithMedia.Click += (_, _) => SetInspectorPostMediaFilter(true);
+        InspectorPostsFilterGroup.KeyDown += OnInspectorPostFilterKeyDown;
         InspectorPostsSearch.QueryChanged += (_, _) => ApplyInspectorPostRows(_inspectorPostResult, null);
-        foreach (Button button in new[] { InspectorPostsReader, InspectorPostFooterReader })
-            button.Click += (_, _) =>
-            {
-                if (_inspectorPostResult is not { } result) return;
-                string? post = (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id ?? result.Projection.Opening?.Row.Id;
-                if (post != null) OpenActions.Start(() => OpenInspectorPostAsync(post, button), "inspector.read-post");
-            };
-        foreach (Button button in new[] { InspectorPostsGallery, InspectorPostFooterGallery })
-            button.Click += (_, _) =>
-            {
-                if (_inspectorPostResult is not { } result) return;
-                OpenActions.Start(() => OpenGalleryAsync(result.Stamp.Capture.Thread, origin: button,
-                    stillRequested: () => ReferenceEquals(result, _inspectorPostResult)), "inspector.gallery");
-            };
+        InspectorPostsReader.Click += (_, _) =>
+        {
+            if (_inspectorPostResult is not { } result) return;
+            string? post = (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id ?? result.Projection.Opening?.Row.Id;
+            if (post != null) OpenActions.Start(() => OpenInspectorPostAsync(post, InspectorPostsReader), "inspector.read-post");
+        };
+        InspectorPostsGallery.Click += (_, _) =>
+        {
+            if (_inspectorPostResult is not { } result) return;
+            OpenActions.Start(() => OpenGalleryAsync(result.Stamp.Capture.Thread, origin: InspectorPostsGallery,
+                stillRequested: () => ReferenceEquals(result, _inspectorPostResult)), "inspector.gallery");
+        };
         InspectorPostCount.Minimum = Config.InspectorPostLimitMinimum;
         InspectorPostCount.Maximum = Config.InspectorPostLimitMaximum;
         InspectorRecentList.OpenRequested += (post, origin) =>
@@ -110,10 +110,48 @@ public partial class MainWindow
     {
         AutomationProperties.SetName(InspectorRecentList, Texts.T("detail.recentPosts"));
         InspectorRecentList.LocalizeActions();
-        InspectorPostsSearch.PlaceholderText = Texts.T("archive.search");
-        IconButtons.Apply(InspectorPostsReader, "book-open", Texts.T("detail.openRecentPost"));
-        IconButtons.Apply(InspectorPostsGallery, "image", Texts.T("detail.infoOpenGallery"));
+        AutomationProperties.SetName(InspectorPostsFilterGroup, Texts.T("detail.postFilter.group"));
+        InspectorPostsSearch.PlaceholderText = Texts.T("detail.postFilter.searchPlaceholder");
+        InspectorPostFilterBar.ConfigureActionButton(InspectorPostsReader, "book-open",
+            Texts.T("detail.postFilter.reader"), Texts.T("detail.openRecentPost"));
+        InspectorPostFilterBar.ConfigureActionButton(InspectorPostsGallery, "image",
+            Texts.T("detail.postFilter.gallery"), Texts.T("detail.infoOpenGallery"));
+        UpdateInspectorPostFilterSegments(_inspectorPostAllCount, _inspectorPostMediaCount);
+        InspectorPostFilterBar.InvalidateMeasure();
         SetInspectorPostNotice(_inspectorPostNoticeKey);
+    }
+
+    private int _inspectorPostAllCount;
+    private int _inspectorPostMediaCount;
+
+    private void OnInspectorPostFilterKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None) return;
+        bool? target = e.Key switch
+        {
+            Key.Left or Key.Up or Key.Right or Key.Down => !_config.InspectorPostsWithMedia,
+            Key.Home => false,
+            Key.End => true,
+            _ => null
+        };
+        if (target is not { } withMedia) return;
+        e.Handled = true;
+        SetInspectorPostMediaFilter(withMedia);
+        (withMedia ? InspectorPostsWithMedia : InspectorPostsAll).Focus(NavigationMethod.Directional);
+    }
+
+    private void UpdateInspectorPostFilterSegments(int allCount, int mediaCount)
+    {
+        _inspectorPostAllCount = allCount;
+        _inspectorPostMediaCount = mediaCount;
+        bool withMedia = _config.InspectorPostsWithMedia;
+        InspectorPostFilterBar.ConfigureSegment(InspectorPostsAll,
+            Texts.T("detail.postFilter.allLabel"), allCount,
+            Texts.T("detail.postFilter.all", allCount), !withMedia);
+        InspectorPostFilterBar.ConfigureSegment(InspectorPostsWithMedia,
+            Texts.T("detail.postFilter.withMediaLabel"), mediaCount,
+            Texts.T("detail.postFilter.withMedia", mediaCount), withMedia);
+        InspectorPostFilterBar.InvalidateMeasure();
     }
 
     private bool InspectorHidesMedia => _archivePage?.ReaderView.HideMedia == true;
@@ -330,6 +368,7 @@ public partial class MainWindow
     private void ApplyInspectorPosts(InspectorPostRead? result, ReaderSpoilerMode spoilers)
     {
         InspectorOpeningPost? opening = result?.Projection.Opening;
+        InspectorPostFilterBar.Settings = _config.DownloadsPostsLayout;
         InspectorRecentList.SetSpoilerMode(spoilers);
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
@@ -378,18 +417,23 @@ public partial class MainWindow
             return index >= 0 && result.Thread.Posts[index].Attachments?.Any(ThreadMediaPositions.Includes) == true;
         }
 
-        InspectorPostsAll.IsChecked = !withMedia;
-        InspectorPostsWithMedia.IsChecked = withMedia;
-        InspectorPostsAll.Content = Texts.T("detail.postFilter.all", posts?.Count ?? 0);
-        InspectorPostsWithMedia.Content = Texts.T("detail.postFilter.withMedia", posts?.Count(HasMedia) ?? 0);
         string query = InspectorPostsSearch.Text?.Trim() ?? string.Empty;
-        if (posts != null && (withMedia || query.Length > 0))
-            posts = posts.Where(post => (!withMedia || HasMedia(post)) && (query.Length == 0
-                || post.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || post.ExpandedText.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || post.Subject?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true)).ToArray();
-        InspectorRecentList.SetPosts(posts, opening?.Row.Id, restore);
+        IReadOnlyList<InspectorRecentPost>? searched = posts;
+        if (searched != null && query.Length > 0)
+            searched = searched.Where(post => MatchesInspectorPostQuery(post, query)).ToArray();
+
+        UpdateInspectorPostFilterSegments(searched?.Count ?? 0, searched?.Count(HasMedia) ?? 0);
+
+        IReadOnlyList<InspectorRecentPost>? visible = searched != null && withMedia
+            ? searched.Where(HasMedia).ToArray() : searched;
+        InspectorRecentList.SetPosts(visible, opening?.Row.Id, restore);
     }
+
+    internal static bool MatchesInspectorPostQuery(InspectorRecentPost post, string query) =>
+        post.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || post.ExpandedText.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+        || post.Subject?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true
+        || post.SummaryAuthor?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true;
 
     internal static bool ShouldShowInspectorPostSubject(string? subject, string? headerTitle) =>
         !string.IsNullOrWhiteSpace(subject)
@@ -473,6 +517,7 @@ public partial class MainWindow
         _inspectorPostResult = null;
         _inspectorRequestedPostMedia = null;
         InspectorRecentPosts.IsVisible = false;
+        UpdateInspectorPostFilterSegments(0, 0);
         InspectorRecentList.SetPosts(null);
         (InspectorRecentList.Scroll as ScrollViewer)?.ScrollToHome();
         SetInspectorPostNotice(null);
