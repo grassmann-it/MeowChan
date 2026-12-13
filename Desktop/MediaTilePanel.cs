@@ -87,7 +87,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         int minimum = MinimumGridPictureWidth, int maximum = int.MaxValue)
     {
         int most = Math.Max(1, (int)Math.Floor(width / (Math.Max(minimum, MinimumGridPictureWidth) + gap)));
-        int fewest = Math.Min(most, Math.Max(1, (int)Math.Ceiling(width / ((double)maximum + gap))));
+        int fewest = Math.Min(most, Math.Max(Math.Min(2, most), (int)Math.Ceiling(width / ((double)maximum + gap))));
         int preferred = (int)Math.Round(width / target, MidpointRounding.AwayFromZero);
         int columns = Math.Clamp(preferred, fewest, most);
         return (columns, width / columns);

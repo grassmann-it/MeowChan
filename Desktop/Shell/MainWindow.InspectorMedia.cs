@@ -85,7 +85,7 @@ public partial class MainWindow
         InspectorMediaGrid.FitCellsToViewport(_config.InspectorTileMinimumEdge, _config.InspectorTileMaximumEdge);
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.PreviewAllowed = entry => InspectorPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
-        InspectorMediaGrid.IsFavorite = entry => !_isClosing && _session.IsFavorite(entry);
+        InspectorMediaGrid.ReadTileBadges = InspectorTileBadges;
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorMediaGrid.OpenRequested = (entry, origin) => RunInspectorTileActionAsync(InspectorPreviewAction.Gallery, entry, origin);
         InspectorMediaGrid.ActionRequested += (action, entry, origin) =>
@@ -149,6 +149,16 @@ public partial class MainWindow
                 Child = new TileLoadingSkeleton { Delay = TimeSpan.Zero, IsLoading = true }
             };
         });
+    }
+
+    private MediaBadgeState InspectorTileBadges(GalleryEntry entry)
+    {
+        if (_isClosing) return default;
+        var key = MeowChan.Favorites.FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        var (_, color) = PublishedSectionLabel(key);
+        int? tags = MeowChan.Tags.MediaTagSubjects.Of(entry) is { } subject
+            ? _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Count : null;
+        return new MediaBadgeState(Favorite: _session.IsFavorite(entry), TagCount: tags, Label: color);
     }
 
     private void LocalizeInspectorMedia()

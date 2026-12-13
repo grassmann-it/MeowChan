@@ -263,13 +263,14 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
         MediaBadgeView badges = new() { Options = options };
         Border check = new() { Width = 16, Height = 16, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
         LetterboxPanel panel = new() { Width = 170, Height = 125, Aspect = aspect, Tile = slotMarks, Children = { new Image(), badges, check } };
+        panel.SetValue(SlotImage.CropProperty, false);
         badges.Apply(new MediaBadgeState(Favorite: true, Kind: MediaBadgeKind.Video, Missing: true), new Size(1, 1));
         panel.Measure(new Size(170, 125)); panel.Arrange(new Rect(0, 0, 170, 125));
         return (badges.Bounds, check.Bounds, badges.Plan, badges.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark).Bounds);
     }
 
     [Fact]
-    public void ArchiveGridTileChecksAndBadgesFollowThePicture()
+    public void ArchiveGridTileChecksAndBadgesStayOnTheImageFieldInFitMode()
     {
         Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.ArchiveTile.Anchor);
         Assert.Equal(MediaBadgeOptions.Archive with { Tile = true }, MediaBadgeOptions.ArchiveTile);
@@ -281,14 +282,13 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
         foreach (var tile in new[] { portrait, landscape, wide })
         {
             Assert.Equal(new Rect(0, 0, 170, 125), tile.Badges);   // the view lies on the whole slot
-            Assert.InRange(tile.Check.Right, 126, 170);
+            Assert.Equal(170, tile.Check.Right);
+            Assert.All(Chips(tile.Plan), badge => Assert.True(tile.Badges.Contains(badge.Bounds)));
             Assert.Equal(85, tile.Play.Center.X, 1);               // the play mark is centred on the picture
             Assert.Equal(62.5, tile.Play.Center.Y, 1);
         }
-        Assert.Equal(127, portrait.Check.Right, 0);
-        Assert.Equal(170, landscape.Check.Right);
-        Assert.NotEqual(Chips(portrait.Plan), Chips(landscape.Plan));
-        Assert.NotEqual(Chips(portrait.Plan), Chips(wide.Plan));
+        Assert.Equal(Chips(portrait.Plan), Chips(landscape.Plan));
+        Assert.Equal(Chips(portrait.Plan), Chips(wide.Plan));
         // The thread list and reader keep the old picture hugging: the view is as large as the letterboxed picture.
         var hugging = Lay(2d / 3, MediaBadgeOptions.Archive, false);
         Assert.True(hugging.Badges.Width < 100 && hugging.Badges.Height == 125);
@@ -333,7 +333,7 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
             {
                 ArchiveMediaTileView.SetTileSize(container, size);
                 window.UpdateLayout();
-                Assert.Equal(ArchiveTileMetrics.For(size).PreviewHeight, tile.Badges.Bounds.Height);
+                Assert.InRange(Math.Abs(tile.Badges.Bounds.Height - tile.Badges.Bounds.Width / 1.5), 0, 1);
                 missing = Assert.Single(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
                 Assert.True(check.Bounds.Right < missing.Bounds.Left);
             }

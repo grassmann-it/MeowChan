@@ -198,13 +198,13 @@ public sealed class TileSizeTests : IDisposable
     // ---- the archive tile at every size --------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheMediumArchiveTileIsTheTileAsItAlwaysWas()
+    public void TheMediumArchiveTileFitsAThreeByTwoImageWithinItsGap()
     {
         ArchiveTileAppearance medium = ArchiveTileMetrics.For(MediaTileSize.Medium);
-        Assert.Equal(MediaTilePanel.CellWidth, medium.CellWidth);
-        Assert.Equal(MediaTilePanel.CellHeight, medium.CellHeight);
-        Assert.Equal(125, medium.PreviewHeight);
-        Assert.Equal(170, medium.PictureWidth);
+        Assert.Equal(MediaTileMetrics.MediumCellWidth, medium.CellWidth);
+        Assert.Equal(192, medium.PictureWidth);
+        Assert.Equal(128, medium.PreviewHeight);
+        Assert.Equal(ArchiveTileMetrics.BelowPreview, medium.CellHeight - medium.PreviewHeight);
         Assert.Equal(medium, ArchiveTileMetrics.Standard);
     }
 
@@ -220,9 +220,9 @@ public sealed class TileSizeTests : IDisposable
         Assert.Equal(MediaTileMetrics.For(MediaTileSize.Large, MediaTileCaption.All).CellWidth, large.CellWidth);
         foreach (ArchiveTileAppearance size in new[] { small, medium, large })
         {
-            // Margins (2 x 8 dip) and the picture slot fit the cell; the rows under the slot keep their room at every size.
-            Assert.True(size.PictureWidth + 16 <= size.CellWidth);
-            Assert.True(size.PreviewHeight + 16 < size.CellHeight);
+            Assert.Equal(size.CellWidth - 8, size.PictureWidth);
+            Assert.Equal(1.5, size.PictureWidth / size.PreviewHeight, 6);
+            Assert.True(size.PreviewHeight + 8 < size.CellHeight);
             Assert.Equal(ArchiveTileMetrics.BelowPreview, size.CellHeight - size.PreviewHeight);
         }
     }

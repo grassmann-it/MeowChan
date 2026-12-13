@@ -184,6 +184,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
     internal Func<GalleryEntry, bool>? IsFavorite { get; set; }
+    internal Func<GalleryEntry, MediaBadgeState>? ReadTileBadges { get; set; }
 
     internal bool AllowsLargePreview => _allowsLargePreview?.Invoke() == true;
 
@@ -822,7 +823,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 tile.Children.Add(_newBadge);
                 SizeChanged += (_, _) => RefreshBadge();
             }
-            if (owner.IsFavorite != null)
+            if (owner.IsFavorite != null || owner.ReadTileBadges != null)
             {
                 _favoriteBadge = new() { Name = "InspectorMediaTileFavorite" };
                 tile.Children.Add(_favoriteBadge);
@@ -1064,9 +1065,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         internal void RefreshFavoriteBadge()
         {
             if (_favoriteBadge == null) return;
-            bool favorite = _previewEntry is { } entry && _owner.PreviewAllowed?.Invoke(entry) != false
-                && _owner.IsFavorite?.Invoke(entry) == true;
-            _favoriteBadge.Apply(new MediaBadgeState(Favorite: favorite), PictureSize, Bounds.Size, MediaBadgeOptions.ArchiveTile);
+            MediaBadgeState state = default;
+            if (_previewEntry is { } entry && _owner.PreviewAllowed?.Invoke(entry) != false
+                && _localPreview?.IsPictureExposed != false)
+                state = _owner.ReadTileBadges?.Invoke(entry) ?? new MediaBadgeState(Favorite: _owner.IsFavorite?.Invoke(entry) == true);
+            _favoriteBadge.Apply(state, PictureSize, Bounds.Size, MediaBadgeOptions.ArchiveTile);
         }
 
         internal void Refresh(bool preservePreview = false)

@@ -68,7 +68,7 @@ public sealed class ReaderMediaLayoutSwitchTests
                 panel.Measure(new Size(360, 420));
                 Assert.Equal(2, panel.Columns);
                 Assert.Equal(180d, panel.ItemWidth);
-                Assert.Equal(ArchiveTileMetrics.For(size).CellHeight, panel.ItemHeight);
+                Assert.Equal(MediaTileMetrics.ImageHeight(172) + ArchiveTileMetrics.BelowPreview, panel.ItemHeight, 6);
             }
         }));
     }

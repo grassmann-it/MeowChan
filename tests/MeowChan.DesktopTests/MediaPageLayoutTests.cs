@@ -266,8 +266,8 @@ public sealed class MediaPageLayoutTests : IDisposable
         // UIX-13: half of the 8-DIP gap on each side; the filling grid turns this into an exact 8-DIP visual gap.
         Assert.Equal((200d, 174d, 128d), (standard.CellWidth, standard.CellHeight, standard.PreviewHeight));
         Assert.Equal(MediaLibraryTileView.TileHeight, standard.CellHeight);
-        Assert.Equal(MediaTilePanel.CellWidth, standard.CellWidth);
-        Assert.Equal(182d, standard.PictureWidth);
+        Assert.Equal(192d, standard.PictureWidth);
+        Assert.Equal(1.5, standard.PictureWidth / standard.PreviewHeight);
         Assert.Equal(8d, standard.Gap);
     }
 
