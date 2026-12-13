@@ -125,7 +125,7 @@ discarded-task	Desktop/GalleryVideoPlayer.cs	12
 discarded-task	Desktop/GalleryViewer.Cards.cs	2
 discarded-task	Desktop/GalleryViewer.Gif.cs	1
 discarded-task	Desktop/GalleryViewer.Playback.cs	2
-discarded-task	Desktop/GalleryViewer.TaggingMode.cs	8
+discarded-task	Desktop/GalleryViewer.TaggingMode.cs	7
 discarded-task	Desktop/GalleryViewer.ViewTransform.cs	4
 discarded-task	Desktop/GalleryViewer.cs	10
 discarded-task	Desktop/LatestUiWork.cs	1
@@ -135,14 +135,13 @@ discarded-task	Desktop/Motion/OsMotionSignal.cs	1
 discarded-task	Desktop/NativeTransferPreviewSession.cs	1
 discarded-task	Desktop/ReaderInlineVideoSlot.cs	3
 discarded-task	Desktop/Shell/MainWindow.ArchiveHint.cs	1
-discarded-task	Desktop/Shell/MainWindow.Columns.cs	1
 discarded-task	Desktop/Shell/MainWindow.FolderSources.cs	1
 discarded-task	Desktop/Shell/MainWindow.Gallery.cs	1
 discarded-task	Desktop/Shell/MainWindow.GalleryActions.cs	13
 discarded-task	Desktop/Shell/MainWindow.GalleryPreferences.cs	1
 discarded-task	Desktop/Shell/MainWindow.GalleryTags.cs	2
 discarded-task	Desktop/Shell/MainWindow.GalleryWheel.cs	1
-discarded-task	Desktop/Shell/MainWindow.MacMenu.cs	2
+discarded-task	Desktop/Shell/MainWindow.MacMenu.cs	1
 discarded-task	Desktop/Shell/MainWindow.ManualImport.cs	2
 discarded-task	Desktop/Shell/MainWindow.Navigation.cs	5
 discarded-task	Desktop/Shell/MainWindow.NotificationMenu.cs	1
@@ -154,7 +153,7 @@ discarded-task	Desktop/Shell/MainWindow.Resume.cs	8
 discarded-task	Desktop/Shell/MainWindow.Shortcuts.cs	3
 discarded-task	Desktop/Shell/MainWindow.Status.cs	1
 discarded-task	Desktop/Shell/MainWindow.TagQueue.cs	1
-discarded-task	Desktop/Shell/MainWindow.TaggingPage.cs	4
+discarded-task	Desktop/Shell/MainWindow.TaggingPage.cs	3
 discarded-task	Desktop/Shell/MainWindow.ViewPreferences.cs	1
 discarded-task	Desktop/Shell/MainWindow.WorkViewMenu.cs	3
 discarded-task	Desktop/Shell/MainWindow.WorkViewNotice.cs	1
@@ -162,7 +161,7 @@ discarded-task	Desktop/Views/Archive/ArchivePage.ChipMenu.cs	2
 discarded-task	Desktop/Views/Archive/ArchivePage.ExternalLinks.cs	2
 discarded-task	Desktop/Views/Archive/ArchivePage.FilenameSearch.cs	1
 discarded-task	Desktop/Views/Archive/ArchivePage.Gallery.cs	1
-discarded-task	Desktop/Views/Archive/ArchivePage.InlineVideo.cs	5
+discarded-task	Desktop/Views/Archive/ArchivePage.InlineVideo.cs	4
 discarded-task	Desktop/Views/Archive/ArchivePage.Live.cs	3
 discarded-task	Desktop/Views/Archive/ArchivePage.MediaActivation.cs	2
 discarded-task	Desktop/Views/Archive/ArchivePage.MediaCommands.cs	1
@@ -200,8 +199,7 @@ discarded-task	Desktop/Views/Media/FolderVersionNotice.cs	1
 discarded-task	Desktop/Views/Media/MediaPage.BooruMode.cs	2
 discarded-task	Desktop/Views/Media/MediaPage.FilterChips.cs	4
 discarded-task	Desktop/Views/Media/MediaPage.FolderVersions.cs	1
-discarded-task	Desktop/Views/Media/MediaPage.Layout.cs	1
-discarded-task	Desktop/Views/Media/MediaPage.Panel.cs	2
+discarded-task	Desktop/Views/Media/MediaPage.Panel.cs	1
 discarded-task	Desktop/Views/Media/MediaPage.Queue.cs	1
 discarded-task	Desktop/Views/Media/MediaPage.TileAffordances.cs	1
 discarded-task	Desktop/Views/Plugins/PluginMultiApproval.cs	1
@@ -219,5 +217,4 @@ discarded-task	Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs	2
 discarded-task	Desktop/Views/Sources/FolderSourceDialog.cs	1
 discarded-task	Desktop/Views/Statistics/StatisticsPage.RowMenu.cs	3
 discarded-task	Desktop/Views/Tagging/TaggingPage.Commands.cs	1
-discarded-task	Desktop/Views/Tagging/TaggingQueueController.cs	1
 discarded-task	Desktop/Views/Tagging/TaggingThumbnail.cs	2

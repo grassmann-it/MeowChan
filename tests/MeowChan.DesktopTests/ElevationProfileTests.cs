@@ -31,7 +31,7 @@ public sealed class ElevationProfileTests
     [InlineData(ElevationProfile.Flat)]
     [InlineData(ElevationProfile.Subtle)]
     [InlineData(ElevationProfile.Standard)]
-    public void EveryPopupShadowKeyFollowsTheProfileInBothVariants(ElevationProfile profile)
+    public void EveryPopupShadowKeyFollowsTheProfileInBothVariants(ElevationProfile profile) => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -64,10 +64,10 @@ public sealed class ElevationProfileTests
                 Assert.True(dock[0].Blur < expected[0].Blur && expected[0].Blur < dialog[0].Blur);
             }
         }
-    }
+    });
 
     [Fact]
-    public void ProfilesDifferAndSubtleIsLighterThanStandard()
+    public void ProfilesDifferAndSubtleIsLighterThanStandard() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -84,10 +84,10 @@ public sealed class ElevationProfileTests
         Assert.NotEqual(seen[ElevationProfile.Subtle], seen[ElevationProfile.Standard]);
         Assert.True(seen[ElevationProfile.Subtle][0].Blur < seen[ElevationProfile.Standard][0].Blur);
         Assert.Equal(BoxShadows.Parse("0 8 24 0 #66000000"), seen[ElevationProfile.Standard]);
-    }
+    });
 
     [Fact]
-    public void ChangingOnlyTheProfileRepublishesTheShadowsAndHighContrastForcesFlat()
+    public void ChangingOnlyTheProfileRepublishesTheShadowsAndHighContrastForcesFlat() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -104,7 +104,7 @@ public sealed class ElevationProfileTests
             new SystemDesignSignals(HighContrast: true), out _));
         foreach (string key in ThemePalette.ShadowKeys)
             Assert.Equal(0, Shadow(resources, key, ThemeVariant.Light).Count);
-    }
+    });
 
     [Fact]
     public void ThePublishedPaletteKeepsItsBuiltInShadowValuesUntilTheTokensAreWritten()
@@ -290,7 +290,7 @@ public sealed class ElevationProfileTests
     [InlineData(ElevationProfile.Standard, true, false)]
     [InlineData(ElevationProfile.Standard, true, true)]
     public void EachSurfaceFollowsItsElevationProfileGlowSettingAndHighContrast(
-        ElevationProfile profile, bool glowEnabled, bool highContrast)
+        ElevationProfile profile, bool glowEnabled, bool highContrast) => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         ThemeRuntimeHost host = NewHost(resources);
@@ -326,7 +326,7 @@ public sealed class ElevationProfileTests
         foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
             foreach (string key in ThemePalette.PopupShadowKeys.Append(DesignTokenKeys.ElevationE4Shadow))
                 Assert.Equal(profile != ElevationProfile.Flat && !highContrast, Shadow(resources, key, variant).Count > 0);
-    }
+    });
 
     private static string[] StyleTargets(ShadowUse use) =>
         use.Target.Parent is { } style && style.Name == A + "Style"

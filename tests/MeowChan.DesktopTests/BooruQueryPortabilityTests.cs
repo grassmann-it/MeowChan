@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -62,8 +63,8 @@ public sealed class BooruQueryPortabilityTests
                 Border hit = SidePanelDesignTests.ById<Border>(view, "BooruResult:101");
                 ContextGestures.MenuKey(hit);
                 ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
-                MenuItem[] choices = menu.Items.OfType<MenuItem>().Where(item =>
-                    AutomationProperties.GetAutomationId(item) == BooruWorkbenchView.MenuSearchOtherSource).ToArray();
+                MenuItem[] choices = MediaMenuBuilder.MenuItems(menu).Where(item =>
+                    AutomationProperties.GetAutomationId(item) == BooruWorkbenchView.OtherSourceMenuId(destination)).ToArray();
                 Assert.Empty(destination.Searches);
                 if (!destinationActive)
                 {
@@ -71,8 +72,7 @@ public sealed class BooruQueryPortabilityTests
                     return;
                 }
 
-                MenuItem choice = Assert.Single(Assert.Single(choices).Items.OfType<MenuItem>());
-                Assert.Equal(BooruWorkbenchView.OtherSourceMenuId(destination), AutomationProperties.GetAutomationId(choice));
+                MenuItem choice = Assert.Single(choices);
                 Assert.NotNull(choice.Command);
                 choice.Command.Execute(null);
                 BooruComponentDispatcher.WaitUntil(() => model.Search.View.Status == BooruSearchStatus.Results
