@@ -93,7 +93,7 @@ internal sealed partial class BooruMediaSidebar
     internal SearchBox TagFilter { get; } = new()
     {
         Name = "BooruMediaTagFilter",
-        Debounce = TimeSpan.FromMilliseconds(Config.BooruDetailFilterDelayMsDefault), Height = WorkspaceMetrics.InputHeight
+        Debounce = TimeSpan.FromMilliseconds(Config.BooruDetailFilterDelayMsDefault), Height = 28, MinHeight = 28
     };
     internal ContentControl Tags { get; } = SectionContent("BooruMediaTags");
     internal ScrollViewer ContentScroll => _contentScroll;
@@ -394,7 +394,10 @@ internal sealed partial class BooruMediaSidebar
             Thickness filterMargin = inline ? new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space12, WorkspaceMetrics.Space4)
                 : new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4, WorkspaceMetrics.Space12, 0);
             if (_filter.Margin != filterMargin) _filter.Margin = filterMargin;
-            _filter.Measure(new Size(Math.Max(0, availableSize.Width - _inlineHeadingWidth), availableSize.Height));
+            double fieldWidth = inline ? Math.Min(Math.Max(0, availableSize.Width - _inlineHeadingWidth), _inputMinimumWidth + filterMargin.Right)
+                : availableSize.Width;
+            if (double.IsFinite(fieldWidth)) _filter.Width = Math.Max(0, fieldWidth - filterMargin.Left - filterMargin.Right);
+            _filter.Measure(new Size(fieldWidth, availableSize.Height));
             double filterHeight = _filter.IsVisible ? _filter.DesiredSize.Height : 0;
             double filterWidth = _filter.IsVisible ? _filter.DesiredSize.Width : 0;
             double height = inline ? Math.Max(_heading.DesiredSize.Height, filterHeight)
@@ -410,7 +413,8 @@ internal sealed partial class BooruMediaSidebar
             _heading.Arrange(new Rect(0, 0, headingWidth, height));
             if (_filter.IsVisible)
             {
-                double filterLeft = inline ? headingWidth : 0;
+                double filterWidth = Math.Min(finalSize.Width, _filter.DesiredSize.Width);
+                double filterLeft = inline ? Math.Max(headingWidth, finalSize.Width - filterWidth) : 0;
                 _filter.Arrange(new Rect(filterLeft, inline ? 0 : height,
                     Math.Max(0, finalSize.Width - filterLeft), _filter.DesiredSize.Height));
             }

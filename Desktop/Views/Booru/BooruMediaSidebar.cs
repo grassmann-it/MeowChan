@@ -395,7 +395,13 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         };
         AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
         DockPanel.SetDock(dot, Dock.Left);
-        return new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dot, value } };
+        return new Border
+        {
+            Name = "BooruMediaRatingPill", Padding = new Thickness(8, 0), MinHeight = 22,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Pill"),
+            Child = new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dot, value } }
+        };
     }
 
     /// <summary>The stage of the gallery reports its picture and sample here; the panel shows them under "Shown" (it has no picture of its own there).</summary>

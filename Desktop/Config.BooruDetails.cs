@@ -10,9 +10,9 @@ public partial class Config
     public int BooruDetailFilterThreshold { get; set; } = BooruDetailFilterThresholdDefault;
     internal const int BooruDetailFilterThresholdDefault = 60;
     public int BooruDetailFilterInlineWidth { get; set; } = BooruDetailFilterInlineWidthDefault;
-    internal const int BooruDetailFilterInlineWidthDefault = 320;
+    internal const int BooruDetailFilterInlineWidthDefault = 420;
     public int BooruDetailFilterMinimumWidth { get; set; } = BooruDetailFilterMinimumWidthDefault;
-    internal const int BooruDetailFilterMinimumWidthDefault = 140;
+    internal const int BooruDetailFilterMinimumWidthDefault = 224;
     public int BooruDetailFilterDelayMs { get; set; } = BooruDetailFilterDelayMsDefault;
     internal const int BooruDetailFilterDelayMsDefault = 150;
     public int BooruDetailMainTagLimit { get; set; } = BooruDetailMainTagLimitDefault;
