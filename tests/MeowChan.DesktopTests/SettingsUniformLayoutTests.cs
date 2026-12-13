@@ -231,23 +231,24 @@ public sealed class SettingsUniformLayoutTests
     }
 
     [Fact]
-    public void EveryGroupHeaderHasASubheadingAndItsSubtleGroupResetButton()
+    public void EachLimitsTopicContainsItsOwnReset()
     {
-        XElement[] groupHeaders = Markup().Descendants().Where(e => HasClass(e, "settings-group-header")).ToArray();
-        Assert.Equal(9, groupHeaders.Length);
-        foreach (XElement header in groupHeaders)
+        (string Topic, string Reset)[] expected =
+        [
+            ("catalogs", "limits-catalogs"), ("lists", "limits-lists"), ("previews", "limits-previews"),
+            ("mascotLimits", "limits-mascot"), ("import", "limits-import"), ("folderLimits", "limits-folder-sources"),
+            ("archiveIndex", "limits-archive-index"), ("localTagger", "limits-local-tagger"), ("quickTag", "limits-quick-tag")
+        ];
+        foreach (var (topic, resetId) in expected)
         {
-            Assert.Equal("Grid", header.Name.LocalName);
-            Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
-            XElement[] parts = header.Elements().ToArray();
-            Assert.Equal(2, parts.Length);
-            Assert.Equal("TextBlock", parts[0].Name.LocalName);
-            Assert.True(HasClass(parts[0], "settings-subheading"));
-            XElement reset = parts[1];
-            Assert.Equal("Button", reset.Name.LocalName);
-            Assert.EndsWith("GroupResetButton", Name(reset), StringComparison.Ordinal);
-            Assert.Equal("1", (string?)reset.Attribute("Grid.Column"));
-            Assert.Contains("subtle", ((string?)reset.Attribute("Classes") ?? "").Split(' '));
+            XElement group = Assert.Single(Named("SettingsLimitsBody").Descendants(),
+                node => (string?)node.Attribute("Tag") == "settings.topic." + topic);
+            Assert.Equal("Expander", group.Name.LocalName);
+            Assert.NotEqual("True", (string?)group.Attribute("IsExpanded"));
+            XElement button = Assert.Single(group.Descendants(),
+                node => (string?)node.Attribute("Tag") == "settings.group-reset." + resetId);
+            Assert.EndsWith("GroupResetButton", Name(button), StringComparison.Ordinal);
+            Assert.True(HasClass(button, "subtle"));
         }
     }
 

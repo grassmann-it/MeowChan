@@ -264,5 +264,6 @@ public partial class SettingsEditor
             slot.HadError = error;
         }
         RefreshGroupHeaders();
+        RefreshTopicSummaries();
     }
 }

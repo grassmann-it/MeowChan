@@ -851,7 +851,8 @@ public partial class SettingsEditor
         {
             // The media folder list is a live view of the host (names, paths, counts), not a setting: its heading is the entry.
             if (child.Name is "MediaFoldersHost" or "FooterLayoutHost") continue;
-            if (child == MarketplaceSettingsRow && !_marketplaceEnabled) continue;
+            if ((child == MarketplaceSettingsRow || child == SettingsMarketplaceTopic) && !_marketplaceEnabled) continue;
+            if (child == SettingsDanbooruAgentTopic && !child.IsVisible) continue;
             if (child == SettingsLocalTaggerLimits && !_localTaggerEnabled) continue;
             if (child == MinimizeToTrayRow && !_showMinimizeToTray) continue;
             if (child is Grid actions && actions.Classes.Contains("settings-expander-actions"))
@@ -877,10 +878,10 @@ public partial class SettingsEditor
             }
             if (child is Expander topic && topic.Content is Panel topicBody && _settingsTopics.TryGetValue(topic, out var registration))
             {
-                string title = TopicTitle(registration);
+                string title = TopicTitle(topic, registration);
                 var path = expanders.Append(topic).ToArray();
                 var entry = new SearchEntryBuilder { Element = topic, CategoryId = categoryId, Group = group,
-                    Label = title, Key = registration.Id, Expanders = path };
+                    Label = title, Key = registration.Id == "settings.topic.folderLimits" ? "FolderSourceLimits" : registration.Id, Expanders = path };
                 output.Add(entry);
                 ScanFlow(topicBody.Children, categoryId, pageTitle, pageTitle + Texts.BreadcrumbSeparator + title,
                     path, output, pageRoot: false, entry);
@@ -966,6 +967,8 @@ public partial class SettingsEditor
         if (node is Control control)
         {
             if (IsSettingInput(control)) inputs.Add(control);
+            if (control is HelpButton help && help.Resolve() is { } content)
+                foreach (string paragraph in content.Paragraphs) texts.Add(new TextBlock { Text = paragraph });
             if (control is TextBlock block && !IsStatusText(block) && !string.IsNullOrWhiteSpace(block.Text))
                 texts.Add(block);
             if (firstContentString == null && control is ContentControl content && content.Content is string text && !string.IsNullOrWhiteSpace(text))

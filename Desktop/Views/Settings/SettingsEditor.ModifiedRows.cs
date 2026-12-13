@@ -274,6 +274,7 @@ public partial class SettingsEditor
         if (HasModifiedShortcuts())
             count += ShortcutsEditor.Session.CustomCount + (ShortcutsEditor.Draft.SingleKeyShortcuts ? 0 : 1);
         _modifiedCount = count;
+        RefreshTopicSummaries();
         UpdateModifiedTogglePresentation();
         if (_modifiedFilterActive)
             ApplyModifiedFilter();
@@ -401,6 +402,7 @@ public partial class SettingsEditor
         if (_isClosed) return;
         UpdateModifiedTogglePresentation();
         RefreshModifiedFilter();
+        RefreshTopicSummaries();
     }
 
     private void RefreshModifiedFilter()
@@ -481,7 +483,7 @@ public partial class SettingsEditor
         {
             if (ReferenceEquals(child, SettingsLocalTaggerLimits) && !_localTaggerEnabled)
                 continue;
-            if (ReferenceEquals(child, MarketplaceSettingsRow) && !_marketplaceEnabled)
+            if ((child == MarketplaceSettingsRow || child == SettingsMarketplaceTopic) && !_marketplaceEnabled)
                 continue;
             if (child == MinimizeToTrayRow && !_showMinimizeToTray)
                 continue;

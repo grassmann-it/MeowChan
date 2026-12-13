@@ -13,6 +13,8 @@ public partial class SettingsEditor
         {
             _danbooruUserAgentPanel = new(preference);
             DanbooruUserAgentHost.Content = _danbooruUserAgentPanel;
+            SettingsDanbooruAgentTopic.IsVisible = true;
+            InvalidateSearchIndex();
         }
     }
 }

@@ -41,7 +41,7 @@ public sealed class SettingsUiH5Tests
             Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
             Assert.NotEmpty(rows);
-            Assert.All(rows, AssertCompactRow);
+            Assert.All(rows, row => AssertCompactRow(row));
 
             Button colors = editor.FindControl<Button>("ThemeColorsButton")!;
             Button create = editor.FindControl<Button>("CreateThemeButton")!;
@@ -179,10 +179,14 @@ public sealed class SettingsUiH5Tests
             Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
             Assert.NotEmpty(rows);
-            Assert.All(rows, AssertCompactRow);
+            Assert.All(rows, row => AssertCompactRow(row));
 
             // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
             TextBlock windowMaterialHeading = editor.FindControl<TextBlock>("SettingsWindowMaterialEffectsHeading")!;
+            Expander material = windowMaterialHeading.GetLogicalAncestors().OfType<Expander>().First();
+            Assert.False(material.IsExpanded);
+            material.IsExpanded = true;
+            ContextGestures.Settle(window);
             Assert.True(windowMaterialHeading.IsEffectivelyVisible);
             Assert.Equal(editor.WindowMaterialEffectsLabel, windowMaterialHeading.Text);
             TextBlock galleryPlaybackHeading = editor.FindControl<TextBlock>("SettingsGalleryPlaybackHeading")!;

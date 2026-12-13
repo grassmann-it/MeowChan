@@ -65,7 +65,7 @@ public partial class SettingsEditor
         }
         var boardWizardRow = BoardAdmissionWizardInput.GetLogicalAncestors().OfType<Border>()
             .First(row => row.Classes.Contains(SettingsRowFactory.DividerClass));
-        SettingsBehaviorBody.Children.Insert(SettingsBehaviorBody.Children.IndexOf(boardWizardRow) + 1, rows);
+        SettingsBoardsBody.Children.Insert(SettingsBoardsBody.Children.IndexOf(boardWizardRow) + 1, rows);
         UpdateBoardSuggestionTexts();
     }
 

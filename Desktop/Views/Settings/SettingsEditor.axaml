@@ -93,6 +93,15 @@
         <Style Selector="WrapPanel.settings-action-group > Button">
             <Setter Property="MinHeight" Value="32" />
         </Style>
+        <Style Selector="Expander.settings-topic /template/ ToggleButton#ExpanderHeader">
+            <Setter Property="MinHeight" Value="40" />
+        </Style>
+        <Style Selector="Expander.settings-topic TextBlock.settings-subheading">
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style Selector="StackPanel.mascot-actions Button">
+            <Setter Property="MinHeight" Value="32" />
+        </Style>
         <!-- Keyboard focus enters the template's text box, so it needs the field semantics too. -->
         <!-- Numbers are right-aligned in their field (the unit is named by the label and the help text). -->
         <Style Selector="NumericUpDown">
@@ -198,6 +207,8 @@
             </Grid>
             <StackPanel x:Name="SettingsContent" Grid.Row="1" Spacing="{StaticResource Workspace.Space.16}">
                 <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
+                    <Expander Tag="settings.topic.general" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -222,6 +233,10 @@
                             </ComboBox>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.appearance" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True" Header="{Binding AppearanceLabel}">
+                        <StackPanel>
                     <TextBlock Text="{Binding AppearanceLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -312,6 +327,10 @@
                             </WrapPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.windowMaterial" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding WindowMaterialEffectsLabel}">
+                        <StackPanel>
                     <TextBlock x:Name="SettingsWindowMaterialEffectsHeading" Text="{Binding WindowMaterialEffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -424,13 +443,16 @@
                             </Grid>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.mascot" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding MascotHeadingLabel}">
+                        <StackPanel>
                     <TextBlock Text="{Binding MascotHeadingLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider" x:Name="Mascot">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MascotModeFieldLabel" Text="{Binding MascotModeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MascotModeHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding MascotExeHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox x:Name="MascotModeInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
                                       ItemsSource="{Binding MascotModeChoices}" SelectedItem="{Binding SelectedMascotMode, Mode=TwoWay}"
@@ -443,7 +465,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="MascotLicenseFieldLabel" Text="{Binding MascotLicenseLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding MascotLicenseHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MascotLicenseShortHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <TextBox x:Name="MascotLicenseInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxLength="200"
                                      Text="{Binding MascotLicense, Mode=TwoWay}"
@@ -454,20 +476,30 @@
                         <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="MascotPicturesFieldLabel" Text="{Binding MascotPicturesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding MascotPicturesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MascotPicturesShortHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock x:Name="MascotImportStatus" Text="{Binding MascotStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <WrapPanel Grid.Column="1" Classes="settings-action-group">
-                                <Button x:Name="MascotLightButton" Classes="settings-action-text" Content="{Binding MascotChooseLightLabel}" AutomationProperties.Name="{Binding MascotChooseLightLabel}" Click="OnMascotLightClick" />
-                                <Button x:Name="MascotDarkButton" Classes="settings-action-text" Content="{Binding MascotChooseDarkLabel}" AutomationProperties.Name="{Binding MascotChooseDarkLabel}" Click="OnMascotDarkClick" />
-                                <Button x:Name="MascotSingleButton" Classes="settings-action-text" Content="{Binding MascotChooseSingleLabel}" AutomationProperties.Name="{Binding MascotChooseSingleLabel}" Click="OnMascotSingleClick" />
-                                <Button x:Name="MascotSepiaButton" Classes="settings-action-text" Content="{Binding MascotChooseSepiaLabel}" AutomationProperties.Name="{Binding MascotChooseSepiaLabel}" Click="OnMascotSepiaClick" />
-                                <Button x:Name="MascotTrayLightButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayLightLabel}" AutomationProperties.Name="{Binding MascotChooseTrayLightLabel}" Click="OnMascotTrayLightClick" />
-                                <Button x:Name="MascotTrayDarkButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayDarkLabel}" AutomationProperties.Name="{Binding MascotChooseTrayDarkLabel}" Click="OnMascotTrayDarkClick" />
-                                <Button x:Name="MascotResetButton" Classes="settings-action-text" Content="{Binding MascotResetLabel}" AutomationProperties.Name="{Binding MascotResetLabel}" Click="OnMascotResetClick" IsEnabled="{Binding HasOwnMascot}" />
-                            </WrapPanel>
+                            <StackPanel Grid.Column="1" Spacing="8" Classes="mascot-actions">
+                                <Button x:Name="MascotSingleButton" Classes="settings-action-text" HorizontalAlignment="Left" Content="{Binding MascotChooseSingleLabel}" AutomationProperties.Name="{Binding MascotChooseSingleLabel}" Click="OnMascotSingleClick" />
+                                <TextBlock Text="{Binding MascotIndividualLabel}" Classes="workspace-meta" TextWrapping="Wrap" />
+                                <WrapPanel Classes="settings-action-group">
+                                    <Button x:Name="MascotLightButton" Classes="settings-action-text" Content="{Binding MascotChooseLightLabel}" AutomationProperties.Name="{Binding MascotChooseLightLabel}" Click="OnMascotLightClick" />
+                                    <Button x:Name="MascotDarkButton" Classes="settings-action-text" Content="{Binding MascotChooseDarkLabel}" AutomationProperties.Name="{Binding MascotChooseDarkLabel}" Click="OnMascotDarkClick" />
+                                    <Button x:Name="MascotSepiaButton" Classes="settings-action-text" Content="{Binding MascotChooseSepiaLabel}" AutomationProperties.Name="{Binding MascotChooseSepiaLabel}" Click="OnMascotSepiaClick" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding MascotTrayLabel}" Classes="workspace-meta" TextWrapping="Wrap" />
+                                <WrapPanel Classes="settings-action-group">
+                                    <Button x:Name="MascotTrayLightButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayLightLabel}" AutomationProperties.Name="{Binding MascotChooseTrayLightLabel}" Click="OnMascotTrayLightClick" />
+                                    <Button x:Name="MascotTrayDarkButton" Classes="settings-action-text" Content="{Binding MascotChooseTrayDarkLabel}" AutomationProperties.Name="{Binding MascotChooseTrayDarkLabel}" Click="OnMascotTrayDarkClick" />
+                                </WrapPanel>
+                                <Button x:Name="MascotResetButton" Classes="settings-action-text" HorizontalAlignment="Left" Margin="0,8,0,0" Content="{Binding MascotResetLabel}" AutomationProperties.Name="{Binding MascotResetLabel}" Click="OnMascotResetClick" IsEnabled="{Binding HasOwnMascot}" />
+                            </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.effects" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding EffectsLabel}">
+                        <StackPanel>
                     <TextBlock Text="{Binding EffectsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -483,6 +515,10 @@
                         </Grid>
                     </Border>
                     <!-- Footer (F1): heading and explanation are the search entry "FooterLayoutSection"; the list below is built in code (FooterLayoutEditor). -->
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.footer" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding FooterLayoutLabel}">
+                        <StackPanel>
                     <StackPanel x:Name="FooterLayoutSection" Classes="settings-subsection" Spacing="{StaticResource Workspace.Space.4}">
                         <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="FooterLayoutHeading" Text="{Binding FooterLayoutLabel}" Classes="workspace-field-label" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -491,6 +527,10 @@
                         <TextBlock Text="{Binding FooterLayoutHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                     </StackPanel>
                     <ContentControl x:Name="FooterLayoutHost" HorizontalContentAlignment="Stretch" Margin="0,8,0,8" />
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.booruTools" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -500,8 +540,12 @@
                             <ToggleSwitch x:Name="ShowBooruActionsInput" IsChecked="{Binding ShowBooruActions, Mode=TwoWay}" AutomationProperties.Name="{Binding ShowBooruActionsLabel}" AutomationProperties.HelpText="{Binding ShowBooruActionsHint}" ToolTip.Tip="{Binding ShowBooruActionsHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShowBooruActionsFieldLabel}" />
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
                     <Expander x:Name="SettingsInterfaceMoreGroup" wv:WorkViewElement.Id="settings.group.interface-more" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
                         <StackPanel x:Name="SettingsInterfaceMoreBody" Spacing="0" Margin="0,8,0,0">
+                    <Expander Tag="settings.topic.windowOptions" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -529,7 +573,11 @@
                             <ToggleSwitch x:Name="ShrinkWindowForBarebonesInput" IsChecked="{Binding ShrinkWindowForBarebones, Mode=TwoWay}" AutomationProperties.Name="{Binding ShrinkWindowForBarebonesLabel}" AutomationProperties.HelpText="{Binding ShrinkWindowForBarebonesHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShrinkWindowForBarebonesFieldLabel}" />
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="EffectsHeading" Text="{Binding EffectsTitleLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.motion" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
+                    <TextBlock x:Name="EffectsHeading" Text="{Binding MotionTopicLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -619,6 +667,10 @@
                                           AutomationProperties.Name="{Binding MotionContentLabel}" AutomationProperties.HelpText="{Binding MotionContentHint}" />
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.typography" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -719,6 +771,10 @@
                         </Grid>
                     </Border>
                     <TextBlock Text="{Binding FontPickerNote}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.header" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <StackPanel x:Name="InterfacePageHeaderRows" Spacing="0" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -818,6 +874,10 @@
                                           AutomationProperties.Name="{Binding TitleBarProblemsLabel}" AutomationProperties.HelpText="{Binding Text, ElementName=TitleBarProblemsFieldHint}" ToolTip.Tip="{Binding Text, ElementName=TitleBarProblemsFieldHint}" AutomationProperties.LabeledBy="{Binding ElementName=TitleBarProblemsFieldLabel}" />
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.background" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -878,13 +938,17 @@
                     </Border>
                         </StackPanel>
                     </Expander>
-                    <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="{Binding LanguagePacksLabel}" Margin="0,4,0,0">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.languagePacks" Classes="settings-topic" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="{Binding LanguagePacksLabel}" Margin="0,4,0,0">
                         <TextBlock Text="{Binding LanguagePacksHint}" Classes="workspace-help" Margin="0,8,0,0" />
                     </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsReadingMediaPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Expander x:Name="SettingsReadingMediaGroup" wv:WorkViewElement.Id="settings.group.reading-media" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsReadingMediaBody" Spacing="0" Margin="0,8,0,0">
+                            <Expander Tag="settings.topic.display" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True" Header="{Binding ReaderDisplayTitle}">
+                                <StackPanel>
                             <TextBlock x:Name="ReaderDisplayHeading" Text="{Binding ReaderDisplayTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -1018,6 +1082,10 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                                </StackPanel>
+                            </Expander>
+                    <Expander Tag="settings.topic.privacy" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding LocalMediaPreviewPrivacyEnabledLabel}">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -1079,7 +1147,9 @@
                             </Border>
                         </StackPanel>
                     </Expander>
-                    <Expander x:Name="ReaderLongPostsSettings" Header="{Binding ReaderLongPostsTitle}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.longPosts" Classes="settings-topic" x:Name="ReaderLongPostsSettings" Header="{Binding ReaderLongPostsTitle}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <Border Classes="settings-divider">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -1576,6 +1646,8 @@
                             </Border>
                         </StackPanel>
                     </Expander>
+                    <Expander Tag="settings.topic.playback" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding GalleryPlaybackTitle}">
+                        <StackPanel>
                     <TextBlock x:Name="SettingsGalleryPlaybackHeading" Text="{Binding GalleryPlaybackTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding GalleryPlaybackProfileHelp}" Classes="workspace-help" />
                     <Border Classes="settings-divider">
@@ -1673,6 +1745,10 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.video" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -1739,6 +1815,10 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.gallery" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <StackPanel Classes="workspace-field settings-wide" Margin="{StaticResource Workspace.Inset.Vertical4}">
                         <TextBlock x:Name="GalleryFrameDirectoryFieldLabel" Text="{Binding GalleryFrameDirectoryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                         <Grid x:Name="GalleryFrameDirectoryRow" HorizontalAlignment="Left" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
@@ -2014,6 +2094,10 @@
                             <Button x:Name="GalleryLayoutResetButton" Content="{Binding GalleryLayoutResetLabel}" AutomationProperties.Name="{Binding GalleryLayoutResetLabel}" AutomationProperties.HelpText="{Binding GalleryLayoutResetHint}" Click="OnGalleryLayoutResetClick" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right" VerticalAlignment="Center" Grid.Column="1" />
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.videoPlayback" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2054,6 +2138,10 @@
                         </Grid>
                     </Border>
                     <!-- The Forget action sits beside the setting it undoes instead of on a line of its own; it wraps below the box in a narrow window. -->
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.history" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2118,6 +2206,10 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.booru" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2256,6 +2348,10 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.tagging" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding TaggingGroupLabel}">
+                        <StackPanel>
                     <TextBlock x:Name="SettingsTaggingHeading" Text="{Binding TaggingGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -2370,8 +2466,12 @@
                     </StackPanel>
                         </StackPanel>
                     </Expander>
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsDownloadsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                    <Expander Tag="settings.topic.destination" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True">
+                        <StackPanel>
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,0,0,12">
                         <TextBlock x:Name="DownloadPathFieldLabel" Text="{Binding DownloadPathLabel}" Classes="workspace-field-label" />
                         <Grid x:Name="DownloadPathRow" HorizontalAlignment="Left" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
@@ -2416,8 +2516,12 @@
                         </Grid>
                     </Border>
                     <TextBlock x:Name="ParallelEffectiveLine" Margin="0,2,0,0" Text="{Binding ParallelEffectiveText}" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+                    </Expander>
                     <Expander x:Name="SettingsDownloadsMoreGroup" wv:WorkViewElement.Id="settings.group.downloads-more" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
                         <StackPanel x:Name="SettingsDownloadsMoreBody" Spacing="0" Margin="0,8,0,0">
+                    <Expander Tag="settings.topic.retry" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2501,6 +2605,10 @@
                         </Grid>
                     </Border>
                     <!-- P9: the filename template of exported originals; empty keeps the current naming. -->
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.export" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding ExportFilenameTemplateLabel}">
+                        <StackPanel>
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,8,0,12">
                         <TextBlock x:Name="ExportFilenameTemplateFieldLabel" Text="{Binding ExportFilenameTemplateLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding ExportFilenameTemplateHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -2508,7 +2616,9 @@
                         <TextBlock x:Name="ExportFilenameTemplatePreviewStatus" Text="{Binding ExportFilenameTemplatePreviewText}" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="ExportFilenameTemplateInputError" Text="{Binding ExportFilenameTemplateError}" IsVisible="{Binding HasExportFilenameTemplateError}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                     </StackPanel>
-                    <Expander x:Name="SettingsDownloadsPerformanceGroup" Header="{Binding DownloadsPerformanceTitle}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.performance" Classes="settings-topic" x:Name="SettingsDownloadsPerformanceGroup" Header="{Binding DownloadsPerformanceTitle}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
                         <StackPanel x:Name="SettingsDownloadsPerformanceBody" Spacing="0" Margin="0,8,0,0">
                             <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" Margin="0,0,0,8">
                                 <TextBlock Text="{Binding DownloadsPerformanceIntro}" Classes="workspace-help" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -2670,12 +2780,18 @@
                     </Border>
                     <!-- Media folders (read-only folder sources, moved here from the Plugins page 14.11.2026): heading and explanation are the
                          search entry "MediaFolders"; the list below is built by the shell's folder services (SettingsEditor.MediaFolders.cs). -->
+                    <Expander Tag="settings.topic.mediaFolders" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding MediaFoldersLabel}">
+                        <StackPanel>
                     <StackPanel x:Name="MediaFolders" Spacing="{StaticResource Workspace.Space.4}" Margin="0,8,0,0">
                         <TextBlock x:Name="MediaFoldersHeading" Text="{Binding MediaFoldersLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding MediaFoldersHelp}" Classes="workspace-help" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding MediaFoldersLimitsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     </StackPanel>
                     <ContentControl x:Name="MediaFoldersHost" HorizontalContentAlignment="Stretch" />
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.marketplace" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding MarketplaceSettingsLabel}" x:Name="SettingsMarketplaceTopic" IsVisible="{Binding MarketplaceSettingsAvailable}">
+                        <StackPanel>
                     <Border x:Name="MarketplaceSettingsRow" Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -2684,9 +2800,13 @@
                             <Button Grid.Column="1" x:Name="MarketplaceSettingsButton" Content="{Binding MarketplaceSettingsLabel}" Click="OnMarketplaceSettingsClick" AutomationProperties.LabeledBy="{Binding ElementName=MarketplaceSettingsHeading}" />
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
                     <Expander x:Name="SettingsLimitsGroup" wv:WorkViewElement.Id="settings.group.limits" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsLimitsBody" Spacing="0" Margin="0,8,0,0">
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                    <Expander Tag="settings.topic.catalogs" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding CatalogsGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsCatalogsHeading" Text="{Binding CatalogsGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsCatalogsGroupResetButton" Tag="settings.group-reset.limits-catalogs" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetCatalogsGroupLabel}" ToolTip.Tip="{Binding ResetCatalogsGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -2827,7 +2947,11 @@
                         </Grid>
                     </Border>
                     <StackPanel x:Name="LimitsCatalogsDynamicRows" Spacing="0" />
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.lists" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding ListsGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsListsHeading" Text="{Binding ListsGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsListsGroupResetButton" Tag="settings.group-reset.limits-lists" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetListsGroupLabel}" ToolTip.Tip="{Binding ResetListsGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -3285,7 +3409,11 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.previews" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding PreviewsGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsPreviewsHeading" Text="{Binding PreviewsGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsPreviewsGroupResetButton" Tag="settings.group-reset.limits-previews" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetPreviewsGroupLabel}" ToolTip.Tip="{Binding ResetPreviewsGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -3446,12 +3574,20 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.mascotLimits" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding MascotGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsMascotHeading" Text="{Binding MascotGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsMascotGroupResetButton" Tag="settings.group-reset.limits-mascot" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetMascotGroupLabel}" ToolTip.Tip="{Binding ResetMascotGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
                     <StackPanel x:Name="LimitsMascotRows" Spacing="0" />
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.import" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding ImportGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsImportHeading" Text="{Binding ImportGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsImportGroupResetButton" Tag="settings.group-reset.limits-import" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetImportGroupLabel}" ToolTip.Tip="{Binding ResetImportGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -3567,7 +3703,11 @@
                         </Grid>
                     </Border>
                     <StackPanel x:Name="LimitsThemeImportRows" Spacing="0" />
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.folderLimits" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding FolderSourcesGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsFolderSourcesHeading" Text="{Binding FolderSourcesGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsFolderSourcesGroupResetButton" Tag="settings.group-reset.limits-folder-sources" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetFolderSourcesGroupLabel}" ToolTip.Tip="{Binding ResetFolderSourcesGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -3664,7 +3804,11 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.archiveIndex" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding ArchiveIndexGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsArchiveIndexHeading" Text="{Binding ArchiveIndexGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsArchiveIndexGroupResetButton" Tag="settings.group-reset.limits-archive-index" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetArchiveIndexGroupLabel}" ToolTip.Tip="{Binding ResetArchiveIndexGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -3777,8 +3921,12 @@
                         </Grid>
                     </Border>
                     <StackPanel x:Name="LimitsArchiveIndexDynamicRows" Spacing="0" />
+                        </StackPanel>
+                    </Expander>
                     <StackPanel x:Name="SettingsLocalTaggerLimits" Spacing="0">
-                        <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <Expander Tag="settings.topic.localTagger" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding LocalTaggerLimitsLabel}">
+                            <StackPanel>
+                        <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                             <TextBlock x:Name="LimitsLocalTaggerHeading" Text="{Binding LocalTaggerLimitsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                             <Button x:Name="LimitsLocalTaggerGroupResetButton" Tag="settings.group-reset.limits-local-tagger" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetLocalTaggerGroupLabel}" ToolTip.Tip="{Binding ResetLocalTaggerGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                         </Grid>
@@ -3843,8 +3991,12 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
-                    <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                    <Expander Tag="settings.topic.quickTag" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding QuickTagGroupLabel}">
+                        <StackPanel>
+                    <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsQuickTagHeading" Text="{Binding QuickTagGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsQuickTagGroupResetButton" Tag="settings.group-reset.limits-quick-tag" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetQuickTagGroupLabel}" ToolTip.Tip="{Binding ResetQuickTagGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
@@ -3944,7 +4096,9 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Expander x:Name="SettingsBackgroundPolicyGroup" Header="{Binding BackgroundPolicyGroupLabel}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.backgroundPolicy" Classes="settings-topic" x:Name="SettingsBackgroundPolicyGroup" Header="{Binding BackgroundPolicyGroupLabel}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
                         <StackPanel x:Name="SettingsBackgroundPolicyBody" Spacing="0" Margin="0,8,0,0">
                             <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" Margin="0,0,0,8">
                                 <TextBlock Text="{Binding BackgroundPolicyGroupIntro}" Classes="workspace-help" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -3952,7 +4106,7 @@
                             </Grid>
                         </StackPanel>
                     </Expander>
-                    <Expander x:Name="SettingsWorkerBudgetsHeading" Header="{Binding AdvancedBudgetsLabel}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
+                    <Expander Tag="settings.topic.workers" Classes="settings-topic" x:Name="SettingsWorkerBudgetsHeading" Header="{Binding AdvancedBudgetsLabel}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
                         <StackPanel x:Name="SettingsWorkerBudgetsBody" Spacing="0" Margin="0,8,0,0">
                             <Grid Classes="settings-expander-actions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" Margin="0,0,0,8">
                                 <TextBlock Text="{Binding BudgetRestartHint}" Classes="workspace-help" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -4021,11 +4175,21 @@
                     </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsBooruAccountsPage" Spacing="12" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                    <Expander Tag="settings.topic.accounts" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True" Header="{Binding BooruAccountsLabel}">
+                        <StackPanel>
                     <ContentControl x:Name="BooruAccountsHost" />
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.danbooru" Classes="settings-topic" HorizontalContentAlignment="Stretch" x:Name="SettingsDanbooruAgentTopic" IsVisible="False">
+                        <StackPanel>
                     <ContentControl x:Name="DanbooruUserAgentHost" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
 
                 <StackPanel x:Name="SettingsUpdatesPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                    <Expander Tag="settings.topic.updates" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True" Header="{Binding UpdatesTitle}">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4068,8 +4232,12 @@
                         </Grid>
                     </Border>
                     <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" ToolTip.Tip="{Binding UpdateDisabledTooltip}" AutomationProperties.HelpText="{Binding UpdateDisabledTooltip}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
+                    <Expander Tag="settings.topic.toasts" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True">
+                        <StackPanel>
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding ToastSettingsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
@@ -4184,8 +4352,12 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
                     <Expander x:Name="SettingsSystemNotificationsGroup" wv:WorkViewElement.Id="settings.group.system-notifications" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
                         <StackPanel x:Name="SettingsSystemNotificationsBody" Spacing="0" Margin="0,8,0,0">
+                            <Expander Tag="settings.topic.notifications" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding SystemNotificationsHeading}">
+                                <StackPanel>
                             <TextBlock x:Name="SettingsSystemNotificationsHeading" Text="{Binding SystemNotificationsHeading}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding SystemNotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Border Classes="settings-divider">
@@ -4269,12 +4441,16 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Expander>
                     </StackPanel>
                 <StackPanel x:Name="SettingsBehaviorPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Expander x:Name="SettingsBehaviorGroup" wv:WorkViewElement.Id="settings.group.behavior" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsBehaviorBody" Spacing="0" Margin="0,8,0,0">
+                    <Expander Tag="settings.topic.boards" Classes="settings-topic" HorizontalContentAlignment="Stretch">
+                        <StackPanel x:Name="SettingsBoardsBody">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4286,6 +4462,10 @@
                             <ToggleSwitch x:Name="BoardAdmissionWizardInput" IsChecked="{Binding ShowBoardAdmissionWizard, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=BoardAdmissionWizardFieldLabel}" AutomationProperties.Name="{Binding BoardAdmissionWizardLabel}" />
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.session" Classes="settings-topic" HorizontalContentAlignment="Stretch" IsExpanded="True">
+                        <StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -4349,6 +4529,10 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Tag="settings.topic.statistics" Classes="settings-topic" HorizontalContentAlignment="Stretch" Header="{Binding StatisticsTitle}">
+                        <StackPanel>
                     <StackPanel x:Name="SettingsStatisticsSection" Spacing="0" Margin="0,16,0,0">
                         <StackPanel.Styles>
                             <!-- An unavailable row stays readable but is visibly set apart; its tooltip names the switch it depends on. -->
@@ -4587,6 +4771,8 @@
                             </Grid>
                         </Border>
                     </StackPanel>
+                        </StackPanel>
+                    </Expander>
                         </StackPanel>
                     </Expander>
                     <Border Classes="settings-divider">
