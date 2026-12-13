@@ -56,7 +56,11 @@ public sealed class ReaderMediaSidebarLayoutTests
             DockedMediaFlyoutTests.AssertDockPopup(frame, sidebar.InfoToggle, sidebar, sidebar.PopupHeader, 280);
             Assert.True(frame.MaxHeight > sidebar.Bounds.Height * .25);
             Assert.InRange(popup.Body.Extent.Height - popup.Body.Viewport.Height, -1, 1);
-            Assert.Contains(popup.Body.GetVisualDescendants().OfType<SelectableTextBlock>(), field => field.Text == hash);
+            var hashField = Assert.Single(popup.Body.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                field => field.Name == "ReaderMediaSidebarHash");
+            Assert.Equal(hash[..12] + "…" + hash[^4..], hashField.Text);
+            Assert.Equal(hash, ToolTip.GetTip(hashField));
+            Assert.True(hashField.IsEffectivelyVisible);
         }
         finally { window.Close(); }
     });

@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using System.Collections.Immutable;
@@ -37,10 +38,13 @@ public sealed class WorkspaceEmptyStateThemedTests
             TextBlock sentence = state.Sentence!;
             var lines = sentence.TextLayout.TextLines;
             Assert.True(lines.Count > 1);
-            Assert.Equal(hint.Length, lines.Sum(line => line.Length));
+            Assert.Equal(hint, string.Concat(lines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>()
+                .Select(run => run.Text.ToString())));
             Assert.All(lines, line => Assert.False(line.HasCollapsed));
-            Assert.InRange(sentence.Bounds.Right, 1, width - state.Spacing);
-            Assert.InRange(sentence.Bounds.Bottom, lines.Sum(line => line.Height) - 1, state.Bounds.Height + 1);
+            Rect bounds = new(sentence.TranslatePoint(default, state)!.Value, sentence.Bounds.Size);
+            Assert.InRange(bounds.Left, state.Spacing, width);
+            Assert.InRange(bounds.Right, bounds.Left, width);
+            Assert.InRange(bounds.Bottom, lines.Sum(line => line.Height) - 1, state.Bounds.Height + 1);
         }
         finally { window.Close(); }
     });

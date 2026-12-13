@@ -1,4 +1,5 @@
 using System.Net;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
@@ -64,11 +65,12 @@ public sealed class SourcesTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new Semi.Avalonia.DataGrid.DataGridSemiTheme());
             Texts.Initialize(); Texts.SetLanguage("en");
             string mascotMode = MascotStore.Mode;
             MascotStore.SetMode(Config.MascotModeBuiltin);
             SourcesPage page = new();
-            Window window = new() { Content = page, Width = 1414, Height = 820 };
+            Window window = new() { Content = page, Width = 1414, Height = 821 };
             window.Show();
             try
             {

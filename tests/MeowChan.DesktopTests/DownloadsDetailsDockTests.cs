@@ -22,12 +22,12 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadsDetailsDockTests
 {
     [Theory]
-    [InlineData(800, 1)]
-    [InlineData(1920, 0)]
-    public void ReadReturnsWhenSwitchingFromWatcherDetailsToThreadDetails(int width, int actionRow)
+    [InlineData(1380, ThreadPreviewPlacement.Right, 1)]
+    [InlineData(1920, ThreadPreviewPlacement.Bottom, 0)]
+    public void ReadReturnsWhenSwitchingFromWatcherDetailsToThreadDetails(int width, ThreadPreviewPlacement placement, int actionRow)
         => RunWithGrid(fixture =>
     {
-        fixture.Window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        fixture.Window.SessionHost.Config.ThreadPreviewPlacement = placement;
         Open(fixture, width, 1040);
         Assert.Equal(actionRow, Grid.GetRow(fixture.Find<ActionLabelRow>("InspectorActionRow")));
         Button read = fixture.Find<Button>("InspectorReadPosts");
@@ -43,6 +43,8 @@ public sealed class DownloadsDetailsDockTests
         fixture.Layout();
         Assert.True(read.IsEffectivelyVisible && read.IsEnabled);
         Assert.Equal(actionRow, Grid.GetRow(fixture.Find<ActionLabelRow>("InspectorActionRow")));
+        ContextGestures.Click(read);
+        Assert.True(fixture.Window.ArchivePage.IsLargeReader);
         return Task.CompletedTask;
     });
 
