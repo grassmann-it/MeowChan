@@ -72,7 +72,14 @@ public sealed class DockStageMetricsTests
             ReaderMediaSidebarLayoutTests.Layout(stage, new Size(width, height));
             Assert.Equal(visible, stage.Sections.Horizontal);
             Assert.Equal(visible, stage.Sections.IsVisible);
-            Assert.Equal(visible ? height < 200 ? 320 : 200d * 4 / 3 : width, picture.Bounds.Width, 6);
+            if (visible && height == 200)
+            {
+                // Avalonia aligns the fractional picture width to whole DIPs at 1×.
+                double expected = 200d * 4 / 3;
+                Assert.InRange(picture.Bounds.Width, Math.Floor(expected), Math.Ceiling(expected));
+            }
+            else
+                Assert.Equal(visible ? 320 : width, picture.Bounds.Width, 6);
         });
 
     [Theory]
