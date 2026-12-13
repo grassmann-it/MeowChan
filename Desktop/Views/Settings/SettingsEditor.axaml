@@ -4858,6 +4858,9 @@
                 <!-- A DockPanel, not a horizontal StackPanel: the stack measured the busy line at infinite width, so a long status never wrapped
                      and ran under the footer's buttons or out of a narrow window. -->
                 <DockPanel x:Name="SettingsFooterStatus" VerticalAlignment="Center">
+                    <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
+                             Fill="{DynamicResource Workspace.Accent}" IsVisible="{Binding ShowDraftStatusDot}" IsHitTestVisible="False"
+                             AutomationProperties.AccessibilityView="Raw" />
                     <ursa:LoadingIcon DockPanel.Dock="Left" Width="{StaticResource Workspace.Size.Icon}" Height="{StaticResource Workspace.Size.Icon}" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding IsBusy}" IsLoading="{Binding IsBusy}" Focusable="False" />
                     <Button x:Name="CancelDestinationCheckButton" DockPanel.Dock="Right" Classes="subtle" Margin="8,0,0,0" Content="{Binding CancelDestinationCheckLabel}" AutomationProperties.Name="{Binding CancelDestinationCheckLabel}" Click="OnCancelDestinationCheckClick" IsVisible="{Binding IsCheckingDestination}" />
                     <TextBlock x:Name="SettingsFooterStatusText" Text="{Binding BusyStatusMessage}" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"

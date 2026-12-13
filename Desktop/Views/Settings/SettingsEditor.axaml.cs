@@ -413,6 +413,7 @@ namespace MeowChan
         }
 
         public bool IsEditable => CanEditDraft && !IsBusy;
+        public bool ShowDraftStatusDot => !IsBusy && HasDraftChangesForStatus();
         public string? BusyStatusMessage => IsBusy ? Texts.T("feedback.working")
             : StatusMessage ?? (HasDraftChangesForStatus()
                 ? (CanApplySettings ? Texts.T("settings.unsaved") : SettingsStatusEarlyCatalog.T("settings.early.savePending"))
@@ -447,7 +448,7 @@ namespace MeowChan
         private void NotifyDraftStatusChanged()
         {
             if (!_isClosed && _draftReady)
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
+                Raise([nameof(BusyStatusMessage), nameof(ShowDraftStatusDot)]);
         }
 
         public SettingsEditor() : this(new Config())

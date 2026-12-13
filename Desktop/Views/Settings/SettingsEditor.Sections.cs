@@ -243,6 +243,8 @@ public partial class SettingsEditor
 
     private void ActivateCategory(string id)
     {
+        if (!IsEditable) return;
+        EnterSection(id);
         SettingsSections.Navigate(id);
         SyncCategorySelection();
     }
