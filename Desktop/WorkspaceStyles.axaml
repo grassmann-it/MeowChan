@@ -2429,6 +2429,13 @@
     <Style Selector="ToggleButton.dock-stage-star:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
+    <Style Selector="Button.dock-rating-open:disabled, Button.dock-stage-button:disabled,
+                     Button.media-post-disclosure:disabled, Button.reader-origin-button:disabled,
+                     Button.thread-status:disabled, Button.view-link:disabled, Button.view-reset:disabled,
+                     ToggleButton.dock-stage-info:disabled, ToggleButton.dock-stage-star:disabled,
+                     ToggleButton.media-post-stage-button:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
     <Style Selector="Button.dock-stage-navigation:disabled">
         <Setter Property="Opacity" Value="0.6" />
     </Style>
