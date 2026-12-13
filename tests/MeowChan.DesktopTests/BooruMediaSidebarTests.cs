@@ -359,9 +359,11 @@ public sealed class BooruMediaSidebarTests
             var groups = Assert.IsType<BooruSidebarTagGroups>(sidebar.Tags.Content);
             Assert.Collection(groups.Children,
                 metadata => Assert.Equal("BooruMediaCredits", metadata.Name),
+                divider => Assert.Equal(1, Assert.IsType<Border>(divider).Height),
                 tagsFlow => Assert.Equal("BooruMediaRemainingTags", tagsFlow.Name));
             Rect creditsArea = In(groups.Children[0], sidebar);
-            Rect generalArea = In(groups.Children[1], sidebar);
+            Rect generalArea = In(groups.Children[2], sidebar);
+            Assert.Equal("BooruMediaRatingPill", Assert.IsAssignableFrom<Panel>(groups.Children[0]).Children.Last().Name);
             Assert.True(creditsArea.Bottom < generalArea.Top);
             Assert.Equal(creditsArea.Width, generalArea.Width, 0);
             Rect artist = In(SourceTag(sidebar, "sky"), sidebar);
