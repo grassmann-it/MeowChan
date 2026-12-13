@@ -187,7 +187,7 @@ public sealed partial class MediaPage
         MediaLibraryTileKey? tile = row == null ? null : MediaLibraryTileKey.Of(row.Tile);
         if (_postTile != tile) _postOccurrence = null;
         _postTile = tile;
-        MediaContentBoundary boundary = new(_contentProfile?.Filter, ReadBooruCatalog);
+        MediaContentBoundary boundary = _presentIndex?.Boundary ?? new(_contentProfile?.Filter, ReadBooruCatalog);
         _postOccurrences = row?.Tile.Occurrences.Where(boundary.Allows).ToArray() ?? [];
         if (_postOccurrence is { } previous)
             _postOccurrence = _postOccurrences.FirstOrDefault(entry => SamePanelTagTarget(entry, previous));

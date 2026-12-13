@@ -4594,6 +4594,8 @@
     "media.empty": "Brak jeszcze zapisanych mediów.",
     "media.notReady": "Media będą widoczne, gdy sesja będzie gotowa.",
     "archive.index.updating": "Aktualizowanie indeksu archiwum i multimediów…",
+    "archive.index.updatingShort": "Aktualizowanie indeksu…",
+    "archive.index.updatingPercent": "Aktualizowanie indeksu · {0}%",
     "media.cache.loading": "Wczytywanie zapisanego indeksu archiwum i multimediów…",
     "media.cache.nearLimit": "Zapisany indeks mediów zajmuje {0} z limitu {1} („{2}” w {3}).",
     "media.cache.overLimit": "Indeks mediów przekracza limit zapisu wynoszący {0}. Wcześniej zapisany indeks pozostaje dostępny. Zwiększ „{1}” w {2}.",

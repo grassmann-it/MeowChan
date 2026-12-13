@@ -166,7 +166,7 @@ public sealed partial class MediaPage
         return () => !_lifetime.IsCancellationRequested && ReferenceEquals(_returnRun, run)
             && interaction == _booruHandoffInteractionRevision
             && ReferenceEquals(snapshot, _snapshot) && ReferenceEquals(presentIndex, _presentIndex)
-            && ReferenceEquals(build, BuildTask) && _building == null
+            && ReferenceEquals(build, BuildTask) && (_building == null || (_validatingIndex && !IndexActionsBlocked))
             && ReferenceEquals(present, PresentTask) && PresentCount == generation && PresentRunCount == requested
             && !_presentPending && selection == _selectionStamp;
     }

@@ -4594,6 +4594,8 @@
     "media.empty": "Zatím žádná uložená média.",
     "media.notReady": "Média lze zobrazit, jakmile bude relace připravena.",
     "archive.index.updating": "Aktualizuje se index archivu a médií…",
+    "archive.index.updatingShort": "Aktualizuje se index…",
+    "archive.index.updatingPercent": "Aktualizuje se index · {0} %",
     "media.cache.loading": "Načítá se uložený index archivu a médií…",
     "media.cache.nearLimit": "Uložený index médií využívá {0} ze svého limitu {1} („{2}“ v {3}).",
     "media.cache.overLimit": "Index médií překračuje limit pro zápis {0}. Dříve uložený index zůstává k dispozici. Zvyšte „{1}“ v {2}.",

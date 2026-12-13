@@ -1384,7 +1384,10 @@ public partial class MainWindow
         Func<bool> navigation = CaptureMediaPageMenuGuard();
         Func<bool> interaction = page.CaptureBooruHandoffInteraction();
         bool Current() => entered == _downloadsWatcherNavigationRevision && navigation() && interaction() && ScopeCurrent();
-        await page.ActivateAsync();
+        Task activate = page.ActivateAsync();
+        if (page.IsIndexBlockingActions
+            || MediaPage.SavedBooruOriginalAvailability(page.Snapshot, original.Post) != MediaPage.BooruOriginalAvailability.Present)
+            await activate;
         if (!Current() || !await page.ShowBooruPostAsync(original.Post, Current) || !Current()
             || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post) || !Current()) return;
         if (page.ShownEntries.FirstOrDefault(entry => MediaPage.IsSavedBooruEntry(entry, original.Post)) is { } entry)
@@ -1407,7 +1410,10 @@ public partial class MainWindow
         bool Current() => ReferenceEquals(session, _session) && entered == _downloadsWatcherNavigationRevision && navigation()
             && IsDownloadsWatcherCurrent(target) && ReferenceEquals(details.Filter, session.BooruContent?.Snapshot.Filter)
             && details.FindingsRevision == target.Owner.Model.FindingsRevision;
-        await page.ActivateAsync();
+        Task activate = page.ActivateAsync();
+        if (page.IsIndexBlockingActions
+            || MediaPage.SavedBooruOriginalAvailability(page.Snapshot, original.Post) != MediaPage.BooruOriginalAvailability.Present)
+            await activate;
         if (Current() && interaction() && await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post)
             && Current() && interaction()) await page.ShowBooruPostAsync(original.Post, Current);
     }

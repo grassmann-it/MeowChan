@@ -4808,6 +4808,8 @@
     "media.empty": "Aucun média enregistré pour l’instant.",
     "media.notReady": "Les médias pourront être affichés dès que la session sera prête.",
     "archive.index.updating": "Mise à jour de l’index des archives et des médias…",
+    "archive.index.updatingShort": "Mise à jour de l’index…",
+    "archive.index.updatingPercent": "Mise à jour de l’index · {0} %",
     "media.cache.loading": "Chargement de l’index enregistré des archives et des médias…",
     "media.cache.nearLimit": "L’index des médias enregistré occupe {0} sur sa limite de {1} (« {2} » dans {3}).",
     "media.cache.overLimit": "L’index des médias dépasse la limite d’écriture de {0}. Tout index déjà enregistré reste disponible. Augmentez « {1} » dans {2}.",

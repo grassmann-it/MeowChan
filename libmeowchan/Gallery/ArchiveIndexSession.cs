@@ -35,9 +35,11 @@ internal sealed partial class ArchiveIndexSession
     private volatile ArchiveIndexProjection? _projection;
     private bool _cacheBodyTried;
     private volatile ArchiveIndexPreview? _cachePreview;
+    private Task? _cacheLoad;
     private Task<MediaLibrarySnapshot>? _refresh;
     private Request _refreshRequest;
     private bool _indexRequested;
+    private volatile MediaLibraryProgress? _buildProgress;
     private volatile MediaLibraryIndexCacheWrite? _write;
     private long _generation;
     private long _lastResultGeneration;
@@ -81,10 +83,20 @@ internal sealed partial class ArchiveIndexSession
     internal string DatabasePath => _database;
     private Task Initial { get; }
     internal MediaLibrarySnapshot? Current => _projection?.Snapshot;
+    internal IReadOnlyList<MediaLibraryEntry>? CachedOrCurrentEntries =>
+        (_projection?.Snapshot ?? _cachePreview?.Snapshot)?.Entries;
     internal MediaLibrarySnapshot? FirstTiles => _firstTiles;
+    internal MediaLibraryProgress? Progress => _buildProgress;
     internal MediaLibraryIndexCacheWrite? CacheWrite => _write;
     internal event Action? Changed;
     internal event Action<MediaLibrarySnapshot>? FirstTilesReady;
+    internal event Action<MediaLibraryProgress?>? ProgressChanged;
+
+    private void ReportProgress(MediaLibraryProgress? progress)
+    {
+        _buildProgress = progress;
+        ProgressChanged?.Invoke(progress);
+    }
 
     // Sample after DrainAsync for a stable view of the session's last completed work.
     internal (long Current, long Saved, long Refused, long LastResult) Generations =>
@@ -92,11 +104,56 @@ internal sealed partial class ArchiveIndexSession
 
     internal async Task<MediaLibrarySnapshot?> ReadAsync(CancellationToken token)
     {
-        if (_projection == null) await Schedule(Request.Cache).WaitAsync(token).ConfigureAwait(false);
+        if (_projection == null) await LoadCacheBodyOnceAsync().WaitAsync(token).ConfigureAwait(false);
         if (_projection == null) return null;
         IndexContext? context = Volatile.Read(ref _context);
         return await Task.Run(() => context == ReadContext(out _) && ReferenceEquals(context, Volatile.Read(ref _context))
             ? Current : null, token).ConfigureAwait(false);
+    }
+
+    private Task LoadCacheBodyOnceAsync()
+    {
+        lock (_gate)
+        {
+            if (_projection != null) return Task.CompletedTask;
+            if (_cacheLoad != null) return _cacheLoad;
+            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _cacheLoad = completion.Task;
+            Task work = Task.Run(LoadCacheBodyCoreAsync, _lifetime);
+            _ = work.ContinueWith(finished => CompleteCacheLoad(finished, completion), CancellationToken.None,
+                TaskContinuationOptions.None, TaskScheduler.Default);
+            return completion.Task;
+        }
+    }
+
+    private void CompleteCacheLoad(Task work, TaskCompletionSource completion)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_cacheLoad, completion.Task)) _cacheLoad = null;
+            try
+            {
+                work.GetAwaiter().GetResult();
+                completion.SetResult();
+            }
+            catch (OperationCanceledException error) { completion.SetCanceled(error.CancellationToken); }
+            catch (Exception error) { completion.SetException(error); }
+        }
+    }
+
+    private async Task LoadCacheBodyCoreAsync()
+    {
+        await Initial.ConfigureAwait(false);
+        _lifetime.ThrowIfCancellationRequested();
+        IndexContext context = ReadContext(out _);
+        bool shouldLoad;
+        lock (_gate)
+        {
+            if (_context != context) Reset(context);
+            shouldLoad = _projection == null && !_cacheBodyTried;
+            if (shouldLoad) _cacheBodyTried = true;
+        }
+        if (shouldLoad) LoadBody(context);
     }
 
     internal async Task<ArchiveIndexPreview?> ReadCachePreviewAsync(CancellationToken token)
@@ -146,21 +203,32 @@ internal sealed partial class ArchiveIndexSession
         var limits = _limits();
         bool hadPreview = _cachePreview != null;
         var loaded = _cache.LoadBody(scope, _lifetime, _cachePreview, _beforeCacheBody);
+        if (_projection != null) return;
         if (loaded?.Projection is not { } cached || context != ReadContext(out _))
         {
-            _cachePreview = null;
-            if (hadPreview) Changed?.Invoke();
+            bool clearPreview;
+            lock (_gate)
+            {
+                clearPreview = _projection == null;
+                if (clearPreview) _cachePreview = null;
+            }
+            if (clearPreview && hadPreview) Changed?.Invoke();
             return;
         }
-        _cachePreview = loaded.Value.Preview;
-        _generation = PerformanceDiagnostics.NextId();
-        _projection = cached;
-        _indexRequested = true;
-        _write = _cache.LoadedWrite(limits.Bytes);
-        if (_write?.Status == MediaLibraryIndexCacheWriteStatus.TooLarge)
-            (_refusedGeneration, _refusedLimits) = (_generation, limits);
-        else if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
-            (_savedGeneration, _savedLimits) = (_generation, limits);
+        lock (_gate)
+        {
+            if (_projection != null || _context != context) return;
+            _cachePreview = loaded.Value.Preview;
+            _generation = PerformanceDiagnostics.NextId();
+            if (_refresh == null) _lastResultGeneration = _generation;
+            _projection = cached;
+            _indexRequested = true;
+            _write = _cache.LoadedWrite(limits.Bytes);
+            if (_write?.Status == MediaLibraryIndexCacheWriteStatus.TooLarge)
+                (_refusedGeneration, _refusedLimits) = (_generation, limits);
+            else if (cached.Snapshot.Entries.Count <= limits.Entries && cached.Blocks.Count <= limits.Threads)
+                (_savedGeneration, _savedLimits) = (_generation, limits);
+        }
         PerformanceDiagnostics.Record("archive.index.cache.complete",
             revision: cached.Snapshot.Entries.Count, value: loaded.Value.DecodedBytes);
         WakePendingThreads();
@@ -210,18 +278,20 @@ internal sealed partial class ArchiveIndexSession
 
     internal Task DrainAsync()
     {
-        lock (_gate) return Task.WhenAll(Initial, _worker, (Task?)_refresh ?? Task.CompletedTask);
+        lock (_gate) return Task.WhenAll(Initial, _worker, _cacheLoad ?? Task.CompletedTask, (Task?)_refresh ?? Task.CompletedTask);
     }
 
     private async Task RefreshCoreAsync(Request request)
     {
         await Initial.ConfigureAwait(false);
         _lifetime.ThrowIfCancellationRequested();
+        if ((request is Request.Cache or Request.Ensure) && _projection == null)
+            await LoadCacheBodyOnceAsync().ConfigureAwait(false);
         IndexContext context = ReadContext(out CatalogVersion version);
-        if (_context != context) Reset(context);
-
-        if ((request is Request.Cache or Request.Ensure) && _projection == null && !_cacheBodyTried)
-            LoadBody(context);
+        lock (_gate)
+        {
+            if (_context != context) Reset(context);
+        }
         if (request == Request.Cache) return;
 
         if (request == Request.Force || _projection == null && (request == Request.Ensure || _indexRequested))
@@ -261,13 +331,25 @@ internal sealed partial class ArchiveIndexSession
         var blocks = ImmutableDictionary.CreateBuilder<ResourceId, ArchiveThreadBlock>();
         List<MediaLibraryEntry>? first = previous == null ? new(_previewLimits.EntryLimit) : null;
         Action<MediaLibraryEntry> observeFirst = ObserveFirst;
-        string? cutoff = await ReadPagesAsync(null).ConfigureAwait(false);
-        if (cutoff != null) await ReadPagesAsync(cutoff).ConfigureAwait(false);
+        int totalThreads = previous?.ById.Count ?? _cachePreview?.ThreadCount ?? 0;
+        bool countedCatalog = false;
+        int done = 0, reused = 0;
+        long lastProgressTick = 0;
+        try
+        {
+            if (totalThreads > 0) ReportProgress(new(0, totalThreads, 0));
+            string? cutoff = await ReadPagesAsync(null).ConfigureAwait(false);
+            if (cutoff != null) await ReadPagesAsync(cutoff).ConfigureAwait(false);
 
-        if (previous != null && previous.ById.Count == blocks.Count
-            && blocks.All(pair => previous.ById.TryGetValue(pair.Key, out var block)
-                && ReferenceEquals(pair.Value, block))) return previous;
-        return new(blocks.ToImmutable());
+            if (previous != null && previous.ById.Count == blocks.Count
+                && blocks.All(pair => previous.ById.TryGetValue(pair.Key, out var block)
+                    && ReferenceEquals(pair.Value, block))) return previous;
+            return new(blocks.ToImmutable());
+        }
+        finally
+        {
+            ReportProgress(null);
+        }
 
         async Task<string?> ReadPagesAsync(string? newerThan)
         {
@@ -283,6 +365,21 @@ internal sealed partial class ArchiveIndexSession
                     page = await reader.ReadArchiveIndexBuildPageAsync(cursor, newerThan, pageSize, _lifetime).ConfigureAwait(false);
                 }
                 if (page.Count == 0) return firstOrderKey;
+                if (newerThan == null && cursor == null && !countedCatalog)
+                {
+                    if (page.Count < pageSize)
+                    {
+                        totalThreads = page.Count;
+                        countedCatalog = true;
+                        ReportProgress(new(done, totalThreads, reused));
+                    }
+                    else if (first == null)
+                    {
+                        totalThreads = await reader.CountArchiveIndexThreadsAsync(_lifetime).ConfigureAwait(false);
+                        countedCatalog = true;
+                        ReportProgress(new(done, Math.Max(done, totalThreads), reused));
+                    }
+                }
                 firstOrderKey ??= page[0].Cursor.OrderKey;
                 foreach (var (summary, _) in page)
                 {
@@ -291,6 +388,28 @@ internal sealed partial class ArchiveIndexSession
                     if (block != null) blocks[summary.Id] = block;
                     else blocks.Remove(summary.Id);
                     if (first is { Count: > 0 }) PublishFirst();
+                    if (newerThan == null)
+                    {
+                        done++;
+                        if (block != null && ReferenceEquals(block, prior)) reused++;
+                        if (totalThreads > 0)
+                        {
+                            long now = Stopwatch.GetTimestamp();
+                            if (done == 1 || done >= totalThreads || lastProgressTick == 0
+                                || Stopwatch.GetElapsedTime(lastProgressTick, now) >= TimeSpan.FromMilliseconds(100))
+                            {
+                                lastProgressTick = now;
+                                ReportProgress(new(Math.Min(done, totalThreads), totalThreads, reused));
+                            }
+                        }
+                    }
+                }
+                if (newerThan == null && !countedCatalog && first == null)
+                {
+                    totalThreads = await reader.CountArchiveIndexThreadsAsync(_lifetime).ConfigureAwait(false);
+                    countedCatalog = true;
+                    lastProgressTick = Stopwatch.GetTimestamp();
+                    ReportProgress(new(Math.Min(done, totalThreads), Math.Max(done, totalThreads), reused));
                 }
                 if (page.Count < pageSize) return firstOrderKey;
                 cursor = page[^1].Cursor;

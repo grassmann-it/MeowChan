@@ -351,10 +351,11 @@ public sealed partial class MediaPage
                 return;
             }
             bool tagsChanged = !ReferenceEquals(sources.TagSnapshot, _userData.TagSnapshot);
+            int changedUserEntries = (!ReferenceEquals(sources.FavoriteSource, _userData.FavoriteSource) ? sources.FavoriteSource?.Count ?? 0 : 0)
+                + (!ReferenceEquals(sources.RatingSource, _userData.RatingSource) ? sources.RatingSource?.Count ?? 0 : 0)
+                + (!ReferenceEquals(sources.LabelSource, _userData.LabelSource) ? sources.LabelSource?.Count ?? 0 : 0);
             bool prepareOffUi = (tagsChanged && sources.TagAssignmentCount > 0)
-                || (!ReferenceEquals(sources.FavoriteSource, _userData.FavoriteSource) && (sources.FavoriteSource?.Count ?? 0) >= BackgroundPresentEntries)
-                || (!ReferenceEquals(sources.RatingSource, _userData.RatingSource) && (sources.RatingSource?.Count ?? 0) >= BackgroundPresentEntries)
-                || (!ReferenceEquals(sources.LabelSource, _userData.LabelSource) && (sources.LabelSource?.Count ?? 0) >= BackgroundPresentEntries);
+                || changedUserEntries >= BackgroundPresentEntries;
             if (!prepareOffUi)
             {
                 CancelUserDataPreparation();
@@ -925,7 +926,7 @@ public sealed partial class MediaPage
     private Lazy<FilterOptions>? CaptureFilterOptions(PresentIndexHolder? holder)
     {
         if (_filterOptionsHidden || _filterOptions != null || holder == null || !ReferenceEquals(holder.Snapshot, _snapshot)) return null;
-        if (_building != null && _snapshot is { Complete: false }) return null;
+        if (IndexActionsBlocked && _snapshot is { Complete: false }) return null;
         return _filterOptionsWork ??= new(() => new FilterOptions(holder.Visible.Entries));
     }
 

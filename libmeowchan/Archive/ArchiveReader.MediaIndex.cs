@@ -24,6 +24,14 @@ public sealed partial class ArchiveReader
         ArchiveThreadCursor? after, string? newerThan, int pageSize, CancellationToken token) =>
         ReadAsync((connection, transaction) => ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, pageSize), token);
 
+    internal Task<int> CountArchiveIndexThreadsAsync(CancellationToken token) =>
+        ReadAsync((connection, transaction) =>
+        {
+            token.ThrowIfCancellationRequested();
+            using SqliteCommand command = ArchiveSql.Command(connection, transaction, "SELECT COUNT(*) FROM archive_threads");
+            return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }, token);
+
     // Reconcile catalog membership and revisions without loading summaries, counting posts or touching manifests.
     internal Task<List<ArchiveIndexRevision>> ReadArchiveIndexRevisionsAsync(ResourceId? after, CancellationToken token) =>
         ReadAsync((connection, transaction) =>

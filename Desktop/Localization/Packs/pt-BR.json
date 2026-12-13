@@ -4560,6 +4560,8 @@
     "media.empty": "Ainda não há mídias salvas.",
     "media.notReady": "As mídias podem ser mostradas assim que a sessão estiver pronta.",
     "archive.index.updating": "Atualizando o índice do arquivo e das mídias…",
+    "archive.index.updatingShort": "Atualizando o índice…",
+    "archive.index.updatingPercent": "Atualizando o índice · {0}%",
     "media.cache.loading": "Carregando o índice salvo do arquivo e das mídias…",
     "media.cache.nearLimit": "O índice de mídias salvo usa {0} do limite de {1} (“{2}” em {3}).",
     "media.cache.overLimit": "O índice de mídias ultrapassa o limite de gravação de {0}. Se já houver um índice salvo, ele continuará disponível. Aumente “{1}” em {2}.",

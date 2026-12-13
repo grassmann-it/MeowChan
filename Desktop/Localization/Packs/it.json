@@ -4560,6 +4560,8 @@
     "media.empty": "Ancora nessun media salvato.",
     "media.notReady": "I media possono essere mostrati quando la sessione è pronta.",
     "archive.index.updating": "Aggiornamento dell’indice dell’archivio e dei media…",
+    "archive.index.updatingShort": "Aggiornamento dell’indice…",
+    "archive.index.updatingPercent": "Aggiornamento dell’indice · {0}%",
     "media.cache.loading": "Caricamento dell’indice salvato dell’archivio e dei media…",
     "media.cache.nearLimit": "L’indice dei media salvato usa {0} del suo limite di {1} («{2}» in {3}).",
     "media.cache.overLimit": "L’indice dei media supera il limite di scrittura di {0}. Se esiste un indice già salvato, resta disponibile. Aumenta «{1}» in {2}.",

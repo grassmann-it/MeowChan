@@ -143,6 +143,8 @@ internal static class MediaLibraryCatalog
         ("media.empty", "No saved media yet.", "Noch keine gespeicherten Medien."),
         ("media.notReady", "Media can be shown once the session is ready.", "Medien lassen sich anzeigen, sobald die Sitzung bereit ist."),
         ("archive.index.updating", "Updating archive and media index…", "Archiv- und Medienindex wird aktualisiert…"),
+        ("archive.index.updatingShort", "Updating index…", "Index wird aktualisiert…"),
+        ("archive.index.updatingPercent", "Updating index · {0}%", "Index wird aktualisiert · {0} %"),
         ("media.cache.loading", "Loading the saved archive and media index…", "Gespeicherter Archiv- und Medienindex wird geladen…"),
         ("media.cache.nearLimit", "The saved media index uses {0} of its {1} limit (“{2}” under {3}).", "Der gespeicherte Medienindex belegt {0} von {1} („{2}“ unter {3})."),
         ("media.cache.overLimit", "The media index exceeds the write limit of {0}. Any previously saved index stays available. Raise “{1}” under {2}.", "Der Medienindex überschreitet die Schreibgrenze von {0}. Ein bereits gespeicherter Index bleibt verfügbar. Erhöhe „{1}“ unter {2}."),
