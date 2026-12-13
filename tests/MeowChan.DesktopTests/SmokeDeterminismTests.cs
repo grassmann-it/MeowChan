@@ -102,14 +102,22 @@ public sealed class SmokeDeterminismTests
             .Select(CommandId).ToArray();
         Assert.Equal(new[]
         {
-            "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "export.open-html-dialog",
-            "selection.copy-links", "location.open-folder", "location.open-source", "watch.check", "watch.retry-media",
-            "rules.edit-scope", "watch.remove"
+            "gallery.open", "thread.favorite-toggle", "thread.details", "export.open-html-dialog",
+            "selection.copy-links", "location.open-folder", "location.open-source", "rules.edit-scope"
         }, batch);
         Assert.DoesNotContain(entries, call => CommandId(call) == "archive.delete-permanently");
         AssertSingleThread(Assert.Single(entries, call => CommandId(call) == "export.open-urltext-dialog"));
-        AssertSingleThread(Assert.Single(entries, call => CommandId(call) == "thread.tags"));
+        AssertSingleThread(Assert.Single(body.Calls("Command"),
+            call => call.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal && literal.Token.ValueText == "thread.tags"));
         AssertSingleThread(Assert.Single(body.Calls("AddThreadMediaCommands")));
+        AssertSingleThread(Assert.Single(body.Calls("AddThreadTagFilterItems")));
+        string[][] watchGroups = body.Statements.OfType<IfStatementSyntax>()
+            .Where(statement => statement.Condition.IsEquivalentTo(SyntaxFactory.ParseExpression("watched")))
+            .Select(statement => statement.Calls("Add").Where(call => call.Expression is IdentifierNameSyntax).Select(CommandId).ToArray())
+            .ToArray();
+        Assert.Collection(watchGroups,
+            preview => Assert.Equal(new[] { "watch.check", "watch.retry-media" }, preview),
+            destructive => Assert.Equal(new[] { "watch.remove" }, destructive));
 
         void AssertSingleThread(InvocationExpressionSyntax call)
         {

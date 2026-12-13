@@ -67,11 +67,17 @@ public sealed class MaximizedWindowEdgeRegressionTests
     [InlineData("WindowMinimizeButton", "MinimizeButton")]
     [InlineData("WindowMaximizeButton", "MaximizeButton")]
     [InlineData("WindowCloseButton", "CloseButton")]
-    public void MainCaptionKeepsNativeHitTestRolesAndOnlyABottomSeparator(string name, string role)
+    public void MainCaptionKeepsNativeHitTestRolesWithoutAFrame(string name, string role)
     {
         XElement window = XDocument.Load(Source("Desktop/Shell/MainWindow.axaml")).Root!;
         XElement frame = Named(window, "WorkspaceTitleBarFrame");
-        Assert.Equal("0,0,0,1", (string?)frame.Attribute("BorderThickness"));
+        Assert.Null(frame.Attribute("BorderThickness"));
+        Assert.Contains("shell-bar", ((string?)frame.Attribute("Classes") ?? "").Split(' '));
+        XNamespace markup = "https://github.com/avaloniaui";
+        XElement styles = XDocument.Load(Source("Desktop/WorkspaceStyles.axaml")).Root!;
+        XElement shell = Assert.Single(styles.Elements(markup + "Style"), style => (string?)style.Attribute("Selector") == "Border.shell-bar");
+        Assert.Contains(shell.Elements(markup + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderThickness"
+            && (string?)setter.Attribute("Value") == "0");
         XElement header = Named(frame, "WorkspaceTitleBar");
         Assert.Equal("User", (string?)header.Attribute("WindowDecorationProperties.ElementRole"));
         XElement button = Named(header, name);

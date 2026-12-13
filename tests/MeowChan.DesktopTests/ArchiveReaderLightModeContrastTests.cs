@@ -205,7 +205,11 @@ public sealed class ArchiveReaderLightModeContrastTests
         XElement replyTemplate = root.Descendants(A + "DataTemplate")
             .Single(template => (string?)template.Attribute(X + "Key") == "ReaderReplyCards");
         XElement rail = replyTemplate.Descendants(A + "Rectangle").First();
-        Assert.Equal("{DynamicResource Reader.Link}", (string?)rail.Attribute("Fill"));
+        Assert.Equal("reader-reply-bar", (string?)rail.Attribute("Classes"));
+        XElement railStyle = Assert.Single(replyTemplate.Descendants(A + "Style"),
+            style => (string?)style.Attribute("Selector") == "Rectangle.reader-reply-bar");
+        Assert.Contains(railStyle.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "Fill"
+            && (string?)setter.Attribute("Value") == "{DynamicResource Workspace.Line.Strong}");
         Assert.Null(rail.Attribute("Opacity"));
         string replyStyles = string.Join("\n", replyTemplate.Descendants(A + "Style").Select(style => style.ToString()));
         Assert.Contains("Button.reader-more-replies", replyStyles);
@@ -340,11 +344,14 @@ public sealed class ArchiveReaderLightModeContrastTests
                 .Single(border => border.Name == "ReaderMediaSidebarStatusPill");
 
             sidebar.ShowPlaceholder("No media");
-            Assert.True(statusPill.IsVisible);
-            Assert.Equal(new Thickness(0), statusPill.BorderThickness);
+            Assert.False(statusPill.IsVisible);
+            Control emptyState = Assert.Single(sidebar.GetVisualDescendants().OfType<Control>(),
+                control => control.Name == "ReaderMediaSidebarEmptyState");
+            Assert.True(emptyState.IsVisible);
 
             sidebar.ShowPicture(bitmap, _ => { }, false, 64, 64);
             Assert.False(statusPill.IsVisible);
+            Assert.False(emptyState.IsVisible);
 
             sidebar.Dim("Loading…");
             Assert.True(statusPill.IsVisible);

@@ -30,11 +30,12 @@ public sealed class SidebarIconAssignmentTests
     }
 
     [Fact]
-    public void NoCommandUsesTheSidelessSidebarIconAndPanelIconsBelongToPanelSwitchesOnly()
+    public void OnlyPanelVisibilityAndPlacementCommandsUseTheSideIcons()
     {
         Assert.DoesNotContain(CommandCatalog.All, command => command.Icon == "sidebar");
         string[] owners = CommandCatalog.All.Where(command => command.Icon is "panel-left" or "panel-right").Select(command => command.Id).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "archive.thread-list.toggle", "media.panel.toggle", "reader.sidebar.toggle", "thread.details" }, owners);
+        Assert.Equal(new[] { "archive.thread-list.toggle", "media.panel.placement.left", "media.panel.placement.right",
+            "media.panel.toggle", "reader.sidebar.toggle", "thread.details" }, owners);
     }
 
     [Theory]

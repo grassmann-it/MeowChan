@@ -172,7 +172,8 @@ public sealed class BooruContentDialogTests
             Border errorHost = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(),
                 border => border.Name == DialogFrame.ErrorStripName);
             Assert.False(errorHost.IsVisible);
-            Border strip = Assert.IsType<Border>(errorHost.Child);
+            WorkspaceBanner strip = Assert.IsType<WorkspaceBanner>(errorHost.Child);
+            Assert.True(strip.ShowSeverityIcon);
             ScrollViewer scroll = Assert.IsType<ScrollViewer>(strip.Child);
             TextBlock status = Assert.IsType<TextBlock>(scroll.Content);
             Assert.Contains("workspace-error", status.Classes);

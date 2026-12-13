@@ -267,7 +267,14 @@ public sealed class LightModeSettingsAreaContrastTests
         Assert.Contains("\"status-watching\"", migration);
 
         XDocument rules = LoadMarkup("Desktop/Views/Rules/RulesPage.axaml");
-        Assert.Equal("{DynamicResource Workspace.EmptyStateIcon}", (string?)Named(rules, "RulesOverviewEmptyIcon").Attribute("Foreground"));
+        XElement rulesEmpty = Named(rules, "RulesOverviewEmpty");
+        Assert.Equal("WorkspaceEmptyState", rulesEmpty.Name.LocalName);
+        Assert.Equal("list", (string?)rulesEmpty.Attribute("IconRole"));
+        XDocument workspace = LoadMarkup("Desktop/WorkspaceStyles.axaml");
+        XElement emptyGlyph = Assert.Single(workspace.Descendants(A + "Style"),
+            style => (string?)style.Attribute("Selector") == "controls|IconGlyph.workspace-empty-glyph");
+        Assert.Contains(emptyGlyph.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "Foreground"
+            && (string?)setter.Attribute("Value") == "{DynamicResource Workspace.Muted}");
 
         string shortcuts = Read("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs");
         Assert.Contains("\"status-pill\"", shortcuts);

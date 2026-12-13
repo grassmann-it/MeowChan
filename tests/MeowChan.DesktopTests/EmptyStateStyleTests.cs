@@ -92,13 +92,13 @@ public sealed class EmptyStateStyleTests
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Media/MediaPage.Panel.cs")]
-    [InlineData("Desktop/Views/Tagging/TaggingPage.Panel.cs")]
-    public void MediaAndTaggingUseTheSameQuietEmptyTitle(string path)
+    [InlineData("Desktop/Views/Media/MediaPage.Panel.cs", "panel.ConfigureStageSections(")]
+    [InlineData("Desktop/Views/Tagging/TaggingPage.Panel.cs", "panel.UseQuietEmptyState();")]
+    public void MediaAndTaggingUseTheSameEmptyTitleInTheirDockPresentation(string path, string presentation)
     {
         string source = File.ReadAllText(Root(path));
         Assert.Contains("EmptyTitleKey = \"emptyState.media.noPicture\"", source);
-        Assert.Contains("panel.UseQuietEmptyState();", source);
+        Assert.Contains(presentation, source);
     }
 
     [Fact]

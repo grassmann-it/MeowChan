@@ -42,10 +42,11 @@ public sealed class RoundButtonSingleCircleTests
     }
 
     [Fact]
-    public void TheHelpCommandsUseThePlainQuestionMarkMaskNotTheCircledOne()
+    public void HintTogglesUseThePlainQuestionMarkAndShortcutHelpUsesTheKeyboard()
     {
-        // The keyboard-shortcut help commands (gallery toolbar, menus) show the same plain "?" as the help button.
-        foreach (string id in new[] { "viewer.shortcut-help", "viewer.shortcut-hints", "gallery.layout.hints" })
+        // The shortcuts reference uses the keyboard icon. Hint toggles retain the plain question mark.
+        Assert.Equal("keyboard", MeowChan.Desktop.Commands.CommandCatalog.Get("viewer.shortcut-help").Icon);
+        foreach (string id in new[] { "viewer.shortcut-hints", "gallery.layout.hints" })
             Assert.Equal("help", MeowChan.Desktop.Commands.CommandCatalog.Get(id).Icon);
         Assert.True(File.Exists(Root("Assets/icons/feather/masks/help.png")));
         Assert.True(File.Exists(Root("Assets/icons/feather/help.svg")));

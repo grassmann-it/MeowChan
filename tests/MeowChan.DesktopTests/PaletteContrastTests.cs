@@ -167,18 +167,21 @@ public sealed class PaletteContrastTests
 
     // The Downloads progress bar is 4 DIP high. High contrast raises the inspector progress bar to the same height.
     [Fact]
-    public void ProgressBarsUseTheirThemeHeightsAndTheSavedCountIsSemiBold()
+    public void DownloadsReservesAThreeDipTransferBandAndTheInspectorKeepsItsThemeHeights()
     {
         XElement spacing = Assert.Single(Styles().Descendants(X + "Double"), item => (string?)item.Attribute(X + "Key") == "Workspace.Space.4");
         Assert.Equal("4", spacing.Value.Trim());
         XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
-        XElement[] bars = window.Descendants(A + "ProgressBar").ToArray();
-        Assert.Equal(2, bars.Length);
-        XElement downloads = Assert.Single(bars, bar => (string?)bar.Attribute("Value") == "{Binding Completion}");
-        XElement inspector = Assert.Single(bars, bar => (string?)bar.Attribute(X + "Name") == "InspectorProgressBar");
-        Assert.Equal("{StaticResource Workspace.Space.4}", (string?)downloads.Attribute("Height"));
-        Assert.Equal("{StaticResource Workspace.Space.4}", (string?)downloads.Attribute("MaxHeight"));
-        Assert.All(bars, bar => Assert.Equal("0", (string?)bar.Attribute("MinHeight")));
+        XElement inspector = Assert.Single(window.Descendants(A + "ProgressBar"),
+            bar => (string?)bar.Attribute(X + "Name") == "InspectorProgressBar");
+        Assert.Equal("0", (string?)inspector.Attribute("MinHeight"));
+        XElement downloads = Assert.Single(window.Descendants(), element => element.Name.LocalName == "DownloadTransferBar");
+        Assert.Equal("3", (string?)downloads.Attribute("Grid.Row"));
+        Assert.Equal("5,Auto,2,3", (string?)downloads.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("{Binding CompletedMedia}", (string?)downloads.Attribute("Done"));
+        Assert.Equal("{Binding SelectedMedia}", (string?)downloads.Attribute("Total"));
+        Assert.Equal("{DynamicResource Workspace.Accent}", (string?)downloads.Attribute("Accent"));
+        Assert.Equal("{DynamicResource Workspace.Muted}", (string?)downloads.Attribute("Muted"));
         Assert.Null(inspector.Attribute("Height"));
         Assert.Null(inspector.Attribute("MaxHeight"));
         foreach (var (selector, height) in new[]
@@ -195,9 +198,8 @@ public sealed class PaletteContrastTests
             }
         }
         XElement saved = Assert.Single(window.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding CompletedMedia}");
-        Assert.Equal("mono", (string?)saved.Attribute("Classes"));
-        Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)saved.Attribute("FontSize"));
-        Assert.Equal("SemiBold", (string?)saved.Attribute("FontWeight"));
+        Assert.Equal("tnum", (string?)saved.Attribute("Classes"));
+        Assert.Equal("{Binding SavedProgress}", (string?)saved.Parent!.Attribute("AutomationProperties.Name"));
     }
 
     // Owner decision: the empty track is clearly visible in Light, a warm mid-grey (#857D74). 3:1 against the surfaces of the lists and
@@ -346,18 +348,21 @@ public sealed class PaletteContrastTests
     }
 
     [Fact]
-    public void ReplyCardRailIsOpaqueAndReadableInEachReaderScheme()
+    public void ReplyCardRailUsesTheOpaqueLineRoleAndReplyControlsKeepReadableLinks()
     {
         XElement archive = XElement.Load(Root("Desktop/Views/Archive/ArchivePage.axaml"));
         XElement template = Assert.Single(archive.Descendants(A + "DataTemplate"),
             node => (string?)node.Attribute(X + "Key") == "ReaderReplyCards");
         XElement rail = Assert.Single(template.Descendants(A + "Rectangle"));
-        Assert.Equal("4", (string?)rail.Attribute("Width"));
+        Assert.Equal("{StaticResource Workspace.Space.2}", (string?)rail.Attribute("Width"));
         Assert.Null(rail.Attribute("Opacity"));
-        string fill = (string)rail.Attribute("Fill")!;
-        const string prefix = "{DynamicResource ";
-        Assert.StartsWith(prefix, fill);
-        string key = fill[prefix.Length..^1];
+        XElement railStyle = Assert.Single(template.Descendants(A + "Style"),
+            style => (string?)style.Attribute("Selector") == "Rectangle.reader-reply-bar");
+        XElement fill = Assert.Single(railStyle.Elements(A + "Setter"));
+        Assert.Equal("Fill", (string?)fill.Attribute("Property"));
+        Assert.Equal("{DynamicResource Workspace.Line.Strong}", (string?)fill.Attribute("Value"));
+
+        const string key = "Reader.Link";
         foreach (ReaderPalette scheme in ReaderPalette.Presets)
             CheckRail(scheme.Colors(), scheme.Name);
         foreach (ThemeTokenTheme theme in Enum.GetValues<ThemeTokenTheme>())
@@ -378,7 +383,7 @@ public sealed class PaletteContrastTests
             {
                 string backdrop = colors[surface];
                 double ratio = Contrast(colors[key], backdrop);
-                Assert.True(ratio >= 3, $"{scheme} reply rail on {surface}: {ratio:F2}:1");
+                Assert.True(ratio >= 3, $"{scheme} reply control link on {surface}: {ratio:F2}:1");
             }
         }
     }

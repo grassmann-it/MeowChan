@@ -21,7 +21,8 @@ public sealed class BooruNamedContentProfileDialogTests
     {
         Border errorHost = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(),
             border => border.Name == DialogFrame.ErrorStripName);
-        Border strip = Assert.IsType<Border>(errorHost.Child);
+        WorkspaceBanner strip = Assert.IsType<WorkspaceBanner>(errorHost.Child);
+        Assert.True(strip.ShowSeverityIcon);
         ScrollViewer scroll = Assert.IsType<ScrollViewer>(strip.Child);
         return Assert.IsType<TextBlock>(scroll.Content);
     }

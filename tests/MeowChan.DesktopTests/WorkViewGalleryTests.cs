@@ -142,7 +142,16 @@ public sealed class WorkViewGalleryTests
     {
         string files = string.Concat(Directory.EnumerateFiles(Root("Desktop"), "GalleryViewer*.cs").Select(File.ReadAllText));
         foreach (WorkViewEntry entry in Rows)
+        {
+            if (entry.Id == "gallery.menu.video-repeat")
+            {
+                Assert.Equal("video.loop", entry.CommandId);
+                Assert.Contains("CommandBindings.CreateMenuItem(\"video.loop\", ToggleLoop", ReadSource("Desktop/GalleryVideoPlayer.Transport.cs"));
+                continue;
+            }
+
             Assert.True(files.Contains("\"" + entry.Id + "\"", StringComparison.Ordinal), entry.Id + " is not registered by a GalleryViewer file.");
+        }
     }
 
     // The shortcuts never depended on where a button sits: the viewer's key handler routes them by command. A moved tool

@@ -6,9 +6,10 @@ public sealed class MenuIconFamilyTests
 {
     public static TheoryData<string, string, string[]> Families => new()
     {
-        { "sliders", "Controls and settings.",
+        { "sliders", "View, controls and settings.",
             ["plugins.show-settings", "plugins.show-grants", "gallery.tools-toggle",
-                "gallery.overlay-toggle", "gallery.overlay-autohide-toggle", "video.speed-choose"] },
+                "gallery.overlay-toggle", "gallery.overlay-autohide-toggle", "video.speed-choose", "booru.view",
+                "downloads.view", "gallery.layout-menu", "media.view", "reader.quick-settings", "tagging.view"] },
         { "shield", "Open rules or edit rules for the current scope.", ["navigation.rules", "rules.edit-scope"] },
         { "filter", "Open search filters.", ["archive.filters-toggle", "board.filters", "plugins.list.filter", "reader.post-filters"] },
         { "download", "Open Downloads or fetch remote content.", ["navigation.downloads", "plugins.probe", "booru.search.download-all"] },

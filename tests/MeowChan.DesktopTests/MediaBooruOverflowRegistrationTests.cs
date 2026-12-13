@@ -19,7 +19,8 @@ public sealed class MediaBooruOverflowRegistrationTests
         Assert.True(controls.Success);
         Assert.Contains("_booruOpen", controls.Groups["controls"].Value);
         Assert.Contains("CustomizableHeaderTools() => [.. PageHeaderTools(), _layoutButton, _shuffle]", view);
-        Assert.Contains("HeaderOverflow() => CustomizableHeaderTools().Where(WorkViewGate.HiddenByView)", view);
+        Assert.Contains("HeaderOverflow() => CustomizableHeaderTools().Append(_sort)", view);
+        Assert.Contains("control == _sort ? _headerBody.IsVisible && _toolbarOrder is { IsVisible: false } : WorkViewGate.HiddenByView(control)", view);
         Assert.Contains("List<Control> headerItems = HeaderOverflow();", view);
         Assert.Contains("UpdateMore(_more, headerItems);", view);
         Assert.Contains("var headerMenu = (MenuFlyout)_more.Flyout!;", view);

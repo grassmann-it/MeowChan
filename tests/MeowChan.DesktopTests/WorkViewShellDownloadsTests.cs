@@ -42,7 +42,7 @@ public sealed class WorkViewShellDownloadsTests
     [Theory]
     [InlineData("downloads.toolbar.search", Presence.Direct, Presence.Direct, Presence.Direct, "input.focus-download-search")]
     [InlineData("downloads.toolbar.details", Presence.Required, Presence.Required, Presence.Required, "thread.details")]
-    [InlineData("downloads.toolbar.columns", Presence.Direct, Presence.Direct, Presence.Direct, "table.choose-columns")]
+    [InlineData("downloads.toolbar.columns", Presence.Direct, Presence.Direct, Presence.Direct, "downloads.view")]
     [InlineData("downloads.toolbar.copy-urls", Presence.Direct, Presence.Direct, Presence.Direct, "watch.copy-all-links")]
     public void DownloadsToolbarFollowsThePlanMatrix(string id, Presence barebones, Presence simple, Presence advanced, string command)
     {

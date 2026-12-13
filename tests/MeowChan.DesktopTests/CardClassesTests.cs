@@ -60,15 +60,16 @@ public sealed class CardClassesTests
     }
 
     [Fact]
-    public void TheShapeTokensGiveControlsCardsAndOverlaysDistinctRadii()
+    public void TheShapeTokensKeepControlsCardsAndOverlaysSquareAndPreservePills()
     {
         XElement tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!;
         XName key = XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml");
         Dictionary<string, string> radii = tokens.Elements(A + "CornerRadius")
             .ToDictionary(token => (string)token.Attribute(key)!, token => token.Value);
-        Assert.Equal("4", radii["Workspace.Shape.Radius.Control"]);
-        Assert.Equal("6", radii["Workspace.Shape.Radius.Card"]);
-        Assert.Equal("8", radii["Workspace.Shape.Radius.Overlay"]);
+        Assert.Equal("0", radii["Workspace.Shape.Radius.Control"]);
+        Assert.Equal("0", radii["Workspace.Shape.Radius.Card"]);
+        Assert.Equal("0", radii["Workspace.Shape.Radius.Overlay"]);
+        Assert.Equal("9999", radii["Workspace.Shape.Radius.Pill"]);
     }
 
     private static string? Value(XElement style, string property) =>

@@ -121,7 +121,7 @@ public sealed class ReaderReplyCardStateRegressionTests
         item.Classes.Add("reader-highlight");
         Surface(presenter, tokens["Workspace.AccentSurface"], tokens["Workspace.Accent"], new Thickness(3, 1, 1, 1));
         item.IsSelected = false;
-        Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.Warning"], new Thickness(1));
+        Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.Warning"], new Thickness(3, 1, 1, 1));
         ((IPseudoClasses)item.Classes).Set(":focus-visible", true);
         Surface(presenter, tokens["Workspace.Card"], tokens["Workspace.Accent"], new Thickness(3, 2, 2, 2));
         item.IsSelected = true;
