@@ -604,6 +604,8 @@ namespace MeowChan
             ResetNumber(VideoVolumeInput, VideoVolume);
             InitializeWorkViews();
             InitializeModifiedRows();
+            // Attaching the editor should only style and mount the category that is shown.
+            DetachInactiveCategories();
             _draftReady = true;
 
             Texts.Changed += OnLanguageChanged;

@@ -22,17 +22,18 @@ public partial class SettingsEditor
 {
     private SectionNavigationController? _sectionNavigation;
     private string _selectedCategoryId = "settings.interface";
+    private Control? _mountedCategory;
     private (string Id, string Title)[] _lastSectionSignature = Array.Empty<(string, string)>();
     private string? _lastSectionLanguage;
 
     // Pages keep their editors and draft for this editor's entire lifetime.
-    private IEnumerable<(string Id, Control Page)> CategoryPages()
+    private IEnumerable<(string Id, Control Page)> CategoryPages(bool includeUnavailable = false)
     {
         yield return ("settings.interface", SettingsInterfacePage);
         yield return ("settings.reading-media", SettingsReadingMediaPage);
         yield return ("settings.downloads", SettingsDownloadsPage);
         yield return ("settings.worker-budgets", SettingsWorkerBudgetsPage);
-        if (_booruAccountSource != null) yield return ("settings.booru-accounts", SettingsBooruAccountsPage);
+        if (includeUnavailable || _booruAccountSource != null) yield return ("settings.booru-accounts", SettingsBooruAccountsPage);
         yield return ("settings.updates", SettingsUpdatesPage);
         yield return ("settings.notifications", SettingsNotificationsSection);
         yield return ("settings.behavior", SettingsBehaviorPage);
@@ -40,16 +41,41 @@ public partial class SettingsEditor
         yield return ("settings.shortcuts", ShortcutsEditor);
     }
 
+    private void DetachInactiveCategories()
+    {
+        foreach (var (id, page) in CategoryPages(includeUnavailable: true))
+        {
+            // Draft bindings and search labels stay current while the page is outside the tree.
+            page.DataContext = this;
+            if (id == _selectedCategoryId) _mountedCategory = page;
+            else if (page == SettingsWorkViewsPage) SettingsContentLayout.Children.Remove(page);
+            else SettingsContent.Children.Remove(page);
+        }
+    }
+
     internal void SelectCategory(string id, bool resetWorkViewOverview = true)
     {
-        if (!CategoryPages().Any(item => item.Id == id)) return;
+        Control? page = CategoryPages().FirstOrDefault(item => item.Id == id).Page;
+        if (page is null) return;
         bool changed = _selectedCategoryId != id;
         _selectedCategoryId = id;
         // The overview's table scrolls internally and needs the finite height of the page.
         bool showOverview = id == "settings.workviews";
         SettingsContentLayout.RowDefinitions[0].Height = showOverview ? GridLength.Star : GridLength.Auto;
         SettingsScrollViewer.VerticalScrollBarVisibility = showOverview ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        foreach (var item in CategoryPages()) item.Page.IsVisible = item.Id == id;
+        if (!ReferenceEquals(page, _mountedCategory))
+        {
+            if (_mountedCategory is { } previous)
+            {
+                previous.IsVisible = false;
+                if (previous == SettingsWorkViewsPage) SettingsContentLayout.Children.Remove(previous);
+                else SettingsContent.Children.Remove(previous);
+            }
+            page.IsVisible = true;
+            if (showOverview) SettingsContentLayout.Children.Insert(0, page);
+            else SettingsContent.Children.Insert(0, page);
+            _mountedCategory = page;
+        }
         foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
         SyncCategorySelection();
         if (id == "settings.workviews") EnsureWorkViewOverview();
