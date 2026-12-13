@@ -49,6 +49,29 @@ public sealed class MediaShortcutRoutingTests
         });
     }
 
+    [Theory]
+    [InlineData("media.copy-path", true)]
+    [InlineData("media.similar.find", true)]
+    [InlineData("media.show-in-folder", false)]
+    [InlineData("gallery.show-in-thread", false)]
+    [InlineData("favorites.toggle", false)]
+    [InlineData("media.queue.add", false)]
+    [InlineData("media.export-original", false)]
+    [InlineData("media.details", false)]
+    public void ReaderMediumKeysReachTheirDirectOrGroupedCommand(string command, bool nested)
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            int calls = 0;
+            MenuItem action = CommandBindings.CreateMenuItem(command, () => calls++);
+            MenuItem atTop = nested ? new MenuItem { ItemsSource = new[] { action } } : action;
+            var menu = new ContextMenu { ItemsSource = new[] { atTop } };
+            KeyGesture key = Assert.IsType<KeyGesture>(action.InputGesture);
+            Assert.True(CommandBindings.RouteMenuAction(menu, Press(new Border(), key.Key, key.KeyModifiers)));
+            Assert.Equal(1, calls);
+        });
+    }
+
     [Fact]
     public void OnlyActualUnfocusedWindowInputMayUseGalleryFallback()
     {
