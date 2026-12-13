@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
@@ -228,6 +229,8 @@ internal sealed partial class BooruMediaSidebar
 
     private sealed class TagHeadingLayout : Panel
     {
+        private static readonly FontFeatureCollection TabularFigures = FontFeatureCollection.Parse("tnum");
+
         private readonly DisclosureButton _heading;
         private readonly TextBlock _label;
         private readonly SearchBox _filter;
@@ -239,6 +242,63 @@ internal sealed partial class BooruMediaSidebar
             _label = label;
             _filter = filter;
             Children.AddRange([heading, filter]);
+            _label.PropertyChanged += OnLabelPropertyChanged;
+            _label.AttachedToVisualTree += (_, _) => InvalidateHeadingMeasure();
+            _filter.PropertyChanged += OnFilterPropertyChanged;
+            _heading.PropertyChanged += OnHeadingPropertyChanged;
+        }
+
+        private void OnLabelPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == TextBlock.TextProperty
+                || e.Property == TextBlock.FontFamilyProperty
+                || e.Property == TextBlock.FontSizeProperty
+                || e.Property == TextBlock.FontWeightProperty
+                || e.Property == TextBlock.FontStyleProperty
+                || e.Property == TextBlock.FontStretchProperty
+                || e.Property == TextBlock.FontFeaturesProperty
+                || e.Property == TextBlock.LetterSpacingProperty
+                || e.Property == FlowDirectionProperty)
+            {
+                InvalidateHeadingMeasure();
+            }
+        }
+
+        private void OnFilterPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == IsVisibleProperty) InvalidateHeadingMeasure();
+        }
+
+        private void OnHeadingPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == TemplatedControl.PaddingProperty || e.Property == TemplatedControl.BorderThicknessProperty)
+                InvalidateHeadingMeasure();
+        }
+
+        private void InvalidateHeadingMeasure()
+        {
+            _heading.InvalidateMeasure();
+            InvalidateMeasure();
+        }
+
+        private double MeasureLabelWidth()
+        {
+            string text = _label.Text ?? string.Empty;
+            if (text.Length == 0) return 0;
+            Typeface typeface = new(_label.FontFamily, _label.FontStyle, _label.FontWeight, _label.FontStretch);
+            FontFeatureCollection features = _label.FontFeatures is { Count: > 0 } current ? current : TabularFigures;
+            using TextLayout layout = new(
+                text,
+                typeface,
+                _label.FontSize,
+                foreground: null,
+                textAlignment: _label.TextAlignment,
+                textWrapping: TextWrapping.NoWrap,
+                textTrimming: TextTrimming.None,
+                flowDirection: _label.FlowDirection,
+                letterSpacing: _label.LetterSpacing,
+                fontFeatures: features);
+            return Math.Ceiling(layout.WidthIncludingTrailingWhitespace);
         }
 
         protected override Size MeasureOverride(Size availableSize)
@@ -249,29 +309,37 @@ internal sealed partial class BooruMediaSidebar
             if (_filter.IsVisible && availableSize.Width >= inlineMinimumWidth)
             {
                 _heading.ApplyTemplate();
-                _label.Measure(Size.Infinity);
                 double chrome = _heading.Padding.Left + _heading.Padding.Right + _heading.BorderThickness.Left
                     + _heading.BorderThickness.Right + DisclosureIconWidth + DisclosureIconGap;
-                double headingWidth = Math.Ceiling(_label.DesiredSize.Width + chrome) + WorkspaceMetrics.Space4;
+                double headingWidth = Math.Ceiling(MeasureLabelWidth() + chrome) + WorkspaceMetrics.Space4;
                 if (availableSize.Width - headingWidth - WorkspaceMetrics.Space12 >= inputMinimumWidth)
                     _inlineHeadingWidth = headingWidth;
             }
-            _heading.Measure(new Size(_inlineHeadingWidth > 0 ? _inlineHeadingWidth : availableSize.Width, availableSize.Height));
-            _filter.Margin = _inlineHeadingWidth > 0 ? new Thickness(0, 0, WorkspaceMetrics.Space12, 0)
+            bool inline = _inlineHeadingWidth > 0;
+            _heading.Measure(new Size(inline ? _inlineHeadingWidth : availableSize.Width, availableSize.Height));
+            Thickness filterMargin = inline ? new Thickness(0, 0, WorkspaceMetrics.Space12, 0)
                 : new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+            if (_filter.Margin != filterMargin) _filter.Margin = filterMargin;
             _filter.Measure(new Size(Math.Max(0, availableSize.Width - _inlineHeadingWidth), availableSize.Height));
-            double height = _inlineHeadingWidth > 0 ? Math.Max(_heading.DesiredSize.Height, _filter.DesiredSize.Height)
-                : _heading.DesiredSize.Height + _filter.DesiredSize.Height;
-            return new Size(Math.Max(_heading.DesiredSize.Width, _inlineHeadingWidth + _filter.DesiredSize.Width), height);
+            double filterHeight = _filter.IsVisible ? _filter.DesiredSize.Height : 0;
+            double filterWidth = _filter.IsVisible ? _filter.DesiredSize.Width : 0;
+            double height = inline ? Math.Max(_heading.DesiredSize.Height, filterHeight)
+                : _heading.DesiredSize.Height + filterHeight;
+            return new Size(Math.Max(_heading.DesiredSize.Width, _inlineHeadingWidth + filterWidth), height);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
             double height = _heading.DesiredSize.Height;
-            bool inline = _inlineHeadingWidth > 0;
-            _heading.Arrange(new Rect(0, 0, inline ? _inlineHeadingWidth : finalSize.Width, height));
-            _filter.Arrange(new Rect(_inlineHeadingWidth, inline ? 0 : height,
-                Math.Max(0, finalSize.Width - _inlineHeadingWidth), _filter.DesiredSize.Height));
+            bool inline = _inlineHeadingWidth > 0 && _filter.IsVisible;
+            double headingWidth = inline ? Math.Min(_inlineHeadingWidth, finalSize.Width) : finalSize.Width;
+            _heading.Arrange(new Rect(0, 0, headingWidth, height));
+            if (_filter.IsVisible)
+            {
+                double filterLeft = inline ? headingWidth : 0;
+                _filter.Arrange(new Rect(filterLeft, inline ? 0 : height,
+                    Math.Max(0, finalSize.Width - filterLeft), _filter.DesiredSize.Height));
+            }
             return finalSize;
         }
     }
