@@ -20,6 +20,7 @@ internal sealed class MediaFactGrid : Grid
     private double _measuredWidth = double.PositiveInfinity;
 
     internal bool WrapValuesFully { get; init; }
+    internal bool DockTable { get; init; }
     internal bool CheckShortFactWidths { get; init; }
     internal double StackBelowWidth { get; init; } = WorkspaceMetrics.MediaFactStackWidth;
     internal bool PairShortFacts
@@ -123,6 +124,11 @@ internal sealed class MediaFactGrid : Grid
         SetColumn(value, 1);
         Children.Add(key);
         Children.Add(value);
+        if (DockTable)
+        {
+            key.VerticalAlignment = value.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            if (value is TextBlock block) block.TextAlignment = TextAlignment.Right;
+        }
         _layoutUpdate.Request();
     }
 
@@ -178,7 +184,7 @@ internal sealed class MediaFactGrid : Grid
             : Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.4);
         int rows = stacked ? Children.Count : Children.Count / 2;
         EnsureRows(rows);
-        RowSpacing = stacked ? 0 : WorkspaceMetrics.Space4;
+        RowSpacing = stacked || DockTable ? 0 : WorkspaceMetrics.Space4;
         for (int i = 0; i < Children.Count; ++i)
         {
             Control child = Children[i];
@@ -233,9 +239,10 @@ internal sealed class MediaFactGrid : Grid
     private void EnsureRows(int count)
     {
         count = Math.Max(1, count);
-        if (RowDefinitions.Count == count) return;
+        if (RowDefinitions.Count == count && (!DockTable || RowDefinitions[0].MinHeight == 26)) return;
         RowDefinitions rows = new();
-        for (int row = 0; row < count; row++) rows.Add(new RowDefinition(GridLength.Auto));
+        for (int row = 0; row < count; row++)
+            rows.Add(new RowDefinition(GridLength.Auto) { MinHeight = DockTable ? 26 : 0 });
         RowDefinitions = rows;
     }
 

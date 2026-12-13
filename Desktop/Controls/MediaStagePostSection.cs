@@ -17,7 +17,7 @@ internal sealed class MediaStagePostSection : Decorator
     private readonly StackPanel _body;
     private readonly TextBlock _automaticText = new()
     {
-        Name = "MediaStagePostText", Classes = { "workspace-body-text" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
+        Name = "MediaStagePostText", Classes = { "workspace-body-text" }, TextWrapping = TextWrapping.Wrap, IsVisible = false, MaxLines = 4
     };
     private readonly Func<Control> _build;
     private readonly InlineLinkText _postLink = new(), _boardLink = new(), _threadLink = new();
@@ -82,6 +82,7 @@ internal sealed class MediaStagePostSection : Decorator
         bool showReader = forced || !automatic && IsExpanded || preview;
         bool modeChanged = _useReplyPreview != preview || _automatic != (automatic && !forced);
         _automatic = automatic && !forced;
+        _automaticText.MaxLines = _automatic && preferences is not null && _automaticRoom > preferences.ShortPostHeight * 2 ? 8 : 4;
         _useReplyPreview = preview;
         Read.Content = Texts.T(preview ? "media.post.allReplies" : "media.post.read");
         if (preferences != null && showReader)
@@ -110,7 +111,7 @@ internal sealed class MediaStagePostSection : Decorator
     }
 
     internal MediaStageBar StageBar { get; } = new("MediaPostStageBar", "MediaStage");
-    internal Button Read { get; } = new() { Name = "MediaPostRead", Height = WorkspaceMetrics.InputHeight, Classes = { "ghost" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+    internal Button Read { get; } = new() { Name = "MediaPostRead", Height = 28, MinHeight = 28, Classes = { "ghost", "link" }, HorizontalAlignment = HorizontalAlignment.Stretch };
     internal MediaPostRepliesView Replies { get; }
     internal DisclosureButton Disclosure => _post.Header;
     internal Action<bool>? ExpandedChanged { get; set; }

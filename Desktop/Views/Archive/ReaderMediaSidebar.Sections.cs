@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tags;
 
@@ -30,7 +31,16 @@ internal sealed partial class ReaderMediaSidebar
     private Action<bool>? _sectionExposure;
     private int _sectionTagPresentationRevision = -1;
     private string? _sectionTagAnnouncement;
-    private (string Dimensions, long? Bytes, TimeSpan? Duration, long? SourceBytes)? _sectionFacts;
+    private (string Dimensions, long? Bytes, TimeSpan? Duration, long? SourceBytes, string File, string? Path, string? Captured)? _sectionFacts;
+    private string? _stageFactsPath, _stageFactsCaptured;
+
+    internal void PresentStageFileLocation(string? path, string? captured)
+    {
+        if (_stageFactsPath == path && _stageFactsCaptured == captured) return;
+        _stageFactsPath = path;
+        _stageFactsCaptured = captured;
+        RefreshStageSections();
+    }
     private bool _sectionWasExposed;
     private LocalPreviewScope? _sectionPrivacy;
     private bool _allowAutomaticSections;
@@ -39,7 +49,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private MediaInfoSections CreateStageSections(MediaInfoSection? post, bool fileOnly)
     {
-        _fileSection = new(MediaInfoSectionKind.File, "media.fact.file");
+        _fileSection = new(MediaInfoSectionKind.File, _tagDock is null ? "media.fact.file" : "media.sections.facts");
         _tagsSection = fileOnly ? null : new(MediaInfoSectionKind.Tags, "media.sections.tags");
         _sections = _tagsSection == null ? post == null ? new(_fileSection) : new(post, _fileSection)
             : post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
@@ -307,11 +317,14 @@ internal sealed partial class ReaderMediaSidebar
         if (duration == null && _bottomVideoEntry is { } video && VideoPosterCache.TryGetInfo(video.Asset, out var cached)
             && cached.DurationMs > 0 && cached.DurationMs <= TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond)
             duration = TimeSpan.FromMilliseconds(cached.DurationMs);
-        var facts = (Dimensions: CurrentDimensions, Bytes: _savedBytes, Duration: duration, SourceBytes: _sourceBytes);
+        var facts = (Dimensions: CurrentDimensions, Bytes: _savedBytes, Duration: duration, SourceBytes: _sourceBytes,
+            File: _fileName, Path: _stageFactsPath, Captured: _stageFactsCaptured);
         if (_sectionFacts != facts)
         {
             _sectionFacts = facts;
-            _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes, _tagDock != null, _hash));
+            _fileSection!.Present(() => _tagDock is null
+                ? BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes, hash: _hash)
+                : BuildDockFileFacts(facts.Dimensions, facts.Bytes, facts.File, facts.Path, facts.Captured));
         }
         if (!_sectionWasExposed)
         {
@@ -385,6 +398,29 @@ internal sealed partial class ReaderMediaSidebar
             row.Children.Add(edit);
         }
         return row;
+    }
+
+    internal static MediaFactGrid BuildDockFileFacts(string dimensions, long? bytes, string? file, string? path, string? captured)
+    {
+        var facts = new MediaFactGrid("MediaSectionFileFacts") { DockTable = true, WrapValuesFully = true, StackBelowWidth = 0 };
+        string? format = System.IO.Path.GetExtension(file)?.TrimStart('.').ToUpperInvariant();
+        facts.Add(Texts.T("media.fact.dimensions"), string.Join(" · ", new[] { dimensions, format }.Where(value => !string.IsNullOrWhiteSpace(value))), shortFact: true);
+        facts.Add(Texts.T("archive.size"), bytes is { } length ? SizeText.Format(length) : null, shortFact: true);
+        facts.Add(Texts.T("media.fact.captured"), captured, shortFact: true);
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            string caption = Texts.T("media.fact.path");
+            var value = MediaFactGrid.CreateValue(caption, path, wrapFully: true);
+            value.TextWrapping = TextWrapping.NoWrap;
+            value.TextTrimming = TextTrimming.PathSegmentEllipsis;
+            var copy = new Button { Classes = { "ghost", "icon-square" }, Width = 22, Height = 22, MinWidth = 22, MinHeight = 22, Padding = default };
+            CommandBindings.Apply(copy, "diagnostics.copy", iconOnly: true);
+            copy.Click += (_, _) => OpenActions.Start(() => MenuClipboard.CopyAsync(copy, path), "diagnostics.copy");
+            var pair = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4, Children = { value, copy } };
+            Grid.SetColumn(copy, 1);
+            facts.AddControl(caption, pair);
+        }
+        return facts;
     }
 
     internal static MediaFactGrid BuildFileFacts(string dimensions, long? bytes, TimeSpan? duration, long? sourceBytes, bool pairShortFacts = false, string? hash = null)

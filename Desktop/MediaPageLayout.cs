@@ -199,7 +199,9 @@ internal sealed record MediaPageLayout
             parts.Add(TagHeightKey + "=" + fixedHeight.ToString(CultureInfo.InvariantCulture));
         if (!self.Panel) parts.Add(PanelKey + "=0");
         if (self.PanelSide != MediaPanelSide.Right) parts.Add(PanelSideKey + "=left");
-        if (!self.UsesAutomaticPanelWidth) parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
+        if (self.PanelWidth != Config.MediaPanelWidthDefault)
+            parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
+        if (self.ManualPanelWidth && self.PanelWidth == Config.MediaPanelWidthDefault) parts.Add("pmanual=1");
         if (self.TileGap != MeowChan.Config.MediaTileGapDefault) parts.Add(GapKey + "=" + self.TileGap.ToString(CultureInfo.InvariantCulture));
         return string.Join(';', parts);
     }
@@ -252,9 +254,9 @@ internal sealed record MediaPageLayout
                 case PanelKey when TryBit(value, out bool panel): layout = layout with { Panel = panel }; break;
                 case PanelSideKey: layout = layout with { PanelSide = value == "left" ? MediaPanelSide.Left : MediaPanelSide.Right }; break;
                 case PanelWidthKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int panelWidth):
-                    layout = layout with { PanelWidth = Math.Clamp(panelWidth, MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum),
-                        ManualPanelWidth = panelWidth == Config.MediaPanelWidthDefault };
+                    layout = layout with { PanelWidth = Math.Clamp(panelWidth, MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum) };
                     break;
+                case "pmanual" when TryBit(value, out bool manualPanel): layout = layout with { ManualPanelWidth = manualPanel }; break;
                 case GapKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int gap):
                     layout = layout with { TileGap = Math.Clamp(gap, MeowChan.Config.MediaTileGapMinimum, MeowChan.Config.MediaTileGapMaximum) };
                     break;

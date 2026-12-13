@@ -923,6 +923,8 @@ public sealed partial class MediaPage
                 if (copy) await MenuClipboard.CopyAsync(panel, uri.AbsoluteUri);
                 else await ExternalLauncher.OpenAsync(uri.AbsoluteUri);
             }
+            panel.PresentStageFileLocation(entry is { Presence: MediaLibraryPresence.Present, Directory: { } directory, Name: { } name }
+                ? System.IO.Path.Combine(directory, name) : null, TimestampText.Detail(entry.LastCapturedAt));
             panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null,
                 provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         }, _lifetime);
