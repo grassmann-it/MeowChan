@@ -82,8 +82,6 @@ public partial class SettingsEditor
         if (id == "settings.worker-budgets")
         {
             EnsureMediaFolders();
-            if (changed && _formWide && _lastContentWidth >= SettingsFormRows.MinimumTwoColumnWidth)
-                SettingsLimitsGroup.IsExpanded = true;
         }
         if (id == "settings.booru-accounts") RefreshBooruAccounts();
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.

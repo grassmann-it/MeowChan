@@ -4,8 +4,6 @@
   "nativeName": "Русский (Untested)",
   "strings": {
     "media.copy-md5": "Копировать MD5",
-    "settings.form.columnsWidth": "Ширина для форм в два столбца",
-    "settings.form.columnsWidth.hint": "Начиная с этой ширины окна длинные формы могут отображаться в два столбца. По умолчанию {0} DIP. Минимум {1} DIP. Максимум {2} DIP.",
     "menu.inlineChoice": "{0}: {1}",
     "media.menu.group.copy": "Копировать",
     "media.menu.group.search": "Поиск",

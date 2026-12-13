@@ -88,6 +88,21 @@ public sealed class SettingsTransferTests
     ];
 
     [Fact]
+    public void RetiredColumnsWidthDisappearsWhenAnOldProfileIsSaved()
+    {
+        const string oldProfile = """{"SettingsColumnsWidth":1640,"Language":"de","FuturePreference":{"value":3}}""";
+        Config loaded = JsonSerializer.Deserialize(oldProfile, ConfigJsonContext.Default.Config)!;
+        JsonObject saved = JsonSerializer.SerializeToNode(loaded.Clone(), ConfigJsonContext.Default.Config)!.AsObject();
+        Assert.Null(saved["SettingsColumnsWidth"]);
+        Assert.Equal("de", saved["Language"]!.GetValue<string>());
+        Assert.Equal(3, saved["FuturePreference"]!["value"]!.GetValue<int>());
+        JsonObject exported = SettingsTransfer.Export(loaded);
+        Assert.Null(exported["SettingsColumnsWidth"]);
+        Assert.Null(exported["FuturePreference"]);
+        Assert.Equal("de", exported["Language"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void LargeReaderThreadListChoiceSurvivesTransferIndependentlyOfArchive()
     {
         Config source = new()

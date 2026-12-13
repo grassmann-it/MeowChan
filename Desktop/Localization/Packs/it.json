@@ -4,8 +4,6 @@
   "nativeName": "Italiano (Untested)",
   "strings": {
     "media.copy-md5": "Copia MD5",
-    "settings.form.columnsWidth": "Soglia per i moduli a due colonne",
-    "settings.form.columnsWidth.hint": "Da questa larghezza della finestra, i moduli lunghi possono usare due colonne. Predefinito {0} DIP. Minimo {1} DIP. Massimo {2} DIP.",
     "menu.inlineChoice": "{0}: {1}",
     "media.menu.group.copy": "Copia",
     "media.menu.group.search": "Cerca",

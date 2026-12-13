@@ -4,8 +4,6 @@
   "nativeName": "Español (Untested)",
   "strings": {
     "media.copy-md5": "Copiar MD5",
-    "settings.form.columnsWidth": "Ancho para formularios de dos columnas",
-    "settings.form.columnsWidth.hint": "A partir de este ancho de ventana, los formularios largos pueden usar dos columnas. Predeterminado {0} DIP. Mínimo {1} DIP. Máximo {2} DIP.",
     "menu.inlineChoice": "{0}: {1}",
     "media.menu.group.copy": "Copiar",
     "media.menu.group.search": "Buscar",

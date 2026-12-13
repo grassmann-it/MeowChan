@@ -144,16 +144,16 @@ public sealed class SettingsTextInputWidthTests
         });
 
     [Theory]
-    [InlineData("en", 960, 700, 1480)]
-    [InlineData("de", 960, 700, 1480)]
-    [InlineData("ru", 960, 700, 1480)]
-    [InlineData("de", 512, 700, 1480)]
-    [InlineData("ru", 512, 700, 1480)]
-    [InlineData("de", 1440, 860, 1440)]
-    [InlineData("ru", 1440, 860, 1440)]
-    [InlineData("en", 1920, 1040, 1480)]
+    [InlineData("en", 960, 700)]
+    [InlineData("de", 960, 700)]
+    [InlineData("ru", 960, 700)]
+    [InlineData("de", 512, 700)]
+    [InlineData("ru", 512, 700)]
+    [InlineData("de", 1440, 860)]
+    [InlineData("ru", 1440, 860)]
+    [InlineData("en", 1920, 1040)]
     public void YtDlpPathAndBrowseButtonStayInsideColumnWithoutOverlapOrDeadGap(
-        string language, int width, int height, int columnsThreshold) =>
+        string language, int width, int height) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -164,8 +164,7 @@ public sealed class SettingsTextInputWidthTests
             Config config = new()
             {
                 DownloadPath = profile.Path,
-                WorkspaceMode = "Advanced",
-                SettingsColumnsWidth = columnsThreshold
+                WorkspaceMode = "Advanced"
             };
             using SettingsEditor editor = new(config, _ => throw new InvalidOperationException("Layout check must not save."))
             {
@@ -253,8 +252,8 @@ public sealed class SettingsTextInputWidthTests
                 TextBox userAgent = ById<TextBox>(editor, "DanbooruUserAgentId");
                 Button enable = ById<Button>(editor, "DanbooruUserAgentEnable");
 
-                Assert.InRange(login.Bounds.Width, 320 - 1, SettingsFormRows.ReadingWidth + 1);
-                Assert.InRange(key.Bounds.Width, 320 - 1, SettingsFormRows.ReadingWidth + 1);
+                Assert.InRange(login.Bounds.Width, 320 - 1, 400 + 1);
+                Assert.InRange(key.Bounds.Width, 320 - 1, 400 + 1);
                 Assert.InRange(userAgent.Bounds.Width, Math.Min(320, content.Bounds.Width) - 1, 400 + 1);
                 Assert.InRange(enable.Bounds.Width - userAgent.Bounds.Width, -1, 1);
                 Assert.True(login.Bounds.Width <= content.Bounds.Width + 1);

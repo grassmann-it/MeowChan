@@ -4,8 +4,6 @@
   "nativeName": "Português (Brasil) (Untested)",
   "strings": {
     "media.copy-md5": "Copiar MD5",
-    "settings.form.columnsWidth": "Largura mínima para formulários em duas colunas",
-    "settings.form.columnsWidth.hint": "A partir desta largura da janela, formulários longos podem usar duas colunas. Padrão {0} DIP. Mínimo {1} DIP. Máximo {2} DIP.",
     "menu.inlineChoice": "{0}: {1}",
     "media.menu.group.copy": "Copiar",
     "media.menu.group.search": "Pesquisar",

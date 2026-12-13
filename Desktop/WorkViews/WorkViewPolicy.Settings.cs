@@ -23,7 +23,7 @@ public static partial class WorkViewPolicy
         SettingsGroup("interface-more", Direct),
         // Downloads: check interval and parallel safety limit; folder, bandwidth and parallel downloads stay direct.
         SettingsGroup("downloads-more", Direct),
-        // Whole categories behind their heading: reading and media, behaviour (with the form width threshold and statistics), storage limits
+        // Whole categories behind their heading: reading and media, behaviour (with statistics), storage limits
         // (except the disk reserve) and the shortcut table (the single-key switch stays direct).
         SettingsGroup("reading-media", Direct),
         SettingsGroup("behavior", Direct),

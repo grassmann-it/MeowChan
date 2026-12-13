@@ -27,6 +27,17 @@ public sealed class SettingsTransferImportTests : IDisposable
     }
 
     [Fact]
+    public void OldPortableColumnsWidthIsIgnoredWhileKnownFieldsAreImported()
+    {
+        JsonObject oldExport = SettingsTransfer.Export(new Config { Language = "de" });
+        oldExport["SettingsColumnsWidth"] = 1640;
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(oldExport.ToJsonString()).Settings);
+        Assert.Equal("de", imported.Language);
+        Assert.Null(SettingsTransfer.Export(imported)["SettingsColumnsWidth"]);
+        Assert.Null(SettingsTransfer.TryImport("""{"SettingsColumnsWidth":1640}""").Settings);
+    }
+
+    [Fact]
     public void DiscardRestoresTheMascotModeAndLicenseBeforeAnUnrelatedSave() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
         using TempDirectory downloads = new();

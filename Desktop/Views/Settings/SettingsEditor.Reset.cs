@@ -849,7 +849,6 @@ public partial class SettingsEditor
     private void ResetBehaviorDraft(Config? source = null)
     {
         Config defaults = source ?? ResetDefaults.Values;
-        LoadSettingsColumnsWidth(defaults);
         SaveUrlsOnExit = defaults.SaveUrlsOnExit;
         ShowBoardAdmissionWizard = defaults.ShowBoardAdmissionWizard;
         LoadBoardSuggestionDraft(defaults);

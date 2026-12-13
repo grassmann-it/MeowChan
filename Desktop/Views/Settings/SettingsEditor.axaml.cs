@@ -230,10 +230,8 @@ namespace MeowChan
         private bool _saveButtonPendingApplied;
         private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
         private readonly HashSet<string> _compactCategories = new(StringComparer.Ordinal);
-        private const double FormWidthHysteresis = 24;
         private const double FormFieldWidth = 400;
         private const double FormSwitchLabelWidth = 440;
-        private bool _formWide;
         private double _lastContentWidth = double.NaN;
         private bool? _lastLayoutNarrow;
         private string? _statusMessage;
@@ -506,7 +504,6 @@ namespace MeowChan
                 [PlatformKeyNames.FooterShortcutsHelp(), Texts.T("settings.footer.booruHint")],
                 []);
             _config = config;
-            LoadSettingsColumnsWidth(config);
             ShortcutsEditor.Load(config.ShortcutBindings);
             ShortcutsEditor.Host = this;
             ShortcutsEditor.DraftEdited += (_, _) =>
@@ -1278,15 +1275,8 @@ namespace MeowChan
             if (ReferenceEquals(e.Source, SettingsScrollViewer) &&
                 (e.ViewportDelta.X != 0 || e.ViewportDelta.Y != 0 || e.ExtentDelta.X != 0 || e.ExtentDelta.Y != 0))
             {
-                if (e.ViewportDelta.Y != 0) UpdateFormViewport();
                 RevealErrorAfterLayout();
             }
-        }
-
-        private void UpdateFormViewport()
-        {
-            if (CategoryPages().FirstOrDefault(item => item.Id == _selectedCategoryId).Page is SettingsFormRows form)
-                form.SetValue(SettingsFormRows.LayoutProperty, (_formWide, SettingsScrollViewer.Viewport.Height));
         }
 
         private void RevealErrorAfterLayout()
@@ -1448,7 +1438,6 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
-            LoadSettingsColumnsWidth(_config);
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadAccentEffectsDraft(_config);
@@ -1475,29 +1464,6 @@ namespace MeowChan
         {
             input.Value = value;
             input.Text = value.ToString(CultureInfo.CurrentCulture);
-        }
-
-        private decimal? _settingsColumnsWidth;
-        public decimal? SettingsColumnsWidth
-        {
-            get => _settingsColumnsWidth;
-            set
-            {
-                if (_settingsColumnsWidth == value) return;
-                SetField(ref _settingsColumnsWidth, value, nameof(SettingsColumnsWidth));
-                if (Bounds.Width > 0) ApplyEditorWidth(Bounds.Width);
-            }
-        }
-        public int SettingsColumnsWidthMinimum => Config.SettingsColumnsWidthMinimum;
-        public int SettingsColumnsWidthMaximum => Config.SettingsColumnsWidthMaximum;
-        public string SettingsColumnsWidthLabel => Texts.T("settings.form.columnsWidth");
-        public string SettingsColumnsWidthHelp => Texts.T("settings.form.columnsWidth.hint", Config.SettingsColumnsWidthDefault,
-            Config.SettingsColumnsWidthMinimum, Config.SettingsColumnsWidthMaximum);
-
-        private void LoadSettingsColumnsWidth(Config config)
-        {
-            SettingsColumnsWidth = config.SettingsColumnsWidth;
-            ResetNumber(SettingsColumnsWidthInput, config.SettingsColumnsWidth);
         }
 
         private void OnEditorSizeChanged(object? sender, SizeChangedEventArgs e) => ApplyEditorWidth(e.NewSize.Width);
@@ -1531,10 +1497,7 @@ namespace MeowChan
             SettingsFormLayout.ColumnSpacing = navigationGap;
             Grid.SetColumn(SettingsContentColumn, categories ? 1 : 0);
             Grid.SetColumnSpan(SettingsContentColumn, categories ? 1 : 2);
-            double threshold = (double)(_settingsColumnsWidth ?? _config.SettingsColumnsWidth);
-            _formWide = editorWidth >= threshold - (_formWide ? FormWidthHysteresis : 0);
-            double sharedWidth = Math.Min(_formWide ? 1800 : 1088, Math.Max(0, editorWidth - 40));
-            UpdateFormViewport();
+            double sharedWidth = Math.Min(1088, Math.Max(0, editorWidth - 40));
             SettingsFormLayout.Width = sharedWidth;
             SettingsHeader.Width = sharedWidth;
             SettingsFooter.Width = sharedWidth;
@@ -1561,7 +1524,6 @@ namespace MeowChan
         {
             if (_isClosed || _lastLayoutNarrow is not { } narrow || double.IsNaN(_lastContentWidth)) return;
             ApplyCategoryRowLayout(_selectedCategoryId, narrow, _lastContentWidth);
-            UpdateFormViewport();
         }
 
         private void ApplyCategoryRowLayout(string categoryId, bool narrow, double width)
@@ -1614,9 +1576,7 @@ namespace MeowChan
                 _categoryTextInputs[categoryId] = [.. standaloneTextInputs];
             }
 
-            double columnAvailable = Math.Max(0, Math.Min(width, SettingsFormRows.ReadingWidth));
-            if (_formWide && width >= SettingsFormRows.MinimumTwoColumnWidth)
-                columnAvailable = Math.Min(columnAvailable, (width - WorkspaceMetrics.Space24) / 2);
+            double columnAvailable = Math.Max(0, width);
             double textMinWidth = Math.Min(formTextFieldMinWidth, columnAvailable);
             if (_categoryTextInputs.TryGetValue(categoryId, out TextBox[]? textInputs))
             {
@@ -1641,7 +1601,7 @@ namespace MeowChan
                     break;
                 case "settings.booru-accounts":
                     SettingsBooruAccountsPage.HorizontalAlignment = HorizontalAlignment.Left;
-                    SettingsBooruAccountsPage.Width = Math.Max(0, Math.Min(width, SettingsFormRows.ReadingWidth));
+                    SettingsBooruAccountsPage.Width = Math.Max(0, width);
                     break;
             }
 
@@ -1706,7 +1666,7 @@ namespace MeowChan
 
                 RefreshChoiceLabels();
                 RefreshProfileBackupText();
-                Raise([nameof(SettingsReturnLabel), nameof(SettingsColumnsWidthLabel), nameof(SettingsColumnsWidthHelp)]);
+                Raise([nameof(SettingsReturnLabel)]);
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {
@@ -2142,8 +2102,6 @@ namespace MeowChan
             candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
             ApplyDesignEffectsDraft(candidate);
             candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
-            candidate.SettingsColumnsWidth = GetInteger(SettingsColumnsWidth, SettingsColumnsWidthLabel,
-                Config.SettingsColumnsWidthMinimum, Config.SettingsColumnsWidthMaximum);
             bool viewChanged = WorkViewSetting.Parse(candidate.WorkspaceMode) != WorkViewSetting.Parse(_initialWorkspaceMode);
             if (CompactDensity != _initialCompactDensity || _importedSettings != null)
                 candidate.CompactDensity = CompactDensity;
@@ -2329,7 +2287,6 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
-            LoadSettingsColumnsWidth(_config);
             LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             LoadAccentEffectsDraft(_config);

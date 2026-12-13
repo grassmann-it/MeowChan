@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -73,44 +74,41 @@ public sealed class SettingsActionLayoutTests
     });
 
     [Fact]
-    public void IndependentColumnsKeepTheirSplitWhenAnInlineRowGrows() => BooruComponentDispatcher.Run(() =>
+    public void GrowingSettingsRowsOnlyMovesTheirSuccessors() => BooruComponentDispatcher.Run(() =>
     {
-        Border parent = new() { Height = 120 };
-        Border conditional = new() { Height = 30, Classes = { "settings-conditional" } };
-        Border next = new() { Height = 100 };
-        Border otherColumn = new() { Height = 130 };
-        Border last = new() { Height = 70 };
-        var form = new SettingsFormRows { Children = { parent, conditional, next, otherColumn, last } };
-
-        Layout(300);
-        Assert.Equal(parent.Bounds.X, conditional.Bounds.X);
-        Assert.Equal(parent.Bounds.X, next.Bounds.X);
-        Assert.Equal(parent.Bounds.Bottom, conditional.Bounds.Top);
-        Assert.Equal(parent.Bounds.Top, otherColumn.Bounds.Top);
-        Assert.Equal(otherColumn.Bounds.Bottom, last.Bounds.Top);
-        Assert.True(otherColumn.Bounds.X > next.Bounds.X);
-
-        conditional.Height = 130;
-        Layout(300);
-        Assert.Equal(parent.Bounds.X, next.Bounds.X);
-        Assert.Equal(conditional.Bounds.Bottom, next.Bounds.Top);
-        Assert.Equal(parent.Bounds.Top, otherColumn.Bounds.Top);
-        Assert.Same(next, form.Children[2]);
-
-        Layout(560);
-        Assert.Equal(parent.Bounds.X, otherColumn.Bounds.X);
-        Layout(545);
-        Assert.Equal(parent.Bounds.X, otherColumn.Bounds.X);
-        Layout(530);
-        Assert.True(otherColumn.Bounds.X > parent.Bounds.X);
-
-        void Layout(double viewport)
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+        Window window = new() { Width = 1920, Height = 850, Content = editor };
+        try
         {
-            form.SetValue(SettingsFormRows.LayoutProperty, (true, viewport));
-            form.InvalidateMeasure();
-            form.Measure(new Size(1240, double.PositiveInfinity));
-            form.Arrange(new Rect(0, 0, 1240, form.DesiredSize.Height));
+            window.Show();
+            ContextGestures.Settle(window);
+            Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
+            Control language = editor.FindControl<Control>("LanguageInput")!;
+            Control theme = editor.FindControl<Control>("ThemeInput")!;
+            Control icons = editor.FindControl<Control>("AccentColorPickerButton")!;
+            theme.Focus();
+            Rect languageBefore = Box(language);
+            Rect themeBefore = Box(theme);
+            Rect iconsBefore = Box(icons);
+            Border row = theme.GetLogicalAncestors().OfType<Border>().First(border => border.Classes.Contains("settings-divider"));
+            row.MinHeight = row.Bounds.Height + 80;
+            foreach (double height in new[] { 1050d, 710d, 920d })
+            {
+                window.Height = height;
+                ContextGestures.Settle(window);
+                Assert.Equal(languageBefore, Box(language));
+                Assert.Equal(themeBefore.X, Box(theme).X, 1);
+                Assert.Equal(iconsBefore.X, Box(icons).X, 1);
+                Assert.Equal(iconsBefore.Y + 80, Box(icons).Y, 1);
+                Assert.Same(theme, editor.FindControl<Control>("ThemeInput"));
+                Assert.True(theme.IsKeyboardFocusWithin);
+            }
+
+            Rect Box(Control control) => new(control.TranslatePoint(default, content)!.Value, control.Bounds.Size);
         }
+        finally { window.Close(); }
     });
 
     [Theory]

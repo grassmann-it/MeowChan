@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -127,37 +128,46 @@ public sealed class Release120LayoutTests
         Assert.Same(originals[^1], menu.Items[^1]);
     }
 
-    [Fact]
-    public void SettingsRowsRepackInDeclarationOrderWhenAFieldDisappears()
-    {
-        Border Field() => new()
+    [Theory]
+    [InlineData(960, 708)]
+    [InlineData(1380, 876)]
+    [InlineData(1920, 876)]
+    [InlineData(2560, 876)]
+    public void SettingsRowsRepackInDeclarationOrderWhenAFieldDisappears(double width, double formWidth) =>
+        BooruComponentDispatcher.Run(() =>
         {
-            Classes = { "settings-divider" },
-            Child = new Grid { Classes = { "settings-row" }, Height = 40 }
-        };
-        Border first = Field(), second = Field(), third = Field(), fourth = Field();
-        var panel = new SettingsFormRows { Children = { first, second, third, fourth } };
-        void Layout(bool wide)
-        {
-            panel.SetValue(SettingsFormRows.LayoutProperty, (wide, 70d));
-            panel.InvalidateMeasure();
-            panel.Measure(new Size(1420, 500));
-            panel.Arrange(new Rect(panel.DesiredSize));
-        }
-        Layout(wide: true);
-        Assert.Equal(first.Bounds.Left, second.Bounds.Left);
-        Assert.Equal(first.Bounds.Bottom, second.Bounds.Top);
-        Assert.Equal(first.Bounds.Top, third.Bounds.Top);
-        Assert.True(first.Bounds.Right < third.Bounds.Left);
-        Assert.Equal(third.Bounds.Bottom, fourth.Bounds.Top);
-        second.IsVisible = false;
-        Layout(wide: true);
-        Assert.Equal(first.Bounds.Top, third.Bounds.Top);
-        Assert.True(first.Bounds.Right < third.Bounds.Left);
-        Assert.Equal(third.Bounds.Left, fourth.Bounds.Left);
-        Assert.Equal(third.Bounds.Bottom, fourth.Bounds.Top);
-        Layout(wide: false);
-        Assert.Equal(first.Bounds.Left, third.Bounds.Left);
-        Assert.True(first.Bounds.Bottom <= third.Bounds.Top);
-    }
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }) { IsAvailable = true };
+            Window window = new() { Width = width, Height = 900, Content = editor };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                // The first appearance group contains these adjacent production fields.
+                Control theme = editor.FindControl<Control>("ThemeInput")!;
+                StackPanel form = theme.GetLogicalAncestors().OfType<StackPanel>()
+                    .First(panel => panel.Children.OfType<Border>().Count() >= 4);
+                Border[] rows = form.Children.OfType<Border>().Where(row => row.IsVisible).Take(4).ToArray();
+                Assert.Equal(4, rows.Length);
+                Rect[] original = rows.Select(row => new Rect(row.TranslatePoint(default, form)!.Value, row.Bounds.Size)).ToArray();
+                for (int i = 1; i < rows.Length; i++)
+                {
+                    Assert.Equal(original[0].X, original[i].X);
+                    Assert.True(original[i - 1].Y < original[i].Y);
+                    Assert.Equal(original[i - 1].Bottom + form.Spacing, original[i].Y, 1);
+                }
+                Assert.Equal(formWidth, editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width, 0);
+                Assert.Equal(Math.Min(1088, width - 40), editor.FindControl<Grid>("SettingsFormLayout")!.Bounds.Width, 0);
+
+                rows[1].IsVisible = false;
+                ContextGestures.Settle(window);
+                Assert.Equal(original[1].Y, rows[2].TranslatePoint(default, form)!.Value.Y, 1);
+                rows[1].IsVisible = true;
+                ContextGestures.Settle(window);
+                Assert.Equal(rows, form.Children.OfType<Border>().Where(row => row.IsVisible).Take(4));
+                Assert.Equal(original, rows.Select(row => new Rect(row.TranslatePoint(default, form)!.Value, row.Bounds.Size)));
+            }
+            finally { window.Close(); }
+        });
 }

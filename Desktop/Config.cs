@@ -1530,16 +1530,6 @@ namespace MeowChan
             set => _language = NormalizeLanguage(value);
         }
 
-        internal const int SettingsColumnsWidthDefault = 1560;
-        internal const int SettingsColumnsWidthMinimum = 1440;
-        internal const int SettingsColumnsWidthMaximum = 2200;
-        private int _settingsColumnsWidth = SettingsColumnsWidthDefault;
-        public int SettingsColumnsWidth
-        {
-            get => _settingsColumnsWidth;
-            set => _settingsColumnsWidth = Math.Clamp(value, SettingsColumnsWidthMinimum, SettingsColumnsWidthMaximum);
-        }
-
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string WorkspaceMode
         {
@@ -1715,7 +1705,7 @@ namespace MeowChan
             if (UnrecognizedSettings is { } unrecognized)
                 foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
                     "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorPreviewStartup",
-                    "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
+                    "InspectorHeaderPercent", "DownloadsPreviewDockHeight", "SettingsColumnsWidth" })
                     unrecognized.Remove(key);
 
             // The new profiles win even if a hand-edited file places legacy active
@@ -3594,7 +3584,6 @@ namespace MeowChan
                 LanguagePackEntries = LanguagePackEntries,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
-                SettingsColumnsWidth = SettingsColumnsWidth,
                 CompactDensity = CompactDensity,
                 SettingsBaselineCompactDensity = CompactDensity,
                 SettingsBaselineReadingFontSize = ReadingFontSize,
@@ -4140,7 +4129,6 @@ namespace MeowChan
             LanguagePackEntries = source.LanguagePackEntries;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
-            SettingsColumnsWidth = source.SettingsColumnsWidth;
             CompactDensity = source.CompactDensity;
             ArchiveMediaTiles = source.ArchiveMediaTiles;
             ArchiveThreadLayout = source.ArchiveThreadLayout;
@@ -4654,7 +4642,6 @@ namespace MeowChan
                     liveEdited.CompactDensity = edited.CompactDensity;
             }
             WorkspaceMode = source.WorkspaceMode;
-            SettingsColumnsWidth = source.SettingsColumnsWidth;
             ReaderPostWidth = source.ReaderPostWidth;
             VideoAutoplay = source.VideoAutoplay;
             VideoStartMuted = source.VideoStartMuted;
