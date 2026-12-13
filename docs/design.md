@@ -42,7 +42,7 @@ The rules describe the target. Some 1.2.0 screens still show earlier designs.
 | Identify the object before offering an action. | The two hearts change different favorites. | Put the thread heart before its title and the picture heart by the image. | Prefix a filename or Booru post with a heart. | Workspace addendum, 11 Dec 16:50 · Targets §1 |
 | Make links predictable and the way back explicit. | People need to return to the same item. | Open a thread in Reader and label the return with its origin. | Use a navigation link to write or delete data. | Targets §1 · Workspace §2.8 · R51 22 |
 | Show the conversation once. | Repeating the selected post crowds out the picture. | Indent replies beside a fine rule. Offer Post where the thread is absent. | Put another copy below the Reader image. | Astra 4, Downloads 13–17 · R51 03, 05, 11 |
-| Use width where it helps reading. | Tables need comparison space. Prose needs a readable line length. | Stretch search, filters and tables. Limit Settings prose and switch forms to two columns at the configured width (default, min, max). | Stretch short numeric inputs or default posts to Full. | Review 3, round 4 a01 · R54 b05 · r166 4 |
+| Use width where it helps reading. | Tables need comparison space. Prose needs a readable line length. | Stretch search, filters and tables. Center Settings navigation and one readable form column in a shared block. | Stretch short numeric inputs or default posts to Full. | Review 3, round 4 a01 · R54 b05 · r166 4 |
 | Show what the user is choosing. | Names alone rarely distinguish media. | Give file lists previews and media pickers a grid and stage. | Make people open each file to compare it. | Review 5 · R48 `favorites-overview-stage`, `search-filename-stage` |
 | Keep each tile visually together. | A badge in empty space can look like its neighbor’s. | Center portraits and keep selection, caption and badges with the picture. | Pin a narrow portrait to the far left of its tile. | Finds a02 → R54 a02 · Astra, Media grid · Stage §5 |
 | Align related actions. | Matching edges make groups easy to scan. | Use equal buttons and center icon and text together on a lone stretched action. | Leave the icon at the far left or wrap into uneven rows. | Review 1–2 · R48 `booru-workbench-error`, `saved-searches-list-de` |
@@ -115,10 +115,10 @@ All measurements are in device-independent pixels (DIP). Read the base values in
 - Measure localized content first. Wrap or reflow, then move secondary actions to
   overflow before any control clips. For single-line metadata, expose the full value
   on focus and hover whenever an ellipsis is needed.
-- **Use width where it helps reading.** Limit the line length of Settings prose.
-  Switch forms from one to two columns at a configurable width with default, minimum
-  and maximum in DIP. Reflow after search, Modified only or conditional changes.
-  Tab left to right, then down. Let the list reach the fixed footer.
+- **Use width where it helps reading.** Keep Settings in one form column.
+  Center the header, navigation, form and actions in a block up to 1088 DIP wide,
+  with at least 20 DIP on each side. Search, section reset and scroll content
+  share the form's 10 DIP insets. The scroll indicator uses the trailing inset.
 - Use `Workspace.Type.Body.Size` and `Workspace.Type.Body.LineHeight` (13/18) for content,
   `Workspace.Type.BodyStrong.Weight` for titles, `Workspace.Type.Small.Size` (12) for controls
   and `Workspace.Type.Caption.Size` (11) for secondary facts. Pair `Workspace.Text` with
@@ -131,20 +131,24 @@ All measurements are in device-independent pixels (DIP). Read the base values in
   In Archive, center “Filters and sorting” across the list. Keep number fields short,
   right-aligned on one axis (`Workspace.Size.NumberFieldWidth`, 120).
 
-Settings forms use stacked label and input pairs, with a 400 DIP ceiling for choice and
-text fields. Number fields sit at the label's leading edge and keep right-aligned
-digits in the 120 DIP field. Switches use a 12 DIP gap after a label cell capped at
-440 DIP. Related actions use their content width, a minimum height of 32 DIP and an
-8 DIP wrap gap. Folder pickers keep their path and file actions together across the
-form width.
+Settings use three independent width rules.
 
-Compact lists use up to 600 DIP. A long form may use two independently stacked
-columns with a 24 DIP gutter when its measured single-column height exceeds the
-viewport and the configured width allows two columns. Preserve declared reading
-and tab order by splitting at a block boundary. On resize the width threshold
-has 24 DIP of hysteresis and the height threshold has 16 DIP of hysteresis.
-Entering Storage and limits opens its main disclosure when the current form width
-allows two columns. At narrower widths the disclosure keeps its current state.
+- From 820 DIP of editor width, navigation takes 176 DIP beside the form,
+  with a 16 DIP gap. Below 820 DIP the compact navigator sits above the form.
+  The form is up to 876 DIP wide.
+- From 760 DIP of usable row width, use the label, a 24 DIP gap and a 340 DIP
+  value column. At smaller widths put the value 8 DIP below its label. Count
+  conditional indentation before choosing the layout. Keep choice and text
+  fields within 400 DIP and within their cell. Numbers use 120 DIP with
+  right-aligned digits.
+- Folder and footer actions use 700 DIP of available form width as their
+  breakpoint. Keep each folder path and its actions together. Related actions
+  use their content width, a minimum height of 32 DIP and an 8 DIP gap.
+
+Topics retain their open state for the lifetime of the editor. Search and
+Modified only can open the path to their results. The first explicit visit to
+Storage and limits shows the topic list with individual limits collapsed.
+The footer stays available while the form scrolls.
 
 ### Panels and navigation
 
@@ -526,7 +530,7 @@ theme, language and platform with the evidence.
 - [ ] Check shared tokens in both themes. Only pills are round. Verify 12 DIP page insets, 8 DIP gaps and no card frames.
 - [ ] Narrow, normal and wide windows keep labels readable and controls inside their bounds.
 - [ ] Compare 960 × 700, 1380 × 860 and 1920 × 1040 DIP. Can unused space show more facts, tags or replies? Flag any single empty rectangle over 35% of a panel and explain areas over 50% (r161 D1).
-- [ ] Columns use the available width. Filter Settings on both sides of the two-column threshold and check for gaps and skipped fields.
+- [ ] Check centered Settings edges, the 820 DIP navigation breakpoint, the 760 DIP row breakpoint and the independent 700 DIP action breakpoint. Filter and open topics without gaps or skipped fields.
 - [ ] Peer actions align when wrapped. A stretched button centers its icon and text together.
 - [ ] All four edges, drag cancellation, keyboard resize, lock and restored panel positions work.
 - [ ] The title, heart, links and named return point to the right object and restore selection.

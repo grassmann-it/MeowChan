@@ -285,6 +285,12 @@ internal static class SettingsFooterOverlapChecks
                     $"Responsive layout at {width}x{height} disagreed on category presentation (sidebar={categories.IsVisible}, compact={compactSections.IsVisible}).");
                 Require(formLayout.Bounds.Width <= 1089,
                     $"Settings form exceeded readable max width at {width}x{height}: {formLayout.Bounds.Width}.");
+                double expectedBlock = Math.Min(1088, editor.Bounds.Width - 40);
+                double expectedForm = expectedBlock - (expectSidebar ? 192 : 0) - 20;
+                Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
+                Require(Math.Abs(formLayout.Bounds.Width - expectedBlock) <= 1
+                    && Math.Abs(content.Bounds.Width - expectedForm) <= 1,
+                    $"Settings dimensions at {width}x{height}: block {formLayout.Bounds.Width}, form {content.Bounds.Width}.");
                 Require(saveButton.IsEffectivelyVisible && cancelButton.IsEffectivelyVisible,
                     $"Footer Save/Discard not visible at {width}x{height}.");
             }
