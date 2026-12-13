@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using MeowChan.Http;
 
 namespace MeowChan.Desktop.Stats;
 
@@ -22,6 +23,7 @@ internal sealed class IoStatsSnapshot
     /// <summary>Largest session download first; sources beyond the source limit are summed into <see cref="IoStatsKeys.Other"/>.</summary>
     internal IReadOnlyList<IoSourceStats> Sources { get; init; } = [];
     internal IoSourceStats Total { get; init; } = new(string.Empty, default, default, default, default);
+    internal IReadOnlyList<TransferFailure> SessionFailures { get; init; } = [];
 }
 
 /// <summary>The cheap read for the tray: no ring copy, no per-source rows.</summary>
@@ -105,6 +107,7 @@ internal sealed class IoStatsHub : IDisposable
         _source = source;
         _time = time ?? TimeProvider.System;
         _options = (options ?? IoStatsOptions.Default).Normalized();
+        if (_source is TransferMeterSource meter) meter.Failures.SetLimit(_options.ErrorHistoryEntries);
         _ring = new IoRing(_options.HistorySamples);
         _sessionStart = _time.GetLocalNow();
         _today = DateOnly.FromDateTime(_sessionStart.DateTime);
@@ -210,6 +213,8 @@ internal sealed class IoStatsHub : IDisposable
             if (_disposed || options == _options) return;
             IoStatsOptions previous = _options;
             _options = options;
+            if (options.ErrorHistoryEntries != previous.ErrorHistoryEntries && _source is TransferMeterSource meter)
+                meter.Failures.SetLimit(options.ErrorHistoryEntries);
             _ring.Resize(options.HistorySamples);
             CollectLocked();
             if (options.RetentionDays < previous.RetentionDays) _dirty |= _days.Prune(_today.AddDays(-(options.RetentionDays - 1)));
@@ -607,8 +612,23 @@ internal sealed class IoStatsHub : IDisposable
         return new IoStatsSnapshot
         {
             Today = _today, SessionStart = _sessionStart, RetentionDays = _options.RetentionDays, Rate = totalRate, Activity = activity,
-            HasFreshSample = hasFreshSample, Series = _ring.ToSeries(), Sources = rows, Total = total
+            HasFreshSample = hasFreshSample, Series = _ring.ToSeries(), Sources = rows, Total = total,
+            SessionFailures = total.Session.Errors > 0 ? SessionFailuresLocked() : []
         };
+    }
+
+    private TransferFailure[] SessionFailuresLocked()
+    {
+        if (_source is not TransferMeterSource meter) return [];
+        // The sampled upper bound excludes concurrent new failures. The lower bound excludes failures before Reset.
+        // Only use keys whose history can be attributed to one unmodified counter.
+        HashSet<string> truncatedKeys = _readings.Where(reading => reading.Key.Length > IoStatsKeys.MaximumKeyLength)
+            .Select(reading => IoStatsKeys.Normalize(reading.Key)).ToHashSet(StringComparer.Ordinal);
+        return meter.Failures.Snapshot().Where(failure =>
+            failure.Source is not IoStatsKeys.Other && !truncatedKeys.Contains(failure.Source)
+            && _session.TryGetValue(failure.Source, out IoCounts session)
+            && _last.TryGetValue(failure.Source, out IoCounts sampled)
+            && failure.Number <= sampled.Errors && failure.Number > sampled.Errors - session.Errors).ToArray();
     }
 
     private static IoSourceStats Combine(string key, IoSourceStats a, IoSourceStats b) => new(key, a.Session.Plus(b.Session), a.Today.Plus(b.Today),

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Http;
 
 namespace MeowChan;
 
@@ -29,7 +31,8 @@ namespace MeowChan;
 /// </summary>
 public partial class StatisticsPage : UserControl, IDisposable
 {
-    private readonly ObservableCollection<StatisticsRow> _rows = [];
+    private readonly List<StatisticsRow> _rows = [];
+    private readonly ObservableCollection<StatisticsRow> _visibleRows = [];
     private readonly IDisposable _pageKeyContext;
     private IoStatsHub? _hub;
     private Func<string, string?>? _sourceName;
@@ -55,8 +58,8 @@ public partial class StatisticsPage : UserControl, IDisposable
         DiskRatesIcon.Content = CommandBindings.IconFromKey("hard-drive", deferMask: true);
         RequestRateIcon.Content = CommandBindings.IconFromKey("activity", deferMask: true);
         NetGraph.FitHistoryToSamples = DiskWriteGraph.FitHistoryToSamples = DiskReadGraph.FitHistoryToSamples = true;
-        StatisticsGrid.ItemsSource = _rows;
-        StatisticsCompactList.ItemsSource = _rows;
+        StatisticsGrid.ItemsSource = _visibleRows;
+        StatisticsCompactList.ItemsSource = _visibleRows;
         // The total row is set off by a rule above it (style stats-total-row in the markup).
         StatisticsGrid.LoadingRow += (_, e) => e.Row.Classes.Set("stats-total-row", e.Row.DataContext is StatisticsRow { IsTotal: true });
         // A click on an error count (table cell or compact details) asks for the problems of that source.
@@ -101,9 +104,8 @@ public partial class StatisticsPage : UserControl, IDisposable
         StatisticsContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetHostedPage);
     }
 
-    /// <summary>Raised when an error count of the table is chosen: the source id the diagnostics should show the problems of,
-    /// or null for the total (all sources). The window decides how to get there; the page knows no navigation.</summary>
-    internal event Action<string?>? DiagnosticsRequested;
+    /// <summary>Raised with the exact transport failures represented by the clicked counter.</summary>
+    internal event Action<string?, IReadOnlyList<TransferFailure>>? DiagnosticsRequested;
 
     /// <summary>Connects the hub the Reset button clears and the lookup that turns a source id into its display name.</summary>
     internal void Attach(IoStatsHub hub, Func<string, string?>? sourceName, Func<bool>? canApplySnapshot = null)
@@ -198,32 +200,36 @@ public partial class StatisticsPage : UserControl, IDisposable
         CompactRateHeader.Text = Texts.T("stats.col.rate");
         CompactSessionHeader.Text = Texts.T("stats.col.session");
         CompactErrorsHeader.Text = Texts.T("stats.col.errors");
+        foreach (TextBlock header in new[] { CompactSourceHeader, CompactRateHeader, CompactSessionHeader, CompactErrorsHeader })
+            ToolTip.SetTip(header, header.Text);
         SetHeader(StatisticsGrid.Columns[0], "stats.col.source", left: true);
         SetHeader(StatisticsGrid.Columns[1], "stats.col.rate");
         SetHeader(StatisticsGrid.Columns[2], "stats.col.session");
         SetHeader(StatisticsGrid.Columns[3], "stats.col.today");
         SetRetainedHeader(_last?.RetentionDays ?? Config.StatsRetentionDaysDefault);
-        SetHeader(StatisticsGrid.Columns[5], "stats.col.diskWritten", shortKey: "stats.header.write");
-        SetHeader(StatisticsGrid.Columns[6], "stats.col.diskRead", shortKey: "stats.header.read");
-        SetHeader(StatisticsGrid.Columns[7], "stats.col.requests", shortKey: "stats.metric.requests");
+        SetHeader(StatisticsGrid.Columns[5], "stats.col.diskWritten");
+        SetHeader(StatisticsGrid.Columns[6], "stats.col.diskRead");
+        SetHeader(StatisticsGrid.Columns[7], "stats.col.requests");
         SetHeader(StatisticsGrid.Columns[8], "stats.col.errors");
     }
 
     // The number of days decides the form ("1 day", "30 days").
     private void SetRetainedHeader(int days) => SetHeaderText(StatisticsGrid.Columns[4], Texts.Count("stats.col.retained", days), left: false);
 
-    private static void SetHeader(DataGridColumn column, string key, bool left = false, string? shortKey = null) =>
-        SetHeaderText(column, Texts.T(key), left, shortKey == null ? null : Texts.T(shortKey));
+    private static void SetHeader(DataGridColumn column, string key, bool left = false) =>
+        SetHeaderText(column, Texts.T(key), left);
 
-    private static void SetHeaderText(DataGridColumn column, string text, bool left, string? shortText = null)
+    private static void SetHeaderText(DataGridColumn column, string text, bool left)
     {
-        column.Header = new TrimTipTextBlock
+        var header = new TextBlock
         {
-            Text = shortText ?? text, FixedTip = text,
+            Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, TextTrimming = Avalonia.Media.TextTrimming.None,
             TextAlignment = left ? Avalonia.Media.TextAlignment.Left : Avalonia.Media.TextAlignment.Right,
-            HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center
         };
+        ToolTip.SetTip(header, text);
+        column.Header = header;
     }
 
     /// <summary>Shows a snapshot of the hub. Only changed texts and rows are touched.</summary>
@@ -332,17 +338,50 @@ public partial class StatisticsPage : UserControl, IDisposable
     }
 
     // Same keys in the same order: update in place. Anything else: rebuild once.
-    private void ApplyRows(System.Collections.Generic.IReadOnlyList<IoStatsRowText> texts)
+    private void ApplyRows(IReadOnlyList<IoStatsRowText> texts)
     {
         bool sameShape = _rows.Count == texts.Count;
         for (int i = 0; sameShape && i < texts.Count; i++) sameShape = _rows[i].Key == texts[i].Key && _rows[i].IsTotal == texts[i].IsTotal;
+        int retention = _last?.RetentionDays ?? Config.StatsRetentionDaysDefault;
         if (sameShape)
         {
-            for (int i = 0; i < texts.Count; i++) _rows[i].Update(texts[i], _last?.RetentionDays ?? Config.StatsRetentionDaysDefault);
-            return;
+            for (int i = 0; i < texts.Count; i++) _rows[i].Update(texts[i], retention);
         }
-        _rows.Clear();
-        foreach (IoStatsRowText text in texts) _rows.Add(new StatisticsRow(text, _last?.RetentionDays ?? Config.StatsRetentionDaysDefault));
+        else
+        {
+            _rows.Clear();
+            foreach (IoStatsRowText text in texts) _rows.Add(new StatisticsRow(text, retention));
+        }
+        RefreshVisibleRows();
+    }
+
+    private void OnInactiveSourcesToggled(object? sender, RoutedEventArgs e) => RefreshVisibleRows();
+
+    private void RefreshVisibleRows()
+    {
+        int inactive = _rows.Count(row => !row.HasActivity);
+        bool expanded = InactiveSourcesToggle.IsChecked == true;
+        InactiveSourcesToggle.IsVisible = inactive > 0;
+        string label = Texts.T("stats.sources.inactive", inactive.ToString("N0", Texts.Culture));
+        InactiveSourcesLabel.Text = label;
+        AutomationProperties.SetName(InactiveSourcesToggle, label);
+        InactiveSourcesChevron.Role = expanded ? "chevron-up" : "chevron-down";
+        IEnumerable<StatisticsRow> active = _rows.Where(row => row.HasActivity && !row.IsTotal);
+        IEnumerable<StatisticsRow> idle = expanded ? _rows.Where(row => !row.HasActivity) : [];
+        StatisticsRow[] visible = [.. active, .. idle, .. _rows.Where(row => row.IsTotal)];
+        if (_visibleRows.SequenceEqual(visible)) return;
+        object? selected = StatisticsGrid.SelectedItem;
+        // Keep the existing active rows and their focus when idle rows are expanded or collapsed.
+        for (int i = _visibleRows.Count - 1; i >= 0; i--)
+            if (!visible.Contains(_visibleRows[i])) _visibleRows.RemoveAt(i);
+        for (int i = 0; i < visible.Length; i++)
+        {
+            if (i < _visibleRows.Count && _visibleRows[i] == visible[i]) continue;
+            int existing = _visibleRows.IndexOf(visible[i]);
+            if (existing < 0) _visibleRows.Insert(i, visible[i]);
+            else _visibleRows.Move(existing, i);
+        }
+        if (selected is StatisticsRow row && _visibleRows.Contains(row)) StatisticsGrid.SelectedItem = row;
     }
 
     // Use the actual table viewport, not the outer window (which may include navigation chrome).
@@ -375,7 +414,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         }
         else
         {
-            if (focusedRow != null && _rows.Contains(focusedRow)) StatisticsGrid.SelectedItem = focusedRow;
+            if (focusedRow != null && _visibleRows.Contains(focusedRow)) StatisticsGrid.SelectedItem = focusedRow;
             if (StatisticsGrid.Focus(method)) return;
             Dispatcher.UIThread.Post(() =>
             {
@@ -427,7 +466,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     {
         if (e.Source is not Button { DataContext: StatisticsRow { CanOpenDiagnostics: true } row } button || !button.Classes.Contains("stats-error-link")) return;
         e.Handled = true;
-        DiagnosticsRequested?.Invoke(row.DiagnosticsSourceId);
+        DiagnosticsRequested?.Invoke(row.DiagnosticsSourceId, row.DiagnosticFailures);
     }
 
     /// <summary>The rows as shown, for tests.</summary>

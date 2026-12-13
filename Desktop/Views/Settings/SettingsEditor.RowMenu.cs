@@ -568,6 +568,7 @@ public partial class SettingsEditor
         yield return Number(StatsRetentionDaysInput, () => StatsRetentionDays, value => StatsRetentionDays = value, config => config.StatsRetentionDays);
         yield return Number(StatsPersistIntervalMinutesInput, () => StatsPersistIntervalMinutes, value => StatsPersistIntervalMinutes = value, config => config.StatsPersistIntervalMinutes);
         yield return Number(StatsMaxSourcesInput, () => StatsMaxSources, value => StatsMaxSources = value, config => config.StatsMaxSources);
+        yield return Number(StatsErrorHistoryEntriesInput, () => StatsErrorHistoryEntries, value => StatsErrorHistoryEntries = value, config => config.StatsErrorHistoryEntries);
     }
 
     /// <summary>The names of the inputs that can be reset (tests check that each one is an input of this page).</summary>

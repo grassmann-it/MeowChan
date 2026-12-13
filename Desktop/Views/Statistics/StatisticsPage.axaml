@@ -7,7 +7,18 @@
              x:Class="MeowChan.StatisticsPage">
     <UserControl.Styles>
         <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
-        <Style Selector="DataGridRow.stats-total-row DataGridCell"><Setter Property="BorderBrush" Value="{DynamicResource Workspace.DividerStrong}" /><Setter Property="BorderThickness" Value="0,1,0,0" /></Style>
+        <Style Selector="DataGridRow.stats-total-row DataGridCell">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.DividerStrong}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+        </Style>
+        <Style Selector="DataGridColumnHeader">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Expander.stats-compact-total">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.DividerStrong}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+        </Style>
         <Style Selector="UniformGrid#CurrentRates > Border.workspace-card > StackPanel">
             <Setter Property="Spacing" Value="{StaticResource Workspace.Space.8}" />
         </Style>
@@ -207,82 +218,92 @@
 
             <Border wv:WorkViewElement.Id="statistics.sources" Classes="workspace-section">
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}" SizeChanged="OnSourcesSizeChanged">
-                    <Grid ColumnDefinitions="*,Auto">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                         <TextBlock x:Name="SourcesTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <controls:HelpButton x:Name="StatisticsHelpButton" Grid.Column="1" HelpKey="help.stats" ShowFlyoutChevron="True" />
+                        <ToggleButton x:Name="InactiveSourcesToggle" Grid.Column="1" IsVisible="False" VerticalAlignment="Center"
+                                      Background="Transparent" BorderThickness="0" IsCheckedChanged="OnInactiveSourcesToggled">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="InactiveSourcesLabel" Classes="workspace-meta" VerticalAlignment="Center" />
+                                <controls:IconGlyph x:Name="InactiveSourcesChevron" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}"
+                                                    AutomationProperties.AccessibilityView="Raw" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <controls:HelpButton x:Name="StatisticsHelpButton" Grid.Column="2" HelpKey="help.stats" ShowFlyoutChevron="True" />
                     </Grid>
                     <controls:WorkspaceEmptyState IconRole="list" IsVisible="{Binding #SourcesEmpty.IsVisible}">
                         <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" Foreground="{DynamicResource Workspace.EmptyStateText}" IsVisible="False" />
                     </controls:WorkspaceEmptyState>
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
-                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="36"
+                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="NaN"
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="96" MaxWidth="220">
+                            <DataGridTemplateColumn Width="1.55*" MinWidth="96">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <controls:TrimTipTextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
+                            <DataGridTemplateColumn Width="1.12*" MinWidth="90">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Now}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
+                            <DataGridTemplateColumn Width="1.12*" MinWidth="90">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Session}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
+                            <DataGridTemplateColumn Width="1.12*" MinWidth="90">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Today}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="100">
+                            <DataGridTemplateColumn Width="1.12*" MinWidth="90">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Retained}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="108">
+                            <DataGridTemplateColumn Width="*" MinWidth="88">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding DiskWritten}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="108">
+                            <DataGridTemplateColumn Width="*" MinWidth="88">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding DiskRead}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="88">
+                            <DataGridTemplateColumn Width="0.9*" MinWidth="76">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
                                         <TextBlock Classes="stats-num" Text="{Binding Requests}" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="SizeToCells" MinWidth="76">
+                            <DataGridTemplateColumn Width="0.85*" MinWidth="76">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="stats:StatisticsRow">
-                                        <!-- A count above zero leads to the problems of that source in the diagnostics segment (click or Enter). -->
                                         <Panel>
-                                            <TextBlock Classes="stats-num" Text="{Binding Errors}" FontWeight="{Binding Weight}" VerticalAlignment="Center" IsVisible="{Binding !CanOpenDiagnostics}" />
-                                            <Button Classes="subtle stats-error-link row-action" Content="{Binding Errors}" FontWeight="{Binding Weight}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                    IsVisible="{Binding CanOpenDiagnostics}" AutomationProperties.Name="{Binding ErrorsLinkText}" ToolTip.Tip="{Binding ErrorsLinkText}" />
+                                            <TextBlock Classes="stats-num" Text="{Binding ErrorDisplay}" FontWeight="{Binding Weight}" VerticalAlignment="Center" IsVisible="{Binding !CanOpenDiagnostics}" />
+                                            <Button Classes="link stats-error-link row-action" Padding="4,2" Margin="0,0,-4,0" MinWidth="0" MinHeight="0"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding CanOpenDiagnostics}"
+                                                    AutomationProperties.Name="{Binding ErrorsLinkText}" ToolTip.Tip="{Binding ErrorsLinkText}">
+                                                <TextBlock Classes="stats-num" Text="{Binding ErrorDisplay}" FontWeight="{Binding Weight}" TextDecorations="Underline" />
+                                            </Button>
                                         </Panel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -292,26 +313,27 @@
                     <StackPanel x:Name="CompactSources" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
                         <Grid ColumnDefinitions="*,116,116,88" ColumnSpacing="{StaticResource Workspace.Space.8}"
                               Margin="{StaticResource Workspace.Inset.ExpanderChevronColumn}">
-                            <TextBlock x:Name="CompactSourceHeader" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="CompactRateHeader" Grid.Column="1" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" />
-                            <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" />
-                            <TextBlock x:Name="CompactErrorsHeader" Grid.Column="3" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactSourceHeader" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock x:Name="CompactRateHeader" Grid.Column="1" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
+                            <TextBlock x:Name="CompactErrorsHeader" Grid.Column="3" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
                         </Grid>
                         <ItemsControl x:Name="StatisticsCompactList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="stats:StatisticsRow">
-                                    <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
+                                    <Expander Classes.stats-compact-total="{Binding IsTotal}" HorizontalAlignment="Stretch"
+                                              HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
                                         <Expander.Header>
                                             <Grid ColumnDefinitions="*,116,116,88" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Now}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="2" Text="{Binding Session}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3" Text="{Binding Errors}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="3" Text="{Binding ErrorDisplay}" Classes="stats-num" FontWeight="{Binding Weight}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Expander.Header>
                                         <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                             <TextBlock Text="{Binding Details}" TextWrapping="Wrap" FontFeatures="tnum" />
-                                            <Button Classes="subtle stats-error-link" Content="{Binding ErrorsLinkText}" HorizontalAlignment="Left" IsVisible="{Binding CanOpenDiagnostics}" />
+                                            <Button Classes="link stats-error-link" Content="{Binding ErrorsLinkText}" HorizontalAlignment="Left" IsVisible="{Binding CanOpenDiagnostics}" />
                                         </StackPanel>
                                     </Expander>
                                 </DataTemplate>

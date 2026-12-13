@@ -110,11 +110,18 @@ public partial class DiagnosticsPage
         SetDiagnosticGroupCollapsed(group.Problems, e.Key == Key.Left);
     }
 
-    private bool DiagnosticGroupCollapsed(bool problems) => problems ? _problemsCollapsed : _activityCollapsed;
+    private bool DiagnosticGroupCollapsed(bool problems) =>
+        problems ? (_statisticsFailures != null ? _statisticsProblemsCollapsed : _problemsCollapsed) : _activityCollapsed;
 
     private void SetDiagnosticGroupCollapsed(bool problems, bool collapsed)
     {
         if (_ended || DiagnosticGroupCollapsed(problems) == collapsed) return;
+        if (problems && _statisticsFailures != null)
+        {
+            _statisticsProblemsCollapsed = collapsed;
+            ApplyDiagnosticGroupVisibility();
+            return;
+        }
         if (problems) _problemsCollapsed = collapsed;
         else _activityCollapsed = collapsed;
         ApplyDiagnosticGroupVisibility();

@@ -178,6 +178,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
             PrimaryProblemCount = primaryProblems;
             PrimaryProblemCountChanged?.Invoke(primaryProblems);
         }
+        if (_statisticsFailures != null && _diagnosticGroupLanguage != Texts.Language) LocalizeStatisticsFailures();
         RefreshDiagnosticSources();
         ApplyDiagnosticFilters();
         ApplyStaticLabels();
@@ -204,7 +205,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         UpdateOpenLogFolderState();
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].Header = Texts.T("diagnostics.category");
-        grid.Columns[1].Header = Texts.T("diagnostics.resource");
+        grid.Columns[1].Header = Texts.T(_statisticsEntries == null ? "diagnostics.resource" : "stats.col.source");
         grid.Columns[2].Header = Texts.T("diagnostics.message");
         this.FindControl<DataGrid>("PlatformGrid")!.Columns[0].Header = Texts.T("diagnostics.message");
         AutomationProperties.SetName(this.FindControl<DataGrid>("PlatformGrid")!, Texts.T("diagnostics.platform"));

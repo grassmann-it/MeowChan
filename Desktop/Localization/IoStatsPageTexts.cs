@@ -64,6 +64,7 @@ internal static class IoStatsPageTexts
         ("stats.col.requests", "Requests, session", "Anfragen, Sitzung"),
         ("stats.col.errors", "Errors, session", "Fehler, Sitzung"),
         ("stats.sources.title", "Per source", "Je Quelle"),
+        ("stats.sources.inactive", "{0} inactive", "{0} ohne Aktivität"),
         ("stats.errors.open", "Show the errors of {0} in Diagnostics", "Fehler von {0} in der Diagnose zeigen"),
         ("stats.errors.openAll", "Show all errors in Diagnostics", "Alle Fehler in der Diagnose zeigen"),
         ("stats.total", "Total", "Gesamt"),

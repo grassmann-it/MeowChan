@@ -3,7 +3,7 @@ using System;
 namespace MeowChan.Desktop.Stats;
 
 /// <summary>
-/// The nine statistics settings as one immutable value. Values outside the documented range are clamped so that a
+/// The statistics settings as one immutable value. Values outside the documented range are clamped so that a
 /// hand-built value can never produce a zero-length timer or an unbounded buffer.
 /// </summary>
 internal sealed record IoStatsOptions
@@ -19,6 +19,7 @@ internal sealed record IoStatsOptions
     internal int RetentionDays { get; init; } = Config.StatsRetentionDaysDefault;
     internal int PersistIntervalMinutes { get; init; } = Config.StatsPersistIntervalMinutesDefault;
     internal int MaxSources { get; init; } = Config.StatsMaxSourcesDefault;
+    internal int ErrorHistoryEntries { get; init; } = Config.StatsErrorHistoryEntriesDefault;
 
     internal static IoStatsOptions FromConfig(Config config)
     {
@@ -28,7 +29,8 @@ internal sealed record IoStatsOptions
             SampleIntervalMs = config.StatsSampleIntervalMs, HistorySamples = config.StatsHistorySamples,
             BackgroundIntervalMs = config.StatsBackgroundIntervalMs, TrayTooltip = config.StatsTrayTooltip,
             TrayMenu = config.StatsTrayMenu, Persist = config.StatsPersist, RetentionDays = config.StatsRetentionDays,
-            PersistIntervalMinutes = config.StatsPersistIntervalMinutes, MaxSources = config.StatsMaxSources
+            PersistIntervalMinutes = config.StatsPersistIntervalMinutes, MaxSources = config.StatsMaxSources,
+            ErrorHistoryEntries = config.StatsErrorHistoryEntries
         }.Normalized();
     }
 
@@ -39,6 +41,7 @@ internal sealed record IoStatsOptions
         BackgroundIntervalMs = Math.Clamp(BackgroundIntervalMs, Config.StatsBackgroundIntervalMsMinimum, Config.StatsBackgroundIntervalMsMaximum),
         RetentionDays = Math.Clamp(RetentionDays, Config.StatsRetentionDaysMinimum, Config.StatsRetentionDaysMaximum),
         PersistIntervalMinutes = Math.Clamp(PersistIntervalMinutes, Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum),
-        MaxSources = Math.Clamp(MaxSources, Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum)
+        MaxSources = Math.Clamp(MaxSources, Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum),
+        ErrorHistoryEntries = Math.Clamp(ErrorHistoryEntries, Config.StatsErrorHistoryEntriesMinimum, Config.StatsErrorHistoryEntriesMaximum)
     };
 }

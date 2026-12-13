@@ -547,6 +547,7 @@ public static class SettingsTransfer
             StatsRetentionDays = source.StatsRetentionDays,
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes,
             StatsMaxSources = source.StatsMaxSources,
+            StatsErrorHistoryEntries = source.StatsErrorHistoryEntries,
             PerfSampleIntervalMs = source.PerfSampleIntervalMs,
             PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds,
             PerfRecordInBackground = source.PerfRecordInBackground,

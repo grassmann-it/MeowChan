@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
+using MeowChan.Http;
 
 namespace MeowChan.Desktop.Stats;
 
@@ -11,7 +13,7 @@ internal sealed class StatisticsRow : INotifyPropertyChanged
     private string _name = string.Empty, _now = string.Empty, _session = string.Empty, _today = string.Empty, _retained = string.Empty,
         _diskWritten = string.Empty, _diskRead = string.Empty, _requests = string.Empty, _errors = string.Empty, _details = string.Empty;
 
-    private long _errorCount;
+    private string _errorDisplay = string.Empty;
     private string _errorsLinkText = string.Empty;
 
     internal StatisticsRow(IoStatsRowText text, int retentionDays = Config.StatsRetentionDaysDefault) { Key = text.Key; IsTotal = text.IsTotal; Update(text, retentionDays); }
@@ -19,7 +21,9 @@ internal sealed class StatisticsRow : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal string Key { get; }
-    internal bool IsTotal { get; }
+    public bool IsTotal { get; }
+    internal bool HasActivity { get; private set; }
+    internal IReadOnlyList<TransferFailure> DiagnosticFailures { get; private set; } = [];
     public FontWeight Weight => IsTotal ? FontWeight.SemiBold : FontWeight.Normal;
     public string Name { get => _name; private set => Set(ref _name, value); }
     public string Now { get => _now; private set => Set(ref _now, value); }
@@ -30,13 +34,12 @@ internal sealed class StatisticsRow : INotifyPropertyChanged
     public string DiskRead { get => _diskRead; private set => Set(ref _diskRead, value); }
     public string Requests { get => _requests; private set => Set(ref _requests, value); }
     public string Errors { get => _errors; private set => Set(ref _errors, value); }
+    public string ErrorDisplay { get => _errorDisplay; private set => Set(ref _errorDisplay, value); }
 
     public string Details { get => _details; private set => Set(ref _details, value); }
 
-    /// <summary>Whether the error count leads to the problems of this source in the diagnostics: the count is above zero and
-    /// the row is a source the diagnostics know by id, or the total (all sources). The collective rows (other, local files,
-    /// unknown) are no source id and have nowhere to go.</summary>
-    public bool CanOpenDiagnostics => _errorCount > 0 && (IsTotal || IsSourceId(Key));
+    /// <summary>The link is available only when Diagnostics can show every error counted in this row.</summary>
+    public bool CanOpenDiagnostics => DiagnosticFailures.Count > 0;
 
     /// <summary>The name and tooltip of the error link: where it leads.</summary>
     public string ErrorsLinkText { get => _errorsLinkText; private set => Set(ref _errorsLinkText, value); }
@@ -44,16 +47,19 @@ internal sealed class StatisticsRow : INotifyPropertyChanged
     /// <summary>The source id the diagnostics filter is set to; null for the total (all sources).</summary>
     internal string? DiagnosticsSourceId => IsTotal ? null : Key;
 
-    internal static bool IsSourceId(string key) =>
+    private static bool IsSourceId(string key) =>
         key.Length > 0 && key is not (IoStatsKeys.Other or IoStatsKeys.Unknown or MeowChan.Http.TransferMeter.LocalKey);
 
     /// <summary>Takes the new texts; only properties that changed raise an event.</summary>
     internal void Update(IoStatsRowText text, int retentionDays = Config.StatsRetentionDaysDefault)
     {
         bool couldOpen = CanOpenDiagnostics;
-        _errorCount = text.ErrorCount;
+        HasActivity = text.HasActivity;
+        DiagnosticFailures = text.Failures is { Count: > 0 } failures && failures.Count == text.ErrorCount
+            && (IsTotal || IsSourceId(Key)) ? failures : [];
         Name = text.Name; Now = text.Now; Session = text.Session; Today = text.Today; Retained = text.Retained;
         DiskWritten = text.DiskWritten; DiskRead = text.DiskRead; Requests = text.Requests; Errors = text.Errors;
+        ErrorDisplay = text.ErrorCount > 0 ? Errors : string.Empty;
         ErrorsLinkText = IsTotal ? Texts.T("stats.errors.openAll") : Texts.T("stats.errors.open", text.Name);
         if (couldOpen != CanOpenDiagnostics) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanOpenDiagnostics)));
         Details = string.Join("\n",

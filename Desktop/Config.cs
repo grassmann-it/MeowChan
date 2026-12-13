@@ -856,6 +856,11 @@ namespace MeowChan
         /// <summary>Most sources (rows and keys per day); further sources are summed into one "other" row.</summary>
         public int StatsMaxSources { get; set; } = StatsMaxSourcesDefault;
         internal const int StatsMaxSourcesDefault = 64, StatsMaxSourcesMinimum = 8, StatsMaxSourcesMaximum = 256;
+        /// <summary>Most transport failures held in memory for links from Statistics to Diagnostics.</summary>
+        public int StatsErrorHistoryEntries { get; set; } = StatsErrorHistoryEntriesDefault;
+        internal const int StatsErrorHistoryEntriesDefault = Http.TransferFailureHistory.DefaultLimit,
+            StatsErrorHistoryEntriesMinimum = Http.TransferFailureHistory.MinimumLimit,
+            StatsErrorHistoryEntriesMaximum = Http.TransferFailureHistory.MaximumLimit;
         // Performance tab (Status > Performance): zero cost while the tab is not open; bounds are settings (default/min/max).
         /// <summary>Live Performance sampling interval in milliseconds.</summary>
         public int PerfSampleIntervalMs { get; set; } = PerfSampleIntervalMsDefault;
@@ -2861,6 +2866,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(StatsRetentionDays), "StatsRetentionDays is outside its supported range (" + StatsRetentionDaysMinimum + " to " + StatsRetentionDaysMaximum + ").");
             if (StatsPersistIntervalMinutes is < StatsPersistIntervalMinutesMinimum or > StatsPersistIntervalMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(StatsPersistIntervalMinutes), "StatsPersistIntervalMinutes is outside its supported range (" + StatsPersistIntervalMinutesMinimum + " to " + StatsPersistIntervalMinutesMaximum + ").");
+            if (StatsErrorHistoryEntries is < StatsErrorHistoryEntriesMinimum or > StatsErrorHistoryEntriesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(StatsErrorHistoryEntries));
             if (StatsMaxSources is < StatsMaxSourcesMinimum or > StatsMaxSourcesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(StatsMaxSources), "StatsMaxSources is outside its supported range (" + StatsMaxSourcesMinimum + " to " + StatsMaxSourcesMaximum + ").");
             if (PerfSampleIntervalMs is < PerfSampleIntervalMsMinimum or > PerfSampleIntervalMsMaximum)
@@ -3353,6 +3360,7 @@ namespace MeowChan
                 StatsRetentionDays = StatsRetentionDays,
                 StatsPersistIntervalMinutes = StatsPersistIntervalMinutes,
                 StatsMaxSources = StatsMaxSources,
+                StatsErrorHistoryEntries = StatsErrorHistoryEntries,
                 PerfSampleIntervalMs = PerfSampleIntervalMs,
                 PerfBackgroundIntervalSeconds = PerfBackgroundIntervalSeconds,
                 PerfRecordInBackground = PerfRecordInBackground,
@@ -3957,6 +3965,7 @@ namespace MeowChan
             StatsRetentionDays = source.StatsRetentionDays;
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
+            StatsErrorHistoryEntries = source.StatsErrorHistoryEntries;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds;
             PerfRecordInBackground = source.PerfRecordInBackground;
@@ -4475,6 +4484,7 @@ namespace MeowChan
             StatsRetentionDays = source.StatsRetentionDays;
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
+            StatsErrorHistoryEntries = source.StatsErrorHistoryEntries;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds;
             PerfRecordInBackground = source.PerfRecordInBackground;

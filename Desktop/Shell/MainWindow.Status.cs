@@ -141,6 +141,7 @@ public partial class MainWindow
         StatusSegment segment = CurrentStatusSegment;
         _statusPage?.ShowSegment(segment, DesiredStatusSegment);
         if (segment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
+        if (segment != StatusSegment.Diagnostics) _diagnosticsPage?.LeaveStatisticsFailures();
         if (segment != StatusSegment.Performance) _performancePage?.Deactivate();
         SyncStatusSegmentAvailability();
         UpdateSpeedSamplingState(); // the statistics segment claims samples while it is shown, and gives them up when left

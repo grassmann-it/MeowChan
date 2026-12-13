@@ -11,7 +11,7 @@ using MeowChan.Desktop.Stats;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>
-/// The "Statistics" block of the Behavior page in the real settings page of the main window: all nine rows with their label,
+/// The "Statistics" block of the Behavior page in the real settings page of the main window: all ten rows with their label,
 /// hint and range, the two switch dependencies (unavailable row, reason in the tooltip and the help text), refusal of values
 /// outside the ranges, an unavailable row never blocking the save, save and reload through the production apply path
 /// (host, settings file, hub options), discard, language and theme refresh, and screenshots in German and English, light and dark.
@@ -27,6 +27,7 @@ internal static class StatisticsSettingsChecks
         ("StatsRetentionDays", "retentionDays", "StatsPersist"),
         ("StatsPersistIntervalMinutes", "persistInterval", "StatsPersist"),
         ("StatsMaxSources", "maxSources", null),
+        ("StatsErrorHistoryEntries", "errorHistory", null),
     };
 
     private static readonly (string Name, string Key)[] Switches =
@@ -66,7 +67,7 @@ internal static class StatisticsSettingsChecks
             await CheckSaveAndReloadAsync(window, editor, host);
             CheckDiscard(editor, host);
             await CheckLanguageThemeAndScreenshotsAsync(window, editor);
-            Console.WriteLine("SMOKE settings statistics: nine rows with label, hint and range on the Behavior page, switch dependencies with reasons, "
+            Console.WriteLine("SMOKE settings statistics: ten rows with label, hint and range on the Behavior page, switch dependencies with reasons, "
                 + "refusal outside the ranges, save/reload/discard through the production apply path, EN/DE light/dark captures passed.");
         }
         finally
@@ -216,7 +217,7 @@ internal static class StatisticsSettingsChecks
             ("ordinary", new Dictionary<string, int>
             {
                 ["StatsSampleIntervalMs"] = 2500, ["StatsHistorySamples"] = 300, ["StatsBackgroundIntervalMs"] = 15_000,
-                ["StatsRetentionDays"] = 90, ["StatsPersistIntervalMinutes"] = 10, ["StatsMaxSources"] = 128
+                ["StatsRetentionDays"] = 90, ["StatsPersistIntervalMinutes"] = 10, ["StatsMaxSources"] = 128, ["StatsErrorHistoryEntries"] = 64
             }, true, false, true),
         };
         foreach ((string label, Dictionary<string, int> values, bool tooltip, bool menu, bool persist) in rounds)
@@ -241,6 +242,7 @@ internal static class StatisticsSettingsChecks
             Require(options.SampleIntervalMs == values["StatsSampleIntervalMs"] && options.HistorySamples == values["StatsHistorySamples"]
                 && options.BackgroundIntervalMs == values["StatsBackgroundIntervalMs"] && options.RetentionDays == values["StatsRetentionDays"]
                 && options.PersistIntervalMinutes == values["StatsPersistIntervalMinutes"] && options.MaxSources == values["StatsMaxSources"]
+                && options.ErrorHistoryEntries == values["StatsErrorHistoryEntries"]
                 && (options.TrayTooltip, options.TrayMenu, options.Persist) == (tooltip, menu, persist),
                 label + ": the hub did not take over the saved settings.");
             Require(options == IoStatsOptions.FromConfig(host.Config), label + ": the hub options differ from the saved configuration.");
