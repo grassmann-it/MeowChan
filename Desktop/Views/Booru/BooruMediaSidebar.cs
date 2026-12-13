@@ -735,11 +735,14 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     private double? StageAspect()
     {
         if (PictureAspect() is { } aspect) return aspect;
-        if (_presentation.Treatment == BooruPreviewTreatment.Hide || _row?.Post is not { PreviewUrl: { } url } post)
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide || _row?.Post is not { } post)
             return null;
-        // Reserve the preview's size while its bitmap is still being decoded.
-        BooruMediaVariant? preview = post.Post.Media?.FirstOrDefault(media => media.Role == BooruMediaRole.Preview && media.Url == url);
-        return InspectorPostMediaLayout.Aspect(preview?.Width, preview?.Height);
+        // Reserve the preview's or original's aspect ratio while its bitmap is still being decoded.
+        BooruMediaVariant? preview = post.PreviewUrl is { } url
+            ? post.Post.Media?.FirstOrDefault(media => media.Role == BooruMediaRole.Preview && media.Url == url)
+            : null;
+        return InspectorPostMediaLayout.Aspect(preview?.Width, preview?.Height)
+            ?? InspectorPostMediaLayout.Aspect(post.Original?.Width, post.Original?.Height);
     }
 
     private void ObserveVisibility()
