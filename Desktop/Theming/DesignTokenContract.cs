@@ -346,9 +346,13 @@ internal static class DesignTokenKeys
         TextPrimary, TextSecondary, TextTertiary, LineSubtle, LineStrong
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    internal const string ReaderCardPadding = "Workspace.Reader.CardPadding";
+    internal const string ReaderSelectedCardPadding = "Workspace.Reader.SelectedCardPadding";
+    internal const string ReaderFocusedCardPadding = "Workspace.Reader.FocusedCardPadding";
+
     internal static FrozenSet<string> SharedKeys { get; } = new[]
     {
-        CatalogVersion,
+        CatalogVersion, ReaderCardPadding, ReaderSelectedCardPadding, ReaderFocusedCardPadding,
         LineSubtleOpacity, LineStrongOpacity, HairlinePhysicalPx,
         TypeScale,
         TypeCaptionSize, TypeCaptionLineHeight, TypeCaptionWeight,

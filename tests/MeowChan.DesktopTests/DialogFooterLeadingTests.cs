@@ -23,14 +23,14 @@ public sealed class DialogFooterLeadingTests
     public void ManagingActionsAndFeedbackStandLeftAndTheWayOutRightInTheVisualAndTabOrder(bool primaryFirst) =>
         BooruComponentDispatcher.Run(() =>
         {
-            using IDisposable desktop = PlatformManners.OverrideForTests(primaryFirst ? PlatformDesktop.Windows : PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             Button rename = new() { Name = "Rename", Content = "Rename…" };
             Button delete = new() { Name = "Delete", Content = "Delete…", Classes = { "danger" } };
             Button close = new() { Name = "Close", Content = "Close" };
             Button save = new() { Name = "Save", Content = "Save", Classes = { "primary" } };
             TextBlock status = new() { Text = "Saved." };
-            Border footer = DialogFooter.Build(save, [close], status, leading: [rename, delete]);
+            Border footer = DialogFooter.Build(save, [close], status, leading: [rename, delete],
+                order: primaryFirst ? DialogButtonOrder.PrimaryLeft : DialogButtonOrder.PrimaryRight);
             Grid frame = DialogFrame.Build(null, new TextBox { Name = "Body", Text = "Body" }, footer);
             Window window = new() { Width = 760, Height = 300, Content = frame, Classes = { MotionPolicy.OffClass } };
             try

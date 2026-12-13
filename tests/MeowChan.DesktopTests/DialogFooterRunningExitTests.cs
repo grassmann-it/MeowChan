@@ -26,7 +26,6 @@ public sealed class DialogFooterRunningExitTests
     public void SwapRunningExitReplacesCloseWithCancelAndCarriesKeyboardFocus(bool primaryFirst) =>
         BooruComponentDispatcher.Run(() =>
         {
-            using IDisposable desktop = PlatformManners.OverrideForTests(primaryFirst ? PlatformDesktop.Windows : PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             Button recheck = new() { Name = "Recheck", Content = "Re-check" };
             Button conflicts = new() { Name = "Conflicts", Content = "Conflicts" };
@@ -34,7 +33,8 @@ public sealed class DialogFooterRunningExitTests
             Button close = new() { Name = "Close", Content = "Close" };
             Button apply = new() { Name = "Apply", Content = "Import", Classes = { "primary" } };
             TextBox body = new() { Name = "Body", Text = "Body" };
-            Border footer = DialogFooter.Build(apply, [cancel, close], leading: [recheck, conflicts]);
+            Border footer = DialogFooter.Build(apply, [cancel, close], leading: [recheck, conflicts],
+                order: primaryFirst ? DialogButtonOrder.PrimaryLeft : DialogButtonOrder.PrimaryRight);
             DialogFooter.SwapRunningExit(close, cancel, running: false);
             Window window = new()
             {
