@@ -53,7 +53,12 @@ public partial class SettingsEditor
         foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
         SyncCategorySelection();
         if (id == "settings.workviews") EnsureWorkViewOverview();
-        if (id == "settings.worker-budgets") EnsureMediaFolders();
+        if (id == "settings.worker-budgets")
+        {
+            EnsureMediaFolders();
+            if (changed && _formWide && _lastContentWidth >= SettingsFormRows.MinimumTwoColumnWidth)
+                SettingsLimitsGroup.IsExpanded = true;
+        }
         if (id == "settings.booru-accounts") RefreshBooruAccounts();
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);

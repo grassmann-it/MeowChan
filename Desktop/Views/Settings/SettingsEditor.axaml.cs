@@ -1564,7 +1564,6 @@ namespace MeowChan
         private void ApplyCategoryRowLayout(string categoryId, bool narrow, double width)
         {
             const double formTextFieldMinWidth = 320;
-            const double minimumTwoColumnWidth = 440;
             Control? page = CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page;
             if (_compactCategories.Add(categoryId) && page is not null)
             {
@@ -1578,6 +1577,8 @@ namespace MeowChan
                     row.ColumnDefinitions[1].Width = inline ? GridLength.Auto : new GridLength(0);
                     row.RowSpacing = inline ? 0 : WorkspaceTokens.Space(8);
                     row.ColumnSpacing = inline ? WorkspaceTokens.Space(12) : 0;
+                    if (!inline && row.RowDefinitions.Count < 2)
+                        row.RowDefinitions = new RowDefinitions("Auto,Auto");
                     Grid.SetColumn(editor, inline ? 1 : 0);
                     Grid.SetRow(editor, inline ? 0 : 1);
                     foreach (Control input in editor.GetSelfAndLogicalDescendants().OfType<Control>())
@@ -1611,7 +1612,7 @@ namespace MeowChan
             }
 
             double columnAvailable = Math.Max(0, Math.Min(width, SettingsFormRows.ReadingWidth));
-            if (_formWide && width >= 2 * minimumTwoColumnWidth + WorkspaceMetrics.Space24)
+            if (_formWide && width >= SettingsFormRows.MinimumTwoColumnWidth)
                 columnAvailable = Math.Min(columnAvailable, (width - WorkspaceMetrics.Space24) / 2);
             double textMinWidth = Math.Min(formTextFieldMinWidth, columnAvailable);
             if (_categoryTextInputs.TryGetValue(categoryId, out TextBox[]? textInputs))

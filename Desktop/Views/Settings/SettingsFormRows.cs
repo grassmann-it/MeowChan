@@ -16,14 +16,15 @@ public sealed class SettingsFormRows : StackPanel
     private const double MinimumColumnWidth = 440;
     private const double HeightHysteresis = 16;
     private const double Gap = WorkspaceMetrics.Space24;
+    internal const double MinimumTwoColumnWidth = 2 * MinimumColumnWidth + Gap;
 
     internal static readonly AttachedProperty<(bool Wide, double Viewport)> LayoutProperty =
         AvaloniaProperty.RegisterAttached<SettingsFormRows, Control, (bool, double)>("Layout", inherits: true);
 
     private readonly List<(Control Field, Rect Slot)> _slots = [];
-    private readonly Dictionary<(int Start, int End), int> _splits = [];
+    private readonly Dictionary<int, (int End, int Structure, int Split)> _splits = [];
     private (double Width, double Viewport, bool Wide, int Structure) _lastMeasure;
-    private bool _canSplit;
+    private bool _preferColumns;
     private bool _hasColumns;
     private bool _arrangedWithColumns;
 
@@ -41,23 +42,17 @@ public sealed class SettingsFormRows : StackPanel
         double width = availableSize.Width;
         double readingWidth = Math.Min(width, ReadingWidth);
         var (wide, viewport) = GetValue(LayoutProperty);
-        HashCode structure = new();
-        foreach (Control field in Children)
-        {
-            structure.Add(field);
-            if (!StaysWithPrevious(field)) structure.Add(field.IsVisible);
-            if (field is Expander expander) structure.Add(expander.IsExpanded);
-        }
-
         // Conditional rows and inline errors can grow without moving either column's blocks.
-        var measure = (Width: width, Viewport: viewport, Wide: wide, Structure: structure.ToHashCode());
-        if (measure != _lastMeasure)
+        bool canUseColumns = wide && width >= MinimumTwoColumnWidth && viewport > 0;
+        if (canUseColumns)
         {
-            if (width != _lastMeasure.Width || measure.Structure != _lastMeasure.Structure || wide != _lastMeasure.Wide)
-                _splits.Clear();
-            _lastMeasure = measure;
-            _canSplit = wide && width >= 2 * MinimumColumnWidth + Gap && viewport > 0
-                && MeasureStack(readingWidth) > viewport + (_canSplit ? 0 : HeightHysteresis);
+            var measure = (Width: width, Viewport: viewport, Wide: wide, Structure: StructureOf(0, Children.Count));
+            if (measure != _lastMeasure)
+            {
+                if (width != _lastMeasure.Width) _splits.Clear();
+                _lastMeasure = measure;
+                _preferColumns = MeasureStack(readingWidth) > viewport + (_preferColumns ? 0 : HeightHysteresis);
+            }
         }
 
         _slots.Clear();
@@ -70,6 +65,7 @@ public sealed class SettingsFormRows : StackPanel
             Control field = Children[i];
             if (!field.IsVisible || !SpansColumns(field)) continue;
             AddBand(start, i);
+            if (canUseColumns) SetRemainingViewport(field, width, viewport - y);
             AddField(field, 0, width, ref y);
             start = i + 1;
         }
@@ -79,17 +75,19 @@ public sealed class SettingsFormRows : StackPanel
         void AddBand(int from, int to)
         {
             if (from >= to) return;
-            if (!_canSplit || to - from < 2)
+            if (!canUseColumns || !_preferColumns || to - from < 2)
             {
                 AddStack(from, to, 0, readingWidth, ref y);
                 return;
             }
 
-            if (!_splits.TryGetValue((from, to), out int split))
+            int structure = StructureOf(from, to);
+            if (!_splits.TryGetValue(from, out var band) || band.End != to || band.Structure != structure)
             {
-                split = FindSplit(from, to, columnWidth);
-                _splits[(from, to)] = split;
+                band = (to, structure, FindSplit(from, to, columnWidth));
+                _splits[from] = band;
             }
+            int split = band.Split;
             if (split == to)
             {
                 AddStack(from, to, 0, readingWidth, ref y);
@@ -102,6 +100,31 @@ public sealed class SettingsFormRows : StackPanel
             AddStack(split, to, columnWidth + Gap, columnWidth, ref right);
             y = Math.Max(y, right);
         }
+    }
+
+    private int StructureOf(int start, int end)
+    {
+        HashCode structure = new();
+        for (int i = start; i < end; i++)
+        {
+            Control field = Children[i];
+            structure.Add(field);
+            if (!StaysWithPrevious(field)) structure.Add(field.IsVisible);
+            if (field is Expander expander) structure.Add(expander.IsExpanded);
+        }
+        return structure.ToHashCode();
+    }
+
+    private static void SetRemainingViewport(Control field, double width, double remaining)
+    {
+        SettingsFormRows? form = field as SettingsFormRows ?? (field as Expander)?.Content as SettingsFormRows;
+        if (form == null) return;
+        if (field != form)
+        {
+            field.Measure(new Size(width, double.PositiveInfinity));
+            remaining -= Math.Max(0, field.DesiredSize.Height - form.DesiredSize.Height);
+        }
+        form.SetValue(LayoutProperty, (true, Math.Max(double.Epsilon, remaining - form.Margin.Top - form.Margin.Bottom)));
     }
 
     private double MeasureStack(double width)

@@ -62,6 +62,25 @@ public sealed class SettingsUiH5Tests
             Assert.False(Assert.Single(importLabel.TextLayout.TextLines).HasCollapsed);
             Assert.InRange(importOrigin.X + importLabel.TextLayout.Width, 0, import.Bounds.Width + 1);
             Assert.InRange(importOrigin.Y + importLabel.TextLayout.Height, 0, import.Bounds.Height + 1);
+
+            var pages = editor.FindControl<StackPanel>("SettingsContent")!;
+            var categoryLinks = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+            var checkedRows = new HashSet<Grid>();
+            foreach (string category in categoryLinks.Children.OfType<ToggleButton>().Select(button => (string)button.Tag!))
+            {
+                editor.SelectCategory(category);
+                foreach (Grid row in pages.Children.Where(page => page.IsVisible)
+                    .SelectMany(page => page.GetLogicalDescendants()).OfType<Grid>()
+                    .Where(row => row.Classes.Contains("settings-row")))
+                {
+                    AssertCompactRow(row);
+                    checkedRows.Add(row);
+                }
+            }
+            Assert.All(pages.GetLogicalDescendants().OfType<Grid>()
+                .Where(row => row.Classes.Contains("settings-row") && !row.GetLogicalAncestors()
+                    .OfType<Control>().Any(control => control.Name == "SettingsBooruAccountsPage")),
+                row => Assert.Contains(row, checkedRows));
         }
         finally
         {
@@ -85,9 +104,12 @@ public sealed class SettingsUiH5Tests
         }
         else
         {
+            Assert.True(row.RowDefinitions.Count >= 2, $"Missing input row for {input.Name ?? row.Children[0].Name ?? input.GetType().Name}.");
             Assert.Equal(0, Grid.GetColumn(input));
             Assert.Equal(1, Grid.GetRow(input));
             Assert.Equal(8, row.RowSpacing);
+            Assert.All(input.GetSelfAndLogicalDescendants().OfType<Control>().Where(control => control is ComboBox or TextBox),
+                control => Assert.InRange(control.MaxWidth, 0, 400));
         }
     }
 

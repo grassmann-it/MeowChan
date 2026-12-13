@@ -105,6 +105,8 @@ columns with a 24 DIP gutter when its measured single-column height exceeds the
 viewport and the configured width allows two columns. Preserve declared reading
 and tab order by splitting at a block boundary. On resize the width threshold
 has 24 DIP of hysteresis and the height threshold has 16 DIP of hysteresis.
+Entering Storage and limits opens its main disclosure when the current form width
+allows two columns. At narrower widths the disclosure keeps its current state.
 
 ### Panels and navigation
 
