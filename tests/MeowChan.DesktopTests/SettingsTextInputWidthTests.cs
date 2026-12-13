@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -175,12 +176,11 @@ public sealed class SettingsTextInputWidthTests
             {
                 window.Show();
                 editor.SelectCategory("settings.worker-budgets");
-                foreach (Expander expander in editor.FindControl<Control>("SettingsWorkerBudgetsPage")!
-                    .GetVisualDescendants().OfType<Expander>())
+                TextBox pathInput = editor.FindControl<TextBox>("YtDlpExecutablePathInput")!;
+                foreach (Expander expander in pathInput.GetLogicalAncestors().OfType<Expander>())
                     expander.IsExpanded = true;
                 ContextGestures.Settle(window);
 
-                TextBox pathInput = editor.FindControl<TextBox>("YtDlpExecutablePathInput")!;
                 Button browse = editor.FindControl<Button>("YtDlpExecutablePathBrowseButton")!;
                 Grid rowGrid = Assert.IsType<Grid>(pathInput.Parent);
                 Assert.True(pathInput.IsEffectivelyVisible && browse.IsEffectivelyVisible);
@@ -188,7 +188,7 @@ public sealed class SettingsTextInputWidthTests
                 Rect inputRect = Box(pathInput);
                 Rect browseRect = Box(browse);
                 Rect rowRect = Box(rowGrid);
-                Rect contentRect = Box(editor.FindControl<StackPanel>("SettingsContentLayout")!);
+                Rect contentRect = Box(editor.FindControl<Grid>("SettingsContentLayout")!);
 
                 Assert.True(inputRect.Width >= 160 && inputRect.Width <= 400 + 1,
                     $"{language} {width}x{height}: yt-dlp input width {inputRect.Width} out of range (row width {rowRect.Width}).");
