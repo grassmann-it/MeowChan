@@ -92,6 +92,56 @@ public partial class SettingsEditor
             config => config.DownloadsInfoLayout.ReplyLimit,
             (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { ReplyLimit = value },
             "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogToggleRow("DownloadsPostsSideRepliesEnabled", "settings.downloads.posts.sideRepliesEnabled",
+            DownloadsPostsLayoutSettings.SideRepliesEnabledDefault,
+            config => config.DownloadsPostsLayout.SideRepliesEnabled,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { SideRepliesEnabled = value },
+            host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia);
+        AddCatalogLimitRow("DownloadsPostsShortPostMaxChars", "settings.downloads.posts.shortPostMaxChars",
+            DownloadsPostsLayoutSettings.ShortPostMaxCharsDefault, DownloadsPostsLayoutSettings.ShortPostMaxCharsMinimum, DownloadsPostsLayoutSettings.ShortPostMaxCharsMaximum,
+            config => config.DownloadsPostsLayout.ShortPostMaxChars,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { ShortPostMaxChars = value },
+            "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsShortPostMaxLines", "settings.downloads.posts.shortPostMaxLines",
+            DownloadsPostsLayoutSettings.ShortPostMaxLinesDefault, DownloadsPostsLayoutSettings.ShortPostMaxLinesMinimum, DownloadsPostsLayoutSettings.ShortPostMaxLinesMaximum,
+            config => config.DownloadsPostsLayout.ShortPostMaxLines,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { ShortPostMaxLines = value },
+            "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsSidePostTextMinWidth", "settings.downloads.posts.sidePostTextMinWidth",
+            DownloadsPostsLayoutSettings.SidePostTextMinWidthDefault, DownloadsPostsLayoutSettings.SidePostTextMinWidthMinimum, DownloadsPostsLayoutSettings.SidePostTextMinWidthMaximum,
+            config => config.DownloadsPostsLayout.SidePostTextMinWidth,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { SidePostTextMinWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsSideReplyMinWidth", "settings.downloads.posts.sideReplyMinWidth",
+            DownloadsPostsLayoutSettings.SideReplyMinWidthDefault, DownloadsPostsLayoutSettings.SideReplyMinWidthMinimum, DownloadsPostsLayoutSettings.SideReplyMinWidthMaximum,
+            config => config.DownloadsPostsLayout.SideReplyMinWidth,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { SideReplyMinWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsSideReplyMaxWidth", "settings.downloads.posts.sideReplyMaxWidth",
+            DownloadsPostsLayoutSettings.SideReplyMaxWidthDefault, DownloadsPostsLayoutSettings.SideReplyMaxWidthMinimum, DownloadsPostsLayoutSettings.SideReplyMaxWidthMaximum,
+            config => config.DownloadsPostsLayout.SideReplyMaxWidth,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { SideReplyMaxWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsReplyPreviewMaxLines", "settings.downloads.posts.replyPreviewMaxLines",
+            DownloadsPostsLayoutSettings.ReplyPreviewMaxLinesDefault, DownloadsPostsLayoutSettings.ReplyPreviewMaxLinesMinimum, DownloadsPostsLayoutSettings.ReplyPreviewMaxLinesMaximum,
+            config => config.DownloadsPostsLayout.ReplyPreviewMaxLines,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { ReplyPreviewMaxLines = value },
+            "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsInitialVisibleReplies", "settings.downloads.posts.initialVisibleReplies",
+            DownloadsPostsLayoutSettings.InitialVisibleRepliesDefault, DownloadsPostsLayoutSettings.InitialVisibleRepliesMinimum, DownloadsPostsLayoutSettings.InitialVisibleRepliesMaximum,
+            config => config.DownloadsPostsLayout.InitialVisibleReplies,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { InitialVisibleReplies = value },
+            "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsFilterActionLabelsWidth", "settings.downloads.posts.filterActionLabelsWidth",
+            DownloadsPostsLayoutSettings.FilterActionLabelsWidthDefault, DownloadsPostsLayoutSettings.FilterActionLabelsWidthMinimum, DownloadsPostsLayoutSettings.FilterActionLabelsWidthMaximum,
+            config => config.DownloadsPostsLayout.FilterActionLabelsWidth,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { FilterActionLabelsWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow("DownloadsPostsFilterSearchMinWidth", "settings.downloads.posts.filterSearchMinWidth",
+            DownloadsPostsLayoutSettings.FilterSearchMinWidthDefault, DownloadsPostsLayoutSettings.FilterSearchMinWidthMinimum, DownloadsPostsLayoutSettings.FilterSearchMinWidthMaximum,
+            config => config.DownloadsPostsLayout.FilterSearchMinWidth,
+            (config, value) => config.DownloadsPostsLayout = config.DownloadsPostsLayout with { FilterSearchMinWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(MediaTagDockPreferences.FlyoutWidth), "settings.media.tagFlyoutWidth",
             MediaTagDockPreferences.FlyoutWidthDefault, MediaTagDockPreferences.FlyoutWidthMinimum, MediaTagDockPreferences.FlyoutWidthMaximum,
             config => config.TagDock.FlyoutWidth, (config, value) => config.TagDock = config.TagDock with { FlyoutWidth = value },
