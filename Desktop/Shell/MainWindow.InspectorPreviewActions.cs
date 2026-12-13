@@ -70,48 +70,12 @@ public partial class MainWindow
         ConfigureInspectorSections(InspectorSplitMedia, posts: true);
     }
 
-    private void PresentInspectorInlineStageDecisions(MediaStageBar bar, GalleryEntry? entry, Func<bool> current)
+    private void PresentInspectorThumbnailFavorite(ArchiveFavoriteButton favorite, GalleryEntry entry, Func<bool> current)
     {
-        bool Current() => !_isClosing && entry != null && current() && AllowsInspectorPixels(entry.Key.Thread);
-        if (bar.Favorite is ArchiveFavoriteButton favorite)
-            favorite.Configure(() => Current() && !_session.FavoritesUnreadable,
-                () => Current() && EffectiveArchiveFavorite(entry!),
-                () => Current() ? WriteInspectorMediaFavoriteAsync(entry!, FavoriteKeyAction.Toggle, Current) : Task.CompletedTask);
-        if (entry == null || !Current())
-        {
-            bar.PresentRating(null, null);
-            return;
-        }
-
-        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
-        try
-        {
-            int? rating = _session.GetMediaRating(key);
-            bar.PresentRating(rating, _ratingChanges.Contains(key) || entry.Asset.PreviewOnly ? null : WriteRating, entry.EntryKey);
-        }
-        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException)
-        {
-            bar.PresentRating(null, null);
-        }
-
-        async Task WriteRating(int? value)
-        {
-            if (!Current()) return;
-            try
-            {
-                await using var original = await GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None);
-                if (Current()) await RateMediaPageEntryAsync(entry, value);
-            }
-            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                if (Current()) ShowNotification(Texts.T("notification.error"), error.Message,
-                    NotificationType.Error, operation: "media.rating");
-            }
-            finally
-            {
-                if (Current()) PresentInspectorInlineStageDecisions(bar, entry, current);
-            }
-        }
+        bool Current() => !_isClosing && current() && AllowsInspectorPixels(entry.Key.Thread);
+        favorite.Configure(() => Current() && !_session.FavoritesUnreadable,
+            () => Current() && EffectiveArchiveFavorite(entry),
+            () => Current() ? WriteInspectorMediaFavoriteAsync(entry, FavoriteKeyAction.Toggle, Current) : Task.CompletedTask);
     }
 
     private void DescribeInspectorSplitActions(GalleryEntry? entry)

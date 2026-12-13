@@ -128,8 +128,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             RowOf(item)?.PresentPostNumber();
     }
     internal InspectorMediaMenuFactory? MediaMenuFactory { get; set; }
-    internal Action<MediaStageBar, GalleryEntry?, Func<bool>>? PresentStageDecisions { get; set; }
-    internal Func<GalleryEntry, Control, Func<bool>, Task>? OpenStageTagsAsync { get; set; }
+    internal Action<ArchiveFavoriteButton, GalleryEntry, Func<bool>>? PresentThumbnailFavorite { get; set; }
     internal event Action<InspectorRecentPost?, IReadOnlyList<GalleryEntry>>? CurrentPostChanged;
     internal ThumbnailDecodeGate PreviewGate => _previewGate;
     internal InspectorVideoPosters VideoPosters { get; set; }
@@ -1108,6 +1107,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         };
         private readonly ImageBrush _thumbnail = new() { Stretch = Stretch.UniformToFill };
         private readonly Border _thumbnailPicture;
+        private readonly ArchiveFavoriteButton? _thumbnailFavorite;
         private Panel? _thumbnailPixels;
         private LocalPreviewPresentation? _localPreview;
         private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
@@ -1156,19 +1156,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private GalleryEntry? _entry;
         private bool _inViewport, _thumbnailRequested;
         internal bool InViewport => _inViewport;
-        private bool ShowsInlineMedia => !_owner.SplitMode && DataContext is InspectorRecentPost post && _owner.IsPostExpanded(post.Id);
-        private bool SharesSplitHeader => _owner.SplitMode && _details is { IsVisible: true } && !ShowsInlineMedia;
+        private bool DownloadsPosts => _owner.Classes.Contains("downloads-posts");
+        private bool ShowsInlineMedia => !DownloadsPosts && !_owner.SplitMode && DataContext is InspectorRecentPost post
+            && _owner.IsPostExpanded(post.Id);
+        private bool SharesSplitHeader => (_owner.SplitMode || DownloadsPosts) && _details is { IsVisible: true } && !ShowsInlineMedia;
 
         internal Row(InspectorRecentPostList owner)
         {
             _owner = owner;
             _thumbnailSize = owner.CompactReplies ? CompactThumbnailSize : WorkspaceMetrics.PostThumbnailEdge;
-            if (owner.Classes.Contains("downloads-posts"))
-            {
-                _media.PresentStageDecisions = owner.PresentStageDecisions;
-                _media.OpenStageTagsAsync = owner.OpenStageTagsAsync;
-                _media.UseStageBar();
-            }
             Control summaryMeta = _metadata;
             _thumbnailFrame.Width = _thumbnailFrame.Height = ThumbnailSize;
             if (owner.CompactReplies) _thumbnailFrame.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
@@ -1192,6 +1188,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _thumbnailPicture = new() { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
             _thumbnailFrame.Child = _thumbnailPicture;
+            if (DownloadsPosts)
+            {
+                _thumbnailFavorite = new()
+                {
+                    Name = "RecentPostThumbnailFavorite", KeyContext = "downloads", IsVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+                };
+                _thumbnailFrame.Child = new Grid { Children = { _thumbnailPicture, _thumbnailFavorite } };
+            }
             _summary = new PostSummary(this)
             {
                 Name = "RecentPostSummary",
@@ -1205,12 +1210,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
             Grid.SetColumn(_disclosure, 2);
             _summary.Tapped += OnSummaryTapped;
             _summary.DoubleTapped += OnSummaryDoubleTapped;
-            if (owner.CompactReplies)
+            if (owner.CompactReplies || DownloadsPosts)
             {
                 _thumbnailFrame.IsHitTestVisible = true;
                 _thumbnailFrame.Tapped += (_, e) =>
                 {
-                    if (_entry is not { } entry) return;
+                    if (e.Handled || _entry is not { } entry || e.Source is Visual source
+                        && (_thumbnailFavorite?.IsVisualAncestorOf(source) == true || ReferenceEquals(source, _thumbnailFavorite))) return;
                     e.Handled = true;
                     OpenThumbnail(entry);
                 };
@@ -1858,6 +1864,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _entry = next;
             }
             _thumbnailFrame.IsVisible = next != null && !showsInlineMedia;
+            if (_thumbnailFavorite is { } favorite)
+            {
+                favorite.IsVisible = next != null && _thumbnailFrame.IsVisible;
+                if (next != null) _owner.PresentThumbnailFavorite?.Invoke(favorite, next, () => !_owner._paused
+                    && ReferenceEquals(_entry, next) && _thumbnailFrame.IsEffectivelyVisible && _owner.PreviewAllowed?.Invoke(next) != false);
+                else favorite.Configure(null, null, null);
+            }
             if (next != null) AutomationProperties.SetName(_thumbnailFrame,
                 CommandCatalog.Label("gallery.open") + " · " + (next.Asset.OriginalFileName ?? next.Asset.RequestedFileName));
             RefreshSummaryHeight();
@@ -1972,6 +1985,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _thumbnailPixels.Children.Remove(_thumbnailPicture);
             _thumbnailPixels = null;
             _thumbnailFrame.Child = _thumbnailPicture;
+            if (DownloadsPosts)
+            {
+                _thumbnailFavorite = new()
+                {
+                    Name = "RecentPostThumbnailFavorite", KeyContext = "downloads", IsVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+                };
+                _thumbnailFrame.Child = new Grid { Children = { _thumbnailPicture, _thumbnailFavorite } };
+            }
         }
 
         private static void ReturnThumbnail(GalleryEntry entry, Bitmap bitmap)

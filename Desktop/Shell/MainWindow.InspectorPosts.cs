@@ -60,8 +60,7 @@ public partial class MainWindow
             OpenActions.Start(() => OpenInspectorGalleryAsync(entry, origin), "inspector.post-gallery");
         InspectorRecentList.ActionRequested += (action, postId, entry, origin) =>
             OpenActions.Start(() => RunInspectorPostActionAsync(action, postId, entry, origin), "inspector.post-action");
-        InspectorRecentList.PresentStageDecisions = PresentInspectorInlineStageDecisions;
-        InspectorRecentList.OpenStageTagsAsync = OpenResolvedMediaRateAndTagAsync;
+        InspectorRecentList.PresentThumbnailFavorite = PresentInspectorThumbnailFavorite;
         InspectorRecentList.MediaMenuFactory = (entry, origin, current, openGallery, showInThread) =>
             BuildInspectorMediaMenu(entry, origin, current, openGallery, showInThread);
         InspectorRecentList.CanCopyPostLink = postId => InspectorPostLink(postId) != null;
