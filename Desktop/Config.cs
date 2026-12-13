@@ -4373,6 +4373,8 @@ namespace MeowChan
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             DownloadsInfoLayout = source.DownloadsInfoLayout;
             TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight, MinimumStage = source.TagDock.MinimumStage };
+            ReaderDayCalendarWidth = source.ReaderDayCalendarWidth;
+            ArchiveThreadStripCardMinWidth = source.ArchiveThreadStripCardMinWidth;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             StartInTray = source.StartInTray;

@@ -108,6 +108,34 @@ public sealed class SettingsTransferTests
         Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
     }
 
+    [Fact]
+    public void ReaderCalendarAndThreadStripCardWidthsSurviveSettingsCopyAndTransferWithoutOverwritingStripHeight()
+    {
+        Config target = new() { ArchiveThreadStripHeight = 136 };
+        Assert.Equal(Config.ReaderDayCalendarWidthDefault, target.ReaderDayCalendarWidth);
+        Assert.Equal(Config.ArchiveThreadStripCardMinWidthDefault, target.ArchiveThreadStripCardMinWidth);
+
+        Config draft = new()
+        {
+            ReaderDayCalendarWidth = 520,
+            ArchiveThreadStripCardMinWidth = 280,
+            ArchiveThreadStripHeight = 180
+        };
+
+        target.CopySettingsFieldsFrom(draft.Clone());
+
+        Assert.Equal(520, target.ReaderDayCalendarWidth);
+        Assert.Equal(280, target.ArchiveThreadStripCardMinWidth);
+        Assert.Equal(136, target.ArchiveThreadStripHeight);
+
+        JsonObject portable = SettingsTransfer.Export(target);
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(portable.ToJsonString()).Settings);
+
+        Assert.Equal(520, imported.ReaderDayCalendarWidth);
+        Assert.Equal(280, imported.ArchiveThreadStripCardMinWidth);
+        Assert.Equal(136, imported.ArchiveThreadStripHeight);
+    }
+
     private static readonly string[] ExcludedKeys =
     [
         nameof(Config.BooruNewSearchTarget),
