@@ -31,7 +31,7 @@ internal sealed class MediaInfoSection : StackPanel
     private string? _suffix;
     private bool _restoring;
     private bool _automaticBody, _canMeasureAutomatically;
-    private bool _keepSlot, _protected, _loading;
+    private bool _keepSlot, _protected, _loading, _fixedHeading;
 
     internal MediaInfoSection(MediaInfoSectionKind kind, string titleKey)
     {
@@ -187,6 +187,17 @@ internal sealed class MediaInfoSection : StackPanel
         IsVisible = _keepSlot;
     }
 
+    internal void SetFixedHeading(bool fixedHeading)
+    {
+        if (_fixedHeading == fixedHeading) return;
+        _fixedHeading = fixedHeading;
+        _chevron.IsVisible = !fixedHeading;
+        Header.IsEnabled = !fixedHeading;
+        Header.Focusable = !fixedHeading;
+        Header.IsTabStop = !fixedHeading;
+        Localize();
+    }
+
     internal void Localize()
     {
         if (_protected)
@@ -201,7 +212,7 @@ internal sealed class MediaInfoSection : StackPanel
         }
         string title = Title;
         string name = _suffix is { Length: > 0 } ? title + " · " + _suffix : title;
-        PresentHeader(name, Texts.T("media.sections.disclosure"));
+        PresentHeader(name, _fixedHeading ? null : Texts.T("media.sections.disclosure"));
     }
 
     private void PresentHeader(string? name, string? tooltip)
@@ -390,7 +401,7 @@ internal sealed class MediaInfoSections : Panel
     {
         foreach (var section in _sections)
         {
-            section.Header.IsEnabled = !Horizontal;
+            section.SetFixedHeading(Horizontal);
             if (UsingAutomatic) continue;
             section.SetAutomaticBody(false);
             section.Restore(InfoVisible && (Horizontal || !_useHorizontalPreference && OpenSection == section.Kind));

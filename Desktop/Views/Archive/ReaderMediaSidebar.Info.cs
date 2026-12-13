@@ -205,8 +205,13 @@ internal sealed partial class ReaderMediaSidebar
         MediaSidebarAutoHide = _infoPreferences.MediaSidebarAutoHide
     };
 
+    internal event Action? InfoVisibilityChanged;
+    internal Func<bool>? ReadStageInfoColumnVisible { get; set; }
+    internal Func<bool>? ToggleStageInfoColumn { get; set; }
+
     internal void ToggleFactsFromShortcut(bool wasShown)
     {
+        if (TryToggleSideFileSection(wasShown)) return;
         if (wasShown || !FactsFlyout.IsOpen)
         {
             // On a stage ⓘ (the facts' anchor) appears with the picture: a request before that opens the facts once it is there.
@@ -215,11 +220,14 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
-    internal Func<bool>? ToggleStageInfoColumn { get; set; }
     internal void ToggleDetails()
     {
         RevealBars();
-        if (ToggleStageInfoColumn?.Invoke() == true) return;
+        if (ToggleStageInfoColumn?.Invoke() == true)
+        {
+            InfoVisibilityChanged?.Invoke();
+            return;
+        }
         if (_isBottomDock && _horizontalStageInfo)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
@@ -228,6 +236,7 @@ internal sealed partial class ReaderMediaSidebar
                 _sections?.ToggleInfo();
                 FactsFlyout.Hide();
                 InfoToggle.IsChecked = InfoVisible;
+                InfoVisibilityChanged?.Invoke();
                 return;
             }
         }
@@ -237,11 +246,13 @@ internal sealed partial class ReaderMediaSidebar
             FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
                 maximumShare: 100);
             InfoToggle.IsChecked = FactsFlyout.IsOpen;
+            InfoVisibilityChanged?.Invoke();
         }
         else
         {
             FactsFlyout.Hide();
             InfoToggle.IsChecked = false;
+            InfoVisibilityChanged?.Invoke();
         }
     }
 
@@ -466,7 +477,7 @@ internal sealed partial class ReaderMediaSidebar
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key) ||
             !CommandRouter.IsRoutingContextActive(this, e.Source)) return false;
         var bindings = ShortcutService.Current;
-        if (bindings.Matches(e, "media.sidebar.info", _decision.KeyContext)) ToggleDetails();
+        if (bindings.Matches(e, "media.sidebar.info", _decision.KeyContext)) ToggleFactsFromShortcut(IsEffectivelyVisible);
         else return false;
         e.Handled = true;
         return true;
@@ -491,11 +502,16 @@ internal sealed partial class ReaderMediaSidebar
         _extraFacts.Children.Insert(0, _extraGrid);
         _info.Children.Add(_extraFacts);
         FactsFlyout.Body.Content = _info;
-        FactsFlyout.Opened += (_, _) => UpdateBottomVideoFacts();
+        FactsFlyout.Opened += (_, _) =>
+        {
+            UpdateBottomVideoFacts();
+            InfoVisibilityChanged?.Invoke();
+        };
         FactsFlyout.Closed += (_, _) =>
         {
             InfoToggle.IsChecked = false;
             CancelBottomVideoRead();
+            InfoVisibilityChanged?.Invoke();
         };
         _expandedRows.Content = new StackPanel
         {

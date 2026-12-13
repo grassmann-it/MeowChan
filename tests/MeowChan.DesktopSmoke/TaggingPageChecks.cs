@@ -1413,12 +1413,17 @@ internal static class TaggingPageChecks
             await ShowEntryAsync(1, images[0]);
             bool facts = session.Config.MediaSidebarFacts;
             bool autohide = !session.Config.MediaSidebarAutoHide;
-            await input.ChordAsync('i', MediaNativeInput.ShiftLeft);
             ReaderMediaSidebar sidebar = tagging.PanelForTests!;
-            await Program.WaitUntilAsync(() => sidebar.FactsFlyout.IsOpen,
-                () => "Shift+I did not open the Tagging sidebar facts.");
-            await input.KeyAsync(MediaNativeInput.Escape);
-            await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen);
+            ToggleButton fileSection = PanelControl<ToggleButton>(sidebar, "MediaSectionFile");
+            await Program.WaitUntilAsync(() => fileSection.Content != null,
+                () => "The Tagging sidebar file section did not finish loading.");
+            bool fileWasOpen = fileSection.IsChecked == true;
+            await input.ChordAsync('i', MediaNativeInput.ShiftLeft);
+            await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen && (fileSection.IsChecked == true) != fileWasOpen,
+                () => "Shift+I did not toggle the Tagging sidebar file section.");
+            await input.ChordAsync('i', MediaNativeInput.ShiftLeft);
+            await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen && (fileSection.IsChecked == true) == fileWasOpen,
+                () => "Shift+I did not restore the Tagging sidebar file section.");
             Button settings = PanelControl<Button>(panel, "ReaderMediaSidebarSettings");
             await input.ClickButtonAsync(settings);
             MenuItem? autohideChoice = null;

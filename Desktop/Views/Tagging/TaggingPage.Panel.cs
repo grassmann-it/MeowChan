@@ -465,6 +465,7 @@ public sealed partial class TaggingPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
         panel.UseQuietEmptyState();
+        panel.InfoVisibilityChanged += () => _taggingView?.Refresh();
         panel.ReadTagDockPreferences = () => _host.Config.TagDock;
         panel.EnableSideTagDock();
         // The Tagging editor owns the rating and tag controls.

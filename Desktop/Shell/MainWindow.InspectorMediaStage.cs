@@ -362,6 +362,8 @@ public partial class MainWindow
         view.DecisionKeyContext = "downloads";
         ConfigureInspectorMediaFacts(view);
         view.FactsPopupArea = InspectorMediaContent;
+        view.ReadStageInfoColumnVisible = () => _inspectorStageInfoFits && !_inspectorStageInfoHidden;
+        view.InfoVisibilityChanged += () => _downloadsView?.Refresh();
         view.ToggleStageInfoColumn = () =>
         {
             if (!_inspectorStageInfoFits) return false;
@@ -556,9 +558,11 @@ public partial class MainWindow
         double infoWidth = shows ? _config.InspectorMediaInfoWidth : 0;
         if (view is not null && !view.FactsFlyout.IsOpen) view.InfoToggle.IsChecked = shows;
         GridLength width = new(infoWidth);
+        bool wasVisible = surface.IsVisible;
         if (stage.ColumnDefinitions[1].Width != width) stage.ColumnDefinitions[1].Width = width;
         stage.ColumnSpacing = shows ? DetailsDockRules.Grip : 0;
         surface.IsVisible = shows;
+        if (wasVisible != shows) _downloadsView?.Refresh();
         if (!shows)
         {
             _inspectorStagePostEntry = null;
