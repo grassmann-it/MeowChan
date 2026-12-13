@@ -4233,7 +4233,7 @@
                                     <ToggleSwitch x:Name="SystemNotificationQuietHoursEnabledInput" AutomationProperties.AutomationId="SystemNotificationQuietHoursEnabledInput" IsChecked="{Binding SystemNotificationQuietHoursEnabled, Mode=TwoWay}" AutomationProperties.Name="{Binding SystemNotificationQuietHoursEnabledLabel}" AutomationProperties.HelpText="{Binding SystemNotificationQuietHoursEnabledHint}" ToolTip.Tip="{Binding SystemNotificationQuietHoursEnabledHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationQuietHoursEnabledFieldLabel}" />
                                 </Grid>
                             </Border>
-                            <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
+                            <Border x:Name="QuietHoursStartRow" Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationQuietHoursStartFieldLabel" Text="{Binding SystemNotificationQuietHoursStartLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
@@ -4245,7 +4245,7 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                            <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
+                            <Border x:Name="QuietHoursEndRow" Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationQuietHoursEndFieldLabel" Text="{Binding SystemNotificationQuietHoursEndLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

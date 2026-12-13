@@ -15,6 +15,7 @@ internal sealed partial class ReaderMediaSidebar
     private readonly ScrollViewer _metadataSlot = new()
     {
         Name = "ReaderMediaSidebarMetadataSlot",
+        ClipToBounds = true,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };

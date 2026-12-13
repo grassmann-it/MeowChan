@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -63,10 +64,13 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             Assert.True(IsMasked(first));
             Assert.True(IsMasked(second));
             Assert.True(IsMasked(panel));
+            Assert.DoesNotContain(entries[0].Name!, AutomationProperties.GetName(first)!);
+            Assert.Null(AutomationProperties.GetHelpText(first));
             Assert.True(Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0)).Focus(NavigationMethod.Tab));
             window.KeyPress(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
             Assert.False(IsMasked(first));
             Assert.False(IsMasked(panel));
+            Assert.Contains(entries[0].Name!, AutomationProperties.GetName(first)!);
             Assert.True(IsMasked(second));
             window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, "v");
             Assert.True(IsMasked(first));
@@ -151,6 +155,16 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
         Assert.All(page.GetVisualDescendants().OfType<TaggingThumbnail>().Where(tile => tile.HasPicture),
             tile => Assert.False(IsMasked(tile)));
     });
+
+    [Theory]
+    [InlineData(203, 0)]
+    [InlineData(204, 0)]
+    [InlineData(239, 0)]
+    [InlineData(240, 1)]
+    [InlineData(275, 1)]
+    [InlineData(276, 2)]
+    public void TheHorizontalEditorReservesOnlyWholeSuggestionRows(double height, int rows) =>
+        Assert.Equal(rows, ReaderMediaSidebar.BottomTagSuggestionRows(height));
 
     [Fact]
     public void GroupedOccurrencesDoNotUseTheRepresentativeAsARevealIdentity()

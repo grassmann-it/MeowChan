@@ -296,6 +296,8 @@ public sealed partial class TaggingPage
             atTop: () => _panelAtTop,
             defaultBottomHeight: Config.TaggingPanelDockHeightDefault);
 
+    internal const double MinimumHorizontalEditorHeight = 232;
+
     internal void ApplyPanelLayout()
     {
         if (_queueWork.Ended) return;
@@ -337,15 +339,20 @@ public sealed partial class TaggingPage
         HorizontalDockRows tracks = default;
         if (atBottom)
         {
-            _panelDockState.AppliedBottomHeight = dockPlan.BottomHeight;
+            double height = dockPlan.BottomHeight;
+            double editorHeight = MinimumHorizontalEditorHeight + WorkspacePageGrid.TopInset;
+            if (_rows.Count > 0 && AdaptiveMediaDockRules.FitsHorizontalContent(Bounds.Width, null)
+                && AdaptiveMediaDockRules.MaximumBottomHeight(availableVertical) >= editorHeight)
+                height = Math.Max(height, editorHeight);
+            _panelDockState.AppliedBottomHeight = height;
             double minimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
-                Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+                Math.Max(0, availableVertical - AdaptiveMediaDockRules.GripHeight - height));
             // At the top the dock sits above the sections header, so the page below stays whole.
-            if (atTop) tracks = HorizontalDockRows.ApplyAbove(rows, 1, dockPlan.BottomHeight, minimum);
+            if (atTop) tracks = HorizontalDockRows.ApplyAbove(rows, 1, height, minimum);
             else
             {
                 HorizontalDockRows.Restore(rows, 1);
-                tracks = HorizontalDockRows.Apply(rows, 1, atTop: false, dockPlan.BottomHeight, minimum);
+                tracks = HorizontalDockRows.Apply(rows, 1, atTop: false, height, minimum);
             }
             for (int i = 0; i < 3; i++)
             {

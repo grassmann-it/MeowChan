@@ -283,6 +283,11 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UpdateBottomTags()
     {
+        if (_keepInlineEditor && !CanExposeStageSections)
+        {
+            ClearBottomTagEditor();
+            return;
+        }
         UpdateBottomTagNotice();
         if (!_horizontalContentApplied || _readingMetadata || _presentingMetadata || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
         if (_adaptiveDock != null && _cancelTagEditor != null) return;
@@ -305,7 +310,7 @@ internal sealed partial class ReaderMediaSidebar
         bool Current() => !token.IsCancellationRequested && (_horizontalContentApplied
                 || _adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
             && IsEffectivelyVisible
-            && CanUseMediaActions && _bottomTagsCurrent?.Invoke() != false;
+            && CanUseMediaActions && (!_keepInlineEditor || CanExposeStageSections) && _bottomTagsCurrent?.Invoke() != false;
         Action? refreshHost = _bottomTagsChanged;
         Func<QuickTagStamp, bool>? stampCurrent = _bottomTagStampCurrent;
         bool changed = false, shown = false, failed = false;
@@ -319,8 +324,8 @@ internal sealed partial class ReaderMediaSidebar
             IQuickTagTarget target = await Task.Run(() => QuickTagTarget.For(new MediaTagSession(subject, services.Load,
                 (name, medium, ct) => services.DefineAndSetMany(name, [medium], null, ct),
                 (tag, medium, assigned, ct) => services.SetMany(tag, [medium], assigned, null, ct))), token);
-            if (target.Snapshot == null) { failed = true; return; }
             if (!Current()) return;
+            if (target.Snapshot == null) { failed = true; return; }
             using QuickTagSession session = options.NewSession(target);
             using QuickTagSurface editor = new(session, options.Quick, "ReaderMediaSidebarInlineTags", inline: true)
             {
@@ -404,6 +409,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void RemoveBottomTagSurface()
     {
+        if (_bottomTagSlot.IsKeyboardFocusWithin) SettingsButton.Focus();
         _bottomTagSlot.Content = null;
         _bottomTagSlot.IsVisible = false;
         _allTags.IsVisible = _horizontalContentApplied && _allTags.Children.Count > 0;
@@ -437,24 +443,25 @@ internal sealed partial class ReaderMediaSidebar
         string? text = null;
         if (_bottomTagSlot.Content is not QuickTagSurface && _horizontalContentApplied && _fileName.Length > 0)
         {
-            string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
-            text = blocked ?? (_bottomTagFailed ? Texts.T("reader.sidebar.unavailable")
-                : _bottomTagSubject == null ? Texts.T("tags.media.unsupported") : Texts.T("reader.sidebar.loading"));
+            if (!_keepInlineEditor || IsPictureVisiblyExposed)
+            {
+                string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
+                text = blocked ?? Texts.T(_bottomTagFailed ? "reader.sidebar.unavailable" : "reader.sidebar.loading");
+            }
         }
         _bottomTagNotice.Text = text;
         ToolTip.SetTip(_bottomTagNotice, text);
     }
 
-    /// <summary>r98: as many suggestion rows as the dock's height leaves under field, set tags and heading (at least two).</summary>
+    internal static int BottomTagSuggestionRows(double height) =>
+        Math.Clamp((int)Math.Floor((height - 204) / QuickTagSurface.SuggestionRowHeight), 0, 8);
+
+    /// <summary>Shows only complete suggestion rows in the space left by the assigned tags and editor chrome.</summary>
     private void ApplyEditorRows(QuickTagSurface? editor = null)
     {
         editor ??= _bottomTagSlot.Content as QuickTagSurface;
         if (editor == null) return;
-        double height = _bottomColumns.Bounds.Height;
-        // field row 32 · set tags 36 · heading 28 · status 32 · gaps and insets ≈ 76
-        int rows = !_horizontalContentApplied || height <= 0 ? 0
-            : (int)Math.Floor((height - 204) / QuickTagSurface.SuggestionRowHeight);
-        editor.InlineSuggestionRows = Math.Clamp(rows, 0, 8);
+        editor.InlineSuggestionRows = _horizontalContentApplied ? BottomTagSuggestionRows(_bottomColumns.Bounds.Height) : null;
     }
 
     internal void SetBottomVideoEntry(string key, GalleryEntry entry, TimeSpan? posterDuration = null)

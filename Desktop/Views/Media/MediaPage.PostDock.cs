@@ -68,6 +68,7 @@ public sealed partial class MediaPage
             Loaded = () =>
             {
                 if (_postDock is not { } dock) return;
+                dock.RefreshPostBody();
                 dock.Read.IsEnabled = true;
             }
         };
@@ -312,13 +313,16 @@ public sealed partial class MediaPage
         dock.PresentAutomaticText(automatic, _postText, _postCapture);
         if (!automatic && dock.IsExpanded)
         {
-            CancelPostCount();
             dock.Replies.Select(post.Id);
-            dock.Read.IsEnabled = dock.Replies.Opening != null;
-            return;
+            dock.Read.IsEnabled = dock.Replies.Opening != null || _postCapture != null;
+            if (dock.Replies.Opening != null) return;
         }
-        dock.Replies.Clear();
-        dock.Read.IsEnabled = automatic && _postCapture != null;
+        else
+        {
+            dock.Replies.Clear();
+            dock.Read.IsEnabled = automatic && _postCapture != null;
+        }
+        dock.RefreshPostBody();
         if (_postCount != null || _postCountRead != null || PanelPostOptions() is not { } options) return;
         var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         OpenActions.Start(() => ReadPostCountAsync(post, options, request), "media.post.summary");

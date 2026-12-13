@@ -86,6 +86,7 @@ internal sealed class MediaInfoSection : StackPanel
     internal string Title => Texts.T(_titleKey);
     internal bool Expanded => Header.IsChecked == true;
     internal Action<bool>? ExpandedChanged { get; set; }
+    internal event Action? BodyChanged;
 
     internal void Restore(bool expanded)
     {
@@ -99,12 +100,20 @@ internal sealed class MediaInfoSection : StackPanel
     internal void Present(Func<Control> build, string? suffix = null, bool autoReady = true)
     {
         if (ReferenceEquals(_build, build) && _suffix == suffix && _canMeasureAutomatically == autoReady) return;
+        bool bodyChanged = !ReferenceEquals(_build, build) || _canMeasureAutomatically != autoReady;
         if (!ReferenceEquals(_build, build)) ReleaseBody();
         _build = build;
         _suffix = suffix;
         _canMeasureAutomatically = autoReady;
         Localize();
         RefreshBody();
+        if (bodyChanged) InvalidateBodyMeasure();
+        else InvalidateMeasure();
+    }
+
+    internal void InvalidateBodyMeasure()
+    {
+        BodyChanged?.Invoke();
         InvalidateMeasure();
     }
 
@@ -206,8 +215,10 @@ internal sealed class MediaInfoSection : StackPanel
             && Header.IsEffectivelyVisible && Header.IsEffectivelyEnabled;
         if (keepFocusOnHeader) Header.Focus(WorkspaceFocusInput.Current);
         ReleaseBody();
+        bool hadBody = _build != null;
         _build = null;
         _suffix = null;
+        if (hadBody) InvalidateBodyMeasure();
         if (!_protected && (_keepSlot || _loading && Header.IsFocused))
         {
             PresentHeader(_loading ? Title : null, null);
@@ -297,6 +308,8 @@ internal sealed class MediaInfoSections : Panel
     internal MediaInfoSections(params MediaInfoSection[] sections)
     {
         _sections = sections;
+        foreach (var section in sections)
+            section.BodyChanged += () => { _measuredBodies = _openBodies = 0; InvalidateMeasure(); };
         _stacks = sections.Select(_ => new StackPanel()).ToArray();
         _columns = _stacks.Select(stack => new ScrollViewer
         {

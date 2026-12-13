@@ -439,7 +439,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             _refreshPosted = false;
-            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized }) Refresh();
+            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized })
+                Refresh(refreshTags: true);
         }, DispatcherPriority.Background);
     }
 

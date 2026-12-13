@@ -71,7 +71,7 @@ public sealed class DockStageMetricsTests
             ReaderMediaSidebarLayoutTests.Layout(stage, new Size(width, height));
             Assert.Equal(visible, stage.Sections.Horizontal);
             Assert.Equal(visible, stage.Sections.IsVisible);
-            Assert.Equal(visible ? height < 200 ? 320 : 160 : width, picture.Bounds.Width);
+            Assert.Equal(visible ? height < 200 ? 320 : 200d * 4 / 3 : width, picture.Bounds.Width, 6);
         });
 
     [Theory]
@@ -313,6 +313,17 @@ public sealed class DockStageMetricsTests
             const string threadUrl = "https://boards.4chan.org/g/thread/981";
             using TempDirectory profile = new();
             string downloads = Path.Combine(profile.Path, "downloads");
+            Config dlConfig = new()
+            {
+                DownloadPath = downloads, FirstRunSetupVersion = 1, DownloadsPaused = true, WorkspaceMode = "Advanced",
+                Language = "en", SaveUrlsOnExit = false, WindowWidth = 1380, WindowHeight = 860,
+                InspectorStartupTab = InspectorDetailTab.Posts,
+                ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom,
+                DownloadsDetailsDockSize = DetailsDockSize.Large, DownloadsDetailsDockHeight = 280,
+                InspectorStageBottomPercent = 65
+            };
+            dlConfig.SaveConfig(profile.Path);
+
             string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, threadId);
             await ArchiveCleanupFixtures.AssetsAsync(directory,
                 new("p1", "original", "a-portrait-1.png", "a-portrait-1.png", PngBytes(360, 640)),
@@ -598,16 +609,6 @@ public sealed class DockStageMetricsTests
             // 4. Real Downloads · Media host (MainWindow InspectorMediaStage in bottom dock).
             if (!Application.Current!.Styles.OfType<DataGridSemiTheme>().Any())
                 Application.Current.Styles.Insert(1, new DataGridSemiTheme());
-            Config dlConfig = new()
-            {
-                DownloadPath = downloads, FirstRunSetupVersion = 1, DownloadsPaused = true, WorkspaceMode = "Advanced",
-                Language = "en", SaveUrlsOnExit = false, WindowWidth = 1380, WindowHeight = 860,
-                InspectorStartupTab = InspectorDetailTab.Posts,
-                ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom,
-                DownloadsDetailsDockSize = DetailsDockSize.Large, DownloadsDetailsDockHeight = 280,
-                InspectorStageBottomPercent = 65
-            };
-            dlConfig.SaveConfig(profile.Path);
             using OfflineTransport offline = new();
             using HttpClient http = new(offline, disposeHandler: false);
             await using DesktopSessionHost session = new(profile.Path, [new FourChanImageBoard(http)],

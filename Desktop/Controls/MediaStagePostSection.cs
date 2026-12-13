@@ -74,12 +74,20 @@ internal sealed class MediaStagePostSection : Decorator
 
     internal void PresentAutomaticText(bool automatic, string? text, MediaPostCapture? capture)
     {
+        bool bodyChanged = !string.Equals(_automaticText.Text, text, StringComparison.Ordinal);
         _automatic = automatic;
         AutomaticCapture = capture;
-        Replies.IsVisible = !automatic;
         _automaticText.Text = text;
-        _automaticText.IsVisible = automatic && !string.IsNullOrWhiteSpace(text);
+        RefreshPostBody();
         if (_number != null) Present();
+        if (bodyChanged) _post.InvalidateBodyMeasure();
+    }
+
+    internal void RefreshPostBody()
+    {
+        bool summary = !string.IsNullOrWhiteSpace(_automaticText.Text) && (_automatic || Replies.Opening == null);
+        _automaticText.IsVisible = summary;
+        Replies.IsVisible = !_automatic && !summary;
     }
 
     private void Present()

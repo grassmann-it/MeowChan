@@ -406,6 +406,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly ScrollViewer _flow = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Focusable = false };
     private Border? _sidebarFooter;
     private readonly Border _stripHost = new();
+    private readonly Grid _suggestionArea;
     private readonly Border _upper = new();
     private readonly WorkspaceEmptyState _stripEmpty = WorkspaceEmptyState.CreateInline(null, "SuggestionsEmpty", "search");
     private readonly Button _more = new() { Classes = { "ghost" }, BorderThickness = default, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -497,7 +498,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _upper.Child = new StackPanel { Spacing = 8, Children = { _assigned, _extra } };
         _stripHost.Child = new StackPanel { Children = { _strip, _stripEmpty } };
         // r92: heading row "Suggestions · Alt+1–9 · More… · ?", at most two rows of chips, and the stamp under them while it holds tags.
-        Grid suggestionArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = 4, Name = _name + "SuggestionArea" };
+        Grid suggestionArea = _suggestionArea = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = 4, Name = _name + "SuggestionArea" };
         Control suggestionsHeader = SuggestionsHeader();
         suggestionArea.Children.Add(suggestionsHeader);
         suggestionArea.Children.Add(_stripHost); Grid.SetRow(_stripHost, 1);
@@ -1312,13 +1313,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     // The viewport is independent of the content height, avoiding a measure/fit feedback loop.
     private void ApplyFit()
     {
-        double width = _stripHost.Bounds.Width, height = _fillSuggestions ? _flow.Bounds.Height : 0;
+        double width = _stripHost.Bounds.Width;
+        double height = InlineSuggestionRows.HasValue ? double.PositiveInfinity : _fillSuggestions ? _flow.Bounds.Height : 0;
         bool measurable = width > 0 && (_inline || _flow.Bounds.Height > 0);
         _stripMeasured = measurable;
         int limit = measurable ? _candidates.Count : Math.Min(_candidates.Count, _options.SuggestionCount);
+        if (InlineSuggestionRows == 0) limit = 0;
         if (_stageEditor) limit = Math.Min(limit, QuickTagOptions.NumberedSuggestions);
         int count = 0;
-        QuickTagStripFit fit = new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows);
+        QuickTagStripFit fit = new(width, height, StripItemSpacing, InlineSuggestionRows.HasValue ? 0 : StripMinimum,
+            InlineSuggestionRows.HasValue ? 0 : MinimumSuggestionRows, MaximumSuggestionRows);
         for (int index = 0; index < limit; index++)
         {
             StripItem item = EnsureItem(index);
@@ -1348,23 +1352,26 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     /// <summary>The most rows of suggestion chips: two in the tag field and the flyout, no cap in the gallery panel (0).</summary>
-    internal int MaximumSuggestionRows => _stageEditor ? 0 : _actionsInFlow && !_fillSuggestions
-        ? (_inline && InlineSuggestionRows > FlowSuggestionRows ? InlineSuggestionRows : FlowSuggestionRows) : 0;
+    internal int MaximumSuggestionRows => InlineSuggestionRows
+        ?? (_stageEditor ? 0 : _actionsInFlow && !_fillSuggestions ? FlowSuggestionRows : 0);
 
-    private int _inlineSuggestionRows;
+    private int? _inlineSuggestionRows;
 
     /// <summary>
-    /// r98: the rows of suggestion chips the host's height allows in the inline field (at least two). The host derives it from the dock height,
-    /// not from the medium, so stepping to the next picture never changes it; the rows stay reserved as before.
+    /// The number of complete suggestion rows the horizontal dock can show. A side editor uses its normal layout.
     /// </summary>
-    internal int InlineSuggestionRows
+    internal int? InlineSuggestionRows
     {
         get => _inlineSuggestionRows;
         set
         {
             if (_inlineSuggestionRows == value) return;
             _inlineSuggestionRows = value;
-            if (_inline) Refresh();
+            if (_inline)
+            {
+                _suggestionArea.IsVisible = value != 0;
+                Refresh();
+            }
         }
     }
 

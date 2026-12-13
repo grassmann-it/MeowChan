@@ -1622,6 +1622,10 @@ namespace MeowChan
 
             switch (categoryId)
             {
+                case "settings.notifications":
+                    double inset = Math.Clamp(columnAvailable - formTextFieldMinWidth, 0, WorkspaceMetrics.Space24);
+                    QuietHoursStartRow.Margin = QuietHoursEndRow.Margin = new Thickness(inset, 0, 0, 0);
+                    break;
                 case "settings.downloads":
                     ExportFilenameTemplateInput.MinWidth = Math.Min(formTextFieldMinWidth, Math.Max(0, width));
                     ExportFilenameTemplateInput.MaxWidth = FormFieldWidth;

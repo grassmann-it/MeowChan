@@ -88,6 +88,37 @@ public sealed class SideAutomaticSectionsTests
             finally { window.Close(); }
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LateShortPostOpensAtTheSameSizeOnBothEdges(bool left) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            var (stage, picture, bar, sections) = CreateStage(3997d / 2581);
+            stage.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            sections[0].Present(() => new Border { Height = 32 });
+            Func<Control> post = () => new Border { Height = 32 };
+            sections[1].Present(post, autoReady: false);
+            sections[2].Present(() => new Border { Height = 32 });
+            Size size = new(360, 756);
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.False(sections[1].Expanded);
+            Rect initialPicture = picture.Bounds;
+            Rect initialBar = bar.Bounds;
+
+            sections[1].Present(post, autoReady: true);
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.All(sections, section => Assert.True(section.Expanded));
+            Assert.Equal(new Size(360, 233), picture.Bounds.Size);
+            Assert.Equal(initialPicture, picture.Bounds);
+            Assert.Equal(initialBar, bar.Bounds);
+
+            stage.Protected = true;
+            sections[1].InvalidateBodyMeasure();
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.DoesNotContain(sections, section => section.Expanded);
+        });
+
     [Fact]
     public void HysteresisPrivacyAndExplicitChoice() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
