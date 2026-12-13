@@ -462,6 +462,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 Assert.Equal(new Control[] { header, sidebar.Tags }, tagsSection.Children.ToArray());
 
                 // 59 tags: filter stays hidden and heading takes the full row with no dead height.
+                BooruComponentDispatcher.Checkpoint("measuring the sidebar with 59 source tags");
                 header.Width = 360;
                 Settle(window);
                 Assert.False(sidebar.TagFilter.IsVisible);
@@ -471,6 +472,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 AssertHeadingNotClipped(heading);
                 AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
 
+                BooruComponentDispatcher.Checkpoint("opening the result with 121 source tags");
                 // The filter appears above its threshold, then the heading grows again at the largest supported count.
                 ContextGestures.Click(sidebar.Navigation.Next);
                 Settle(window);
@@ -478,6 +480,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
                 AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
 
+                BooruComponentDispatcher.Checkpoint("opening the result with 10,000 source tags");
                 Assert.True(sidebar.Navigation.Next.IsEffectivelyEnabled,
                     $"The next arrow is disabled at {sidebar.Navigation.Position.Text}, showing {sidebar.CurrentTarget?.Post.PostId}; "
                     + $"visible hits: {string.Join(", ", model.Search.View.VisibleRows.Select(row => row.Post.PostId))}.");
@@ -497,6 +500,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 AssertValidHeaderLayout(sidebar, heading, expectedInline: true);
                 AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
 
+                BooruComponentDispatcher.Checkpoint("checking the disclosure after returning to 121 source tags");
                 // Back to 121 tags: collapse / expand removes dead height in both inline and two-line forms.
                 ContextGestures.Click(sidebar.Navigation.Previous);
                 Settle(window);
@@ -523,6 +527,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                     AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
                 }
 
+                BooruComponentDispatcher.Checkpoint("checking focus and language changes");
                 // Reflow (inline <-> two-line) and live language switches preserve text, caret, focus and parent,
                 // keep headings unclipped across all 12 languages, and keep core Booru categories in English.
                 header.Width = 360;
@@ -576,6 +581,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                     }
                 }
 
+                BooruComponentDispatcher.Checkpoint("checking the four dock placements");
                 // All four dock placements remain unclipped across en -> ru -> de.
                 foreach (MediaSidebarPlacement placement in new[]
                 {

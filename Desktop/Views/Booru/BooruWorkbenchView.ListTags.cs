@@ -292,6 +292,7 @@ internal sealed class BooruListTagFlow : Panel
     {
         double x = 0, y = 0, height = 0;
         int row = 1;
+        bool rowHasItems = false;
         int rowStart = 0;
         List<int>? rowItems = output != null ? [] : null;
         bool constrained = !_expanded && output == null;
@@ -332,20 +333,22 @@ internal sealed class BooruListTagFlow : Panel
         bool Place(int index, Size size, double gap)
         {
             Size itemSize = size.WithWidth(Math.Min(size.Width, space.Width));
-            if (x > 0 && x + gap + itemSize.Width > space.Width)
+            if (rowHasItems && x + gap + itemSize.Width > space.Width)
             {
                 CenterRow();
                 y += height + Gap;
                 x = height = 0;
+                rowHasItems = false;
                 row++;
                 rowStart = rowItems?.Count ?? 0;
             }
             height = Math.Max(Math.Max(height, ChipRowHeight), itemSize.Height);
-            bool toggleAlone = index == _tags.Length && row == 1 && x == 0;
+            bool toggleAlone = index == _tags.Length && row == 1 && !rowHasItems;
             if (constrained && !toggleAlone && (_lineLimit > 0 && row > _lineLimit || y + height > _heightBudget))
                 return false;
 
-            if (x > 0) x += gap;
+            if (rowHasItems) x += gap;
+            rowHasItems = true;
             if (output != null)
             {
                 output.Add(index, new Rect(x, y, itemSize.Width, itemSize.Height));
