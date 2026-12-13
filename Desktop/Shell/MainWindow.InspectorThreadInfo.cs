@@ -94,6 +94,7 @@ public partial class MainWindow
         if (index < 0) return;
         CapturedPost post = thread.Posts[index];
         _openingPostId = post.PostId;
+        _openingReplySource = null;
         InspectorInfoOpeningByline.Text = string.Join(" · ", new[] { "#" + post.PostId,
             string.IsNullOrWhiteSpace(post.Author) ? Texts.T("theme.studio.sample.author") : post.Author,
             TimestampText.Detail(post.PostedAt) }.OfType<string>());
@@ -113,7 +114,7 @@ public partial class MainWindow
             allowSavedVersions: true);
         _openingPreviewMedia ??= new QuotePreviewMedia
         {
-            Autoplay = false, AllowsMedia = entry => AllowsInspectorThread(entry.Key.Thread) && AllowsInspectorPixels(entry.Key.Thread),
+            Autoplay = false, ReadFavorite = _session.IsFavorite, AllowsMedia = entry => AllowsInspectorThread(entry.Key.Thread) && AllowsInspectorPixels(entry.Key.Thread),
             OpenGalleryAsync = async (entry, origin) =>
             {
                 bool Visible() => InspectorInfoOpeningMedia.IsEffectivelyVisible && AllowsInspectorPixels(entry.Key.Thread)

@@ -640,6 +640,7 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         InspectorMediaGrid?.RefreshFavoriteBadges();
+        _openingPreviewMedia?.RefreshFavorite();
         InspectorMediaStage?.RefreshFavorite();
         RefreshInspectorSplitRateAndTag();
         PresentInspectorStageBar();

@@ -125,7 +125,10 @@ public partial class MainWindow
     private void ArrangeInspectorOpening()
     {
         if (!InspectorInfoPane.IsEffectivelyVisible || !InspectorInfoOpening.IsVisible) return;
-        double room = InspectorInfoPane.Bounds.Height - InspectorInfoContent.Bounds.Height
+        double cardsHeight = InspectorInfoSections.Bounds.Height;
+        double bannerHeight = InspectorInfoNotice.IsVisible ? InspectorInfoNotice.Bounds.Height + InspectorInfoContent.Spacing : 0;
+        double measuredHeight = Math.Max(InspectorInfoContent.MinHeight, cardsHeight + bannerHeight);
+        double room = InspectorInfoPane.Bounds.Height - measuredHeight
             - InspectorInfoContent.Margin.Top - InspectorInfoContent.Margin.Bottom;
         bool canExpand = room >= 180;
         if (InspectorInfoOpening.IsExpanded != (canExpand && _config.DownloadsOpeningPostExpanded))
@@ -136,9 +139,12 @@ public partial class MainWindow
         }
         InspectorInfoOpening.Height = InspectorInfoOpening.IsExpanded ? room : InspectorOpeningHeaderHeight;
         if (!InspectorInfoOpening.IsExpanded) return;
-        InspectorInfoExcerptSection.Height = Math.Max(0, room - InspectorOpeningHeaderHeight);
+        InspectorInfoExcerptSection.Height = Math.Max(0, room - InspectorOpeningHeaderHeight - WorkspaceMetrics.Space4);
         UpdateInspectorOpeningMediaSize();
         ArrangeInspectorOpeningReplies();
+        double textWidth = InspectorInfoOpeningBody.Bounds.Width - InspectorInfoOpeningBody.ColumnDefinitions[0].ActualWidth
+            - InspectorInfoOpeningBody.ColumnDefinitions[2].ActualWidth - 2 * InspectorInfoOpeningBody.ColumnSpacing;
+        if (textWidth > 0) InspectorInfoOpeningText.Width = Math.Min(760, textWidth);
     }
 
     private static void ArrangeInspectorInfoSections(Grid grid, Control lead, Control facts, bool wide)

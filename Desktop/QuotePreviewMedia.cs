@@ -284,6 +284,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     };
     private readonly TextBlock _countText = new() { Name = "QuotePreviewMediaCount" };
     private readonly Border _count;
+    private MediaBadgeView? _favoriteBadge;
     private readonly TextBlock _note = new() { Name = "QuotePreviewMediaNote", TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic, IsVisible = false };
     // The inline player always moves its bar into a host; the preview has no bar (a click on the picture pauses and continues).
     private readonly Panel _transport = new();
@@ -303,6 +304,23 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     private GalleryEntry? _pictureEntry;
     internal bool IsMediaMenuOpen => _frame.ContextMenu?.IsOpen == true;
     internal Func<GalleryEntry, bool>? AllowsMedia { get; set; }
+    internal Func<GalleryEntry, bool>? ReadFavorite { get; init; }
+
+    internal void RefreshFavorite()
+    {
+        if (ReadFavorite == null) return;
+        if (_favoriteBadge == null)
+        {
+            _favoriteBadge = new MediaBadgeView { Name = "OpeningPostFavoriteBadge", FixedSlot = true, IsHitTestVisible = false };
+            _frame.Children.Add(_favoriteBadge);
+        }
+        bool favorite = _pictureEntry is { } entry && _bitmap != null && IsLocalPreviewExposed
+            && AllowsMedia?.Invoke(entry) != false && ReadFavorite(entry);
+        var size = new Size(_frame.Width, _frame.Height);
+        if (size.Width > 0 && size.Height > 0)
+            _favoriteBadge.Apply(new MediaBadgeState(Favorite: favorite), size, size, MediaBadgeOptions.ArchiveTile);
+    }
+
     internal Func<GalleryEntry, Control, Task>? OpenGalleryAsync { get; set; }
 
     internal QuotePreviewMedia()
@@ -530,6 +548,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     private void OnLocalExposureChanged()
     {
         bool exposed = IsLocalPreviewExposed;
+        RefreshFavorite();
         _gif?.SetActive(exposed);
         if (!exposed)
         {
@@ -723,6 +742,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _frame.Width = size.Width;
         _frame.Height = size.Height;
         FrameSized?.Invoke(size);
+        RefreshFavorite();
     }
 
     // The preview's player is a plain video in a post for the controller (the gallery's repeat semantics, which the options set on).
