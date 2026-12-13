@@ -52,7 +52,7 @@ public sealed class SettingsTextInputWidthTests
                 window.Show();
                 ContextGestures.Settle(window);
 
-                StackPanel content = editor.FindControl<StackPanel>("SettingsContentLayout")!;
+                Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
                 double contentWidth = content.Bounds.Width;
                 double expectedMin = Math.Min(320, contentWidth);
 
@@ -247,7 +247,7 @@ public sealed class SettingsTextInputWidthTests
                 editor.SelectCategory("settings.booru-accounts");
                 ContextGestures.Settle(window);
 
-                StackPanel content = editor.FindControl<StackPanel>("SettingsContentLayout")!;
+                Grid content = editor.FindControl<Grid>("SettingsContentLayout")!;
                 TextBox login = ById<TextBox>(editor, "BooruAccountField-login");
                 TextBox key = ById<TextBox>(editor, "BooruAccountField-key");
                 TextBox userAgent = ById<TextBox>(editor, "DanbooruUserAgentId");
