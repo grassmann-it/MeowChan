@@ -10,6 +10,7 @@ using MeowChan.Desktop.Effects;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class DockStageDesignTests
 {
     [Theory]

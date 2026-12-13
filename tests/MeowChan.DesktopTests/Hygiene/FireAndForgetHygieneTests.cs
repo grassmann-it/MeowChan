@@ -19,6 +19,7 @@ namespace MeowChan.DesktopTests.Hygiene;
 //
 // Regenerate after burning entries down (writes hygiene-baseline.txt in the source tree):
 //   MEOWCHAN_HYGIENE_UPDATE=1 dotnet test tests/MeowChan.DesktopTests --filter FullyQualifiedName~FireAndForgetHygiene
+[Collection("Localization")]
 public sealed class FireAndForgetHygieneTests
 {
     private const string UpdateVariable = "MEOWCHAN_HYGIENE_UPDATE";
@@ -119,8 +120,9 @@ public sealed class FireAndForgetHygieneTests
     }
 
     [Fact]
-    public async Task OverflowToastActionFailureAndCancellationAreObservedAndDismissOnce()
+    public void OverflowToastActionFailureAndCancellationAreObservedAndDismissOnce() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         int closes = 0;
         TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FeedbackToastContent failing = new("Title", "Message", null, _ => closes++, new[]
@@ -149,7 +151,7 @@ public sealed class FireAndForgetHygieneTests
         await canceled.RunActionAsync(0);
         Assert.False(canceled.ActionInProgress);
         Assert.Equal(1, canceledCloses);
-    }
+    });
 
     [Fact]
     public async Task ObservedActionReportsRealFailureOnceAndIgnoresExpectedCancellation()

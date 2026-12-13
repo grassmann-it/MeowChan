@@ -11,6 +11,7 @@ using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class BooruTrayMemoryReleaseTests
 {
     private static readonly DateTimeOffset Observed = new(2026, 4, 10, 12, 0, 0, TimeSpan.Zero);

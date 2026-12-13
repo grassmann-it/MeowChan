@@ -15,6 +15,7 @@ namespace MeowChan.DesktopTests;
 /// the page area; the pages are read from their markup and code here, measured on the real window by the smoke footer-navigation
 /// (PageTitleOffsetChecks).
 /// </summary>
+[Collection("Avalonia global state")]
 public sealed class ShellMenuAndTitleOffsetTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";

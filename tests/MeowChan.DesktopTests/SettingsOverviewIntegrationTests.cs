@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class SettingsOverviewIntegrationTests
 {
     [Fact]

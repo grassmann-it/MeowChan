@@ -14,6 +14,11 @@ using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
+[CollectionDefinition("Background performance", DisableParallelization = true)]
+public sealed class BackgroundPerformanceCollection { }
+
+// The governor measures CPU time for the test process, including any other test running in it.
+[Collection("Background performance")]
 public sealed class PhotoHashSessionTests
 {
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");

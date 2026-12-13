@@ -207,6 +207,7 @@ public sealed class UnhandledErrorsTests
         {
             string completionPath = Path.Combine(root, "completed");
             ProcessStartInfo start = CreateProbeStartInfo(probe, completionPath, Environment.GetEnvironmentVariable(ProbeVariable));
+            start.WorkingDirectory = root;
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(90));
             using Process child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the isolated dispatcher test.");
             Task<string> output = child.StandardOutput.ReadToEndAsync(timeout.Token), errors = child.StandardError.ReadToEndAsync(timeout.Token);

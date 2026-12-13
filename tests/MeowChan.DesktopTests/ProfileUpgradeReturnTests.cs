@@ -1722,6 +1722,7 @@ public sealed class ProfileUpgradeReturnTests
     }
 }
 
+[Collection("Background performance")]
 public sealed class BooruProfileFormatTests(ITestOutputHelper output)
 {
     private const int MiB = 1024 * 1024;
