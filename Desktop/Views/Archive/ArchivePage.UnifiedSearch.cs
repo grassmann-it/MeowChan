@@ -203,7 +203,8 @@ public partial class ArchivePage
         if (_largeReader && !IsThreadListVisible) return;
         ShowThreadListForListCommand();
         ArchiveSearchScope.Scope = SearchScope.Text;
-        ArchiveSearchText.Focus();
+        if (_threadStripApplied && _stripCompact) _stripSearchFlyout?.ShowAt(_stripSearch);
+        else ArchiveSearchText.Focus();
     }
 
     private bool CanRunArchiveScope => ArchiveScope switch

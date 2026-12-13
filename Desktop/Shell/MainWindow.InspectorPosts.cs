@@ -46,6 +46,23 @@ public partial class MainWindow
 
     private void InitializeInspectorPosts()
     {
+        InspectorPostsAll.Click += (_, _) => SetInspectorPostMediaFilter(false);
+        InspectorPostsWithMedia.Click += (_, _) => SetInspectorPostMediaFilter(true);
+        InspectorPostsSearch.QueryChanged += (_, _) => ApplyInspectorPostRows(_inspectorPostResult, null);
+        foreach (Button button in new[] { InspectorPostsReader, InspectorPostFooterReader })
+            button.Click += (_, _) =>
+            {
+                if (_inspectorPostResult is not { } result) return;
+                string? post = (InspectorRecentList.SelectedItem as InspectorRecentPost)?.Id ?? result.Projection.Opening?.Row.Id;
+                if (post != null) OpenActions.Start(() => OpenInspectorPostAsync(post, button), "inspector.read-post");
+            };
+        foreach (Button button in new[] { InspectorPostsGallery, InspectorPostFooterGallery })
+            button.Click += (_, _) =>
+            {
+                if (_inspectorPostResult is not { } result) return;
+                OpenActions.Start(() => OpenGalleryAsync(result.Stamp.Capture.Thread, origin: button,
+                    stillRequested: () => ReferenceEquals(result, _inspectorPostResult)), "inspector.gallery");
+            };
         InspectorPostCount.Minimum = Config.InspectorPostLimitMinimum;
         InspectorPostCount.Maximum = Config.InspectorPostLimitMaximum;
         InspectorRecentList.OpenRequested += (post, origin) =>
@@ -93,6 +110,9 @@ public partial class MainWindow
     {
         AutomationProperties.SetName(InspectorRecentList, Texts.T("detail.recentPosts"));
         InspectorRecentList.LocalizeActions();
+        InspectorPostsSearch.PlaceholderText = Texts.T("archive.search");
+        WorkspaceIcons.MakeSquare(InspectorPostsReader, "book-open", Texts.T("detail.openRecentPost"));
+        WorkspaceIcons.MakeSquare(InspectorPostsGallery, "image", Texts.T("detail.infoOpenGallery"));
         SetInspectorPostNotice(_inspectorPostNoticeKey);
     }
 
@@ -320,10 +340,7 @@ public partial class MainWindow
         InspectorRecentPostList.PostPlacement? restore = null;
         if (result is { } read && _inspectorPostPlacements.Remove(read.Stamp.Capture.Thread, out var saved))
             restore = saved;
-        IReadOnlyList<InspectorRecentPost>? posts = result?.Projection.DockPosts;
-        if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, PresentedInspectorTitle))
-            posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
-        InspectorRecentList.SetPosts(posts, opening?.Row.Id, restore);
+        ApplyInspectorPostRows(result, restore);
         if (_inspectorMediaJump is { PostId: { } target } jump)
         {
             if (!InspectorRecentList.TryRevealPost(target, jump)
@@ -335,6 +352,43 @@ public partial class MainWindow
         SetInspectorPostNotice(opening == null
             ? InspectorRecentPosts.IsVisible ? "detail.openingPostUnavailable" : "detail.postsEmpty"
             : null);
+    }
+
+    private void SetInspectorPostMediaFilter(bool withMedia)
+    {
+        if (_config.InspectorPostsWithMedia != withMedia)
+        {
+            _config.InspectorPostsWithMedia = withMedia;
+            OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorPostsWithMedia = withMedia),
+                "inspector.posts");
+        }
+        ApplyInspectorPostRows(_inspectorPostResult, null);
+    }
+
+    private void ApplyInspectorPostRows(InspectorPostRead? result, InspectorRecentPostList.PostPlacement? restore)
+    {
+        InspectorOpeningPost? opening = result?.Projection.Opening;
+        IReadOnlyList<InspectorRecentPost>? posts = result?.Projection.DockPosts;
+        if (opening != null && ShouldShowInspectorPostSubject(opening.Post.Subject, PresentedInspectorTitle))
+            posts = [opening.Row with { Subject = opening.Post.Subject }, .. result!.Projection.Recent];
+        bool withMedia = _config.InspectorPostsWithMedia;
+        bool HasMedia(InspectorRecentPost post)
+        {
+            int index = result!.Thread.FindPostIndex(post.Id);
+            return index >= 0 && result.Thread.Posts[index].Attachments?.Any(ThreadMediaPositions.Includes) == true;
+        }
+
+        InspectorPostsAll.IsChecked = !withMedia;
+        InspectorPostsWithMedia.IsChecked = withMedia;
+        InspectorPostsAll.Content = Texts.T("detail.postFilter.all", posts?.Count ?? 0);
+        InspectorPostsWithMedia.Content = Texts.T("detail.postFilter.withMedia", posts?.Count(HasMedia) ?? 0);
+        string query = InspectorPostsSearch.Text?.Trim() ?? string.Empty;
+        if (posts != null && (withMedia || query.Length > 0))
+            posts = posts.Where(post => (!withMedia || HasMedia(post)) && (query.Length == 0
+                || post.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || post.ExpandedText.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || post.Subject?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true)).ToArray();
+        InspectorRecentList.SetPosts(posts, opening?.Row.Id, restore);
     }
 
     internal static bool ShouldShowInspectorPostSubject(string? subject, string? headerTitle) =>

@@ -15,7 +15,8 @@ public partial class ArchivePage
     private int _readerFoldLines = ReaderDisplayLimits.FoldLinesDefault;
     private double _readerLineHeightFactor = ReaderBodyTextBlock.DefaultLineHeightFactor;
     private ReaderSpoilerMode _readerSpoilerMode = ReaderSpoilerMode.Hide;
-    private int _archivePageSize = Config.ArchivePageSizeDefault;
+    private int _archivePageSizePreference = Config.ArchivePageSizeDefault;
+    private int _archivePageSize => _threadStripApplied && _stripPageSize > 0 ? _stripPageSize : _archivePageSizePreference;
     private ReaderFindLimits _readerFindLimits = new();
 
     /// <summary>Lines of the quoted post in the hover preview.</summary>
@@ -121,12 +122,13 @@ public partial class ArchivePage
     /// <summary>Number of archive threads loaded per result page.</summary>
     internal int ArchivePageSizePreference
     {
-        get => _archivePageSize;
+        get => _archivePageSizePreference;
         set
         {
             int next = Math.Clamp(value, Config.ArchivePageSizeMinimum, Config.ArchivePageSizeMaximum);
-            if (_archivePageSize == next) return;
-            _archivePageSize = next;
+            if (_archivePageSizePreference == next) return;
+            _archivePageSizePreference = next;
+            if (_threadStripApplied) return;
             if (_ended) return;
             bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen;
             UpdateSearchActions(readReady);

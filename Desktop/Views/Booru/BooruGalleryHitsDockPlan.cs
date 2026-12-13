@@ -12,11 +12,12 @@ internal readonly record struct BooruGalleryHitsDockPlan(int Columns, double Cel
 
     internal double RowStride => CellHeight + RowGap;
 
-    internal static BooruGalleryHitsDockPlan ForWidth(double width, BooruGalleryDockView view)
+    internal static BooruGalleryHitsDockPlan ForWidth(double width, BooruGalleryDockView view, MediaTileSize size = MediaTileSize.Medium)
     {
         double content = Math.Max(0, width - 2 * Inset);
         if (view == BooruGalleryDockView.List) return new(1, content, ListHeight, 0);
-        int columns = Math.Max(2, (int)Math.Floor((content + Gap) / (MinimumTile + Gap)));
+        double tile = size switch { MediaTileSize.Small => 60, MediaTileSize.Large => 116, _ => MinimumTile };
+        int columns = Math.Max(size == MediaTileSize.Large ? 1 : 2, (int)Math.Floor((content + Gap) / (tile + Gap)));
         double edge = Math.Max(1, (content - (columns - 1) * Gap) / columns);
         return new(columns, edge, edge, Gap);
     }

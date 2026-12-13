@@ -56,10 +56,10 @@ public partial class MainWindow
     {
         if (!_openingPreviewReady || _isClosing || !ReferenceEquals(e.Source, InspectorInfoOpening)) return;
         bool expanded = InspectorInfoOpening.IsExpanded;
-        if (!_arrangingInspectorOpening && _config.DownloadsOpeningPostExpanded != expanded)
+        if (!_arrangingInspectorOpening && _config.DownloadsOpeningPostChoice != expanded)
         {
-            _config.DownloadsOpeningPostExpanded = expanded;
-            OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsOpeningPostExpanded = expanded),
+            _config.DownloadsOpeningPostChoice = expanded;
+            OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsOpeningPostChoice = expanded),
                 "inspector.opening-preview");
         }
         RefreshOpeningPreview();
@@ -137,6 +137,12 @@ public partial class MainWindow
         double innerWidth = InspectorInfoOpening.Bounds.Width - InspectorInfoExcerptSection.Padding.Left
             - InspectorInfoExcerptSection.Padding.Right;
         if (!(height > 0) || !(innerWidth > 0)) return;
+        if (InspectorLayout.Bounds.Width < InspectorOpeningStackedBelow)
+        {
+            InspectorInfoOpeningMedia.Width = double.NaN;
+            _openingPreviewMedia.ResizeFixedFrame(new Size(innerWidth, InspectorInfoOpeningMedia.Height));
+            return;
+        }
         double maxWidth = innerWidth * .4;
         double width = Math.Clamp(height * _openingPreviewAspect, Math.Min(160, maxWidth), maxWidth);
         InspectorInfoOpeningMedia.Width = width;

@@ -44,6 +44,19 @@ internal static class WorkspaceThemePresets
     internal static ThemePalette BuildFixed(ThemePaletteBase basis, string preference) =>
         preference == ThemePreference.Sepia ? BuildSepia(basis) : BuildClassic(basis, preference);
 
+    internal static ThemePalette WithAccent(ThemePalette palette, ThemeColorOverrides overrides, Color? systemAccent)
+    {
+        bool custom = overrides.ColorsFor(palette.Theme).TryGetValue("Workspace.Accent", out Color ownAccent);
+        if (!custom && systemAccent == null) return palette;
+        ThemePaletteBase basis = new(palette.Theme, palette.Colors, palette.Shadows);
+        ThemePreview saved = ThemeCustomization.Preview(basis, null);
+        if (custom)
+            saved = SystemAccentPolicy.FitSavedAccent(basis, saved, ownAccent, out _) ?? saved;
+        if (systemAccent is { } system)
+            saved = SystemAccentPolicy.FitSavedAccent(basis, saved, system, out _) ?? saved;
+        return saved.Palette;
+    }
+
     private static readonly FrozenDictionary<string, IReadOnlyDictionary<string, Color>> Presets = new Dictionary<string, IReadOnlyDictionary<string, Color>>(StringComparer.Ordinal)
     {
         [ThemePreference.Sepia] = ReadSeeds(ThemePreference.Sepia),

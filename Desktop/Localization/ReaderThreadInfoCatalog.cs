@@ -52,6 +52,8 @@ internal static class ReaderThreadInfoCatalog
         ("readerThreadInfo.cal.month", "Month", "Monat"),
         ("readerThreadInfo.cal.first", "First day", "Erster Tag"),
         ("readerThreadInfo.cal.current", "Current day", "Aktueller Tag"),
+        ("settings.reader.dayCalendarWidth", "Day calendar width", "Breite des Tageskalenders"),
+        ("settings.media.minimumStage", "Minimum stage height", "Mindesthöhe der Bühne"),
         ("readerThreadInfo.cal.last", "Last day", "Letzter Tag"),
         ("readerThreadInfo.cal.prevActive", "Previous day with posts", "Voriger Tag mit Beiträgen"),
         ("readerThreadInfo.cal.nextActive", "Next day with posts", "Nächster Tag mit Beiträgen"),

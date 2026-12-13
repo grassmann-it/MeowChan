@@ -1526,7 +1526,7 @@ namespace MeowChan
         public bool FollowSystemAccent { get; set; }
 
         [JsonIgnore]
-        internal bool UsesSystemAccent => FollowSystemAccent && ActiveUserTheme == null && !Desktop.Theming.ThemePreference.IsFixedPalette(Theme);
+        internal bool UsesSystemAccent => FollowSystemAccent;
 
         /// <summary>
         /// TH2: the user's colour overrides per base theme, <c>{ "Light": { seed: "#RRGGBB" | "#AARRGGBB" }, "Dark": { … } }</c>.
@@ -2218,6 +2218,14 @@ namespace MeowChan
         internal const double ArchiveThreadStripHeightDefault = 3 * WorkspaceMetrics.CompactRowHeight;
         internal const double ArchiveThreadStripHeightMinimum = 2 * WorkspaceMetrics.CompactRowHeight + WorkspaceMetrics.Space16 + WorkspaceMetrics.Space4;
         internal const double ArchiveThreadStripHeightMaximum = 220;
+
+        internal const int ArchiveThreadStripCardMinWidthDefault = 244, ArchiveThreadStripCardMinWidthMinimum = 220, ArchiveThreadStripCardMinWidthMaximum = 360;
+        private int _archiveThreadStripCardMinWidth = ArchiveThreadStripCardMinWidthDefault;
+        public int ArchiveThreadStripCardMinWidth
+        {
+            get => _archiveThreadStripCardMinWidth;
+            set => _archiveThreadStripCardMinWidth = Math.Clamp(value, ArchiveThreadStripCardMinWidthMinimum, ArchiveThreadStripCardMinWidthMaximum);
+        }
 
         private double _archiveThreadStripHeight = ArchiveThreadStripHeightDefault;
         public double ArchiveThreadStripHeight
@@ -3164,6 +3172,8 @@ namespace MeowChan
                 InspectorStartupTab = InspectorStartupTab,
                 LastInspectorTab = LastInspectorTab,
                 DownloadsOpeningPostExpanded = DownloadsOpeningPostExpanded,
+                DownloadsOpeningPostChoice = DownloadsOpeningPostChoice,
+                InspectorPostsWithMedia = InspectorPostsWithMedia,
                 LastWatcherInspectorTab = LastWatcherInspectorTab,
                 InspectorSplitMode = InspectorSplitMode,
                 InspectorSplitPostsPercent = InspectorSplitPostsPercent,
@@ -3350,6 +3360,10 @@ namespace MeowChan
                 BooruGalleryDockHeight = BooruGalleryDockHeight,
                 BooruGalleryDockOpen = BooruGalleryDockOpen,
                 BooruGalleryDockView = BooruGalleryDockView,
+                BooruGalleryTileSize = BooruGalleryTileSize,
+                BooruGalleryTileFit = BooruGalleryTileFit,
+                BooruGalleryTileInfo = BooruGalleryTileInfo,
+                BooruDetailSections = BooruDetailSections,
                 MediaPanelMinimumPageWidth = MediaPanelMinimumPageWidth,
                 MediaPanelThumbnailWaitMs = MediaPanelThumbnailWaitMs,
                 ProfileRegistryLimit = ProfileRegistryLimit,
@@ -3749,7 +3763,9 @@ namespace MeowChan
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
                 ReaderLargeThreadListShown = ReaderLargeThreadListShown,
                 ArchiveThreadListEdge = ArchiveThreadListEdge,
+                ReaderDayCalendarWidth = ReaderDayCalendarWidth,
                 ArchiveThreadStripHeight = ArchiveThreadStripHeight,
+                ArchiveThreadStripCardMinWidth = ArchiveThreadStripCardMinWidth,
                 StatusPageSegment = StatusPageSegment,
                 LastWorkspacePage = LastWorkspacePage,
                 LoadWarning = LoadWarning,
@@ -3829,6 +3845,8 @@ namespace MeowChan
             InspectorStartupTab = source.InspectorStartupTab;
             LastInspectorTab = source.LastInspectorTab;
             DownloadsOpeningPostExpanded = source.DownloadsOpeningPostExpanded;
+            DownloadsOpeningPostChoice = source.DownloadsOpeningPostChoice;
+            InspectorPostsWithMedia = source.InspectorPostsWithMedia;
             LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;
@@ -4290,7 +4308,9 @@ namespace MeowChan
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
             ReaderLargeThreadListShown = source.ReaderLargeThreadListShown;
             ArchiveThreadListEdge = source.ArchiveThreadListEdge;
+            ReaderDayCalendarWidth = source.ReaderDayCalendarWidth;
             ArchiveThreadStripHeight = source.ArchiveThreadStripHeight;
+            ArchiveThreadStripCardMinWidth = source.ArchiveThreadStripCardMinWidth;
             StatusPageSegment = source.StatusPageSegment;
             LastWorkspacePage = source.LastWorkspacePage;
             PluginEditorExecutable = source.PluginEditorExecutable;
@@ -4349,7 +4369,7 @@ namespace MeowChan
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
-            TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight };
+            TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight, MinimumStage = source.TagDock.MinimumStage };
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             StartInTray = source.StartInTray;

@@ -40,14 +40,18 @@ internal sealed partial class BooruWorkbenchView
 
     private ViewFlyoutModel ReadBooruView()
     {
-        string? tileReason = _resultView == BooruResultView.Grid ? null : Texts.T("view.gridRequired");
+        bool gallery = _resultView == BooruResultView.Gallery;
+        bool tiles = _resultView == BooruResultView.Grid || gallery && _galleryHitsDock.View == BooruGalleryDockView.Tiles;
+        var size = gallery ? _galleryHitsDock.TileSize : _tileSize;
+        var fit = gallery ? _galleryHitsDock.TileFit : _tileFit;
+        var info = gallery ? _galleryHitsDock.TileInfo : _tileInfo;
         LayoutMenuModel dock = _sidebarDock!.Menu();
         string details = Texts.T("action.details");
         LayoutMenuRow Choice(string id, string label, bool active, string? hint = null) =>
-            new(LayoutMenuRowKind.Choice, id, Texts.T(label)) { Checked = active, DisabledReason = tileReason, Hint = hint,
+            new(LayoutMenuRowKind.Choice, id, Texts.T(label)) { Checked = active, Hint = hint,
                 AccessibleName = label.StartsWith("view.size.", StringComparison.Ordinal) ? hint : null };
 
-        return new(
+        List<ViewGroup> groups =
         [
             new("view.show",
             [
@@ -56,28 +60,32 @@ internal sealed partial class BooruWorkbenchView
             new("view.arrange", [ViewFlyout.Placement(details, dock),
                 ViewRow.Switch(MediaPageLayout.AutomaticWidthRow(ReadAutomaticMediaSidebarWidth?.Invoke() == true,
                     RestoreAutomaticMediaSidebarWidth != null && !_mediaSidebarLayoutLocked)),
-                ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)]),
-            new("view.tiles",
+                ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)])
+        ];
+        if (tiles)
+        {
+            groups.Add(new("view.tiles",
             [
                 new(Texts.T("view.size"), ViewRowKind.Segment,
                 [
-                    Choice("booru.tiles.small", "view.size.small", _tileSize == MediaTileSize.Small, Texts.T("media.layout.size.small")),
-                    Choice("booru.tiles.medium", "view.size.medium", _tileSize == MediaTileSize.Medium, Texts.T("media.layout.size.medium")),
-                    Choice("booru.tiles.large", "view.size.large", _tileSize == MediaTileSize.Large, Texts.T("media.layout.size.large"))
+                    Choice("booru.tiles.small", "view.size.small", size == MediaTileSize.Small, Texts.T("media.layout.size.small")),
+                    Choice("booru.tiles.medium", "view.size.medium", size == MediaTileSize.Medium, Texts.T("media.layout.size.medium")),
+                    Choice("booru.tiles.large", "view.size.large", size == MediaTileSize.Large, Texts.T("media.layout.size.large"))
                 ]),
                 new(Texts.T("booru.tiles.fit"), ViewRowKind.Segment,
                 [
-                    Choice("booru.tiles.fit.letterbox", "gallery.fit", _tileFit == BooruTileFit.Letterbox, Texts.T("booru.tiles.fit.letterbox")),
-                    Choice("booru.tiles.fit.crop", "view.crop", _tileFit == BooruTileFit.Crop, Texts.T("booru.tiles.fit.crop"))
+                    Choice("booru.tiles.fit.letterbox", "gallery.fit", fit == BooruTileFit.Letterbox, Texts.T("booru.tiles.fit.letterbox")),
+                    Choice("booru.tiles.fit.crop", "view.crop", fit == BooruTileFit.Crop, Texts.T("booru.tiles.fit.crop"))
                 ]),
                 new(Texts.T("booru.tiles.info"), ViewRowKind.Segment,
                 [
-                    Choice("booru.tiles.info.always", "booru.tiles.info.always", _tileInfo == BooruTileInfo.Always),
-                    Choice("booru.tiles.info.hover", "view.hover", _tileInfo == BooruTileInfo.Hover, Texts.T("booru.tiles.info.hover")),
-                    Choice("booru.tiles.info.off", "booru.tiles.info.off", _tileInfo == BooruTileInfo.Off)
+                    Choice("booru.tiles.info.always", "booru.tiles.info.always", info == BooruTileInfo.Always),
+                    Choice("booru.tiles.info.hover", "view.hover", info == BooruTileInfo.Hover, Texts.T("booru.tiles.info.hover")),
+                    Choice("booru.tiles.info.off", "booru.tiles.info.off", info == BooruTileInfo.Off)
                 ])
-            ])
-        ], MediaLayoutMenu.ResetRow(_mediaSidebarLayoutLocked) with { Id = ViewResetId });
+            ]));
+        }
+        return new(groups, MediaLayoutMenu.ResetRow(_mediaSidebarLayoutLocked) with { Id = ViewResetId });
     }
 
     private ContextMenuBuilder? ComposeViewOptions()
@@ -88,7 +96,6 @@ internal sealed partial class BooruWorkbenchView
         List<LayoutMenuRow> rows = [];
         foreach (ViewGroup group in model.Groups)
         {
-            if (group.TitleKey == "view.tiles" && _resultView != BooruResultView.Grid) continue;
             foreach (ViewRow row in group.Rows)
             {
                 if (row.Kind == ViewRowKind.Segment)
@@ -115,6 +122,11 @@ internal sealed partial class BooruWorkbenchView
     private void ApplyBooruView(LayoutMenuRow row)
     {
         if (!IsCurrentSearchSurface()) return;
+        if (_resultView == BooruResultView.Gallery && row.Id.StartsWith("booru.tiles.", StringComparison.Ordinal))
+        {
+            if (_galleryHitsDock.View == BooruGalleryDockView.Tiles) ApplyGalleryTileOption(row.Id);
+            return;
+        }
         switch (row.Id)
         {
             case MediaPageLayout.AutoWidthKey:
@@ -131,14 +143,50 @@ internal sealed partial class BooruWorkbenchView
             case "booru.tiles.info.hover": ChooseTileInfo(BooruTileInfo.Hover); break;
             case "booru.tiles.info.off": ChooseTileInfo(BooruTileInfo.Off); break;
             case ViewResetId:
+                SaveSidebarSection(info: null, expanded: false);
                 SetMediaSidebarOpen(true, returnFocus: false);
                 ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
                 ApplyMediaSidebarDockHeight(Config.BooruMediaSidebarDockHeightDefault);
-                ChooseTileSize(MediaTileSize.Medium);
-                ChooseTileFit(BooruTileFit.Crop);
-                ChooseTileInfo(BooruTileInfo.Hover);
+                if (_resultView == BooruResultView.Gallery) ApplyGalleryTileOption(null);
+                else
+                {
+                    ChooseTileSize(MediaTileSize.Medium);
+                    ChooseTileFit(BooruTileFit.Crop);
+                    ChooseTileInfo(BooruTileInfo.Hover);
+                }
                 break;
             default: _sidebarDock?.Apply(row); break;
         }
+    }
+
+    private void ApplyGalleryTileOption(string? option)
+    {
+        var size = option switch
+        {
+            "booru.tiles.small" => MediaTileSize.Small,
+            "booru.tiles.medium" or null => MediaTileSize.Medium,
+            "booru.tiles.large" => MediaTileSize.Large,
+            _ => _galleryHitsDock.TileSize
+        };
+        var fit = option switch
+        {
+            "booru.tiles.fit.crop" or null => BooruTileFit.Crop,
+            "booru.tiles.fit.letterbox" => BooruTileFit.Letterbox,
+            _ => _galleryHitsDock.TileFit
+        };
+        var info = option switch
+        {
+            "booru.tiles.info.always" => BooruTileInfo.Always,
+            "booru.tiles.info.hover" or null => BooruTileInfo.Hover,
+            "booru.tiles.info.off" => BooruTileInfo.Off,
+            _ => _galleryHitsDock.TileInfo
+        };
+        _galleryHitsDock.ConfigureTiles(size, fit, info);
+        SaveGalleryDock(config =>
+        {
+            config.BooruGalleryTileSize = size.ToString();
+            config.BooruGalleryTileFit = fit.ToString();
+            config.BooruGalleryTileInfo = info.ToString();
+        });
     }
 }

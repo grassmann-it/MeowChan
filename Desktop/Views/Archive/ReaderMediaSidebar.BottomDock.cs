@@ -508,8 +508,7 @@ internal sealed partial class ReaderMediaSidebar
         editor ??= _bottomTagSlot.Content as QuickTagSurface;
         if (editor == null) return;
         if (SideTagDockActive)
-            editor.InlineSuggestionRows = Math.Min(TagDockPreferences.SuggestionRows,
-                1 + (int)(Math.Max(0, _sectionLayout!.TagDockEditorRoom - TagDockPreferences.InlineHeight) / QuickTagSurface.SuggestionRowHeight));
+            editor.InlineSuggestionRows = TagDockPreferences.SuggestionRows;
         else if (_horizontalMediaTagEdit) editor.InlineSuggestionRows = 1;
         else editor.InlineSuggestionRows = _horizontalContentApplied ? BottomTagSuggestionRows(_bottomColumns.Bounds.Height) : null;
     }

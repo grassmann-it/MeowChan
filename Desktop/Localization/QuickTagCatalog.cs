@@ -54,6 +54,7 @@ internal static class QuickTagCatalog
         ("tags.quick.suggestion.tipShortcut", "{0} · {1} · {2}", "{0} · {1} · {2}"),
         ("tags.quick.more", "More suggestions…", "Weitere Vorschläge…"),
         ("tags.quick.moreShort", "More…", "Mehr…"),
+        ("tags.quick.moreActions", "More tag actions", "Weitere Tag-Aktionen"),
         ("tags.quick.moreName", "Show more own tags in the list of the tag field", "Weitere eigene Tags in der Liste des Tagfelds zeigen"),
         ("tags.quick.assigned", "On this media file ({0})", "An diesem Medium ({0})"),
         ("tags.quick.assignedAll", "On all ({0})", "Auf allen ({0})"),

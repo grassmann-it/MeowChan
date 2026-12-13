@@ -1076,7 +1076,7 @@
                             <Grid x:Name="InspectorPreviewContent">
                                 <DockPanel x:Name="InspectorInfoPane" IsVisible="{Binding #InspectorInfoBody.IsVisible}"
                                            SizeChanged="OnInspectorInfoSizeChanged">
-                                    <Grid DockPanel.Dock="Bottom" Margin="12,0" IsVisible="{Binding #InspectorInfoOpening.IsVisible}" ClipToBounds="True">
+                                    <Grid x:Name="InspectorOpeningHost" DockPanel.Dock="Bottom" Margin="12,0" IsVisible="{Binding #InspectorInfoOpening.IsVisible}" ClipToBounds="True">
                                     <Expander x:Name="InspectorInfoOpening" ExpandDirection="Down" Classes="inspector-opening"
                                               HorizontalContentAlignment="Stretch" Padding="0" IsVisible="False"
                                               Expanded="OnInspectorOpeningChanged" Collapsed="OnInspectorOpeningChanged">
@@ -1278,10 +1278,22 @@
                                     <TextBlock x:Name="InspectorPostNotice" Margin="12,4" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                                AutomationProperties.LiveSetting="Polite" />
                                     <Grid x:Name="InspectorRecentPosts" Grid.Row="1" ColumnDefinitions="*,0,0" RowDefinitions="0,0,*" IsVisible="False">
-                                        <Grid x:Name="InspectorPostListHost" Grid.Row="2" RowDefinitions="Auto,*">
-                                            <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts downloads-posts"
+                                        <Grid x:Name="InspectorPostListHost" Grid.Row="2" RowDefinitions="Auto,Auto,*,Auto">
+                                            <Grid x:Name="InspectorPostFilterBar" Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="4" Margin="12,4">
+                                                <ToggleButton x:Name="InspectorPostsAll" Classes="toolbar-toggle" />
+                                                <ToggleButton x:Name="InspectorPostsWithMedia" Grid.Column="1" Classes="toolbar-toggle" />
+                                                <controls:SearchBox x:Name="InspectorPostsSearch" Grid.Column="2" MinWidth="0" />
+                                                <Button x:Name="InspectorPostsReader" Grid.Column="3" Classes="subtle" />
+                                                <Button x:Name="InspectorPostsGallery" Grid.Column="4" Classes="subtle" />
+                                            </Grid>
+                                            <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="2" Classes="inspector-recent-posts downloads-posts"
                                                      KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                                            <StackPanel x:Name="InspectorPostFooter" Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right"
+                                                        Spacing="8" Margin="12,4">
+                                                <Button x:Name="InspectorPostFooterReader" Classes="localized subtle" Tag="detail.openRecentPost" />
+                                                <Button x:Name="InspectorPostFooterGallery" Classes="localized subtle" Tag="detail.infoOpenGallery" />
+                                            </StackPanel>
                                         </Grid>
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Row="1" Orientation="Horizontal" ResizeDirection="Rows"
                                                                  DrawHandleOnly="True" Background="Transparent"

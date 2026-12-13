@@ -65,6 +65,18 @@ public partial class SettingsEditor
             MediaTagDockPreferences.InlineHeightDefault, MediaTagDockPreferences.InlineHeightMinimum, MediaTagDockPreferences.InlineHeightMaximum,
             config => config.TagDock.InlineHeight, (config, value) => config.TagDock = config.TagDock with { InlineHeight = value },
             "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(Config.ReaderDayCalendarWidth), "settings.reader.dayCalendarWidth",
+            Config.ReaderDayCalendarWidthDefault, Config.ReaderDayCalendarWidthMinimum, Config.ReaderDayCalendarWidthMaximum,
+            config => config.ReaderDayCalendarWidth, (config, value) => config.ReaderDayCalendarWidth = value,
+            "settings.unitDip", host: ReaderAutomaticReplyLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(MediaTagDockPreferences.MinimumStage), "settings.media.minimumStage",
+            MediaTagDockPreferences.MinimumStageDefault, MediaTagDockPreferences.MinimumStageMinimum, MediaTagDockPreferences.MinimumStageMaximum,
+            config => config.TagDock.MinimumStage, (config, value) => config.TagDock = config.TagDock with { MinimumStage = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(Config.ArchiveThreadStripCardMinWidth), "settings.archive.stripCardWidth",
+            Config.ArchiveThreadStripCardMinWidthDefault, Config.ArchiveThreadStripCardMinWidthMinimum, Config.ArchiveThreadStripCardMinWidthMaximum,
+            config => config.ArchiveThreadStripCardMinWidth, (config, value) => config.ArchiveThreadStripCardMinWidth = value,
+            "settings.unitDip", host: ReaderAutomaticReplyLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         foreach (Config.BooruDetailLimit limit in Config.BooruDetailLimits)
             AddCatalogLimitRow(limit.Name, limit.Label, limit.Default, limit.Minimum, limit.Maximum, limit.Read, limit.Write,
                 limit.Unit, host: BooruDetailLimitRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "settings.booruDetails.range");

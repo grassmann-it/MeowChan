@@ -134,6 +134,47 @@ public sealed class ThemePresetContrastTests
         Assert.NotEqual(Lookup("Workspace.Card", ThemeVariant.Light), Lookup("Workspace.Card", ThemePreference.SepiaVariant));
     });
 
+    [Theory]
+    [InlineData(ThemePreference.Dark, "Dark")]
+    [InlineData(ThemePreference.Light, "Light")]
+    [InlineData(ThemePreference.ClassicDark, "Dark")]
+    [InlineData(ThemePreference.ClassicLight, "Light")]
+    [InlineData(ThemePreference.Sepia, "Light")]
+    public void SavedAndSystemAccentUpdateThePublishedResources(string preference, string baseTheme) => BooruComponentDispatcher.Run(() =>
+    {
+        var resources = new ResourceDictionary();
+        var host = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(baseTheme);
+        ThemeVariant variant = ThemePreference.Variant(preference);
+
+        Color Lookup(string key)
+        {
+            Assert.True(resources.TryGetResource(key, variant, out object? value));
+            return Assert.IsAssignableFrom<ISolidColorBrush>(value).Color;
+        }
+
+        host.ApplyOverrides(ThemeColorOverrides.Empty);
+        Color surface = Lookup("Workspace.Background");
+        Color original = Lookup("Workspace.Accent");
+        Color own = Color.Parse(theme == ThemeTokenTheme.Dark ? "#5EC793" : "#6F2876");
+        var overrides = ThemeColorOverrides.Empty.WithRole(theme, ThemeUserColors.Accent, own);
+        Assert.True(host.ApplyOverrides(overrides).Accepted);
+        Color saved = Lookup("Workspace.Accent");
+        Assert.NotEqual(original, saved);
+        AssertAccentContrast();
+
+        host.ApplyOverrides(overrides, Color.Parse("#D93748"));
+        Assert.NotEqual(saved, Lookup("Workspace.Accent"));
+        AssertAccentContrast();
+        if (ThemePreference.IsFixedPalette(preference)) Assert.Equal(surface, Lookup("Workspace.Background"));
+
+        host.ApplyOverrides(overrides);
+        Assert.Equal(saved, Lookup("Workspace.Accent"));
+
+        void AssertAccentContrast() => Assert.True(ContrastRules.Contrast(
+            ThemeColorMath.Format(Lookup("Workspace.OnAccent")), ThemeColorMath.Format(Lookup("Workspace.Accent"))) >= 4.5);
+    });
+
     // Klassisch is the look from before the UIX-01 surface ladder, kept as two fixed themes: every colour of the former Dark and Light
     // dictionaries comes back, including the derived states, and only the one reviewed pinned scroll-thumb hover differs from its rule.
     [Theory]

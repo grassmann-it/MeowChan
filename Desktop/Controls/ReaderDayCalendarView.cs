@@ -31,13 +31,11 @@ internal sealed class ReaderDayCalendarView : StackPanel
     private readonly Grid _grid = new();
     private readonly TextBlock _title = new() { Classes = { "section-title" }, HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center };
-    private readonly ComboBox _months = new() { HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
     private readonly Dictionary<DateOnly, Border> _rings = new();
     private readonly Button _previousActive = new();
     private readonly Button _nextActive = new();
     private DateOnly _month;
     private DateOnly _cursor;
-    private bool _syncingMonths;
     private bool _keyboardCursor;
 
     internal ReaderDayCalendarView(ReaderDayCalendarModel model)
@@ -50,7 +48,6 @@ internal sealed class ReaderDayCalendarView : StackPanel
         _month = new DateOnly(_cursor.Year, _cursor.Month, 1);
 
         Children.Add(BuildMonthBar());
-        if (_model.TotalDays > 1 || _model.ActiveDay != null) Children.Add(BuildQuickRow());
 
         _host.Child = _grid;
         _host.Padding = new Thickness(WorkspaceMetrics.Space8);
@@ -95,55 +92,13 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
     private Control BuildMonthBar()
     {
-        Button previous = new();
-        WorkspaceIcons.MakeSquare(previous, WorkspaceIcons.ChevronLeft, Texts.T("readerThreadInfo.cal.prevMonth"));
-        AutomationProperties.SetAutomationId(previous, "ReaderDayCalendarPreviousMonth");
-        previous.Click += (_, _) => Step(CalendarMove.PreviousMonth);
-
-        Button next = new();
-        WorkspaceIcons.MakeSquare(next, WorkspaceIcons.ChevronRight, Texts.T("readerThreadInfo.cal.nextMonth"));
-        AutomationProperties.SetAutomationId(next, "ReaderDayCalendarNextMonth");
-        next.Click += (_, _) => Step(CalendarMove.NextMonth);
-
-        IReadOnlyList<DateOnly> available = _model.AvailableMonths;
-        if (available.Count > 2)
+        Button first = new(), last = new(), previousMonth = new(), nextMonth = new(), current = new();
+        void Wire(Button button, string icon, string id, string label, Action run)
         {
-            _months.ItemsSource = available.Select(MonthName).ToArray();
-            AutomationProperties.SetName(_months, Texts.T("readerThreadInfo.cal.month"));
-            AutomationProperties.SetAutomationId(_months, "ReaderDayCalendarMonths");
-            _months.IsVisible = true;
-            _title.IsVisible = false;
-            _months.SelectionChanged += (_, _) =>
-            {
-                if (_syncingMonths || _months.SelectedIndex < 0 || _months.SelectedIndex >= available.Count) return;
-                DateOnly month = available[_months.SelectedIndex];
-                _cursor = _model.FindAdjacentActiveDay(month.AddDays(-1), forward: true) ?? month;
-                ShowMonthOf(_cursor);
-            };
-        }
-
-        Grid bar = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
-        Grid.SetColumn(_title, 1);
-        Grid.SetColumn(_months, 1);
-        Grid.SetColumn(next, 2);
-        bar.Children.Add(previous);
-        bar.Children.Add(_title);
-        bar.Children.Add(_months);
-        bar.Children.Add(next);
-        return bar;
-    }
-
-    private Control BuildQuickRow()
-    {
-        StackPanel quick = new() { Spacing = WorkspaceMetrics.Space4 };
-        AutomationProperties.SetAutomationId(quick, "ReaderDayCalendarQuick");
-
-        WrapPanel anchors = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
-
-        void WireQuick(Button button, string id, Action run)
-        {
-            button.Classes.Add("subtle");
-            AutomationProperties.SetAutomationId(button, id);
+            WorkspaceIcons.MakeSquare(button, icon, Texts.T("readerThreadInfo.cal." + label));
+            button.Width = button.MinWidth = 28;
+            AutomationProperties.SetAutomationId(button, "ReaderDayCalendar" + id);
+            ToolTip.SetShowOnDisabled(button, true);
             button.Click += (_, _) =>
             {
                 run();
@@ -151,69 +106,27 @@ internal sealed class ReaderDayCalendarView : StackPanel
             };
         }
 
-        void AddAnchor(string id, string textKey, Action run)
+        Wire(first, WorkspaceIcons.ChevronsLeft, "First", "first", () => MoveTo(_model.FirstActiveDay));
+        Wire(last, WorkspaceIcons.ChevronsRight, "Last", "last", () => MoveTo(_model.LastActiveDay));
+        Wire(previousMonth, WorkspaceIcons.ChevronLeft, "PreviousMonth", "prevMonth", () => Step(CalendarMove.PreviousMonth));
+        Wire(nextMonth, WorkspaceIcons.ChevronRight, "NextMonth", "nextMonth", () => Step(CalendarMove.NextMonth));
+        Wire(current, "calendar", "Current", "current",
+            () => MoveTo(_model.ActiveDay ?? DateOnly.FromDateTime(DateTime.Today)));
+        Wire(_previousActive, WorkspaceIcons.ChevronLeft, "PreviousActive", "prevActive",
+            () => MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: false)));
+        Wire(_nextActive, WorkspaceIcons.ChevronRight, "NextActive", "nextActive",
+            () => MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: true)));
+
+        first.IsEnabled = last.IsEnabled = _model.TotalDays > 1;
+        Grid bar = new() { ColumnDefinitions = new("Auto,Auto,*,Auto,Auto,Auto,Auto,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space4 };
+        Control[] controls = [first, previousMonth, _title, nextMonth, last, current, _previousActive, _nextActive];
+        for (int i = 0; i < controls.Length; i++)
         {
-            Button button = new() { Content = Texts.T(textKey) };
-            WireQuick(button, id, run);
-            anchors.Children.Add(button);
+            Grid.SetColumn(controls[i], i);
+            bar.Children.Add(controls[i]);
         }
-
-        void ConfigureStep(Button button, string id, string textKey, bool forward, Action run)
-        {
-            string label = Texts.T(textKey);
-            var chevron = WorkspaceIcons.CreateChevron(forward ? WorkspaceIcons.ChevronRight : WorkspaceIcons.ChevronLeft);
-
-            TextBlock text = new()
-            {
-                Text = label,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                TextWrapping = TextWrapping.NoWrap,
-                HorizontalAlignment = forward ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            Grid content = new()
-            {
-                ColumnDefinitions = new ColumnDefinitions(forward ? "*,Auto" : "Auto,*"),
-                ColumnSpacing = WorkspaceMetrics.IconTextGap,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(chevron, forward ? 1 : 0);
-            Grid.SetColumn(text, forward ? 0 : 1);
-            content.Children.Add(chevron);
-            content.Children.Add(text);
-
-            button.Content = content;
-            button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(button, label);
-            ToolTip.SetTip(button, label);
-            ToolTip.SetShowOnDisabled(button, true);
-            WireQuick(button, id, run);
-        }
-
-        if (_model.TotalDays > 1)
-            AddAnchor("ReaderDayCalendarFirst", "readerThreadInfo.cal.first", () => MoveTo(_model.FirstActiveDay));
-        if (_model.ActiveDay is { } active)
-            AddAnchor("ReaderDayCalendarCurrent", "readerThreadInfo.cal.current", () => MoveTo(active));
-        if (_model.TotalDays > 1)
-            AddAnchor("ReaderDayCalendarLast", "readerThreadInfo.cal.last", () => MoveTo(_model.LastActiveDay));
-        if (anchors.Children.Count > 0) quick.Children.Add(anchors);
-
-        if (_model.TotalDays > 1)
-        {
-            Grid stepRow = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = WorkspaceMetrics.Space4 };
-            ConfigureStep(_previousActive, "ReaderDayCalendarPreviousActive", "readerThreadInfo.cal.prevActive", forward: false,
-                () => MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: false)));
-            ConfigureStep(_nextActive, "ReaderDayCalendarNextActive", "readerThreadInfo.cal.nextActive", forward: true,
-                () => MoveTo(_model.FindAdjacentActiveDay(_cursor, forward: true)));
-            Grid.SetColumn(_nextActive, 1);
-            stepRow.Children.Add(_previousActive);
-            stepRow.Children.Add(_nextActive);
-            quick.Children.Add(stepRow);
-        }
-        return quick;
+        return bar;
     }
 
     private Control BuildLegendRow()
@@ -260,7 +173,6 @@ internal sealed class ReaderDayCalendarView : StackPanel
     private void Rebuild()
     {
         _title.Text = MonthName(_month);
-        SyncMonthList();
         ReaderCalendarMonth month = _model.BuildMonth(_month.Year, _month.Month);
         _grid.Children.Clear();
         _grid.RowDefinitions.Clear();
@@ -439,18 +351,6 @@ internal sealed class ReaderDayCalendarView : StackPanel
             : Texts.T(posts == 1 ? "readerThreadInfo.onePostDay" : "readerThreadInfo.day", label, posts)));
         _previousActive.IsEnabled = _model.FindAdjacentActiveDay(_cursor, forward: false) != null;
         _nextActive.IsEnabled = _model.FindAdjacentActiveDay(_cursor, forward: true) != null;
-    }
-
-    private void SyncMonthList()
-    {
-        if (!_months.IsVisible) return;
-        IReadOnlyList<DateOnly> available = _model.AvailableMonths;
-        int index = -1;
-        for (int position = 0; position < available.Count; position++)
-            if (available[position] == _month) index = position;
-        _syncingMonths = true;
-        try { _months.SelectedIndex = index; }
-        finally { _syncingMonths = false; }
     }
 
     private void ShowMonthOf(DateOnly day)

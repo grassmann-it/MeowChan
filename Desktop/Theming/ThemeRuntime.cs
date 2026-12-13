@@ -27,9 +27,9 @@ internal sealed class ThemeRuntimeHost
 {
     private readonly IResourceDictionary _target;
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
-    private readonly ThemePalette _sepia;
-    private readonly ThemePalette _classicDark;
-    private readonly ThemePalette _classicLight;
+    private ThemePalette _sepia;
+    private ThemePalette _classicDark;
+    private ThemePalette _classicLight;
     private readonly ThemePalette _highContrastDark;
     private readonly ThemePalette _highContrastLight;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
@@ -91,7 +91,10 @@ internal sealed class ThemeRuntimeHost
     internal ThemePalette? BaseApplied(ThemeTokenTheme theme) => _baseApplied.GetValueOrDefault(theme);
 
     internal ThemePalette? BaseApplied(ThemeVariant variant) =>
-        variant == ThemePreference.SepiaVariant ? _sepia : BaseApplied(ThemeRuntime.Base(variant));
+        variant == ThemePreference.SepiaVariant ? _sepia
+            : variant == ThemePreference.ClassicDarkVariant ? _classicDark
+            : variant == ThemePreference.ClassicLightVariant ? _classicLight
+            : BaseApplied(ThemeRuntime.Base(variant));
 
     internal ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => theme == ThemeTokenTheme.Dark ? _darkTokens : _lightTokens;
     internal bool PersonalMotionOff => _personal.MotionScale is 0;
@@ -100,6 +103,7 @@ internal sealed class ThemeRuntimeHost
         SystemDesignSignals system, ThemeFontCollection? fonts = null, Color? systemAccent = null) =>
         _darkTokens == null || !ReferenceEquals(document, _document) || !ReferenceEquals(fonts, _fonts)
         || personal != _personal || system != _system
+        || _systemAccent != systemAccent || !_legacy.Equals(overrides)
         || (document == null && NeedsApply(overrides, systemAccent));
 
     internal bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
@@ -139,12 +143,23 @@ internal sealed class ThemeRuntimeHost
         _fonts = fonts;
         _personal = personal;
         _system = system;
+        _legacy = overrides;
+        _systemAccent = systemAccent;
         _darkTokens = system.HighContrast ? SynchronizeHighContrastTokens(dark.Tokens, _highContrastDark) : dark.Tokens;
         _lightTokens = system.HighContrast ? SynchronizeHighContrastTokens(light.Tokens, _highContrastLight) : light.Tokens;
-        Use(dark.Palette, light.Palette);
+        Use(
+            WorkspaceThemePresets.WithAccent(dark.Palette, overrides, systemAccent),
+            WorkspaceThemePresets.WithAccent(light.Palette, overrides, systemAccent));
         result = new(new(ThemeTokenTheme.Dark, ThemeApplyStatus.Applied, dark.Preview),
             new(ThemeTokenTheme.Light, ThemeApplyStatus.Applied, light.Preview));
         return true;
+    }
+
+    internal bool RefreshSystemAccent(ThemeColorOverrides overrides, Color? accent)
+    {
+        ResourceDictionary? previous = Generated;
+        TryApplyConfiguration(_document, overrides, _personal, _system, out _, _fonts, accent);
+        return !ReferenceEquals(Generated, previous);
     }
 
     internal void RefreshSystemSignals(SystemDesignSignals system)
@@ -257,6 +272,9 @@ internal sealed class ThemeRuntimeHost
         Publish();
     }
 
+    private ThemePalette PresetWithAccent(string preference, ThemeTokenTheme theme) =>
+        WorkspaceThemePresets.WithAccent(WorkspaceThemePresets.BuildFixed(_bases[theme], preference), _legacy, _systemAccent);
+
     private void Publish()
     {
         _fontScript = ReaderFonts.PreferredScript(Localization.Texts.Language);
@@ -265,6 +283,9 @@ internal sealed class ThemeRuntimeHost
         foreach (var (key, palette) in _palettes)
             next.ThemeDictionaries[ThemeRuntime.Variant(key)] = WithTokens(palette);
 
+        _sepia = PresetWithAccent(ThemePreference.Sepia, ThemeTokenTheme.Light);
+        _classicDark = PresetWithAccent(ThemePreference.ClassicDark, ThemeTokenTheme.Dark);
+        _classicLight = PresetWithAccent(ThemePreference.ClassicLight, ThemeTokenTheme.Light);
         next.ThemeDictionaries[ThemePreference.SepiaVariant] = WithTokens(_sepia);
         next.ThemeDictionaries[ThemePreference.ClassicDarkVariant] = WithTokens(_classicDark);
         next.ThemeDictionaries[ThemePreference.ClassicLightVariant] = WithTokens(_classicLight);
@@ -604,8 +625,11 @@ internal static class ThemeRuntime
     {
         if (SystemAccent == accent) return;
         SystemAccent = accent;
-        if (s_followingOverrides is not { } overrides || s_host?.NeedsApply(overrides, accent) != true) return;
-        MotionPolicy.WhileThemeChanges(() => ApplyPalette(overrides, accent));
+        if (s_followingOverrides is not { } overrides || s_host is not { } host) return;
+        MotionPolicy.WhileThemeChanges(() =>
+        {
+            if (host.RefreshSystemAccent(overrides, accent)) Applied?.Invoke();
+        });
     }
 
     private static ThemeOverridesApplyResult ApplyPalette(ThemeColorOverrides overrides, Color? accent)
@@ -653,18 +677,17 @@ internal static class ThemeRuntime
         bool replaceFonts = applyInstalledAssets && selection != host.InstalledFontSelection;
         ThemeFontCollection? fonts = replaceFonts ? selection?.Open(document!) : applyInstalledAssets ? host.InstalledFonts : previewFonts;
         bool accepted = false;
-        if (document == null) ConfigureSystemAccent(overrides, config.UsesSystemAccent);
+        ConfigureSystemAccent(overrides, config.UsesSystemAccent);
         try
         {
             accepted = host.TryApplyConfiguration(document, overrides, personal ?? config.PersonalDesignTokens,
-                ReadSystemSignals(config.Animations), out result, fonts, document == null ? SystemAccent : null);
+                ReadSystemSignals(config.Animations), out result, fonts, SystemAccent);
         }
         finally
         {
             if (replaceFonts && !accepted) fonts?.Close();
         }
         if (!accepted) return false;
-        if (document != null) StopFollowingSystemAccent();
         ThemeFontCollection? retired = null;
         if (replaceFonts)
         {

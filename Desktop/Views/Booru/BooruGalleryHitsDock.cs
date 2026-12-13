@@ -82,6 +82,21 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     internal Action<bool>? OpenChanged { get; set; }
     internal Action<BooruGalleryDockView>? ViewChanged { get; set; }
 
+    internal BooruGalleryDockView View => _view;
+    internal MediaTileSize TileSize { get; private set; } = MediaTileSize.Medium;
+    internal BooruTileFit TileFit { get; private set; } = BooruTileFit.Crop;
+    internal BooruTileInfo TileInfo { get; private set; } = BooruTileInfo.Hover;
+
+    internal void ConfigureTiles(MediaTileSize size, BooruTileFit fit, BooruTileInfo info)
+    {
+        if ((size, fit, info) == (TileSize, TileFit, TileInfo)) return;
+        TileSize = size;
+        TileFit = fit;
+        TileInfo = info;
+        foreach (HitCell cell in _realized.Values) cell.ConfigureTiles(fit, info);
+        _panel.InvalidateMeasure();
+    }
+
     internal int RealizedCount => _realized.Count;
     internal int BitmapCount => _thumbnails.HeldCount;
     internal bool IsBound(Control cell, string postId) => cell is HitCell hit && hit.PostId == postId;
@@ -501,6 +516,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                 _realized.Add(index, cell);
                 _panel.Children.Add(cell);
             }
+            cell.ConfigureTiles(TileFit, TileInfo);
             cell.Measure(new Size(plan.CellWidth, plan.CellHeight));
         }
         _visibleItems = visible;
@@ -595,7 +611,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         {
             double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Bounds.Width;
             double height = double.IsFinite(availableSize.Height) ? availableSize.Height : Bounds.Height;
-            Plan = BooruGalleryHitsDockPlan.ForWidth(width, _owner._view);
+            Plan = BooruGalleryHitsDockPlan.ForWidth(width, _owner._view, _owner.TileSize);
             Size viewport = new(width, height);
             Size extent = new(width, Plan.Extent(_owner._rows.Length));
             Vector offset = new(0, Math.Clamp(_offset.Y, 0, Math.Max(0, extent.Height - viewport.Height)));
@@ -624,6 +640,8 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         private readonly BooruPreviewPresentation _preview;
         private readonly Border _current, _focus, _selected;
         private readonly TextBlock? _id, _rating, _facts;
+        private readonly Border? _tileInfo;
+        private BooruTileInfo _tileInfoMode;
         private readonly Border? _ratingDot;
         private string? _pressedPost;
 
@@ -671,7 +689,14 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                 _selected.Margin = new Thickness(4);
                 _current.BorderThickness = new Thickness(2);
                 _current[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.SelectionBorder");
-                Child = new Panel { Children = { picture, _selected, _current, _focus } };
+                _tileInfo = new Border
+                {
+                    IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom,
+                    Padding = new Thickness(4, 2),
+                    [!BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
+                    Child = new TextBlock { Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap }
+                };
+                Child = new Panel { Children = { picture, _tileInfo, _selected, _current, _focus } };
             }
             else
             {
@@ -725,7 +750,12 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                     owner.Activate(this);
                 _pressedPost = null;
             };
-            PointerExited += (_, _) => _pressedPost = null;
+            PointerEntered += (_, _) => UpdateTileInfo();
+            PointerExited += (_, _) =>
+            {
+                _pressedPost = null;
+                UpdateTileInfo();
+            };
             PointerCaptureLost += (_, _) => _pressedPost = null;
             DetachedFromVisualTree += (_, _) => _pressedPost = null;
             ContextMenuHost.InstallForMedia(this, () => PostId is { } id ? owner.PostMenu?.Invoke(this, id) : null,
@@ -762,6 +792,8 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
                 string? size = bytes is > 0 ? SizeText.Format(bytes.Value, Texts.Culture) : null;
                 _facts!.Text = dims == null ? size : size == null ? dims : dims + " · " + size;
             }
+            if (_tileInfo?.Child is TextBlock tileText)
+                tileText.Text = "#" + PostId + " · " + BooruText.Rating(post.Rating);
             _title = Texts.T("booru.ui.post.title", PostId);
             ToolTip.SetTip(this, _title);
             ApplyName();
@@ -779,7 +811,23 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             {
                 _isFocused = focused;
                 _focus.Opacity = focused ? 1 : 0;
+                UpdateTileInfo();
             }
+        }
+
+        internal void ConfigureTiles(BooruTileFit fit, BooruTileInfo info)
+        {
+            if (_tileInfo == null) return;
+            _image.Stretch = fit == BooruTileFit.Crop ? Stretch.UniformToFill : Stretch.Uniform;
+            _tileInfoMode = info;
+            UpdateTileInfo();
+        }
+
+        private void UpdateTileInfo()
+        {
+            if (_tileInfo != null)
+                _tileInfo.IsVisible = Treatment == BooruPreviewTreatment.Show && (_tileInfoMode == BooruTileInfo.Always
+                    || _tileInfoMode == BooruTileInfo.Hover && (IsPointerOver || _isFocused));
         }
 
         private void ApplyName() => AutomationProperties.SetName(this,

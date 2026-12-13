@@ -9,6 +9,14 @@ namespace MeowChan;
 [JsonConverter(typeof(DesktopPreferenceBooruGalleryDockViewConverter))]
 public enum BooruGalleryDockView { Tiles, List }
 
+public sealed record BooruDetailSectionChoices(bool? Info = null, bool? Tags = null);
+public sealed record BooruDetailSectionPreferences
+{
+    public BooruDetailSectionChoices List { get; init; } = new();
+    public BooruDetailSectionChoices Grid { get; init; } = new();
+    public BooruDetailSectionChoices Gallery { get; init; } = new();
+}
+
 public partial class Config
 {
     [JsonInclude, JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -60,6 +68,40 @@ public partial class Config
     public bool BooruGalleryDockOpen { get; set; } = true;
     public BooruGalleryDockView BooruGalleryDockView { get; set; } = global::MeowChan.BooruGalleryDockView.Tiles;
 
+    private string _booruGalleryTileSize = nameof(Desktop.MediaTileSize.Medium);
+    [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+    public string BooruGalleryTileSize
+    {
+        get => _booruGalleryTileSize;
+        set => _booruGalleryTileSize = Desktop.Controls.MediaTileSizes.Parse(value).ToString();
+    }
+    private string _booruGalleryTileFit = "Crop";
+    [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+    public string BooruGalleryTileFit
+    {
+        get => _booruGalleryTileFit;
+        set => _booruGalleryTileFit = Desktop.Booru.BooruTilePreferences.ParseFit(value).ToString();
+    }
+    private string _booruGalleryTileInfo = "Hover";
+    [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+    public string BooruGalleryTileInfo
+    {
+        get => _booruGalleryTileInfo;
+        set => _booruGalleryTileInfo = Desktop.Booru.BooruTilePreferences.ParseInfo(value).ToString();
+    }
+
+    public BooruDetailSectionPreferences? BooruDetailSections { get; set; }
+
+    internal BooruDetailSectionPreferences EffectiveBooruDetailSections
+    {
+        get
+        {
+            if (BooruDetailSections is { } saved) return saved;
+            BooruDetailSectionChoices legacy = new(BooruMediaInfoExpanded ? true : null, BooruSourceTagsExpanded ? null : false);
+            return new() { List = legacy, Grid = legacy, Gallery = legacy };
+        }
+    }
+
     private void ValidateBooruGalleryLimits()
     {
         if (BooruVideoAutoplayMaxMiB is < BooruVideoAutoplayMaxMiBMinimum or > BooruVideoAutoplayMaxMiBMaximum)
@@ -83,6 +125,10 @@ public partial class Config
         BooruGalleryDockHeight = source.BooruGalleryDockHeight;
         BooruGalleryDockOpen = source.BooruGalleryDockOpen;
         BooruGalleryDockView = source.BooruGalleryDockView;
+        BooruGalleryTileSize = source.BooruGalleryTileSize;
+        BooruGalleryTileFit = source.BooruGalleryTileFit;
+        BooruGalleryTileInfo = source.BooruGalleryTileInfo;
+        BooruDetailSections = source.BooruDetailSections;
         BooruGalleryMaximumPixels = source.BooruGalleryMaximumPixels;
         BooruGalleryMaximumWidth = source.BooruGalleryMaximumWidth;
         BooruGalleryTimeoutSeconds = source.BooruGalleryTimeoutSeconds;

@@ -12,7 +12,6 @@ namespace MeowChan.Desktop;
 internal sealed partial class ReaderMediaSidebar
 {
     private MediaTagDock? _tagDock;
-    private bool? _tagDockChoice;
     private bool _inlinePlanQueued;
     private bool _tagDockPlanWritable;
     private readonly Grid _horizontalMediaTagHost = new();
@@ -30,6 +29,19 @@ internal sealed partial class ReaderMediaSidebar
             ShortcutsHint = () => (_bottomTagSlot.Content as QuickTagSurface)?.MediaDockShortcuts
         };
         _tagDock.Localize();
+        ContextMenu reset = new();
+        reset.Opening += (_, _) =>
+        {
+            reset.Items.Clear();
+            MenuItem automatic = new() { Header = Texts.T(MediaInfoSections.AutomaticKey) };
+            automatic.Click += (_, _) =>
+            {
+                SaveTagDockChoice(null);
+                _sectionLayout?.ResetTagDockFit();
+            };
+            reset.Items.Add(automatic);
+        };
+        _tagDock.Header.ContextMenu = reset;
     }
 
     internal void RefreshTagDockLayout()
@@ -46,9 +58,8 @@ internal sealed partial class ReaderMediaSidebar
     private void AttachSideTagDock(MediaStageLayout stage)
     {
         if (_tagDock == null) return;
-        stage.AttachTagDock(_tagDock, () => TagDockPreferences, () => _tagDockChoice,
-            () => _tagDockPlanWritable && CanExposeStageSections && _cancelTagEditor == null, OnTagDockPlan,
-            inlineWhenRoomAllows: _keepInlineEditor);
+        stage.AttachTagDock(_tagDock, () => TagDockPreferences, () => _sectionPreferences.TagDockExpanded,
+            () => _tagDockPlanWritable && CanExposeStageSections && _cancelTagEditor == null, OnTagDockPlan);
         MoveTagDockContents();
     }
 
@@ -80,7 +91,7 @@ internal sealed partial class ReaderMediaSidebar
         if (!AutoTagDockAvailable() || _sectionLayout?.CanOpenTagDock != true
             && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin)) return false;
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
-        _tagDockChoice = true;
+        SaveTagDockChoice(true);
         if (_sections is { SideInfoVisible: true, SideAutomatic: false }) _sections.SelectSideTags();
         _inlineFocusRequested = true;
         _tagDock!.SetExpanded(true);
@@ -136,10 +147,10 @@ internal sealed partial class ReaderMediaSidebar
         }, DispatcherPriority.Loaded);
     }
 
-    private void CloseSideTagDock()
+    private void CloseSideTagDock(bool remember = true)
     {
         if (_tagDock == null) return;
-        _tagDockChoice = false;
+        if (remember) SaveTagDockChoice(false);
         if (_sections is { SideInfoVisible: true, SideAutomatic: false, OpenSection: MediaInfoSectionKind.Tags })
             _sections.SelectSideTags(open: false);
         _inlineFocusRequested = false;
@@ -149,6 +160,13 @@ internal sealed partial class ReaderMediaSidebar
         _tagDock.SetExpanded(false);
         _sectionLayout?.InvalidateMeasure();
         if (within && focus?.IsEffectivelyVisible == true && focus.IsEffectivelyEnabled) focus.Focus(WorkspaceFocusInput.Current);
+    }
+
+    private void SaveTagDockChoice(bool? choice)
+    {
+        if (_sectionPreferences.TagDockExpanded == choice) return;
+        _sectionPreferences = _sectionPreferences with { TagDockExpanded = choice };
+        _saveSections?.Invoke(_sectionPreferences);
     }
 
     private void OnTagDockPlan(double _)
@@ -161,9 +179,7 @@ internal sealed partial class ReaderMediaSidebar
             if (!SideTagDockActive) return;
             if (_bottomTagSlot.Content is QuickTagSurface editor)
             {
-                double extra = Math.Max(0, _sectionLayout!.TagDockEditorRoom - TagDockPreferences.InlineHeight);
-                editor.InlineSuggestionRows = Math.Min(TagDockPreferences.SuggestionRows,
-                    1 + (int)(extra / QuickTagSurface.SuggestionRowHeight));
+                editor.InlineSuggestionRows = TagDockPreferences.SuggestionRows;
             }
             UpdateBottomTags();
             _buildReadOnlyTags = null;

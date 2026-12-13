@@ -1,6 +1,11 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
@@ -24,7 +29,7 @@ public sealed class MediaTagDockTests
             MediaTagDock dock = new();
             MediaStageLayout stage = new(picture, bar, sections) { PictureAspect = () => 2, Obscured = false };
             bool? choice = null;
-            stage.AttachTagDock(dock, () => new(), () => choice, () => true, _ => { });
+            stage.AttachTagDock(dock, () => new() { InlineHeight = 88 }, () => choice, () => true, _ => { });
             double outerWidth = width + 2 * Desktop.WorkspaceMetrics.SectionInset;
             double imageHeight = Math.Ceiling(outerWidth / 2);
             double header = dock.MeasureHeader(outerWidth);
@@ -32,7 +37,8 @@ public sealed class MediaTagDockTests
             stage.Measure(bounds);
             stage.Arrange(new Rect(bounds));
             Assert.Equal(expected, dock.Expanded);
-            Assert.Equal(imageHeight, picture.Bounds.Height);
+            Assert.True(picture.Bounds.Height >= MediaTagDockPreferences.MinimumStageDefault);
+            Assert.Equal(bounds.Height, dock.Bounds.Bottom);
             Assert.True(bar.Bounds.Bottom <= dock.Bounds.Top);
             choice = false;
             stage.InvalidateMeasure();
@@ -43,6 +49,50 @@ public sealed class MediaTagDockTests
             Assert.False(dock.IsVisible);
             Assert.False(stage.CanOpenTagDock);
         });
+
+    [Fact]
+    public void DisclosureTogglesTwiceAndTheHeaderStaysBelowTheEditor() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaTagDock dock = new() { IsVisible = true };
+            dock.EditorHost.Children.Add(new Border { Height = 90 });
+            dock.Requested = dock.SetExpanded;
+            dock.Header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dock.Expanded);
+            dock.Measure(new Size(330, 200));
+            dock.Arrange(new Rect(dock.DesiredSize));
+            Control head = (Control)dock.Header.Parent!.Parent!;
+            Assert.Equal(dock.Bounds.Height, head.Bounds.Bottom);
+            Assert.True(dock.Children[0].Bounds.Bottom <= head.Bounds.Top);
+            dock.Header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(dock.Expanded);
+
+            IExpandCollapseProvider peer = Assert.IsAssignableFrom<IExpandCollapseProvider>(
+                ControlAutomationPeer.CreatePeerForElement(dock.Header));
+            peer.Expand();
+            Assert.True(dock.Expanded);
+            dock.Header.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            Assert.False(dock.Expanded);
+            dock.Header.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            Assert.True(dock.Expanded);
+            dock.Header.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(dock.Expanded);
+        });
+
+    [Fact]
+    public void ManualTagDockChoiceRoundTripsPerSurfaceAndResetsToAutomatic()
+    {
+        Config original = new()
+        {
+            MediaSections = new() { TagDockExpanded = false },
+            TaggingSections = new() { TagDockExpanded = true }
+        };
+        Config read = JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(original))!;
+        Assert.False(read.MediaSections.TagDockExpanded);
+        Assert.True(read.TaggingSections.TagDockExpanded);
+        Assert.Null(read.MediaSections.RestoreAutomatic().TagDockExpanded);
+    }
 
     [Fact]
     public void ProfileAppliesDefaultsAndClampsTagDockLimits()

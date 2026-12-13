@@ -70,12 +70,12 @@ internal sealed class MediaTagDock : Panel
         AutomationProperties.SetAutomationId(Header, Header.Name);
         Header.Content = _caption;
         Header.IsChecked = false;
-        Header.Click += (_, _) => Requested?.Invoke(Header.IsChecked == true);
+        Header.Click += (_, _) => Request(!Expanded);
         Header.KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Escape)
                 || e.Key == Key.Escape && !Expanded) return;
-            Requested?.Invoke(e.Key == Key.Right);
+            Request(e.Key == Key.Right);
             e.Handled = true;
         };
         _summaryViewport = new ScrollViewer
@@ -100,7 +100,19 @@ internal sealed class MediaTagDock : Panel
         ScrollViewer.SetIsScrollChainingEnabled(_editor, false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E1");
         _top[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong");
-        Children.AddRange([_head, _rule, _editor, _top]);
+        Children.AddRange([_editor, _rule, _head, _top]);
+    }
+
+    private void Request(bool expanded)
+    {
+        Header.IsChecked = Expanded;
+        Requested?.Invoke(expanded);
+    }
+
+    internal double MeasureExpanded(double width)
+    {
+        _editor.Measure(new Size(width, double.PositiveInfinity));
+        return MeasureHeader(width) + 1 + _editor.DesiredSize.Height;
     }
 
     internal void Present(IReadOnlyList<string>? tags, string? blocked, bool exposed, int previewRows = 2)
@@ -177,11 +189,11 @@ internal sealed class MediaTagDock : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        _head.Arrange(new Rect(0, 0, finalSize.Width, HeaderHeight));
-        double rule = _rule.DesiredSize.Height;
-        _rule.Arrange(new Rect(0, HeaderHeight, finalSize.Width, rule));
-        double start = HeaderHeight + rule;
-        _editor.Arrange(new Rect(0, start, finalSize.Width, Math.Max(0, finalSize.Height - start)));
+        double head = Math.Max(0, finalSize.Height - HeaderHeight);
+        double editor = Math.Max(0, head - _rule.DesiredSize.Height);
+        _editor.Arrange(new Rect(0, 0, finalSize.Width, editor));
+        _rule.Arrange(new Rect(0, editor, finalSize.Width, _rule.DesiredSize.Height));
+        _head.Arrange(new Rect(0, head, finalSize.Width, HeaderHeight));
         _top.Arrange(new Rect(0, 0, finalSize.Width, 1));
         return finalSize;
     }

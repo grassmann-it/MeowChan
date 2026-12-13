@@ -342,13 +342,29 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || MediaSidebarSettings?.CurrentConfig() is not { } config) return;
         if (_savingSidebarSections > 0) return;
-        _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
-        _mediaSidebar.SetTagsOpen(config.BooruSourceTagsExpanded);
+        ApplySidebarSectionPreferences(config);
     }
 
-    private void SaveSidebarSection(bool info, bool expanded)
+    private BooruDetailSectionChoices SectionChoices(BooruDetailSectionPreferences preferences) => _resultView switch
     {
-        if (_closed || MediaSidebarSettings is not { } host) return;
+        BooruResultView.Gallery => preferences.Gallery,
+        BooruResultView.Grid => preferences.Grid,
+        _ => preferences.List
+    };
+
+    private void ApplySidebarSectionPreferences(Config config) =>
+        _mediaSidebar.ConfigureSectionChoices(SectionChoices(config.EffectiveBooruDetailSections), config.TagDock.MinimumStage);
+
+    private void SaveSidebarSection(bool? info, bool expanded)
+    {
+        if (_closed) return;
+        Config? current = MediaSidebarSettings?.CurrentConfig() ?? _listProfile;
+        if (current == null) return;
+        BooruResultView view = _resultView;
+        BooruDetailSectionChoices choices = SectionChoices(current.EffectiveBooruDetailSections);
+        choices = info switch { true => choices with { Info = expanded }, false => choices with { Tags = expanded }, null => new() };
+        _mediaSidebar.ConfigureSectionChoices(choices, current.TagDock.MinimumStage);
+        if (MediaSidebarSettings is not { } host) return;
         _savingSidebarSections++;
         OpenActions.Start(async () =>
         {
@@ -356,8 +372,22 @@ internal sealed partial class BooruWorkbenchView
             {
                 await host.SaveAsync(config =>
                 {
-                    if (info) config.BooruMediaInfoExpanded = expanded;
-                    else config.BooruSourceTagsExpanded = expanded;
+                    BooruDetailSectionPreferences existing = config.EffectiveBooruDetailSections;
+                    BooruDetailSectionChoices saved = view switch
+                    {
+                        BooruResultView.Gallery => existing.Gallery,
+                        BooruResultView.Grid => existing.Grid,
+                        _ => existing.List
+                    };
+                    saved = info switch { true => saved with { Info = expanded }, false => saved with { Tags = expanded }, null => new() };
+                    config.BooruDetailSections = view switch
+                    {
+                        BooruResultView.Gallery => existing with { Gallery = saved },
+                        BooruResultView.Grid => existing with { Grid = saved },
+                        _ => existing with { List = saved }
+                    };
+                    if (info == true) config.BooruMediaInfoExpanded = expanded;
+                    if (info == false) config.BooruSourceTagsExpanded = expanded;
                 });
             }
             finally
@@ -389,6 +419,7 @@ internal sealed partial class BooruWorkbenchView
             if (!_mediaSidebar.IsEffectivelyVisible) return;
             e.Handled = true;
             _mediaSidebar.SetTagsOpen(true);
+            SaveSidebarSection(info: false, expanded: true);
             RenderMediaSidebar(_model.Search.View);
             _mediaSidebar.TagsHeader.BringIntoView();
             _mediaSidebar.TagsHeader.Focus(NavigationMethod.Tab);
@@ -727,7 +758,7 @@ internal sealed partial class BooruWorkbenchView
         }
         if (gallery) RefreshSidebarStage();
         // Build chips only for a visible, open source tags section.
-        if (!_mediaSidebar.ShowsSourceTagContent)
+        if (!_mediaSidebar.NeedsSourceTagContent)
         {
             if (_sidebarTagContent is not null || _sidebarTagMenus.Count > 0)
             {
@@ -764,7 +795,11 @@ internal sealed partial class BooruWorkbenchView
         }
         _galleryHitsDock.IsVisible = visible;
         if (_savingGalleryDock == 0 && (MediaSidebarSettings?.CurrentConfig() ?? _listProfile) is { } config)
+        {
             _galleryDockPreferences = (config.BooruGalleryDockHeight, config.BooruGalleryDockOpen, config.BooruGalleryDockView);
+            _galleryHitsDock.ConfigureTiles(MediaTileSizes.Parse(config.BooruGalleryTileSize),
+                BooruTilePreferences.ParseFit(config.BooruGalleryTileFit), BooruTilePreferences.ParseInfo(config.BooruGalleryTileInfo));
+        }
         FitGalleryDock();
         if (visible) _galleryHitsDock.Present(view, _gallery.CurrentPostId ?? _cursorPostId);
     }
@@ -1319,8 +1354,8 @@ internal sealed partial class BooruWorkbenchView
                 .OrderBy(item => item.State == BooruTagDraftState.Absent).ToArray();
             if (tags.Length == 0) continue;
             int total = row.Post.Tags.Count(tag => tag.Category == category);
-            string label = category == BooruTagCategory.Unknown ? "Other" : category.ToString();
             string accessibleCategory = Texts.T("booru.ui.tagCategory." + category);
+            string label = accessibleCategory;
             string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
             Border dot = new()
             {
@@ -1425,7 +1460,8 @@ internal sealed partial class BooruWorkbenchView
                 || (category == BooruTagCategory.Unknown && !untyped);
             groups.AddGroup(metadata, heading, chips);
         }
-        if (BooruMediaSidebar.CreateDetailRating(row.Post) is { } rating)
+        bool hasGeneral = states.Any(item => item.Tag.Category == BooruTagCategory.General);
+        if ((!hasGeneral || row.Post.Rating != BooruRating.General) && BooruMediaSidebar.CreateDetailRating(row.Post) is { } rating)
             groups.AddGroup(metadata: true, rating, []);
         if (states.Length == 0)
             groups.AddHint(new TextBlock

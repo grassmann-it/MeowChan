@@ -107,7 +107,7 @@ public partial class ArchivePage
 
         ArchiveThreadSummary summary = projection.Thread.Summary;
         ThreadInfoSurface surface = new(daysOnly, Texts.T(daysOnly ? "readerThreadInfo.openDay" : "readerThreadInfo.open"),
-            IdentityLine(summary.Id), summary.SourceState);
+            IdentityLine(summary.Id), summary.SourceState, ReaderDayCalendarWidthPreference);
         var flyout = new Flyout
         {
             Placement = PlacementMode.BottomEdgeAlignedLeft,
@@ -264,6 +264,8 @@ public partial class ArchivePage
         ];
     }
 
+    internal int ReaderDayCalendarWidthPreference { get; set; } = Config.ReaderDayCalendarWidthDefault;
+
     private sealed class ThreadInfoSurface : StackPanel
     {
         private const double Inset = WorkspaceMetrics.SectionInset;
@@ -276,11 +278,11 @@ public partial class ArchivePage
         private Control[] _views = [];
         private Button[] _actions = [];
 
-        internal ThreadInfoSurface(bool daysOnly, string title, string identity, ThreadSourceState state)
+        internal ThreadInfoSurface(bool daysOnly, string title, string identity, ThreadSourceState state, int calendarWidth)
         {
             _daysOnly = daysOnly;
-            MinWidth = 360;
-            Width = daysOnly ? 380 : 436;
+            MinWidth = daysOnly ? Config.ReaderDayCalendarWidthMinimum : 360;
+            Width = daysOnly ? calendarWidth : 436;
             Spacing = 0;
             AutomationProperties.SetName(this, title);
             AutomationProperties.SetAutomationId(this, "ReaderThreadInfo");
@@ -288,14 +290,18 @@ public partial class ArchivePage
             _close.Click += (_, _) => CloseRequested?.Invoke();
 
             TextBlock titleText = new() { Text = title };
-            HeaderBar header = OverlayFrame.Header(titleText, _close, Texts.T("action.close"));
-            header.Margin = new Thickness(Inset, Inset, Inset, WorkspaceMetrics.Space4);
-            Children.Add(header);
+            Thickness headerMargin = new(Inset, Inset, Inset, WorkspaceMetrics.Space4);
+            if (!daysOnly)
+            {
+                HeaderBar header = OverlayFrame.Header(titleText, _close, Texts.T("action.close"));
+                header.Margin = headerMargin;
+                Children.Add(header);
+            }
 
             StackPanel meta = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
                 Margin = new Thickness(Inset, 0, Inset, WorkspaceMetrics.Space8) };
             meta.Children.Add(new TextBlock { Text = identity, Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap });
             Border badge = WorkspaceChips.MarkReadOnly(WorkspaceChips.CreateBadge("ReaderThreadInfoState", Texts.T(state switch
             {
                 ThreadSourceState.Archived => "readerThreadInfo.state.archived",
@@ -309,7 +315,24 @@ public partial class ArchivePage
                 _ => ChipTone.Success
             });
             meta.Children.Add(badge);
-            Children.Add(meta);
+            if (daysOnly)
+            {
+                titleText.Classes.Add("section-title");
+                titleText.VerticalAlignment = VerticalAlignment.Center;
+                meta.Margin = default;
+                Grid caption = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+                Control source = meta.Children[0];
+                meta.Children.Clear();
+                Grid.SetColumn(source, 1);
+                Grid.SetColumn(badge, 2);
+                badge.VerticalAlignment = VerticalAlignment.Center;
+                caption.Children.AddRange([titleText, source, badge]);
+                HeaderBar compactHeader = HeaderBar.Create(null, caption, _close);
+                OverlayFrame.MakeClose(_close, Texts.T("action.close"));
+                compactHeader.Margin = headerMargin;
+                Children.Add(compactHeader);
+            }
+            else Children.Add(meta);
 
             if (!daysOnly)
             {

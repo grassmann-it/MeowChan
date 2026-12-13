@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Globalization;
+using Avalonia.Automation;
+using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -14,6 +17,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
@@ -27,11 +31,24 @@ public partial class ArchivePage
     internal const double ThreadStripHeightMinimum = Config.ArchiveThreadStripHeightMinimum;
     internal const double ThreadStripHeightMaximum = Config.ArchiveThreadStripHeightMaximum;
     internal const double ThreadStripMinimumPageWidth = 720;
-    private const double ThreadStripToolsWidth = 8 * WorkspaceMetrics.InputHeight;
-    private const double ThreadStripTextWidth = 200, ThreadStripReaderMinimum = 240, ThreadStripFilterWidth = 560;
+    private const double ThreadStripCompactBelow = 1160;
+    private const double ThreadStripReaderMinimum = 240, ThreadStripFilterWidth = 560;
+    private const double ThreadStripGap = 8;
     // One target at each display scale for every strip height. A 2:1 original can still fill the tallest slot.
     private const int ThreadStripThumbnail = (int)(2 * (ThreadStripHeightMaximum - 2 * WorkspaceMetrics.Space8));
-    private const double ThreadStripWheelStep = 64;
+    private const int ThreadStripWheelThreshold = 3;
+    private readonly Button _stripPrevious = new(), _stripNext = new(), _stripPage = new(), _stripSearch = new(), _stripSort = new();
+    private readonly TextBlock _stripTotal = new() { Classes = { "workspace-meta", "tnum" }, TextAlignment = TextAlignment.Right };
+    private readonly TextBlock _stripRange = new() { Classes = { "workspace-meta", "tnum" }, TextAlignment = TextAlignment.Right };
+    private StackPanel? _stripPager;
+    private Grid? _stripFilterRow;
+    private readonly Grid _stripCompactTools = new() { ColumnDefinitions = new("32,32"), RowDefinitions = new("32,32"), ColumnSpacing = 4, RowSpacing = 8, IsVisible = false };
+    private Flyout? _stripSearchFlyout;
+    private int _stripPageSize;
+    private double _stripCardWidth, _stripWheel;
+    private long _stripWheelAt;
+    private bool _stripCompact;
+    internal int ThreadStripCardMinWidthPreference { get; set; } = Config.ArchiveThreadStripCardMinWidthDefault;
 
     private ThreadListEdge? _threadListStrip;
     private bool _threadStripApplied;
@@ -56,7 +73,12 @@ public partial class ArchivePage
         if (ArchiveResultsSurface.Child is Grid results) results.ColumnDefinitions = new ColumnDefinitions("*,0");
         ArchiveThreads.Styles.Add(new Style(s => s.OfType<ListBox>().Class("thread-strip").Descendant().OfType<ListBoxItem>())
         {
-            Setters = { new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch) }
+            Setters =
+            {
+                new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
+                new Setter(TemplatedControl.PaddingProperty, new Thickness(0)),
+                new Setter(MarginProperty, new Thickness(0))
+            }
         });
         _threadListRowSpacing = ArchiveListPane.RowSpacing;
         PanelResizeGrip grip = _threadStripGrip = new PanelResizeGrip
@@ -77,16 +99,311 @@ public partial class ArchivePage
             ArchiveThreads.ItemTemplate = _threadStripTemplate;
         };
         grip.KeyUp += (_, _) => CommitThreadStripHeight();
-        // Mouse wheel and trackpad move the strip sideways; a horizontal trackpad swipe keeps its own direction.
-        ArchiveThreads.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        InitializeThreadStripControls();
+        ArchiveListPane.SizeChanged += (_, e) =>
         {
-            if (!_threadStripApplied || ArchiveThreads.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } scroll) return;
-            double delta = Math.Abs(e.Delta.Y) >= Math.Abs(e.Delta.X) ? e.Delta.Y : e.Delta.X;
-            if (delta == 0) return;
-            double maximum = Math.Max(0, scroll.Extent.Width - scroll.Viewport.Width);
-            scroll.Offset = new Vector(Math.Clamp(scroll.Offset.X - delta * ThreadStripWheelStep, 0, maximum), scroll.Offset.Y);
-            e.Handled = true;
+            if (_threadStripApplied && e.WidthChanged) FitThreadStrip(e.NewSize.Width);
+        };
+        ArchiveThreads.AddHandler(PointerWheelChangedEvent, ThreadStripWheel, RoutingStrategies.Tunnel);
+        ArchiveResultsFooter.AddHandler(PointerWheelChangedEvent, ThreadStripWheel, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, ThreadStripKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    private void InitializeThreadStripControls()
+    {
+        Grid pageButtons = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 2,
+            Children = { _stripPrevious, _stripPage, _stripNext } };
+        Grid.SetColumn(_stripPage, 1);
+        Grid.SetColumn(_stripNext, 2);
+        _stripPage.MinWidth = 52;
+        _stripPage.Height = 32;
+        _stripPage.Padding = new Thickness(4, 0);
+        _stripPage.Classes.Add("tnum");
+        _stripPage.Flyout = CreateThreadPageJump();
+        foreach (Button button in new[] { _stripPrevious, _stripNext })
+        {
+            button.Width = 22;
+            button.MinWidth = 0;
+            button.Height = 32;
+        }
+        WireArrow(_stripPrevious, -1);
+        WireArrow(_stripNext, 1);
+        void WireArrow(Button button, int direction)
+        {
+            bool shift = false;
+            button.AddHandler(PointerPressedEvent, (_, e) => shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+            button.AddHandler(KeyDownEvent, (_, e) => shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+            button.Click += (_, _) =>
+            {
+                StepStripPage(direction * (shift ? 5 : 1));
+                shift = false;
+            };
+        }
+        _stripPager = new StackPanel { IsVisible = false, Spacing = WorkspaceMetrics.Space4,
+            Children = { pageButtons, _stripTotal, _stripRange } };
+        ArchiveResultsFooter.Children.Insert(0, _stripPager);
+
+        if (ArchiveFilters.Parent is Grid filterRow)
+        {
+            filterRow.ColumnSpacing = 4;
+            _stripFilterRow = filterRow;
+            filterRow.ColumnDefinitions.Insert(1, new ColumnDefinition(GridLength.Auto));
+            Grid.SetColumn(ArchiveListLoadingStatus, 2);
+            Grid.SetColumn(ArchivePageMenu, 3);
+            Grid.SetColumn(_stripSort, 1);
+            filterRow.Children.Add(_stripSort);
+        }
+        _stripSort.IsVisible = false;
+        _stripSort.Click += (_, _) =>
+        {
+            ContextMenu menu = new();
+            for (int i = 0; i < ArchiveSort.ItemCount; i++)
+            {
+                int index = i;
+                MenuItem item = new() { Header = ArchiveSort.Items[i], ToggleType = MenuItemToggleType.Radio,
+                    IsChecked = ArchiveSort.SelectedIndex == i };
+                item.Click += (_, _) =>
+                {
+                    ArchiveSort.SelectedIndex = index;
+                    OnFilterApplyClick(item, new RoutedEventArgs(MenuItem.ClickEvent));
+                };
+                menu.Items.Add(item);
+            }
+            menu.Open(_stripSort);
+        };
+        _stripSearch.IsVisible = false;
+        _stripSearchFlyout = new Flyout { Placement = PlacementMode.TopEdgeAlignedLeft };
+        _stripSearch.Flyout = _stripSearchFlyout;
+        _stripSearchFlyout.Opened += (_, _) => ArchiveScopedBox.Focus();
+        ArchiveSearchRow.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!_stripCompact || e.Key != Key.Enter) return;
+            Dispatcher.UIThread.Post(() => _stripSearchFlyout.Hide(), DispatcherPriority.Background);
         }, RoutingStrategies.Tunnel);
+        SearchArchiveButton.Click += (_, _) =>
+        {
+            if (_stripCompact) _stripSearchFlyout.Hide();
+        };
+        if (ArchiveSearchRow.Parent is Grid header)
+        {
+            header.Children.Add(_stripCompactTools);
+            _stripCompactTools.Children.Add(_stripSearch);
+        }
+        foreach (Button button in new[] { _stripSearch, _stripSort, ArchivePageMenu })
+        {
+            button.Width = 32;
+            button.MinWidth = 0;
+            button.Height = 32;
+            button.Padding = default;
+        }
+    }
+
+    private Flyout CreateThreadPageJump()
+    {
+        TextBox input = new() { MinWidth = 0, Width = 60 };
+        TextBlock range = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
+        Button go = new() { Classes = { "primary" } };
+        Button first = new() { Content = "1" }, last = new();
+        Flyout flyout = new()
+        {
+            Placement = PlacementMode.TopEdgeAlignedRight,
+            Content = new StackPanel { Spacing = WorkspaceMetrics.Space8,
+                Children = { range, new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
+                    Children = { input, go, first, last } } } }
+        };
+        void Navigate(int page)
+        {
+            flyout.Hide();
+            OpenActions.Start(() => NavigateResultsPage(Math.Clamp(page, 1, Math.Max(1, ResultsPageCount(_listTotal, _archivePageSize)))),
+                "archive.pageAction");
+        }
+        void Submit()
+        {
+            if (int.TryParse(input.Text, NumberStyles.Integer, Texts.Culture, out int page)) Navigate(page);
+            else input.SelectAll();
+        }
+        flyout.Opened += (_, _) =>
+        {
+            int pages = Math.Max(1, ResultsPageCount(_listTotal, _archivePageSize));
+            range.Text = Texts.T("archive.strip.jump") + $" · 1–{pages:N0}";
+            go.Content = Texts.T("archive.strip.jump");
+            last.Content = pages.ToString(Texts.Culture);
+            input.Text = (_listOffset / _archivePageSize + 1).ToString(Texts.Culture);
+            AutomationProperties.SetName(input, Texts.T("archive.strip.jump"));
+            input.Focus();
+            input.SelectAll();
+        };
+        input.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            Submit();
+        };
+        go.Click += (_, _) => Submit();
+        first.Click += (_, _) => Navigate(1);
+        last.Click += (_, _) => Navigate(ResultsPageCount(_listTotal, _archivePageSize));
+        return flyout;
+    }
+
+    private void StepStripPage(int delta)
+    {
+        int page = _listOffset / _archivePageSize + 1;
+        OpenActions.Start(() => NavigateResultsPage(Math.Clamp(page + delta, 1, Math.Max(1, ResultsPageCount(_listTotal, _archivePageSize)))),
+            "archive.pageAction");
+    }
+
+    private void ThreadStripWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!_threadStripApplied || _busy) return;
+        double delta = Math.Abs(e.Delta.Y) >= Math.Abs(e.Delta.X) ? e.Delta.Y : e.Delta.X;
+        if (delta == 0) return;
+        long now = Environment.TickCount64;
+        if (now - _stripWheelAt > 600 || _stripWheel != 0 && Math.Sign(_stripWheel) != Math.Sign(delta)) _stripWheel = 0;
+        _stripWheelAt = now;
+        _stripWheel += delta;
+        if (ReferenceEquals(sender, ArchiveResultsFooter) || e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+            || e.KeyModifiers.HasFlag(KeyModifiers.Shift) || Math.Abs(_stripWheel) >= ThreadStripWheelThreshold)
+        {
+            _stripWheel = 0;
+            StepStripPage(-Math.Sign(delta));
+        }
+        e.Handled = true;
+    }
+
+    private void ThreadStripKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!_threadStripApplied || e.Handled || _busy || ShortcutService.IsCapturing) return;
+        bool inCards = ArchiveThreads.IsKeyboardFocusWithin;
+        bool cmd = e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
+        int direction = e.Key is Key.PageUp or Key.Left ? -1 : 1;
+        if (cmd && e.Key == Key.G && (inCards || ArchiveResultsFooter.IsKeyboardFocusWithin))
+            _stripPage.Flyout!.ShowAt(_stripPage);
+        else if (cmd && e.Key == Key.F && _stripCompact && !ReaderOwnsArchiveFind())
+            _stripSearchFlyout!.ShowAt(_stripSearch);
+        else if (e.Key is Key.PageUp or Key.PageDown && (inCards || e.KeyModifiers == KeyModifiers.Alt))
+            StepStripPage(direction);
+        else if (inCards && cmd && e.Key is Key.Home or Key.End)
+            OpenActions.Start(() => NavigateResultsPage(e.Key == Key.Home ? 1 : ResultsPageCount(_listTotal, _archivePageSize)), "archive.pageAction");
+        else if (inCards && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Left or Key.Right
+            && ArchiveThreads.SelectedIndex + direction is int next && (next < 0 || next >= ArchiveThreads.ItemCount))
+            StepStripPage(direction);
+        else return;
+        e.Handled = true;
+    }
+
+    private bool ReaderOwnsArchiveFind() => ArchiveReaderPane.IsKeyboardFocusWithin;
+
+    internal static (int Count, double CardWidth) ThreadStripMetrics(double width, int minimum)
+    {
+        bool compact = width < ThreadStripCompactBelow - 24;
+        double cardSpace = Math.Max(0, width - (compact ? 68 + 105 : 180 + 109) - 2 * ThreadStripGap);
+        // The 960-DIP layout has 747 DIP available, within one DIP of three nominal 244-DIP cards.
+        int count = Math.Max(1, (int)Math.Floor((cardSpace + ThreadStripGap + 1) / (minimum + ThreadStripGap)));
+        return (count, (cardSpace - (count - 1) * ThreadStripGap) / count);
+    }
+
+    private void FitThreadStrip(double width)
+    {
+        if (width <= 0) return;
+        bool compact = width < ThreadStripCompactBelow - 24;
+        SetCompactStripTools(compact);
+        ArchiveListPane.ColumnDefinitions[0].Width = new GridLength(compact ? 68 : 180);
+        ArchiveResultsBar.Width = compact ? 105 : 109;
+        ArchiveResultsBar.Padding = new Thickness(4, 2, 0, 2);
+        ArchiveFilters.LabelVisible = !compact;
+        _stripSort.IsVisible = true;
+        // Keep a single list and its existing keyboard, selection and thumbnail behavior.
+        var (count, cardWidth) = ThreadStripMetrics(width, ThreadStripCardMinWidthPreference);
+        bool pageChanged = count != _stripPageSize;
+        _stripPageSize = count;
+        if (Math.Abs(_stripCardWidth - cardWidth) > 0.1)
+        {
+            _stripCardWidth = cardWidth - ThreadStripGap / count;
+            foreach (ThreadStripCard card in ArchiveThreads.GetVisualDescendants().OfType<ThreadStripCard>())
+                card.Width = cardWidth - ThreadStripGap / count;
+        }
+        if (pageChanged) QueueThreadStripPageResize();
+        LocalizeThreadStripControls();
+    }
+
+    private void SetCompactStripTools(bool compact)
+    {
+        if (_stripCompact == compact || _stripFilterRow is not { } tools) return;
+        _stripCompact = compact;
+        _stripCompactTools.IsVisible = _stripSearch.IsVisible = compact;
+        tools.IsVisible = !compact;
+        if (compact)
+        {
+            ((Grid)ArchiveSearchRow.Parent!).Children.Remove(ArchiveSearchRow);
+            ArchiveSearchRow.Width = 260;
+            _stripSearchFlyout!.Content = ArchiveSearchRow;
+        }
+        else
+        {
+            _stripSearchFlyout!.Hide();
+            _stripSearchFlyout.Content = null;
+            ArchiveSearchRow.ClearValue(WidthProperty);
+            ArchiveThreadListHeader.Children.Insert(0, ArchiveSearchRow);
+        }
+
+        Grid host = compact ? _stripCompactTools : tools;
+        MoveTool(ArchiveFilters, 0, compact ? 1 : 0);
+        MoveTool(_stripSort, compact ? 1 : 0, compact ? 0 : 1);
+        MoveTool(ArchivePageMenu, compact ? 1 : 0, compact ? 1 : 3);
+        ArchiveFilters.Width = compact ? 32 : double.NaN;
+        ArchiveFilters.MinWidth = 0;
+        ArchiveFilters.Padding = compact ? default : new Thickness(6, 0);
+
+        void MoveTool(Control button, int row, int column)
+        {
+            ((Panel)button.Parent!).Children.Remove(button);
+            Grid.SetRow(button, row);
+            Grid.SetColumn(button, column);
+            host.Children.Add(button);
+        }
+    }
+
+    private bool _stripResizePending;
+    private void QueueThreadStripPageResize()
+    {
+        if (_stripResizePending) return;
+        _stripResizePending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _stripResizePending = false;
+            if (_busy || _ended || !CanRead || !_listLoaded || _appliedSearch == null || IsFilenameSearchOpen) return;
+            int aligned = AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize);
+            OpenActions.Start(() => LoadListAsync(new ListLoad(_appliedSearch, aligned, _appliedWork, ReloadShownThread: false)),
+                "archive.reader.reload-list");
+        }, DispatcherPriority.Background);
+    }
+
+    private void LocalizeThreadStripControls()
+    {
+        WorkspaceIcons.MakeSquare(_stripPrevious, WorkspaceIcons.ChevronLeft, Texts.T("archive.previous"));
+        WorkspaceIcons.MakeSquare(_stripNext, WorkspaceIcons.ChevronRight, Texts.T("archive.next"));
+        IconButtons.Apply(_stripSearch, "search", Texts.T("archive.search"));
+        IconButtons.Apply(_stripSort, "sliders", Texts.T("archive.strip.sort"));
+        AutomationProperties.SetName(_stripPage, Texts.T("archive.strip.jump"));
+        ToolTip.SetTip(_stripPage, Texts.T("archive.strip.jump"));
+    }
+
+    private void UpdateStripPager(bool ready)
+    {
+        if (_stripPager == null) return;
+        int pages = Math.Max(1, ResultsPageCount(_listTotal, _archivePageSize));
+        int page = Math.Clamp(_listOffset / _archivePageSize + 1, 1, pages);
+        _stripPager.IsVisible = _threadStripApplied && _listLoaded;
+        _stripPrevious.IsVisible = _stripNext.IsVisible = pages > 1;
+        _stripPrevious.IsEnabled = ready && page > 1;
+        _stripNext.IsEnabled = ready && page < pages;
+        _stripPage.IsEnabled = ready && pages > 1;
+        _stripPage.Content = $"{page:N0}/{pages:N0}";
+        _stripTotal.Text = _archiveSelectionIds.Count > 1
+            ? Texts.T("media.selection.count", _archiveSelectionIds.Count.ToString("N0", Texts.Culture))
+            : Texts.T("archive.strip.total", _listTotal);
+        _stripRange.Text = Texts.T("archive.itemRange", _listTotal == 0 ? 0 : _listOffset + 1,
+            Math.Min(_listTotal, _listOffset + _archivePageSize), _listTotal);
     }
 
     private void CommitThreadStripHeight()
@@ -183,7 +500,7 @@ public partial class ArchivePage
         ArchiveListPane.ColumnSpacing = WorkspaceMetrics.Space8;
         ArchiveListPane.RowDefinitions[0].Height = GridLength.Star;
         ArchiveListPane.RowDefinitions[1].Height = new GridLength(0);
-        ArchiveListPane.ColumnDefinitions[0].Width = new GridLength(ThreadStripToolsWidth);
+        ArchiveListPane.ColumnDefinitions[0].Width = new GridLength(180);
         ArchiveListPane.ColumnDefinitions[1].Width = GridLength.Star;
         ArchiveListPane.ZIndex = 5;
         ArchiveSearchPanelScroll.VerticalAlignment = VerticalAlignment.Center;
@@ -199,7 +516,7 @@ public partial class ArchivePage
             Grid.SetRow(ArchiveResultsBar, 0);
             Grid.SetColumn(ArchiveResultsBar, 1);
             ArchiveResultsBar.BorderThickness = new Thickness(1, 0, 0, 0);
-            ArchiveResultsBar.MaxWidth = 280;
+            ArchiveResultsBar.MaxWidth = 160;
             ArchiveResultsFooter.VerticalAlignment = VerticalAlignment.Center;
         }
         _threadListPanel ??= ArchiveThreads.ItemsPanel;
@@ -211,10 +528,21 @@ public partial class ArchivePage
         ScrollViewer.SetHorizontalScrollBarVisibility(ArchiveThreads, ScrollBarVisibility.Auto);
         ScrollViewer.SetVerticalScrollBarVisibility(ArchiveThreads, ScrollBarVisibility.Disabled);
         ArchiveThreads.Classes.Add("thread-strip");
+        FitThreadStrip(_threadStripHost?.Bounds.Width ?? ArchiveListPane.Bounds.Width);
+        UpdateSearchActions(CanRead && !_busy);
     }
 
     private void ExitThreadStripLayout()
     {
+        _threadStripApplied = false;
+        SetCompactStripTools(false);
+        ArchiveFilters.ClearValue(WidthProperty);
+        ArchiveFilters.ClearValue(MinWidthProperty);
+        ArchiveFilters.ClearValue(TemplatedControl.PaddingProperty);
+        ArchiveFilters.LabelVisible = true;
+        _stripSearch.IsVisible = _stripSort.IsVisible = false;
+        ArchiveResultsBar.ClearValue(WidthProperty);
+        ArchiveResultsBar.Padding = new Thickness(8, 4);
         ArchiveListPane.RowSpacing = _threadListRowSpacing;
         ArchiveListPane.ColumnSpacing = 0;
         ArchiveListPane.RowDefinitions[0].Height = GridLength.Auto;
@@ -245,6 +573,8 @@ public partial class ArchivePage
         ScrollViewer.SetHorizontalScrollBarVisibility(ArchiveThreads, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(ArchiveThreads, ScrollBarVisibility.Auto);
         ArchiveThreads.Classes.Remove("thread-strip");
+        QueueThreadStripPageResize();
+        UpdateSearchActions(CanRead && !_busy);
     }
 
     private void UpdateThreadStripSearchPlaceholders(bool inStrip)
@@ -256,7 +586,7 @@ public partial class ArchivePage
     }
 
     // One card: preview (blurred like the list's when privacy asks for it), title in at most two lines, source and board, posts, ♡.
-    private static Control CreateThreadStripCard()
+    private Control CreateThreadStripCard()
     {
         Border placeholder = new()
         {
@@ -294,20 +624,21 @@ public partial class ArchivePage
         {
             Spacing = WorkspaceMetrics.Space2, VerticalAlignment = VerticalAlignment.Center, Children = { title, identity, status }
         };
-        ArchiveThreadFavoriteButton favorite = new() { VerticalAlignment = VerticalAlignment.Top };
-        Grid.SetColumn(favorite, 1);
+        ArchiveThreadFavoriteButton favorite = new() { VerticalAlignment = VerticalAlignment.Top,
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4), Width = 22, Height = 22, MinWidth = 22, MinHeight = 22 };
         Grid details = new()
         {
-            Width = ThreadStripTextWidth, ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
-            Children = { text, favorite }
+            Margin = new Thickness(6, 0, 4, 0),
+            Children = { text }
         };
         Grid.SetColumn(details, 1);
         return new ThreadStripCard
         {
             Name = "ArchiveThreadStripCard", ClipToBounds = true,
-            ColumnDefinitions = new ColumnDefinitions("0,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.Space8),
-            Children = { placeholder, preview, details }
+            Width = _stripCardWidth > 0 ? _stripCardWidth : Config.ArchiveThreadStripCardMinWidthDefault,
+            ColumnDefinitions = new ColumnDefinitions("0,*"),
+            Margin = new Thickness(0, 7, ThreadStripGap, 13),
+            Children = { placeholder, preview, favorite, details }
         };
     }
 
@@ -317,7 +648,7 @@ public partial class ArchivePage
         {
             double height = double.IsFinite(availableSize.Height)
                 ? availableSize.Height : Config.ArchiveThreadStripHeightDefault - 2 * WorkspaceMetrics.Space8;
-            ColumnDefinitions[0].Width = new GridLength(height * ArchiveAttachmentView.ThreadStripPreviewAspect);
+            ColumnDefinitions[0].Width = new GridLength(Width >= 250 ? Math.Max(96, Math.Min(Width * 0.42, height * 4 / 3)) : 88);
             return base.MeasureOverride(availableSize);
         }
     }

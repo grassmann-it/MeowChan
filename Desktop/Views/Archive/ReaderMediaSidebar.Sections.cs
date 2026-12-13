@@ -69,8 +69,6 @@ internal sealed partial class ReaderMediaSidebar
         {
             section.ExpandedChanged = expanded =>
             {
-                if (_tagDock != null && expanded && !_sections.UsingAutomatic && !_isBottomDock)
-                    _tagDockChoice = false;
                 _sections.Select(section, expanded);
             };
             if (_allowAutomaticSections)
@@ -80,7 +78,7 @@ internal sealed partial class ReaderMediaSidebar
                 {
                     if (!CanConfigureAutomaticSections) { e.Cancel = true; return; }
                     menu.Items.Clear();
-                    menu.Items.Add(_sections.AutomaticMenuItem(() => CanConfigureAutomaticSections));
+                    menu.Items.Add(_sections.AutomaticMenuItem(() => CanConfigureAutomaticSections, () => SetAutomaticSections(true)));
                 };
                 section.Header.ContextMenu = menu;
             }
@@ -95,6 +93,8 @@ internal sealed partial class ReaderMediaSidebar
                 InfoVisible = _sections.UsesHorizontalPreference ? _sectionPreferences.InfoVisible : _sections.SideInfoVisible,
                 HorizontalInfoHidden = _sections.HorizontalInfoHidden,
                 OpenSection = _sections.OpenSection,
+                SectionOverrides = _sections.OverriddenBodies,
+                OpenSectionOverrides = _sections.ForcedOpenBodies,
                 AutoExpand = _allowAutomaticSections && !_sections.UsesHorizontalPreference
                     ? _sections.SideAutomatic : _sectionPreferences.AutoExpand
             };
@@ -115,7 +115,7 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
             SideOnlySections = fileOnly, ClipToBounds = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
-            TransportVisible = () => _videoRow.IsVisible
+            TransportVisible = () => _videoRow.IsVisible, ReadMinimumStage = () => TagDockPreferences.MinimumStage
         };
         _sectionLayout.PictureWidthChanged = width =>
         {
@@ -154,7 +154,6 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void ConfigureStageSections(MediaSectionPreferences? preferences, Action<MediaSectionPreferences>? save = null)
     {
-        if (_sectionPreferences.UsesAutomaticSections != (preferences ?? new()).UsesAutomaticSections) ResetSideTagDockChoice();
         _sectionPreferences = preferences ?? new();
         if (save != null) _saveSections = save;
         ApplySectionPreferences();
@@ -166,6 +165,7 @@ internal sealed partial class ReaderMediaSidebar
         _sections?.Restore(_allowAutomaticSections ? _sectionPreferences.ShowsInfo(false) : _sectionPreferences.InfoVisible,
             _sectionPreferences.OpenSection, _sectionPreferences.HorizontalInfoHidden,
             automatic: _allowAutomaticSections && _sectionPreferences.UsesAutomaticSections);
+        _sections?.RestoreOverrides(_sectionPreferences.SectionOverrides, _sectionPreferences.OpenSectionOverrides);
     }
 
     private bool _horizontalStageInfo;
@@ -181,7 +181,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void ResetSideTagDockChoice()
     {
-        _tagDockChoice = null;
+        SaveTagDockChoice(null);
         _horizontalMediaTagEdit = false;
         _tagDockReturnFocus = null;
         _sectionLayout?.ResetTagDockFit();
@@ -194,7 +194,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_sections == null || _isBottomDock && _horizontalStageInfo) ToggleDetails();
         else
         {
-            if (_tagDock != null && _sections.SideInfoVisible && _tagDock.Expanded) CloseSideTagDock();
+            if (_tagDock != null && _sections.SideInfoVisible && _tagDock.Expanded) CloseSideTagDock(remember: false);
             _sections.ToggleInfo();
         }
     }
@@ -256,7 +256,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void InvalidateSectionTagTarget()
     {
-        ResetSideTagDockChoice();
+        _sectionLayout?.ResetTagDockFit();
         _sectionColor = null;
         _sectionTagsCurrent = null;
         _sectionTargetInvalidated = true;

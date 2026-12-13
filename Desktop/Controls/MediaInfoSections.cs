@@ -28,7 +28,6 @@ internal sealed class MediaInfoSection : StackPanel
     };
     private Func<Control>? _build;
     private Control? _content;
-    private ScrollViewer? _tagScroll;
     private string? _suffix;
     private bool _restoring;
     private bool _automaticBody, _canMeasureAutomatically;
@@ -145,62 +144,9 @@ internal sealed class MediaInfoSection : StackPanel
         return Math.Ceiling(_content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
     }
 
-    internal double FittingTagRowsHeight(double width, double available, int minimumRows = 2)
-    {
-        if (Kind != MediaInfoSectionKind.Tags || _content is not WrapPanel tags) return double.PositiveInfinity;
-        double room = Math.Max(0, width - _body.Padding.Left - _body.Padding.Right);
-        double x = 0, height = 0, used = _body.Padding.Top + _body.Padding.Bottom;
-        int lines = 0;
-        foreach (Control child in tags.Children)
-        {
-            double next = child.DesiredSize.Width;
-            if (x > 0 && x + tags.ItemSpacing + next > room)
-            {
-                if (!TryAddLine()) break;
-                x = height = 0;
-            }
-            x += x > 0 ? tags.ItemSpacing + next : next;
-            height = Math.Max(height, child.DesiredSize.Height);
-        }
-        TryAddLine();
-        return lines < minimumRows ? double.PositiveInfinity : Math.Ceiling(used);
-
-        bool TryAddLine()
-        {
-            double next = used + (lines > 0 ? tags.LineSpacing : 0) + height;
-            if (height == 0 || Math.Ceiling(next) > available) return false;
-            used = next;
-            lines++;
-            return true;
-        }
-    }
-
-    internal void SetAutomaticBody(bool automatic, double? tagsHeight = null)
+    internal void SetAutomaticBody(bool automatic)
     {
         _automaticBody = automatic;
-        if (_content != null && tagsHeight.HasValue)
-        {
-            if (_tagScroll == null)
-            {
-                _body.Child = null;
-                _tagScroll = new ScrollViewer
-                {
-                    Content = _content,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-                    Focusable = false,
-                    ClipToBounds = true
-                };
-                _body.Child = _tagScroll;
-            }
-            _tagScroll.Height = tagsHeight.Value - _body.Padding.Top - _body.Padding.Bottom;
-        }
-        else if (_tagScroll != null)
-        {
-            _tagScroll.Content = null;
-            _tagScroll = null;
-            _body.Child = _content;
-        }
         if (!automatic && !Expanded && _content != null) ReleaseBody();
     }
 
@@ -278,7 +224,7 @@ internal sealed class MediaInfoSection : StackPanel
     {
         bool exposed = HasContent && !_protected;
         IsVisible = exposed || _keepSlot || (!_protected && _loading && Header.IsFocused);
-        _chevron.Role = Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+        _chevron.Role = Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
         if (Expanded && exposed) EnsureBody();
         else if (!_automaticBody || !exposed)
             ReleaseBody();
@@ -294,8 +240,6 @@ internal sealed class MediaInfoSection : StackPanel
 
     private void ReleaseBody()
     {
-        if (_tagScroll != null) _tagScroll.Content = null;
-        _tagScroll = null;
         _body.Child = null;
         (_content as IDisposable)?.Dispose();
         _content = null;
@@ -312,9 +256,6 @@ internal sealed class MediaInfoSections : Panel
     private bool _horizontal;
     private bool _useHorizontalPreference;
     private int _visibleMask;
-    private double? _automaticHeight;
-    private double _automaticWidth;
-    private int _measuredBodies, _openBodies;
     private int _overriddenBodies, _forcedOpenBodies;
     private bool _automatic, _protected, _loading;
 
@@ -322,7 +263,7 @@ internal sealed class MediaInfoSections : Panel
     {
         _sections = sections;
         foreach (var section in sections)
-            section.BodyChanged += () => { _measuredBodies = _openBodies = 0; InvalidateMeasure(); };
+            section.BodyChanged += InvalidateMeasure;
         _stacks = Enumerable.Range(0, Math.Max(1, sections.Length)).Select(_ => new StackPanel()).ToArray();
         _columns = _stacks.Select(stack => new ScrollViewer
         {
@@ -350,7 +291,6 @@ internal sealed class MediaInfoSections : Panel
 
     internal void Restore(bool visible, MediaInfoSectionKind open, bool horizontalHidden = false, bool automatic = false)
     {
-        if (_automatic != automatic || SideInfoVisible != visible) _automaticHeight = null;
         if (_automatic != automatic) ResetAutomaticOverrides();
         _automatic = automatic;
         SideInfoVisible = visible;
@@ -372,7 +312,6 @@ internal sealed class MediaInfoSections : Panel
         else
         {
             SideInfoVisible = !SideInfoVisible;
-            _automaticHeight = null;
         }
         PresentSections();
         PreferencesChanged?.Invoke();
@@ -384,11 +323,11 @@ internal sealed class MediaInfoSections : Panel
         if (UsingAutomatic)
         {
             if (_protected || _loading || !section.HasContent) return;
-            int bit = 1 << Array.IndexOf(_sections, section);
+            int bit = SectionBit(section);
             _overriddenBodies |= bit;
             if (expanded) _forcedOpenBodies |= bit;
             else _forcedOpenBodies &= ~bit;
-            _measuredBodies = _openBodies = 0;
+            PreferencesChanged?.Invoke();
             PresentationChanged?.Invoke();
             InvalidateMeasure();
             return;
@@ -404,17 +343,25 @@ internal sealed class MediaInfoSections : Panel
         PreferencesChanged?.Invoke();
     }
 
-    internal void ResetAutomaticOverrides()
+    internal int OverriddenBodies => _overriddenBodies;
+    internal int ForcedOpenBodies => _forcedOpenBodies;
+
+    private static int SectionBit(MediaInfoSection section) => 1 << (int)section.Kind;
+
+    internal void RestoreOverrides(int choices, int open)
     {
-        _overriddenBodies = _forcedOpenBodies = 0;
-        _measuredBodies = _openBodies = 0;
+        if (_overriddenBodies == choices && _forcedOpenBodies == (open & choices)) return;
+        _overriddenBodies = choices;
+        _forcedOpenBodies = open & choices;
         InvalidateMeasure();
     }
+
+    internal void ResetAutomaticOverrides() => RestoreOverrides(0, 0);
 
     internal static LayoutMenuRow AutomaticRow(bool active) =>
         new(LayoutMenuRowKind.Toggle, AutomaticKey, Texts.T(AutomaticKey)) { Checked = active, IconKey = "chevrons-down" };
 
-    internal MenuItem AutomaticMenuItem(Func<bool> current)
+    internal MenuItem AutomaticMenuItem(Func<bool> current, Action? reset = null)
     {
         var row = AutomaticRow(SideAutomatic);
         MenuItem item = new()
@@ -423,13 +370,18 @@ internal sealed class MediaInfoSections : Panel
             Classes = { "menu-choice-icon" },
             ToggleType = MenuItemToggleType.CheckBox, IsChecked = row.Checked
         };
-        item.Click += (_, _) => { if (current()) SetAutomatic(!SideAutomatic); };
+        item.Click += (_, _) =>
+        {
+            if (!current()) return;
+            if (reset != null) reset();
+            else SetAutomatic(true);
+        };
         return item;
     }
 
     internal void SetAutomatic(bool enabled)
     {
-        if (_automatic == enabled && (!enabled || SideInfoVisible)) return;
+        if (enabled) ResetAutomaticOverrides();
         Restore(enabled || SideInfoVisible, enabled ? MediaInfoSectionKind.None : OpenSection, HorizontalInfoHidden, enabled);
         PreferencesChanged?.Invoke();
     }
@@ -449,14 +401,13 @@ internal sealed class MediaInfoSections : Panel
     internal IReadOnlyList<MediaInfoSection> Sections => _sections;
     internal void SetSlotMode(bool keepSlots, bool isProtected, bool isLoading)
     {
-        if (isProtected) _automaticHeight = null;
         _protected = isProtected;
         _loading = isLoading;
         foreach (MediaInfoSection section in _sections)
             section.SetSlotMode(keepSlots, isProtected, isLoading);
     }
 
-    internal void FitAutomaticSections(Size slot, bool canExpose, MediaTagDockPreferences? dock = null)
+    internal void FitAutomaticSections(Size slot, bool canExpose)
     {
         if (!UsingAutomatic) return;
         if (!canExpose || _protected || _loading)
@@ -464,74 +415,29 @@ internal sealed class MediaInfoSections : Panel
             foreach (var section in _sections) section.Restore(false);
             return;
         }
-        double headers = MeasureHeaders(slot.Width, out double threshold);
-        if (headers == 0) return;
-        if (_automaticHeight is not { } last || Math.Abs(slot.Height - last) > threshold || Math.Abs(slot.Width - _automaticWidth) > threshold)
-        {
-            _automaticHeight = slot.Height;
-            _automaticWidth = slot.Width;
-            _measuredBodies = _openBodies = 0;
-        }
-        double remaining = Math.Max(0, Math.Min(slot.Height, _automaticHeight.Value) - headers);
-        for (int index = 0; index < _sections.Length; index++)
-        {
-            MediaInfoSection section = _sections[index];
-            if ((_forcedOpenBodies & (1 << index)) != 0 && section.HasContent)
+        double remaining = Math.Max(0, slot.Height - MeasureHeaders(slot.Width, out _));
+        foreach (MediaInfoSection section in _sections)
+            if (IsForcedOpen(section) && section.HasContent)
                 remaining = Math.Max(0, remaining - section.MeasureBody(slot.Width));
-        }
-        for (int index = 0; index < _sections.Length; index++)
+
+        foreach (MediaInfoSection section in _sections)
         {
-            MediaInfoSection section = _sections[index];
-            int bit = 1 << index;
-            bool expand = false;
-            double? tagsHeight = null;
-            if (section.AutomaticRoomChanged != null)
-                section.AutomaticRoomChanged((_overriddenBodies & bit) == 0 ? remaining : 0);
-            if ((_overriddenBodies & bit) != 0)
-                expand = (_forcedOpenBodies & bit) != 0 && section.HasContent;
-            else if (section.CanMeasureAutomatically && ((_measuredBodies & bit) == 0 || (_openBodies & bit) != 0))
+            int bit = SectionBit(section);
+            bool overridden = (_overriddenBodies & bit) != 0;
+            section.AutomaticRoomChanged?.Invoke(overridden ? 0 : remaining);
+            bool expanded = overridden && IsForcedOpen(section) && section.HasContent;
+            if (!overridden && section.CanMeasureAutomatically && remaining > 0)
             {
-                _measuredBodies |= bit;
-                double minimum = dock == null ? 0 : section.Kind switch
-                {
-                    MediaInfoSectionKind.Post => dock.ShortPostHeight,
-                    MediaInfoSectionKind.File => dock.FileHeight,
-                    _ => 0
-                };
-                if (remaining > 0 && remaining >= minimum)
-                {
-                    double height = section.MeasureBody(slot.Width);
-                    if (height <= remaining)
-                    {
-                        expand = true;
-                        remaining -= height;
-                    }
-                    else if (section.FittingTagRowsHeight(slot.Width, remaining, dock?.ReadOnlyTagRows ?? 2) is var rows && rows <= remaining)
-                    {
-                        expand = true;
-                        tagsHeight = rows;
-                        remaining = 0;
-                    }
-                }
-                if (expand) _openBodies |= bit;
-                else _openBodies &= ~bit;
+                double height = section.MeasureBody(slot.Width);
+                expanded = height <= remaining;
+                if (expanded) remaining -= height;
             }
-            section.SetAutomaticBody(true, tagsHeight);
-            section.Restore(expand);
+            section.SetAutomaticBody(true);
+            section.Restore(expanded);
         }
     }
 
-    internal bool IsForcedOpen(MediaInfoSection section) =>
-        (_forcedOpenBodies & (1 << Array.IndexOf(_sections, section))) != 0;
-
-    internal double MeasureForcedBodies(double width)
-    {
-        double height = 0;
-        for (int i = 0; i < _sections.Length; i++)
-            if ((_forcedOpenBodies & (1 << i)) != 0 && _sections[i].HasContent)
-                height += _sections[i].MeasureBody(width);
-        return height;
-    }
+    internal bool IsForcedOpen(MediaInfoSection section) => (_forcedOpenBodies & SectionBit(section)) != 0;
 
     internal double MeasureHeaders(double width, out double tallest)
     {
@@ -585,6 +491,17 @@ internal sealed class MediaInfoSections : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         ConfigureColumns(Horizontal ? DockStageMetrics.InfoColumnCount(availableSize.Width, Math.Max(1, _sections.Count(section => section.IsVisible))) : 1);
+        if (!Horizontal)
+        {
+            var ordered = _sections.OrderByDescending(section => section.Expanded);
+            int index = 0;
+            foreach (MediaInfoSection section in ordered)
+            {
+                int oldIndex = _stacks[0].Children.IndexOf(section);
+                if (oldIndex != index) _stacks[0].Children.Move(oldIndex, index);
+                index++;
+            }
+        }
         double width = ColumnWidth(availableSize.Width);
         double height = 0;
         for (int index = 0; index < _columnCount; index++)

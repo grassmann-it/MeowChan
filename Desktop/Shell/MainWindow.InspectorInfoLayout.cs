@@ -121,25 +121,43 @@ public partial class MainWindow
     }
 
     private const double InspectorOpeningHeaderHeight = 40;
+    private const double InspectorOpeningStackedBelow = 680;
+    private const double InspectorOpeningAutomaticRoom = 220;
 
     private void ArrangeInspectorOpening()
     {
         if (!InspectorInfoPane.IsEffectivelyVisible || !InspectorInfoOpening.IsVisible) return;
+        bool stacked = InspectorLayout.Bounds.Width < InspectorOpeningStackedBelow;
+        if (stacked) MoveInspectorControl(InspectorOpeningHost, InspectorInfoContent);
+        else if (!ReferenceEquals(InspectorOpeningHost.Parent, InspectorInfoPane))
+        {
+            InspectorInfoContent.Children.Remove(InspectorOpeningHost);
+            InspectorInfoPane.Children.Insert(0, InspectorOpeningHost);
+        }
+        InspectorOpeningHost.Margin = stacked ? default : new Thickness(12, 0);
+        int rows = stacked ? 2 : 1;
+        if (InspectorInfoOpeningBody.RowDefinitions.Count != rows)
+            InspectorInfoOpeningBody.RowDefinitions = stacked ? new("Auto,*") : new("*");
+        InspectorInfoOpeningBody.ColumnDefinitions[0].Width = stacked ? new GridLength(0) : GridLength.Auto;
+        Grid.SetColumn(InspectorInfoOpeningMedia, stacked ? 1 : 0);
+        Grid.SetRow(InspectorInfoOpeningText, stacked ? 1 : 0);
+        InspectorInfoOpeningMedia.Height = stacked ? 192 : double.NaN;
+        InspectorInfoOpeningText.HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         double cardsHeight = InspectorInfoSections.Bounds.Height;
         double bannerHeight = InspectorInfoNotice.IsVisible ? InspectorInfoNotice.Bounds.Height + InspectorInfoContent.Spacing : 0;
-        double measuredHeight = Math.Max(InspectorInfoContent.MinHeight, cardsHeight + bannerHeight);
-        double room = InspectorInfoPane.Bounds.Height - measuredHeight
-            - InspectorInfoContent.Margin.Top - InspectorInfoContent.Margin.Bottom;
-        bool canExpand = room >= 180;
-        if (InspectorInfoOpening.IsExpanded != (canExpand && _config.DownloadsOpeningPostExpanded))
+        double room = InspectorInfoPane.Bounds.Height - cardsHeight - bannerHeight
+            - InspectorInfoContent.Margin.Top - InspectorInfoContent.Margin.Bottom - InspectorInfoContent.Spacing;
+        bool expanded = _config.DownloadsOpeningPostChoice
+            ?? (_config.DownloadsOpeningPostExpanded || room >= InspectorOpeningAutomaticRoom);
+        if (InspectorInfoOpening.IsExpanded != expanded)
         {
             _arrangingInspectorOpening = true;
-            try { InspectorInfoOpening.IsExpanded = canExpand && _config.DownloadsOpeningPostExpanded; }
+            try { InspectorInfoOpening.IsExpanded = expanded; }
             finally { _arrangingInspectorOpening = false; }
         }
-        InspectorInfoOpening.Height = InspectorInfoOpening.IsExpanded ? room : InspectorOpeningHeaderHeight;
-        if (!InspectorInfoOpening.IsExpanded) return;
-        InspectorInfoExcerptSection.Height = Math.Max(0, room - InspectorOpeningHeaderHeight - WorkspaceMetrics.Space4);
+        InspectorInfoOpening.Height = expanded ? Math.Max(InspectorOpeningAutomaticRoom, room) : InspectorOpeningHeaderHeight;
+        if (!expanded) return;
+        InspectorInfoExcerptSection.Height = Math.Max(0, InspectorInfoOpening.Height - InspectorOpeningHeaderHeight - WorkspaceMetrics.Space4);
         UpdateInspectorOpeningMediaSize();
         ArrangeInspectorOpeningReplies();
         double textWidth = InspectorInfoOpeningBody.Bounds.Width - InspectorInfoOpeningBody.ColumnDefinitions[0].ActualWidth

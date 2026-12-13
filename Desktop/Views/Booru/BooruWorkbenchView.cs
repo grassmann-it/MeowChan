@@ -441,8 +441,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _listProfile = config;
         if (MediaSidebarSettings is null)
         {
-            _mediaSidebar.ShowFacts(config.BooruMediaInfoExpanded);
-            _mediaSidebar.SetTagsOpen(config.BooruSourceTagsExpanded);
+            ApplySidebarSectionPreferences(config);
         }
         foreach (SearchTabControl tab in _searchItems.Values) ApplyTabWidth(tab.Item);
         ApplyTabWidth(_watchersTab);

@@ -158,12 +158,13 @@ public partial class ArchivePage
             pagination.TotalCount = _listTotal;
             pagination.PageSize = pageSize;
             pagination.CurrentPage = _listTotal > 0 ? currentPage : null;
-            pagination.IsVisible = _listLoaded && pages > 1;
+            pagination.IsVisible = !_threadStripApplied && _listLoaded && pages > 1;
             pagination.IsEnabled = ready;
             pagination.GetVisualDescendants().OfType<ArchivePagerPanel>().FirstOrDefault()?.RefreshButtonNames();
             AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", currentPage, pages));
         }
         finally { _updatingPagination = false; }
+        UpdateStripPager(ready);
         UpdateArchiveResultsBar();
         // Ursa owns visible previous/next actions; keep old named buttons only as
         // hidden command adapters for existing command/smoke consumers.
@@ -177,7 +178,7 @@ public partial class ArchivePage
     /// </summary>
     private void UpdateArchiveResultsBar()
     {
-        ArchiveResultsBar.IsVisible = ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
+        ArchiveResultsBar.IsVisible = _stripPager?.IsVisible == true || ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
         InvalidateFilterResultsReserve();
     }
 

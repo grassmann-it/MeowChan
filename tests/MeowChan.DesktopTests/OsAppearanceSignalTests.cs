@@ -51,10 +51,9 @@ public sealed class OsAppearanceSignalTests
             ThemeColorOverrides.Empty, out UserThemeLibrary library, out UserTheme? custom));
         loaded.UserThemes = library;
         loaded.Theme = custom!.Preference;
-        Assert.False(loaded.UsesSystemAccent);
-        loaded.Theme = ThemePreference.Sepia;
-        Assert.False(loaded.UsesSystemAccent);
-        foreach (string preference in new[] { ThemePreference.System, ThemePreference.Dark, ThemePreference.Light })
+        Assert.True(loaded.UsesSystemAccent);
+        foreach (string preference in new[] { ThemePreference.System, ThemePreference.Dark, ThemePreference.Light,
+            ThemePreference.Sepia, ThemePreference.ClassicDark, ThemePreference.ClassicLight })
         {
             loaded.Theme = preference;
             Assert.True(loaded.UsesSystemAccent);

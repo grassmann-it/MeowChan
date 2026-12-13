@@ -682,7 +682,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private bool _mediaDockCompact;
     private Control FieldFocusTarget => _input;
-    private readonly StackPanel _mediaDockFieldActions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8 };
+    private readonly StackPanel _mediaDockFieldActions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
     private readonly Button _mediaDockAdd = new()
     {
         Classes = { "subtle" }, Height = 32, MinHeight = 32, VerticalAlignment = VerticalAlignment.Center
@@ -1599,7 +1599,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
-        if (_stageEditor) _input.PlaceholderText = Texts.T("tags.filter.add");
+        _input.PlaceholderText = Texts.T("tags.filter.add");
         string hint = Texts.T("tags.suggest.hint") + " " + Texts.T("tags.quick.fieldNavigation") + " " + Texts.T("tags.quick.fieldHint");
         if (NavigationEnabled) hint += " " + QuickTagKeys.TextWithKey("tags.quick.fieldHintNavigation", QuickTagKeys.CommitNextGesture(_platform));
         AutomationProperties.SetHelpText(_input, hint);
@@ -1625,14 +1625,18 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _markedClear.Content = Texts.T("tags.quick.marked.clear");
         AutomationProperties.SetName(_markedClear, Texts.T("tags.quick.marked.clearName"));
         ToolTip.SetTip(_markedClear, Texts.T("tags.quick.marked.clearName"));
-        _more.Content = Texts.T("tags.quick.moreShort");
+        WorkspaceIcons.MakeSquare(_more, WorkspaceIcons.More, Texts.T("tags.quick.moreActions"));
+        _more.Content = new TextBlock { Text = "⋮", FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
+        _more.Width = _more.MinWidth = 28;
+        _more.Padding = default;
         AutomationProperties.SetHelpText(_more, Texts.T("tags.quick.more"));
-        AutomationProperties.SetName(_more, Texts.T("tags.quick.moreName"));
-        ToolTip.SetTip(_more, Texts.T("tags.quick.moreName"));
         AutomationProperties.SetHelpText(_allChips, Texts.T("tags.quick.assigned.help"));
         AutomationProperties.SetHelpText(_someChips, Texts.T("tags.quick.assigned.help"));
         _assignedEmpty.Sentence!.Text = Texts.T("tags.quick.assigned.empty");
-        _mediaDockAdd.Content = "+ " + Texts.T("action.add");
+        _mediaDockAdd.Content = "+";
+        _mediaDockAdd.Width = _mediaDockAdd.MinWidth = 28;
+        _mediaDockAdd.Padding = default;
+        ToolTip.SetTip(_mediaDockAdd, Texts.T("tags.add"));
         AutomationProperties.SetName(_mediaDockAdd, Texts.T("tags.add"));
         ToolTip.SetTip(_undo, FooterTip("tags.quick.undo", QuickTagKeys.TextWithKey("tags.quick.undoTip", QuickTagKeys.UndoGesture(_platform))));
         if (QuickTagKeys.StampGesture(_platform) is { } stampKey) AutomationProperties.SetAcceleratorKey(_stamp, stampKey);

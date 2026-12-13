@@ -365,6 +365,8 @@ internal static class BuiltInCatalog
         ("detail.quoteLines", "Lines of a quoted post", "Zeilen eines zitierten Posts"),
         ("detail.replyRefs", "Replies listed per post", "Antworten pro Post in der Liste"),
         ("detail.openRecentPost", "Open in reader", "Im Reader öffnen"),
+        ("detail.postFilter.all", "All {0}", "Alle {0}"),
+        ("detail.postFilter.withMedia", "With media {0}", "Mit Medien {0}"),
         ("detail.openingMedia", "Opening post image", "Bild des Eröffnungsposts"),
         ("detail.postLimit", "Maximum recent posts", "Maximale Anzahl letzter Posts"),
         ("detail.mediaHeight", "Image height in Details (%)", "Bildhöhe in Details (%)"),

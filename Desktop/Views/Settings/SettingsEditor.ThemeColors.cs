@@ -57,7 +57,7 @@ public partial class SettingsEditor
     public string AccentColorContrast => _accentContrast;
     public bool HasAccentColorContrast => _accentContrast.Length > 0;
     public string AccentColorButtonName => Texts.T("settings.accentColor.choose", AccentTargetName(), _accentHex);
-    public bool CanEditAccentColor => CanCommit && !IsSelectedThemeFixed;
+    public bool CanEditAccentColor => CanCommit;
     public bool CanResetAccentColor => CanEditAccentColor && _accentIsCustom;
     public string ThemeColorsLabel => Texts.T("settings.themeColors.label");
     public string ThemeColorsHint => Texts.T(HasSelectedUserTheme ? UserThemeText + "editHint" : "settings.themeColors.hint");
@@ -337,14 +337,15 @@ public partial class SettingsEditor
             if (TryBuiltInPalette(fixedBase) is { } light)
             {
                 ThemePalette sepia = WorkspaceThemePresets.BuildFixed(light, fixedTheme);
-                swatch = sepia.Colors["Workspace.Accent"];
-                Color panel = sepia.Colors["Workspace.Panel"];
+                _accentBuiltInColor = sepia.Colors["Workspace.Accent"];
+                ThemePalette applied = WorkspaceThemePresets.WithAccent(sepia, overrides, null);
+                swatch = applied.Colors["Workspace.Accent"];
+                Color panel = applied.Colors["Workspace.OnAccent"];
                 double ratio = ContrastRules.Contrast(ThemeColorMath.Format(swatch), ThemeColorMath.Format(panel));
                 _accentSavedColor = swatch;
-                _accentBuiltInColor = swatch;
-                _accentIsCustom = false;
+                _accentIsCustom = overrides.For(baseTheme).ContainsKey("Workspace.Accent");
                 _accentHex = ThemeColorMath.Format(swatch);
-                _accentState = Texts.T("theme.colors.state.default");
+                _accentState = Texts.T(_accentIsCustom ? "theme.colors.state.custom" : "theme.colors.state.default");
                 _accentContrast = ThemeColorsText.PickerContrast(ratio, ContrastGate.TextMinimum, isTextPair: true);
                 hasSwatch = true;
             }
@@ -412,7 +413,7 @@ public partial class SettingsEditor
 
     private void PrepareAccentFlyout()
     {
-        if (_accentPicker == null || IsSelectedThemeFixed) return;
+        if (_accentPicker == null) return;
         RefreshAccentColorDisplay();
         ThemeTokenTheme baseTheme = CurrentAccentTarget(out _);
         _accentDraftColor = _accentSavedColor;
