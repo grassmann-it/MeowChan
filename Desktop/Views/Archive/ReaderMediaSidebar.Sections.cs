@@ -22,7 +22,8 @@ internal sealed partial class ReaderMediaSidebar
     private MediaInfoSection? _tagsSection, _fileSection;
     private MediaSectionPreferences _sectionPreferences = new();
     private Action<MediaSectionPreferences>? _saveSections;
-    private bool _sectionsObscured, _sectionRefreshQueued;
+    private bool _sectionsObscured, _sectionRefreshQueued, _sectionTargetInvalidated;
+    private int _sectionRefreshRevision = -1, _sectionRefreshToken;
     private MediaStageBar? _sectionBar;
     private string? _sectionColor;
     private Func<bool>? _sectionTagsCurrent;
@@ -114,25 +115,47 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     private bool _horizontalStageInfo;
-    internal bool InfoVisible => _sections?.InfoVisible ?? _sectionPreferences.InfoVisible;
+    internal bool HorizontalInfoAvailable => _sectionLayout?.HorizontalInfoAvailable == true;
+    internal bool InfoVisible => _sectionLayout != null
+        ? _sectionLayout.InfoChecked
+        : _sections?.InfoVisible ?? _sectionPreferences.InfoVisible;
     internal void ToggleInfoPanel()
     {
         if (_isBottomDock && _horizontalStageInfo) ToggleDetails();
         else _sections?.ToggleInfo();
     }
 
-    internal Control? SectionFocusTarget => _sections?.Sections.FirstOrDefault(section => section.IsEffectivelyVisible)?.Header;
+    internal Control? SectionFocusTarget => IsStageSectionCovered || IsStageSectionProtected ? null
+        : _sections?.Sections.FirstOrDefault(section => section.IsEffectivelyVisible && section.HasContent)?.Header;
     internal Control? SectionFocusScope => _sections;
 
     internal bool IsStageSectionSource(object? source) =>
         _sections is { } sections && source is Visual visual && sections.IsVisualAncestorOf(visual);
 
-    internal bool CanExposeStageSections => _sections is not null && !_sectionsObscured && IsEffectivelyVisible
-        && this.IsAttachedToVisualTree() && CanUseMediaActions && IsPictureVisiblyExposed
+    internal bool IsStageSectionCovered => _sections is null || _sectionsObscured
+        || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()
+        || _postWithoutMedia || _fileName.Length == 0;
+
+    internal bool IsStageSectionProtected => LocalPreviewPolicy.Get(this)?.IsActive == true
+        || !IsPictureVisiblyExposed
+        || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur;
+
+    private bool IsStageSectionLoading => !IsStageSectionCovered && !IsStageSectionProtected
+        && (!CanExposeStageSections || _readingMetadata || _sectionTargetInvalidated);
+
+    internal bool CanExposeStageSections => !IsStageSectionCovered && !IsStageSectionProtected && CanUseMediaActions
         && (!PictureIsStale && _bitmap != null
-            || _localVideo is { Player: { } playing } video && video.IsPlayerFor(playing, _mediumKey))
-        && _booruPicturePresentation?.Treatment is not (BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur)
-        && LocalPreviewPolicy.Get(this)?.IsActive != true && !_postWithoutMedia && _fileName.Length > 0;
+            || _localVideo is { Player: { } playing } video && video.IsPlayerFor(playing, _mediumKey));
+
+    private void SyncStageLayoutState()
+    {
+        if (_sectionLayout == null) return;
+        bool covered = IsStageSectionCovered;
+        bool isProtected = !covered && IsStageSectionProtected;
+        _sectionLayout.Obscured = covered;
+        _sectionLayout.Protected = isProtected;
+        _sectionLayout.Loading = !covered && !isProtected && IsStageSectionLoading;
+    }
 
     internal void SetSectionExposureCallback(Action<bool> changed)
     {
@@ -159,6 +182,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         _sectionColor = null;
         _sectionTagsCurrent = null;
+        _sectionTargetInvalidated = true;
         ClearStageSectionContent();
     }
 
@@ -168,6 +192,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void RefreshStageSections()
     {
+        SyncStageLayoutState();
         _sectionLayout?.InvalidateMeasure();
         if (_sections == null) return;
         if (!CanExposeStageSections)
@@ -175,54 +200,70 @@ internal sealed partial class ReaderMediaSidebar
             ClearStageSectionContent();
             return;
         }
-        if (_sectionRefreshQueued) return;
+        int revision = _mediumRevision;
+        if (_sectionRefreshQueued && _sectionRefreshRevision == revision) return;
         _sectionRefreshQueued = true;
+        _sectionRefreshRevision = revision;
+        int token = ++_sectionRefreshToken;
         Dispatcher.UIThread.Post(() =>
         {
+            if (token != _sectionRefreshToken || revision != _mediumRevision) return;
             _sectionRefreshQueued = false;
-            if (!CanExposeStageSections)
-            {
-                ClearStageSectionContent();
-                return;
-            }
-            if (_sectionLayout != null) _sectionLayout.Obscured = false;
-            bool tagsCurrent = _sectionTagPresentationRevision == _mediumRevision && _sectionTagsCurrent?.Invoke() != false;
-            IReadOnlyList<string>? currentNames = tagsCurrent ? _tags : null;
-            if (tagsCurrent) _sectionBar?.OnTargetReady();
-            _sectionBar?.PresentTags(currentNames?.Count, tagsCurrent ? _sectionColor : null);
-            string? currentBlock = tagsCurrent ? _tagsBlocked : null;
-            if (!ReferenceEquals(currentNames, _sectionTagNames) || currentBlock != _sectionTagsBlocked || _buildReadOnlyTags == null)
-            {
-                var names = _sectionTagNames = currentNames;
-                string? blocked = _sectionTagsBlocked = currentBlock;
-                _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
-            }
-            if (tagsCurrent)
-                _tagsSection!.Present(_buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
-            else
-                _tagsSection!.Clear();
-            TimeSpan? duration = _videoDuration;
-            if (duration == null && _bottomVideoEntry is { } video && VideoPosterCache.TryGetInfo(video.Asset, out var cached)
-                && cached.DurationMs > 0 && cached.DurationMs <= TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond)
-                duration = TimeSpan.FromMilliseconds(cached.DurationMs);
-            var facts = (Dimensions: CurrentDimensions, Bytes: _savedBytes, Duration: duration, SourceBytes: _sourceBytes);
-            if (_sectionFacts != facts)
-            {
-                _sectionFacts = facts;
-                _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes));
-            }
-            if (!_sectionWasExposed)
-            {
-                _sectionWasExposed = true;
-                _sectionExposure?.Invoke(true);
-            }
-        }, DispatcherPriority.Background);
+            PublishStageSections(revision);
+        }, DispatcherPriority.Normal);
+    }
+
+    private void PublishStageSections(int revision)
+    {
+        if (_sections == null || revision != _mediumRevision) return;
+        if (!CanExposeStageSections)
+        {
+            ClearStageSectionContent();
+            return;
+        }
+        _sectionTargetInvalidated = false;
+        SyncStageLayoutState();
+        bool tagsCurrent = _sectionTagPresentationRevision == _mediumRevision && _sectionTagsCurrent?.Invoke() != false;
+        IReadOnlyList<string>? currentNames = tagsCurrent ? _tags : null;
+        if (tagsCurrent) _sectionBar?.OnTargetReady();
+        _sectionBar?.PresentTags(currentNames?.Count, tagsCurrent ? _sectionColor : null);
+        string? currentBlock = tagsCurrent ? _tagsBlocked : null;
+        if (revision != _mediumRevision) return;
+        if (!ReferenceEquals(currentNames, _sectionTagNames) || currentBlock != _sectionTagsBlocked || _buildReadOnlyTags == null)
+        {
+            var names = _sectionTagNames = currentNames;
+            string? blocked = _sectionTagsBlocked = currentBlock;
+            _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
+        }
+        if (tagsCurrent)
+            _tagsSection!.Present(_buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
+        else
+            _tagsSection!.Clear();
+        TimeSpan? duration = _videoDuration;
+        if (duration == null && _bottomVideoEntry is { } video && VideoPosterCache.TryGetInfo(video.Asset, out var cached)
+            && cached.DurationMs > 0 && cached.DurationMs <= TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond)
+            duration = TimeSpan.FromMilliseconds(cached.DurationMs);
+        var facts = (Dimensions: CurrentDimensions, Bytes: _savedBytes, Duration: duration, SourceBytes: _sourceBytes);
+        if (_sectionFacts != facts)
+        {
+            _sectionFacts = facts;
+            _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes));
+        }
+        if (!_sectionWasExposed)
+        {
+            _sectionWasExposed = true;
+            _sectionExposure?.Invoke(true);
+        }
     }
 
     private void ClearStageSectionContent()
     {
         if (_sections == null) return;
-        if (_sectionLayout != null) _sectionLayout.Obscured = true;
+        _sectionRefreshToken++;
+        _sectionRefreshQueued = false;
+        _sectionRefreshRevision = -1;
+        SyncStageLayoutState();
+        if (IsStageSectionCovered || IsStageSectionProtected) FactsFlyout.Hide();
         _sectionBar?.PresentTags(null, null);
         foreach (MediaInfoSection section in _sections.Sections) section.Clear();
         if (_sectionTagAnnouncement != null && _live.Text == _sectionTagAnnouncement) _live.Text = null;

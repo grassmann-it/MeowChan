@@ -136,7 +136,7 @@ public sealed partial class MediaPage
             [
                 Toggle(MediaLayoutMenu.TagListId), Toggle(MediaLayoutMenu.PanelId),
                 ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
-                    { Checked = _panel?.InfoVisible ?? CurrentPanelSections.ShowsInfo(_panelAtBottom) }),
+                    { Checked = _panel is { } panel ? panel.InfoVisible : !_panelAtBottom && CurrentPanelSections.ShowsInfo(false) }),
                 Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)
             ]),
             new("view.arrange",

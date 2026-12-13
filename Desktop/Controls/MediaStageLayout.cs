@@ -26,6 +26,7 @@ internal sealed class MediaStageLayout : Panel
     private bool _horizontal;
     private int _pictureWidth;
     private double _dragStart, _sideAspect, _editorHeight;
+    private double? _horizontalAspect;
     internal Func<double?>? PictureAspect { get; set; }
     internal Func<bool>? TransportVisible { get; set; }
     internal Control? SideEditor { get; set; }
@@ -80,9 +81,12 @@ internal sealed class MediaStageLayout : Panel
         Opacity = 0.8, IsHitTestVisible = false, IsVisible = false,
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
     };
-    private bool _overlay, _obscured = true;
+    private bool _overlay, _obscured = true, _protected, _loading;
     internal bool IsOverlay => _overlay;
     internal bool HorizontalInfoAvailable { get; private set; }
+    internal bool InfoChecked => _sections != null && (_horizontalInfo && Horizontal
+        ? _sections.InfoVisible && HorizontalInfoAvailable
+        : _sections.InfoVisible);
     internal bool Obscured
     {
         get => _obscured;
@@ -90,10 +94,50 @@ internal sealed class MediaStageLayout : Panel
         {
             if (_obscured == value) return;
             _obscured = value;
+            if (value)
+            {
+                _horizontalAspect = null;
+                _sideAspect = 0;
+                HorizontalInfoAvailable = false;
+            }
+            SyncSectionsSlotMode();
             UpdateOverlay();
             InvalidateMeasure();
         }
     }
+
+    internal bool Protected
+    {
+        get => _protected;
+        set
+        {
+            if (_protected == value) return;
+            _protected = value;
+            if (value)
+            {
+                _horizontalAspect = null;
+                _sideAspect = 0;
+                HorizontalInfoAvailable = false;
+            }
+            SyncSectionsSlotMode();
+            InvalidateMeasure();
+        }
+    }
+
+    internal bool Loading
+    {
+        get => _loading;
+        set
+        {
+            if (_loading == value) return;
+            _loading = value;
+            SyncSectionsSlotMode();
+        }
+    }
+
+    private void SyncSectionsSlotMode() =>
+        _sections?.SetSlotMode(keepSlots: _sections.Horizontal && _horizontalInfo && !_obscured,
+            isProtected: _protected, isLoading: _loading && !_obscured && !_protected);
 
     internal void UpdateOverlay()
     {
@@ -164,7 +208,7 @@ internal sealed class MediaStageLayout : Panel
                 new Rect(0, height + band, size.Width, free - height), default);
         }
         double picture = DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth,
-            _horizontalInfo && !Obscured ? PictureAspect?.Invoke() : null,
+            _horizontalInfo && !Obscured && !Protected ? _horizontalAspect : null,
             _horizontalInfo ? MediaSectionPreferences.PictureWidthMinimum : 0);
         // The overlay lives on the picture, not in the wide facts column. Keep its
         // navigation, five stars and menu usable even with a narrow saved split.
@@ -182,20 +226,34 @@ internal sealed class MediaStageLayout : Panel
     {
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
-        _sideAspect = DockStageMetrics.UpdateSideAspect(_sideAspect, PictureAspect?.Invoke());
+        if (Obscured || Protected)
+        {
+            _sideAspect = 0;
+            _horizontalAspect = null;
+        }
+        else
+        {
+            double? aspect = PictureAspect?.Invoke();
+            _sideAspect = DockStageMetrics.UpdateSideAspect(_sideAspect, aspect);
+            if (aspect is double ratio && double.IsFinite(ratio) && ratio > 0)
+                _horizontalAspect = ratio;
+        }
         _overlay = _sections != null && size.Height < DockStageMetrics.StageOverlayBelow && TransportVisible?.Invoke() != true;
         _bar.Classes.Set("stage-overlay", _overlay);
         UpdateOverlay();
         if (_sections != null)
         {
             double sectionsHeight = size.Height - (_overlay || !_bar.IsVisible ? 0 : DockStageMetrics.BandHeight);
-            HorizontalInfoAvailable = Horizontal && !Obscured && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth
+            bool horizontalRoom = Horizontal && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth
                 && sectionsHeight >= DockStageMetrics.StageHorizontalInfoMinimumHeight;
+            HorizontalInfoAvailable = _horizontalInfo && horizontalRoom && !Obscured && !Protected;
+            bool horizontalLayout = _horizontalInfo && horizontalRoom && !Obscured;
             _sections.IsVisible = _bar.IsVisible && (Horizontal && _horizontalInfo
-                ? HorizontalInfoAvailable && _sections.InfoVisible
-                : _sections.InfoVisible || !Horizontal && _sideAspect > 0 && !Obscured);
+                ? horizontalLayout && _sections.InfoVisible
+                : _sections.InfoVisible || !Horizontal && _sideAspect > 0 && !Obscured && !Protected);
             _grip.IsVisible = _sections.Horizontal = _sections.IsVisible && Horizontal
                 && size.Width >= DockStageMetrics.StageHorizontalMinimumWidth;
+            SyncSectionsSlotMode();
         }
         if (SideEditor is { IsVisible: true } editor)
         {

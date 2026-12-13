@@ -227,19 +227,28 @@ public sealed partial class MediaPage
         }
         GalleryTagPanelPosition position = PanelPositionOf(row);
         bool inRaster = row.Index >= 0;
-        bar.SetPosition(inRaster ? position.Number : 0, position.Count, inRaster ? MediaPositionText.Long(position) : null, row);
-        bar.Previous.IsEnabled = MediaStageNeighbor(row, -1) != null;
-        bar.Next.IsEnabled = MediaStageNeighbor(row, 1) != null;
+        bar.SetPosition(inRaster ? position.Number : 0, position.Count, inRaster ? MediaPositionText.Long(position) : null, row,
+            canPrevious: MediaStageNeighbor(row, -1) != null, canNext: MediaStageNeighbor(row, 1) != null);
     }
 
-    internal bool CanTogglePanelPost => _postTarget != null && _postDock?.HasPost == true && CanRunPanel && !_panelObscured;
+    internal bool CanTogglePanelPost => _postTarget != null && _postDock?.HasPost == true && CanRunPanel && !_panelObscured
+        && (_panel?.IsBottomDock != true || _panel.HorizontalInfoAvailable);
 
     internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
         if (_panel?.IsBottomDock == true)
+        {
+            TopLevel.GetTopLevel(_panel)?.UpdateLayout();
+            if (!_panel.HorizontalInfoAvailable) return;
             _panel.ToggleInfoPanel();
-        else dock.Disclosure.IsChecked = !dock.IsExpanded;
+            TopLevel.GetTopLevel(_panel)?.UpdateLayout();
+            NavigationMethod horizontalMethod = WorkspaceFocusInput.Current;
+            if (!dock.IsExpanded) dock.StageBar.More?.Focus(horizontalMethod);
+            else if (dock.Read.IsEffectivelyVisible && dock.Read.IsEffectivelyEnabled) dock.Read.Focus(horizontalMethod);
+            return;
+        }
+        dock.Disclosure.IsChecked = !dock.IsExpanded;
         NavigationMethod method = WorkspaceFocusInput.Current;
         if (dock.IsExpanded) dock.Disclosure.Focus(method);
         else dock.StageBar.More?.Focus(method);

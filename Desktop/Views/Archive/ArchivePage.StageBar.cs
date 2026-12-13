@@ -118,16 +118,16 @@ public partial class ArchivePage
             return;
         }
         ArchivePostRow? selectedPost = ArchivePosts.SelectedItem as ArchivePostRow;
+        bool selected = selectedPost != null;
+        bool canPrevious = selected && (CanStepMediaSidebar(-1) || NeighbourMediaPost(-1) != null);
+        bool canNext = selected && (CanStepMediaSidebar(1) || NeighbourMediaPost(1) != null);
         if (showOrigin && selectedPost is { ShowsMedia: true, IsStub: false } post && _displayedSidebarMedium is { } shown
             && ReferenceEquals(shown.Post, post))
         {
             int index = _sidebarIndex + 1, count = post.Attachments.Count;
-            bar.SetPosition(index, count, Texts.T("reader.sidebar.position", index, count), post);
+            bar.SetPosition(index, count, Texts.T("reader.sidebar.position", index, count), post, canPrevious, canNext);
         }
-        else bar.SetPosition(0, 0, null);
-        bool selected = ArchivePosts.SelectedItem is ArchivePostRow;
-        bar.Previous.IsEnabled = selected && (CanStepMediaSidebar(-1) || NeighbourMediaPost(-1) != null);
-        bar.Next.IsEnabled = selected && (CanStepMediaSidebar(1) || NeighbourMediaPost(1) != null);
+        else bar.SetPosition(0, 0, null, canPrevious: canPrevious, canNext: canNext);
     }
 
     private void PresentSidebarOriginLinks(ReaderMediaSidebar sidebar)
