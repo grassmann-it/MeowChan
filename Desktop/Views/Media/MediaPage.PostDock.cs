@@ -31,6 +31,7 @@ public sealed partial class MediaPage
     private MediaLibraryTileKey? _postTile;
     private (ArchivePostId Id, long Revision)? _postTarget;
     private CancellationTokenSource? _postCountRead;
+    private bool _postSummaryDirty;
     private int? _postCount;
     private string? _postText;
     private MediaPostCapture? _postCapture;
@@ -190,15 +191,27 @@ public sealed partial class MediaPage
         MediaContentBoundary boundary = _presentIndex?.Boundary ?? new(_contentProfile?.Filter, ReadBooruCatalog);
         _postOccurrences = row?.Tile.Occurrences.Where(boundary.Allows).ToArray() ?? [];
         if (_postOccurrence is { } previous)
-            _postOccurrence = _postOccurrences.FirstOrDefault(entry => SamePanelTagTarget(entry, previous));
+            _postOccurrence = _postOccurrences.FirstOrDefault(entry => SamePanelMediumOccurrence(entry, previous));
         MediaLibraryEntry? current = _postOccurrence ?? _postOccurrences.FirstOrDefault(entry => entry == row?.Entry);
         _stageOccurrences!.IsVisible = row?.Tile.IsGroup == true;
         (ArchivePostId Id, long Revision)? target = current is { PostId: { } id, IsCatalogMedium: false }
             ? (new ArchivePostId(current.Thread, id), current.ThreadRevision) : null;
+        bool samePost = _postTarget?.Id == target?.Id && target != null;
         if (_postTarget != target)
         {
-            ClearPanelPostReads();
-            _postTarget = target;
+            if (samePost)
+            {
+                // Keep the open post section and "Read in thread" action intact while another reply arrives in the same thread;
+                // refresh the reply summary quietly in the background without collapsing sections.
+                CancelPostCount();
+                _postTarget = target;
+                _postSummaryDirty = true;
+            }
+            else
+            {
+                ClearPanelPostReads();
+                _postTarget = target;
+            }
         }
         PresentPanelPost();
     }
@@ -293,6 +306,7 @@ public sealed partial class MediaPage
     private void ClearPanelPostReads()
     {
         CancelPostCount();
+        _postSummaryDirty = false;
         _postTarget = null;
         _postCount = null;
         _postText = null;
@@ -319,17 +333,20 @@ public sealed partial class MediaPage
         dock.PresentAutomaticText(automatic, _postText, _postCapture);
         MediaTagDockPreferences? preferences = ReadTagDockPreferences?.Invoke() ?? new();
         dock.UpdateReading(post.Id, automatic, preferences.FillFreeSpace ? preferences : null);
-        if (_postCount != null || _postCountRead != null || PanelPostOptions() is not { } options) return;
+        if ((_postCount != null && !_postSummaryDirty) || _postCountRead != null || PanelPostOptions() is not { } options) return;
+        bool quietRefresh = _postSummaryDirty && _postCount != null;
+        _postSummaryDirty = false;
         var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        OpenActions.Start(() => ReadPostCountAsync(post, options, request), "media.post.summary");
+        OpenActions.Start(() => ReadPostCountAsync(post, options, request, quietRefresh), "media.post.summary");
     }
 
-    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, MediaPostReadingOptions options, CancellationTokenSource request)
+    private async Task ReadPostCountAsync((ArchivePostId Id, long Revision) post, MediaPostReadingOptions options,
+        CancellationTokenSource request, bool quietRefresh = false)
     {
         CancellationToken token = request.Token;
         try
         {
-            await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
+            if (!quietRefresh) await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
             var (count, body, capture) = await Task.Run(() => _postReader!.SummaryAsync(post.Id, options, token), token);
             if (token.IsCancellationRequested || PanelPostOptions() != options || _postTarget != post
                 || _panel?.CanExposeStageSections != true || _postDock is not { HasPost: true } dock) return;

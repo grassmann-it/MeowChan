@@ -32,6 +32,15 @@ namespace MeowChan.Desktop;
 internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Func<MediaLibraryEntry, MediaLibraryEntryState>? StateOf = null)
 {
     private MediaLibraryEntryState? _state;
+    internal bool TryGetCachedState(out MediaLibraryEntryState? state)
+    {
+        state = Volatile.Read(ref _state);
+        return state != null;
+    }
+
+    internal static MediaLibraryTileRow WithCarriedState(MediaLibraryTile tile, int index,
+        Func<MediaLibraryEntry, MediaLibraryEntryState>? stateOf, MediaLibraryEntryState? carriedState) =>
+        new(tile, index, stateOf) { _state = carriedState };
     /// <summary>The profile's own state of the shown occurrence, read lazily: only tiles that are actually shown look it up.</summary>
     public MediaLibraryEntryState? State
     {
@@ -492,7 +501,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _wasHiddenForBoundRow = false;
         CancelWindowResume();
         RebindCount++;
-        if (_bitmap != null && _loading == null && before != null && next != null && ReferenceEquals(before.Entry, next.Entry)
+        if (_bitmap != null && _loading == null && before != null && next != null && SameThumbnailSource(before.Entry, next.Entry)
             && next.Entry.Presence == MediaLibraryPresence.Present && StillAllowed(next))
         {
             KeptThumbnailRebinds++;
@@ -502,6 +511,13 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
         Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync();
     }
+
+    private static bool SameThumbnailSource(MediaLibraryEntry left, MediaLibraryEntry right) =>
+        ReferenceEquals(left, right)
+        || (left.Directory == right.Directory && left.AssetId == right.AssetId
+            && left.Sha256 == right.Sha256 && left.Variant == right.Variant
+            && left.Length == right.Length && left.FolderItemId == right.FolderItemId
+            && left.ManagedImageId == right.ManagedImageId && left.Kind == right.Kind);
 
     // The live permission for a kept preview; "busy" (null) does not keep it, the normal load path asks again.
     private bool StillAllowed(MediaLibraryTileRow row)

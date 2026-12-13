@@ -73,8 +73,13 @@ public sealed partial class MediaPage
 
     // Tiles coalesce equal bytes. A private tag belongs to the visible occurrence and revision.
     private static bool SamePanelTagTarget(MediaLibraryEntry? left, MediaLibraryEntry? right) =>
+        ReferenceEquals(left, right) || left is not null && right is not null && left.ThreadRevision == right.ThreadRevision
+        && SamePanelMediumOccurrence(left, right);
+
+    // Same medium occurrence in the sidebar, independent of later thread replies bumping ThreadRevision.
+    private static bool SamePanelMediumOccurrence(MediaLibraryEntry? left, MediaLibraryEntry? right) =>
         ReferenceEquals(left, right) || left is not null && right is not null && left.Thread == right.Thread
-        && left.ThreadRevision == right.ThreadRevision && left.PostId == right.PostId && left.Position == right.Position
+        && left.PostId == right.PostId && left.Position == right.Position
         && left.AttachmentRevisionKey == right.AttachmentRevisionKey
         && left.Directory == right.Directory && left.AssetId == right.AssetId && left.MediaId == right.MediaId && left.Variant == right.Variant
         && left.Sha256 == right.Sha256 && left.Length == right.Length && left.LocalSlot == right.LocalSlot && left.Presence == right.Presence
@@ -85,8 +90,8 @@ public sealed partial class MediaPage
 
     private bool PanelOccurrenceIsCurrent(MediaLibraryTileRow row) =>
         CanRunPanel && !_panelObscured && _panelRow is { } shown && !PanelShowsAlternateVersion(shown)
-        && SamePanelTagTarget(row.Entry, shown.Entry)
-        && SamePanelTagTarget(row.Entry, (PendingPanelSelection ?? _panelWanted)?.Entry);
+        && SamePanelMediumOccurrence(row.Entry, shown.Entry)
+        && SamePanelMediumOccurrence(row.Entry, (PendingPanelSelection ?? _panelWanted)?.Entry);
 
     internal bool IsInlinePanelTagSource(object? source) => _panel?.IsInlineTagSource(source) == true;
 
@@ -98,7 +103,7 @@ public sealed partial class MediaPage
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
         MediaLibraryTileRow? shown = row.Index < 0 ? row : RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index);
-        if (shown == null || !SamePanelTagTarget(shown.Entry, row.Entry))
+        if (shown == null || !SamePanelMediumOccurrence(shown.Entry, row.Entry))
             return Task.CompletedTask;
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)
@@ -108,12 +113,16 @@ public sealed partial class MediaPage
         return OpenRateAndTagAsync(target.Entry, target, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
     }
 
+    private MediaLibraryEntry LatestPanelCommandEntry(MediaLibraryEntry captured) =>
+        _panelRow?.Entry is { } latest && !PanelShowsAlternateVersion(_panelRow) && SamePanelMediumOccurrence(latest, captured)
+            ? latest : captured;
+
     private async Task AddPanelEntryToQueueAsync(ReaderMediaSidebar panel, MediaLibraryTileRow row)
     {
         if (AddToTagQueue == null || TagQueueActions.BlockedReason(row.Entry) != null) return;
         Func<bool> current = CapturePanelCommandTarget(panel, row);
         if (current() && await panel.VerifyImageActionAsync(_lifetime) && current())
-            await AddEntryToQueueAsync(row.Entry);
+            await AddEntryToQueueAsync(LatestPanelCommandEntry(row.Entry));
     }
 
     private async Task RunMediaCommandOnPanelAsync(string id, ReaderMediaSidebar panel, MediaLibraryTileRow row)
@@ -126,7 +135,7 @@ public sealed partial class MediaPage
         bool label = id.StartsWith("media.label.", StringComparison.Ordinal);
         if (rating && row.State?.RatingKnown != true || label && row.State?.LabelKnown != true) return;
         if ((rating || label) && (!await panel.VerifyImageActionAsync(_lifetime) || !current())) return;
-        await ExecuteMediaActionAsync(id, row.Entry, current);
+        await ExecuteMediaActionAsync(id, LatestPanelCommandEntry(row.Entry), current);
     }
 
     private Func<bool> CapturePanelCommandTarget(ReaderMediaSidebar panel, MediaLibraryTileRow row)

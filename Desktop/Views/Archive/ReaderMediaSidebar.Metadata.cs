@@ -28,6 +28,7 @@ internal sealed partial class ReaderMediaSidebar
         IsVisible = false
     };
     private bool _readingMetadata;
+    internal bool IsReadingMetadata => _readingMetadata;
     private bool _presentingMetadata;
     private bool _ratingReadFailed;
     internal Func<int>? MetadataDelaySource { get; set; }
@@ -71,6 +72,26 @@ internal sealed partial class ReaderMediaSidebar
             RefreshDecisions();
         }, MetadataDelaySource?.Invoke() ?? Config.MediaUnavailableDelayMsDefault, lifetime, DispatcherPriority.Background),
             "media.sidebar.metadata");
+    }
+
+    internal void ApplyImmediateMetadata<T>(T? result, Func<bool> current, Action<T?> present) where T : class
+    {
+        _metadataRead.Cancel();
+        if (!current()) return;
+        _readingMetadata = false;
+        _presentingMetadata = true;
+        try { present(result); }
+        finally { _presentingMetadata = false; }
+
+        _tagsReadNotice.Text = _tags == null ? _tagsBlocked : null;
+        _tagsReadNotice.IsVisible = !UsesTagFlyout && !string.IsNullOrEmpty(_tagsReadNotice.Text);
+        ToolTip.SetTip(_tagsReadNotice, _tagsReadNotice.Text);
+        if (DockFoot) _metadataSlot.ClearValue(HeightProperty);
+        SetThreadPosition(_threadPosition);
+        RefreshFacts();
+        RefreshTags();
+        RefreshDecisions();
+        MetadataTask = Task.CompletedTask;
     }
 
     private void ClearMetadataLoad()

@@ -897,7 +897,8 @@ internal sealed partial class ReaderMediaSidebar : Border
             _videoDuration = null;
             SetSavedVersion(null);
         }
-        if (newMedium || _postLine != postLine || _fileName != fileLine)
+        bool sameIdentity = !newMedium && _postLine == postLine && _fileName == fileLine;
+        if (!sameIdentity)
         {
             _decisionFailure = null;
             _tags = null;
@@ -905,11 +906,14 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         _postLine = postLine; _fileName = fileLine; _detail = detailLine;
         _savedBytes = savedBytes;
-        _location = _author = _posted = _provenance = _hash = null;
-        _sourceBytes = null;
-        _sourceHint = null;
-        _historical = false;
-        _previewOnly = false;
+        if (!sameIdentity || _readingMetadata)
+        {
+            _location = _author = _posted = _provenance = _hash = null;
+            _sourceBytes = null;
+            _sourceHint = null;
+            _historical = false;
+            _previewOnly = false;
+        }
         SetThreadPosition(threadPosition);
         RefreshFacts();
         Open.IsEnabled = canOpen;

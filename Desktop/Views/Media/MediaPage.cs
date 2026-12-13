@@ -1308,13 +1308,23 @@ public sealed partial class MediaPage : UserControl
         _unfiltered = result.Unfiltered;
         _breakdownCounts = result.Breakdown;
         _breakdownText = input.SearchText ?? string.Empty;
-        if (keep != null) HandOverThumbnails();
+        MediaTilePanel? keepViewPanel = keep != null && _grid.IsEffectivelyVisible ? TilePanel() : null;
+        int previousRowCount = (_grid.ItemsSource as IReadOnlyCollection<MediaLibraryTileRow>)?.Count ?? 0;
+        if (keep != null && keepViewPanel == null) HandOverThumbnails();
         _restoring = true;
         try
         {
             using var bindPhase = PerformanceDiagnostics.Measure("media.present.bind", revision: revision);
-            using (PerformanceDiagnostics.Measure("media.grid.itemsSource", revision: revision))
-                _grid.ItemsSource = result.Rows;
+            keepViewPanel?.BeginKeepViewSwap(previousRowCount);
+            try
+            {
+                using (PerformanceDiagnostics.Measure("media.grid.itemsSource", revision: revision))
+                    _grid.ItemsSource = result.Rows;
+            }
+            finally
+            {
+                keepViewPanel?.EndKeepViewSwap();
+            }
             if (allRequested) _grid.Selection.SelectAll();
             else SelectIndexes(restored);
             if (keep != null)
@@ -1341,8 +1351,9 @@ public sealed partial class MediaPage : UserControl
         // With no results the grid owns the empty state and the reset action. Keep the dock preference for when results return.
         if (_panelHasItems != ShowPanelEmptyState) ApplyLayoutPlan();
         SyncPanelToRows(keepReply: input.KeepView);
-        // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
-        if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
+        // If a recycled container lost keyboard focus, restore focus to the matching or visible tile.
+        if (focusedTile is { } key && CaptureTileFocus() != key)
+            QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
 
     private bool AlreadyAtKeptTop(ViewKeep keep) =>

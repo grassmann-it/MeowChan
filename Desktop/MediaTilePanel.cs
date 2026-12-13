@@ -291,6 +291,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         if (MountedOwner is { } owner)
         {
             if (_keyedUpdate) { _keyedItemsChanged = true; return; }
+            if (_keepViewSwap) { _keepViewSwapChanged = true; return; }
             ResetMountedViewport(owner);
             InvalidateMeasure();
             return;

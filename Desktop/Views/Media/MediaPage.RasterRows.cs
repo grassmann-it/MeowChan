@@ -55,6 +55,7 @@ public sealed partial class MediaPage
         stableTiles = new MediaLibraryTile[tiles.Count];
         reused = 0;
         int shared = carry == null || previous == null ? 0 : Math.Min(previous.Length, tiles.Count);
+        int shift = carry == null || previous == null ? 0 : tiles.Count - previous.Length;
         for (int i = 0; i < rows.Length; i++)
         {
             if (((i + 1) & MediaLibraryFilterEngine.CancellationCheckMask) == 0) token.ThrowIfCancellationRequested();
@@ -66,11 +67,27 @@ public sealed partial class MediaPage
                 reused++;
                 continue;
             }
+            if (carry != null && previous != null)
+            {
+                int shifted = i - shift;
+                if ((uint)shifted < (uint)previous.Length && previous[shifted] is { } prior
+                    && prior.TryGetCachedState(out var cachedState)
+                    && SameRowStateTarget(prior.Tile, tile) && carry(prior.Entry))
+                {
+                    rows[i] = MediaLibraryTileRow.WithCarriedState(tile, i, state, cachedState);
+                    stableTiles[i] = tile;
+                    continue;
+                }
+            }
             rows[i] = new MediaLibraryTileRow(tile, i, state);
             stableTiles[i] = tile;
         }
         return rows;
     }
+
+    private static bool SameRowStateTarget(MediaLibraryTile old, MediaLibraryTile tile) =>
+        old.Favorite == tile.Favorite && old.Occurrences.Count == tile.Occurrences.Count
+        && SamePanelMediumOccurrence(old.Entry, tile.Entry);
 
     // The same picture, facts and favourite summary: the shown occurrence and every occurrence by reference.
     private static bool SameTile(MediaLibraryTile old, MediaLibraryTile tile)
