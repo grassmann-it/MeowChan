@@ -77,6 +77,33 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
         });
     }
 
+    [Fact]
+    public async Task KnownPostLinksAndRepliesKeepTheirOrderOnNormalAndConcealedPosts()
+    {
+        ArchivedThreadView view = await SeedAsync("435", knownSource: true);
+        WithPage(page =>
+        {
+            Assert.True(page.LoadThreadAsync(view.Summary.Id, true, view).IsCompletedSuccessfully);
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            ArchivePostRow row = Rows(posts).First();
+            row.SetBacklinkCount(1);
+
+            Assert.Equal(new[]
+            {
+                "reader.show-replies", "post.open-source", "Separator", "post.copy-text", "post.copy-number",
+                "post.copy-link", "Separator", "post.quote-in-draft", "post.open-reply-draft", "post.pin-reference"
+            }, page.BuildPostMenu(row, posts).Items.OfType<Control>().Select(Describe));
+            row.RepliesExpanded = true;
+            MenuItem replies = Assert.Single(page.BuildPostMenu(row, posts).Items.OfType<MenuItem>(), item => item.Tag is "reader.show-replies");
+            Assert.Equal(MeowChan.Desktop.Localization.Texts.T("reader.hideReplies"), replies.Header);
+
+            Assert.Equal(new[] { "post.open-source", "Separator", "post.copy-number", "post.copy-link", "Separator", "post.open-reply-draft" },
+                page.BuildPostMenu(row with { IsStub = true }, posts, "stale text").Items.OfType<Control>().Select(Describe));
+            Assert.DoesNotContain(page.BuildPostMenu(row with { IsDeleted = true }, posts).Items.OfType<MenuItem>(),
+                item => item.Tag is "post.pin-reference");
+        });
+    }
+
     [Theory]
     [InlineData("4chan", "https://boards.4chan.org/g/thread/123", "#p456")]
     [InlineData("endchan", "https://endchan.net/g/res/123.html", "#456")]
@@ -192,16 +219,16 @@ public sealed class ReaderPostPointerAndFindKeyTests : IDisposable
         });
     }
 
-    private static async Task<ArchivedThreadView> SeedAsync(string threadId)
+    private static async Task<ArchivedThreadView> SeedAsync(string threadId, bool knownSource = false)
     {
-        ResourceId id = new("synthetic-A", "board-A", threadId);
+        ResourceId id = knownSource ? new("4chan", "g", threadId) : new("synthetic-A", "board-A", threadId);
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
         {
             CapturedPost[] posts = Enumerable.Range(0, 3).Select(i => new CapturedPost(
-                "p" + i, i, PostFieldPresence.All, Html: "stored text " + i)).ToArray();
-            await catalog.CaptureAsync(new(id, "https://example.invalid/not-acquired", "Reader pointer and find",
+                knownSource ? (435 + i).ToString() : "p" + i, i, PostFieldPresence.All, Html: "stored text " + i)).ToArray();
+            await catalog.CaptureAsync(new(id, knownSource ? "https://boards.4chan.org/g/thread/" + threadId : "https://example.invalid/not-acquired", "Reader pointer and find",
                 ThreadSourceState.NotFound, DateTimeOffset.UnixEpoch, Path.Combine(temp.Path, "uncreated-media"), posts));
         }
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path);

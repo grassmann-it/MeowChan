@@ -108,7 +108,7 @@ public sealed class MediaSourceMenuTests
             TaskCompletionSource<string?> metadata = new(TaskCreationOptions.RunContinuationsAsynchronously);
             ContextMenuBuilder builder = new();
             MediaSourceMenu.AddTo(builder, new(null, ["my private tag"]), () => true, _ => Task.CompletedTask,
-                url => { opened.Add(url); return Task.CompletedTask; }, () => metadata.Task);
+                url => { opened.Add(url); return Task.CompletedTask; }, _ => metadata.Task);
             ContextMenu menu = Assert.IsType<ContextMenu>(builder.Build());
             MenuItem search = ById(menu, MediaSourceMenu.SearchId + ".iqdb");
             Assert.False(search.IsEnabled);

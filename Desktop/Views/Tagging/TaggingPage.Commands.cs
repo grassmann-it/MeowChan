@@ -236,8 +236,8 @@ public sealed partial class TaggingPage
             if (ComposeRowMenu(context) is { } queue)
             {
                 string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
-                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName, TaggingCommands.Tag,
-                    selection.Length > 1 ? "media.rating.edit" : TaggingCommands.TagTogether];
+                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName,
+                    selection.Length > 1 ? TaggingCommands.Tag : TaggingCommands.TagTogether];
                 string[] panelOnly = panel != null
                     ? [TaggingCommands.MoveUp, TaggingCommands.MoveDown, TaggingCommands.MoveFirst, TaggingCommands.MoveLast, TaggingCommands.GroupMenu, TaggingCommands.GroupNew, TaggingCommands.GroupRemove]
                     : [];
@@ -320,9 +320,9 @@ public sealed partial class TaggingPage
                 ? new(null, MediaSourceMenu.OwnTags(_userData?.TagSnapshot, MediaTagSubjects.Of(entry)))
                 : MediaSourceMenuData.ForProvider(provider.Value, several ? null : MediaSourceMenu.ReadProvider(provider.Value, ReadBooruCatalog));
             MediaSourceMenu.AddTo(menu, source, Current, text => MenuClipboard.CopyAsync(this, text, ShowStatus),
-                readOriginal: provider is null ? () => MediaSourceMenu.ReadOriginalAsync(entry, OpenPanelManifestAsync, _lifetime.Token) : null,
+                readOriginal: provider is null ? token => MediaSourceMenu.ReadOriginalAsync(entry, OpenPanelManifestAsync, token) : null,
                 blocked: several ? MediaMenuReasons.SeveralSelected : null, lookup: MainWindow.Md5LookupFor(this),
-                readMd5: async () => MediaSourceMenu.Md5(await MediaSourceMenu.ReadAssetAsync(entry, OpenPanelManifestAsync, _lifetime.Token)));
+                readMd5: async token => MediaSourceMenu.Md5(await MediaSourceMenu.ReadAssetAsync(entry, OpenPanelManifestAsync, token)));
         });
     }
 

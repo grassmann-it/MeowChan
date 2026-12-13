@@ -18,13 +18,13 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private Task<string?> ReadMediaMenuMd5Async(MediaLibraryEntry entry) => Task.Run(async () =>
+    private Task<string?> ReadMediaMenuMd5Async(MediaLibraryEntry entry, CancellationToken token) => Task.Run(async () =>
     {
-        MediaAssetReference? asset = await MediaSourceMenu.ReadAssetAsync(entry, OpenManifestAsync, _lifetime).ConfigureAwait(false);
+        MediaAssetReference? asset = await MediaSourceMenu.ReadAssetAsync(entry, OpenManifestAsync, token).ConfigureAwait(false);
         if (MediaSourceMenu.Md5(asset) is { } digest) return digest;
         return entry.Presence == MediaLibraryPresence.Missing
-            ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, _lifetime).ConfigureAwait(false)) : null;
-    }, _lifetime);
+            ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, token).ConfigureAwait(false)) : null;
+    }, token);
 
     private static bool IsMd5Original(MediaLibraryEntry entry) =>
         entry is { Presence: MediaLibraryPresence.Present, Variant: "original", Directory: not null, AssetId: not null };

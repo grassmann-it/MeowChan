@@ -61,7 +61,15 @@ internal static class MediaSurfaceMenu
 
     /// <summary>Completes the frozen target in the same popup. Closing or recycling the origin retires the lookup.</summary>
     internal static void ResolveWhenOpened(ContextMenu menu, Func<bool> current,
-        Func<CancellationToken, Task<GalleryEntry?>> resolve, Action<GalleryEntry?> refresh)
+        Func<CancellationToken, Task<GalleryEntry?>> resolve, Action<GalleryEntry?> refresh) =>
+        RunWhileOpen(menu, async token =>
+        {
+            if (!current()) return;
+            GalleryEntry? entry = await resolve(token);
+            if (!token.IsCancellationRequested && menu.IsOpen && current()) refresh(entry);
+        }, "media.context-target");
+
+    internal static void RunWhileOpen(ContextMenu menu, Func<CancellationToken, Task> work, string operation)
     {
         void Opened(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
@@ -71,15 +79,10 @@ internal static class MediaSurfaceMenu
                 using CancellationTokenSource lifetime = new();
                 void Closed(object? _, Avalonia.Interactivity.RoutedEventArgs __) => lifetime.Cancel();
                 menu.Closed += Closed;
-                try
-                {
-                    if (!current()) return;
-                    GalleryEntry? entry = await resolve(lifetime.Token);
-                    if (!lifetime.IsCancellationRequested && menu.IsOpen && current()) refresh(entry);
-                }
+                try { await work(lifetime.Token); }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
                 finally { menu.Closed -= Closed; }
-            }, "media.context-target");
+            }, operation);
         }
         menu.Opened += Opened;
     }

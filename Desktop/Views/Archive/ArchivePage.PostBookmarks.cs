@@ -328,11 +328,11 @@ public partial class ArchivePage
         if (!row.IsStub && !string.IsNullOrEmpty(selectedText))
             builder.Item("post.copy-selection", Texts.T("post.copy.selection"), () => _ = CopyPostTextAsync(selectedText, "post.copy.selectionDone"),
                 available: CanCopyBody(), availableWhen: CanCopyBody, icon: "copy").Section();
-        if (row.HasBacklinks)
+        if (!row.IsStub && row.HasBacklinks && !row.SuppressReplyToggle)
             builder.Command("reader.show-replies", () => OpenActions.Start(() => SetRepliesExpandedAsync(row, !row.RepliesExpanded), "reader.show-replies"),
                 available: CurrentPost(), availableWhen: CurrentPost,
                 label: row.RepliesExpanded ? Texts.T("reader.hideReplies") : null);
-        if (row.ShowsMedia && row.Attachments.Count > 0)
+        if (!row.IsStub && row.ShowsMedia && row.HasActivatableMedia)
         {
             Control target = ArchivePosts.ContainerFromItem(row) as Control ?? ArchivePosts;
             bool CanActivate() => CurrentPost()

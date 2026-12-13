@@ -574,7 +574,11 @@ public sealed class ArchiveReaderPopupToggleTests
         fixture.Layout();
         var menu = Assert.IsType<ContextMenu>(table.ContextMenu);
         Assert.True(menu.IsOpen);
-        var tags = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "thread.tags"));
+        var group = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.sections.tags"));
+        Assert.Equal(new[] { "thread.tags", "thread.tag-media", "thread.stamp-media" },
+            group.Items.OfType<MenuItem>().Take(3).Select(item => (string)item.Tag!));
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => item.Tag is "thread.tags" or "thread.tag-media" or "thread.stamp-media");
+        var tags = Assert.Single(group.Items.OfType<MenuItem>(), item => Equals(item.Tag, "thread.tags"));
         Assert.False(tags.IsChecked);
         tags.Command!.Execute(null);
         menu.Close();

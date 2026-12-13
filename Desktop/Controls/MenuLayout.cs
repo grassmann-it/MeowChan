@@ -372,6 +372,8 @@ internal sealed class MenuLayout : AvaloniaObject
         double hostHeight = HostWindowHeight(owner);
         if (hostHeight <= 0) return;
         double cap = WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
+        if (owner.Tag is "media.sections.tags" or "media.queue.group" or "tagging.menu.group.order" or "tagging.group.menu")
+            cap = Math.Min(cap, Math.Floor(hostHeight * 0.7));
         if (double.IsFinite(cap) && Part(owner, "PART_Popup") is Popup { Child: Border border }) border.MaxHeight = cap;
     }
 

@@ -39,14 +39,17 @@ public sealed class MenuIconAuditTests : IDisposable
     {
         TagQueueItem item = new(Thread, "/media/123", "asset-1", "1" + new string('a', 63), 101, "media-1", "original",
             "p1", null, null, null, false, null, "file-1.png", SavedMediaKind.Image, TagQueueState.Open, DateTimeOffset.UnixEpoch);
-        TagQueueSnapshot queue = new(1, 0, Array.Empty<string>(), new[] { item }, TagQueueLoadState.Ready);
+        TagQueueSnapshot queue = new(1, 0, [], [item], TagQueueLoadState.Ready, [new("cats", "cat_ears", 0, [])]);
         TaggingQueueRow[] rows = TaggingQueueView.Rows(queue, TaggingQueueFilter.All).ToArray();
         TaggingCommandContext context = new(queue, TaggingQueueFilter.All, rows, rows[0], new(true, true, true, true, true, true, true, true, true));
-        ContextMenuEntry group = TaggingQueueMenu.Compose(context, _ => () => { }).ToModel().Entries.Single(entry => entry.Id == TaggingCommands.GroupMenu);
+        ContextMenuEntry group = TaggingQueueMenu.ComposeSelection(context, _ => () => { }).ToModel().Entries.Single(entry => entry.Id == TaggingCommands.GroupMenu);
         Assert.Equal(TaggingCommands.GroupMenuIcon, group.Icon);
         ContextMenuEntry[] children = group.Children!.SelectMany(section => section).ToArray();
+        Assert.Equal(3, children.Length);
         Assert.Equal(TaggingCommands.GroupNewIcon, children.Single(entry => entry.Id == TaggingCommands.GroupNew).Icon);
         Assert.Equal(TaggingCommands.GroupRemoveIcon, children.Single(entry => entry.Id == TaggingCommands.GroupRemove).Icon);
+        Assert.Equal(TaggingCommands.GroupMenuIcon, children.Single(entry => entry.Id == TaggingCommands.GroupPrefix + "cats").Icon);
+        Assert.Equal("cat_ears", children.Single(entry => entry.Id == TaggingCommands.GroupPrefix + "cats").Label);
     }
 
     [Fact]
@@ -121,9 +124,8 @@ public sealed class MenuIconAuditTests : IDisposable
         foreach (ContextMenuBuilder menu in new[] { TaggingQueueMenu.Compose(context, _ => () => { }),
                      TaggingQueueMenu.ComposeSelection(context, _ => () => { }) })
         {
-            ContextMenuEntry group = Assert.Single(menu.ToModel().Entries, entry => entry.Id == TaggingCommands.GroupMenu);
-            ContextMenuEntry create = Assert.Single(group.Children!.SelectMany(section => section), entry => entry.Id == TaggingCommands.GroupNew);
-            Assert.Equal("New group…", create.Label);
+            ContextMenuEntry create = Assert.Single(menu.ToModel().Entries, entry => entry.Id == TaggingCommands.GroupNew);
+            Assert.Equal(Texts.T("menu.inlineChoice", Texts.T("tagging.page.group.assign"), "New group…"), create.Label);
             Assert.Equal(TaggingCommands.GroupNewIcon, create.Icon);
         }
 

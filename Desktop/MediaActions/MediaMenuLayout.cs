@@ -130,7 +130,9 @@ internal static class MediaMenuLayout
         }
         if (tagging)
         {
-            var arrange = SplitBefore(At(Slot.Arrange), row => row.Tag is "tagging.group.heading" or "tagging.group.menu");
+            bool hasHeading = ids.Contains("tagging.group.menu");
+            var arrange = SplitBefore(At(Slot.Arrange),
+                row => row.Tag is "tagging.group.menu" || !hasHeading && row.Tag is "tagging.group.new");
             return Blocks(At(Slot.Playback), At(Slot.Primary), At(Slot.State), At(Slot.Surface).Concat(At(Slot.Thread)),
                 Group("tagging.menu.group.order", "list", arrange).Concat(Group("media.fact.file", "file", At(Slot.File)))
                     .Concat(copyRows).Concat(searchRows).Concat(view), At(Slot.Explain), At(Slot.Danger));

@@ -1526,10 +1526,10 @@ public sealed partial class MediaPage : UserControl
         return null;
     }
 
-    private async Task<string?> ReadMediaSearchUrlAsync(MediaLibraryEntry entry)
+    private async Task<string?> ReadMediaSearchUrlAsync(MediaLibraryEntry entry, CancellationToken token)
     {
-        if (entry.AssetId != null) return await MediaSourceMenu.ReadOriginalAsync(entry, OpenManifestAsync, _lifetime);
-        return MediaSourceMenu.Original(await ReadMediaAttachmentAsync(entry, _lifetime));
+        if (entry.AssetId != null) return await MediaSourceMenu.ReadOriginalAsync(entry, OpenManifestAsync, token);
+        return MediaSourceMenu.Original(await ReadMediaAttachmentAsync(entry, token));
     }
 
     private async Task<CapturedAttachment?> ReadMediaAttachmentAsync(MediaLibraryEntry entry, CancellationToken token)
@@ -2247,51 +2247,50 @@ public sealed partial class MediaPage : UserControl
         ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, ShowSelectionNote, leading,
             checkExternal ? () => externalReason : null,
             sourceItems: several ? null : MediaSourceMenu.Build(source, () => session.IsCurrent, origin, ShowSelectionNote,
-                readOriginal: provider is null && entry.FolderItemId == null ? () => ReadMediaSearchUrlAsync(entry) : null,
-                readMd5: entry.FolderItemId is null ? () => ReadMediaMenuMd5Async(entry) : null), keyboard: keyboard && panel,
+                readOriginal: provider is null && entry.FolderItemId == null ? token => ReadMediaSearchUrlAsync(entry, token) : null,
+                readMd5: entry.FolderItemId is null ? token => ReadMediaMenuMd5Async(entry, token) : null), keyboard: keyboard && panel,
             postSourceReason: checkArchivePost ? () => archivePostReason : null,
             localFileReason: checkExternal ? () => fileReason : null, variant: several ? MediaMenuVariant.MediaSelection : panel ? MediaMenuVariant.Stage : MediaMenuVariant.Standard);
         if (stageMenuAnchor != null) menu.Placement = PlacementMode.TopEdgeAlignedRight;
         else if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        if (checkExternal) MediaSurfaceMenu.RunWhileOpen(menu, CheckExternalAsync, "media.menu.open-external");
+        if (checkArchivePost) MediaSurfaceMenu.RunWhileOpen(menu, CheckArchivePostAsync, "media.menu.post-source");
         _mediaMenuPresenter.Show(menu, session, stageMenuAnchor ?? origin, attachToOrigin: true, fallbackFocus: () => FocusGrid(Current));
-        if (checkExternal) OpenActions.Start(CheckExternalAsync, "media.menu.open-external");
 
-        if (checkArchivePost) OpenActions.Start(CheckArchivePostAsync, "media.menu.post-source");
-
-        async Task CheckArchivePostAsync()
+        async Task CheckArchivePostAsync(CancellationToken token)
         {
             try
             {
-                await using ArchiveReader reader = await _openReader(_lifetime);
-                ArchivedThreadView? thread = await reader.ReadThreadAsync(entry.Thread, _lifetime);
+                await using ArchiveReader reader = await _openReader(token);
+                ArchivedThreadView? thread = await reader.ReadThreadAsync(entry.Thread, token);
                 if (thread?.Summary.Revision == entry.ThreadRevision &&
                     PostMenuText.Link(entry.Thread, thread.Summary.Url, entry.PostId!) is { } link)
                     archivePost = new Uri(link);
             }
-            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
                 or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException) { }
             archivePostReason = archivePost == null ? MediaMenuReasons.ProviderPost : null;
-            if (Current() && menu.IsOpen)
+            if (!token.IsCancellationRequested && Current() && menu.IsOpen)
                 foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu).Where(item => item.Tag is "booru.media.openPost" or "booru.media.copyPost"))
                     CommandBindings.Refresh(item);
         }
 
-        async Task CheckExternalAsync()
+        async Task CheckExternalAsync(CancellationToken token)
         {
             try
             {
                 string? path = entry.FolderItemId != null && entry.Sha256 == null
-                    ? await Task.Run(() => UnhashedFolderFilePath(entry), _lifetime)
-                    : (await ResolvePanelEntryAsync(entry, _lifetime))?.Asset.Path;
-                fileReason = File.Exists(path) ? null : MediaMenuReasons.NotSaved;
-                externalReason = fileReason ?? MediaFileActions.DefaultProgramBlockedReason(path);
+                    ? await Task.Run(() => UnhashedFolderFilePath(entry), token)
+                    : (await ResolvePanelEntryAsync(entry, token))?.Asset.Path;
+                externalReason = await Task.Run(() => MediaFileActions.DefaultProgramBlockedReason(path), token);
+                fileReason = externalReason == MediaMenuReasons.NotSaved ? externalReason : null;
             }
-            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
                 or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
             { externalReason = fileReason = MediaMenuReasons.NotSaved; }
-            if (Current() && menu.IsOpen)
+            if (!token.IsCancellationRequested && Current() && menu.IsOpen)
                 foreach (MenuItem item in MediaMenuBuilder.MenuItems(menu))
                     if (Equals(item.Tag, "media.open-external") || fileReason != null
                         && model.Items.Any(entry => entry.Group < 3 && Equals(entry.Id, item.Tag)))

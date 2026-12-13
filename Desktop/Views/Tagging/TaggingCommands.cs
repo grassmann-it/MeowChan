@@ -250,7 +250,8 @@ internal static class TaggingQueueMenu
                 icon: TaggingCommands.GroupMenuIcon);
         }
         groups.Item(TaggingCommands.GroupRemove, Texts.T("tagging.page.group.remove"), action(TaggingCommands.GroupRemove),
-            available && context.Selected.Any(row => row.Item.GroupId != null), icon: TaggingCommands.GroupRemoveIcon);
+            available && context.Selected.Any(row => row.Item.GroupId != null),
+            reason: Texts.T("tagging.page.group.ungrouped"), icon: TaggingCommands.GroupRemoveIcon);
         menu.Choices(TaggingCommands.GroupMenu, label, groups.ToModel(), TaggingCommands.GroupMenuIcon, available,
             Texts.T("tagging.menu.reason.busy"), heading);
     }

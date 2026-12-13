@@ -55,8 +55,8 @@ internal static class MediaSourceMenu
     ];
 
     internal static void AddTo(ContextMenuBuilder menu, MediaSourceMenuData data, Func<bool> current,
-        Func<string, Task> copy, Func<string, Task>? open = null, Func<Task<string?>>? readOriginal = null, string? blocked = null,
-        BooruMd5Lookup? lookup = null, Func<Task<string?>>? readMd5 = null, bool includeTagCopy = true)
+        Func<string, Task> copy, Func<string, Task>? open = null, Func<CancellationToken, Task<string?>>? readOriginal = null, string? blocked = null,
+        BooruMd5Lookup? lookup = null, Func<CancellationToken, Task<string?>>? readMd5 = null, bool includeTagCopy = true)
     {
         string? source = blocked == null ? PublicUrl(data.Url) : null;
         string? digest = blocked == null ? BooruMd5Lookup.Query(data.Md5) : null;
@@ -65,8 +65,8 @@ internal static class MediaSourceMenu
         string tip = Texts.T("media.menu.reverseSearch.hint");
         string noUrl = Texts.T("media.menu.reverseSearch.noUrl");
         string loading = Texts.T("reader.sidebar.loading");
-        Lazy<Task<string?>>? original = pendingUrl ? new(readOriginal!) : null;
-        Lazy<Task<string?>>? hash = pendingDigest ? new(readMd5!) : null;
+        Task<string?>? original = null;
+        Task<string?>? hash = null;
 
         menu.Section().GroupHeading(SearchId, Texts.T(SearchId));
         foreach (var provider in Providers)
@@ -77,10 +77,10 @@ internal static class MediaSourceMenu
                     OpenActions.Start(() => (open ?? ExternalLauncher.OpenAsync)(provider.Address + Uri.EscapeDataString(source)), "media.sourceMenu");
             }, availableWhen: () => current() && source != null, reason: blocked ?? (pendingUrl ? loading : noUrl),
                 icon: "external-link", tooltip: tip);
-            if (original != null)
+            if (pendingUrl)
                 menu.ConfigureRow(provider.Id, item => OnOpen(item, async token =>
                 {
-                    source = PublicUrl(await original.Value.WaitAsync(token));
+                    source = PublicUrl(await (original ??= readOriginal!(token)).WaitAsync(token));
                     if (!current() || token.IsCancellationRequested) return;
                     item.IsEnabled = source != null;
                     string detail = source != null ? tip : noUrl;
@@ -89,7 +89,7 @@ internal static class MediaSourceMenu
                 }));
         }
 
-        if (digest != null || hash != null)
+        if (digest != null || pendingDigest)
         {
             menu.Item(CopyMd5Id, Texts.T(CopyMd5Id), () =>
             {
@@ -131,13 +131,13 @@ internal static class MediaSourceMenu
 
         void RevealWhenResolved(string id, bool heading = false)
         {
-            if (hash == null) return;
+            if (!pendingDigest) return;
             menu.ConfigureRow(id, item =>
             {
                 item.IsVisible = false;
                 OnOpen(item, async token =>
                 {
-                    digest = BooruMd5Lookup.Query(await hash.Value.WaitAsync(token));
+                    digest = BooruMd5Lookup.Query(await (hash ??= readMd5!(token)).WaitAsync(token));
                     if (!current() || token.IsCancellationRequested || digest == null) return;
                     item.IsEnabled = !heading;
                     item.IsVisible = true;
@@ -147,8 +147,8 @@ internal static class MediaSourceMenu
     }
 
     internal static IReadOnlyList<Control> Build(MediaSourceMenuData data, Func<bool> current, Control owner,
-        Action<string>? copyFailed = null, Func<Task<string?>>? readOriginal = null, string? blocked = null,
-        Func<Task<string?>>? readMd5 = null)
+        Action<string>? copyFailed = null, Func<CancellationToken, Task<string?>>? readOriginal = null, string? blocked = null,
+        Func<CancellationToken, Task<string?>>? readMd5 = null)
     {
         ContextMenuBuilder menu = new();
         AddTo(menu, data, current, text => MenuClipboard.CopyAsync(owner, text, copyFailed), readOriginal: readOriginal,
@@ -166,22 +166,8 @@ internal static class MediaSourceMenu
     {
         var pending = MediaMenuBuilder.MenuItems(menu)
             .Select(row => Resolvers.TryGetValue(row, out var resolve) ? resolve : null).OfType<Func<CancellationToken, Task>>().ToArray();
-        if (pending.Length == 0) return;
-        menu.Opened += Opened;
-
-        void Opened(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            menu.Opened -= Opened;
-            OpenActions.Start(async () =>
-            {
-                using CancellationTokenSource lifetime = new();
-                void Closed(object? _, Avalonia.Interactivity.RoutedEventArgs __) => lifetime.Cancel();
-                menu.Closed += Closed;
-                try { await Task.WhenAll(pending.Select(resolve => resolve(lifetime.Token))); }
-                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-                finally { menu.Closed -= Closed; }
-            }, "media.sourceMenu.resolve");
-        }
+        if (pending.Length > 0)
+            MediaSurfaceMenu.RunWhileOpen(menu, token => Task.WhenAll(pending.Select(resolve => resolve(token))), "media.sourceMenu.resolve");
     }
 
     internal static string TagText(IEnumerable<string>? tags) => tags == null ? string.Empty : string.Join(" ",
