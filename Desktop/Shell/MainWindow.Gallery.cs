@@ -283,10 +283,8 @@ public partial class MainWindow
             SuppressBackdropForMedia = entry => _session.LocalMediaContent.PreviewPrivacyEnabled
                 && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread),
             PostSectionPreferences = _config.GallerySections ?? new(),
-            PostSectionTagServices = _session.SelectionTagServices(_session.AllowsLocalMediaSubjects),
             SavePostSectionPreferences = preferences => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.GallerySections = preferences), "gallery.media.sections"),
-            WritePostSectionLabel = SetGalleryLabelAsync,
             ReadPostSectionSpoilers = () => ReaderSettingsPreferences.Spoilers(_config),
             GalleryPostReader = new(_session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, AllowsInspectorThread),
             GalleryPostReadingOptions = CurrentMediaPostReadingOptions,

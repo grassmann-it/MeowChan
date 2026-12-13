@@ -135,6 +135,7 @@ public sealed partial class MediaPage
                 { Checked = _panel is { } panel ? panel.InfoVisible : !_panelAtBottom && CurrentPanelSections.ShowsInfo(false) })];
         if (!_panelAtBottom)
             shows.Add(ViewRow.Switch(MediaInfoSections.AutomaticRow(_panel?.AutomaticSections ?? CurrentPanelSections.UsesAutomaticSections)));
+        if (!_panelAtBottom) shows.Add(ViewRow.Switch(MediaTagDock.FillRow(ReadTagDockPreferences?.Invoke().FillFreeSpace ?? true)));
         shows.AddRange([Toggle(MediaLayoutMenu.ChipsId), Toggle(MediaLayoutMenu.StatusId)]);
         return new(
         [
@@ -182,6 +183,7 @@ public sealed partial class MediaPage
         if (!row.Enabled) return;
         if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
         else if (row.Id == MediaInfoSections.AutomaticKey) EnsurePanel().SetAutomaticSections(!row.Checked);
+        else if (row.Id == MediaTagDock.FillKey) SavePanelSetting?.Invoke(config => config.TagDock = config.TagDock with { FillFreeSpace = !row.Checked });
         else if (row.Id is "view.fit" or "view.crop")
         {
             bool crop = row.Id == "view.crop";

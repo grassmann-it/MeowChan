@@ -720,6 +720,8 @@ public sealed partial class TaggingPage
         panel.SetTags(state.CanEditMediaTags ? state.MediaTags : null, blocked);
         bool TargetCurrent() => !_queueWork.Ended && IsPanelShown && _panelFileAvailable == true
             && _panelRow?.Key == row.Key && (PendingPanelCursorKey ?? row.Key) == row.Key && RowsAllowed([row]);
+        panel.SetSectionTagTarget(TargetCurrent, state.LabelKnown ? state.Label : null);
+        RefreshTaggingPost(panel);
         panel.ConfigureColorLabel(() => Writable() && TargetCurrent(), state.LabelKnown, state.Label,
             value => WritePanelDecisionAsync(value == null ? "media.label.clear" : MediaLabelText.CommandId(value), row, TargetCurrent));
         TagQueueGroup? stampGroup = _queueWork.ActiveGroup;

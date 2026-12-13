@@ -887,7 +887,9 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (!escape && _archivePage?.IsInlineMediaTagSource(e.Source) == true)
+        if (_selectedPage == WorkspacePage.Media && _mediaPage?.IsInlinePanelTagSource(e.Source) == true
+            || _selectedPage == WorkspacePage.Tagging && _taggingPage?.IsInlinePanelTagSource(e.Source) == true
+            || !escape && _archivePage?.IsInlineMediaTagSource(e.Source) == true)
         {
             _titleBarAltKey = Key.None;
             return;

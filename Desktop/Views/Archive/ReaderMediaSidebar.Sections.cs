@@ -41,11 +41,16 @@ internal sealed partial class ReaderMediaSidebar
     {
         _fileSection = new(MediaInfoSectionKind.File, "media.fact.file");
         _tagsSection = fileOnly ? null : new(MediaInfoSectionKind.Tags, "media.sections.tags");
-        _sections = _tagsSection == null ? new(_fileSection)
+        _sections = _tagsSection == null ? post == null ? new(_fileSection) : new(post, _fileSection)
             : post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
         foreach (MediaInfoSection section in _sections.Sections)
         {
-            section.ExpandedChanged = expanded => _sections.Select(section, expanded);
+            section.ExpandedChanged = expanded =>
+            {
+                if (_tagDock != null && expanded && !_sections.UsingAutomatic && !_isBottomDock)
+                    _tagDockChoice = false;
+                _sections.Select(section, expanded);
+            };
             if (_allowAutomaticSections)
             {
                 var menu = new ContextMenu();
@@ -60,6 +65,9 @@ internal sealed partial class ReaderMediaSidebar
         }
         _sections.PreferencesChanged = () =>
         {
+            if (_allowAutomaticSections && !_sections.UsesHorizontalPreference
+                && _sectionPreferences.UsesAutomaticSections != _sections.SideAutomatic)
+                ResetSideTagDockChoice();
             _sectionPreferences = _sectionPreferences with
             {
                 InfoVisible = _sections.UsesHorizontalPreference ? _sectionPreferences.InfoVisible : _sections.SideInfoVisible,
@@ -93,6 +101,7 @@ internal sealed partial class ReaderMediaSidebar
             _saveSections?.Invoke(_sectionPreferences);
         };
         _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
+        AttachSideTagDock(_sectionLayout);
         AttachedToVisualTree += (_, _) => WatchSectionPrivacy();
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) RefreshStageSections(); };
         EffectiveViewportChanged += (_, _) =>
@@ -123,6 +132,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void ConfigureStageSections(MediaSectionPreferences? preferences, Action<MediaSectionPreferences>? save = null)
     {
+        if (_sectionPreferences.UsesAutomaticSections != (preferences ?? new()).UsesAutomaticSections) ResetSideTagDockChoice();
         _sectionPreferences = preferences ?? new();
         if (save != null) _saveSections = save;
         ApplySectionPreferences();
@@ -141,14 +151,30 @@ internal sealed partial class ReaderMediaSidebar
     internal bool CanConfigureAutomaticSections => _allowAutomaticSections && !_isBottomDock;
     internal bool AutomaticSections => _sections?.SideAutomatic ?? _sectionPreferences.UsesAutomaticSections;
     internal bool UsingAutomaticSections => !_isBottomDock && _sections?.UsingAutomatic == true;
-    internal void SetAutomaticSections(bool enabled) => _sections?.SetAutomatic(enabled);
+    internal void SetAutomaticSections(bool enabled)
+    {
+        ResetSideTagDockChoice();
+        _sections?.SetAutomatic(enabled);
+    }
+
+    private void ResetSideTagDockChoice()
+    {
+        _tagDockChoice = null;
+        _horizontalMediaTagEdit = false;
+        _tagDockReturnFocus = null;
+        _sectionLayout?.ResetTagDockFit();
+    }
     internal bool InfoVisible => _sectionLayout != null
         ? _sectionLayout.InfoChecked
         : _sections?.InfoVisible ?? _sectionPreferences.InfoVisible;
     internal void ToggleInfoPanel()
     {
         if (_isBottomDock && _horizontalStageInfo) ToggleDetails();
-        else _sections?.ToggleInfo();
+        else
+        {
+            if (_tagDock != null && _sections?.SideInfoVisible == true && _tagDock.Expanded) CloseSideTagDock();
+            _sections?.ToggleInfo();
+        }
     }
 
     internal Control? SectionFocusTarget => IsStageSectionCovered || IsStageSectionProtected
@@ -165,7 +191,7 @@ internal sealed partial class ReaderMediaSidebar
         || _postWithoutMedia || _fileName.Length == 0;
 
     internal bool IsStageSectionProtected => !IsPictureVisiblyExposed
-        || !_keepInlineEditor && (LocalPreviewPolicy.Get(this)?.IsActive == true
+        || (!_keepInlineEditor || _tagDock != null) && (LocalPreviewPolicy.Get(this)?.IsActive == true
             || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur);
 
     private bool IsStageSectionLoading => !IsStageSectionCovered && !IsStageSectionProtected
@@ -199,7 +225,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void SetSectionTagTarget(Func<bool> current, string? color)
     {
-        if (_tagsSection == null) return;
+        if (_tagsSection == null && _tagDock == null) return;
         _sectionTagsCurrent = current;
         _sectionColor = color;
         _sectionTagPresentationRevision = _mediumRevision;
@@ -208,6 +234,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void InvalidateSectionTagTarget()
     {
+        ResetSideTagDockChoice();
         _sectionColor = null;
         _sectionTagsCurrent = null;
         _sectionTargetInvalidated = true;
@@ -223,9 +250,9 @@ internal sealed partial class ReaderMediaSidebar
         SyncStageLayoutState();
         _sectionLayout?.InvalidateMeasure();
         if (_sections == null) return;
-        if (_keepInlineEditor)
+        if (_keepInlineEditor || _tagDock != null)
         {
-            bool covered = !IsPictureVisiblyExposed;
+            bool covered = _tagDock != null ? IsStageSectionProtected : !IsPictureVisiblyExposed;
             if (_tagLineProtected != covered)
             {
                 PresentTagLine();
@@ -235,6 +262,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (!CanExposeStageSections)
         {
+            if (_tagDock != null) InvalidateTagEditor();
             ClearStageSectionContent();
             return;
         }
@@ -271,8 +299,8 @@ internal sealed partial class ReaderMediaSidebar
             string? blocked = _sectionTagsBlocked = currentBlock;
             _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
         }
-        if (tagsCurrent)
-            _tagsSection?.Present(_buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
+        if (tagsCurrent && !SideTagDockActive)
+            _tagsSection?.Present(_horizontalMediaTagEdit ? _buildHorizontalMediaTagEditor! : _buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
         else
             _tagsSection?.Clear();
         TimeSpan? duration = _videoDuration;
@@ -283,7 +311,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_sectionFacts != facts)
         {
             _sectionFacts = facts;
-            _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes));
+            _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes, _tagDock != null));
         }
         if (!_sectionWasExposed)
         {
@@ -292,6 +320,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (revision != _mediumRevision) return;
         _sectionTargetInvalidated = false;
+        PresentSideTagDock();
         SyncStageLayoutState();
         _sectionLayout?.InvalidateMeasure();
     }
@@ -304,6 +333,12 @@ internal sealed partial class ReaderMediaSidebar
         _sectionRefreshRevision = -1;
         SyncStageLayoutState();
         if (IsStageSectionCovered || IsStageSectionProtected) FactsFlyout.Hide();
+        if (_tagDock != null)
+        {
+            _horizontalMediaTagEdit = false;
+            MoveTagDockContents();
+            _tagDock.Present(null, null, false);
+        }
         _sectionBar?.PresentTags(null, null);
         foreach (MediaInfoSection section in _sections.Sections) section.Clear();
         if (_sectionTagAnnouncement != null && _live.Text == _sectionTagAnnouncement) _live.Text = null;
@@ -344,56 +379,14 @@ internal sealed partial class ReaderMediaSidebar
         return row;
     }
 
-    internal static MediaFactGrid BuildFileFacts(string dimensions, long? bytes, TimeSpan? duration, long? sourceBytes)
+    internal static MediaFactGrid BuildFileFacts(string dimensions, long? bytes, TimeSpan? duration, long? sourceBytes, bool pairShortFacts = false)
     {
-        MediaFactGrid facts = new("MediaSectionFileFacts");
-        if ((sourceBytes ?? bytes) is long length) facts.Add(Texts.T("archive.size"), SizeText.Format(length));
-        facts.Add(Texts.T("media.fact.dimensions"), dimensions);
-        if (duration is { } time) facts.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)time.TotalMilliseconds));
+        MediaFactGrid facts = new("MediaSectionFileFacts") { PairShortFacts = pairShortFacts };
+        if ((sourceBytes ?? bytes) is long length) facts.Add(Texts.T("archive.size"), SizeText.Format(length), shortFact: true);
+        facts.Add(Texts.T("media.fact.dimensions"), dimensions, shortFact: true);
+        if (duration is { } time) facts.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)time.TotalMilliseconds), shortFact: true);
         if (bytes is long saved && sourceBytes.HasValue && sourceBytes != bytes)
-            facts.Add(Texts.T("media.fact.saved"), SizeText.Format(saved));
+            facts.Add(Texts.T("media.fact.saved"), SizeText.Format(saved), shortFact: true);
         return facts;
-    }
-}
-
-internal sealed class SectionTagEditor : StackPanel, IDisposable
-{
-    private readonly CancellationTokenSource _lifetime = new();
-    private QuickTagSession? _session;
-    private QuickTagSurface? _surface;
-    private bool _disposed;
-
-    internal void Initialize(MediaTagSession.PreparedTags prepared, MediaSelectionTagServices services,
-        Func<bool> current, Func<CancellationToken, Task<bool>> verify, string? context, Control? label,
-        Action<TagId>? filter, HashSet<TagId>? seenTags = null)
-    {
-        CancellationToken token = _lifetime.Token;
-        bool Current() => !token.IsCancellationRequested && current() && services.AllowsWrite?.Invoke([prepared.Subject]) != false;
-        QuickTagPopoverOptions options = QuickTagPopoverOptions.Defaults(TagContext.Empty);
-        MediaTagSession target = new(prepared.Subject, services.Load,
-            (name, subject, ct) => Current() ? services.DefineAndSetMany(name, [subject], null, ct) : throw new OperationCanceledException(token),
-            (tag, subject, assigned, ct) => Current() ? services.SetMany(tag, [subject], assigned, null, ct) : throw new OperationCanceledException(token),
-            prepared);
-        _session = options.NewSession(QuickTagTarget.For(target));
-        _surface = new QuickTagSurface(_session, options.Quick, "MediaSectionTag", inline: true)
-        {
-            FocusOnAttach = false, ShortcutContext = context ?? "gallery", WriteToken = token,
-            CanEditTarget = Current, CanUndoTarget = Current, VerifyBeforeWriteAsync = verify, FilterMediaByTag = filter
-        };
-        _surface.UseMediaSectionLayout(seenTags);
-        Spacing = WorkspaceMetrics.Space4;
-        if (label != null) Children.Add(label);
-        Children.Add(_surface);
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        _lifetime.Cancel();
-        _surface?.Dispose();
-        _session?.Dispose();
-        Children.Clear();
-        _lifetime.Dispose();
     }
 }

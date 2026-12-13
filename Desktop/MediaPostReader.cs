@@ -36,7 +36,7 @@ internal sealed class MediaPostReader(
         return (count, body, capture);
     }
 
-    internal async Task<MediaPostReplies?> ReadAsync(ArchivePostId target, MediaPostReadingOptions options, CancellationToken token)
+    internal async Task<MediaPostReplies?> ReadAsync(ArchivePostId target, MediaPostReadingOptions options, CancellationToken token, int? automaticLimit = null)
     {
         if (!allowsThread(target.Thread)) return null;
         await using ArchiveReader reader = await openReader(token);
@@ -45,7 +45,7 @@ internal sealed class MediaPostReader(
 
         Dictionary<string, MediaPostCapture> targets = new(StringComparer.Ordinal);
         HashSet<ArchivePostId> seen = new() { target };
-        const int pageSize = 100;
+        int pageSize = automaticLimit ?? 100;
         for (int offset = 0; ; offset += pageSize)
         {
             ArchiveQuotePage page = await reader.GetBacklinksAsync(target, offset, pageSize, token);
@@ -57,7 +57,7 @@ internal sealed class MediaPostReader(
                 string key = targets.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 targets.Add(key, capture);
             }
-            if (page.Items.Count < pageSize || offset + pageSize >= page.TotalCount) break;
+            if (automaticLimit.HasValue || page.Items.Count < pageSize || offset + pageSize >= page.TotalCount) break;
         }
 
         InspectorRecentPost[] rows = await Task.Run(() => targets.Select(pair =>
@@ -68,6 +68,7 @@ internal sealed class MediaPostReader(
         }).ToArray(), token);
 
         Dictionary<string, IReadOnlyList<GalleryEntry>> media = new(StringComparer.Ordinal);
+        if (automaticLimit.HasValue) return new(post, rows, targets, media);
         foreach (var group in targets.Where(pair => pair.Value.Post.Attachments is { Count: > 0 }).GroupBy(pair => pair.Value.Thread))
         {
             token.ThrowIfCancellationRequested();

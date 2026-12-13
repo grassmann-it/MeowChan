@@ -5,6 +5,9 @@ namespace MeowChan
 {
     public partial class Config
     {
+        private MediaTagDockPreferences _tagDock = new();
+        public MediaTagDockPreferences TagDock { get => _tagDock; set => _tagDock = value ?? new(); }
+
         public MediaSectionPreferences MediaSections { get; set; } = new();
         public MediaSectionPreferences ArchiveSections { get; set; } = new();
         public MediaSectionPreferences ReaderSections { get; set; } = new();
@@ -45,5 +48,29 @@ namespace MeowChan.Desktop.Controls
 
         internal static int ClampWidth(int width) => width <= PictureWidthDefault ? PictureWidthDefault
             : Math.Clamp(width, PictureWidthMinimum, PictureWidthMaximum);
+    }
+}
+
+namespace MeowChan.Desktop.Controls
+{
+    public sealed record MediaTagDockPreferences
+    {
+        public bool FillFreeSpace { get; init; } = true;
+
+        private int _inlineWidth = 280, _inlineHeight = 88, _shortPostHeight = 64, _repliesHeight = 176,
+            _readerHeight = 440, _fileHeight = 48, _minimumStage = 160, _reopenMargin = 32,
+            _suggestionRows = 4, _replyLimit = 8, _readOnlyTagRows = 2;
+
+        public int InlineWidth { get => _inlineWidth; init => _inlineWidth = Math.Clamp(value, 200, 600); }
+        public int InlineHeight { get => _inlineHeight; init => _inlineHeight = Math.Clamp(value, 72, 240); }
+        public int ShortPostHeight { get => _shortPostHeight; init => _shortPostHeight = Math.Clamp(value, 40, 240); }
+        public int RepliesHeight { get => _repliesHeight; init => _repliesHeight = Math.Clamp(value, 120, 480); }
+        public int ReaderHeight { get => _readerHeight; init => _readerHeight = Math.Clamp(value, 176, 1200); }
+        public int FileHeight { get => _fileHeight; init => _fileHeight = Math.Clamp(value, 24, 240); }
+        public int MinimumStage { get => _minimumStage; init => _minimumStage = Math.Clamp(value, 96, 480); }
+        public int ReopenMargin { get => _reopenMargin; init => _reopenMargin = Math.Clamp(value, 0, 96); }
+        public int SuggestionRows { get => _suggestionRows; init => _suggestionRows = Math.Clamp(value, 1, 8); }
+        public int ReplyLimit { get => _replyLimit; init => _replyLimit = Math.Clamp(value, 1, 40); }
+        public int ReadOnlyTagRows { get => _readOnlyTagRows; init => _readOnlyTagRows = Math.Clamp(value, 1, 6); }
     }
 }

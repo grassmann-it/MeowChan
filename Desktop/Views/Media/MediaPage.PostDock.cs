@@ -68,8 +68,7 @@ public sealed partial class MediaPage
             Loaded = () =>
             {
                 if (_postDock is not { } dock) return;
-                dock.RefreshPostBody();
-                dock.Read.IsEnabled = true;
+                dock.OnRepliesLoaded();
             }
         };
         MediaStagePostSection post = _postDock = new(_panel!, stage, replies);
@@ -80,7 +79,14 @@ public sealed partial class MediaPage
         _panel!.SetSectionExposureCallback(exposed =>
         {
             if (exposed) PresentPanelPost();
-            else { CancelPostCount(); post.Clear(); }
+            else
+            {
+                CancelPostCount();
+                _postCount = null;
+                _postText = null;
+                _postCapture = null;
+                post.Clear();
+            }
         });
         post.Read.Click += (_, _) =>
         {
@@ -259,7 +265,7 @@ public sealed partial class MediaPage
     internal bool TryRoutePanelPostKey(KeyEventArgs e, bool escapeOnly = false)
     {
         if (e.Handled || ShortcutService.IsCapturing || !_panelShown || _panelObscured || _postDock is not { } dock
-            || CommandRouter.IsNativeInput(e.Source, e.Key) || e.Source is not Visual source
+            || _panel?.IsInlineTagSource(e.Source) == true || CommandRouter.IsNativeInput(e.Source, e.Key) || e.Source is not Visual source
             || !source.GetSelfAndVisualAncestors().Contains(this)) return false;
         if (!escapeOnly && CanTogglePanelPost && ShortcutService.Current.Matches(e, "media.post.toggle", "media"))
         {
@@ -311,18 +317,8 @@ public sealed partial class MediaPage
         if (_postDock is not { HasPost: true } dock || _postTarget is not { } post || !CanRunPanel || _panelObscured) return;
         bool automatic = _panel?.UsingAutomaticSections == true;
         dock.PresentAutomaticText(automatic, _postText, _postCapture);
-        if (!automatic && dock.IsExpanded)
-        {
-            dock.Replies.Select(post.Id);
-            dock.Read.IsEnabled = dock.Replies.Opening != null || _postCapture != null;
-            if (dock.Replies.Opening != null) return;
-        }
-        else
-        {
-            dock.Replies.Clear();
-            dock.Read.IsEnabled = automatic && _postCapture != null;
-        }
-        dock.RefreshPostBody();
+        MediaTagDockPreferences? preferences = ReadTagDockPreferences?.Invoke() ?? new();
+        dock.UpdateReading(post.Id, automatic, preferences.FillFreeSpace ? preferences : null);
         if (_postCount != null || _postCountRead != null || PanelPostOptions() is not { } options) return;
         var request = _postCountRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         OpenActions.Start(() => ReadPostCountAsync(post, options, request), "media.post.summary");

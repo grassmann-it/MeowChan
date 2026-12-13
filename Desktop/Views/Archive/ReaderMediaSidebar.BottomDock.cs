@@ -115,7 +115,7 @@ internal sealed partial class ReaderMediaSidebar
     /// ‹ › step instead. The header above (file, location, ⋯, ✕) is the Media page's.
     /// </summary>
     internal MediaStageBar AttachStageBar(string name, Func<Control, bool>? more = null, bool rate = true, bool favorite = true,
-        bool sections = false, bool fileOnly = false)
+        bool sections = false, bool fileOnly = false, MediaStagePostSection? post = null)
     {
         if (_stageBar != null) return _stageBar;
         UseDockStage();
@@ -126,12 +126,13 @@ internal sealed partial class ReaderMediaSidebar
         _layout.Children.RemoveAt(index);
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
-        MediaStageLayout stage = sections || fileOnly ? PlaceStageSections(_bottomColumns, bar, horizontalInfo: !fileOnly, fileOnly: fileOnly)
+        MediaStageLayout stage = sections || fileOnly ? PlaceStageSections(_bottomColumns, bar, post?.Section, horizontalInfo: !fileOnly, fileOnly: fileOnly)
             : _sectionLayout = new MediaStageLayout(_bottomColumns, bar)
             {
                 Horizontal = _isBottomDock, PictureAspect = _keepInlineEditor ? SideStageAspect : null,
                 ClipToBounds = true
             };
+        if (post != null) post.AttachSections(stage.Sections);
         stage.Name = name + "Stage";
         Grid.SetRow(stage, 1);
         _layout.Children.Insert(index, stage);
@@ -208,6 +209,12 @@ internal sealed partial class ReaderMediaSidebar
         _bottomTagsChanged = changed;
         _bottomTagStampGroup = stampGroup;
         _bottomTagStampCurrent = stampCurrent;
+        if (_tagDock != null)
+        {
+            _tagDockPlanWritable = subject != null && services != null && current?.Invoke() != false
+                && services.AllowsWrite?.Invoke([subject]) != false;
+            _sectionLayout?.InvalidateMeasure();
+        }
         UpdateBottomTags();
     }
 
@@ -282,7 +289,7 @@ internal sealed partial class ReaderMediaSidebar
         : _bitmap is { PixelSize.Height: > 0 } picture ? (double)picture.PixelSize.Width / picture.PixelSize.Height : null);
 
     private bool CanExposeInlineTagEditor =>
-        IsPictureVisiblyExposed && (!_keepInlineEditor || _sections is null || CanExposeStageSections);
+        IsPictureVisiblyExposed && (!(_keepInlineEditor || _tagDock != null) || _sections is null || CanExposeStageSections);
 
     private void UpdateBottomTags()
     {
@@ -292,12 +299,17 @@ internal sealed partial class ReaderMediaSidebar
             return;
         }
         UpdateBottomTagNotice();
-        if (!_horizontalContentApplied || _readingMetadata || _presentingMetadata || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
+        if ((!_horizontalContentApplied && !(SideTagDockActive && _tagDock!.Expanded || _horizontalMediaTagEdit)) || _readingMetadata || _presentingMetadata || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
         if (_adaptiveDock != null && _cancelTagEditor != null) return;
         if (!CanUseMediaActions || _bottomTagSubject == null || _bottomTagServices == null || _bottomTagsCurrent?.Invoke() == false)
         {
             ClearBottomTagEditor();
             return;
+        }
+        if (_bottomTagFailed && _inlineFocusRequested)
+        {
+            _bottomTagAttempted = _bottomTagFailed = false;
+            _bottomTagRetries = 0;
         }
         if (!_bottomTagAttempted && _bottomTagLifetime == null)
             OpenActions.Start(LoadBottomTagEditorAsync, "media.sidebar.inline-tags");
@@ -310,13 +322,13 @@ internal sealed partial class ReaderMediaSidebar
         using CancellationTokenSource lifetime = new();
         _bottomTagLifetime = lifetime;
         CancellationToken token = lifetime.Token;
-        bool Current() => !token.IsCancellationRequested && (_horizontalContentApplied
+        int revision = _mediumRevision;
+        bool Current() => revision == _mediumRevision && !token.IsCancellationRequested && (_horizontalContentApplied || _tagDock != null && (_bottomTagSlot.Content is QuickTagSurface || SideTagDockActive && _tagDock.Expanded || _horizontalMediaTagEdit)
                 || _adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
-            && IsEffectivelyVisible
-            && CanUseMediaActions && CanExposeInlineTagEditor && _bottomTagsCurrent?.Invoke() != false;
-        Action? refreshHost = _bottomTagsChanged;
-        Func<QuickTagStamp, bool>? stampCurrent = _bottomTagStampCurrent;
-        bool changed = false, shown = false, failed = false;
+            && IsEffectivelyVisible && this.IsAttachedToVisualTree() && (_tagDock == null || _cancelTagEditor == null)
+            && CanUseMediaActions && CanExposeInlineTagEditor && _bottomTagsCurrent?.Invoke() != false
+            && services.AllowsWrite?.Invoke([subject]) != false;
+        bool shown = false, failed = false;
         GalleryTagPanelSuggestions? ranking = null;
         QuickTagSurface? surface = null;
         Action? ready = null;
@@ -325,8 +337,8 @@ internal sealed partial class ReaderMediaSidebar
             QuickTagPopoverOptions options = _bottomTagOptions?.Invoke() ?? QuickTagPopoverOptions.Defaults(TagContext.Empty);
             ranking = options.Suggestions as GalleryTagPanelSuggestions;
             IQuickTagTarget target = await Task.Run(() => QuickTagTarget.For(new MediaTagSession(subject, services.Load,
-                (name, medium, ct) => services.DefineAndSetMany(name, [medium], null, ct),
-                (tag, medium, assigned, ct) => services.SetMany(tag, [medium], assigned, null, ct))), token);
+                (name, medium, ct) => Current() ? services.DefineAndSetMany(name, [medium], null, ct) : throw new OperationCanceledException(token),
+                (tag, medium, assigned, ct) => Current() ? services.SetMany(tag, [medium], assigned, null, ct) : throw new OperationCanceledException(token))), token);
             if (!Current()) return;
             if (target.Snapshot == null) { failed = true; return; }
             using QuickTagSession session = options.NewSession(target);
@@ -334,10 +346,23 @@ internal sealed partial class ReaderMediaSidebar
             {
                 FocusOnAttach = false, ShortcutContext = _decision.KeyContext ?? "gallery", ReadSourceTags = options.ReadSourceTags,
                 CanEditTarget = () => !_readingMetadata && Current(), CanUndoTarget = Current, WriteToken = token,
-                CanUseStamp = stampCurrent == null ? null : () => Current() && stampCurrent(session.Stamp),
+                CanUseStamp = () => Current() && (_bottomTagStampCurrent?.Invoke(session.Stamp) ?? true),
                 VerifyBeforeWriteAsync = async ct => Current() && await VerifyImageActionAsync(ct) && Current()
             };
             surface = editor;
+            if (_tagDock != null)
+            {
+                editor.UseMediaDockCompact(CompactTagDockActive);
+                editor.CloseRequested += () =>
+                {
+                    if (SideTagDockActive) CloseSideTagDock();
+                    else CloseHorizontalMediaTagDock();
+                };
+            }
+            void NotifyChanged() => Dispatcher.UIThread.Post(() =>
+            {
+                if (Current()) _bottomTagsChanged?.Invoke();
+            }, DispatcherPriority.Background);
             if (TopLevel.GetTopLevel(this) is MainWindow window) editor.FilterMediaByTag = window.FilterFromOwnedTag;
             if (options.Suggestions is { } suggestions) editor.Suggestions = suggestions;
             if (ranking != null)
@@ -348,10 +373,10 @@ internal sealed partial class ReaderMediaSidebar
             }
             session.Applied += change =>
             {
-                changed = true;
+                NotifyChanged();
                 if (change.Assigned) options.Recent?.Touch(change.Tag);
             };
-            session.Updated += () => changed |= target.Undone;
+            session.Updated += () => { if (target.Undone) NotifyChanged(); };
             _bottomTagSlot.Content = editor;
             _bottomTagSlot.IsVisible = true;
             _allTags.IsVisible = false;
@@ -359,12 +384,15 @@ internal sealed partial class ReaderMediaSidebar
             _bottomTagRetries = 0;
             ApplyEditorRows(editor);
             PlaceDecisionStrip();
-            if (_inlineFocusRequested) editor.FocusField();
-            _inlineFocusRequested = false;
+            if (CompactTagDockActive) FocusSideTagDock();
+            else
+            {
+                if (_inlineFocusRequested) editor.FocusField();
+                _inlineFocusRequested = false;
+            }
             TaskCompletionSource dismissed = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = token.Register(() => dismissed.TrySetResult());
             await dismissed.Task;
-            if (changed) refreshHost?.Invoke();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -452,6 +480,9 @@ internal sealed partial class ReaderMediaSidebar
                 text = blocked ?? Texts.T(_bottomTagFailed ? "reader.sidebar.unavailable" : "reader.sidebar.loading");
             }
         }
+        if (SideTagDockActive && _tagDock!.Expanded)
+            _tagDock.SetNotice(_bottomTagSlot.Content != null ? null : Texts.T(_bottomTagFailed
+                ? "reader.sidebar.unavailable" : "reader.sidebar.loading"));
         _bottomTagNotice.Text = text;
         ToolTip.SetTip(_bottomTagNotice, text);
     }
@@ -464,7 +495,11 @@ internal sealed partial class ReaderMediaSidebar
     {
         editor ??= _bottomTagSlot.Content as QuickTagSurface;
         if (editor == null) return;
-        editor.InlineSuggestionRows = _horizontalContentApplied ? BottomTagSuggestionRows(_bottomColumns.Bounds.Height) : null;
+        if (SideTagDockActive)
+            editor.InlineSuggestionRows = Math.Min(TagDockPreferences.SuggestionRows,
+                1 + (int)(Math.Max(0, _sectionLayout!.TagDockEditorRoom - TagDockPreferences.InlineHeight) / QuickTagSurface.SuggestionRowHeight));
+        else if (_horizontalMediaTagEdit) editor.InlineSuggestionRows = 1;
+        else editor.InlineSuggestionRows = _horizontalContentApplied ? BottomTagSuggestionRows(_bottomColumns.Bounds.Height) : null;
     }
 
     internal void SetBottomVideoEntry(string key, GalleryEntry entry, TimeSpan? posterDuration = null)
@@ -536,7 +571,7 @@ internal sealed partial class ReaderMediaSidebar
         _bottomVideoAttempted = false;
     }
 
-    internal bool IsInlineTagSource(object? source) => source is Visual visual && InBar(_bottomTagSlot, visual);
+    internal bool IsInlineTagSource(object? source) => source is Visual visual && (InBar(_bottomTagSlot, visual) || _tagDock != null && InBar(_tagDock, visual));
 
     /// <summary>
     /// r98: the stage beside the tag editor gets a width of its own (dragged at the grip and remembered by the host), not one that follows the

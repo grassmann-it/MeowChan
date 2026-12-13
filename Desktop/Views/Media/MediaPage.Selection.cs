@@ -651,6 +651,12 @@ public sealed partial class MediaPage
         if (!_selTag.IsEnabled || TagServices is not { } services) { ExplainSelectionUnavailable(); return; }
         if (_grid.Selection.Count == 1 && SelectedRow is { } row)
         {
+            if (!row.Tile.IsGroup && _panel is { IsEffectivelyVisible: true } panel && PanelOccurrenceIsCurrent(row)
+                && panel.CanExposeStageSections)
+            {
+                await panel.EditTagsFromShortcutAsync();
+                return;
+            }
             long query = _queryVersion, boundary = _stampBoundaryVersion, selection = _selectionStamp;
             bool Current() => SingleTagScopeIsCurrent(query, boundary) && selection == _selectionStamp
                 && SamePanelTagTarget(row.Entry, SelectedRow?.Entry);

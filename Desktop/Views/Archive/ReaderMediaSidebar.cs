@@ -948,13 +948,15 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void OpenTagEditor(Control anchor) => OpenActions.Start(() => EditTagsAsync(anchor), "media.tags.edit");
 
-    internal Task EditTagsAsync() => UsesTagFlyout ? EditTagsAsync(null)
+    internal Task EditTagsAsync() => SideTagDockActive ? EditTagsAsync(null) : UsesTagFlyout ? EditTagsAsync(null)
         : _horizontalContentApplied || _bottomTagSlot.Content is QuickTagSurface ? EditTagsFromShortcutAsync()
         : EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
 
     internal Task EditTagsFromShortcutAsync()
     {
-        if (_bottomTagSlot.Content is QuickTagSurface editor)
+        if (SideTagDockActive) return EditTagsAsync(_tagDock!.Header.IsEffectivelyVisible ? _tagDock.Header : null);
+        if (_tagDock != null && !_keepInlineEditor && _isBottomDock) return EditTagsAsync(null);
+        if (_bottomTagSlot.Content is QuickTagSurface { IsEffectivelyVisible: true } editor)
             editor.FocusField();
         else if (UsesTagFlyout || !_horizontalContentApplied)
             return EditTagsAsync(!UsesTagFlyout && (_mediaPostDock != null || _sectionLayout != null) ? _rateAndTagButton : null);
@@ -970,13 +972,22 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         if (!IsEffectivelyVisible || !CanUseMediaActions || IsShowingStalePicture
             || StageBar != null && !IsPictureVisiblyExposed || _fileName.Length == 0
-            || OpenTagsAsync is not { } openTags || _cancelTagEditor != null) return;
+            || _tagDock != null && !CanExposeStageSections || _cancelTagEditor != null) return;
+        if (StageBar?.FocusLabel != true && TryOpenHorizontalMediaTagDock(origin)) return;
+        if (SideTagDockActive)
+        {
+            if (StageBar?.FocusLabel != true && TryOpenSideTagDock(origin)) return;
+            _tagDock!.SetExpanded(false);
+            if (!UsesTagFlyout && origin?.IsEffectivelyVisible != true) origin = DockDragHeader ?? _header;
+        }
+        if (OpenTagsAsync is not { } openTags) return;
         using CancellationTokenSource request = new();
         Action cancel = request.Cancel;
         _cancelTagEditor = cancel;
         int revision = _mediumRevision;
         bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions
-            && !IsShowingStalePicture && (StageBar == null || IsPictureVisiblyExposed);
+            && !IsShowingStalePicture && (StageBar == null || IsPictureVisiblyExposed)
+            && (_tagDock == null || CanExposeStageSections);
         Control anchor = origin ?? _infoBar.EditorAnchor;
         Visual[] anchorPath = [];
         void OnAnchorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
@@ -1057,6 +1068,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         ClearBottomTagEditor();
         _bottomTagSubject = null;
         _bottomTagServices = null;
+        _tagDockPlanWritable = false;
         _bottomHandlers = new();
         _bottomPostNumber = null;
         CancelBottomVideoRead();
@@ -1256,7 +1268,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
         void Present()
         {
-            Func<bool>? allowed = (!_bottomColorLabelOnly || _horizontalContentApplied) && available != null
+            Func<bool>? allowed = (!_bottomColorLabelOnly || _horizontalContentApplied || SideTagDockActive) && available != null
                 ? () => !_readingMetadata && CanUseMediaActions && available() : null;
             ColorLabelEditor?.Configure(allowed, known, color, write);
         }
@@ -1315,7 +1327,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void PresentTagLine()
     {
-        bool protectedTags = _tagLineProtected = _keepInlineEditor && !IsPictureVisiblyExposed;
+        bool protectedTags = _tagLineProtected = _tagDock != null ? IsStageSectionProtected : _keepInlineEditor && !IsPictureVisiblyExposed;
         string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
         bool canEdit = !protectedTags && CanUseMediaActions && OpenTagsAsync != null;
         if (protectedTags)

@@ -3476,6 +3476,7 @@ namespace MeowChan
                 ReaderMediaSidebarScope = ReaderMediaSidebarScope,
                 MediaSidebarAutoHide = MediaSidebarAutoHide,
                 MediaSidebarPostExpanded = MediaSidebarPostExpanded,
+                TagDock = TagDock,
                 MediaSections = MediaSections,
                 ArchiveSections = ArchiveSections,
                 ReaderSections = ReaderSections,
@@ -4035,6 +4036,7 @@ namespace MeowChan
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
             MediaSidebarPostExpanded = source.MediaSidebarPostExpanded;
+            TagDock = source.TagDock;
             MediaSections = source.MediaSections;
             ArchiveSections = source.ArchiveSections;
             ReaderSections = source.ReaderSections;

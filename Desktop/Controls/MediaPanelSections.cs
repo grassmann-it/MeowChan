@@ -12,8 +12,9 @@ internal sealed class MediaPanelSections : StackPanel
 
     protected override Type StyleKeyOverride => typeof(StackPanel);
 
-    internal MediaPanelSections()
+    internal MediaPanelSections(bool infoBeforeTags = false)
     {
+        _infoBeforeTags = infoBeforeTags;
         IsVisible = false;
         Spacing = WorkspaceMetrics.MediaPanelSectionGap;
         for (int i = 0; i < _sections.Length; ++i)
@@ -24,9 +25,11 @@ internal sealed class MediaPanelSections : StackPanel
         }
     }
 
+    private readonly bool _infoBeforeTags;
+
     internal Control? Rating { get => _sections[0].Content as Control; set => Set(0, value); }
-    internal Control? Tags { get => _sections[1].Content as Control; set => Set(1, value); }
-    internal Control? Info { get => _sections[2].Content as Control; set => Set(2, value); }
+    internal Control? Tags { get => _sections[_infoBeforeTags ? 2 : 1].Content as Control; set => Set(_infoBeforeTags ? 2 : 1, value); }
+    internal Control? Info { get => _sections[_infoBeforeTags ? 1 : 2].Content as Control; set => Set(_infoBeforeTags ? 1 : 2, value); }
     internal Control? Actions { get => _sections[3].Content as Control; set => Set(3, value); }
 
     internal void UseCompactSpacing(bool compact) =>

@@ -727,7 +727,11 @@ internal sealed partial class ReaderMediaSidebar
             horizontal = AdaptiveMediaDockRules.FitsHorizontalContent(width, _horizontalContentFit);
             if (width > 0) _horizontalContentFit = horizontal;
         }
-        if (horizontal == _horizontalContentApplied) return;
+        if (horizontal == _horizontalContentApplied)
+        {
+            MoveTagDockContents();
+            return;
+        }
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control active
             && (InBar(_headBar, active) || InBar(_details, active) || ReferenceEquals(active, Open)) ? active : null;
         NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
@@ -744,6 +748,7 @@ internal sealed partial class ReaderMediaSidebar
         var expansion = (StackPanel)_expandedRows.Content!;
         if (horizontal)
         {
+            MoveTagDockContents();
             if (ReferenceEquals(_bottomTagSlot.Parent, _metadataBody))
             {
                 _metadataBody.Children.Remove(_bottomTagSlot);
@@ -785,12 +790,15 @@ internal sealed partial class ReaderMediaSidebar
         }
         else
         {
-            if (_adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
+            if (_tagDock == null)
             {
-                _bottomDetails.Children.Remove(_bottomTagSlot);
-                _metadataBody.Children.Add(_bottomTagSlot);
+                if (_adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
+                {
+                    _bottomDetails.Children.Remove(_bottomTagSlot);
+                    _metadataBody.Children.Add(_bottomTagSlot);
+                }
+                else ClearBottomTagEditor();
             }
-            else ClearBottomTagEditor();
             if (!FactsFlyout.IsOpen) CancelBottomVideoRead();
             _metadataBody.Children.Remove(_bottomDetails);
             _bottomDetails.Children.Remove(_decisionError);
@@ -818,6 +826,7 @@ internal sealed partial class ReaderMediaSidebar
                 label.ClearValue(VerticalAlignmentProperty);
             }
         }
+        MoveTagDockContents();
         PlaceDecisionStrip();
         ApplyEditorRows();
         UpdateBottomTagNotice();
@@ -849,7 +858,7 @@ internal sealed partial class ReaderMediaSidebar
             overlay = ReferenceEquals(_headBar.Parent, _overlayLayer);
         Panel head = overlay ? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
-        MediaStageLayout? sideEditor = _keepInlineEditor && !_isBottomDock && dockFoot ? _sectionLayout : null;
+        MediaStageLayout? sideEditor = _tagDock == null && _keepInlineEditor && !_isBottomDock && dockFoot ? _sectionLayout : null;
         Panel foot = _horizontalContentApplied ? _bottomColumns : (Panel?)sideEditor ?? (dockFoot ? _layout : _overlayLayer);
         if (_keepInlineEditor && _sectionLayout != null) _sectionLayout.SideEditor = sideEditor == null ? null : _details;
         bool moveHead = _headBar.Parent != head;
@@ -970,6 +979,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         _header.Localize();
         _sectionLayout?.Localize();
+        _tagDock?.Localize();
         if (_sections != null)
             foreach (MediaInfoSection section in _sections.Sections) section.Localize();
         if (_sectionBar?.RateAndTag == _rateAndTagButton)
@@ -1005,7 +1015,7 @@ internal sealed partial class ReaderMediaSidebar
         ApplyContentColumns();
         _headBar.IsVisible = _dockStageHeader || !_frameOnly && !_overlayHidden;
         _closeFace.IsVisible = !_frameOnly && !_dockStageHeader;
-        _details.IsVisible = !UsesTagFlyout && (DockFoot || !_overlayHidden) && _fileName.Length > 0;
+        _details.IsVisible = !SideTagDockActive && !UsesTagFlyout && (DockFoot || !_overlayHidden) && _fileName.Length > 0;
         _infoBar.IsVisible = !UsesTagFlyout && !_horizontalContentApplied;
         _tagsReadNotice.IsVisible = !UsesTagFlyout && _tagsReadNotice.Text?.Length > 0;
         _headerFavorite.IsVisible = _rateAndTag == null && !_frameOnly && !_postWithoutMedia;

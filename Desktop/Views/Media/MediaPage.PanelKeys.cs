@@ -88,9 +88,11 @@ public sealed partial class MediaPage
         && SamePanelTagTarget(row.Entry, shown.Entry)
         && SamePanelTagTarget(row.Entry, (PendingPanelSelection ?? _panelWanted)?.Entry);
 
+    internal bool IsInlinePanelTagSource(object? source) => _panel?.IsInlineTagSource(source) == true;
+
     private Task OpenPanelTagsAsync(MediaLibraryTileRow row, Avalonia.Controls.Control anchor, CancellationToken token)
     {
-        if (_selectionBusy || !PanelOccurrenceIsCurrent(row))
+        if (_selectionBusy || _panel?.CanExposeStageSections != true || !PanelOccurrenceIsCurrent(row))
             return Task.CompletedTask;
         if (IndexActionsBlocked) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
