@@ -159,6 +159,17 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.False(listsHeader.IsEffectivelyVisible);
             Assert.False(emptyState.IsVisible);
 
+            // The filter alone opens a collapsed group for the saved, non-default value.
+            toggle.IsChecked = false;
+            ContextGestures.Settle(window);
+            Assert.False(limitsExpander.IsExpanded);
+            Assert.True(catalogRow.IsVisible);
+            Assert.True(listsHeader.IsVisible);
+
+            toggle.IsChecked = true;
+            ContextGestures.Settle(window);
+            Assert.True(limitsExpander.IsExpanded);
+
             // Reset the last modified setting in this view: quiet empty state appears.
             Button resetButton = FindReset(clipboardInput);
             resetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -170,7 +181,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.Equal(Texts.T("settings.modified.empty"), emptyState.Sentence!.Text);
             Assert.False(limitsExpander.IsVisible);
 
-            // Turn filter off: normal rows and headings return and the expander closes back to its saved state.
+            // The reset is now an unsaved edit relative to the loaded value, so the group stays open.
             toggle.IsChecked = false;
             ContextGestures.Settle(window);
 
@@ -180,7 +191,8 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.True(catalogRow.IsVisible);
             Assert.True(listsHeader.IsVisible);
             Assert.True(limitsExpander.IsVisible);
-            Assert.False(limitsExpander.IsExpanded);
+            Assert.True(limitsExpander.IsExpanded);
+            Assert.Equal(50, config.ClipboardUrlLimit);
         }
         finally { window.Close(); }
     });
