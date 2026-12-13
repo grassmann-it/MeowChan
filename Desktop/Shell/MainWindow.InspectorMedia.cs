@@ -157,8 +157,8 @@ public partial class MainWindow
         InspectorInfoTabLabel.Text = Texts.T("detail.infoTab");
         AutomationProperties.SetName(InspectorInfoTab, InspectorInfoTabLabel.Text);
         CommandBindings.ApplyLabeled(InspectorInfoRules, "rules.edit-scope", Texts.T("detail.infoMediaRulesAction"),
-            describe: null, wrapLabel: true);
-        CommandBindings.EnsureIconBeforeText(InspectorInfoWatchSettings, "sliders", wrapLabel: true);
+            describe: null);
+        CommandBindings.EnsureIconBeforeText(InspectorInfoWatchSettings, "sliders");
         string watchSettings = Texts.T("detail.infoGlobalCheckSettings");
         InspectorInfoWatchSettings.Content = watchSettings;
         ToolTip.SetTip(InspectorInfoWatchSettings, watchSettings);

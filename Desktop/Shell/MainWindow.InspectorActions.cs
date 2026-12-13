@@ -50,9 +50,12 @@ public partial class MainWindow
         LocalizeInspectorMenuItem(InspectorWatchSettingsMenu, "detail.watchSettings", "sliders");
         PresentInspectorAction(InspectorRetryAction, "watch.retry-media", CommandCatalog.Label("watch.retry-media"));
         CommandBindings.Apply(InspectorHtmlExport, "export.open-html-dialog", InspectorLocalActionBusyReason);
-        CommandBindings.ApplyLabeled(InspectorInfoGallery, "gallery.open", Texts.T("detail.infoOpenGallery"), describe: null, wrapLabel: true);
-        CommandBindings.ApplyLabeled(InspectorInfoExport, "export.open-html-dialog", Texts.T("detail.infoExportHtml"), describe: null, wrapLabel: true);
-        InspectorInfoArchive.Content = Texts.T("downloads.completed.showInArchive");
+        CommandBindings.ApplyLabeled(InspectorInfoGallery, "gallery.open", Texts.T("detail.infoOpenGallery"), describe: null);
+        CommandBindings.ApplyLabeled(InspectorInfoExport, "export.open-html-dialog", Texts.T("detail.infoExportHtml"), describe: null);
+        string archiveLabel = Texts.T("downloads.completed.showInArchive");
+        CommandBindings.EnsureIconBeforeText(InspectorInfoArchive, "archive");
+        InspectorInfoArchive.Content = archiveLabel;
+        SetInspectorControlText(InspectorInfoArchive, archiveLabel, archiveLabel);
         CommandBindings.Apply(InspectorReadMenu, "thread.read", () => InspectorLocalActionReason(SingleSelectedThread()));
         CommandBindings.Apply(InspectorRetryMenu, "watch.retry-media",
             () => InspectorRetryMenu.IsEnabled ? null : Texts.T("menu.unavailable.nothingToRetry"),

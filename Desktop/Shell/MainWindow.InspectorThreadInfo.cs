@@ -245,6 +245,15 @@ public partial class MainWindow
     {
         string? text = count is { } known ? Texts.Count(key, known) : null;
         SetInspectorInfoValue(button, value, text);
+        string? number = count?.ToString("N0", Texts.Culture);
+        int offset = text != null && number != null ? text.IndexOf(number, StringComparison.Ordinal) : -1;
+        if (offset >= 0)
+        {
+            value.Inlines?.Clear();
+            value.Inlines?.Add(new Avalonia.Controls.Documents.Run(text![..offset]));
+            value.Inlines?.Add(new Avalonia.Controls.Documents.Run(number!) { FontSize = 17, FontWeight = Avalonia.Media.FontWeight.SemiBold });
+            value.Inlines?.Add(new Avalonia.Controls.Documents.Run(text[(offset + number!.Length)..]));
+        }
         string tip = Texts.T(tipKey);
         SetInspectorControlText(button, text == null ? tip : tip + " · " + text, tip);
     }
@@ -330,6 +339,7 @@ public partial class MainWindow
             SetInspectorControlText(InspectorInfoNoticeProblems, label, label);
         }
         InspectorInfoNoticeActions.IsVisible = action != null || showProblems;
+        UpdateInspectorInfoSectionsLayout();
     }
 
     private string? InspectorThreadInfoContext(ThreadRow row)

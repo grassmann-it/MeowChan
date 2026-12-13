@@ -88,6 +88,7 @@ public partial class MainWindow
         };
         InspectorLayout.SizeChanged += OnInspectorInfoSizeChanged;
         InspectorInfoBody.SizeChanged += OnInspectorInfoSizeChanged;
+        InspectorInfoSections.SizeChanged += OnInspectorInfoSizeChanged;
         ApplyWorkspacePreferences();
         InitializeWindowPreferences();
         InstallMacMenu();
@@ -121,6 +122,7 @@ public partial class MainWindow
         WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
         InspectorLayout.SizeChanged -= OnInspectorInfoSizeChanged;
         InspectorInfoBody.SizeChanged -= OnInspectorInfoSizeChanged;
+        InspectorInfoSections.SizeChanged -= OnInspectorInfoSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
