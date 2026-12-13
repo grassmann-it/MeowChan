@@ -199,6 +199,7 @@ public partial class Config
         [nameof(InspectorSplitPostsPercent)] = new(InspectorSplitPostsPercentMinimum, InspectorSplitPostsPercentMaximum),
         [nameof(InspectorStageBottomPercent)] = new(InspectorStagePercentMinimum, InspectorStagePercentMaximum),
         [nameof(InspectorStageRightPercent)] = new(InspectorStagePercentMinimum, InspectorStagePercentMaximum),
+        [nameof(InspectorPostsStageStackedPercent)] = new(InspectorStagePercentMinimum, InspectorStagePercentMaximum),
         [nameof(InspectorStageStackedPercent)] = new(InspectorStagePercentMinimum, InspectorStagePercentMaximum),
         [nameof(InspectorTileCount)] = new(InspectorTileCountMinimum, InspectorTileCountMaximum),
         [nameof(InspectorTileMaximumEdge)] = new(InspectorTileEdgeMinimum, InspectorTileEdgeMaximum),

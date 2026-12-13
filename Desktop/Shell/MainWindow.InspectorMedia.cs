@@ -546,7 +546,7 @@ public partial class MainWindow
         InspectorSplitMode splitMode = (InspectorSplitMode)InspectorSplitModeChoice.SelectedIndex;
         bool editGeometry = !_config.DownloadsLayoutLocked;
         bool bottom = _downloadsDetailsAtBottom;
-        const bool stacked = true;
+        bool stacked = InspectorSplitStacked;
         bool editBottom = editGeometry && _config.ThreadPreviewPlacement is not (ThreadPreviewPlacement.Right or ThreadPreviewPlacement.Left);
         InspectorDetailTab oldStartup = _config.InspectorStartupTab;
         InspectorDetailTab startup = (InspectorDetailTab)InspectorStartupTabChoice.SelectedIndex;
@@ -568,8 +568,7 @@ public partial class MainWindow
                 {
                     config.GetLayoutProfile(profile).InspectorSplitModeOverride = splitMode;
                     config.InspectorSplitPostsPercent = (int)splitShare;
-                    // r87: one remembered divider for Posts and Media on the current edge.
-                    config.SetInspectorStagePercent(bottom, 100 - (int)splitShare, stacked);
+                    config.SetInspectorStagePercent(bottom, 100 - (int)splitShare, stacked, posts: true);
                 }
                 if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
                 {

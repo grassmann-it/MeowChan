@@ -27,6 +27,7 @@ public partial class Config
     internal const double InspectorStageRightSideBySideMinimumWidth =
         ThreadPreviewRules.SplitPostsMinimum + DetailsDockRules.Grip + ThreadPreviewRules.SplitMediaMinimum;
     internal const int InspectorStageRightPercentDefault = 100 - InspectorSplitPostsPercentDefault, InspectorStageBottomPercentDefault = 40, InspectorStageStackedPercentDefault = 70;
+    internal const int InspectorPostsStageStackedPercentDefault = 40;
     internal const int InspectorStagePercentMinimum = 25, InspectorStagePercentMaximum = 75;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorTileMinimumEdgeDefault = 140, InspectorTileMaximumEdgeDefault = 260;
@@ -53,6 +54,7 @@ public partial class Config
     private int _inspectorQuoteLines = InspectorQuoteLinesDefault;
     private int _inspectorReplyRefs = InspectorReplyRefsDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
+    private int _inspectorPostsStageStackedPercent = InspectorPostsStageStackedPercentDefault;
     private int _inspectorStageStackedPercent = InspectorStageStackedPercentDefault;
     private int _inspectorStageRightPercent = InspectorStageRightPercentDefault;
     private int _inspectorStageBottomPercent = InspectorStageBottomPercentDefault;
@@ -168,6 +170,12 @@ public partial class Config
         set => _inspectorTileCount = Math.Clamp(value, InspectorTileCountMinimum, InspectorTileCountMaximum);
     }
 
+    public int InspectorPostsStageStackedPercent
+    {
+        get => _inspectorPostsStageStackedPercent;
+        set => _inspectorPostsStageStackedPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
+    }
+
     public int InspectorStageStackedPercent
     {
         get => _inspectorStageStackedPercent;
@@ -186,15 +194,18 @@ public partial class Config
         set => _inspectorStageBottomPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
     }
 
-    internal static int InspectorStagePercentDefault(bool bottom, bool stacked = false) =>
-        stacked ? InspectorStageStackedPercentDefault : bottom ? InspectorStageBottomPercentDefault : InspectorStageRightPercentDefault;
+    internal static int InspectorStagePercentDefault(bool bottom, bool stacked = false, bool posts = false) =>
+        stacked ? (posts ? InspectorPostsStageStackedPercentDefault : InspectorStageStackedPercentDefault)
+            : bottom ? InspectorStageBottomPercentDefault : InspectorStageRightPercentDefault;
 
-    internal int InspectorStagePercent(bool bottom, bool stacked = false) =>
-        stacked ? InspectorStageStackedPercent : bottom ? InspectorStageBottomPercent : InspectorStageRightPercent;
+    internal int InspectorStagePercent(bool bottom, bool stacked = false, bool posts = false) =>
+        stacked ? (posts ? InspectorPostsStageStackedPercent : InspectorStageStackedPercent)
+            : bottom ? InspectorStageBottomPercent : InspectorStageRightPercent;
 
-    internal void SetInspectorStagePercent(bool bottom, int percent, bool stacked = false)
+    internal void SetInspectorStagePercent(bool bottom, int percent, bool stacked = false, bool posts = false)
     {
-        if (stacked) InspectorStageStackedPercent = percent;
+        if (stacked && posts) InspectorPostsStageStackedPercent = percent;
+        else if (stacked) InspectorStageStackedPercent = percent;
         else if (bottom) InspectorStageBottomPercent = percent;
         else InspectorStageRightPercent = percent;
     }

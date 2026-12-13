@@ -3118,6 +3118,7 @@ namespace MeowChan
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 InspectorTileCount = InspectorTileCount,
                 InspectorStageRightPercent = InspectorStageRightPercent,
+                InspectorPostsStageStackedPercent = InspectorPostsStageStackedPercent,
                 InspectorStageStackedPercent = InspectorStageStackedPercent,
                 InspectorStageBottomPercent = InspectorStageBottomPercent,
                 InspectorTileSize = InspectorTileSize,
@@ -3777,6 +3778,7 @@ namespace MeowChan
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
             InspectorStageRightPercent = source.InspectorStageRightPercent;
+            InspectorPostsStageStackedPercent = source.InspectorPostsStageStackedPercent;
             InspectorStageStackedPercent = source.InspectorStageStackedPercent;
             InspectorStageBottomPercent = source.InspectorStageBottomPercent;
             InspectorTileSize = source.InspectorTileSize;

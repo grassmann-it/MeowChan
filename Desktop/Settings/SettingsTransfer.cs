@@ -315,6 +315,7 @@ public static class SettingsTransfer
         nameof(Config.DownloadsOpeningPostExpanded),
         nameof(Config.InspectorStageRightPercent),
         nameof(Config.InspectorStageStackedPercent),
+        nameof(Config.InspectorPostsStageStackedPercent),
         nameof(Config.InspectorStageBottomPercent),
         nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),
