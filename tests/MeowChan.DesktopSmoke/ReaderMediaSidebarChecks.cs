@@ -243,20 +243,20 @@ internal static class ReaderMediaSidebarChecks
             Require(toggle.IsEffectivelyVisible && toggle.IsEnabled,
                 "The sidebar toggle did not return to the direct toolbar when enough width became available.");
 
-            // Escape inside the sidebar only takes the focus back to the posts: the sidebar stays on (its choice is stored, only the × and the
-            // switch change it) and the reader stays open.
+            // RD-01: while the sidebar is shown, pane and sidebar keep their one shared Tab cycle (the frame cycles, the pane continues into it).
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : frame) == KeyboardNavigationMode.Cycle
+                && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "Pane and sidebar did not share one Tab cycle.");
+            // D55: in the large reader, Escape returns from the reader even when focus sits in the sidebar (without turning the sidebar preference off).
             Require(sidebar.Frame.Focus(NavigationMethod.Tab), "The sidebar media frame could not take focus.");
             await Flush();
             KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Frame };
             sidebar.Frame.RaiseEvent(escape);
-            await Flush();
-            Require(escape.Handled && host.IsVisible && page.ReaderMedia.Sidebar && page.IsMediaSidebarShown,
-                "Escape in the sidebar closed the reader or switched the sidebar off.");
-            Require(!sidebar.IsKeyboardFocusWithin && pane.IsKeyboardFocusWithin, "Escape in the sidebar did not take the focus back to the posts.");
-            // RD-01: the sidebar stays shown, so pane and sidebar keep their one shared Tab cycle (the frame cycles, the pane continues into it).
-            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : frame) == KeyboardNavigationMode.Cycle
-                && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "After Escape in the sidebar Tab no longer reaches the sidebar.");
-            // The live close control switches the sidebar off and gives the pane its own Tab cycle back.
+            await Program.WaitUntilAsync(() => !host.IsVisible);
+            Require(escape.Handled && page.ReaderMedia.Sidebar,
+                "Escape in the sidebar did not close the large reader or switched the sidebar preference off.");
+            // Re-open the large reader to verify the live close control switches the sidebar off and gives the pane its own Tab cycle back.
+            Click(page.FindControl<Button>("ArchiveReadPosts")!);
+            await Program.WaitUntilAsync(() => host.IsVisible && !page.IsBusy && page.IsMediaSidebarShown);
             using (MediaNativeInput native = new(window))
                 await native.ClickAsync(Find<Button>("ReaderMediaSidebarClose"));
             await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);

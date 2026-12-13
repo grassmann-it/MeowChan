@@ -250,6 +250,12 @@ public partial class ArchivePage
             if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
                 && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
             {
+                if (_largeReader)
+                {
+                    if (TryDismissOverlay(e.Source)) { e.Handled = true; return; }
+                    if (CloseReaderRequested != null) { e.Handled = true; CloseReaderRequested.Invoke(); }
+                    return;
+                }
                 e.Handled = true;
                 FocusSelectedPostOrList();
             }
@@ -339,10 +345,25 @@ public partial class ArchivePage
             {
                 if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
                     && CommandRouter.IsRoutingContextActive(sidebar, e.Source)
-                    && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
+                    && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen
+                    && !MediaStageBar.IsPositionEditor(e.Source))
                 {
+                    if (sidebar.InvalidateTagEditor() || sidebar.TryDismissFlyout())
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    if (_largeReader)
+                    {
+                        if (CloseReaderRequested != null)
+                        {
+                            e.Handled = true;
+                            CloseReaderRequested.Invoke();
+                        }
+                        return;
+                    }
                     e.Handled = true;
-                    if (!sidebar.InvalidateTagEditor()) FocusSelectedPostOrList();
+                    FocusSelectedPostOrList();
                     return;
                 }
                 OnReaderViewKeyDown(sidebar, e);

@@ -246,6 +246,13 @@ public partial class ArchivePage
         return flyout;
     }
 
+    private bool DismissThreadStripFlyout()
+    {
+        if (_stripSearchFlyout is { IsOpen: true }) { _stripSearchFlyout.Hide(); return true; }
+        if (_stripPage.Flyout is { IsOpen: true } pageFlyout) { pageFlyout.Hide(); return true; }
+        return false;
+    }
+
     private void StepStripPage(int delta)
     {
         int page = _listOffset / _archivePageSize + 1;

@@ -33,13 +33,6 @@ public partial class ArchivePage
         if (IsExternalLinkDialogOpen) { CloseExternalLinkDialog(); return true; }
         if (IsFilenameSearchOpen) { InvalidateFilenameSearch(); return true; }
         if (_urlTextExportBusy) return true; // Never route URLtext dismissal into HTML state.
-        // Escape inside the media sidebar only leaves it (R8): the focus goes back to the selected post, before any reader-wide dismissal. Whether the
-        // sidebar is on is a stored layout choice that the × button, the View menu and Primary+Shift+M change; Escape never switches it off (RD-01).
-        if (!_ended && !IsReaderDialogOpen && !SidebarQuotePreview.IsOpen && !MediaStageBar.IsPositionEditor(source) && IsMediaSidebarSource(source))
-        {
-            if (_mediaSidebar?.InvalidateTagEditor() != true) FocusSelectedPostOrList();
-            return true;
-        }
         if (_cleanupDialog != null) { _cleanupDialog.RequestClose(); return true; }
         if (_readerChangesDialog != null) { _readerChangesDialog.Close(); return true; }
         if (ArchiveExportDialog.IsVisible)
@@ -54,7 +47,23 @@ public partial class ArchivePage
             CloseQuotePreview();
             return true;
         }
-        if (DismissReaderThreadInfo() || DismissReaderQuickSettings() || DismissReaderThreadMenu()) return true;
+        if (DismissReaderThreadInfo() || DismissReaderQuickSettings() || DismissReaderThreadMenu()
+            || DismissThreadStripFlyout() || DismissReaderToolbarOverflow()
+            || _mediaSidebar?.TryDismissFlyout() == true)
+            return true;
+        if (!_ended && IsFilterSurfaceOpen && ArchiveFilterSurface.IsEffectivelyVisible)
+        {
+            CloseFilterSurface(restoreFocus: true);
+            return true;
+        }
+        if (!_ended && _mediaSidebar?.InvalidateTagEditor() == true) return true;
+        // In the embedded archive view, Escape inside the media sidebar returns focus to the selected post (R8) without turning the sidebar off (RD-01).
+        // In the large reader, Escape returns to the reader's origin (Media / Archive) regardless of which pane or dock holds focus, once no input or flyout is open (D55).
+        if (!_ended && !_largeReader && !MediaStageBar.IsPositionEditor(source) && IsMediaSidebarSource(source))
+        {
+            FocusSelectedPostOrList();
+            return true;
+        }
         if (!_ended && ReaderFindBar.IsVisible && IsThreadFindSource(source))
         {
             DismissThreadFind();
@@ -66,6 +75,19 @@ public partial class ArchivePage
         {
             CloseThreadTools();
             return true;
+        }
+        return false;
+    }
+
+    private bool DismissReaderToolbarOverflow()
+    {
+        foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions })
+        {
+            if (toolbar.IsEffectivelyVisible && toolbar.More is { IsChecked: true } more)
+            {
+                more.IsChecked = false;
+                return true;
+            }
         }
         return false;
     }

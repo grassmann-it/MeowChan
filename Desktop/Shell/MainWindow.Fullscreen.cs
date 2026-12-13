@@ -941,7 +941,7 @@ public partial class MainWindow
                 return;
             }
             if (DismissShellMenu() || DismissReadingHistory() || DismissShellHelp() || (_gallery != null && !_gallerySuspended && _gallery.TryDismissOverlay()) ||
-                (_selectedPage == WorkspacePage.Media && _mediaPage?.TryDismissPanelTagEditor(e) == true) ||
+                (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _mediaPage?.TryDismissPanelTagEditor(e) == true) ||
                 (_archivePage?.TryDismissOverlay(e.Source) ?? false))
             { e.Handled = true; return; }
             if (MediaStageBar.IsPositionEditor(e.Source)) return;
