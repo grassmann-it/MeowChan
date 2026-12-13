@@ -55,8 +55,8 @@ public sealed class AboutQuickWinTests : IDisposable
             Assert.Null(window.FindControl<TextBlock>("TaglineText"));
             Assert.Contains("tnum", version.Classes);
             Assert.Equal("folder", IconButtons.KeyOf(openLogFolder));
-            Assert.Equal(TextWrapping.NoWrap, licenseText.TextWrapping);
-            Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(licenseText));
+            Assert.Equal(TextWrapping.Wrap, licenseText.TextWrapping);
+            Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetHorizontalScrollBarVisibility(licenseText));
             Assert.Contains("THIRD‑PARTY‑NOTICES.md", window.FindControl<TextBlock>("LicenseText")!.Text);
             Border linksCard = window.FindControl<Border>("ProjectLinksCard")!;
             Border communityCard = window.FindControl<Border>("CommunitySection")!;
@@ -177,6 +177,10 @@ public sealed class AboutQuickWinTests : IDisposable
             ScrollViewer scroll = window.FindControl<ScrollViewer>("LicenseTabScrollViewer")!;
             Assert.True(list.Bounds.Height >= 96, $"LicenseList collapsed to {list.Bounds.Height} dip.");
             Assert.True(fullText.Bounds.Height >= 120, $"LicenseFullText collapsed to {fullText.Bounds.Height} dip.");
+            var entry = Assert.IsType<OfflineLegalCatalog.Entry>(list.SelectedItem);
+            Assert.Contains('\n', entry.FullText);
+            fullText.SelectAll();
+            Assert.Equal(entry.FullText, fullText.SelectedText);
             Assert.Equal(1, Grid.GetRow(window.FindControl<Grid>("LicenseDetail")!));
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height, "The minimum-size license tab must remain scrollable.");
             if (withError)

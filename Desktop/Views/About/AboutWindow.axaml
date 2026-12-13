@@ -189,7 +189,7 @@
                                 </Expander>
                                 <TextBox x:Name="LicenseFullText" Grid.Row="1" Classes="mono" MinHeight="120" IsReadOnly="True" AcceptsReturn="True"
                                          FontFamily="{DynamicResource Workspace.Font.Mono}"
-                                         TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                                         TextWrapping="Wrap" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                             </Grid>
                         </Grid>
                     </DockPanel>
