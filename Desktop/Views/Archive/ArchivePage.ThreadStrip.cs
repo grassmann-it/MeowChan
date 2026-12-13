@@ -452,12 +452,15 @@ public partial class ArchivePage
         }
         foreach (Control child in host.Children)
         {
-            if (child is PanelDragZones) continue;
+            if (child is PanelDragZones || ReferenceEquals(child, ArchiveSplitter)) continue;
             Grid.SetRow(child, ReferenceEquals(child, ArchiveListPane) ? tracks.Dock
                 : ReferenceEquals(child, grip) ? tracks.Grip : tracks.Content);
             Grid.SetColumn(child, 0);
             Grid.SetColumnSpan(child, 3);
         }
+        Grid.SetRow(ArchiveSplitter, 0);
+        Grid.SetColumn(ArchiveSplitter, 1);
+        Grid.SetColumnSpan(ArchiveSplitter, 1);
         grip.IsVisible = !ReaderMedia.SidebarLayoutLocked;
         grip.IsEnabled = !ReaderMedia.SidebarLayoutLocked;
         ArchiveSplitter.IsVisible = false;
@@ -488,6 +491,9 @@ public partial class ArchivePage
             Grid.SetRow(child, 0);
             Grid.SetColumnSpan(child, 1);
         }
+        Grid.SetRow(ArchiveSplitter, 0);
+        Grid.SetColumn(ArchiveSplitter, 1);
+        Grid.SetColumnSpan(ArchiveSplitter, 1);
         if (_threadStripGrip is { } grip) grip.IsVisible = false;
         ExitThreadStripLayout();
         _threadStripApplied = false;
