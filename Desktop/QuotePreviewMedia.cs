@@ -323,7 +323,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
 
     internal Func<GalleryEntry, Control, Task>? OpenGalleryAsync { get; set; }
 
-    internal QuotePreviewMedia()
+    internal QuotePreviewMedia(bool clearWhenHidden = true)
     {
         _status.Classes.Add("reader-meta");
         _note.Classes.Add("reader-meta");
@@ -365,7 +365,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
             e.Handled = true;
             OpenCurrent();
         };
-        _ = new VideoPlaybackHost(View, visible => { if (!visible) Clear(); });
+        if (clearWhenHidden) _ = new VideoPlaybackHost(View, visible => { if (!visible) Clear(); });
     }
 
     private bool CanOpen(GalleryEntry entry) => !_stopping && _frame.IsEffectivelyVisible && _frame.IsAttachedToVisualTree()

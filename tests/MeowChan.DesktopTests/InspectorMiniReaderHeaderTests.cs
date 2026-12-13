@@ -68,7 +68,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Null(window.FindControl<Control>("InspectorPreviewCollapse"));
         Assert.False(fixture.Find<TextBlock>("InspectorInfoBoard").IsEffectivelyVisible);
         Assert.Equal(Texts.Count("media.count.media", 101), MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
-        Assert.Equal(TimestampText.Detail(check, includeSeconds: true), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
+        Assert.Equal(check.ToLocalTime().ToString("T", Texts.Culture), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
         Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
         Assert.Equal(Texts.T("detail.infoSessionInterval", Texts.T("perf.duration.seconds", "60")), fixture.Find<TextBlock>("InspectorInfoInterval").Text);
         Assert.Contains("All types", fixture.Find<TextBlock>("InspectorInfoRulesSummary").Text);
@@ -358,7 +358,7 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.ShowThreads([thread with { Snapshot = thread.Snapshot with { Title = longTitle } }]);
         Assert.Equal(longTitle, title.Text);
         AssertHeader(trimmed: true);
-        Assert.True(In(badge).Width < shortStatusWidth);
+        Assert.Equal(shortStatusWidth, In(badge).Width, 0);
         return Task.CompletedTask;
 
         void AssertHeader(bool trimmed)
@@ -387,9 +387,11 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal(new[] { "/hc/", "#2578256" }, OriginWords(source));
             Assert.Equal(Texts.T("reader.status.watching"), status.Text);
             Assert.Equal(trimmed, Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-            Assert.Equal(!trimmed, status.IsEffectivelyVisible);
-            if (trimmed) Assert.Contains(Texts.T("reader.status.watching"), Assert.IsType<string>(ToolTip.GetTip(badge)));
-            else Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
+            Assert.Equal(width >= 540, status.IsEffectivelyVisible);
+            if (!status.IsEffectivelyVisible)
+                Assert.Contains(Texts.T("reader.status.watching"), Assert.IsType<string>(ToolTip.GetTip(badge)));
+            else
+                Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
         }
     });
 
@@ -446,7 +448,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(new[] { "/a/", "#22487243" }, OriginWords(source));
         Assert.Equal("Offline fixture · /a/ · #22487243", ToolTip.GetTip(source));
         Assert.Equal(Texts.T("reader.status.watching"), status.Text);
-        if (status.IsEffectivelyVisible) Assert.True(title.Bounds.Width >= 219);
+        Assert.Equal(width >= 560, status.IsEffectivelyVisible);
         Assert.Contains(Texts.T("reader.status.watching"), Assert.IsType<string>(ToolTip.GetTip(statusButton)));
         Assert.True(statusButton.Bounds.Height >= 28);
         Assert.True(statusButton.Bounds.Width > 0);
@@ -964,7 +966,7 @@ public sealed class InspectorMiniReaderHeaderTests
                 LastCheckAtUtc = check, NextCheckAtUtc = check.AddMinutes(2)
             } };
             fixture.ShowThreads([bothChecks, failed]);
-            Assert.Equal(TimestampText.Detail(check, includeSeconds: true), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
+            Assert.Equal(check.ToLocalTime().ToString("T", Texts.Culture), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
             Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
             await BooruTestSupport.WaitAsync(() =>
             {

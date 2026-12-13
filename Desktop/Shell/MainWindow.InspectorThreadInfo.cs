@@ -112,14 +112,14 @@ public partial class MainWindow
             ct => InspectorThreadReads.ReadManifestSetAsync(thread.MediaDirectories, thread.ProfileDirectory,
                 (directory, _, readToken) => MediaAssetReader.OpenForBudgetedPreviewAsync(directory, readToken), ct),
             allowSavedVersions: true);
-        _openingPreviewMedia ??= new QuotePreviewMedia
+        _openingPreviewMedia ??= new QuotePreviewMedia(clearWhenHidden: false)
         {
             Autoplay = false, ReadFavorite = _session.IsFavorite, AllowsMedia = entry => AllowsInspectorThread(entry.Key.Thread) && AllowsInspectorPixels(entry.Key.Thread),
             OpenGalleryAsync = async (entry, origin) =>
             {
                 bool Visible() => InspectorInfoOpeningMedia.IsEffectivelyVisible && AllowsInspectorPixels(entry.Key.Thread)
                     && _openingPreviewKey?.Thread.Thread == entry.Key.Thread;
-                if (Visible()) await OpenMediaGalleryAsync([entry], entry.EntryKey, origin, stillRequested: Visible);
+                if (Visible()) await OpenGalleryAsync(entry.Key.Thread, entry.EntryKey, origin, stillRequested: Visible);
             }
         };
         InspectorInfoOpeningMedia.Content = _openingPreviewMedia.View;
@@ -218,6 +218,7 @@ public partial class MainWindow
 
         ThreadSnapshot snapshot = row.Snapshot;
         SetInspectorInfoFact(InspectorInfoLastCheck, snapshot.LastCheckAtUtc?.ToLocalTime().ToString("T", Texts.Culture));
+        SetInspectorTip(InspectorInfoLastCheck, TimestampText.Detail(snapshot.LastCheckAtUtc, includeSeconds: true));
         SetInspectorInfoFact(InspectorInfoNextCheck, _session.Projection.IsPaused ? null
             : row.NextCheckText.Length == 0 ? null : TimestampText.Detail(snapshot.NextCheckAtUtc));
         InspectorInfoChecks.IsVisible = InspectorInfoLastCheck.Parent is Control { IsVisible: true }

@@ -28,7 +28,7 @@ internal sealed class DownloadsTitleLine : Panel
 
         double titleRoom = Math.Max(0, width - favorite.DesiredSize.Width - gap);
         // Keep enough title room on narrow docks even with a long source label.
-        double metadataWidth = Math.Min(metadata.DesiredSize.Width, Math.Max(0, titleRoom - 48));
+        double metadataWidth = Math.Min(metadata.DesiredSize.Width, Math.Max(0, titleRoom - 28));
         if (status.Presentation?.Kind == ThreadStatusKind.MediaFailed)
         {
             status.Fit(compact: metadataWidth < status.DesiredSize.Width, countOnly: metadataWidth < status.DesiredSize.Width, separated: false);
