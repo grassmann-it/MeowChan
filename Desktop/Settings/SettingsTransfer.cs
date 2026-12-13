@@ -378,6 +378,7 @@ public static class SettingsTransfer
             InspectorSplitPostsPercent = source.InspectorSplitPostsPercent,
             InspectorExcerptLines = source.InspectorExcerptLines,
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent,
+            InspectorMediaInfoWidth = source.InspectorMediaInfoWidth,
             InspectorMediaStrip = source.InspectorMediaStrip,
             InspectorQuoteLines = source.InspectorQuoteLines,
             InspectorReplyRefs = source.InspectorReplyRefs,

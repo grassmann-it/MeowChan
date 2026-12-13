@@ -19,6 +19,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 
@@ -33,6 +34,8 @@ public partial class MainWindow
     private ArchiveFavoriteButton? _inspectorStageFavorite;
     private (int Index, int Count)? _lastInspectorMediaPosition;
     private ScrollViewer? _inspectorStagePost;
+    private Grid? _inspectorStageSurface;
+    private bool _inspectorStageFactsExpanded = true;
     private GalleryEntry? _inspectorStagePostEntry;
     private ContextMenuHost? _inspectorStageMenu;
     private readonly MiddleClickTracker _inspectorStageMiddleClick = new();
@@ -416,21 +419,21 @@ public partial class MainWindow
         _inspectorStageMore = more;
         var post = new ScrollViewer
         {
-            Name = "InspectorStagePost", Width = DockStageMetrics.InfoColumnMinimum,
+            Name = "InspectorStagePost",
             Margin = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8),
             IsVisible = false, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
         _inspectorStagePost = post;
         AutomationProperties.SetAutomationId(post, post.Name);
-        var content = new Grid
+        var content = _inspectorStageSurface = new Grid
         {
-            ColumnDefinitions = new("*,Auto"), RowDefinitions = new("*,Auto"),
+            ColumnDefinitions = new("*,0"), RowDefinitions = new("*,Auto"),
             Children = { view, post, navigation }
         };
         Grid.SetColumn(post, 1);
         Grid.SetRow(navigation, 1);
         Grid.SetColumnSpan(navigation, 2);
-        content.SizeChanged += (_, e) => { if (e.WidthChanged) UpdateInspectorStagePost(); };
+        content.SizeChanged += (_, _) => UpdateInspectorStagePost();
         navigation.BindPositionJump(content, number => StepInspectorStage(number - 1 - InspectorMediaGrid.PreviewIndex),
             source => !FromPost(source));
         bool FromPost(object? source) => source is Visual visual
@@ -519,38 +522,55 @@ public partial class MainWindow
         PresentInspectorMediaPosition();
     }
 
-    private void UpdateInspectorStagePost()
+    private void UpdateInspectorStagePost(bool refresh = false)
     {
-        if (_inspectorStagePost is not { } surface) return;
+        if (_inspectorStagePost is not { } surface || _inspectorStageSurface is not { } stage) return;
         GalleryEntry? entry = _inspectorStagedEntry;
-        if (entry?.Post is not { } post || InspectorMediaStage is not { IsLocalPictureExposed: true } view
-            || view.IsShowingStalePicture || !InspectorStageIsCurrent(entry)
-            || InspectorMediaStageHost.Bounds.Width < DockStageMetrics.StageHorizontalMinimumWidth)
+        ReaderMediaSidebar? view = InspectorMediaStage;
+        double? aspect = InspectorPostMediaLayout.Aspect(entry?.Attachment?.Width, entry?.Attachment?.Height)
+            ?? InspectorPostMediaLayout.Aspect(view?.Load.ShownSource?.Width, view?.Load.ShownSource?.Height);
+        double pictureWidth = aspect is > 0 ? Math.Ceiling(aspect.Value * Math.Max(0, stage.Bounds.Height - MediaStageBar.Height40 - 18)) : stage.Bounds.Width;
+        double room = stage.Bounds.Width - pictureWidth - WorkspaceMetrics.Space12;
+        bool shows = entry != null && InspectorStageIsCurrent(entry)
+            && view is { IsLocalPictureExposed: true, IsShowingStalePicture: false }
+            && room >= _config.InspectorMediaInfoWidth;
+        double infoWidth = shows ? Math.Min(room + WorkspaceMetrics.Space12, Math.Max(_config.InspectorMediaInfoWidth + WorkspaceMetrics.Space12, stage.Bounds.Width * 0.4)) : 0;
+        GridLength width = new(infoWidth);
+        if (stage.ColumnDefinitions[1].Width != width) stage.ColumnDefinitions[1].Width = width;
+        surface.IsVisible = shows;
+        if (!shows)
         {
             _inspectorStagePostEntry = null;
             surface.Content = null;
-            surface.IsVisible = false;
             return;
         }
-        if (ReferenceEquals(entry, _inspectorStagePostEntry)) return;
-        _inspectorStagePostEntry = entry;
-        string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
-        Control? replies = CachedInspectorReplies(entry, post,
-            () => InspectorStageIsCurrent(entry) && view.IsLocalPictureExposed && !view.IsShowingStalePicture);
-        if (string.IsNullOrWhiteSpace(body) && replies == null)
-        {
-            surface.Content = null;
-            surface.IsVisible = false;
-            return;
-        }
+        if (!refresh && ReferenceEquals(entry, _inspectorStagePostEntry)) return;
+        entry = _inspectorStagePostEntry = entry!;
+        bool Current() => InspectorStageIsCurrent(entry) && view!.IsLocalPictureExposed && !view.IsShowingStalePicture;
         var content = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
-        if (!string.IsNullOrWhiteSpace(body))
-            content.Children.Add(new SelectableTextBlock { Text = body, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                Classes = { "workspace-post-body" } });
-        if (replies != null) content.Children.Add(replies);
+        if (entry.Post is { } post)
+        {
+            string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
+            if (!string.IsNullOrWhiteSpace(body))
+                content.Children.Add(new SelectableTextBlock { Text = body, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                    Classes = { "workspace-post-body" } });
+            if (CachedInspectorReplies(entry, post, Current) is { } replies) content.Children.Add(replies);
+        }
+        int? imageWidth = entry.Attachment?.Width ?? view!.Load.ShownSource?.Width;
+        int? imageHeight = entry.Attachment?.Height ?? view!.Load.ShownSource?.Height;
+        string dimensions = imageWidth is > 0 && imageHeight is > 0 ? MediaFactGrid.FormatDimensions(imageWidth.Value, imageHeight.Value) : string.Empty;
+        MediaInfoSection facts = new(MediaInfoSectionKind.File, "media.fact.file");
+        facts.Restore(_inspectorStageFactsExpanded);
+        facts.ExpandedChanged = open => _inspectorStageFactsExpanded = open;
+        facts.Present(() => ReaderMediaSidebar.BuildFileFacts(dimensions, entry.Asset.Length, null,
+            entry.Attachment?.ExpectedSize, hash: entry.Asset.Sha256));
+        content.Children.Add(facts);
+        content.Children.Add(ReaderMediaSidebar.BuildReadOnlyStageTags(
+            MediaTagSubjects.Of(entry) is { } subject ? _session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject)
+                .Select(tag => tag.Name.Display).ToArray() : null,
+            () => { if (_inspectorStageRate is { } button && Current()) OpenActions.Start(() => OpenInspectorMediaRateAndTagAsync(entry, button, Current), "media.tags.edit"); }));
         surface.Content = content;
         surface.Offset = default;
-        surface.IsVisible = true;
     }
 
     private void PresentInspectorStageBar()

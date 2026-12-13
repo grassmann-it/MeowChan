@@ -54,6 +54,21 @@ internal sealed partial class GalleryViewer
         return section;
     }
 
+    private MediaInfoSection GalleryPostFooter(MediaInfoSectionKind kind, string key, Func<Control> build)
+    {
+        MediaInfoSection section = new(kind, key);
+        bool file = kind == MediaInfoSectionKind.File;
+        section.Restore(file ? PostSectionPreferences.FileExpanded : PostSectionPreferences.TagsExpanded);
+        section.ExpandedChanged = open =>
+        {
+            PostSectionPreferences = file ? PostSectionPreferences with { FileExpanded = open }
+                : PostSectionPreferences with { TagsExpanded = open };
+            SavePostSectionPreferences?.Invoke(PostSectionPreferences);
+        };
+        section.Present(build);
+        return section;
+    }
+
     private void ClearGalleryInfoSections()
     {
         if (_postTagsSlot != null) _postTagsSlot.Content = null;
@@ -223,7 +238,7 @@ internal sealed partial class GalleryViewer
         {
             ScrollViewer slot = _postTagsSlot = new()
             {
-                Name = "GalleryPostTagsSlot",
+                Name = "GalleryPostTagsSlot", MaxHeight = WorkspaceMetrics.InputHeight * 4,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Focusable = false

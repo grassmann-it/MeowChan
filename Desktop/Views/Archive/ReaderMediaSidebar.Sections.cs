@@ -311,7 +311,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_sectionFacts != facts)
         {
             _sectionFacts = facts;
-            _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes, _tagDock != null));
+            _fileSection!.Present(() => BuildFileFacts(facts.Dimensions, facts.Bytes, facts.Duration, facts.SourceBytes, _tagDock != null, _hash));
         }
         if (!_sectionWasExposed)
         {
@@ -354,7 +354,13 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
-    private Control ReadOnlySectionTags(IReadOnlyList<string>? names, string? blocked)
+    private Control ReadOnlySectionTags(IReadOnlyList<string>? names, string? blocked) =>
+        BuildReadOnlyStageTags(names, _sectionBar?.RateAndTag is { } tags ? () =>
+        {
+            if (CanExposeStageSections && tags.IsEffectivelyEnabled) tags.RaiseEvent(new(Button.ClickEvent));
+        } : null, blocked);
+
+    internal static Control BuildReadOnlyStageTags(IReadOnlyList<string>? names, Action? openTags, string? blocked = null)
     {
         WrapPanel row = new() { ItemSpacing = WorkspaceMetrics.IconTextGap, LineSpacing = WorkspaceMetrics.IconTextGap };
         if (names is { Count: > 0 })
@@ -367,19 +373,16 @@ internal sealed partial class ReaderMediaSidebar
         else
             row.Children.Add(new TextBlock { Text = blocked ?? Texts.T("tags.quick.assigned.empty"),
                 Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
-        if (_sectionBar?.RateAndTag is { } tags)
+        if (openTags != null)
         {
-            Button edit = new() { Content = Texts.T("media.filter.chip.edit"), Classes = { "link" } };
-            edit.Click += (_, _) =>
-            {
-                if (CanExposeStageSections && tags.IsEffectivelyEnabled) tags.RaiseEvent(new(Button.ClickEvent));
-            };
+            Button edit = new() { Content = Texts.T("gallery.post.tags.tagMedia"), Classes = { "link" } };
+            edit.Click += (_, _) => openTags();
             row.Children.Add(edit);
         }
         return row;
     }
 
-    internal static MediaFactGrid BuildFileFacts(string dimensions, long? bytes, TimeSpan? duration, long? sourceBytes, bool pairShortFacts = false)
+    internal static MediaFactGrid BuildFileFacts(string dimensions, long? bytes, TimeSpan? duration, long? sourceBytes, bool pairShortFacts = false, string? hash = null)
     {
         MediaFactGrid facts = new("MediaSectionFileFacts") { PairShortFacts = pairShortFacts };
         if ((sourceBytes ?? bytes) is long length) facts.Add(Texts.T("archive.size"), SizeText.Format(length), shortFact: true);
@@ -387,6 +390,7 @@ internal sealed partial class ReaderMediaSidebar
         if (duration is { } time) facts.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)time.TotalMilliseconds), shortFact: true);
         if (bytes is long saved && sourceBytes.HasValue && sourceBytes != bytes)
             facts.Add(Texts.T("media.fact.saved"), SizeText.Format(saved), shortFact: true);
+        if (!string.IsNullOrEmpty(hash)) facts.AddControl(Texts.T("media.fact.sha256"), BuildHashValue(hash));
         return facts;
     }
 }

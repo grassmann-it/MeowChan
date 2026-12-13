@@ -1123,6 +1123,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         bool exposed = IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible;
         _header.SetStageContentExposed(exposed);
+        PresentStageFactSummary(exposed);
         _mediaPostDock?.SetContentExposed(exposed);
         StageBar?.SetPositionExposed(exposed);
     }
@@ -1131,6 +1132,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshAdditionalFacts()
     {
+        PresentStageFactSummary(IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible);
         _extraGrid.ClearFacts();
         string locationLabel = Texts.T("media.fact.location");
         if (!string.IsNullOrEmpty(_location) && _bottomHandlers.Location is { } location)

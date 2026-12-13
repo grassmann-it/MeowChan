@@ -3161,6 +3161,7 @@ namespace MeowChan
                 InspectorSplitFacts = InspectorSplitFacts,
                 InspectorExcerptLines = InspectorExcerptLines,
                 InspectorMediaHeightPercent = InspectorMediaHeightPercent,
+                InspectorMediaInfoWidth = InspectorMediaInfoWidth,
                 InspectorMediaStrip = InspectorMediaStrip,
                 InspectorQuoteLines = InspectorQuoteLines,
                 InspectorReplyRefs = InspectorReplyRefs,
@@ -3822,6 +3823,7 @@ namespace MeowChan
             InspectorSplitFacts = source.InspectorSplitFacts;
             InspectorExcerptLines = source.InspectorExcerptLines;
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
+            InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
             InspectorMediaStrip = source.InspectorMediaStrip;
             InspectorQuoteLines = source.InspectorQuoteLines;
             InspectorReplyRefs = source.InspectorReplyRefs;

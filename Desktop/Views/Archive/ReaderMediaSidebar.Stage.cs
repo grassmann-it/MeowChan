@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -26,10 +27,32 @@ internal sealed partial class ReaderMediaSidebar
     internal double? DockPosterAspect => _dockPosterAspect is { } poster && poster.Medium == _mediumKey
         ? poster.Aspect : null;
 
+    private readonly TextBlock _stageFactSummary = new()
+    {
+        Name = "ReaderMediaSidebarFactSummary", Classes = { "workspace-meta", "tnum" },
+        TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1,
+        Margin = new Thickness(WorkspaceMetrics.Space8, 0), IsVisible = false
+    };
+
+    private void PresentStageFactSummary(bool exposed)
+    {
+        if (!_dockStage) return;
+        string? format = System.IO.Path.GetExtension(_fileName).TrimStart('.').ToUpperInvariant();
+        string? bytes = (_savedBytes ?? _sourceBytes) is long size ? SizeText.Format(size) : null;
+        string text = exposed ? string.Join(" · ", new[] { CurrentDimensions, bytes, format }
+            .Where(value => !string.IsNullOrWhiteSpace(value))) : string.Empty;
+        _stageFactSummary.Text = text;
+        ToolTip.SetTip(_stageFactSummary, text);
+        _stageFactSummary.IsVisible = text.Length > 0;
+        FactsFlyout.Summary = exposed ? bytes : null;
+    }
+
     internal void UseDockStage()
     {
         if (_dockStage) return;
         _dockStage = true;
+        Grid.SetRow(_stageFactSummary, 1);
+        _card.Children.Add(_stageFactSummary);
         Grid.SetRowSpan(_emptyState, 1);
         // The card inset is a dynamic resource binding that a plain value does not end: the theme put the 8 DIP inset back once the
         // stage was attached (the Media stage then began at 56 instead of directly under its 48 DIP header). A new local binding

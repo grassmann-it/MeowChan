@@ -2018,14 +2018,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                     && video.Width is > 0 and <= int.MaxValue && video.Height is > 0 and <= int.MaxValue
                     ? MediaFactGrid.FormatDimensions((int)video.Width, (int)video.Height) : null;
             AddFileFacts(file, entry, dimensions, showPath: true);
-            fileAndPost.Children.Add(file);
+
             _galleryPostSection = CreateGalleryPostDisclosure();
             if (_postFactsVisible || entry.Post != null)
                 _galleryPostSection.Present(() => _postFactsVisible ? BuildPostInfo(entry, ContextCommand, includeFile: false)
                     : (Control?)BuildGalleryPostReplies(entry) ?? new StackPanel(), entry.Post is { } post ? "#" + post.PostId : null);
             fileAndPost.Children.Add(_galleryPostSection);
+            fileAndPost.Children.Add(GalleryPostFooter(MediaInfoSectionKind.File, "media.fact.file", () => file));
             _context.Info = fileAndPost;
-            _context.Tags = BuildPostTagsSection();
+            _context.Tags = GalleryPostFooter(MediaInfoSectionKind.Tags, "media.sections.tags", BuildPostTagsSection);
             if (_tagNames != null)
             {
                 Button edit = ContextCommand(actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.tagMedia"),
@@ -2278,7 +2279,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             facts.Add(Texts.T("media.fact.source"), SizeText.Format(size), "GalleryPostSourceSize");
         if (binding?.Provider.ProviderSizeHint is { } hint)
             facts.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        facts.Add(Texts.T("media.fact.sha256"), entry.Asset.Sha256, "GalleryPostHash");
+        if (!string.IsNullOrEmpty(entry.Asset.Sha256))
+            facts.AddControl(Texts.T("media.fact.sha256"), ReaderMediaSidebar.BuildHashValue(entry.Asset.Sha256));
         panel.Children.Add(facts);
         string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");

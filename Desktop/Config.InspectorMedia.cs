@@ -44,6 +44,15 @@ public partial class Config
     internal const int InspectorExcerptLinesDefault = 3, InspectorExcerptLinesMinimum = 1, InspectorExcerptLinesMaximum = 8;
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
         DownloadsInspectorDockWidthMaximum = 1200, DownloadsInspectorDockWidthWide = 560, DownloadsInspectorDockWidthReading = 880;
+    internal const int InspectorMediaInfoWidthDefault = 260, InspectorMediaInfoWidthMinimum = 200, InspectorMediaInfoWidthMaximum = 600;
+    private int _inspectorMediaInfoWidth = InspectorMediaInfoWidthDefault;
+
+    public int InspectorMediaInfoWidth
+    {
+        get => _inspectorMediaInfoWidth;
+        set => _inspectorMediaInfoWidth = Math.Clamp(value, InspectorMediaInfoWidthMinimum, InspectorMediaInfoWidthMaximum);
+    }
+
     private int _inspectorSplitPostsPercent = InspectorSplitPostsPercentDefault;
     private int _inspectorExcerptLines = InspectorExcerptLinesDefault;
     private InspectorSplitMode _inspectorSplitMode;

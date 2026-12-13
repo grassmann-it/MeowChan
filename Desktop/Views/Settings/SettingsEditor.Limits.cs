@@ -45,6 +45,18 @@ public partial class SettingsEditor
             Config.ReaderAutomaticReplyLimitDefault, Config.ReaderAutomaticReplyLimitMinimum, Config.ReaderAutomaticReplyLimitMaximum,
             config => config.ReaderAutomaticReplyLimit, (config, value) => config.ReaderAutomaticReplyLimit = value,
             "settings.unitCount", host: ReaderAutomaticReplyLimitRows, scope: SettingsResetScope.ReadingMedia);
+        AddCatalogLimitRow(nameof(Config.InspectorMediaInfoWidth), "settings.media.infoColumnWidth",
+            Config.InspectorMediaInfoWidthDefault, Config.InspectorMediaInfoWidthMinimum, Config.InspectorMediaInfoWidthMaximum,
+            config => config.InspectorMediaInfoWidth, (config, value) => config.InspectorMediaInfoWidth = value,
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia);
+        AddCatalogLimitRow(nameof(MediaTagDockPreferences.FlyoutWidth), "settings.media.tagFlyoutWidth",
+            MediaTagDockPreferences.FlyoutWidthDefault, MediaTagDockPreferences.FlyoutWidthMinimum, MediaTagDockPreferences.FlyoutWidthMaximum,
+            config => config.TagDock.FlyoutWidth, (config, value) => config.TagDock = config.TagDock with { FlyoutWidth = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia);
+        AddCatalogLimitRow(nameof(MediaTagDockPreferences.InlineHeight), "settings.media.tagInlineHeight",
+            MediaTagDockPreferences.InlineHeightDefault, MediaTagDockPreferences.InlineHeightMinimum, MediaTagDockPreferences.InlineHeightMaximum,
+            config => config.TagDock.InlineHeight, (config, value) => config.TagDock = config.TagDock with { InlineHeight = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia);
         foreach (Config.BooruDetailLimit limit in Config.BooruDetailLimits)
             AddCatalogLimitRow(limit.Name, limit.Label, limit.Default, limit.Minimum, limit.Maximum, limit.Read, limit.Write,
                 limit.Unit, host: BooruDetailLimitRows, scope: SettingsResetScope.WorkerBudgets, hintKey: "settings.booruDetails.range");

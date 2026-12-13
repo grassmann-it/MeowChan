@@ -264,7 +264,9 @@ internal sealed partial class ReaderMediaSidebar
         else _extraGrid.Add(label, number);
     }
 
-    private void AddBottomHash(string hash)
+    private void AddBottomHash(string hash) => _extraGrid.AddControl(Texts.T("media.fact.sha256"), BuildHashValue(hash));
+
+    internal static Control BuildHashValue(string hash)
     {
         string label = Texts.T("media.fact.sha256");
         Control value = MediaFactGrid.CreateValue(label, hash.Length > 16 ? hash[..12] + "…" + hash[^4..] : hash,
@@ -275,13 +277,13 @@ internal sealed partial class ReaderMediaSidebar
             Name = "ReaderMediaSidebarCopyHash",
             Classes = { "panel-action", "command-icon" },
             Content = CommandBindings.NamedIcon("copy"),
-            Command = new DelegateCommand(() => RunBottomAction(() => MenuClipboard.CopyAsync(this, hash), "panel.copy-value"))
+            Command = new DelegateCommand(() => OpenActions.Start(() => MenuClipboard.CopyAsync(value, hash), "panel.copy-value"))
         };
         AutomationProperties.SetName(copy, copyLabel);
         AutomationProperties.SetHelpText(copy, copyLabel);
         ToolTip.SetTip(copy, copyLabel);
         Grid.SetColumn(copy, 1);
-        _extraGrid.AddControl(label, new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { value, copy } });
+        return new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { value, copy } };
     }
 
     private double? BottomPictureAspect() => _videoSize is { } video && video.Height > 0 ? (double)video.Width / video.Height

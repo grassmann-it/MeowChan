@@ -190,6 +190,7 @@ public partial class Config
         [nameof(ImportMaxTagsPerBatch)] = new(ImportMaxTagsPerBatchMinimum, ImportMaxTagsPerBatchMaximum),
         [nameof(ImportMaxTotalFiles)] = new(ImportMaxTotalFilesMinimum, ImportMaxTotalFilesMaximum),
         [nameof(InspectorExcerptLines)] = new(InspectorExcerptLinesMinimum, InspectorExcerptLinesMaximum),
+        [nameof(InspectorMediaInfoWidth)] = new(InspectorMediaInfoWidthMinimum, InspectorMediaInfoWidthMaximum),
         [nameof(InspectorMediaHeightPercent)] = new(InspectorMediaHeightPercentMinimum, InspectorMediaHeightPercentMaximum),
         [nameof(InspectorMediaStrip)] = new(InspectorMediaStripMinimum, InspectorMediaStripMaximum),
         [nameof(InspectorPostLimit)] = new(InspectorPostLimitMinimum, InspectorPostLimitMaximum),

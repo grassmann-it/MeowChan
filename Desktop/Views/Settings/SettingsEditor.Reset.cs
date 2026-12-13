@@ -547,6 +547,7 @@ public partial class SettingsEditor
         ShowShortcutHelp = defaults.ShowShortcutHelp;
 
         LoadReaderDraft(defaults);
+        ResetCatalogRows(SettingsResetScope.ReadingMedia, defaults);
         ReaderFindHistoryLimit = defaults.ReaderFindHistoryLimit;
         ResetNumber(ReaderFindHistoryLimitInput, defaults.ReaderFindHistoryLimit);
         ReaderTagQuickSuggestionLimit = defaults.ReaderTagQuickSuggestionLimit;
