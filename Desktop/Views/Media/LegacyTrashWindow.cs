@@ -300,8 +300,8 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     {
         if (_body.Bounds.Height <= 0)
         {
-            detailCap = MaxLargeDetailCardHeight;
-            return true;
+            detailCap = double.PositiveInfinity;
+            return false;
         }
 
         double available = AvailableLargeDetailHeight();
@@ -386,7 +386,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         if (_largePreview)
         {
             double cap = double.IsFinite(largeCap) ? Math.Max(0, Math.Floor(largeCap)) : MaxLargeDetailCardHeight;
-            SetDetailMetrics(GridLength.Auto, minHeight: 0, cardMaxHeight: cap);
+            SetDetailMetrics(new GridLength(cap), minHeight: 0, cardMaxHeight: cap);
             return;
         }
 
