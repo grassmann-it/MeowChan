@@ -479,6 +479,10 @@ public sealed class EffectiveShortcutBindings
         CommandCatalog.MoveMediaToTrash or CommandCatalog.RestoreFromTrash or CommandCatalog.PurgeTrashSelection
             or CommandCatalog.EmptyTrash => context != null && ExecutionContexts(id).Contains(context, StringComparer.Ordinal),
         "tagging.remove" or "watch.remove" => context == null || ExecutionContexts(id).Contains(context, StringComparer.Ordinal),
+        "favorites.toggle" or "favorites.add" or "favorites.remove" or "media.rating.edit" or "media.rating.clear"
+            or "media.rating.set-1" or "media.rating.set-2" or "media.rating.set-3" or "media.rating.set-4" or "media.rating.set-5"
+            or "media.label.red" or "media.label.yellow" or "media.label.green" or "media.label.blue"
+            => context is not ("booru" or CommandCatalog.BooruInlineGallery or CommandCatalog.BooruViewer),
         _ => true
     };
     /// <summary>The contexts in which the gesture of <paramref name="id"/> gives way to a saved binding of another command (empty when it does not;

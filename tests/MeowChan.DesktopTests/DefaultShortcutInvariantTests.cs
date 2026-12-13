@@ -47,7 +47,8 @@ public sealed class DefaultShortcutInvariantTests
         // Revision 19 (decision #125) / revision 38 (K1): D, O and S mark the selected tagging entries done, open or skipped (the tagging page's queue list only), H hides the
         // selected post in the reader (its post list; a text field keeps the letter, CommandBindings.Matches).
         "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "tags.queue.skip", "post.hide",
-        CommandCatalog.BooruRevealPreview
+        CommandCatalog.BooruRevealPreview,
+        "booru.source-tags.focus"
     };
 
     [Theory, MemberData(nameof(Platforms))]
