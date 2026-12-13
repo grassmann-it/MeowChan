@@ -12,14 +12,19 @@ namespace MeowChan.PluginHost.Sources.Booru;
 internal static class BooruClaimMapper
 {
     internal static BooruPostClaim Map(BooruPost post, string sourceId = DanbooruPostReference.ProviderId,
-        string instanceId = BooruPostKey.DefaultInstance)
+        string instanceId = BooruPostKey.DefaultInstance) => Map(post, sourceId, instanceId, 4096);
+
+    internal static BooruPostClaim MapContentProjection(BooruPost post, string sourceId, string instanceId) =>
+        Map(post, sourceId, instanceId, BooruCatalogStore.MaximumTags);
+
+    private static BooruPostClaim Map(BooruPost post, string sourceId, string instanceId, int maximumTags)
     {
         ArgumentNullException.ThrowIfNull(post);
         if (post.Id is null || post.Id.SourceId != sourceId)
             throw Invalid("The post does not belong to the bound Booru source.");
         BooruPostKey identity = new(sourceId, instanceId, post.Id.PostId);
         if (!identity.IsValid) throw Invalid("The Booru post identity is invalid.");
-        ValidatePost(post, identity);
+        ValidatePost(post, identity, maximumTags);
 
         BooruFieldPresence fields = post.Fields;
         // Keep score presence so a negative observation clears a previously stored score.
@@ -42,7 +47,7 @@ internal static class BooruClaimMapper
             instanceId == BooruPostKey.DefaultInstance ? null : instanceId) { TagsIncomplete = post.TagsIncomplete };
     }
 
-    private static void ValidatePost(BooruPost post, BooruPostKey identity)
+    private static void ValidatePost(BooruPost post, BooruPostKey identity, int maximumTags)
     {
         BooruFieldPresence fields = post.Fields;
         if ((fields & ~BooruFieldPresence.All) != 0)
@@ -76,7 +81,7 @@ internal static class BooruClaimMapper
         if (post.FavoriteCount is < 0)
             throw Invalid("Booru counters cannot be negative.");
 
-        if (Has(fields, BooruFieldPresence.Tags)) ValidateTags(post.Tags);
+        if (Has(fields, BooruFieldPresence.Tags)) ValidateTags(post.Tags, maximumTags);
         if (Has(fields, BooruFieldPresence.Media)) ValidateMedia(post.Media);
     }
 
@@ -164,10 +169,10 @@ internal static class BooruClaimMapper
         _ => throw Invalid("The booru media role enum value is unknown.")
     };
 
-    private static void ValidateTags(IReadOnlyList<BooruTag>? tags)
+    private static void ValidateTags(IReadOnlyList<BooruTag>? tags, int maximumTags)
     {
         if (tags is null) return;
-        if (tags.Count > 4096) throw Invalid("The booru post contains too many provider tags.");
+        if (tags.Count > maximumTags) throw Invalid("The booru post contains too many provider tags.");
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (BooruTag? tag in tags)
         {

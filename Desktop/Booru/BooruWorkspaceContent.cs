@@ -46,7 +46,7 @@ internal sealed partial class BooruWorkspaceContent(BooruContentProfileSnapshot 
             // Signed scores cannot be represented by the backwards-compatible claim store.
             if (metadata.Score is < 0)
                 metadata = metadata with { Score = null, Fields = metadata.Fields & ~BooruFieldPresence.Score };
-            BooruPostClaim claim = BooruClaimMapper.Map(metadata, metadata.Id.SourceId, instanceId);
+            BooruPostClaim claim = BooruClaimMapper.MapContentProjection(metadata, metadata.Id.SourceId, instanceId);
             return catalog?.AllowsCachedClaim(claim, filter) ?? BooruContentFilter.Check(claim, filter).IsAllowed;
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
