@@ -316,6 +316,8 @@ public partial class ArchivePage
                 };
                 menu.Items.Add(item);
             }
+            _stripSort.ContextMenu = menu;
+            menu.Closed += (_, _) => _stripSort.ContextMenu = null;
             menu.Open(_stripSort);
         };
         _stripPageControlsReady = true;
@@ -377,8 +379,10 @@ public partial class ArchivePage
 
     private bool DismissThreadStripFlyout()
     {
-        if (_stripSearchFlyout is { IsOpen: true }) { _stripSearchFlyout.Hide(); return true; }
-        if (_stripPage.Flyout is { IsOpen: true } pageFlyout) { pageFlyout.Hide(); return true; }
+        if (!_threadStripApplied) return false;
+        if (ArchiveSearchScope.OpenMenu is { IsOpen: true } scope) { scope.Close(); return true; }
+        if (_stripSort.ContextMenu is { IsOpen: true } sort) { sort.Close(); return true; }
+        if (_stripJumpEditing) { CloseStripPageJump(restoreFocus: true); return true; }
         return false;
     }
 
