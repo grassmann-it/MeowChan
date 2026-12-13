@@ -747,7 +747,9 @@ public sealed partial class TaggingPage
         if (_panelFileAvailable != true)
             return _panelFileAvailable == false ? MediaMenuReasons.NotSaved : Texts.T("reader.sidebar.loading");
         MediaLibraryEntryState state = MediaLibraryEntryState.Of(entry, _userData ?? MediaLibraryUserData.Unavailable);
-        if (!state.TagsKnown) return Texts.T("reader.sidebar.loading");
+        bool awaitingBoundKey = entry is { SourceKind: MediaSourceKind.Imageboard, PostId: not null,
+            Position: not null, AttachmentRevisionKey: null, LocalSlot: null };
+        if (!state.TagsKnown || awaitingBoundKey) return Texts.T("reader.sidebar.loading");
         if (!state.CanEditMediaTags) return Texts.T("tags.media.unsupported");
         return TagServices == null ? MediaMenuReasons.Unavailable : null;
     }

@@ -1321,8 +1321,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (InlineSuggestionRows == 0) limit = 0;
         if (_stageEditor) limit = Math.Min(limit, QuickTagOptions.NumberedSuggestions);
         int count = 0;
-        QuickTagStripFit fit = new(width, height, StripItemSpacing, InlineSuggestionRows.HasValue ? 0 : StripMinimum,
-            InlineSuggestionRows.HasValue ? 0 : MinimumSuggestionRows, MaximumSuggestionRows);
+        QuickTagStripFit fit = InlineSuggestionRows.HasValue
+            ? new(width, height, StripItemSpacing, 0, 0, MaximumSuggestionRows)
+            : new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows);
         for (int index = 0; index < limit; index++)
         {
             StripItem item = EnsureItem(index);

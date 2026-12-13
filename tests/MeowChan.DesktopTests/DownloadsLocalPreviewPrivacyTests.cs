@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 
@@ -82,10 +83,14 @@ public sealed class DownloadsLocalPreviewPrivacyTests
                 return FirstTile()?.Source is Bitmap;
             }, "the replacement thumbnail from the warmed cache");
             Assert.True(Masked(stage.Picture));
-            Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
+            var replacement = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
+            Assert.True(replacement.Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.True(Masked(FirstTile()));
-            Assert.NotEqual(originalName, AutomationProperties.GetName(firstContainer));
+            string kind = TaggingQueueView.KindText(two.Kind);
+            Assert.Equal(Texts.T("detail.imageTile", 1, 1, kind), AutomationProperties.GetName(replacement));
+            Assert.Equal(kind, ToolTip.GetTip(replacement));
+            Assert.Null(AutomationProperties.GetHelpText(replacement));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
 
             stage.SetImageVerification(true, two);

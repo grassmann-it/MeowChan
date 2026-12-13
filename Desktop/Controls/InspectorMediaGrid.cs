@@ -106,6 +106,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             allowItemControls: true, openOnPress: source => !UseKeyedItems && ItemActivation.ContainerAt(source, this) is ListBoxItem);
         ContainerClearing += (_, e) =>
         {
+            e.Container.ClearValue(AutomationProperties.NameProperty);
+            e.Container.ClearValue(AutomationProperties.HelpTextProperty);
+            e.Container.ClearValue(ToolTip.TipProperty);
             if (_tileMenu.OpenMenu is { } menu && ReferenceEquals(e.Container.ContextMenu, menu)) _tileMenu.Close();
         };
         AddHandler(KeyDownEvent, OnTileKey, RoutingStrategies.Tunnel);
@@ -432,7 +435,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             return;
         }
         GalleryEntry entry = (GalleryEntry)_entries[index];
-        bool privacy = LocalPreviewPolicy.Get(container)?.IsActive == true;
+        bool privacy = LocalPreviewPolicy.Get(container)?.IsActive == true || LocalPreviewPolicy.Get(this)?.IsActive == true;
         if (privacy) tile ??= container.GetVisualDescendants().OfType<Tile>().FirstOrDefault();
         bool exposed = !privacy || tile?.LocalPictureExposed == true;
         string fileName = exposed ? entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path)

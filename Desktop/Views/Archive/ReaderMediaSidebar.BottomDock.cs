@@ -281,9 +281,12 @@ internal sealed partial class ReaderMediaSidebar
         : _videoFrame?.Aspect ?? (Load.ShownSource is { Height: > 0 } source ? (double)source.Width / source.Height
         : _bitmap is { PixelSize.Height: > 0 } picture ? (double)picture.PixelSize.Width / picture.PixelSize.Height : null);
 
+    private bool CanExposeInlineTagEditor =>
+        IsPictureVisiblyExposed && (!_keepInlineEditor || _sections is null || CanExposeStageSections);
+
     private void UpdateBottomTags()
     {
-        if (_keepInlineEditor && !CanExposeStageSections)
+        if (!CanExposeInlineTagEditor)
         {
             ClearBottomTagEditor();
             return;
@@ -310,7 +313,7 @@ internal sealed partial class ReaderMediaSidebar
         bool Current() => !token.IsCancellationRequested && (_horizontalContentApplied
                 || _adaptiveDock != null && _bottomTagSlot.Content is QuickTagSurface)
             && IsEffectivelyVisible
-            && CanUseMediaActions && (!_keepInlineEditor || CanExposeStageSections) && _bottomTagsCurrent?.Invoke() != false;
+            && CanUseMediaActions && CanExposeInlineTagEditor && _bottomTagsCurrent?.Invoke() != false;
         Action? refreshHost = _bottomTagsChanged;
         Func<QuickTagStamp, bool>? stampCurrent = _bottomTagStampCurrent;
         bool changed = false, shown = false, failed = false;

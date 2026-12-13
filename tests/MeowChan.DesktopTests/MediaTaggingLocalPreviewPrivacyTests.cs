@@ -164,7 +164,8 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory fixture = new();
         TagQueueItem item = (await CreateQueueItems(fixture.Path))[0];
-        var subject = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(item.ToLibraryEntry()));
+        var entry = item.ToLibraryEntry() with { LocalSlot = item.Name };
+        var subject = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(entry));
         LocalMediaOccurrenceId occurrence = new(Guid.NewGuid());
         LocalMediaRevision revision = new(new LocalMediaRevisionId(Guid.NewGuid()), item.AssetId, item.Length, item.Sha256);
         LocalMediaTagTarget assignedTo = new(occurrence, revision.Id);
@@ -205,7 +206,9 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             window.PlatformImpl!.Activated?.Invoke();
             sidebar.Describe("1", item.Name, string.Empty, true, mediumKey: "tag-privacy");
             sidebar.SetImageVerification(true);
-            sidebar.BindLocalPicture(new(default, BooruPreviewTreatment.Show, () => true));
+            LocalPreviewIdentity identity = new(new GalleryAssetKey(item.Thread, item.Directory, item.AssetId),
+                new LocalPreviewVersion(item.Sha256, item.Length));
+            sidebar.BindLocalPicture(new(identity, BooruPreviewTreatment.Show, () => true));
             sidebar.SetTags(tags.Select(tag => tag.Name.Display).ToArray(), null);
             sidebar.ShowPicture(picture, _ => { }, false, 1356, 328, "tag-privacy", picture.PixelSize);
             sidebar.SetBottomTagTarget(subject, services);
@@ -225,7 +228,7 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 ContextGestures.Settle(window);
-                return sidebar.GetVisualDescendants().OfType<QuickTagSurface>().Any();
+                return sidebar.GetVisualDescendants().OfType<QuickTagSurface>().Any(editor => editor.AssignedButtons.Count == tags.Length);
             }, "the current Tagging editor after exposing the preview");
             scope.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
             ContextGestures.Settle(window);

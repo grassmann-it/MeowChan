@@ -5,6 +5,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -37,7 +38,7 @@ public sealed class BooruPrivacyIntegrationTests
     private static readonly Guid NarrowProfile = Guid.Parse("64893b3f-4fb9-458a-8732-4cffdf17c0a3");
 
     [Fact]
-    public void PrivacyPersistsAndSourceTagsOpenForTheCurrentPost() =>
+    public void PrivacyPersistsTheTagsPreferenceAndExposesContentOnlyWhileRevealed() =>
         WithWorkbench(async (window, page, session, _, ports) =>
         {
             await SubmitSearchAsync(page, PublicQuery);
@@ -45,16 +46,28 @@ public sealed class BooruPrivacyIntegrationTests
             BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
             Assert.True(sidebar.SourceTagsAvailable);
             Assert.False(sidebar.ShowsSourceTagContent);
-            BooruMediaSidebarTests.ToggleSourceTags(sidebar);
-            Assert.True(sidebar.ShowsSourceTagContent);
+            ContextGestures.Click(sidebar.TagsHeader);
+            Assert.True(sidebar.TagsOpen);
+            Assert.False(sidebar.ShowsSourceTagContent);
+            Assert.Null(sidebar.Tags.Content);
             await BooruTestSupport.WaitAsync(() => session.Config.BooruSourceTagsExpanded, "the saved source tags preference");
             Assert.True(session.Config.BooruPreviewPrivacy);
             Assert.Null(sidebar.Facts.Content);
             int previewsBeforeTags = ports.Previews.Requests;
             sidebar.SetTagsOpen(false);
             ContextGestures.KeyStroke(sidebar.TagsHeader, Key.T, PhysicalKey.T);
-            Assert.True(sidebar.Tags.IsEffectivelyVisible);
+            Assert.True(sidebar.TagsOpen);
+            Assert.False(sidebar.Tags.IsEffectivelyVisible);
             Assert.True(sidebar.TagsHeader.IsKeyboardFocusWithin);
+
+            var preview = Assert.Single(sidebar.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.True(preview.Focus(NavigationMethod.Tab));
+            window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
+            await BooruTestSupport.WaitAsync(() => sidebar.Tags.IsEffectivelyVisible && sidebar.Tags.Content != null,
+                "source tags for the revealed result");
+            window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
+            Assert.False(sidebar.Tags.IsEffectivelyVisible);
+            Assert.Null(sidebar.Tags.Content);
             Assert.Single(ports.Search.Searches);
             Assert.Equal(previewsBeforeTags, ports.Previews.Requests);
         }, sourceTagsExpanded: false);

@@ -222,6 +222,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         SyncStageLayoutState();
         _sectionLayout?.InvalidateMeasure();
+        if (_sections == null) return;
         if (_keepInlineEditor)
         {
             bool covered = !IsPictureVisiblyExposed;
@@ -232,7 +233,6 @@ internal sealed partial class ReaderMediaSidebar
             }
             UpdateBottomTags();
         }
-        if (_sections == null) return;
         if (!CanExposeStageSections)
         {
             ClearStageSectionContent();
