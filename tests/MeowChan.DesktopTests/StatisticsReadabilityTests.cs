@@ -279,8 +279,9 @@ public sealed class StatisticsReadabilityTests : IDisposable
         XElement list = Named(page, "StatisticsCompactList");
         XElement expander = Assert.Single(list.Descendants(), e => e.Name.LocalName == "Expander");
         Assert.Contains(expander.Descendants(), e => (string?)e.Attribute("Text") == "{Binding Details}");
-        foreach (string property in new[] { "Name", "Now", "Session", "Errors" })
-            Assert.Contains(expander.Descendants(), e => (string?)e.Attribute("Text") == "{Binding " + property + "}");
+        XElement header = Assert.Single(expander.Elements(), e => e.Name.LocalName == "Expander.Header");
+        foreach (string property in new[] { "Name", "Now", "Session", "ErrorDisplay" })
+            Assert.Contains(header.Descendants(), e => (string?)e.Attribute("Text") == "{Binding " + property + "}");
         Assert.Equal(9, Named(page, "StatisticsGrid").Descendants().Count(e => e.Name.LocalName == "DataGridTemplateColumn"));
         Assert.Equal("Disabled", (string?)Named(page, "StatisticsScroll").Attribute("HorizontalScrollBarVisibility"));
     }
@@ -385,7 +386,10 @@ public sealed class StatisticsReadabilityTests : IDisposable
             Assert.Equal("Center", (string?)Named(page, halfName).Attribute("VerticalAlignment"));
 
         XElement empty = Named(page, "HistoryEmpty");
-        XElement emptySurface = empty.Parent!;
+        XElement emptyState = empty.Parent!;
+        Assert.Equal("WorkspaceEmptyState", emptyState.Name.LocalName);
+        Assert.Equal("clock", (string?)emptyState.Attribute("IconRole"));
+        XElement emptySurface = emptyState.Parent!;
         Assert.Equal("Border", emptySurface.Name.LocalName);
         Assert.Equal("{DynamicResource Workspace.Panel}", (string?)emptySurface.Attribute("Background"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", (string?)emptySurface.Attribute("CornerRadius"));
