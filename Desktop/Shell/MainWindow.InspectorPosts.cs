@@ -323,6 +323,7 @@ public partial class MainWindow
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
+        InspectorRecentList.SetReplyExpansion(_config.ReaderReplyExpansion, _config.ReaderAutomaticReplyLimit);
         InspectorRecentList.SetPostThumbnailSizes(_config.ReaderThumbnailWidth, _config.ReaderOpeningMediaWidth);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
         InspectorRecentPostList.PostPlacement? restore = null;
@@ -516,10 +517,10 @@ public partial class MainWindow
 
     private async Task LoadInspectorRepliesAsync(string postId)
     {
-        if (_inspectorPostResult is not { } result || !InspectorPostBody.IsVisible) return;
+        if (_inspectorPostResult is not { } result || !InspectorPostBody.IsVisible || !InspectorRecentList.CanShowReplies(postId)) return;
         CancellationToken token = InspectorPostVisitToken;
         InspectorReplyList? replies = await ReadInspectorRepliesAsync(result, postId, _config.InspectorReplyRefs, token);
-        if (replies != null && CurrentInspectorPost(result, token) && InspectorPostBody.IsVisible && InspectorRecentList.IsPostExpanded(postId))
+        if (replies != null && CurrentInspectorPost(result, token) && InspectorPostBody.IsVisible && InspectorRecentList.CanShowReplies(postId))
             InspectorRecentList.SetReplies(postId, replies);
     }
 

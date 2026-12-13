@@ -64,30 +64,18 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
     [Theory]
-    [InlineData("en", "Expand replies on post focus",
-        "Opens replies under the selected post and closes them when you move to another post. Replies you open or close yourself keep that state while the thread is open.")]
-    [InlineData("de", "Antworten bei Postfokus aufklappen",
-        "Öffnet Antworten unter dem markierten Post und klappt sie beim Wechsel zu einem anderen Post wieder ein. Von Hand geöffnete oder geschlossene Antworten behalten ihren Zustand, solange der Thread offen ist.")]
-    [InlineData("cs", "Rozbalit odpovědi při výběru příspěvku",
-        "Otevře odpovědi pod vybraným příspěvkem a při přechodu na jiný příspěvek je zavře. Ručně otevřené nebo zavřené odpovědi si zachovají svůj stav, dokud je vlákno otevřené.")]
-    [InlineData("es", "Expandir las respuestas al seleccionar una publicación",
-        "Abre las respuestas bajo la publicación seleccionada y las cierra al pasar a otra. Las respuestas que abras o cierres manualmente conservan su estado mientras el hilo siga abierto.")]
-    [InlineData("fr", "Développer les réponses à la sélection d’un message",
-        "Ouvre les réponses sous le message sélectionné et les referme au passage à un autre message. Les réponses ouvertes ou fermées manuellement conservent cet état tant que le fil est ouvert.")]
-    [InlineData("it", "Espandi le risposte del post selezionato",
-        "Apre le risposte sotto il post selezionato e le chiude quando passi a un altro post. Le risposte aperte o chiuse a mano mantengono il loro stato finché il thread è aperto.")]
-    [InlineData("ja", "選択した投稿の返信を展開",
-        "選択した投稿の下に返信を開き、別の投稿に移ると閉じます。手動で開閉した返信は、スレッドを開いている間その状態を保ちます。")]
-    [InlineData("ko", "선택한 게시물의 답글 펼치기",
-        "선택한 게시물 아래에 답글을 펼치고 다른 게시물로 이동하면 접습니다. 직접 펼치거나 접은 답글은 스레드가 열려 있는 동안 그 상태를 유지합니다.")]
-    [InlineData("pl", "Rozwijaj odpowiedzi po wybraniu wpisu",
-        "Otwiera odpowiedzi pod wybranym wpisem i zwija je po przejściu do innego wpisu. Odpowiedzi otwarte lub zamknięte ręcznie zachowują swój stan, dopóki wątek jest otwarty.")]
-    [InlineData("pt-BR", "Expandir respostas ao selecionar uma postagem",
-        "Abre as respostas abaixo da postagem selecionada e as fecha ao mudar de postagem. As respostas que você abrir ou fechar manualmente mantêm seu estado enquanto o tópico estiver aberto.")]
-    [InlineData("ru", "Раскрывать ответы при выборе сообщения",
-        "Открывает ответы под выбранным сообщением и сворачивает их при переходе к другому сообщению. Ответы, которые вы открыли или закрыли вручную, сохраняют своё состояние, пока открыт тред.")]
-    [InlineData("zh-Hans", "选中帖子时展开回复",
-        "展开选中帖子下的回复，切换到其他帖子时收起。手动展开或收起的回复会在主题打开期间保持该状态。")]
+    [InlineData("en", "Expand replies", "Choose when replies expand. In Always mode, replies load as posts come into view.")]
+    [InlineData("de", "Antworten ausklappen", "Wähle, wann Antworten aufklappen. Bei „Immer“ werden sie geladen, sobald der Post sichtbar wird.")]
+    [InlineData("cs", "Rozbalovat odpovědi", "Zvolte, kdy se odpovědi rozbalí. Při volbě Vždy se načtou u viditelných příspěvků.")]
+    [InlineData("es", "Expandir las respuestas", "Elige cuándo se expanden las respuestas. Con Siempre se cargan al mostrarse la publicación.")]
+    [InlineData("fr", "Déplier les réponses", "Choisissez quand déplier les réponses. Avec Toujours, elles se chargent quand le message devient visible.")]
+    [InlineData("it", "Espandi le risposte", "Scegli quando espandere le risposte. Con Sempre, vengono caricate quando il post è visibile.")]
+    [InlineData("ja", "返信を展開", "返信を展開するタイミングを選択します。「常に」では表示中の投稿の返信を読み込みます。")]
+    [InlineData("ko", "답글 펼치기", "답글을 펼칠 시점을 선택합니다. 항상 모드에서는 게시물이 보일 때 답글을 불러옵니다.")]
+    [InlineData("pl", "Rozwijaj odpowiedzi", "Wybierz, kiedy rozwijać odpowiedzi. W trybie Zawsze są wczytywane po wyświetleniu wpisu.")]
+    [InlineData("pt-BR", "Expandir respostas", "Escolha quando expandir as respostas. Com Sempre, elas são carregadas quando a postagem aparece.")]
+    [InlineData("ru", "Раскрывать ответы", "Выберите, когда раскрывать ответы. В режиме «Всегда» они загружаются при появлении сообщения.")]
+    [InlineData("zh-Hans", "展开回复", "选择何时展开回复。选择“始终”时，帖子进入可视区域后才加载回复。")]
     public void ReplyExpansionSettingDescribesSelectionAndManualChoices(string language, string label, string hint) => RunWithSettingsResources(() =>
     {
         using SettingsEditor editor = new();

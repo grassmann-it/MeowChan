@@ -11,7 +11,25 @@ internal sealed class ReplyAutoExpandPolicy
     private ResourceId? _thread;
     private readonly Dictionary<string, bool> _manualChoices = new(StringComparer.Ordinal);
 
+    private readonly HashSet<ArchivePostRow> _visibleAutomatic = [];
     internal bool Enabled { get; set; }
+
+    internal bool CanOpenAutomatically(ArchivePostRow row) =>
+        _thread != null && !row.IsStub && !row.SuppressReplyToggle && row.HasBacklinks && !_manualChoices.ContainsKey(row.Id)
+        && (!row.RepliesExpanded || _visibleAutomatic.Contains(row));
+
+    internal ArchivePostRow[] UpdateVisible(IReadOnlyCollection<ArchivePostRow> visible)
+    {
+        foreach (ArchivePostRow row in _visibleAutomatic.Where(row => !visible.Contains(row)).ToArray())
+        {
+            _visibleAutomatic.Remove(row);
+            row.RepliesExpanded = false;
+            row.ReleaseAutomaticReplies();
+        }
+        foreach (ArchivePostRow row in visible)
+            if (_visibleAutomatic.Add(row)) row.RepliesExpanded = true;
+        return visible.ToArray();
+    }
     internal ArchivePostRow? AutomaticallyOpened { get; private set; }
 
     internal void SwitchThread(ResourceId? thread)
@@ -38,6 +56,7 @@ internal sealed class ReplyAutoExpandPolicy
 
     internal void RememberChoice(ArchivePostRow row, bool open)
     {
+        _visibleAutomatic.Remove(row);
         if (ReferenceEquals(AutomaticallyOpened, row)) AutomaticallyOpened = null;
         if (_thread != null) _manualChoices[row.Id] = open;
         row.RepliesExpanded = open;

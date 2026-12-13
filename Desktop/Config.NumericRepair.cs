@@ -323,6 +323,7 @@ public partial class Config
         [nameof(ReaderPreviewSizeMemory)] = new(ReaderPreviewSizeMemoryMinimum, ReaderPreviewSizeMemoryMaximum),
         [nameof(ReaderProjectionMiB)] = new(ReaderProjectionMiBMinimum, ReaderProjectionMiBMaximum),
         [nameof(ReaderReplyLines)] = new(ReaderReplyLinesMinimum, ReaderReplyLinesMaximum),
+        [nameof(ReaderAutomaticReplyLimit)] = new(ReaderAutomaticReplyLimitMinimum, ReaderAutomaticReplyLimitMaximum),
         [nameof(ReaderReplyStep)] = new(ReaderReplyStepMinimum, ReaderReplyStepMaximum),
         [nameof(ReaderTagQuickSuggestionLimit)] = new(ReaderTagQuickSuggestionLimitMinimum, ReaderTagQuickSuggestionLimitMaximum),
         [nameof(ReaderTextlessMediaWidth)] = new(ReaderTextlessMediaWidthMinimum, ReaderTextlessMediaWidthMaximum),

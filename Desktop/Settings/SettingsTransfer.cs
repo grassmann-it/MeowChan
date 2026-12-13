@@ -278,6 +278,8 @@ public static class SettingsTransfer
 
             Config snapshot = CreatePortableSnapshot(candidate);
             HashSet<string> supplied = new(cleaned.Select(pair => pair.Key), StringComparer.Ordinal);
+            if (supplied.Remove(nameof(Config.ReaderExpandReplies)))
+                supplied.Add(nameof(Config.ReaderReplyExpansion));
             if (supplied.Remove(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop)))
                 supplied.Add(nameof(Config.DisableEffectsOnBatteryOrRdp));
             snapshot.ImportedSettings = new(properties.Values
@@ -589,7 +591,8 @@ public static class SettingsTransfer
             ReaderPreviewDelayMs = source.ReaderPreviewDelayMs,
             ReaderReplyStep = source.ReaderReplyStep,
             ReaderReplyLines = source.ReaderReplyLines,
-            ReaderExpandReplies = source.ReaderExpandReplies,
+            ReaderReplyExpansion = source.ReaderReplyExpansion,
+            ReaderAutomaticReplyLimit = source.ReaderAutomaticReplyLimit,
             ReaderThreadingDepth = source.ReaderThreadingDepth,
             GalleryFitMaxUpscalePercent = source.GalleryFitMaxUpscalePercent,
             SidebarPreviewMaximumPixels = source.SidebarPreviewMaximumPixels,
@@ -968,6 +971,7 @@ public static class SettingsTransfer
         keys.Remove(nameof(Config.MediaTrashSettingsVersion));
         keys.Remove("ExportedBy");
         keys.Add(nameof(Config.MinimizeToTray));
+        keys.Add(nameof(Config.ReaderExpandReplies));
         keys.Add(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop));
         return keys;
     }
@@ -983,10 +987,15 @@ public static class SettingsTransfer
     private static SettingsImportError ValidateJsonPropertyValue(JsonPropertyInfo property, JsonElement value)
     {
         Type type = property.PropertyType;
-        if (type == typeof(bool) || property.Name == nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop))
+        if (type == typeof(bool) || property.Name is nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop) or nameof(Config.ReaderExpandReplies))
             return value.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? SettingsImportError.None
                 : SettingsImportError.InvalidJson;
+
+        if (property.Name == nameof(Config.ReaderReplyExpansion))
+            return value.ValueKind != JsonValueKind.String ? SettingsImportError.InvalidJson
+                : value.GetString() is Config.ReaderRepliesFocus or Config.ReaderRepliesAlways or Config.ReaderRepliesOff
+                    ? SettingsImportError.None : SettingsImportError.OutOfRange;
 
         if (type == typeof(int))
         {

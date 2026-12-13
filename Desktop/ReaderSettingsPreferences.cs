@@ -35,7 +35,8 @@ internal static class ReaderSettingsPreferences
         reader.QuotePreviewVideoMuted = config.ReaderQuotePreviewMuted;
         reader.InlineReplyPageSize = config.ReaderReplyStep;
         reader.ReplyCardMaxLines = config.ReaderReplyLines;
-        reader.ReaderExpandRepliesPreference = config.ReaderExpandReplies;
+        reader.ReaderAutomaticReplyLimit = config.ReaderAutomaticReplyLimit;
+        reader.ReaderReplyExpansionPreference = config.ReaderReplyExpansion;
         reader.ReaderMediaSidebarFit = Gallery(config);
         ReaderPreviewAspectMemo.Shared.Capacity = config.ReaderPreviewSizeMemory;
         reader.ReaderPreviewPrefetchPosts = config.ReaderPreviewPrefetchPosts;

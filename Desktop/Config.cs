@@ -984,7 +984,34 @@ namespace MeowChan
         internal const int ReaderReplyLinesMinimum = ReaderDisplayLimits.ReplyLinesMinimum;
         internal const int ReaderReplyLinesMaximum = ReaderDisplayLimits.ReplyLinesMaximum;
         /// <summary>Expand replies under the selected reader post and fold automatic expansions when selection moves. Defaults to off.</summary>
-        public bool ReaderExpandReplies { get; set; } = false;
+        internal const string ReaderRepliesFocus = "Focus", ReaderRepliesAlways = "Always", ReaderRepliesOff = "Off";
+        internal const int ReaderAutomaticReplyLimitDefault = 8, ReaderAutomaticReplyLimitMinimum = 1, ReaderAutomaticReplyLimitMaximum = 40;
+        private string? _readerReplyExpansion;
+        private bool? _legacyReaderExpandReplies;
+        private int _readerAutomaticReplyLimit = ReaderAutomaticReplyLimitDefault;
+
+        public string ReaderReplyExpansion
+        {
+            get => _readerReplyExpansion ?? (_legacyReaderExpandReplies == false ? ReaderRepliesOff : ReaderRepliesFocus);
+            set => _readerReplyExpansion = value is ReaderRepliesAlways or ReaderRepliesOff ? value : ReaderRepliesFocus;
+        }
+
+        [JsonIgnore]
+        public bool ReaderExpandReplies
+        {
+            get => ReaderReplyExpansion != ReaderRepliesOff;
+            set => ReaderReplyExpansion = value ? ReaderRepliesFocus : ReaderRepliesOff;
+        }
+
+        [JsonPropertyName(nameof(ReaderExpandReplies))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LegacyReaderExpandReplies { get => null; set => _legacyReaderExpandReplies = value; }
+
+        public int ReaderAutomaticReplyLimit
+        {
+            get => _readerAutomaticReplyLimit;
+            set => _readerAutomaticReplyLimit = Math.Clamp(value, ReaderAutomaticReplyLimitMinimum, ReaderAutomaticReplyLimitMaximum);
+        }
         public int ReaderThreadingDepth { get; set; } = ReaderThreadingDepthDefault;
         internal const int ReaderThreadingDepthDefault = ReaderConversationTree.DepthDefault;
         internal const int ReaderThreadingDepthMinimum = ReaderConversationTree.DepthMinimum;
@@ -3478,7 +3505,8 @@ namespace MeowChan
                 ReaderPreviewDelayMs = ReaderPreviewDelayMs,
                 ReaderReplyStep = ReaderReplyStep,
                 ReaderReplyLines = ReaderReplyLines,
-                ReaderExpandReplies = ReaderExpandReplies,
+                ReaderReplyExpansion = ReaderReplyExpansion,
+                ReaderAutomaticReplyLimit = ReaderAutomaticReplyLimit,
                 ReaderThreadingDepth = ReaderThreadingDepth,
                 ReadingHistoryLimit = ReadingHistoryLimit,
                 ReadingHistoryMenuEntries = ReadingHistoryMenuEntries,
@@ -4060,7 +4088,8 @@ namespace MeowChan
             ReaderPreviewDelayMs = source.ReaderPreviewDelayMs;
             ReaderReplyStep = source.ReaderReplyStep;
             ReaderReplyLines = source.ReaderReplyLines;
-            ReaderExpandReplies = source.ReaderExpandReplies;
+            ReaderReplyExpansion = source.ReaderReplyExpansion;
+            ReaderAutomaticReplyLimit = source.ReaderAutomaticReplyLimit;
             ReaderThreadingDepth = source.ReaderThreadingDepth;
             ReadingHistoryLimit = source.ReadingHistoryLimit;
             ReadingHistoryMenuEntries = source.ReadingHistoryMenuEntries;
@@ -4593,7 +4622,8 @@ namespace MeowChan
             ReaderPreviewDelayMs = source.ReaderPreviewDelayMs;
             ReaderReplyStep = source.ReaderReplyStep;
             ReaderReplyLines = source.ReaderReplyLines;
-            ReaderExpandReplies = source.ReaderExpandReplies;
+            ReaderReplyExpansion = source.ReaderReplyExpansion;
+            ReaderAutomaticReplyLimit = source.ReaderAutomaticReplyLimit;
             ReaderThreadingDepth = source.ReaderThreadingDepth;
             ReadingHistoryLimit = source.ReadingHistoryLimit;
             ReadingHistoryMenuEntries = source.ReadingHistoryMenuEntries;

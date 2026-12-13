@@ -119,8 +119,25 @@ public partial class SettingsEditor
     public string ReaderReplyLinesLabel => Texts.T("settings.reader.replyLines");
     public string ReaderReplyLinesHint => Texts.T("settings.reader.replyLines.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderReplyLines, Config.ReaderReplyLinesMinimum, Config.ReaderReplyLinesMaximum);
     public string ReaderReplyLinesHelp => FieldHelp(nameof(ReaderReplyLinesInput), ReaderReplyLinesHint);
-    private bool _readerExpandReplies;
-    public bool ReaderExpandReplies { get => _readerExpandReplies; set => SetField(ref _readerExpandReplies, value, nameof(ReaderExpandReplies)); }
+    private string _readerExpandReplies = Config.ReaderRepliesFocus;
+    public string ReaderExpandReplies
+    {
+        get => _readerExpandReplies;
+        set
+        {
+            if (_readerExpandReplies == value) return;
+            SetField(ref _readerExpandReplies, value, nameof(ReaderExpandReplies));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReaderExpandRepliesIndex)));
+        }
+    }
+
+    private static readonly string[] ReaderExpandReplyValues = [Config.ReaderRepliesFocus, Config.ReaderRepliesAlways, Config.ReaderRepliesOff];
+    public string[] ReaderExpandReplyChoices => [Texts.T("settings.reader.replies.focus"), Texts.T("settings.reader.replies.always"), Texts.T("settings.reader.replies.off")];
+    public int ReaderExpandRepliesIndex
+    {
+        get => Array.IndexOf(ReaderExpandReplyValues, ReaderExpandReplies);
+        set { if (value >= 0 && value < ReaderExpandReplyValues.Length) ReaderExpandReplies = ReaderExpandReplyValues[value]; }
+    }
     public string ReaderExpandRepliesLabel => Texts.T("settings.reader.expandReplies");
     public string ReaderExpandRepliesHint => Texts.T("settings.reader.expandReplies.hint");
     private decimal? _readerThreadingDepth;
@@ -504,7 +521,7 @@ public partial class SettingsEditor
         ResetNumber(ReaderReplyStepInput, ReaderReplyStep.Value);
         ReaderReplyLines = config.ReaderReplyLines;
         ResetNumber(ReaderReplyLinesInput, ReaderReplyLines.Value);
-        ReaderExpandReplies = config.ReaderExpandReplies;
+        ReaderExpandReplies = config.ReaderReplyExpansion;
         ReaderThreadingDepth = config.ReaderThreadingDepth;
         ResetNumber(ReaderThreadingDepthInput, ReaderThreadingDepth.Value);
         GalleryFitMaxUpscalePercent = config.GalleryFitMaxUpscalePercent;
@@ -593,7 +610,7 @@ public partial class SettingsEditor
         candidate.ReaderPreviewDelayMs = GetInteger(ReaderPreviewDelayMs, ReaderPreviewDelayMsLabel, Config.ReaderPreviewDelayMsMinimum, Config.ReaderPreviewDelayMsMaximum);
         candidate.ReaderReplyStep = GetInteger(ReaderReplyStep, ReaderReplyStepLabel, Config.ReaderReplyStepMinimum, Config.ReaderReplyStepMaximum);
         candidate.ReaderReplyLines = GetInteger(ReaderReplyLines, ReaderReplyLinesLabel, Config.ReaderReplyLinesMinimum, Config.ReaderReplyLinesMaximum);
-        candidate.ReaderExpandReplies = ReaderExpandReplies;
+        candidate.ReaderReplyExpansion = ReaderExpandReplies;
         candidate.ReaderThreadingDepth = GetInteger(ReaderThreadingDepth, ReaderThreadingDepthLabel, Config.ReaderThreadingDepthMinimum, Config.ReaderThreadingDepthMaximum);
         candidate.GalleryFitMaxUpscalePercent = CaptureGalleryFitCap();
         candidate.GalleryMaxZoomPercent = GetInteger(GalleryMaxZoomPercent, GalleryMaxZoomPercentLabel, Config.GalleryMaxZoomPercentMinimum, Config.GalleryMaxZoomPercentMaximum);
@@ -796,7 +813,7 @@ public partial class SettingsEditor
                     ResetNumber(ReadingHistoryLimitInput, _config.ReadingHistoryLimit);
                     break;
                 case SettingsFieldId.ReaderExpandReplies:
-                    ReaderExpandReplies = _config.ReaderExpandReplies;
+                    ReaderExpandReplies = _config.ReaderReplyExpansion;
                     break;
                 case SettingsFieldId.ReaderTextlessLargeImages:
                     ReaderTextlessLargeImages = _config.ReaderTextlessLargeImages;
@@ -928,7 +945,7 @@ public partial class SettingsEditor
         nameof(ReaderPreviewDelayMsLabel), nameof(ReaderPreviewDelayMsHint), nameof(ReaderPreviewDelayMsHelp),
         nameof(ReaderReplyStepLabel), nameof(ReaderReplyStepHint), nameof(ReaderReplyStepHelp),
         nameof(ReaderReplyLinesLabel), nameof(ReaderReplyLinesHint), nameof(ReaderReplyLinesHelp),
-        nameof(ReaderExpandRepliesLabel), nameof(ReaderExpandRepliesHint),
+        nameof(ReaderExpandRepliesLabel), nameof(ReaderExpandRepliesHint), nameof(ReaderExpandReplyChoices), nameof(ReaderExpandRepliesIndex),
         nameof(ReaderThreadingDepthLabel), nameof(ReaderThreadingDepthHint), nameof(ReaderThreadingDepthHelp),
         nameof(GalleryFitMaxUpscalePercentLabel), nameof(GalleryFitMaxUpscalePercentHint), nameof(GalleryFitMaxUpscalePercentHelp),
         nameof(GalleryMaxZoomPercentLabel), nameof(GalleryMaxZoomPercentHint), nameof(GalleryMaxZoomPercentHelp),

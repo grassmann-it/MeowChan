@@ -33,13 +33,16 @@ public sealed class ReaderExpandRepliesTests : IDisposable
 
     // ---- the setting ----
 
-    [Fact]
-    public void TheSettingIsOffByDefaultAndRoundTripsThroughTheProfileAndEveryCopy()
+    [Theory]
+    [InlineData(Config.ReaderRepliesFocus)]
+    [InlineData(Config.ReaderRepliesAlways)]
+    [InlineData(Config.ReaderRepliesOff)]
+    public void EveryModeRoundTripsThroughProfileAndPortableSettings(string mode)
     {
-        Assert.False(new Config().ReaderExpandReplies);
-        Assert.False(JsonSerializer.Deserialize<Config>("{}")!.ReaderExpandReplies);
+        Assert.Equal(Config.ReaderRepliesFocus, new Config().ReaderReplyExpansion);
+        Assert.Equal(Config.ReaderRepliesFocus, JsonSerializer.Deserialize<Config>("{}")!.ReaderReplyExpansion);
         using TempDirectory directory = new();
-        Config original = new() { ReaderExpandReplies = true, DownloadPath = Path.Combine(directory.Path, "media") };
+        Config original = new() { ReaderReplyExpansion = mode, DownloadPath = Path.Combine(directory.Path, "media") };
         Config clone = original.Clone();
         Config settingsCopy = new();
         settingsCopy.CopySettingsFieldsFrom(clone);
@@ -48,47 +51,69 @@ public sealed class ReaderExpandRepliesTests : IDisposable
         fullCopy.SaveConfig(directory.Path);
         Config loaded = Config.LoadConfig(directory.Path);
         Assert.Null(loaded.LoadWarning);
-        foreach (Config candidate in new[] { original, clone, settingsCopy, fullCopy, loaded })
+        JsonObject exported = SettingsTransfer.Export(original);
+        Assert.Equal(mode, (string?)exported[nameof(Config.ReaderReplyExpansion)]);
+        Assert.False(exported.ContainsKey(nameof(Config.ReaderExpandReplies)));
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(exported.ToJsonString()).Settings);
+        foreach (Config candidate in new[] { original, clone, settingsCopy, fullCopy, loaded, imported })
         {
-            Assert.True(candidate.ReaderExpandReplies);
+            Assert.Equal(mode, candidate.ReaderReplyExpansion);
             candidate.Validate();
         }
-        using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory.Path, "settings.json")));
-        Assert.True(saved.RootElement.GetProperty(nameof(Config.ReaderExpandReplies)).GetBoolean());
     }
 
-    [Fact]
-    public void TheSettingsTransferExportsAndImportsIt()
+    [Theory]
+    [InlineData("true", Config.ReaderRepliesFocus)]
+    [InlineData("false", Config.ReaderRepliesOff)]
+    public void LegacyValuesMigrateThroughProfilesAndPortableImports(string value, string mode)
     {
-        Config source = new() { ReaderExpandReplies = true };
-        Assert.True(SettingsTransfer.CreatePortableSnapshot(source).ReaderExpandReplies);
-        Assert.False(SettingsTransfer.CreatePortableSnapshot(new Config()).ReaderExpandReplies);
-        JsonObject exported = SettingsTransfer.Export(source);
-        Assert.True((bool?)exported[nameof(Config.ReaderExpandReplies)]);
-        Config imported = JsonSerializer.Deserialize<Config>(exported.ToJsonString())!;
-        Assert.True(imported.ReaderExpandReplies);
-        Config target = new();
-        target.CopySettingsFieldsFrom(imported);
-        Assert.True(target.ReaderExpandReplies);
+        string json = "{\"ReaderExpandReplies\":" + value + "}";
+        Assert.Equal(mode, JsonSerializer.Deserialize<Config>(json)!.ReaderReplyExpansion);
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(json).Settings);
+        Assert.Equal(mode, imported.ReaderReplyExpansion);
+        Config settingsCopy = new() { ReaderReplyExpansion = Config.ReaderRepliesAlways };
+        settingsCopy.CopySettingsFieldsFrom(imported);
+        Assert.Equal(mode, settingsCopy.ReaderReplyExpansion);
     }
 
-    [Fact]
-    public void TheQuickSettingChangesTheReaderExpandRepliesPreference()
+    [Theory]
+    [InlineData(Config.ReaderRepliesFocus)]
+    [InlineData(Config.ReaderRepliesAlways)]
+    [InlineData(Config.ReaderRepliesOff)]
+    public void TheReaderViewChoiceCanSelectEveryMode(string mode)
     {
         Config config = new();
         QuickSettingField field = ReaderQuickSettings.Fields.Single(f => f.Id == SettingsFieldId.ReaderExpandReplies);
-        Assert.Equal(QuickSettingKind.Toggle, field.Kind);
-        Assert.Equal(bool.FalseString, field.Read(config));
-        Assert.True(field.TryCreateChange(bool.TrueString, out Action<Config> change));
+        Assert.Equal(QuickSettingKind.Choice, field.Kind);
+        Assert.Equal(Config.ReaderRepliesFocus, field.Read(config));
+        Assert.True(field.TryCreateChange(mode, out Action<Config> change));
         change(config);
-        Assert.True(config.ReaderExpandReplies);
-        Assert.Equal(bool.TrueString, field.Read(config));
+        Assert.Equal(mode, config.ReaderReplyExpansion);
+    }
+
+    [Fact]
+    public void AutomaticReplyCardsAreReleasedWhenTheirPostsLeaveTheViewport()
+    {
+        ReplyAutoExpandPolicy policy = Open(false);
+        ArchivePostRow first = Row("1"), second = Row("2"), manual = Row("3");
+        policy.RememberChoice(manual, true);
+        policy.UpdateVisible([first, second]);
+        first.SetReplies([], 3, 0);
+        Assert.True(first.RepliesExpanded);
+        Assert.True(second.RepliesExpanded);
+        Assert.False(policy.CanOpenAutomatically(manual));
+        policy.UpdateVisible([second]);
+        Assert.False(first.RepliesExpanded);
+        Assert.False(first.RepliesLoaded);
+        Assert.True(second.RepliesExpanded);
+        Assert.True(manual.RepliesExpanded);
     }
 
     [Fact]
     public void TheLabelAndHintExistInEveryLanguage()
     {
-        string[] keys = { "settings.reader.expandReplies", "settings.reader.expandReplies.hint" };
+        string[] keys = { "settings.reader.expandReplies", "settings.reader.expandReplies.hint",
+            "settings.reader.replies.focus", "settings.reader.replies.always", "settings.reader.replies.off", "settings.reader.replies.limit" };
         foreach (string code in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(code);

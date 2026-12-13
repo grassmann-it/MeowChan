@@ -41,6 +41,10 @@ public partial class SettingsEditor
 
     private void InitializeCatalogLimitRows()
     {
+        AddCatalogLimitRow(nameof(Config.ReaderAutomaticReplyLimit), "settings.reader.replies.limit",
+            Config.ReaderAutomaticReplyLimitDefault, Config.ReaderAutomaticReplyLimitMinimum, Config.ReaderAutomaticReplyLimitMaximum,
+            config => config.ReaderAutomaticReplyLimit, (config, value) => config.ReaderAutomaticReplyLimit = value,
+            "settings.unitCount", host: ReaderAutomaticReplyLimitRows, scope: SettingsResetScope.ReadingMedia);
         foreach (Config.BooruDetailLimit limit in Config.BooruDetailLimits)
             AddCatalogLimitRow(limit.Name, limit.Label, limit.Default, limit.Minimum, limit.Maximum, limit.Read, limit.Write,
                 limit.Unit, host: BooruDetailLimitRows, scope: SettingsResetScope.WorkerBudgets, hintKey: "settings.booruDetails.range");

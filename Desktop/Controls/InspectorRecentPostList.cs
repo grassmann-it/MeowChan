@@ -51,6 +51,54 @@ internal sealed class InspectorRecentPostList : MountedListBox
     private bool _postNumbersExposed = true;
     private int _excerptLines = Config.InspectorExcerptLinesDefault;
     // Each open row has its own reply links. The list shows one compact quoted post at a time.
+    private readonly HashSet<string> _visibleAutomaticReplies = new(StringComparer.Ordinal);
+    private string _replyExpansion = Config.ReaderRepliesFocus;
+    private int _automaticReplyLimit = Config.ReaderAutomaticReplyLimitDefault;
+
+    internal void SetReplyExpansion(string mode, int limit)
+    {
+        if (_replyExpansion == mode && _automaticReplyLimit == limit) return;
+        _replyExpansion = mode;
+        _automaticReplyLimit = limit;
+        foreach (Row row in _realized) row.RefreshExpansion();
+        UpdateReplyViewport();
+    }
+
+    private bool _replyViewportQueued;
+
+    private void UpdateReplyViewport()
+    {
+        if (_replyViewportQueued) return;
+        _replyViewportQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _replyViewportQueued = false;
+            if (!Classes.Contains("downloads-posts")) return;
+            string[] visible = _replyExpansion == Config.ReaderRepliesAlways && !_paused
+                ? _realized.Where(row => row.InViewport).Select(row => row.DataContext)
+                    .OfType<InspectorRecentPost>().OrderBy(post => FindIndex(post.Id))
+                    .Select(post => post.Id).Take(_automaticReplyLimit).ToArray()
+                : [];
+            foreach (string id in _visibleAutomaticReplies.Except(visible).ToArray())
+            {
+                _visibleAutomaticReplies.Remove(id);
+                if (!IsPostExpanded(id)) _replies.Remove(id);
+                RefreshHost(id);
+            }
+            foreach (string id in visible)
+                if (_visibleAutomaticReplies.Add(id))
+                {
+                    RefreshHost(id);
+                    if (!_replies.ContainsKey(id)) PostOpened?.Invoke(id);
+                }
+            if (_replyExpansion == Config.ReaderRepliesFocus && SelectedItem is InspectorRecentPost selected
+                && IsPostExpanded(selected.Id) && !_replies.ContainsKey(selected.Id)) PostOpened?.Invoke(selected.Id);
+        }, DispatcherPriority.Background);
+    }
+
+    internal bool CanShowReplies(string id) => _visibleAutomaticReplies.Contains(id)
+        || IsPostExpanded(id) && _replyExpansion != Config.ReaderRepliesOff;
+
     private readonly Dictionary<string, InspectorReplyList> _replies = new(StringComparer.Ordinal);
     private (string HostId, InspectorNestedPost Post)? _nested;
     private int _quoteLines = Config.InspectorQuoteLinesDefault;
@@ -309,6 +357,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         foreach (InspectorRecentPost post in e.RemovedItems.OfType<InspectorRecentPost>().Concat(e.AddedItems.OfType<InspectorRecentPost>()))
             if (IsPostExpanded(post.Id) && ContainerFromItem(post) is ListBoxItem item) RowOf(item)?.InvalidatePostLayout();
         if (_settingPosts) return;
+        UpdateReplyViewport();
         string? selectedId = (SelectedItem as InspectorRecentPost)?.Id;
         if (_revealedTarget is { } target && selectedId != target.PostId) _revealedTarget = null;
         if (_inlineMediaSelection is { } media && selectedId != media.PostId) _inlineMediaSelection = null;
@@ -387,6 +436,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
         if (_expandedReply != null && (_expandedReply == _openingPostId || !ids.Contains(_expandedReply))) _expandedReply = null;
         // A new read of the thread: who answers and what was opened inside are asked for again.
         _replies.Clear();
+        _visibleAutomaticReplies.Clear();
+        UpdateReplyViewport();
         _nested = null;
         HideQuotePreview();
         // Keep measured heights by post ID through inserts and replacements, including rows above the viewport.
@@ -749,7 +800,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         string? next = post?.Id == _openingPostId ? null : post?.Id;
         if (next == previous) return;
         _expandedReply = next;
-        if (previous != null) _replies.Remove(previous);
+        if (previous != null && !_visibleAutomaticReplies.Contains(previous)) _replies.Remove(previous);
         if (_nested is { } nested && nested.HostId == previous) _nested = null;
         HideQuotePreview();
         if (post != null && !ReferenceEquals(SelectedItem, post)) SelectedItem = post;
@@ -764,7 +815,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     /// <summary>MR-05: who answers the opened reply arrived. Ignored when another reply is open by now.</summary>
     internal void SetReplies(string postId, InspectorReplyList replies)
     {
-        if (!IsPostExpanded(postId)) return;
+        if (!CanShowReplies(postId)) return;
         _replies[postId] = replies;
         RefreshHost(postId);
         if (_revealedTarget is { } revealed && revealed.PostId == postId) QueueRevealedPostCheck(postId);
@@ -1104,6 +1155,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private CancellationTokenSource? _pending;
         private GalleryEntry? _entry;
         private bool _inViewport, _thumbnailRequested;
+        internal bool InViewport => _inViewport;
         private bool ShowsInlineMedia => !_owner.SplitMode && DataContext is InspectorRecentPost post && _owner.IsPostExpanded(post.Id);
         private bool SharesSplitHeader => _owner.SplitMode && _details is { IsVisible: true } && !ShowsInlineMedia;
 
@@ -1175,6 +1227,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 if (_inViewport == visible) return;
                 _inViewport = visible;
                 _media.SetInViewport(visible);
+                _owner.UpdateReplyViewport();
                 RefreshThumbnail();
             });
 
@@ -1563,8 +1616,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     _body.Document = document.Value;
                 else { _body.Document = null; _body.Text = post!.ExpandedText; }
                 RefreshNested(expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
-                RefreshReplies(expanded ? _owner._replies.GetValueOrDefault(post!.Id) : null);
             }
+            RefreshReplies(post != null && _owner.CanShowReplies(post.Id) ? _owner._replies.GetValueOrDefault(post.Id) : null);
+            _details.IsVisible = expanded || _replies.IsVisible;
             RefreshImage(updateAutomation);
         }
 
