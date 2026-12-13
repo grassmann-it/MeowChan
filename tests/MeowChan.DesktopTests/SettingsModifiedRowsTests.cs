@@ -68,7 +68,8 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.InRange(resetStart.Y + resetButton.Bounds.Height / 2 - inputStart.Y - recheckInput.Bounds.Height / 2, -1, 1);
 
             // The marker and reset follow a live draft edit.
-            ToggleSwitch autoplayInput = editor.FindControl<ToggleSwitch>("VideoAutoplayInput")!;
+            ToggleSwitch autoplayInput = Assert.Single(editor.SettingsFormControls().OfType<ToggleSwitch>(),
+                input => input.Name == "VideoAutoplayInput");
             Border autoplayDot = FindDot(EnclosingRow(autoplayInput));
             Assert.False(autoplayDot.IsVisible);
             editor.VideoAutoplay = !defaults.VideoAutoplay;
