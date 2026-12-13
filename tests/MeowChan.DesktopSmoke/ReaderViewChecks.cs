@@ -600,7 +600,9 @@ internal static class ReaderViewChecks
         Require(new[] { "reader.view.hide-media", "reader.view.media-only", "reader.view.conversation" }
                 .All(id => view.EditorOf(id) == null), "Session filters leaked into View.");
         Require(view.EditorOf(SettingsFieldId.ReaderSpoilers + ":Hide") is ToggleButton { IsChecked: true }
-                && view.EditorOf(SettingsFieldId.ReaderExpandReplies) is ToggleSwitch { IsChecked: false },
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies + ":" + Config.ReaderRepliesFocus) is ToggleButton { IsChecked: true }
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies + ":" + Config.ReaderRepliesAlways) is ToggleButton { IsChecked: false }
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies + ":" + Config.ReaderRepliesOff) is ToggleButton { IsChecked: false },
             "The display options are not in their default state in View.");
         await ReaderSettingsProbe.CloseAsync(page);
         // R2: the media rules are in the Thread menu, not among the view options.

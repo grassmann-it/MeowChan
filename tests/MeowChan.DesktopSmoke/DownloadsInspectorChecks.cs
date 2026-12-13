@@ -61,9 +61,7 @@ internal static class DownloadsInspectorChecks
         Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorPostTab"))
             && inspector.IsVisualAncestorOf(recent), "The right Details panel must show the selected Posts tab.");
         await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
-        var openingMedia = Part<PostMediaView>(OpeningRow()!, "RecentPostMedia");
-        Require(openingMedia.IsEffectivelyVisible && openingMedia.Bounds.Width >= OpeningRow()!.Bounds.Width * .8 - 1,
-            "The opening post did not display media across the panel.");
+        Border openingMedia = CheckPostThumbnail(OpeningRow()!, window.SessionHost.Config.ReaderOpeningMediaWidth);
         var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
         var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
         Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
@@ -164,23 +162,20 @@ internal static class DownloadsInspectorChecks
         Tap(imageSummary);
         Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
             "Tapping the image reply did not select that reply without leaving the inspector.");
-        // MR-02: the opened reply shows its image across the panel, not as a 104 px thumbnail.
-        PostMediaView openMedia = Part<PostMediaView>(imageReply, "RecentPostMedia");
-        await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && openMedia.IsEffectivelyVisible
-            && openMedia.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap)
-            && openMedia.Bounds.Width >= imageReply.Bounds.Width * .8 - 1,
+        await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && HasBitmap(recentImage),
             () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, expanded={imageDetails.IsVisible}, "
-                + $"media={openMedia.Bounds}, row={imageReply.Bounds}; {Details()}");
+                + $"thumbnail={recentImage.Bounds}, row={imageReply.Bounds}; {Details()}");
 
         bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(3), imageReply)
             && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
-        Border picture = Part<Border>(openMedia, "PostMediaPicture");
+        Border picture = CheckPostThumbnail(imageReply, window.SessionHost.Config.ReaderThumbnailWidth);
+        Control pictureFrame = (Control)picture.GetVisualAncestors().First(ancestor => ancestor is Border { Focusable: true });
         ReaderBodyTextBlock imageText = Part<ReaderBodyTextBlock>(imageReply, "RecentPostText");
         Require(!imageText.IsEffectivelyVisible && !imageText.Focusable, "The image-only reply exposed an empty text block.");
         Button readImage = Part<Button>(imageReply, "RecentPostRead");
         Press(imageReply, Key.Tab);
-        Require(picture.IsFocused, "Tab from the image-only reply did not reach its picture.");
-        CheckPostTabPath(imageReply, picture, readImage);
+        Require(pictureFrame.IsFocused, "Tab from the image-only reply did not reach its picture.");
+        CheckPostTabPath(imageReply, pictureFrame, readImage);
         SmokeActionClick.Execute(readImage);
         await CheckImageReaderAndReturnAsync();
         Tap(Part<Grid>(await RealizeRecentAsync(2), "RecentPostSummary"), twice: true);
@@ -579,6 +574,23 @@ internal static class DownloadsInspectorChecks
             Press(stops[index], Key.Tab, KeyModifiers.Shift);
             Require(stops[index - 1].IsFocused, $"Shift+Tab from {stops[index].Name} did not return to {stops[index - 1].Name}.");
         }
+    }
+
+    private static Border CheckPostThumbnail(ListBoxItem row, int preferredWidth)
+    {
+        Border picture = Part<Border>(row, "RecentPostThumbnail");
+        ArchiveFavoriteButton favorite = Part<ArchiveFavoriteButton>(row, "RecentPostThumbnailFavorite");
+        double width = ReaderDisplayPreferences.PostPreviewEdge(preferredWidth,
+            Part<Grid>(row, "RecentPostSummary").Bounds.Width, 220);
+        Point? origin = picture.TranslatePoint(default, row);
+        Require(picture.IsEffectivelyVisible && HasBitmap(picture) && Math.Abs(picture.Bounds.Width - width) <= 1,
+            "The post did not show a decoded thumbnail at the configured size.");
+        Require(origin is { } position && position.Y >= 0 && position.Y + picture.Bounds.Height <= row.Bounds.Height + 1,
+            "The post picture exceeds its row.");
+        Require(favorite.IsEffectivelyVisible && ReferenceEquals(favorite.GetVisualParent(), picture.GetVisualParent())
+            && !row.GetVisualDescendants().OfType<MediaStageBar>().Any(bar => bar.IsEffectivelyVisible),
+            "The post thumbnail did not keep its favorite overlay without media-stage controls.");
+        return picture;
     }
 
     private static KeyEventArgs Press(Control control, Key key, KeyModifiers modifiers = KeyModifiers.None)

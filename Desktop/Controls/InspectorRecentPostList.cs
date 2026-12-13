@@ -1788,8 +1788,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 InspectorPreviewActions.Localize(_read, InspectorPreviewAction.Reader);
                 InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
             }
-            // The stage carries the selected reply's actions, including when it has no preview.
-            _actions.IsVisible = !SharesSplitHeader && (!_owner.CompactReplies || !_owner.IsOpeningPost(post.Id));
+            // A split stage carries these actions. In the post list they remain below the text.
+            _actions.IsVisible = !_owner.SplitMode && (!_owner.CompactReplies || !_owner.IsOpeningPost(post.Id));
             if (!_actions.IsVisible)
             {
                 _moreMenu.Close();
