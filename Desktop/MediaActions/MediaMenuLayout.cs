@@ -118,7 +118,7 @@ internal static class MediaMenuLayout
         IReadOnlyList<Control> copyRows = booru && !saved ? Copy() : Group("media.menu.group.copy", "copy", Copy());
         IReadOnlyList<Control> searchRows = Group("media.menu.group.search", "search", search);
         IReadOnlyList<Control> view = variant == MediaMenuVariant.Stage && !tagging
-            ? Group("view.name", "layout", At(Slot.View)) : At(Slot.View);
+            ? Group("view.name", "sliders", At(Slot.View)) : At(Slot.View);
         if (booru)
         {
             var primary = At(Slot.Primary);
@@ -134,7 +134,7 @@ internal static class MediaMenuLayout
             var arrange = SplitBefore(At(Slot.Arrange),
                 row => row.Tag is "tagging.group.menu" || !hasHeading && row.Tag is "tagging.group.new");
             return Blocks(At(Slot.Playback), At(Slot.Primary), At(Slot.State), At(Slot.Surface).Concat(At(Slot.Thread)),
-                Group("tagging.menu.group.order", "list", arrange).Concat(Group("media.fact.file", "file", At(Slot.File)))
+                Group("tagging.menu.group.order", "list", arrange).Concat(Group("media.fact.file", "file-text", At(Slot.File)))
                     .Concat(copyRows).Concat(searchRows).Concat(view), At(Slot.Explain), At(Slot.Danger));
         }
 

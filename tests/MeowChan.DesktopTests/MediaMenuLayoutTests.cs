@@ -74,6 +74,31 @@ public sealed class MediaMenuLayoutTests
              "media.menu.group.search", "|", "favorites.toggle", "media.rating.edit", "media.export-original", "|", "booru.menu.fold-tags"]);
     }
 
+    [Fact]
+    public void StageKeepsVideoFirstAndCloseLastWhileViewGroupsThreeActions()
+    {
+        MenuItem video = Row("media.stage.video");
+        video.ItemsSource = new[] { Row("video.play-pause"), Row("video.mute"), Row("video.loop") };
+        MenuItem[] rows =
+        [
+            video, Row("detail.stageClose"), Row("gallery.open"), Row("media.details"), Row("media.sections.info"),
+            Row("media.stage.overflow.media.post.toggle"), Row("media.sidebar.showAllTags")
+        ];
+        Layout(rows, MediaMenuSurface.Inspector, MediaMenuVariant.Stage,
+            ["media.stage.video", "|", "gallery.open", "|", "media.details", "|", "view.name", "|", "detail.stageClose"]);
+    }
+
+    [Fact]
+    public void MediaSelectionStartsWithItsCountAndEndsWithTrash()
+    {
+        MenuItem[] rows = ("media.menu.note media.copy-file-name media.selection.compare media.selection.gallery media.queue.add " +
+            "media.rating.edit favorites.toggle media.export-original booru.md5.batch.selected media.trash").Split().Select(Row).ToArray();
+        Layout(rows, MediaMenuSurface.MediaPage, MediaMenuVariant.MediaSelection,
+            ["media.menu.note", "|", "media.selection.gallery", "favorites.toggle", "media.rating.edit", "media.queue.add",
+             "media.selection.compare", "|", "media.export-original", "media.copy-file-name", "|", "booru.md5.batch.selected",
+             "|", "media.trash"]);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

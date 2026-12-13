@@ -56,7 +56,7 @@ internal static class ReaderPlaybackMenu
     internal static void AddStageVideoMenu(List<Control> items, ReaderInlineVideoSlot? slot, QuickSettingsHost? host, Func<bool> current)
     {
         if (host == null && slot?.IsOffered != true) return;
-        MenuItem video = new() { Tag = "media.stage.video", Header = Texts.T("media.stage.video"), Icon = CommandBindings.NamedIcon("video") };
+        MenuItem video = new() { Tag = "media.stage.video", Header = Texts.T("media.stage.video"), Icon = CommandBindings.NamedIcon("film") };
         if (slot is { IsOffered: true })
         {
             foreach (Entry entry in Entries(slot.IsLive, slot.IsPlaying, slot.Player?.Muted == true, slot.Player?.LoopEnabled == true))
