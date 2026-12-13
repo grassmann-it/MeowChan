@@ -940,7 +940,7 @@ public sealed class InspectorMiniReaderHeaderTests
             AssertMissing("InspectorInfoLastCheck");
             AssertMissing("InspectorInfoNextCheck");
             Assert.StartsWith("Opening post", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
-            Assert.DoesNotEndWith("…", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
+            Assert.False(fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text!.EndsWith("…", StringComparison.Ordinal));
             Expander opening = fixture.Find<Expander>("InspectorInfoOpening");
             Assert.True(opening.IsEffectivelyVisible);
             Assert.False(opening.IsExpanded);
