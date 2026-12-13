@@ -48,7 +48,7 @@ public partial class ArchivePage
         && !_lifetime.IsCancellationRequested && request == _exportRequest;
     private async void OnExportClick(object? sender, RoutedEventArgs e)
     {
-        ResourceId? id = _selectedThread ?? _thread?.Summary.Id;
+        ResourceId? id = (IsThreadListVisible ? ArchiveLead?.Summary.Id : null) ?? _selectedThread ?? _thread?.Summary.Id;
         if (id != null) await OpenExportForThreadAsync(id, sender as Control);
     }
     internal string LastExportDirectoryPreference { get; set; } = string.Empty;
@@ -85,6 +85,7 @@ public partial class ArchivePage
         _exportNewDestination = string.Empty;
         Control<TextBox>("ArchiveExportDestination").Text = string.Empty;
         _exportLoading = true;
+        _exportThreadTitle = IsCollectionExport ? null : TitleForThreadNotice(id);
         UpdateExportSummary();
         Control<ComboBox>("ArchiveExportHistory").ItemsSource = Array.Empty<PreviousExport>();
         Control<ComboBox>("ArchiveExportLegacy").ItemsSource = Array.Empty<string>();
@@ -106,8 +107,20 @@ public partial class ArchivePage
             if (!ExportRequestIsCurrent(request)) return;
             _exportNewDestination = destination;
             Control<TextBox>("ArchiveExportDestination").Text = destination;
+            if (!IsCollectionExport && _exportThreadTitle == ThreadTitlePresentation.Display(id, null)
+                && _archiveThreadTitles is { } titles && ArchiveTitleOptions() is { } options)
+            {
+                string? title = await titles.ReadAsync(id, revision: null, options, cancellation.Token);
+                if (!ExportRequestIsCurrent(request) || cancellation.IsCancellationRequested) return;
+                if (title != null && options == ArchiveTitleOptions())
+                {
+                    _exportThreadTitle = title;
+                    UpdateExportSummary();
+                }
+            }
             await ReloadSelectedExportHistoryAsync(id, request);
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(exception.Message); }
         finally
         {

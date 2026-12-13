@@ -17,6 +17,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private ResourceId[]? _exportMembers;
+    private string? _exportThreadTitle;
     private Action? _exportClosed;
     internal CollectionExportHistoryStore? CollectionExportHistory { get; set; }
     internal ArchiveCollectionHtmlExportResult? LastCollectionExport { get; private set; }
@@ -53,8 +54,13 @@ public partial class ArchivePage
     {
         TextBlock compact = Control<TextBlock>("ArchiveExportScopeCompact");
         compact.IsVisible = !_exportAllResults || _exportThread == null || (_exportMembers?.Length ?? 1) == 1;
+        string SingleThreadLabel(ResourceId id)
+        {
+            string identity = ExportMemberLabel(id);
+            return _exportThreadTitle is { Length: > 0 } title ? identity + " · " + title : identity;
+        }
         compact.Text = _exportThread == null ? (_exportResolving ? Texts.T("export.resultsResolving") : string.Empty)
-            : IsCollectionExport ? Texts.Count("export.collectionSelection", _exportMembers!.Length) : ExportMemberLabel(_exportThread);
+            : IsCollectionExport ? Texts.Count("export.collectionSelection", _exportMembers!.Length) : SingleThreadLabel(_exportThread);
         Control<Expander>("ArchiveExportScopeDetails").IsVisible = (_exportMembers?.Length ?? 1) > 1;
         TextBlock fixedScope = Control<TextBlock>("ArchiveExportFixedScope");
         fixedScope.IsVisible = _exportAllResults && _exportThread != null;
@@ -68,12 +74,12 @@ public partial class ArchivePage
         {
             ResourceId[] members = _exportMembers ?? new[] { _exportThread };
             Control<TextBlock>("ArchiveExportSummary").Text = Texts.Count("export.resultsFrozen", members.Length) + "\n" +
-                string.Join("\n", members.Select(ExportMemberLabel));
+                (members.Length == 1 ? SingleThreadLabel(members[0]) : string.Join("\n", members.Select(ExportMemberLabel)));
             return;
         }
         Control<TextBlock>("ArchiveExportSummary").Text = IsCollectionExport
             ? Texts.Count("export.collectionSelection", _exportMembers!.Length) + "\n" + string.Join("\n", _exportMembers.Select(ExportMemberLabel))
-            : ExportMemberLabel(_exportThread);
+            : SingleThreadLabel(_exportThread);
     }
     private static string ExportMemberLabel(ResourceId id) => id.Source + " /" + id.Board + "/ " + id.Thread;
     private string FreshSelectedExportDestination(string parent, ResourceId id) => IsCollectionExport

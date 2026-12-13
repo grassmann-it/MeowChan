@@ -994,11 +994,21 @@ public partial class MainWindow
         };
     }
 
+    private bool DownloadsWatcherHasNoLatestLocal(WatcherSource source, BooruWatcherRowView row) =>
+        _downloadsWatcherDetails is { Findings: { } findings } details
+        && ReferenceEquals(details.Owner, source) && details.Key.WatcherId == row.WatcherId
+        && ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter)
+        && details.FindingsRevision == source.Model.FindingsRevision && findings.LatestLocal is null;
+
     private string? DownloadsWatcherActionProblem(WatcherSource source, BooruWatcherRowView row, WatcherAction action)
     {
         if (action is WatcherAction.OpenBooru or WatcherAction.OpenPost)
             return CanOpenBooru ? null : Texts.T("booru.ui.status.unavailable");
-        if (action == WatcherAction.OpenLatestLocal) return DownloadsWatcherContentProblem();
+        if (action == WatcherAction.OpenLatestLocal)
+        {
+            if (DownloadsWatcherContentProblem() is { } problem) return problem;
+            return DownloadsWatcherHasNoLatestLocal(source, row) ? Texts.T("downloads.watcher.noLatestLocal") : null;
+        }
         if (action == WatcherAction.Remove)
         {
             BooruWatcherBlock removal = source.Model.RemoveBlock(row);
@@ -1047,7 +1057,8 @@ public partial class MainWindow
             string labelKey = DownloadsWatcherActionLabelKey(action);
             string? problem = Problem(action);
             builder.Item(labelKey, Texts.T(labelKey), () => Run(action, finding),
-                problem is null, problem, availableWhen: () => problem is null && Current(),
+                problem is null, problem, availableWhen: () => Problem(action) is null && Current(),
+                reasonWhen: () => Problem(action),
                 icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
         }
 
@@ -1102,7 +1113,7 @@ public partial class MainWindow
         if (!ActionLabelRow.OnRow(DownloadsWatcherPause) && DownloadsWatcherActionProblem(source, row, pause) is null) yield return pause;
         if (!ActionLabelRow.OnRow(DownloadsWatcherOpenBooru) && DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru) is null)
             yield return WatcherAction.OpenBooru;
-        if (!ActionLabelRow.OnRow(DownloadsWatcherOpenLatestLocal) && DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal) is null)
+        if (!ActionLabelRow.OnRow(DownloadsWatcherOpenLatestLocal) || DownloadsWatcherHasNoLatestLocal(source, row))
             yield return WatcherAction.OpenLatestLocal;
         if (!row.ConfirmingRemoval
             && DownloadsWatcherActionProblem(source, row, WatcherAction.Remove) is null)
@@ -1129,10 +1140,13 @@ public partial class MainWindow
         foreach (WatcherAction action in actions.Where(action => action != WatcherAction.Remove))
         {
             string key = DownloadsWatcherActionLabelKey(action);
+            string? Problem() => DownloadsWatcherActionProblem(target.Owner, row, action);
+            string? problem = Problem();
             builder.Item(key, Texts.T(key), () =>
             {
                 if (Current()) RunDownloadsWatcherAction(target, action, fromDetails: true);
-            }, icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
+            }, problem is null, problem, availableWhen: () => Problem() is null,
+                reasonWhen: Problem, icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
         }
 
         builder.Section();

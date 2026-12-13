@@ -145,6 +145,16 @@ internal sealed class WorkspaceEmptyState : StackPanel
     protected override Size MeasureOverride(Size availableSize)
     {
         SetDescriptionHidden(false);
+        if (_compactContent is { } copy && Classes.Contains("workspace-empty-inline"))
+        {
+            double width = double.IsPositiveInfinity(availableSize.Width) && _scrollHost?.Viewport.Width > 0
+                ? Math.Max(0, _scrollHost.Viewport.Width - Margin.Left - Margin.Right) : availableSize.Width;
+            _iconField.Measure(availableSize);
+            double iconWidth = _iconField.IsVisible ? _iconField.DesiredSize.Width : 0;
+            double inset = iconWidth > 0 && copy.IsVisible ? iconWidth + Spacing : iconWidth;
+            copy.Measure(new Size(Math.Max(0, width - inset), availableSize.Height));
+            return new Size(inset + copy.DesiredSize.Width, Math.Max(_iconField.DesiredSize.Height, copy.DesiredSize.Height));
+        }
         if (IsCompact) return base.MeasureOverride(availableSize);
         double height = double.IsFinite(availableSize.Height) ? availableSize.Height
             : Math.Max(0, _availableHeight - Margin.Top - Margin.Bottom);

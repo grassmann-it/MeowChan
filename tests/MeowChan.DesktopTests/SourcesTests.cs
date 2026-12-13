@@ -1,4 +1,5 @@
 using System.Net;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
@@ -64,11 +65,12 @@ public sealed class SourcesTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new Semi.Avalonia.DataGrid.DataGridSemiTheme());
             Texts.Initialize(); Texts.SetLanguage("en");
             string mascotMode = MascotStore.Mode;
             MascotStore.SetMode(Config.MascotModeBuiltin);
             SourcesPage page = new();
-            Window window = new() { Content = page, Width = 1414, Height = 820 };
+            Window window = new() { Content = page, Width = 1414, Height = 821 };
             window.Show();
             try
             {
@@ -83,7 +85,13 @@ public sealed class SourcesTests
 
                 DataGrid table = page.FindControl<DataGrid>("SourceOverviewTable")!;
                 Assert.True(table.IsEffectivelyVisible);
-                Assert.Equal(Texts.T("sources.overview.allGood", 1, 2), page.FindControl<TextBlock>("SourceOverviewAttention")!.Text);
+                var attention = page.FindControl<TextBlock>("SourceOverviewAttention")!;
+                var summary = page.FindControl<TextBlock>("SourceOverviewSummary")!;
+                var disclosure = page.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
+                const string expectedFailure = "Active sources: 1 of 2 · 1 with a failed last fetch";
+                Assert.Equal(expectedFailure, attention.Text);
+                Assert.Equal(expectedFailure, summary.Text);
+                Assert.Equal(expectedFailure, Avalonia.Automation.AutomationProperties.GetName(disclosure));
                 Assert.Equal(new[] { "Name", "Status", "Threads", "Last error" }, table.Columns.Select(column => column.Header as string));
                 SourceOverviewRow row = Assert.Single(table.ItemsSource!.OfType<SourceOverviewRow>());
                 Assert.Equal(active.DisplayName, row.Name);
@@ -91,6 +99,9 @@ public sealed class SourcesTests
                 Assert.Equal("1", row.Threads);
                 Assert.Contains("Latest failure", row.LastError);
                 Assert.InRange(table.Columns.Sum(column => column.ActualWidth), table.Bounds.Width - 2, table.Bounds.Width + 2);
+
+                page.Refresh([active, inactive], session with { Threads = [] }, true);
+                Assert.Equal(Texts.T("sources.overview.allGood", 1, 2), attention.Text);
 
                 page.GetSourceMediaIntegrityPolicies = () => [Inactive(active), Inactive(inactive)];
                 page.Refresh([active, inactive], session, true);
@@ -109,7 +120,6 @@ public sealed class SourcesTests
                 Assert.Equal(empty.Bounds.Height / 2, state.Bounds.Center.Y, precision: 0);
 
                 BooruReviewTestPlatform.Resize(window, 800);
-                var disclosure = page.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
                 Assert.True(disclosure.IsEffectivelyVisible);
                 Assert.False(empty.IsEffectivelyVisible);
                 disclosure.IsChecked = true;

@@ -21,6 +21,33 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class DownloadsDetailsDockTests
 {
+    [Theory]
+    [InlineData(1380, ThreadPreviewPlacement.Right, 1)]
+    [InlineData(1920, ThreadPreviewPlacement.Bottom, 0)]
+    public void ReadReturnsWhenSwitchingFromWatcherDetailsToThreadDetails(int width, ThreadPreviewPlacement placement, int actionRow)
+        => RunWithGrid(fixture =>
+    {
+        fixture.Window.SessionHost.Config.ThreadPreviewPlacement = placement;
+        Open(fixture, width, 1040);
+        Assert.Equal(actionRow, Grid.GetRow(fixture.Find<ActionLabelRow>("InspectorActionRow")));
+        Button read = fixture.Find<Button>("InspectorReadPosts");
+        Assert.True(read.IsEffectivelyVisible && read.IsEnabled);
+
+        var watcherMode = typeof(MainWindow).GetMethod("SetWatcherInspectorMode",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        watcherMode.Invoke(fixture.Window, [true]);
+        Assert.False(read.IsVisible);
+
+        watcherMode.Invoke(fixture.Window, [false]);
+        fixture.CallWindow("RefreshWorkspaceInspector");
+        fixture.Layout();
+        Assert.True(read.IsEffectivelyVisible && read.IsEnabled);
+        Assert.Equal(actionRow, Grid.GetRow(fixture.Find<ActionLabelRow>("InspectorActionRow")));
+        ContextGestures.Click(read);
+        Assert.True(fixture.Window.ArchivePage.IsLargeReader);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void DockGeometryAndToolbarSettleAcrossWidths() => RunWithGrid(fixture =>
     {

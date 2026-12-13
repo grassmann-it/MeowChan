@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using System.Collections.Immutable;
@@ -19,6 +20,35 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class WorkspaceEmptyStateThemedTests
 {
+    [Theory]
+    [InlineData(280)]
+    [InlineData(320)]
+    public void InlineSentenceWrapsInTheWidthLeftByTheIcon(int width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string hint = "Type a name to add a tag, or choose one of the suggestions for the selected file.";
+        WorkspaceEmptyState state = WorkspaceEmptyState.CreateInline("InlineHint", "InlineSentence", "tag");
+        state.Show(hint);
+        Window window = new() { Width = 640, Height = 480,
+            Content = new Border { Width = width, Child = state } };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            TextBlock sentence = state.Sentence!;
+            var lines = sentence.TextLayout.TextLines;
+            Assert.True(lines.Count > 1);
+            Assert.Equal(hint, string.Concat(lines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>()
+                .Select(run => run.Text.ToString())));
+            Assert.All(lines, line => Assert.False(line.HasCollapsed));
+            Rect bounds = new(sentence.TranslatePoint(default, state)!.Value, sentence.Bounds.Size);
+            Assert.InRange(bounds.Left, state.Spacing, width);
+            Assert.InRange(bounds.Right, bounds.Left, width);
+            Assert.InRange(bounds.Bottom, lines.Sum(line => line.Height) - 1, state.Bounds.Height + 1);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void TheThemedStateKeepsOneMascotOneTitleOneSentenceAndOneAction() =>
         BooruComponentDispatcher.Run(() =>

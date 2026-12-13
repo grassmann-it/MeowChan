@@ -526,6 +526,29 @@ public sealed class MediaBadgeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(120, 88)]
+    [InlineData(200, 150)]
+    public void RatingTileDrawsTheWholeDigit(int width, int height) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaBadgeView view = new() { Options = MediaBadgeOptions.Everything with { Tile = true } };
+        Size picture = new(width, height);
+        view.Apply(new MediaBadgeState(Rating: 4), picture);
+        view.Measure(picture);
+        view.Arrange(new Rect(picture));
+
+        var badge = Assert.Single(view.Plan.Badges);
+        Assert.False(badge.Dot);
+        Assert.Equal("4", badge.Badge.Label);
+        var layouts = (Avalonia.Media.TextFormatting.TextLayout?[])typeof(MediaBadgeView)
+            .GetField("_texts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(view)!;
+        var line = Assert.Single(Assert.Single(layouts)!.TextLines);
+        Assert.False(line.HasCollapsed);
+        Assert.Contains(line.TextRuns.OfType<Avalonia.Media.TextFormatting.ShapedTextRun>(), run => run.Text.ToString() == "4");
+    });
+
+    [Theory]
     [InlineData(0, "0:00")]
     [InlineData(0.9, "0:00")]
     [InlineData(5, "0:05")]

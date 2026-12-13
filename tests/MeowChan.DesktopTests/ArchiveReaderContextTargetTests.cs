@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -83,7 +84,7 @@ public sealed class ArchiveReaderContextTargetTests
     }
 
     [Fact]
-    public async Task ListContextTargetsItsRowWhileTheReaderGalleryTargetsTheOpenThread()
+    public async Task ArchiveExportFollowsTheMarkedRowWhileReaderGalleryTargetsTheOpenThread()
     {
         using ReaderArchiveTestFixture archive = new();
         ResourceId readerThread = new("4chan", "g", "100");
@@ -132,6 +133,34 @@ public sealed class ArchiveReaderContextTargetTests
                 Assert.True(readerGallery.IsEffectivelyVisible && readerGallery.IsEnabled);
                 ContextGestures.Click(readerGallery);
                 Assert.Equal(new[] { listThread, readerThread }, galleryTargets);
+
+                Button export = page.FindControl<Button>("ExportArchiveButton")!;
+                Assert.True(export.IsEnabled);
+                export.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                CheckExport();
+
+                Assert.True(list.Focus());
+                ContextGestures.KeyStroke(list, Key.E, PhysicalKey.E,
+                    OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+                CheckExport();
+
+                menu = OpenRowMenu();
+                MenuItem exportItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "export.open-html-dialog"));
+                ContextGestures.ClickMenuItem(exportItem, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(exportItem)));
+                CheckExport();
+
+                void CheckExport()
+                {
+                    Assert.True(page.IsReaderDialogOpen);
+                    TextBlock scope = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("ArchiveExportScopeCompact"));
+                    Assert.Equal("4chan /g/ 101 · " + listTitle, scope.Text);
+                    TextBox destination = Assert.IsType<TextBox>(page.FindControl<TextBox>("ArchiveExportDestination"));
+                    BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(
+                        () => destination.Text?.Contains("meowchan-4chan-g-101-", StringComparison.Ordinal) == true,
+                        "the marked thread's export directory"));
+                    RateAndTagWindowFixture.Escape(window);
+                    Assert.False(page.IsReaderDialogOpen);
+                }
 
                 ContextMenu OpenRowMenu()
                 {

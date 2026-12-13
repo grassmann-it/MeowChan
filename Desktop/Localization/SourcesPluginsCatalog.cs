@@ -27,6 +27,7 @@ internal static class SourcesPluginsCatalog
         ("sources.overview.attentionOff", "{0} inactive sources with open issues", "{0} inaktive Quellen mit offenem Hinweis"),
         ("sources.overview.attentionOff.one", "{0} inactive source with an open issue", "{0} inaktive Quelle mit offenem Hinweis"),
         ("sources.overview.allGood", "All good. Active sources: {0} of {1}.", "Alles in Ordnung. Aktive Quellen: {0} von {1}."),
+        ("sources.overview.lastErrors", "Active sources: {0} of {1} · {2} with a failed last fetch", "Aktive Quellen: {0} von {1} · letzter Abruf bei {2} fehlgeschlagen"),
         ("sources.overview.pick", "Select a source for details, settings and accounts.", "Wähle eine Quelle für Details, Einstellungen und Konten."),
         ("sources.overview.session", "Status describes this app session. Website availability is not checked here.", "Der Status beschreibt diese Sitzung. Ob eine Website erreichbar ist, wird hier nicht geprüft."),
         ("sources.overview.conflict", "More than one plugin declares this source.", "Mehrere Plugins geben dieselbe Quelle an."),

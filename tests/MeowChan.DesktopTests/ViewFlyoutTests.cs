@@ -14,6 +14,54 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ViewFlyoutTests
 {
+    [Fact]
+    public void RefreshRebuildsChangedRowsAndRestoresFocusToTheSurvivingOption()
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button anchor = new();
+        Window window = new() { Width = 640, Height = 480, Content = anchor };
+        LayoutMenuRow reset = new(LayoutMenuRowKind.Action, "reset", "");
+        LayoutMenuRow right = new(LayoutMenuRowKind.Choice, "right", "Right");
+        LayoutMenuRow bottom = new(LayoutMenuRowKind.Choice, "bottom", "Bottom");
+        ViewRow row = new("Dock", ViewRowKind.Segment, [right, bottom]);
+        ViewFlyoutModel model = new([new("view.name", [row]), new("view.name", [ViewRow.Switch(
+            new(LayoutMenuRowKind.Toggle, "extra", "Extra"))])], reset);
+        ViewFlyout view = new("TestView", () => model, _ => { }, ViewFlyout.MoreId, () => { });
+        try
+        {
+            window.Show();
+            view.Show(anchor);
+            ContextGestures.Settle(window);
+            Control oldRight = view.EditorOf(right.Id)!;
+            Assert.True(oldRight.Focus());
+
+            model = new([new("view.name", [row with { Options = [right with { Label = "Right dock" }, bottom] }]),
+                model.Groups[1]], reset);
+            view.Refresh();
+            Assert.Same(oldRight, view.EditorOf(right.Id));
+            Assert.Equal("Right dock", Assert.IsType<ToggleButton>(oldRight).Content);
+
+            model = new([new("view.name", [row with { Options = [right] }]), model.Groups[1]], reset);
+            view.Refresh();
+            Assert.Null(view.EditorOf(bottom.Id));
+            Assert.NotSame(oldRight, view.EditorOf(right.Id));
+            Assert.True(view.EditorOf(right.Id)!.IsFocused);
+
+            model = new([new("view.name", [row with { Options = [bottom] }])], reset);
+            view.Refresh();
+            Assert.Null(view.EditorOf("extra"));
+            Assert.Null(view.EditorOf(right.Id));
+            Assert.True(view.EditorOf(bottom.Id)!.IsFocused);
+            Assert.Equal(2, view.Surface.Children.Count);
+        }
+        finally
+        {
+            view.Dispose();
+            window.Close();
+        }
+    });
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(1, 8)]

@@ -28,6 +28,43 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ReaderMediaSidebarLayoutTests
 {
+    [Theory]
+    [InlineData(1380, 860)]
+    [InlineData(1920, 1040)]
+    public void FloatingFactsCanUseMoreHeightThanTheEmbeddedInfoLimit(int width, int height)
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        ReaderMediaSidebar sidebar = new();
+        sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Always",
+            MediaSidebarFacts = true, MediaSidebarInfoMaximumShare = 25, MediaSidebarAutoHide = false });
+        Window window = new() { Width = width, Height = height,
+            Content = new Border { Width = 340, HorizontalAlignment = HorizontalAlignment.Right, Child = sidebar } };
+        try
+        {
+            window.Show();
+            sidebar.Describe("No. 42", "medium.png", "1280 × 720", true, mediumKey: "medium");
+            sidebar.SetSourceFacts("4chan /g/ · 42", "Demo artist", "2026-12-10", 123, 364, null, hash: hash);
+            ContextGestures.Settle(window);
+            ContextGestures.Click(sidebar.InfoToggle);
+            ContextGestures.Settle(window);
+
+            var popup = sidebar.FactsFlyout;
+            Assert.True(popup.IsOpen);
+            var frame = Assert.IsType<Border>(popup.Content);
+            DockedMediaFlyoutTests.AssertDockPopup(frame, sidebar.InfoToggle, sidebar, sidebar.PopupHeader, 280);
+            Assert.True(frame.MaxHeight > sidebar.Bounds.Height * .25);
+            Assert.InRange(popup.Body.Extent.Height - popup.Body.Viewport.Height, -1, 1);
+            var hashField = Assert.Single(popup.Body.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                field => field.Name == "ReaderMediaSidebarHash");
+            Assert.Equal(hash[..12] + "…" + hash[^4..], hashField.Text);
+            Assert.Equal(hash, ToolTip.GetTip(hashField));
+            Assert.True(hashField.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void FactsUpdateInTheOpenPopupWithoutResizingTheFrame() => BooruComponentDispatcher.Run(async () =>
     {
