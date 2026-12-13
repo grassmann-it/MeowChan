@@ -11,7 +11,7 @@ internal static class ThreadPreviewRules
     internal const double NarrowWidth = 1120;
     // Widths for enabling the separate preview in short docks. It can still stack above the posts.
     internal const double SplitAutoWidth = 600, SplitOnWidth = 548;
-    internal const double SplitPostsMinimum = 320, SplitMediaMinimum = 360, SplitGrip = WorkspaceMetrics.Space8;
+    internal const double SplitPostsMinimum = 320, SplitMediaMinimum = 360, SplitGrip = PanelResizeGrip.DockGap;
     internal const double ListMinimumWidth = 480;
     internal const double HardSideWidth = ListMinimumWidth + SplitGrip + Config.DownloadsInspectorDockWidthMinimum;
 

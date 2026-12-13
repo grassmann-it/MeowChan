@@ -136,6 +136,72 @@ public sealed class InspectorRecentPostPolishTests
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData(465)]
+    [InlineData(760)]
+    public void MovingSelectionMeasuresEachPostBeforePlacingRepliesAndActions(int width) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        ResourceId thread = new("fixture", "g", "1");
+        CapturedPost captured = new("1", 0, PostFieldPresence.All);
+        GalleryEntry entry = new(new(thread, fixture.Directory, fixture.Asset.AssetId), fixture.Snapshot,
+            fixture.Asset, captured, fixture.Attachment, false, false);
+        string text = string.Join(" ", Enumerable.Repeat("The post text wraps at the available reading width.", 3));
+        InspectorRecentPost[] posts = Enumerable.Range(1, 4).Select(index => new InspectorRecentPost(
+            index.ToString(), "Anonymous", "", text, text, "")).ToArray();
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" } };
+        list.CanCopyPostLink = _ => true;
+        list.SetReplyExpansion(Config.ReaderRepliesAlways, 8);
+        list.SetPosts(posts, "1");
+        list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { ["1"] = [entry], ["3"] = [entry] });
+        Window window = new() { Width = width, Height = 1100, Content = list };
+        try
+        {
+            window.Show();
+            list.SplitMode = true;
+            foreach (int index in new[] { 0, 1, 2, 3, 1, 0 })
+            {
+                list.SelectedIndex = index;
+                list.ContainerFromIndex(index)?.Focus();
+                ContextGestures.Settle(window);
+                foreach (string id in new[] { "1", "2" })
+                    list.SetReplies(id, new([new("42", ">>42") { Metadata = "Anonymous", Excerpt = text }], 0));
+                ContextGestures.Settle(window);
+                foreach (Control row in list.GetRealizedContainers())
+                {
+                    var visible = row.GetVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible).ToArray();
+                    Rect? BoundsOf(string name) => visible.FirstOrDefault(control => control.Name == name) is { } control
+                        ? WorkspaceToolTipTests.Bounds(control, window) : null;
+                    Rect rowBounds = WorkspaceToolTipTests.Bounds(row, window);
+                    string id = Assert.IsType<InspectorRecentPost>(row.DataContext).Id;
+                    Rect? body = BoundsOf("RecentPostText") ?? BoundsOf("RecentPostExcerpt");
+                    Rect? replies = BoundsOf("RecentPostReplies");
+                    Rect? actions = BoundsOf("RecentPostActions");
+                    if (body is { } textBounds && replies is { } replyBounds)
+                        Assert.True(textBounds.Bottom <= replyBounds.Top + 1, $"{id}: {textBounds} / {replyBounds}");
+                    if (actions is { } actionBounds)
+                    {
+                        Assert.Equal(posts[index].Id, id);
+                        Assert.True((replies ?? body)?.Bottom <= actionBounds.Top + 1);
+                        Assert.True(actionBounds.Bottom <= rowBounds.Bottom + 1);
+                    }
+                    if (id is "2" or "4")
+                    {
+                        Assert.Null(BoundsOf("RecentPostThumbnail"));
+                        Assert.Null(BoundsOf("RecentPostGallery"));
+                        Assert.Null(BoundsOf("RecentPostQueue"));
+                        if (body is { } fullWidth)
+                            Assert.InRange(fullWidth.X, rowBounds.X, rowBounds.X + 24);
+                    }
+                    if (id == "1" && BoundsOf("RecentPostThumbnail") is { } thumbnail)
+                        Assert.Equal(width < 520 ? WorkspaceMetrics.PostThumbnailEdge : ReaderDisplayPreferences.ReaderOpeningMediaWidthDefault, thumbnail.Width);
+                }
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void ScrollingPastAnExpandedPostSurvivesRefreshAndLateDecode() => BooruComponentDispatcher.Run(async () =>
     {

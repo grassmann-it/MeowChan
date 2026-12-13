@@ -11,7 +11,7 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
-    private const double ArchiveSplitGap = 6;
+    private const double ArchiveSplitGap = PanelResizeGrip.Gutter;
     private Grid? _largeReaderLayout;
     private PanelDockDrag? _threadListDockDrag;
     private bool _threadListRight;

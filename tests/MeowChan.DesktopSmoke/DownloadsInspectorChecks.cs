@@ -61,7 +61,8 @@ internal static class DownloadsInspectorChecks
         Require(ReferenceEquals(previews.SelectedItem, window.FindControl<TabItem>("InspectorPostTab"))
             && inspector.IsVisualAncestorOf(recent), "The right Details panel must show the selected Posts tab.");
         await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
-        Border openingMedia = CheckPostThumbnail(OpeningRow()!, window.SessionHost.Config.ReaderOpeningMediaWidth);
+        Border openingMedia = CheckPostThumbnail(OpeningRow()!, window.SessionHost.Config.ReaderOpeningMediaWidth,
+            window.SessionHost.Config.InspectorCompactThumbnailBelow);
         var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
         var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
         Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
@@ -168,7 +169,8 @@ internal static class DownloadsInspectorChecks
 
         bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(3), imageReply)
             && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
-        Border picture = CheckPostThumbnail(imageReply, window.SessionHost.Config.ReaderThumbnailWidth);
+        Border picture = CheckPostThumbnail(imageReply, window.SessionHost.Config.ReaderThumbnailWidth,
+            window.SessionHost.Config.InspectorCompactThumbnailBelow);
         Control pictureFrame = (Control)picture.GetVisualAncestors().First(ancestor => ancestor is Border { Focusable: true });
         ReaderBodyTextBlock imageText = Part<ReaderBodyTextBlock>(imageReply, "RecentPostText");
         Require(!imageText.IsEffectivelyVisible && !imageText.Focusable, "The image-only reply exposed an empty text block.");
@@ -576,12 +578,13 @@ internal static class DownloadsInspectorChecks
         }
     }
 
-    private static Border CheckPostThumbnail(ListBoxItem row, int preferredWidth)
+    private static Border CheckPostThumbnail(ListBoxItem row, int preferredWidth, int compactBelow)
     {
         Border picture = Part<Border>(row, "RecentPostThumbnail");
         ArchiveFavoriteButton favorite = Part<ArchiveFavoriteButton>(row, "RecentPostThumbnailFavorite");
-        double width = ReaderDisplayPreferences.PostPreviewEdge(preferredWidth,
-            Part<Grid>(row, "RecentPostSummary").Bounds.Width, 220);
+        double available = Part<Grid>(row, "RecentPostSummary").Bounds.Width;
+        double width = available < compactBelow ? WorkspaceMetrics.PostThumbnailEdge
+            : ReaderDisplayPreferences.PostPreviewEdge(preferredWidth, available, 220);
         Point? origin = picture.TranslatePoint(default, row);
         Require(picture.IsEffectivelyVisible && HasBitmap(picture) && Math.Abs(picture.Bounds.Width - width) <= 1,
             "The post did not show a decoded thumbnail at the configured size.");

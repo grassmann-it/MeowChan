@@ -15,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -618,7 +619,7 @@ internal sealed partial class ReaderMediaSidebar
         internal Control? Grip => _grip;
 
         /// <summary>Inset of the stage from the dock's edges and the grip's width between stage and editor.</summary>
-        internal const double StageInset = WorkspaceMetrics.Space8, GripWidth = WorkspaceMetrics.Space8, MinimumDetailsWidth = 480;
+        internal const double StageInset = WorkspaceMetrics.Space8, GripWidth = PanelResizeGrip.DockGap, MinimumDetailsWidth = 480;
 
         internal void Configure(Control picture, Control details, Func<double?> aspect, Func<double> controlsHeight)
         {

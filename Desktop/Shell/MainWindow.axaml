@@ -576,20 +576,25 @@
                                                     Width="{StaticResource Downloads.Table.TransferWidth}" MinWidth="{StaticResource Downloads.Table.TransferMinWidth}" SortMemberPath="Completion">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
-                                        <Grid RowDefinitions="6,Auto,2,3" VerticalAlignment="Center" ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
-                                            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                                <TextBlock Text="{Binding CompactStatus}" IsVisible="{Binding ShowCompactStatus}" VerticalAlignment="Center" FontSize="{DynamicResource Workspace.Text.Meta}" Classes="muted compact-work-status" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding CompactStatus}" />
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center" ToolTip.Tip="{Binding Progress}" AutomationProperties.Name="{Binding SavedProgress}">
+                                        <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center"
+                                              ToolTip.Tip="{Binding CompactDetails}" AutomationProperties.Name="{Binding CompactDetails}">
+                                            <TextBlock Text="{Binding CompactStatus}" IsVisible="{Binding ShowCompactStatus}" VerticalAlignment="Center"
+                                                       MaxWidth="88" Margin="0,0,8,0" FontSize="{DynamicResource Workspace.Text.Meta}"
+                                                       Classes="muted compact-work-status" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding CompactStatus}" />
+                                            <Grid Grid.Column="1" RowDefinitions="6,Auto,2,3">
+                                                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                                                            Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center"
+                                                            ToolTip.Tip="{Binding Progress}" AutomationProperties.Name="{Binding SavedProgress}">
                                                     <TextBlock Text="{Binding CompletedMedia}" Classes="tnum" />
                                                     <TextBlock Text="/" Classes="muted tnum" />
                                                     <TextBlock Text="{Binding SelectedMedia}" Classes="tnum" />
                                                 </StackPanel>
+                                                <controls:DownloadTransferBar Grid.Row="3" Name="DownloadsTransferBar" IsHitTestVisible="False"
+                                                                              AutomationProperties.AccessibilityView="Raw"
+                                                                              Done="{Binding CompletedMedia}" Total="{Binding SelectedMedia}" Paused="{Binding TransferPaused}"
+                                                                              Accent="{DynamicResource Workspace.Progress}" Muted="{DynamicResource Workspace.Muted}"
+                                                                              Complete="{DynamicResource Workspace.ControlBorder}" Track="{DynamicResource Workspace.ProgressTrack}" />
                                             </Grid>
-                                            <controls:DownloadTransferBar Grid.Row="3" Name="DownloadsTransferBar" IsHitTestVisible="False"
-                                                                          AutomationProperties.AccessibilityView="Raw"
-                                                                          Done="{Binding CompletedMedia}" Total="{Binding SelectedMedia}" Paused="{Binding TransferPaused}"
-                                                                          Accent="{DynamicResource Workspace.Progress}" Muted="{DynamicResource Workspace.Muted}"
-                                                                          Complete="{DynamicResource Workspace.ControlBorder}" Track="{DynamicResource Workspace.ProgressTrack}" />
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -716,7 +721,7 @@
                     </Grid>
                 </Border>
                 </Grid>
-                <docking:PanelResizeGrip x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="{DynamicResource Workspace.Layout.Space.ControlGap}"
+                <docking:PanelResizeGrip x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="{x:Static docking:PanelResizeGrip.DockGap}"
                               KeyboardIncrement="{DynamicResource Workspace.Layout.Space.ControlGap}" HorizontalAlignment="Stretch"
                               DrawHandleOnly="True" Orientation="Vertical" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               DoubleTapped="OnInspectorSplitterDoubleTapped" />

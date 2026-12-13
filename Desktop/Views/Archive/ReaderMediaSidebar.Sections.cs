@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -44,6 +45,7 @@ internal sealed partial class ReaderMediaSidebar
     private bool _sectionWasExposed;
     private LocalPreviewScope? _sectionPrivacy;
     private bool _allowAutomaticSections;
+    private Control? _tagSectionAction;
 
     internal MediaInfoSection CreatePostSection() => new(MediaInfoSectionKind.Post, "media.sections.post");
 
@@ -51,6 +53,16 @@ internal sealed partial class ReaderMediaSidebar
     {
         _fileSection = new(MediaInfoSectionKind.File, _tagDock is null ? "media.fact.file" : "media.sections.facts");
         _tagsSection = fileOnly ? null : new(MediaInfoSectionKind.Tags, "media.sections.tags");
+        _tagSectionAction = null;
+        if (_tagsSection != null && _sectionBar?.RateAndTag is { } tagButton)
+        {
+            _tagSectionAction = CreateSectionTagAction(() =>
+            {
+                if (CanExposeStageSections && tagButton.IsEffectivelyEnabled) tagButton.RaiseEvent(new(Button.ClickEvent));
+            });
+            _tagSectionAction.IsVisible = false;
+            _tagsSection.AttachHeaderAction(_tagSectionAction, fitBesideTitle: true);
+        }
         _sections = _tagsSection == null ? post == null ? new(_fileSection) : new(post, _fileSection)
             : post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
         foreach (MediaInfoSection section in _sections.Sections)
@@ -309,6 +321,9 @@ internal sealed partial class ReaderMediaSidebar
             string? blocked = _sectionTagsBlocked = currentBlock;
             _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
         }
+        if (_tagSectionAction != null)
+            _tagSectionAction.IsVisible = tagsCurrent && currentBlock == null && !SideTagDockActive && !_horizontalMediaTagEdit
+                && _sectionBar?.RateAndTag?.IsEnabled == true;
         if (tagsCurrent)
             _tagsSection?.Present(_horizontalMediaTagEdit ? _buildHorizontalMediaTagEditor! : _buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
         else
@@ -372,13 +387,28 @@ internal sealed partial class ReaderMediaSidebar
         int revision = _mediumRevision;
         if (SideTagDockActive && _tagDock is { Expanded: true } && _bottomTagSlot.Content is QuickTagSurface editor)
             return editor.BuildMediaAssignments(() => _mediumRevision == revision && CanExposeStageSections && _tagDock.Expanded);
-        return BuildReadOnlyStageTags(names, !SideTagDockActive && _sectionBar?.RateAndTag is { } tags ? () =>
-        {
-            if (CanExposeStageSections && tags.IsEffectivelyEnabled) tags.RaiseEvent(new(Button.ClickEvent));
-        } : null, blocked);
+        return BuildReadOnlyStageTags(names, blocked);
     }
 
-    internal static Control BuildReadOnlyStageTags(IReadOnlyList<string>? names, Action? openTags, string? blocked = null)
+    internal static Control CreateSectionTagAction(Action openTags)
+    {
+        string label = Texts.T("gallery.post.tags.tagMedia");
+        Button edit = new()
+        {
+            Name = "MediaSectionTagEdit", Classes = { "panel-action", "media-info-action" },
+            Content = new GalleryToolbarActionContent(CommandBindings.NamedIcon("tag"), label)
+        };
+        AutomationProperties.SetName(edit, label);
+        ToolTip.SetTip(edit, label);
+        edit.Click += (_, _) => openTags();
+        return new ActionLabelRow
+        {
+            Margin = new Thickness(0, 0, WorkspaceMetrics.Space12, 0),
+            Children = { edit }, TrailingActions = [edit]
+        };
+    }
+
+    internal static Control BuildReadOnlyStageTags(IReadOnlyList<string>? names, string? blocked = null)
     {
         WrapPanel row = new() { ItemSpacing = WorkspaceMetrics.IconTextGap, LineSpacing = WorkspaceMetrics.IconTextGap };
         if (names is { Count: > 0 })
@@ -391,12 +421,6 @@ internal sealed partial class ReaderMediaSidebar
         else
             row.Children.Add(new TextBlock { Text = blocked ?? Texts.T("tags.quick.assigned.empty"),
                 Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
-        if (openTags != null)
-        {
-            Button edit = new() { Content = Texts.T("gallery.post.tags.tagMedia"), Classes = { "link" } };
-            edit.Click += (_, _) => openTags();
-            row.Children.Add(edit);
-        }
         return row;
     }
 

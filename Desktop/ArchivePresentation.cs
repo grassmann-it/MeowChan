@@ -353,15 +353,6 @@ internal sealed record ArchivePostRow(string Id, string Subject, string Body,
         Changed(nameof(Replies), nameof(RepliesOffset), nameof(RepliesLoaded), nameof(HasMoreReplies), nameof(RepliesPageLabel),
             nameof(RepliesError), nameof(HasRepliesError), nameof(HasReplyToggle));
     }
-    internal void ReleaseAutomaticReplies()
-    {
-        if (!_repliesLoaded) return;
-        _replies = Array.Empty<ArchiveQuoteRow>();
-        _repliesOffset = 0;
-        _repliesLoaded = false;
-        Changed(nameof(Replies), nameof(RepliesOffset), nameof(RepliesLoaded), nameof(HasMoreReplies), nameof(RepliesPageLabel));
-    }
-
     public void SetRepliesLoading(bool loading)
     { _repliesLoading = loading; Changed(nameof(RepliesLoading), nameof(HasConfirmedNoReplies), nameof(CanExpandReplies)); }
     public void SetRepliesError(string? error)

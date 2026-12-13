@@ -53,6 +53,10 @@ public partial class SettingsEditor
             Config.InspectorMediaInfoWidthDefault, Config.InspectorMediaInfoWidthMinimum, Config.InspectorMediaInfoWidthMaximum,
             config => config.InspectorMediaInfoWidth, (config, value) => config.InspectorMediaInfoWidth = value,
             "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(Config.InspectorCompactThumbnailBelow), "settings.downloads.compactPostThumbnailsBelow",
+            Config.InspectorCompactThumbnailBelowDefault, Config.InspectorCompactThumbnailBelowMinimum, Config.InspectorCompactThumbnailBelowMaximum,
+            config => config.InspectorCompactThumbnailBelow, (config, value) => config.InspectorCompactThumbnailBelow = value,
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(MediaTagDockPreferences.FlyoutWidth), "settings.media.tagFlyoutWidth",
             MediaTagDockPreferences.FlyoutWidthDefault, MediaTagDockPreferences.FlyoutWidthMinimum, MediaTagDockPreferences.FlyoutWidthMaximum,
             config => config.TagDock.FlyoutWidth, (config, value) => config.TagDock = config.TagDock with { FlyoutWidth = value },

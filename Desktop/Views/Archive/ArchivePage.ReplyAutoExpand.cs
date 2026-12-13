@@ -24,10 +24,12 @@ public partial class ArchivePage
         set
         {
             if (_ended || _readerReplyExpansion == value) return;
-            _replyAutoExpand.UpdateVisible([]);
+            Func<Task>? restore = !ReaderJumpOwnsScroll ? CaptureReaderCountLayoutCorrection(firstVisible: true) : null;
+            _replyAutoExpand.CloseAutomatic();
             _readerReplyExpansion = value;
             _replyAutoExpand.Enabled = value == Config.ReaderRepliesFocus;
             UpdateFocusedReplies(keepPosition: true);
+            if (restore != null) OpenActions.Start(restore, "archive.reader.replies.layout");
             SchedulePreviewPrefetch();
         }
     }
@@ -35,14 +37,19 @@ public partial class ArchivePage
     private void UpdateVisibleReplyExpansions(ReaderPostRows source, ReaderPreviewReservation.PostWindow window)
     {
         if (_readerReplyExpansion != Config.ReaderRepliesAlways) return;
+        int remaining = ReaderAutomaticReplyLimit - _replyAutoExpand.AutomaticCount;
+        if (remaining <= 0) return;
         List<ArchivePostRow> visible = [];
-        for (int i = window.Start; i < window.End && visible.Count < ReaderAutomaticReplyLimit; i++)
+        for (int i = window.Start; i < window.End && visible.Count < remaining; i++)
         {
             if (source.MaterializedAt(i) is { } row && ArchivePosts.ContainerFromItem(row) != null
                 && _replyAutoExpand.CanOpenAutomatically(row)) visible.Add(row);
         }
-        foreach (ArchivePostRow row in _replyAutoExpand.UpdateVisible(visible))
+        if (visible.Count == 0) return;
+        Func<Task>? restore = !ReaderJumpOwnsScroll ? CaptureReaderCountLayoutCorrection(firstVisible: true) : null;
+        foreach (ArchivePostRow row in _replyAutoExpand.AdmitVisible(visible))
             LoadExpandedReplies(row);
+        if (restore != null) OpenActions.Start(restore, "archive.reader.replies.layout");
     }
 
     private void UpdateFocusedReplies(bool keepPosition = false)

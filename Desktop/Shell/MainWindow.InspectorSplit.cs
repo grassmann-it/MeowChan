@@ -227,7 +227,9 @@ public partial class MainWindow
         double width = InspectorRecentPosts.Bounds.Width;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
         if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
-        bool split = available && InspectorPostsExpectsSplit();
+        bool splitLayout = available && InspectorPostsExpectsSplit();
+        bool split = splitLayout && InspectorRecentList.SelectedPostHasPreview;
+        if (InspectorSplitPane.IsVisible != split) InspectorRecentList.KeepSelectedViewportPosition();
         double height = InspectorRecentPosts.Bounds.Height;
         bool beside = split && !ThreadPreviewRules.StackPostsStage(_downloadsDetailsAtBottom, width, height);
         bool stacked = split && !beside;
@@ -255,12 +257,8 @@ public partial class MainWindow
         InspectorSplitPane.IsVisible = split;
         InspectorSplitGrip.IsVisible = split;
         if (split) InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
-        if (!split)
-        {
-            SetInspectorSplitPaused(true);
-            if (available && InspectorRecentList.SplitMode) ClearInspectorSplitMedia();
-        }
-        InspectorRecentList.SplitMode = split;
+        if (!split) SetInspectorSplitPaused(true);
+        InspectorRecentList.SplitMode = splitLayout;
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
@@ -322,6 +320,7 @@ public partial class MainWindow
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
         bool changedPost = post?.Id != _inspectorSplitPostId;
+        if (InspectorSplitPane.IsVisible != InspectorRecentList.SelectedPostHasPreview) QueueInspectorContentLayout();
         // A newly presented list can select its opening row before a pending media jump
         // reveals the target. Keep the jump through that intermediate selection.
         bool cleared = entries.Count == 0 && !changedPost;
@@ -335,7 +334,7 @@ public partial class MainWindow
             InspectorSplitVideo.Offer(null, null, null, string.Empty);
         }
         if (_inspectorSplitPaused) return;
-        if (post == null || cleared)
+        if (post == null || cleared || entries.Count == 0)
         {
             _inspectorSplitFollow.Reset();
             _inspectorSplitFollowTimer.Stop();
@@ -680,6 +679,7 @@ public partial class MainWindow
         _inspectorSplitFollowTimer.Stop();
         _inspectorSplitFollow.Reset();
         _inspectorSplitEntries = _shownInspectorSplitEntries = Array.Empty<GalleryEntry>();
+        _inspectorSplitPostId = null;
         _inspectorSplitIndex = 0;
         ClearInspectorSplitPresentation();
     }

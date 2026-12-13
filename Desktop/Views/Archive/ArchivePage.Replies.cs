@@ -45,7 +45,7 @@ public partial class ArchivePage
         _loadingReplyCounts = false;
         _inlineReplyWindow = default;
         _visibleInlineReplyWindow = default;
-        _replyAutoExpand.UpdateVisible([]);
+        _replyAutoExpand.CloseAutomatic();
     }
 
     private void RequestInlineReplyCounts(ReaderPostRows source, ReaderPreviewReservation.PostWindow window,
@@ -166,11 +166,10 @@ public partial class ArchivePage
             ArchiveQuotePage page = await reader.GetBacklinksAsync(new ArchivePostId(thread, row.Id),
                 loadedBefore, InlineReplyPageSize, token);
             // A history restore may have put loaded pages on the row while this one was on its way; its offset is then stale.
-            if (!Current() || row.Replies.Count != loadedBefore
-                || _readerReplyExpansion == Config.ReaderRepliesAlways && !row.RepliesExpanded) return;
+            if (!Current() || row.Replies.Count != loadedBefore) return;
             bool selected = ReferenceEquals(ArchivePosts.SelectedItem, row);
-            if (!ReaderJumpOwnsScroll && selected && (row.RepliesExpanded || _replyAutoExpand.Enabled))
-                restore = CaptureReaderCountLayoutCorrection();
+            if (!ReaderJumpOwnsScroll && (row.RepliesExpanded || selected && _replyAutoExpand.Enabled))
+                restore = CaptureReaderCountLayoutCorrection(firstVisible: _readerReplyExpansion == Config.ReaderRepliesAlways);
             row.SetReplies(Array.AsReadOnly(row.Replies.Concat(page.Items.Select(quote => ReplyCard(quote, thread))).ToArray()),
                 page.TotalCount, page.Offset);
             if (selected) UpdateFocusedReplies();
@@ -180,8 +179,8 @@ public partial class ArchivePage
         {
             if (Current())
             {
-                if (!ReaderJumpOwnsScroll && row.RepliesExpanded && ReferenceEquals(ArchivePosts.SelectedItem, row))
-                    restore = CaptureReaderCountLayoutCorrection();
+                if (!ReaderJumpOwnsScroll && row.RepliesExpanded)
+                    restore = CaptureReaderCountLayoutCorrection(firstVisible: _readerReplyExpansion == Config.ReaderRepliesAlways);
                 row.SetRepliesError(exception.Message);
             }
         }
@@ -190,7 +189,6 @@ public partial class ArchivePage
             if (Current())
             {
                 row.SetRepliesLoading(false);
-                if (_readerReplyExpansion == Config.ReaderRepliesAlways) SchedulePreviewPrefetch();
             }
         }
         if (restore != null) await restore();

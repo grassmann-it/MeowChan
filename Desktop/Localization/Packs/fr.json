@@ -5016,6 +5016,7 @@
     "media.state.unknown": "inconnu",
     "media.state.unrated": "sans évaluation",
     "media.state.ratingValue": "{0} sur 5",
+    "settings.downloads.compactPostThumbnailsBelow": "Miniatures compactes des messages sous cette largeur de liste",
     "media.state.noTags": "aucune",
     "media.state.notTaggable": "impossible pour ce fichier",
     "media.exportAll": "Exporter tous les résultats",

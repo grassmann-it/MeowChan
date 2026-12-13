@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ursa="https://irihi.tech/ursa" xmlns:local="clr-namespace:MeowChan" xmlns:commands="clr-namespace:MeowChan.Desktop.Commands" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:wv="using:MeowChan.Desktop.WorkViews" xmlns:localization="clr-namespace:MeowChan.Desktop.Localization" x:Class="MeowChan.SettingsEditor" x:DataType="local:SettingsEditor" SizeChanged="OnEditorSizeChanged">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:docking="using:MeowChan.Desktop.Controls.Docking" xmlns:ursa="https://irihi.tech/ursa" xmlns:local="clr-namespace:MeowChan" xmlns:commands="clr-namespace:MeowChan.Desktop.Commands" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:wv="using:MeowChan.Desktop.WorkViews" xmlns:localization="clr-namespace:MeowChan.Desktop.Localization" x:Class="MeowChan.SettingsEditor" x:DataType="local:SettingsEditor" SizeChanged="OnEditorSizeChanged">
     <UserControl.Resources>
         <DataTemplate x:Key="FontOptionTemplate" x:DataType="local:SettingsChoice">
             <TextBlock Text="{Binding Label}" />
@@ -225,7 +225,7 @@
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
-        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}" Margin="0,8" MaxWidth="1088" HorizontalAlignment="Center">
+        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{x:Static docking:PanelResizeGrip.ContentGap}" Margin="0,8" MaxWidth="1088" HorizontalAlignment="Center">
             <desktop:SectionNavigationControl x:Name="SettingsSections" Grid.ColumnSpan="2" Margin="0,0,0,12" />
             <ScrollViewer x:Name="SettingsCategories" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="False">
                 <StackPanel x:Name="SettingsCategoryLinks" Spacing="{StaticResource Workspace.Space.4}" IsEnabled="{Binding IsEditable}" />

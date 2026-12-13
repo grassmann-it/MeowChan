@@ -71,7 +71,7 @@ internal readonly record struct BottomDockPlan(
 {
     internal const double RailHeight = WorkspaceMetrics.InputHeight;
     internal const double MinMainHeight = 240;
-    internal const double GripHeight = WorkspaceMetrics.Space8;
+    internal const double GripHeight = PanelResizeGrip.DockGap;
     internal const double KeyboardStep = WorkspaceMetrics.Space8;
     internal const double MaxStoredExtent = 4096;
 

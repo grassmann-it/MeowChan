@@ -44,6 +44,15 @@ public partial class Config
     internal const int InspectorExcerptLinesDefault = 3, InspectorExcerptLinesMinimum = 1, InspectorExcerptLinesMaximum = 8;
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
         DownloadsInspectorDockWidthMaximum = 1200, DownloadsInspectorDockWidthWide = 560, DownloadsInspectorDockWidthReading = 880;
+    internal const int InspectorCompactThumbnailBelowDefault = 520, InspectorCompactThumbnailBelowMinimum = 400, InspectorCompactThumbnailBelowMaximum = 800;
+    private int _inspectorCompactThumbnailBelow = InspectorCompactThumbnailBelowDefault;
+
+    public int InspectorCompactThumbnailBelow
+    {
+        get => _inspectorCompactThumbnailBelow;
+        set => _inspectorCompactThumbnailBelow = Math.Clamp(value, InspectorCompactThumbnailBelowMinimum, InspectorCompactThumbnailBelowMaximum);
+    }
+
     internal const int InspectorMediaInfoWidthDefault = 320, InspectorMediaInfoWidthMinimum = 280, InspectorMediaInfoWidthMaximum = 400;
     private int _inspectorMediaInfoWidth = InspectorMediaInfoWidthDefault;
 

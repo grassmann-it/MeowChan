@@ -5016,6 +5016,7 @@
     "media.state.unknown": "desconocido",
     "media.state.unrated": "sin valorar",
     "media.state.ratingValue": "{0} de 5",
+    "settings.downloads.compactPostThumbnailsBelow": "Miniaturas compactas de publicaciones por debajo de este ancho de lista",
     "media.state.noTags": "ninguna",
     "media.state.notTaggable": "no es posible para este archivo",
     "media.exportAll": "Exportar todos los resultados",

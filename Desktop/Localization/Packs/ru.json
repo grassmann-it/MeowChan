@@ -5047,6 +5047,7 @@
     "media.state.unknown": "неизвестно",
     "media.state.unrated": "без оценки",
     "media.state.ratingValue": "{0} из 5",
+    "settings.downloads.compactPostThumbnailsBelow": "Компактные миниатюры сообщений при меньшей ширине списка",
     "media.state.noTags": "нет",
     "media.state.notTaggable": "для этого файла невозможно",
     "media.exportAll": "Экспортировать все найденные",

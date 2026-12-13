@@ -355,7 +355,6 @@ internal sealed partial class BooruWorkbenchView
         // Row 2 has no budget for the tile size: it is chosen in the view segments' context menu (booru-design-final 3.1).
         _sizeGroup.IsVisible = false;
         // Keep cards and tiles clear of the overlay scrollbar, including when it appears after a resize.
-        _resultScroll.Classes.Set("booru-results-gutter", _resultView is BooruResultView.List or BooruResultView.Grid);
         _resultScroll.AllowAutoHide = _resultView != BooruResultView.Grid;
         _resultScroll.VerticalScrollBarVisibility = _resultView switch
         {

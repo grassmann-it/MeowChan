@@ -174,16 +174,8 @@ public partial class MainWindow
             _inspectorPostRead?.Dispose();
             _inspectorPostRead = null;
             if (!AllowsInspectorThread(stamp.Capture.Thread)) result = null;
-            ApplyInspectorPosts(result, stamp.Spoilers);
             _inspectorPostResult = result;
-            // MR-05: an opened reply survives a new read; who answers it is read again for that read.
-            if (result != null && InspectorPostBody.IsVisible)
-            {
-                string? op = result.Projection.Opening?.Row.Id;
-                if (op != null) OpenActions.Start(() => LoadInspectorRepliesAsync(op), "inspector.replies");
-                if (InspectorRecentList.OpenPostId is { } open && open != op)
-                    OpenActions.Start(() => LoadInspectorRepliesAsync(open), "inspector.replies");
-            }
+            ApplyInspectorPosts(result, stamp.Spoilers);
             RefreshInspectorPostMedia();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || generation != InspectorReads.Generation)
@@ -219,7 +211,7 @@ public partial class MainWindow
         if (result.Stamp != _inspectorPostStamp) return;
 
         InspectorRecentList.SetDecodePaused(false);
-        SetInspectorSplitPaused(!InspectorRecentList.SplitMode);
+        SetInspectorSplitPaused(!InspectorSplitPane.IsVisible);
         if (_inspectorPostMediaStamp == media || _inspectorPostMediaRead != null) return;
         if (_inspectorPostMediaRetry is { } retry && retry.Stamp == media && Environment.TickCount64 < retry.RetryAfter) return;
         if (result.Projection.Opening?.Post.Attachments is not { Count: > 0 }
@@ -323,7 +315,7 @@ public partial class MainWindow
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
         InspectorRecentList.SetReplyExpansion(_config.ReaderReplyExpansion, _config.ReaderAutomaticReplyLimit);
-        InspectorRecentList.SetPostThumbnailSizes(_config.ReaderThumbnailWidth, _config.ReaderOpeningMediaWidth);
+        InspectorRecentList.SetPostThumbnailSizes(_config.ReaderThumbnailWidth, _config.ReaderOpeningMediaWidth, _config.InspectorCompactThumbnailBelow);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
         InspectorRecentPostList.PostPlacement? restore = null;
         if (result is { } read && _inspectorPostPlacements.Remove(read.Stamp.Capture.Thread, out var saved))
@@ -519,7 +511,7 @@ public partial class MainWindow
         if (_inspectorPostResult is not { } result || !InspectorPostBody.IsVisible || !InspectorRecentList.CanShowReplies(postId)) return;
         CancellationToken token = InspectorPostVisitToken;
         InspectorReplyList? replies = await ReadInspectorRepliesAsync(result, postId, _config.InspectorReplyRefs, token);
-        if (replies != null && CurrentInspectorPost(result, token) && InspectorPostBody.IsVisible && InspectorRecentList.CanShowReplies(postId))
+        if (replies != null && CurrentInspectorPost(result, token) && InspectorPostBody.IsVisible)
             InspectorRecentList.SetReplies(postId, replies);
     }
 

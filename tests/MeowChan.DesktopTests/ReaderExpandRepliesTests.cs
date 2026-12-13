@@ -92,20 +92,26 @@ public sealed class ReaderExpandRepliesTests : IDisposable
     }
 
     [Fact]
-    public void AutomaticReplyCardsAreReleasedWhenTheirPostsLeaveTheViewport()
+    public void AutomaticReplyCardsStayOpenAndCachedAcrossViewportChanges()
     {
         ReplyAutoExpandPolicy policy = Open(false);
         ArchivePostRow first = Row("1"), second = Row("2"), manual = Row("3");
         policy.RememberChoice(manual, true);
-        policy.UpdateVisible([first, second]);
+        Assert.Equal(new[] { first, second }, policy.AdmitVisible([first, second]));
         first.SetReplies([], 3, 0);
         Assert.True(first.RepliesExpanded);
         Assert.True(second.RepliesExpanded);
         Assert.False(policy.CanOpenAutomatically(manual));
-        policy.UpdateVisible([second]);
-        Assert.False(first.RepliesExpanded);
-        Assert.False(first.RepliesLoaded);
+        Assert.Empty(policy.AdmitVisible([second]));
+        Assert.Empty(policy.AdmitVisible([first, second, manual]));
+        Assert.True(first.RepliesExpanded);
+        Assert.True(first.RepliesLoaded);
         Assert.True(second.RepliesExpanded);
+        Assert.True(manual.RepliesExpanded);
+        policy.CloseAutomatic();
+        Assert.False(first.RepliesExpanded);
+        Assert.False(second.RepliesExpanded);
+        Assert.True(first.RepliesLoaded);
         Assert.True(manual.RepliesExpanded);
     }
 

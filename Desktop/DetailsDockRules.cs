@@ -1,5 +1,6 @@
 using System;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan;
 
@@ -9,7 +10,7 @@ internal readonly record struct DetailsDockFit(double Height, DetailsDockSize Ef
 
 internal static class DetailsDockRules
 {
-    internal const double Grip = WorkspacePageGrid.Gap, Head = 48, Tabs = 32, Chrome = Grip + Head + Tabs;
+    internal const double Grip = PanelResizeGrip.DockGap, Head = 48, Tabs = 32, Chrome = Grip + Head + Tabs;
     internal const double BarHeight = Grip + Head, CompactHeight = 160;
     internal const double Magnet = 12, KeyStep = WorkspaceMetrics.Space8, StageGap = 48, SingleLineHeadWidth = 640;
     internal const double SplitMinimumContentHeight = 160, InfoColumnsWidth = 720;

@@ -4797,6 +4797,7 @@
     "media.state.unknown": "未知",
     "media.state.unrated": "未评分",
     "media.state.ratingValue": "{0} / 5",
+    "settings.downloads.compactPostThumbnailsBelow": "列表宽度小于此值时使用紧凑帖子缩略图",
     "media.state.noTags": "无",
     "media.state.notTaggable": "此文件无法添加",
     "media.exportAll": "导出所有匹配项",

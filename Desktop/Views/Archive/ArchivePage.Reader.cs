@@ -1525,19 +1525,25 @@ public partial class ArchivePage
 
     private sealed record ReaderAnchor(ResourceId Thread, string PostId, double Top, string? SelectedPostId);
 
-    private Func<Task>? CaptureReaderCountLayoutCorrection()
+    private Func<Task>? CaptureReaderCountLayoutCorrection(bool firstVisible = false)
     {
         Grid pane = ArchiveReaderPane;
         bool Presented() => pane.IsEffectivelyVisible && pane.IsEffectivelyEnabled
             && TopLevel.GetTopLevel(pane) is Window { IsVisible: true };
         if (!MayRefreshReaderNow || !Presented() || _thread == null || KeyboardPostAtEdge) return null;
         ListBox posts = ArchivePosts;
-        if (posts.SelectedItem is not ArchivePostRow row || posts.ContainerFromItem(row) is not Control container)
-            return null;
         ScrollViewer? scroll = posts.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
         ScrollContentPresenter? viewport = scroll?.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault();
-        if (viewport == null || container.TranslatePoint(default, viewport) is not Point anchor
+        if (viewport == null) return null;
+        Control? container = firstVisible
+            ? posts.GetRealizedContainers().Where(item => item.DataContext is ArchivePostRow)
+                .Select(item => (Item: item, Top: item.TranslatePoint(default, viewport)?.Y ?? double.NaN))
+                .Where(item => item.Top < viewport.Bounds.Height && item.Top + item.Item.Bounds.Height > 0)
+                .OrderBy(item => item.Top).FirstOrDefault().Item
+            : posts.ContainerFromItem(posts.SelectedItem);
+        if (container?.DataContext is not ArchivePostRow row || container.TranslatePoint(default, viewport) is not Point anchor
             || anchor.Y >= viewport.Bounds.Height || anchor.Y + container.Bounds.Height <= 0) return null;
+        object? selection = posts.SelectedItem;
         ResourceId thread = _thread.Summary.Id;
         int content = _contentRequest, focus = _readerFocusRequest, interaction = _readerInteractionRevision;
         int layout = _readerLayoutRevision;
@@ -1545,7 +1551,7 @@ public partial class ArchivePage
         bool Current() => MayRefreshReaderNow && Presented() && _thread?.Summary.Id == thread && content == _contentRequest
             && focus == _readerFocusRequest && interaction == _readerInteractionRevision
             && layout == _readerLayoutRevision && coverage == _readerCoverageRevision
-            && ReferenceEquals(posts.SelectedItem, row);
+            && ReferenceEquals(posts.SelectedItem, selection);
         return async () =>
         {
             await Dispatcher.UIThread.InvokeAsync(() =>

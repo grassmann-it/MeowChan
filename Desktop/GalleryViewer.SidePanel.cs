@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Feedback;
 
@@ -22,7 +23,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     /// <summary>The width of the drag handle between the picture and the docked side panel.</summary>
-    internal const double PanelSplitterWidth = WorkspaceMetrics.GalleryChromeGap;
+    internal const double PanelSplitterWidth = PanelResizeGrip.DockGap;
 
     /// <summary>The distance one arrow key moves the panel handle (the dock grip's keyboard step).</summary>
     internal const double PanelSplitterStep = 16;
@@ -87,9 +88,9 @@ internal sealed partial class GalleryViewer
         _sidePanel = new GallerySidePanel(close) { PostContent = postContent, Classes = { ToastHost.RightPaneClass } };
         _sidePanel.ReserveContentInsets();
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;
-        _panelSplitter = new GridSplitter
+        _panelSplitter = new PanelResizeGrip
         {
-            Name = "GalleryPanelResize",
+            Name = "GalleryPanelResize", Orientation = Orientation.Vertical,
             Width = PanelSplitterWidth,
             KeyboardIncrement = PanelSplitterStep
         };

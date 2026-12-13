@@ -26,6 +26,7 @@ internal sealed record InspectorReplyRef(string Id, string Label)
     internal string Posted { get; init; } = string.Empty;
     internal string PostedFull { get; init; } = string.Empty;
     internal string Excerpt { get; init; } = string.Empty;
+    internal bool ExcerptShortened { get; init; }
 }
 
 /// <summary>The "Replies" line of an opened post: the first references and how many more there are.</summary>
@@ -64,12 +65,15 @@ internal static class InspectorQuoteTargets
             if (!InspectorPostProjection.IsShown(verdicts, source)) continue;
             if (shown.Count >= limit) { more++; continue; }
             var post = thread.Posts[source];
+            string text = InspectorPostProjection.VisibleText(post.Html, spoilers).Trim();
+            string excerpt = ArchivePage.ShortenText(text, 3, 384);
             shown.Add(new(post.PostId, ">>" + post.PostId)
             {
                 Metadata = post.Author ?? string.Empty,
                 Posted = ReaderDateText.Summary(post.PostedAt, dateStyle, openingAt, now),
                 PostedFull = ReaderDateText.PostedFull(post.PostedAt),
-                Excerpt = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(post.Html, spoilers).Trim(), 2, 256)
+                Excerpt = excerpt,
+                ExcerptShortened = !string.Equals(text, excerpt, StringComparison.Ordinal)
             });
         }
         return shown.Count == 0 ? InspectorReplyList.Empty : new(shown, more);

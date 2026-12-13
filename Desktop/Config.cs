@@ -3171,6 +3171,7 @@ namespace MeowChan
                 InspectorExcerptLines = InspectorExcerptLines,
                 InspectorMediaHeightPercent = InspectorMediaHeightPercent,
                 InspectorMediaInfoWidth = InspectorMediaInfoWidth,
+                InspectorCompactThumbnailBelow = InspectorCompactThumbnailBelow,
                 MediaPanelAutoWidthPercent = MediaPanelAutoWidthPercent,
                 InspectorMediaStrip = InspectorMediaStrip,
                 InspectorQuoteLines = InspectorQuoteLines,
@@ -3835,6 +3836,7 @@ namespace MeowChan
             InspectorExcerptLines = source.InspectorExcerptLines;
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
+            InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             InspectorMediaStrip = source.InspectorMediaStrip;
             InspectorQuoteLines = source.InspectorQuoteLines;
@@ -4345,6 +4347,7 @@ namespace MeowChan
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
+            InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight };
             MinimizeToTray = source.MinimizeToTray;

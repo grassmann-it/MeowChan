@@ -4809,6 +4809,7 @@
     "media.state.unknown": "neznámé",
     "media.state.unrated": "bez hodnocení",
     "media.state.ratingValue": "{0} z 5",
+    "settings.downloads.compactPostThumbnailsBelow": "Kompaktní miniatury příspěvků pod touto šířkou seznamu",
     "media.state.noTags": "žádné",
     "media.state.notTaggable": "u tohoto souboru není možné",
     "media.exportAll": "Exportovat všechny shody",

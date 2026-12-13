@@ -4809,6 +4809,7 @@
     "media.state.unknown": "nieznane",
     "media.state.unrated": "bez oceny",
     "media.state.ratingValue": "{0} z 5",
+    "settings.downloads.compactPostThumbnailsBelow": "Kompaktowe miniatury wpisów poniżej tej szerokości listy",
     "media.state.noTags": "brak",
     "media.state.notTaggable": "niemożliwe dla tego pliku",
     "media.exportAll": "Eksportuj wszystkie dopasowania",

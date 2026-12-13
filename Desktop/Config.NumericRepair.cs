@@ -192,6 +192,7 @@ public partial class Config
         [nameof(InspectorExcerptLines)] = new(InspectorExcerptLinesMinimum, InspectorExcerptLinesMaximum),
         [nameof(MediaPanelAutoWidthPercent)] = new(MediaPanelAutoWidthPercentMinimum, MediaPanelAutoWidthPercentMaximum),
         [nameof(InspectorMediaInfoWidth)] = new(InspectorMediaInfoWidthMinimum, InspectorMediaInfoWidthMaximum),
+        [nameof(InspectorCompactThumbnailBelow)] = new(InspectorCompactThumbnailBelowMinimum, InspectorCompactThumbnailBelowMaximum),
         [nameof(InspectorMediaHeightPercent)] = new(InspectorMediaHeightPercentMinimum, InspectorMediaHeightPercentMaximum),
         [nameof(InspectorMediaStrip)] = new(InspectorMediaStripMinimum, InspectorMediaStripMaximum),
         [nameof(InspectorPostLimit)] = new(InspectorPostLimitMinimum, InspectorPostLimitMaximum),

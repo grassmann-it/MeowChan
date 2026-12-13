@@ -43,7 +43,7 @@ public static partial class WorkViewPolicy
         Same(DownloadColumnId(Threads, "Completion"), WorkViewPage.Downloads, WorkViewKind.Column, Required),
         new(DownloadColumnId(Threads, "SourceBoard"), WorkViewPage.Downloads, WorkViewKind.Column, Overflow, Direct, Direct),
         new(DownloadColumnId(Threads, "ThreadNumber"), WorkViewPage.Downloads, WorkViewKind.Column, Overflow, Overflow, Direct),
-        new(DownloadColumnId(Threads, "Status"), WorkViewPage.Downloads, WorkViewKind.Column, Overflow, Overflow, Direct),
+        new(DownloadColumnId(Threads, "Status"), WorkViewPage.Downloads, WorkViewKind.Column, Direct, Direct, Direct),
         new(DownloadColumnId(Threads, "Queued"), WorkViewPage.Downloads, WorkViewKind.Column, Overflow, Overflow, Direct),
         new(DownloadColumnId(Threads, "Active"), WorkViewPage.Downloads, WorkViewKind.Column, Overflow, Overflow, Direct),
         // Technical work columns: offered in "Columns…" from Simple on (new), off by default in every view.

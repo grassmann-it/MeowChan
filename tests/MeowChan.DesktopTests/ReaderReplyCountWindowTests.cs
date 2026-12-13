@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -152,6 +153,81 @@ public sealed class ReaderReplyCountWindowTests
                 window.Close();
                 BooruComponentDispatcher.Wait(page.InlineReplyCountsTask);
             }
+        });
+    }
+
+    [Fact]
+    public async Task AlwaysLoadsEachAutomaticReplyPageOnceAndKeepsTheReadingPosition()
+    {
+        const int postCount = 72;
+        ResourceId thread = new("4chan", "g", "300");
+        CapturedPost[] posts = Enumerable.Range(0, postCount).Select(index =>
+        {
+            string target = (300 + index - 12).ToString();
+            return new CapturedPost((300 + index).ToString(), index, PostFieldPresence.All,
+                Html: index < 12 ? "Parent post " + index :
+                    $"<p><a href='#p{target}' class='quotelink'>&gt;&gt;{target}</a> Reply {index}.</p>");
+        }).ToArray();
+        using ReaderArchiveTestFixture fixture = new();
+        ArchivedThreadView view = await fixture.CaptureAsync(thread, "Automatic replies", posts);
+
+        fixture.Run(page =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
+            Window window = new() { Content = page, Width = 1320, Height = 680 };
+            try
+            {
+                page.ReaderReplyExpansionPreference = Config.ReaderRepliesOff;
+                page.IsAvailable = true;
+                window.Show();
+                ReaderArchiveTestFixture.Load(page, view);
+                ReaderPostRows rows = Assert.IsType<ReaderPostRows>(list.ItemsSource);
+                ArchivePostRow[] materialized = Enumerable.Range(0, rows.Count).Select(index => rows[index]).ToArray();
+                var loads = new Dictionary<string, int>();
+                int collapses = 0;
+                foreach (ArchivePostRow row in materialized)
+                    row.PropertyChanged += (_, change) =>
+                    {
+                        if (change.PropertyName == nameof(ArchivePostRow.RepliesExpanded) && !row.RepliesExpanded) collapses++;
+                        if (change.PropertyName == nameof(ArchivePostRow.RepliesLoading) && row.RepliesLoading)
+                            loads[row.Id] = loads.GetValueOrDefault(row.Id) + 1;
+                    };
+                // CurrentReaderAnchor can report the pending post with a zero offset
+                // until the first card is arranged. Measure the actual starting position.
+                BooruComponentDispatcher.WaitUntil(() =>
+                {
+                    window.UpdateLayout();
+                    return list.ContainerFromIndex(0) is Control { Bounds.Height: > 0 };
+                }, "the arranged reading anchor");
+                var initial = Assert.IsType<ValueTuple<string, double>>(page.CurrentReaderAnchor);
+                page.ReaderReplyExpansionPreference = Config.ReaderRepliesAlways;
+                BooruComponentDispatcher.WaitUntil(() => materialized.Count(row => row.RepliesLoaded) >= 2
+                    && materialized.All(row => !row.RepliesLoading), "automatic reply pages");
+                var afterLoading = Assert.IsType<ValueTuple<string, double>>(page.CurrentReaderAnchor);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (watch.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    var now = Assert.IsType<ValueTuple<string, double>>(page.CurrentReaderAnchor);
+                    Assert.Equal(afterLoading.Item1, now.Item1);
+                    Assert.InRange(Math.Abs(afterLoading.Item2 - now.Item2), 0, 1);
+                    Thread.Sleep(20);
+                }
+                Assert.Equal(0, collapses);
+                Assert.InRange(loads.Count, 2, postCount);
+                Assert.All(loads.Values, count => Assert.Equal(1, count));
+                Assert.All(materialized.Where(row => loads.ContainsKey(row.Id)), row =>
+                {
+                    Assert.True(row.RepliesExpanded);
+                    Assert.True(row.RepliesLoaded);
+                });
+                var final = Assert.IsType<ValueTuple<string, double>>(page.CurrentReaderAnchor);
+                Assert.Equal(initial.Item1, final.Item1);
+                Assert.InRange(Math.Abs(initial.Item2 - final.Item2), 0, 1);
+            }
+            finally { window.Close(); }
         });
     }
 }

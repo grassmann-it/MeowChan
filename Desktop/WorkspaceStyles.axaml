@@ -1209,6 +1209,7 @@
         <CornerRadius x:Key="AutoCompleteBoxPopupCornerRadius">0</CornerRadius>
         <x:Double x:Key="DataGridColumnHeaderMinHeight">28</x:Double>
         <x:Double x:Key="ScrollBarThickness">10</x:Double>
+        <Thickness x:Key="Workspace.Scroll.VerticalGutter">0,0,10,0</Thickness>
         <x:Double x:Key="ScrollBarThumbThickness">6</x:Double>
         <CornerRadius x:Key="ScrollBarThumbCornerRadius">0</CornerRadius>
         <!-- ===== Workspace design tokens (D0) =====
@@ -1461,6 +1462,11 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
     </Style>
     <Style Selector="ProgressBar"><Setter Property="Background" Value="{DynamicResource Workspace.ProgressTrack}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Progress}" /></Style>
+    <!-- Semi draws the vertical bars over the presenter. Reserve their full track even when auto hides the thumb. -->
+    <Style Selector=":is(ScrollViewer)[VerticalScrollBarVisibility=Auto] /template/ ScrollContentPresenter,
+                     :is(ScrollViewer)[VerticalScrollBarVisibility=Visible] /template/ ScrollContentPresenter">
+        <Setter Property="Margin" Value="{StaticResource Workspace.Scroll.VerticalGutter}" />
+    </Style>
     <Style Selector="ScrollBar">
         <Setter Property="Background" Value="Transparent" />
     </Style>
@@ -2528,9 +2534,6 @@
     </Style>
     <Style Selector="ToggleButton.status-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.status-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-    </Style>
-    <Style Selector="ScrollViewer.booru-results-gutter /template/ ScrollContentPresenter">
-        <Setter Property="Margin" Value="0,0,10,0" />
     </Style>
     <Style Selector="Border.nav-stepper">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />

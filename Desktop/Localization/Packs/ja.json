@@ -4797,6 +4797,7 @@
     "media.state.unknown": "不明",
     "media.state.unrated": "未評価",
     "media.state.ratingValue": "5段階の{0}",
+    "settings.downloads.compactPostThumbnailsBelow": "投稿一覧がこの幅未満ならコンパクトなサムネイルを表示",
     "media.state.noTags": "なし",
     "media.state.notTaggable": "このファイルでは不可",
     "media.exportAll": "一致するものをすべてエクスポート",

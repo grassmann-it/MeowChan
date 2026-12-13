@@ -27,10 +27,10 @@ public sealed class ThreadPreviewRulesTests
     [Theory]
     [InlineData(420, false)]
     [InlineData(560, false)]
-    [InlineData(687, false)]
-    [InlineData(687.99, false)]
-    [InlineData(688, true)]
-    [InlineData(690, true)]
+    [InlineData(688, false)]
+    [InlineData(697.99, false)]
+    [InlineData(698, true)]
+    [InlineData(700, true)]
     [InlineData(1900, true)]
     public void PostsBesidePictureRequiresBothMinimumWidthsAndGrip(double width, bool beside) =>
         Assert.Equal(beside, ThreadPreviewRules.FitsBeside(width));
@@ -39,10 +39,10 @@ public sealed class ThreadPreviewRulesTests
     [InlineData(true, 1356, 202, 0.67, false)]
     [InlineData(true, 1896, 232, 1.50, false)]
     [InlineData(true, 1356, 300, 0.67, false)]
-    [InlineData(true, 687, 600, 0.67, true)]
-    [InlineData(true, 688, 267, 0.67, false)]
-    [InlineData(true, 688, 268, 0.67, false)]
-    [InlineData(true, 688, 600, 0.67, false)]
+    [InlineData(true, 697, 600, 0.67, true)]
+    [InlineData(true, 698, 267, 0.67, false)]
+    [InlineData(true, 698, 268, 0.67, false)]
+    [InlineData(true, 698, 600, 0.67, false)]
     [InlineData(true, 2536, 530, 1.50, false)]
     [InlineData(false, 1000, 900, 0.67, true)]
     [InlineData(false, 480, 700, 1.50, true)]
@@ -110,7 +110,7 @@ public sealed class ThreadPreviewRulesTests
 
     [Theory]
     [InlineData(1920, 1200)]
-    [InlineData(1280, 792)]
+    [InlineData(1280, 782)]
     [InlineData(480, 288)]
     public void MaximumWidthReservesTheListAndItsGrip(double contentWidth, double expected) =>
         Assert.Equal(expected, ThreadPreviewRules.MaximumDockWidth(contentWidth));

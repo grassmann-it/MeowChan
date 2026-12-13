@@ -15,7 +15,9 @@ namespace MeowChan.Desktop.Controls.Docking;
 // GridSplitter supplies the Thumb input surface. The owner defines how movement changes its layout.
 internal class PanelResizeGrip : GridSplitter
 {
-    internal const double DockGap = WorkspaceMetrics.Space8;
+    public const double Gutter = WorkspaceMetrics.Space8;
+    public const double ContentGap = 2 * Gutter;
+    public const double DockGap = ContentGap + 2;
     internal const double KeyboardStep = WorkspaceMetrics.Space8;
     private const double GripLength = WorkspaceMetrics.InputHeight, GripThickness = WorkspaceMetrics.Space2;
 
@@ -135,7 +137,8 @@ internal class PanelResizeGrip : GridSplitter
         double length = horizontal ? Bounds.Width : Bounds.Height;
         double thickness = horizontal ? Bounds.Height : Bounds.Width;
         double line = IsFocused ? 2 : 1;
-        context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
+        double center = Math.Max(0, (thickness - line) / 2);
+        context.FillRectangle(brush, horizontal ? new Rect(0, center, length, line) : new Rect(center, 0, line, length));
 
         double pillLength = Math.Min(WorkspaceMetrics.InputHeight, Math.Max(0, length - WorkspaceMetrics.Space16));
         if (pillLength <= 0) return;

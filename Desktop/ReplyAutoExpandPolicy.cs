@@ -11,31 +11,41 @@ internal sealed class ReplyAutoExpandPolicy
     private ResourceId? _thread;
     private readonly Dictionary<string, bool> _manualChoices = new(StringComparer.Ordinal);
 
-    private readonly HashSet<ArchivePostRow> _visibleAutomatic = [];
+    private readonly HashSet<ArchivePostRow> _automatic = [];
     internal bool Enabled { get; set; }
+    internal int AutomaticCount => _automatic.Count;
 
     internal bool CanOpenAutomatically(ArchivePostRow row) =>
-        _thread != null && !row.IsStub && !row.SuppressReplyToggle && row.HasBacklinks && !_manualChoices.ContainsKey(row.Id)
-        && (!row.RepliesExpanded || _visibleAutomatic.Contains(row));
+        _thread != null && !row.IsStub && !row.SuppressReplyToggle && row.HasBacklinks
+        && !_manualChoices.ContainsKey(row.Id) && !row.RepliesExpanded;
 
-    internal ArchivePostRow[] UpdateVisible(IReadOnlyCollection<ArchivePostRow> visible)
+    // Layout can change the visible window after an admission. Keep open rows until the
+    // reader changes mode/thread or explicitly closes one, so layout cannot undo itself.
+    internal ArchivePostRow[] AdmitVisible(IReadOnlyCollection<ArchivePostRow> visible)
     {
-        foreach (ArchivePostRow row in _visibleAutomatic.Where(row => !visible.Contains(row)).ToArray())
-        {
-            _visibleAutomatic.Remove(row);
-            row.RepliesExpanded = false;
-            row.ReleaseAutomaticReplies();
-        }
+        List<ArchivePostRow> opened = [];
         foreach (ArchivePostRow row in visible)
-            if (_visibleAutomatic.Add(row)) row.RepliesExpanded = true;
-        return visible.ToArray();
+            if (CanOpenAutomatically(row) && _automatic.Add(row))
+            {
+                row.RepliesExpanded = true;
+                opened.Add(row);
+            }
+        return opened.ToArray();
     }
+
+    internal void CloseAutomatic()
+    {
+        foreach (ArchivePostRow row in _automatic) row.RepliesExpanded = false;
+        _automatic.Clear();
+    }
+
     internal ArchivePostRow? AutomaticallyOpened { get; private set; }
 
     internal void SwitchThread(ResourceId? thread)
     {
         if (_thread == thread) return;
         Focus(null);
+        CloseAutomatic();
         _manualChoices.Clear();
         _thread = thread;
     }
@@ -56,7 +66,7 @@ internal sealed class ReplyAutoExpandPolicy
 
     internal void RememberChoice(ArchivePostRow row, bool open)
     {
-        _visibleAutomatic.Remove(row);
+        _automatic.Remove(row);
         if (ReferenceEquals(AutomaticallyOpened, row)) AutomaticallyOpened = null;
         if (_thread != null) _manualChoices[row.Id] = open;
         row.RepliesExpanded = open;

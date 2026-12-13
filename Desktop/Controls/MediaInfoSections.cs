@@ -89,10 +89,10 @@ internal sealed class MediaInfoSection : StackPanel
     internal event Action? BodyChanged;
     internal Action<double>? AutomaticRoomChanged { get; set; }
     private Control? _headerRow;
-    internal void AttachHeaderAction(Control action)
+    internal void AttachHeaderAction(Control action, bool fitBesideTitle = false)
     {
         if (_headerRow != null) return;
-        _headerRow = new Grid { ColumnDefinitions = new("*,Auto"), Children = { action } };
+        _headerRow = new Grid { ColumnDefinitions = fitBesideTitle ? new("Auto,*") : new("*,Auto"), Children = { action } };
         Grid.SetColumn(action, 1);
         Children.Remove(Header);
         ((Grid)_headerRow).Children.Insert(0, Header);

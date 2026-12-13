@@ -436,8 +436,7 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(post, post.Name);
         Border information = new()
         {
-            Child = post, Padding = new Thickness(WorkspaceMetrics.Space12), BorderThickness = new Thickness(1, 0, 0, 0),
-            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Line.Subtle"),
+            Child = post, Padding = new Thickness(WorkspaceMetrics.Space12),
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel")
         };
         information.Bind(IsVisibleProperty, post.GetObservable(IsVisibleProperty));
@@ -552,12 +551,13 @@ public partial class MainWindow
         _inspectorStageInfoFits = _inspectorStageBeside && InspectorMediaGrid.Bounds.Width >= 336
             && entry != null && InspectorStageIsCurrent(entry)
             && view is { IsLocalPictureExposed: true, IsShowingStalePicture: false }
-            && room >= _config.InspectorMediaInfoWidth;
+            && room >= _config.InspectorMediaInfoWidth + DetailsDockRules.Grip;
         bool shows = _inspectorStageInfoFits && !_inspectorStageInfoHidden;
         double infoWidth = shows ? _config.InspectorMediaInfoWidth : 0;
         if (view is not null && !view.FactsFlyout.IsOpen) view.InfoToggle.IsChecked = shows;
         GridLength width = new(infoWidth);
         if (stage.ColumnDefinitions[1].Width != width) stage.ColumnDefinitions[1].Width = width;
+        stage.ColumnSpacing = shows ? DetailsDockRules.Grip : 0;
         surface.IsVisible = shows;
         if (!shows)
         {
@@ -611,9 +611,12 @@ public partial class MainWindow
             .Select(tag => tag.Name.Display).ToArray() : null;
         MediaInfoSection assignments = new(MediaInfoSectionKind.Tags, "media.sections.tags");
         assignments.Restore(true);
-        assignments.Present(() => ReaderMediaSidebar.BuildReadOnlyStageTags(tags,
-            () => { if (_inspectorStageRate is { } button && Current()) OpenActions.Start(() => OpenInspectorMediaRateAndTagAsync(entry, button, Current), "media.tags.edit"); }),
-            tags?.Length.ToString("N0", Texts.Culture));
+        if (_inspectorStageRate is { IsEnabled: true } button)
+            assignments.AttachHeaderAction(ReaderMediaSidebar.CreateSectionTagAction(() =>
+            {
+                if (Current()) OpenActions.Start(() => OpenInspectorMediaRateAndTagAsync(entry, button, Current), "media.tags.edit");
+            }), fitBesideTitle: true);
+        assignments.Present(() => ReaderMediaSidebar.BuildReadOnlyStageTags(tags), tags?.Length.ToString("N0", Texts.Culture));
         content.Children.Add(assignments);
         surface.Content = content;
         surface.Offset = default;

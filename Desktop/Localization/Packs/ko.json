@@ -4797,6 +4797,7 @@
     "media.state.unknown": "알 수 없음",
     "media.state.unrated": "평가 안 함",
     "media.state.ratingValue": "{0}/5",
+    "settings.downloads.compactPostThumbnailsBelow": "목록이 이 너비보다 좁으면 게시물 썸네일을 작게 표시",
     "media.state.noTags": "없음",
     "media.state.notTaggable": "이 파일에는 불가능",
     "media.exportAll": "일치하는 항목 모두 내보내기",

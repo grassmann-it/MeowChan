@@ -4774,6 +4774,7 @@
     "media.state.unknown": "desconhecido",
     "media.state.unrated": "sem avaliação",
     "media.state.ratingValue": "{0} de 5",
+    "settings.downloads.compactPostThumbnailsBelow": "Miniaturas compactas de postagens abaixo desta largura da lista",
     "media.state.noTags": "nenhuma",
     "media.state.notTaggable": "não é possível para este arquivo",
     "media.exportAll": "Exportar todas as correspondências",

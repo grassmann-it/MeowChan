@@ -333,6 +333,7 @@ internal static class MediaLibraryCatalog
         ("media.state.unknown", "unknown", "unbekannt"),
         ("media.state.unrated", "not rated", "nicht bewertet"),
         ("media.state.ratingValue", "{0} of 5", "{0} von 5"),
+        ("settings.downloads.compactPostThumbnailsBelow", "Compact post thumbnails below this list width", "Kompakte Postbilder unter dieser Listenbreite"),
         ("media.state.noTags", "none", "keine"),
         ("media.state.notTaggable", "not possible for this file", "für diese Datei nicht möglich"),
         ("media.exportAll", "Export all matches", "Alle Treffer exportieren"),
