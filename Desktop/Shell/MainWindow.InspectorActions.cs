@@ -312,7 +312,8 @@ public partial class MainWindow
     private static void SetInspectorCoreAction(Button button, bool offered)
     {
         ActionLabelRow.SetOffered(button, offered);
-        if (!ActionLabelRow.GetOptional(button)) button.IsVisible = offered;
+        if (button.Parent is not ActionLabelRow || !ActionLabelRow.GetOptional(button))
+            button.IsVisible = offered;
     }
 
     private void RefreshInspectorOverflow()
