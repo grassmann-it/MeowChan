@@ -86,7 +86,7 @@ public partial class ArchivePage
             _appliedResetAll.Click += (_, e) => OnResetArchiveFiltersClick(_appliedResetAll, e);
         }
         _appliedFilterCount = 0;
-        if (_appliedSearch == null) { UpdateArchiveFilterToggle(); SyncSearchPanelGaps(); return; }
+        if (_appliedSearch == null) { UpdateArchiveFilterToggle(); UpdateStripHeaderContext(); SyncSearchPanelGaps(); return; }
         var tags = AppliedFilterLabels(_appliedSearch.Spec, TagFilterName);
         _appliedFilterCount = tags.Count;
         if (tags.Count > 0)
@@ -111,12 +111,13 @@ public partial class ArchivePage
             panel.Children.Add(_appliedResetAll);
         }
         UpdateArchiveFilterToggle();
+        UpdateStripHeaderContext();
         SyncSearchPanelGaps();
     }
     /// <summary>The search panel's rows carry no gap of their own; a row that shows something gets its 8 dip above it.</summary>
     private void SyncSearchPanelGaps()
     {
-        ArchiveAppliedFilters.Margin = ArchiveAppliedFilters.Children.Count > 0 ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
+        ArchiveAppliedFilters.Margin = ArchiveAppliedFilters.IsVisible && ArchiveAppliedFilters.Children.Count > 0 ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
         ArchiveSearchErrorHost.Margin = ArchiveSearchError.IsVisible || ArchiveRetrySearch.IsVisible ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
     }
     private static string CanonicalField(ArchiveSearchSpec spec, string field) => ArchiveSearchSpecJson.Serialize(field switch

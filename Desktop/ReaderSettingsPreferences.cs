@@ -42,6 +42,7 @@ internal static class ReaderSettingsPreferences
         reader.ReaderPreviewPrefetchPosts = config.ReaderPreviewPrefetchPosts;
         reader.ArchivePageSizePreference = config.ArchivePageSize;
         reader.ArchiveThreadPreviewSizePreference = config.ArchiveThreadPreviewSize;
+        reader.ThreadStripCardMinWidthPreference = config.ArchiveThreadStripCardMinWidth;
         reader.ReaderFindLimitsPreference = config.GetArchiveLimitsOptions().Clamped().ToReaderFindLimits();
     }
 }

@@ -26,6 +26,7 @@ public sealed class FilterToggleButton : ToggleButton
     private readonly Border _badge;
     private readonly IconLabel _content;
     private Control? _icon;
+    private bool _stripCompactStyle;
 
     public FilterToggleButton()
     {
@@ -55,6 +56,23 @@ public sealed class FilterToggleButton : ToggleButton
     /// <summary>The badge (test and capture seam).</summary>
     internal Border Badge => _badge;
 
+    /// <summary>Flat archive-strip tool layout: left-aligned icon + label, right-aligned accent count without pill chrome.</summary>
+    internal bool StripCompactStyle
+    {
+        get => _stripCompactStyle;
+        set
+        {
+            if (_stripCompactStyle == value) return;
+            _stripCompactStyle = value;
+            _content.SlotThenCenter = value;
+            _content.LabelGap = value ? 5 : WorkspaceMetrics.IconTextGap;
+            _label.TextAlignment = value ? Avalonia.Media.TextAlignment.Left : Avalonia.Media.TextAlignment.Center;
+            HorizontalContentAlignment = value ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            Classes.Set("thread-strip-filter", value);
+            if (!value) ClearValue(HorizontalContentAlignmentProperty);
+        }
+    }
+
     /// <summary>
     /// Sets the text, the count and the accessible name. <paramref name="hint"/> is a tooltip and help text (the "unapplied draft"
     /// explanation of the archive); null removes it.
@@ -68,6 +86,7 @@ public sealed class FilterToggleButton : ToggleButton
         string badge = count > 0 ? count.ToString(System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
         if (_badgeText.Text != badge) _badgeText.Text = badge;
         _badge.IsVisible = count > 0;
+        Classes.Set("has-active-filters", count > 0);
         AutomationProperties.SetName(this, accessibleName);
         ToolTip.SetTip(this, hint);
         AutomationProperties.SetHelpText(this, hint ?? string.Empty);

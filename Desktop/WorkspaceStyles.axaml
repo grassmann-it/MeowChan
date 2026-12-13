@@ -5272,4 +5272,362 @@
     <Style Selector=":is(TopLevel).high-contrast Button.chip:disabled, :is(TopLevel).high-contrast Button.chip-source-button:disabled, :is(TopLevel).high-contrast ToggleButton.breakdown-chip:disabled, :is(TopLevel).high-contrast Expander:disabled">
         <Setter Property="Opacity" Value="1" />
     </Style>
+
+    <!-- D48 (Carbon Runde 2): Archive thread strip search, tool row, quiet header pagination, borderless arrows and flat cards. -->
+    <Style Selector="TextBox.strip-search-box">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E3}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Padding" Value="8,0,6,0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.strip-search-box /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E3}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="TextBox.strip-search-box:pointerover /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+    </Style>
+    <Style Selector="TextBox.strip-search-box:focus-within /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+
+    <Style Selector="Button.strip-scope-button, Button.strip-tool-button, Button.icon-only.strip-tool-button">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E2}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.strip-scope-button">
+        <Setter Property="MinWidth" Value="64" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.strip-scope-button.strip-scope-narrow">
+        <Setter Property="MinWidth" Value="56" />
+        <Setter Property="Padding" Value="6,0" />
+    </Style>
+    <Style Selector="Button.strip-tool-button, Button.icon-only.strip-tool-button">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.strip-scope-button /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-tool-button /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon-only.strip-tool-button /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E2}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="Button.strip-scope-button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-tool-button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon-only.strip-tool-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+    </Style>
+    <Style Selector="Button.strip-scope-button:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-tool-button:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon-only.strip-tool-button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.strip-tool-button.strip-sort-active, Button.icon-only.strip-tool-button.strip-sort-active">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.strip-tool-button.strip-sort-active /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon-only.strip-tool-button.strip-sort-active /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+
+    <Style Selector="ToggleButton.thread-strip-filter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E2}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ToggleButton.thread-strip-filter:not(:checked):not(.has-active-filters) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E2}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ToggleButton.thread-strip-filter:not(:checked):not(.has-active-filters):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+    </Style>
+    <Style Selector="ToggleButton.thread-strip-filter.has-active-filters /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.thread-strip-filter.has-active-filters:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ToggleButton.thread-strip-filter Border.chip-badge">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast ToggleButton.thread-strip-filter Border.chip-badge">
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.thread-strip-filter TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontFeatures" Value="tnum" />
+    </Style>
+
+    <Style Selector="Button.strip-edge-arrow">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.strip-edge-arrow /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.strip-edge-arrow:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Line.Subtle}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.strip-edge-arrow:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.strip-edge-arrow:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.strip-edge-arrow:disabled">
+        <Setter Property="Opacity" Value="0.35" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Button.strip-edge-arrow:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Button.strip-edge-arrow /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(TopLevel).effects-elevation-glow Button.strip-page-trigger /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(TopLevel).effects-elevation-glow Button.strip-filter-reset /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BoxShadow" Value="none" />
+    </Style>
+
+    <Style Selector="Button.strip-page-trigger">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="Button.strip-page-trigger /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-page-trigger:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-page-trigger:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-page-trigger:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.strip-page-trigger:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.strip-page-underline">
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="Padding" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Button.strip-page-trigger:pointerover Border.strip-page-underline">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="TextBlock.strip-page-word">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.strip-page-num">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.strip-page-trigger:pointerover TextBlock.strip-page-num">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="TextBlock.strip-header-meta">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.strip-header-sep">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Tertiary}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.strip-header-hint">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Tertiary}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Button.strip-filter-reset">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.strip-filter-reset /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-filter-reset:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-filter-reset:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.strip-filter-reset:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.AccentHoverText}" />
+    </Style>
+
+    <Style Selector="TextBox.strip-inline-page-input">
+        <Setter Property="Width" Value="42" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="MinWidth" Value="42" />
+        <Setter Property="MinHeight" Value="18" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontFeatures" Value="tnum" />
+        <Setter Property="TextAlignment" Value="Right" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="TextBox.strip-inline-page-input /template/ Border#PART_ContentPresenterBorder,
+                     TextBox.strip-inline-page-input:pointerover /template/ Border#PART_ContentPresenterBorder,
+                     TextBox.strip-inline-page-input:focus-within /template/ Border#PART_ContentPresenterBorder">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Elevation.E3}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+
+    <Style Selector="ListBox.thread-strip > ListBoxItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="ListBox.thread-strip > ListBoxItem /template/ ContentPresenter,
+                     ListBox.thread-strip > ListBoxItem:pointerover /template/ ContentPresenter,
+                     ListBox.thread-strip > ListBoxItem:pressed /template/ ContentPresenter,
+                     ListBox.thread-strip > ListBoxItem:selected /template/ ContentPresenter,
+                     ListBox.thread-strip > ListBoxItem:selected:pointerover /template/ ContentPresenter,
+                     ListBox.thread-strip > ListBoxItem:selected:focus /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Border.thread-strip-card">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="ListBox.thread-strip ListBoxItem:pointerover:not(:selected) Border.thread-strip-card">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <Style Selector="ListBox.thread-strip ListBoxItem:selected Border.thread-strip-card">
+        <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
+    </Style>
+    <Style Selector="Border.thread-strip-card-contour">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="ListBox.thread-strip ListBoxItem:selected Border.thread-strip-card-contour">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="ListBox.thread-strip ListBoxItem:focus-visible Border.thread-strip-card-contour">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.FocusRing}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.thread-strip-fav">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="MinWidth" Value="20" />
+        <Setter Property="MinHeight" Value="20" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Opacity" Value="0.88" />
+    </Style>
+    <Style Selector="Button.thread-strip-fav /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+    </Style>
+    <Style Selector="Button.thread-strip-fav:pointerover">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Button.thread-strip-fav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBlock.thread-strip-title">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
+        <Setter Property="LineHeight" Value="15.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="TextBlock.thread-strip-meta">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+        <Setter Property="LineHeight" Value="14.5" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="FontFeatures" Value="tnum" />
+    </Style>
 </Styles>

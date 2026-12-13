@@ -2689,7 +2689,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 threads.ItemsSource = Enumerable.Range(1, 2000).Select(id =>
                     new ArchiveThreadRow(new(new("offline", "reader", id.ToString()), "", $"Thread {id}", "",
                         ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1))).ToArray();
-                Assert.Equal(96, Config.ArchiveThreadStripHeightDefault);
+                Assert.Equal(104, Config.ArchiveThreadStripHeightDefault);
+                Assert.Equal(84, Config.ArchiveThreadStripHeightMinimum);
+                Assert.Equal(220, Config.ArchiveThreadStripHeightMaximum);
+                SearchBox searchBox = page.FindControl<SearchBox>("ArchiveSearchText")!;
+                SearchScopeChip scopeChip = page.FindControl<SearchScopeChip>("ArchiveSearchScope")!;
+                Button searchButton = page.FindControl<Button>("SearchArchiveButton")!;
+                Border resultsBar = page.FindControl<Border>("ArchiveResultsBar")!;
                 foreach (ThreadListEdge edge in new[] { ThreadListEdge.Top, ThreadListEdge.Bottom })
                 {
                     page.ArchiveThreadListEdgePreference = edge;
@@ -2712,7 +2718,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     else Assert.True(posts.Bottom <= strip.Top + 1, $"{posts} above {strip}");
                     Assert.Equal(Avalonia.Layout.Orientation.Horizontal,
                         Assert.IsType<VirtualizingStackPanel>(threads.ItemsPanelRoot).Orientation);
+                    Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(threads));
                     Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(threads));
+                    Assert.Null(searchBox.ScopeChip);
+                    Assert.True(scopeChip.Standalone);
+                    Assert.False(searchButton.IsVisible);
+                    Assert.False(resultsBar.IsVisible);
+                    Assert.Equal(240, searchBox.Bounds.Width, 1.0);
                 }
 
                 GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
@@ -2720,6 +2732,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 page.ArchiveThreadListEdgePreference = ThreadListEdge.Right;
                 Settle(window, 1380, 850);
                 Assert.False(page.IsThreadListStrip);
+                Assert.Same(scopeChip, searchBox.ScopeChip);
+                Assert.False(scopeChip.Standalone);
+                Assert.True(searchButton.IsVisible);
                 Assert.IsType<MountedStackPanel>(threads.ItemsPanelRoot);
                 Assert.Equal(2, Grid.GetColumn(list));
                 Assert.Equal(1, Grid.GetColumnSpan(list));
