@@ -102,6 +102,8 @@ public sealed class DownloadsWatcherPolishTests
         details.SelectedItem = info;
         await BooruTestSupport.WaitAsync(() => check.IsEffectivelyEnabled && Find<Panel>("DownloadsWatcherInfoMetrics").IsEffectivelyVisible,
             "the shared watcher header and Info metrics");
+        await BooruTestSupport.WaitAsync(() => Find<Button>("DownloadsWatcherOpenLatestLocal").IsEnabled
+            && !Find<ProgressBar>("InspectorProgressBar").IsIndeterminate, "the available latest saved file");
         var lead = Find<StackPanel>("DownloadsWatcherInfoLead");
         var facts = Find<StackPanel>("DownloadsWatcherInfoFacts");
         var sections = Find<Grid>("DownloadsWatcherInfoSections");
@@ -903,6 +905,16 @@ public sealed class DownloadsWatcherPolishTests
             Press(window, Key.Enter, PhysicalKey.Enter);
             Button check = window.FindControl<Button>("DownloadsWatcherCheck")!;
             await BooruTestSupport.WaitAsync(() => check.IsFocused, "Enter to move from the row to its details");
+            Button latest = window.FindControl<Button>("DownloadsWatcherOpenLatestLocal")!;
+            string noLatest = Texts.T("downloads.watcher.noLatestLocal");
+            await BooruTestSupport.WaitAsync(() => !latest.IsEnabled && Equals(ToolTip.GetTip(latest), noLatest),
+                "loaded findings disable opening the latest saved file");
+            Assert.True(ToolTip.GetShowOnDisabled(latest));
+
+            ContextGestures.ShiftF10(row);
+            rowMenu = Assert.IsType<ContextMenu>(row.ContextMenu);
+            CheckLatestDisabled(rowMenu);
+            rowMenu.Close();
 
             Button more = window.FindControl<Button>("InspectorMoreActions")!;
             Click(window, more);
@@ -921,10 +933,22 @@ public sealed class DownloadsWatcherPolishTests
             watchers.SelectedIndex = 1;
             Assert.False(menu.IsOpen);
             BooruReviewTestPlatform.Resize(window, 550);
+            await BooruTestSupport.WaitAsync(() => !latest.IsEnabled && !ActionLabelRow.OnRow(latest),
+                "the latest saved file action moved to overflow");
             Assert.True(more.Focus(NavigationMethod.Tab));
             Press(window, Key.Enter, PhysicalKey.Enter);
             ContextMenu pausedMenu = Assert.IsType<ContextMenu>(more.ContextMenu);
+            CheckLatestDisabled(pausedMenu);
             Assert.Equal("watch.remove", pausedMenu.Items.OfType<MenuItem>().Last().Tag);
+
+            void CheckLatestDisabled(ContextMenu current)
+            {
+                var item = Assert.Single(current.Items.OfType<MenuItem>(),
+                    item => Equals(item.Tag, "downloads.watcher.openLatestLocal"));
+                Assert.False(item.IsEnabled);
+                Assert.Equal(noLatest, ToolTip.GetTip(item));
+                Assert.True(ToolTip.GetShowOnDisabled(item));
+            }
         });
 
     private static Rect BoundsIn(Control control, Visual ancestor) =>
