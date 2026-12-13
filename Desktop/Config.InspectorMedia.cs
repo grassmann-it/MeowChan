@@ -26,7 +26,7 @@ public partial class Config
         InspectorStageMinimumPaneWidth * 2 + DetailsDockRules.Grip + InspectorStageHorizontalChrome;
     internal const double InspectorStageRightSideBySideMinimumWidth =
         ThreadPreviewRules.SplitPostsMinimum + DetailsDockRules.Grip + ThreadPreviewRules.SplitMediaMinimum;
-    internal const int InspectorStageRightPercentDefault = 100 - InspectorSplitPostsPercentDefault, InspectorStageBottomPercentDefault = 40, InspectorStageStackedPercentDefault = 70;
+    internal const int InspectorStageRightPercentDefault = 100 - InspectorSplitPostsPercentDefault, InspectorStageBottomPercentDefault = 60, InspectorStageStackedPercentDefault = 70;
     internal const int InspectorPostsStageStackedPercentDefault = 40;
     internal const int InspectorStagePercentMinimum = 25, InspectorStagePercentMaximum = 75;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
@@ -44,7 +44,7 @@ public partial class Config
     internal const int InspectorExcerptLinesDefault = 3, InspectorExcerptLinesMinimum = 1, InspectorExcerptLinesMaximum = 8;
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
         DownloadsInspectorDockWidthMaximum = 1200, DownloadsInspectorDockWidthWide = 560, DownloadsInspectorDockWidthReading = 880;
-    internal const int InspectorMediaInfoWidthDefault = 260, InspectorMediaInfoWidthMinimum = 200, InspectorMediaInfoWidthMaximum = 600;
+    internal const int InspectorMediaInfoWidthDefault = 320, InspectorMediaInfoWidthMinimum = 280, InspectorMediaInfoWidthMaximum = 400;
     private int _inspectorMediaInfoWidth = InspectorMediaInfoWidthDefault;
 
     public int InspectorMediaInfoWidth

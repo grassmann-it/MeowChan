@@ -215,9 +215,11 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
+    internal Func<bool>? ToggleStageInfoColumn { get; set; }
     internal void ToggleDetails()
     {
         RevealBars();
+        if (ToggleStageInfoColumn?.Invoke() == true) return;
         if (_isBottomDock && _horizontalStageInfo)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
