@@ -245,7 +245,7 @@ internal static class SettingsPageChecks
             throw new InvalidOperationException($"{checkpoint}: settings.json changed without a field value changing.");
     }
 
-    // UI-H5: uniform 340 dip control column, no wrap on theme action buttons, first footer up button disabled for pinned Downloads.
+    // UI-H5: uniform 280 dip control column, no wrap on theme action buttons, first footer up button disabled for pinned Downloads.
     private static async Task CheckUiH5LayoutAsync(MainWindow window)
     {
         SettingsEditor editor = window.SettingsEditor;
@@ -268,7 +268,7 @@ internal static class SettingsPageChecks
                 + $"import={import.TranslatePoint(default, viewport)}/{import.Bounds.Size}");
         Rect createBox = Box(create, window), importBox = Box(import, window);
         Rect colorBox = Box(editor.FindControl<Button>("ThemeColorsButton")!, window);
-        Require(Math.Abs(colorBox.Width - 340) <= 1
+        Require(Math.Abs(colorBox.Width - 280) <= 1
             && new[] { createBox, importBox }.All(action => Math.Abs(action.Left - colorBox.Left) <= 1
                 && Math.Abs(action.Right - colorBox.Right) <= 1) && Math.Abs(importBox.Top - createBox.Bottom - 8) <= 1,
             "Theme action buttons do not fill the shared column on separate rows.");

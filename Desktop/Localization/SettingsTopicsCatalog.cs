@@ -27,5 +27,8 @@ internal static class SettingsTopicsCatalog
         ("settings.topic.tray", "Tray", "Tray"),
         ("settings.topic.license", "Required before saving an image. Up to 200 characters.", "Vor dem Speichern eines Bildes erforderlich. Höchstens 200 Zeichen."),
         ("settings.topic.pictures", "Choose images for the app and tray.", "Wähle Bilder für die App und den Tray."),
+        ("settings.disclosure.more", "Show more…", "Mehr anzeigen…"),
+        ("settings.disclosure.less", "Show less", "Weniger anzeigen"),
+        ("settings.topic.mascotMode", "Choose the app and tray mascot.", "Maskottchen für App und Tray wählen."),
     ];
 }

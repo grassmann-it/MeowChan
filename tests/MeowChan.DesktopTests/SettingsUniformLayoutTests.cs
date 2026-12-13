@@ -21,14 +21,8 @@ public sealed class SettingsUniformLayoutTests
     [
         // The Reader return button is contextual navigation in the page header.
         "SettingsReaderReturn", "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
-        "ResetNotificationsButton", "ResetBehaviorButton", "ResetBooruAccountsButton", "GalleryAutoHideControlsInput", "DownloadPathInput", "BrowseButton", "CheckDestinationButton",
-        // Both folder paths take the whole row with their folder actions.
-        "GalleryFrameDirectoryInput", "GalleryFrameDirectoryBrowseButton", "GalleryFrameDirectoryResetButton",
-        // Storage management belongs with the wide download destination field and its status.
-        "ManageDownloadStorageButton",
+        "ResetNotificationsButton", "ResetBehaviorButton", "ResetBooruAccountsButton", "GalleryAutoHideControlsInput",
         "ProfileFolderOpenButton", "CancelDestinationCheckButton", "CancelSettingsButton", "SaveSettingsButton",
-        // P9: the export filename template is a wide field (label, hint, input, live preview, inline error).
-        "ExportFilenameTemplateInput",
         // Per-group draft-only reset buttons inside Downloads ("Advanced: storage & performance") and Storage & limits' ten groups.
         "DownloadsPerformanceGroupResetButton",
         "LimitsCatalogsGroupResetButton", "LimitsListsGroupResetButton", "LimitsPreviewsGroupResetButton",
@@ -124,10 +118,15 @@ public sealed class SettingsUniformLayoutTests
         {
             string where = " (line " + ((System.Xml.IXmlLineInfo)row).LineNumber + ")";
             Assert.True(row.Parent is { } parent && parent.Name.LocalName == "Border" && HasClass(parent, "settings-divider"), "A row needs its divider border" + where);
-            Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
-            Assert.Equal("Auto,Auto", (string?)row.Attribute("RowDefinitions"));
+            Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
             XElement[] cells = row.Elements().ToArray();
-            Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
+            Assert.Equal(cells.Length == 3 ? "Auto,Auto,Auto" : "Auto,Auto", (string?)row.Attribute("RowDefinitions"));
+            Assert.InRange(cells.Length, 2, 3);
+            if (cells.Length == 3)
+            {
+                Assert.Equal("2", (string?)cells[2].Attribute("Grid.Row"));
+                Assert.Equal("2", (string?)cells[2].Attribute("Grid.ColumnSpan"));
+            }
             XElement label = cells[0];
             Assert.True(HasClass(label, "settings-label") && ((string?)label.Attribute("Grid.Column") is null or "0"),
                 "The first column is the label cell" + where);
@@ -167,11 +166,9 @@ public sealed class SettingsUniformLayoutTests
     public void TheWideFieldsAreTheDocumentedExceptionOfTheRowColumn()
     {
         XElement[] wide = Markup().Descendants().Where(e => HasClass(e, "settings-wide")).ToArray();
-        Assert.Equal(4, wide.Length);
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "DownloadPathInput"));
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "GalleryFrameDirectoryInput"));
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ExportFilenameTemplateInput"));
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ProfileFolderOpenButton"));
+        Assert.Contains(Assert.Single(wide).Descendants(), field => Name(field) == "ProfileFolderOpenButton");
+        foreach (string input in new[] { "DownloadPathInput", "GalleryFrameDirectoryInput", "ExportFilenameTemplateInput" })
+            Assert.Single(Named(input).Ancestors(), e => HasClass(e, "settings-row"));
     }
 
     [Fact]
@@ -243,8 +240,9 @@ public sealed class SettingsUniformLayoutTests
         {
             XElement group = Assert.Single(Named("SettingsLimitsBody").Descendants(),
                 node => (string?)node.Attribute("Tag") == "settings.topic." + topic);
-            Assert.Equal("Expander", group.Name.LocalName);
-            Assert.NotEqual("True", (string?)group.Attribute("IsExpanded"));
+            Assert.Equal("StackPanel", group.Name.LocalName);
+            XElement heading = Assert.Single(group.Elements().First().DescendantsAndSelf(), node => HasClass(node, "settings-subheading"));
+            Assert.Equal("TextBlock", heading.Name.LocalName);
             XElement button = Assert.Single(group.Descendants(),
                 node => (string?)node.Attribute("Tag") == "settings.group-reset." + resetId);
             Assert.EndsWith("GroupResetButton", Name(button), StringComparison.Ordinal);
@@ -312,7 +310,7 @@ public sealed class SettingsUniformLayoutTests
         foreach (Match m in Regex.Matches(markup, @"(?:Spacing|ColumnSpacing|RowSpacing)=""(?<v>[0-9.]+)"""))
             Assert.True(double.Parse(m.Groups["v"].Value, System.Globalization.CultureInfo.InvariantCulture) % 4 == 0, "Off the 4/8 dip grid: " + m.Value);
         Assert.Matches(@"ColumnSpacing=""\{StaticResource Workspace\.Space\.24\}""", markup);
-        Assert.Equal("340", MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
+        Assert.Equal(280d, MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
     }
 
     private static bool IsHelp(XElement e) => e.Name.LocalName == "HelpButton";

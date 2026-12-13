@@ -94,11 +94,8 @@ public partial class SettingsEditor
         set
         {
             SetField(ref _galleryFrameDirectory, value ?? string.Empty, nameof(GalleryFrameDirectory));
-            Raise(new[] { nameof(CanResetGalleryFrameDirectory) });
         }
     }
-
-    public bool CanResetGalleryFrameDirectory => IsEditable && !string.IsNullOrWhiteSpace(GalleryFrameDirectory);
 
     public SettingsChoice? SelectedGallerySlideshowVideoRule
     {
@@ -184,13 +181,6 @@ public partial class SettingsEditor
         finally { IsBusy = false; }
     }
 
-    private void OnResetGalleryFrameDirectoryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_isClosed || !IsEditable) return;
-        GalleryFrameDirectory = string.Empty;
-        ClearGalleryFrameDirectoryError();
-    }
-
     private SlideshowVideoRule SelectedVideoRule => GalleryPlaybackPreferences.ParseVideoRule(SelectedGallerySlideshowVideoRule?.Value);
     /// <summary>The seconds row is shown (and validated) only for the "at least X seconds" rule of a chosen slideshow.</summary>
     public bool IsGallerySlideshowVideoSeconds => IsGallerySlideshow && SelectedVideoRule == SlideshowVideoRule.LoopAtLeastSeconds;
@@ -247,7 +237,6 @@ public partial class SettingsEditor
         Config.GalleryVideoSeekStepSecondsDefault, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
     public string GalleryFrameDirectoryLabel => Texts.T("settings.galleryFrameDirectory");
     public string GalleryFrameDirectoryHint => Texts.T("settings.galleryFrameDirectoryHint");
-    public string GalleryFrameDirectoryResetLabel => Texts.T("settings.galleryFrameDirectoryReset");
     public string GalleryVideoSeekShortSecondsLabel => Texts.T("settings.videoSeekShortSeconds");
     public string GalleryVideoSeekShortSecondsHint => Texts.T("settings.videoSeekShortSecondsHint",
         Config.GalleryVideoSeekShortSecondsDefault, Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum);
@@ -333,7 +322,7 @@ public partial class SettingsEditor
         nameof(GalleryFilmstripPreloadLabel), nameof(GalleryFilmstripPreloadHint), nameof(MediaFocusHidesHeaderLabel), nameof(MediaFocusHidesHeaderHint),
         nameof(FullscreenHeaderHideDelayMsLabel), nameof(FullscreenHeaderHideDelayMsHint),
         nameof(GalleryLayoutResetLabel), nameof(GalleryLayoutResetHint), nameof(GalleryVideoSeekStepSecondsLabel), nameof(GalleryVideoSeekStepSecondsHint),
-        nameof(GalleryFrameDirectoryLabel), nameof(GalleryFrameDirectoryHint), nameof(GalleryFrameDirectoryResetLabel),
+        nameof(GalleryFrameDirectoryLabel), nameof(GalleryFrameDirectoryHint),
         nameof(GalleryVideoSeekShortSecondsLabel), nameof(GalleryVideoSeekShortSecondsHint), nameof(GalleryVideoSeekFarSecondsLabel), nameof(GalleryVideoSeekFarSecondsHint),
         nameof(GalleryVideoVolumeWheelStepLabel), nameof(GalleryVideoVolumeWheelStepHint),
         nameof(MediaBadgeCollapseBelowLabel), nameof(MediaBadgeCollapseBelowHint), nameof(MediaBadgeHideBelowLabel), nameof(MediaBadgeHideBelowHint),

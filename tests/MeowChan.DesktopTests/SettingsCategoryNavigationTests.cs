@@ -4,6 +4,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -87,7 +88,7 @@ public sealed class SettingsCategoryNavigationTests
     [InlineData(1920, "Simple")]
     [InlineData(960, "Advanced")]
     [InlineData(1920, "Advanced")]
-    public void ExplicitLimitsEntryShowsTheListAndRemembersItsTopics(double width, string mode) =>
+    public void ExplicitLimitsEntryShowsPlainGroupsAndRemembersTechnicalDisclosure(double width, string mode) =>
         InWindow((editor, window) =>
         {
             window.Width = width;
@@ -95,24 +96,36 @@ public sealed class SettingsCategoryNavigationTests
             Settle(window);
             var wrapper = editor.FindControl<Expander>("SettingsLimitsGroup")!;
             Control limits = editor.FindControl<Control>("SettingsWorkerBudgetsPage")!;
-            Expander catalogs = SettingsEditor.SettingsControls(limits).OfType<Expander>()
-                .Single(group => Equals(group.Tag, "settings.topic.catalogs"));
+            TextBlock catalogs = editor.FindControl<TextBlock>("LimitsCatalogsHeading")!;
+            NumericUpDown catalogLimit = editor.FindControl<NumericUpDown>("BooruCatalogMiBInput")!;
+            Expander workers = editor.FindControl<Expander>("SettingsWorkerBudgetsHeading")!;
 
             ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
             Settle(window);
             AssertSynced(editor, "settings.worker-budgets");
             if (wrapper.Content is Control) Assert.True(wrapper.IsExpanded);
-            Assert.True(catalogs.IsAttachedToVisualTree());
-            Assert.False(catalogs.IsExpanded);
-            catalogs.IsExpanded = true;
+            Assert.True(catalogs.IsEffectivelyVisible);
+            Assert.True(catalogLimit.IsEffectivelyVisible);
+            Assert.Contains("settings-subheading", catalogs.Classes);
+            Assert.DoesNotContain(catalogs.GetLogicalAncestors().OfType<Expander>(), group => group != wrapper);
+            Assert.False(workers.IsExpanded);
+            var disclosure = Assert.Single(workers.GetVisualDescendants().OfType<ToggleButton>(),
+                button => button.TemplatedParent == workers && button.Classes.Contains("settings-more-link"));
+            disclosure.BringIntoView();
+            Settle(window);
+            ContextGestures.Click(disclosure);
+            Settle(window);
+            Assert.True(workers.IsExpanded);
+            Assert.Equal(Texts.T("settings.disclosure.less"), disclosure.Content);
+
             ContextGestures.Click(CategoryButton(editor, "settings.interface"));
             Settle(window);
             ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
             Settle(window);
-            Assert.True(catalogs.IsExpanded);
+            Assert.True(workers.IsExpanded);
             ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
             Settle(window);
-            Assert.True(catalogs.IsExpanded);
+            Assert.True(workers.IsExpanded);
             Assert.False(editor.HasUnsavedChanges);
         }, mode);
 

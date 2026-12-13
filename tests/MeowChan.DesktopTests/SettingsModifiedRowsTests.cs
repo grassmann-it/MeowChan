@@ -39,6 +39,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
         {
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
+            editor.SelectCategory("settings.downloads");
             ContextGestures.Settle(window);
 
             Assert.Equal(1, editor.ModifiedSettingsCount);
@@ -48,42 +49,45 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Border recheckRow = EnclosingRow(recheckInput);
             Border parallelRow = EnclosingRow(parallelInput);
 
-            StackPanel? recheckBadge = FindBadge(recheckRow);
-            Assert.NotNull(recheckBadge);
-            Assert.True(recheckBadge!.IsVisible);
-            Assert.Null(FindBadge(parallelRow));
+            Border recheckDot = FindDot(recheckRow);
+            Assert.True(recheckDot.IsVisible);
+            Assert.False(FindDot(parallelRow).IsVisible);
+            Assert.False(FindReset(parallelInput).IsVisible);
+            Assert.DoesNotContain(recheckRow.GetLogicalDescendants().OfType<TextBlock>(),
+                text => text.Text == Texts.T("settings.modified.badge"));
 
-            TextBlock statusText = Assert.Single(recheckBadge.Children.OfType<TextBlock>());
-            Assert.Equal(Texts.T("settings.modified.badge"), statusText.Text);
-            Assert.Contains("workspace-meta", statusText.Classes);
-
-            Button resetButton = Assert.Single(recheckBadge.Children.OfType<Button>(), b => b.Name == "SettingModifiedResetButton");
-            Assert.Equal(Texts.T("settings.modified.reset"), resetButton.Content);
+            Button resetButton = FindReset(recheckInput);
+            Assert.Equal("rotate-ccw", IconButtons.KeyOf(resetButton));
             Assert.Equal(Texts.T("settings.reset.section", editor.RecheckLabel), AutomationProperties.GetName(resetButton));
+            Assert.Equal(Texts.T("settings.modified.resetTip", defaults.RecheckTimer), ToolTip.GetTip(resetButton));
             Assert.True(resetButton.IsEnabled);
+            Assert.True(resetButton.IsVisible);
+            Point resetStart = resetButton.TranslatePoint(default, recheckRow)!.Value;
+            Point inputStart = recheckInput.TranslatePoint(default, recheckRow)!.Value;
+            Assert.InRange(inputStart.X - resetStart.X - resetButton.Bounds.Width, 0, 8);
+            Assert.InRange(resetStart.Y + resetButton.Bounds.Height / 2 - inputStart.Y - recheckInput.Bounds.Height / 2, -1, 1);
 
-            // Live draft edit creates and hides the indicator on demand.
-            ToggleSwitch autoplayInput = editor.FindControl<ToggleSwitch>("VideoAutoplayInput")!;
-            Border autoplayRow = EnclosingRow(autoplayInput);
-            Assert.Null(FindBadge(autoplayRow));
-
+            // The marker and reset follow a live draft edit.
+            ToggleSwitch autoplayInput = Assert.Single(editor.SettingsFormControls().OfType<ToggleSwitch>(),
+                input => input.Name == "VideoAutoplayInput");
+            Border autoplayDot = FindDot(EnclosingRow(autoplayInput));
+            Assert.False(autoplayDot.IsVisible);
             editor.VideoAutoplay = !defaults.VideoAutoplay;
-            StackPanel? autoplayBadge = FindBadge(autoplayRow);
-            Assert.NotNull(autoplayBadge);
-            Assert.True(autoplayBadge!.IsVisible);
+            Assert.True(autoplayDot.IsVisible);
+            Assert.True(FindReset(autoplayInput).IsVisible);
             Assert.Equal(2, editor.ModifiedSettingsCount);
-
             editor.VideoAutoplay = defaults.VideoAutoplay;
-            Assert.False(autoplayBadge.IsVisible);
+            Assert.False(autoplayDot.IsVisible);
+            Assert.False(FindReset(autoplayInput).IsVisible);
             Assert.Equal(1, editor.ModifiedSettingsCount);
 
-            // Inline reset button writes the default into the draft and hides the badge immediately.
             resetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
 
             Assert.Equal((decimal)defaults.RecheckTimer, editor.RecheckTimer);
             Assert.Equal((decimal)defaults.RecheckTimer, recheckInput.Value);
-            Assert.False(recheckBadge.IsVisible);
+            Assert.False(recheckDot.IsVisible);
+            Assert.False(resetButton.IsVisible);
             Assert.Equal(0, editor.ModifiedSettingsCount);
             Assert.Equal(180, config.RecheckTimer);
             TextBlock resetStatus = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
@@ -149,14 +153,25 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.True(limitsExpander.IsVisible);
             Assert.True(clipboardRow.IsVisible);
             Assert.True(clipboardInput.IsEffectivelyVisible);
-            Assert.True(catalogsHeader.IsVisible);
+            Assert.True(catalogsHeader.IsEffectivelyVisible);
             Assert.False(reserveRow.IsVisible);
             Assert.False(catalogRow.IsVisible);
-            Assert.False(listsHeader.IsVisible);
+            Assert.False(listsHeader.IsEffectivelyVisible);
             Assert.False(emptyState.IsVisible);
 
+            // The filter alone opens a collapsed group for the saved, non-default value.
+            toggle.IsChecked = false;
+            ContextGestures.Settle(window);
+            Assert.False(limitsExpander.IsExpanded);
+            Assert.True(catalogRow.IsVisible);
+            Assert.True(listsHeader.IsVisible);
+
+            toggle.IsChecked = true;
+            ContextGestures.Settle(window);
+            Assert.True(limitsExpander.IsExpanded);
+
             // Reset the last modified setting in this view: quiet empty state appears.
-            Button resetButton = Assert.Single(FindBadge(clipboardRow)!.Children.OfType<Button>(), b => b.Name == "SettingModifiedResetButton");
+            Button resetButton = FindReset(clipboardInput);
             resetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
 
@@ -166,7 +181,7 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.Equal(Texts.T("settings.modified.empty"), emptyState.Sentence!.Text);
             Assert.False(limitsExpander.IsVisible);
 
-            // Turn filter off: normal rows and headings return and the expander closes back to its saved state.
+            // The reset is now an unsaved edit relative to the loaded value, so the group stays open.
             toggle.IsChecked = false;
             ContextGestures.Settle(window);
 
@@ -176,7 +191,8 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Assert.True(catalogRow.IsVisible);
             Assert.True(listsHeader.IsVisible);
             Assert.True(limitsExpander.IsVisible);
-            Assert.False(limitsExpander.IsExpanded);
+            Assert.True(limitsExpander.IsExpanded);
+            Assert.Equal(50, config.ClipboardUrlLimit);
         }
         finally { window.Close(); }
     });
@@ -216,10 +232,10 @@ public sealed class SettingsModifiedRowsTests : IDisposable
             Texts.SetLanguage("de");
             ContextGestures.Settle(window);
 
-            StackPanel badge = FindBadge(recheckRow)!;
-            Assert.Equal(Texts.T("settings.modified.badge"), badge.Children.OfType<TextBlock>().Single().Text);
-            Button resetButton = badge.Children.OfType<Button>().Single(b => b.Name == "SettingModifiedResetButton");
-            Assert.Equal(Texts.T("settings.modified.reset"), resetButton.Content);
+            Assert.True(FindDot(recheckRow).IsVisible);
+            Button resetButton = FindReset(editor.FindControl<NumericUpDown>("RecheckTimerInput")!);
+            Assert.Equal("rotate-ccw", IconButtons.KeyOf(resetButton));
+            Assert.Equal(Texts.T("settings.modified.resetTip", new Config().RecheckTimer), ToolTip.GetTip(resetButton));
             Assert.Equal(Texts.T("settings.reset.section", editor.RecheckLabel), AutomationProperties.GetName(resetButton));
             Assert.StartsWith(Texts.T("settings.modified.only"), toggle.Content as string, StringComparison.Ordinal);
             Assert.Equal(Texts.T("settings.modified.empty"), emptyState.Sentence!.Text);
@@ -237,8 +253,13 @@ public sealed class SettingsModifiedRowsTests : IDisposable
     {
         string[] keys =
         [
-            "settings.modified.badge",
-            "settings.modified.reset",
+            "settings.disclosure.more",
+            "settings.disclosure.less",
+            "settings.topic.mascotMode",
+            "settings.modified.resetTip",
+            "settings.modified.emptyValue",
+            "settings.modified.on",
+            "settings.modified.off",
             "settings.modified.only",
             "settings.modified.empty"
         ];
@@ -274,9 +295,10 @@ public sealed class SettingsModifiedRowsTests : IDisposable
         input.GetLogicalAncestors().OfType<Border>()
             .First(border => border.Classes.Contains(SettingsRowFactory.DividerClass));
 
-    private static StackPanel? FindBadge(Border row) =>
-        row.GetLogicalDescendants().OfType<StackPanel>()
-            .FirstOrDefault(panel => panel.Classes.Contains(SettingsRowFactory.LabelClass))?
-            .Children.OfType<StackPanel>()
-            .FirstOrDefault(panel => panel.Name == "SettingModifiedBadge");
+    private static Border FindDot(Border row) =>
+        Assert.Single(row.GetLogicalDescendants().OfType<Border>(), dot => dot.Name == "SettingModifiedDot");
+
+    private static Button FindReset(Control input) =>
+        Assert.Single(Assert.IsType<DockPanel>(input.Parent).Children.OfType<Button>(),
+            button => button.Name == "SettingModifiedResetButton");
 }

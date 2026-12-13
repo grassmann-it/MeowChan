@@ -98,7 +98,6 @@ public partial class SettingsEditor
         {
             _draftRevision++;
             RetireSavedStatus();
-            RefreshTopicSummaries();
         };
         FooterLayoutHost.Content = editor;
         return editor;

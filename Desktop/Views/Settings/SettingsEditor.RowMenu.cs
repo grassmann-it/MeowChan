@@ -28,7 +28,7 @@ public partial class SettingsEditor
     private Dictionary<string, DefaultSetting>? _defaultSettings;
 
     /// <summary>One setting that can be reset: its input's name, whether the draft already holds the default, and how to write it.</summary>
-    private sealed record DefaultSetting(string Input, Func<Config, bool> IsAtDefault, Action<Config> Apply);
+    private sealed record DefaultSetting(string Input, Func<Config, bool> IsAtDefault, Action<Config> Apply, Func<Config, string> DefaultLabel);
 
     private static bool IsContextGesture(KeyEventArgs e) =>
         e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None || e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift
@@ -100,7 +100,7 @@ public partial class SettingsEditor
     private Dictionary<string, DefaultSetting> DefaultSettings() => _defaultSettings ??= new DefaultSetting[]
     {
             new(VideoHardwareDecodingInput.Name!, config => SelectedVideoDecoding?.Value == config.VideoHardwareDecoding,
-                config => SelectVideoDecoding(config.VideoHardwareDecoding)),
+                config => SelectVideoDecoding(config.VideoHardwareDecoding), config => ChoiceDefault(VideoHardwareDecodingInput, config.VideoHardwareDecoding)),
             Number(RecheckTimerInput, () => RecheckTimer, value => RecheckTimer = value, config => config.RecheckTimer),
             Flag(AdaptiveRecheckEnabledInput, () => AdaptiveRecheckEnabled, value => AdaptiveRecheckEnabled = value, config => config.AdaptiveRecheckEnabled),
             Number(AdaptiveRecheckStartSecondsInput, () => AdaptiveRecheckStartSeconds, value => AdaptiveRecheckStartSeconds = value, config => config.AdaptiveRecheckStartSeconds),
@@ -153,7 +153,8 @@ public partial class SettingsEditor
             Number(BooruGalleryTimeoutSecondsInput, () => BooruGalleryTimeoutSeconds, value => BooruGalleryTimeoutSeconds = value, config => config.BooruGalleryTimeoutSeconds),
             Flag(BooruGalleryDockOpenInput, () => BooruGalleryDockOpen, value => BooruGalleryDockOpen = value, config => config.BooruGalleryDockOpen),
             new(BooruGalleryDockViewInput.Name!, config => BooruGalleryDockViewIndex == (config.BooruGalleryDockView == BooruGalleryDockView.List ? 1 : 0),
-                config => BooruGalleryDockViewIndex = config.BooruGalleryDockView == BooruGalleryDockView.List ? 1 : 0),
+                config => BooruGalleryDockViewIndex = config.BooruGalleryDockView == BooruGalleryDockView.List ? 1 : 0,
+                config => IndexedDefault(BooruGalleryDockViewInput, config.BooruGalleryDockView == BooruGalleryDockView.List ? 1 : 0)),
             Number(BooruGalleryDockHeightInput, () => BooruGalleryDockHeight, value => BooruGalleryDockHeight = value, config => config.BooruGalleryDockHeight),
             Number(PrivateTagLimitInput, () => PrivateTagLimit, value => PrivateTagLimit = value, config => config.PrivateTagLimit),
             Number(PrivateTagFileMiBInput, () => PrivateTagFileMiB, value => PrivateTagFileMiB = value, config => config.PrivateTagFileLimitMiB),
@@ -208,7 +209,7 @@ public partial class SettingsEditor
             Flag(CloseToTrayInput, () => CloseToTray, value => CloseToTray = value, config => config.CloseToTray),
             Flag(StartInTrayInput, () => StartInTray, value => StartInTray = value, config => config.StartInTray),
             new(CompactDensityInput.Name!, _ => !HasPersonalDraftChoice(PersonalAppearanceArea.Density),
-                _ => ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density)),
+                _ => ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density), _ => Texts.T("settings.modified.off")),
             Flag(ShowTitleBarStatusInput, () => ShowTitleBarStatus, value => ShowTitleBarStatus = value, config => config.ShowTitleBarStatus),
             Flag(ShowTitleBarGraphInput, () => ShowTitleBarGraph, value => ShowTitleBarGraph = value, config => config.ShowTitleBarGraph),
             Flag(ShowTitleBarNetworkInput, () => ShowTitleBarNetwork, value => ShowTitleBarNetwork = value, config => config.ShowTitleBarNetwork),
@@ -223,11 +224,16 @@ public partial class SettingsEditor
             Flag(PrereleaseUpdatesInput, () => IncludePrereleaseUpdates, value => IncludePrereleaseUpdates = value, config => config.IncludePrereleaseUpdates),
             Number(UpdateIntervalInput, () => UpdateIntervalHours, value => UpdateIntervalHours = value, config => config.UpdateIntervalHours),
             Number(UpdateRetryInput, () => UpdateRetryMinutes, value => UpdateRetryMinutes = value, config => config.UpdateRetryMinutes),
-            new(ToastPositionInput.Name!, config => ToastPositionIndex == (int)config.ToastPosition, config => ToastPositionIndex = (int)config.ToastPosition),
-            new(DownloadToastLevelInput.Name!, config => DownloadToastLevelIndex == (int)config.DownloadToastLevel, config => DownloadToastLevelIndex = (int)config.DownloadToastLevel),
-            new(LibraryToastLevelInput.Name!, config => LibraryToastLevelIndex == (int)config.LibraryToastLevel, config => LibraryToastLevelIndex = (int)config.LibraryToastLevel),
-            new(SourceToastLevelInput.Name!, config => SourceToastLevelIndex == (int)config.SourceToastLevel, config => SourceToastLevelIndex = (int)config.SourceToastLevel),
-            new(ApplicationToastLevelInput.Name!, config => ApplicationToastLevelIndex == (int)config.ApplicationToastLevel, config => ApplicationToastLevelIndex = (int)config.ApplicationToastLevel),
+            new(ToastPositionInput.Name!, config => ToastPositionIndex == (int)config.ToastPosition, config => ToastPositionIndex = (int)config.ToastPosition,
+                config => IndexedDefault(ToastPositionInput, (int)config.ToastPosition)),
+            new(DownloadToastLevelInput.Name!, config => DownloadToastLevelIndex == (int)config.DownloadToastLevel, config => DownloadToastLevelIndex = (int)config.DownloadToastLevel,
+                config => IndexedDefault(DownloadToastLevelInput, (int)config.DownloadToastLevel)),
+            new(LibraryToastLevelInput.Name!, config => LibraryToastLevelIndex == (int)config.LibraryToastLevel, config => LibraryToastLevelIndex = (int)config.LibraryToastLevel,
+                config => IndexedDefault(LibraryToastLevelInput, (int)config.LibraryToastLevel)),
+            new(SourceToastLevelInput.Name!, config => SourceToastLevelIndex == (int)config.SourceToastLevel, config => SourceToastLevelIndex = (int)config.SourceToastLevel,
+                config => IndexedDefault(SourceToastLevelInput, (int)config.SourceToastLevel)),
+            new(ApplicationToastLevelInput.Name!, config => ApplicationToastLevelIndex == (int)config.ApplicationToastLevel, config => ApplicationToastLevelIndex = (int)config.ApplicationToastLevel,
+                config => IndexedDefault(ApplicationToastLevelInput, (int)config.ApplicationToastLevel)),
             Number(ToastVisibleCountInput, () => ToastVisibleCount, value => ToastVisibleCount = value, config => config.ToastVisibleCount),
             Number(ToastMinimumWidthInput, () => ToastMinimumWidth, value => ToastMinimumWidth = value, config => config.ToastMinimumWidth),
             Number(ToastMaximumWidthInput, () => ToastMaximumWidth, value => ToastMaximumWidth = value, config => config.ToastMaximumWidth),
@@ -281,16 +287,16 @@ public partial class SettingsEditor
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.Docks) != 0),
             Flag(WindowMaterialSettingsAndAboutInput, () => WindowMaterialSettingsAndAbout, value => WindowMaterialSettingsAndAbout = value,
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.SettingsAndAbout) != 0),
-            new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
+            new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity, config => config.WindowMaterialOpacity.ToString(Texts.Culture)),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
             Flag(WindowMaterialPauseDuringActivityInput, () => WindowMaterialPauseDuringActivity,
                 value => WindowMaterialPauseDuringActivity = value, config => config.WindowMaterialPauseDuringActivity),
             new(WindowMaterialRestoreDelayInput.Name!, config => WindowMaterialRestoreDelayMs == config.WindowMaterialRestoreDelayMs,
-                config => WindowMaterialRestoreDelayMs = config.WindowMaterialRestoreDelayMs),
+                config => WindowMaterialRestoreDelayMs = config.WindowMaterialRestoreDelayMs, config => config.WindowMaterialRestoreDelayMs.ToString(Texts.Culture)),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
             new(DensityPercentInput.Name!, _ => PersonalAppearanceDraft.DensityPercent == null
-                && ReadAppearanceNumber(DensityPercentInput) == Desktop.Theming.PersonalAppearance.DensityPercentDefault, _ => ResetDensityPercentDraft()),
-            new(ShapePercentInput.Name!, _ => !HasPersonalDraftChoice(PersonalAppearanceArea.Shape), _ => ResetShapePercentDraft()),
+                && ReadAppearanceNumber(DensityPercentInput) == Desktop.Theming.PersonalAppearance.DensityPercentDefault, _ => ResetDensityPercentDraft(), _ => Desktop.Theming.PersonalAppearance.DensityPercentDefault.ToString(Texts.Culture)),
+            new(ShapePercentInput.Name!, _ => !HasPersonalDraftChoice(PersonalAppearanceArea.Shape), _ => ResetShapePercentDraft(), _ => Desktop.Theming.PersonalAppearance.ShapePercentDefault.ToString(Texts.Culture)),
             Number(UiTextPercentInput, () => UiTextPercent, value => UiTextPercent = value, config => config.UiTextPercent),
             Number(MotionDurationPercentInput, () => MotionDurationPercent, value => MotionDurationPercent = value, config => config.MotionDurationPercent),
             Choice(UiFontInput, () => SelectedUiFont?.Value, value => SelectedUiFont = Choice(UiFontChoices, value), config => config.PersonalAppearance.UiFontFamily ?? string.Empty),
@@ -304,7 +310,8 @@ public partial class SettingsEditor
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
             new(ReadingFontSizeInput.Name!, config => string.Equals(SelectedReadingFontSize?.Value, config.ReadingFontSize, StringComparison.Ordinal)
                 && PersonalAppearanceDraft.ReaderFontDip == null
-                && !NumberDraftChanged(ReaderFontDipInput, ReaderFontDip, (decimal)config.EffectiveReaderFontDip), ResetReadingFontSizeRowDraft),
+                && !NumberDraftChanged(ReaderFontDipInput, ReaderFontDip, (decimal)config.EffectiveReaderFontDip), ResetReadingFontSizeRowDraft,
+                config => ChoiceDefault(ReadingFontSizeInput, config.ReadingFontSize)),
             Number(ReaderFontDipInput, () => ReaderFontDip, value => ReaderFontDip = value, config => (decimal)config.EffectiveReaderFontDip),
             Number(ReaderLineHeightPercentInput, () => ReaderLineHeightPercent, value => ReaderLineHeightPercent = value, config => config.EffectiveReaderLineHeightPercent),
             Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),
@@ -340,7 +347,8 @@ public partial class SettingsEditor
     {
         yield return new(LanguageInput.Name!,
             config => string.Equals(SelectedLanguage?.Code, config.Language, StringComparison.OrdinalIgnoreCase),
-            config => SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase)) ?? SelectedLanguage);
+            config => SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase)) ?? SelectedLanguage,
+            config => LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase))?.NativeName ?? config.Language);
         yield return Flag(ShowBooruActionsInput, () => ShowBooruActions, value => ShowBooruActions = value, config => config.ShowBooruTools);
         yield return Flag(UseSystemAccentInput, () => UseSystemAccent, value => UseSystemAccent = value, config => config.UseSystemAccent);
         yield return Flag(UseSystemFontInput, () => UseSystemFont, value => UseSystemFont = value, config => config.UseSystemFont);
@@ -348,7 +356,8 @@ public partial class SettingsEditor
         yield return Flag(ElevationAndFocusGlowInput, () => ElevationAndFocusGlow, value => ElevationAndFocusGlow = value, config => config.ElevationAndFocusGlow);
         yield return new(HeaderTaglineFixedIdInput.Name!,
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
-            config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed);
+            config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed,
+            config => ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Label ?? string.Empty);
         yield return Flag(StatsHeaderMonitorInput, () => StatsHeaderMonitorShown, value => StatsHeaderMonitorShown = value, config => !IoStatsDisplay.HeaderIsOff(config.StatsHeaderGraph));
         yield return Choice(ViewerBackdropModeInput, () => SelectedViewerBackdropMode?.Value,
             value => SelectedViewerBackdropMode = Choice(ViewerBackdropModeChoices, value) ?? SelectedViewerBackdropMode,
@@ -360,7 +369,7 @@ public partial class SettingsEditor
             {
                 ViewerBackdropIntensityPercent = config.ViewerBackdropIntensityPercent;
                 ViewerBackdropIntensityPercentInput.Value = config.ViewerBackdropIntensityPercent;
-            });
+            }, config => config.ViewerBackdropIntensityPercent.ToString(Texts.Culture));
         yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp,
             value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
         yield return Choice(AccentColorModeInput, () => SelectedAccentColorMode?.Value,
@@ -457,7 +466,8 @@ public partial class SettingsEditor
         yield return Flag(GalleryVideoRepeatInput, () => GalleryVideoRepeat, value => GalleryVideoRepeat = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoRepeat);
         yield return Flag(GalleryKeepVideoSpeedInput, () => GalleryKeepVideoSpeed, value => GalleryKeepVideoSpeed = value, config => GalleryPlaybackPreferences.FromConfig(config).KeepVideoSpeed);
         yield return Number(GalleryVideoSeekStepSecondsInput, () => GalleryVideoSeekStepSeconds, value => GalleryVideoSeekStepSeconds = value, config => config.GalleryVideoSeekStepSeconds);
-        yield return Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory, value => GalleryFrameDirectory = value, config => config.GalleryFrameDirectory);
+        yield return Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory,
+            value => { GalleryFrameDirectory = value; ClearGalleryFrameDirectoryError(); }, config => config.GalleryFrameDirectory);
         yield return Number(GalleryVideoSeekShortSecondsInput, () => GalleryVideoSeekShortSeconds, value => GalleryVideoSeekShortSeconds = value, config => config.GalleryVideoSeekShortSeconds);
         yield return Number(GalleryVideoSeekFarSecondsInput, () => GalleryVideoSeekFarSeconds, value => GalleryVideoSeekFarSeconds = value, config => config.GalleryVideoSeekFarSeconds);
         yield return Number(GalleryVideoVolumeWheelStepInput, () => GalleryVideoVolumeWheelStep, value => GalleryVideoVolumeWheelStep = value, config => config.GalleryVideoVolumeWheelStep);
@@ -582,14 +592,24 @@ public partial class SettingsEditor
             set(value);
             ResetNumber(input, value);
             ClearResetNumberError(input);
-        });
+        }, config => defaultOf(config).ToString("G29", Texts.Culture));
 
     private static DefaultSetting Flag(Control input, Func<bool> current, Action<bool> set, Func<Config, bool> defaultOf) =>
-        new(input.Name!, config => current() == defaultOf(config), config => set(defaultOf(config)));
+        new(input.Name!, config => current() == defaultOf(config), config => set(defaultOf(config)),
+            config => Texts.T(defaultOf(config) ? "settings.modified.on" : "settings.modified.off"));
 
     private static DefaultSetting Choice(Control input, Func<string?> current, Action<string> set, Func<Config, string> defaultOf) =>
-        new(input.Name!, config => string.Equals(current(), defaultOf(config), StringComparison.Ordinal), config => set(defaultOf(config)));
+        new(input.Name!, config => string.Equals(current(), defaultOf(config), StringComparison.Ordinal), config => set(defaultOf(config)),
+            config => input is ComboBox box ? ChoiceDefault(box, defaultOf(config)) : defaultOf(config));
 
     private static DefaultSetting Text(Control input, Func<string?> current, Action<string> set, Func<Config, string> defaultOf) =>
-        new(input.Name!, config => string.Equals(current(), defaultOf(config), StringComparison.Ordinal), config => set(defaultOf(config)));
+        new(input.Name!, config => string.Equals(current(), defaultOf(config), StringComparison.Ordinal), config => set(defaultOf(config)), defaultOf);
+
+    private static string ChoiceDefault(ComboBox input, string value) =>
+        input.Items.OfType<SettingsChoice>().FirstOrDefault(choice => choice.Value == value)?.Label
+        ?? input.Items.OfType<WindowMaterialChoice>().FirstOrDefault(choice => choice.Value == value)?.Content as string
+        ?? value;
+
+    private static string IndexedDefault(ComboBox input, int index) =>
+        index >= 0 && index < input.Items.Count ? input.Items[index]?.ToString() ?? string.Empty : string.Empty;
 }

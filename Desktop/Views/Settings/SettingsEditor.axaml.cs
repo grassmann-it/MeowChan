@@ -229,9 +229,7 @@ namespace MeowChan
         private System.Text.Json.Nodes.JsonObject? _importedFormBaseline;
         private bool _saveButtonPendingApplied;
         private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
-        private const double FormFieldWidth = 400;
         private double _lastContentWidth = double.NaN;
-        private bool? _lastLayoutNarrow;
         private string? _statusMessage;
         private Action? _returnToWorkspace;
         private string _settingsReturnLabelKey = "quicksettings.reader.return";
@@ -324,7 +322,6 @@ namespace MeowChan
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BooruTabSourcePrefixHint)));
                 RaiseAccentColorEditability();
                 RaisePersonalAppearanceResetAvailability();
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                 UpdateResetControlsAvailability();
                 UpdateGoToFieldButton();
                 UpdateCommitControlsAvailability();
@@ -1220,7 +1217,6 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
                     RaisePersonalAppearanceResetAvailability();
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                     UpdateResetControlsAvailability();
                     UpdateGoToFieldButton();
                     UpdateCommitControlsAvailability();
@@ -1491,10 +1487,8 @@ namespace MeowChan
             if (presentationChanged && navigationFocus && focusOwner != null)
                 QueueSectionNavigationFocus(focusOwner, focusOrigin, categories, selectedSection);
             PositionSearchPanelLater();
-            bool narrow = width < 700;
             _lastContentWidth = width;
-            _lastLayoutNarrow = narrow;
-            ApplyCategoryRowLayout(_selectedCategoryId, narrow, width);
+            ApplyCategoryRowLayout(_selectedCategoryId, width);
             // Use the value column (340 DIP) as the minimum for the equal-width footer buttons.
             SettingsFooterActions.MinWidth = Math.Min(width, 340);
             bool narrowFooter = width < 700;
@@ -1507,11 +1501,11 @@ namespace MeowChan
 
         private void ApplyActiveCategoryLayoutIfNeeded()
         {
-            if (_isClosed || _lastLayoutNarrow is not { } narrow || double.IsNaN(_lastContentWidth)) return;
-            ApplyCategoryRowLayout(_selectedCategoryId, narrow, _lastContentWidth);
+            if (_isClosed || double.IsNaN(_lastContentWidth)) return;
+            ApplyCategoryRowLayout(_selectedCategoryId, _lastContentWidth);
         }
 
-        private void ApplyCategoryRowLayout(string categoryId, bool narrow, double width)
+        private void ApplyCategoryRowLayout(string categoryId, double width)
         {
             const double formTextFieldMinWidth = 320;
             Control? page = CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page;
@@ -1533,39 +1527,13 @@ namespace MeowChan
                     layout = new SettingsRowFactory.Layout(row);
                     _formRows.Add(row, layout);
                 }
-                layout.Apply(Math.Max(0, width - inset));
+                layout.Apply(width, inset);
             }
 
-            switch (categoryId)
+            if (categoryId == "settings.booru-accounts")
             {
-                case "settings.downloads":
-                    ExportFilenameTemplateInput.MinWidth = Math.Min(formTextFieldMinWidth, Math.Max(0, width));
-                    ExportFilenameTemplateInput.MaxWidth = FormFieldWidth;
-                    ExportFilenameTemplateInput.HorizontalAlignment = HorizontalAlignment.Left;
-                    ApplyFolderRowLayout(DownloadPathRow, DownloadPathInput, DownloadPathActions);
-                    break;
-                case "settings.reading-media":
-                    ApplyFolderRowLayout(GalleryFrameDirectoryRow, GalleryFrameDirectoryInput, GalleryFrameDirectoryActions);
-                    break;
-                case "settings.booru-accounts":
-                    SettingsBooruAccountsPage.HorizontalAlignment = HorizontalAlignment.Left;
-                    SettingsBooruAccountsPage.Width = Math.Max(0, width);
-                    break;
-            }
-
-            void ApplyFolderRowLayout(Grid row, TextBox input, Grid actions)
-            {
-                // Both Browse buttons get half the two-action row. The reset is a single square.
-                double actionsWidth = Math.Min(width, 340);
-                double gap = WorkspaceTokens.Space(8);
-                double browseWidth = Math.Max(0, (actionsWidth - gap) / 2);
-                double actionColumn = actions == DownloadPathActions
-                    ? actionsWidth : Math.Min(actionsWidth, browseWidth + gap + WorkspaceMetrics.InputHeight);
-                row.ColumnDefinitions[1].Width = new GridLength(actionColumn);
-                row.Width = Math.Min(width, narrow ? FormFieldWidth : FormFieldWidth + gap + actionColumn);
-                row.RowSpacing = narrow ? WorkspaceTokens.Space(8) : 0;
-                Grid.SetColumnSpan(input, narrow ? 2 : 1);
-                Grid.SetRow(actions, narrow ? 1 : 0);
+                SettingsBooruAccountsPage.HorizontalAlignment = HorizontalAlignment.Left;
+                SettingsBooruAccountsPage.Width = Math.Max(0, width);
             }
         }
 
@@ -1687,6 +1655,7 @@ namespace MeowChan
                 RefreshModifiedRowsLanguage();
                 RefreshTopicLanguage();
                 RefreshLocalizedMessages();
+                ApplyActiveCategoryLayoutIfNeeded();
 
                 if (input != null && visibleInput is { Width: > 0, Height: > 0 })
                 {
@@ -1715,7 +1684,6 @@ namespace MeowChan
             ToolTip.SetTip(SettingsMoreButton, moreTip);
             Avalonia.Automation.AutomationProperties.SetHelpText(SettingsMoreButton, moreTip);
             CommandBindings.ApplyLabeled(BrowseButton, "settings.browse-folder", BrowseLabel, describe: null, wrapLabel: true);
-            IconButtons.Apply(GalleryFrameDirectoryResetButton, "rotate-ccw", GalleryFrameDirectoryResetLabel);
             CommandBindings.ApplyLabeled(AboutSettingsButton, "navigation.about", AboutLabel);
             ApplyFooterButton(CancelSettingsButton, "settings.discard", CancelLabel);
             ApplyFooterButton(SaveSettingsButton, "settings.save", SaveLabel);

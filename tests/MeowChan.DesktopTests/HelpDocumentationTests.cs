@@ -778,7 +778,9 @@ public sealed class HelpDocumentationTests
         var input = Named(section, "GalleryFrameDirectoryInput");
         Assert.Equal("{Binding GalleryFrameDirectory, Mode=TwoWay}", (string?)input.Attribute("Text"));
         Assert.Equal("OnBrowseGalleryFrameDirectoryClick", (string?)Named(section, "GalleryFrameDirectoryBrowseButton").Attribute("Click"));
-        Assert.Equal("OnResetGalleryFrameDirectoryClick", (string?)Named(section, "GalleryFrameDirectoryResetButton").Attribute("Click"));
+        string rowDefaults = Read("Desktop/Views/Settings/SettingsEditor.RowMenu.cs");
+        Assert.Contains("Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory,", rowDefaults);
+        Assert.Contains("GalleryFrameDirectory = value; ClearGalleryFrameDirectoryError();", rowDefaults);
         string export = Path.Combine(Path.GetTempPath(), "help-export");
         Assert.False(GalleryFrameFile.IsDedicatedFolder(export, export));
         Assert.True(GalleryFrameFile.IsDedicatedFolder(Path.Combine(Path.GetTempPath(), "help-frames"), export));

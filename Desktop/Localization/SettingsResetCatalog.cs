@@ -18,5 +18,9 @@ internal static class SettingsResetCatalog
         ("settings.modified.reset", "Reset", "Zurücksetzen"),
         ("settings.modified.only", "Modified only", "Nur geänderte"),
         ("settings.modified.empty", "All settings in this view match their defaults.", "Alle Einstellungen in dieser Ansicht entsprechen dem Standard."),
+        ("settings.modified.resetTip", "Reset to default (default: {0})", "Auf Standard zurücksetzen (Standard: {0})"),
+        ("settings.modified.emptyValue", "Empty", "Leer"),
+        ("settings.modified.on", "On", "Ein"),
+        ("settings.modified.off", "Off", "Aus"),
     ];
 }

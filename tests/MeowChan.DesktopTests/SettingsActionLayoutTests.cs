@@ -112,13 +112,11 @@ public sealed class SettingsActionLayoutTests
     });
 
     [Theory]
-    // At 800 the navigation is above the form. At 820 it moves beside it,
-    // leaving less than 700 DIP for the fields again.
-    [InlineData(740, false)]
+    [InlineData(550, false)]
     [InlineData(800, true)]
-    [InlineData(820, false)]
+    [InlineData(960, true)]
     [InlineData(1380, true)]
-    public void FolderPickersShareTheSamePathAndActionLayout(double width, bool inline) => BooruComponentDispatcher.Run(() =>
+    public void FolderPickersShareTheValueColumnAndKeepTheirActionsBelowThePath(double width, bool inline) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -137,17 +135,22 @@ public sealed class SettingsActionLayoutTests
             Rect downloadsRow = Box("DownloadPathRow");
             Rect downloadsPath = Box("DownloadPathInput");
             Rect downloadsActions = Box("DownloadPathActions");
-            Rect downloadsBrowse = Box("BrowseButton");
+            Rect downloadsLabel = Box("DownloadPathFieldLabel");
+            AssertAligned(downloadsRow.Right, downloadsPath.Right);
+            AssertAligned(downloadsRow.Right, downloadsActions.Right);
+            AssertAligned(WorkspaceTokens.Space(8), downloadsActions.Top - downloadsPath.Bottom);
             if (inline)
             {
-                AssertAligned(WorkspaceTokens.Space(8), downloadsActions.Left - downloadsPath.Right);
-                AssertAligned(downloadsPath.Center.Y, downloadsActions.Center.Y);
+                AssertAligned(280, downloadsRow.Width);
+                Assert.True(downloadsLabel.Right < downloadsRow.Left);
+                Assert.InRange(downloadsLabel.Center.Y, downloadsRow.Top, downloadsRow.Bottom);
             }
-            else AssertAligned(WorkspaceTokens.Space(8), downloadsActions.Top - downloadsPath.Bottom);
+            else
+                Assert.True(downloadsLabel.Bottom < downloadsRow.Top);
             Button manage = editor.FindControl<Button>("ManageDownloadStorageButton")!;
             Assert.True(manage.IsEffectivelyVisible);
             Rect manageBounds = Box(manage.Name!);
-            AssertAligned(downloadsRow.Left, manageBounds.Left);
+            Assert.True(manageBounds.Left <= downloadsRow.Left);
             Assert.True(manageBounds.Right < downloadsRow.Right);
             IconLabel manageLabel = Assert.Single(manage.GetVisualDescendants().OfType<IconLabel>());
             double contentCenter = manageLabel.TranslatePoint(default, window)!.Value.X + manageLabel.Bounds.Width / 2;
@@ -157,25 +160,25 @@ public sealed class SettingsActionLayoutTests
             editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
             ContextGestures.Settle(window);
             TextBox frames = editor.FindControl<TextBox>("GalleryFrameDirectoryInput")!;
-            Expander gallery = frames.GetLogicalAncestors().OfType<Expander>().First();
-            Assert.False(gallery.IsExpanded);
-            gallery.IsExpanded = true;
-            ContextGestures.Settle(window);
+            Rect framesRow = Box("GalleryFrameDirectoryRow");
             Rect framesPath = Box("GalleryFrameDirectoryInput");
             Rect framesActions = Box("GalleryFrameDirectoryActions");
             Rect framesBrowse = Box("GalleryFrameDirectoryBrowseButton");
-            Rect framesReset = Box("GalleryFrameDirectoryResetButton");
-            AssertAligned(downloadsPath.Left, framesPath.Left);
-            AssertAligned(downloadsBrowse.Width, framesBrowse.Width);
-            if (inline) AssertAligned(WorkspaceTokens.Space(8), framesActions.Left - framesPath.Right);
-            else AssertAligned(downloadsPath.Right, framesPath.Right);
-            AssertAligned(downloadsActions.Right, framesActions.Right);
+            AssertAligned(downloadsRow.Left, framesRow.Left);
+            AssertAligned(downloadsRow.Right, framesRow.Right);
+            AssertAligned(framesRow.Right, framesPath.Right);
             AssertAligned(framesActions.Left, framesBrowse.Left);
-            AssertAligned(framesActions.Right, framesReset.Right);
-            AssertAligned(framesReset.Height, framesReset.Width);
-            Assert.Equal("rotate-ccw", IconButtons.KeyOf(editor.FindControl<Button>("GalleryFrameDirectoryResetButton")!));
-            if (inline) AssertAligned(framesPath.Center.Y, framesActions.Center.Y);
-            else AssertAligned(WorkspaceTokens.Space(8), framesActions.Top - framesPath.Bottom);
+            AssertAligned(framesActions.Right, framesBrowse.Right);
+            AssertAligned(WorkspaceTokens.Space(8), framesActions.Top - framesPath.Bottom);
+            Button reset = Assert.Single(Assert.IsType<DockPanel>(frames.Parent).Children.OfType<Button>());
+            Assert.Equal("rotate-ccw", IconButtons.KeyOf(reset));
+            Assert.True(reset.IsEffectivelyVisible);
+            reset.BringIntoView();
+            ContextGestures.Settle(window);
+            ContextGestures.Click(reset);
+            ContextGestures.Settle(window);
+            Assert.Equal(new Config().GalleryFrameDirectory, editor.GalleryFrameDirectory);
+            Assert.False(reset.IsVisible);
         }
         finally { window.Close(); }
 
@@ -193,7 +196,7 @@ public sealed class SettingsActionLayoutTests
     [InlineData(960)]
     [InlineData(1380)]
     [InlineData(1920)]
-    public void NumberFieldIsCompactAndStartsAtItsLabel(double width) => BooruComponentDispatcher.Run(() =>
+    public void NumberFieldIsCompactAndEndsAtTheValueColumn(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -211,8 +214,8 @@ public sealed class SettingsActionLayoutTests
                 button => button.Name == "PART_IncreaseButton");
             Assert.Equal(120d, number.Bounds.Width, precision: 1);
             Grid row = number.GetLogicalAncestors().OfType<Grid>().First(grid => grid.Classes.Contains("settings-row"));
-            double expected = width < 1380 ? Left(label) : Right(row) - 340;
-            Assert.InRange(Left(number) - expected, -1, 1);
+            Assert.InRange(Right(number) - Right(row), -1, 1);
+            Assert.True(Right(label) < Left(number));
             Assert.InRange(Right(spinner), Left(number), Right(number) + 1);
 
             editor.SelectCategory("settings.downloads");

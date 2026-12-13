@@ -40,10 +40,12 @@ public sealed class SettingsUiH5Tests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
+            // Collapsed content can remain in the logical tree without an arranged rectangle.
+            Grid[] rows = editor.GetVisualDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
+            double currentFormWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
             Assert.NotEmpty(rows);
-            Assert.All(rows, row => AssertCompactRow(row, row.Bounds.Width >= 760));
+            Assert.All(rows, row => AssertCompactRow(row, currentFormWidth >= 560));
 
             Button colors = editor.FindControl<Button>("ThemeColorsButton")!;
             Button create = editor.FindControl<Button>("CreateThemeButton")!;
@@ -54,8 +56,10 @@ public sealed class SettingsUiH5Tests
 
             Rect colorsBox = Box(colors, window), createBox = Box(create, window), importBox = Box(import, window);
             Assert.Equal(colorsBox.Left, createBox.Left, precision: 1);
-            Assert.Equal(createBox.Top, importBox.Top, precision: 1);
-            Assert.Equal(8d, importBox.Left - createBox.Right, precision: 1);
+            Assert.Equal(colorsBox.Right, createBox.Right, precision: 1);
+            Assert.Equal(createBox.Left, importBox.Left, precision: 1);
+            Assert.Equal(createBox.Right, importBox.Right, precision: 1);
+            Assert.Equal(8d, importBox.Top - createBox.Bottom, precision: 1);
 
             // Import label is fully inside the button (no wrap).
             TextBlock importLabel = Assert.Single(import.GetVisualDescendants().OfType<TextBlock>(),
@@ -79,12 +83,8 @@ public sealed class SettingsUiH5Tests
                 ContextGestures.Settle(window);
                 foreach (Grid row in controls.OfType<Grid>().Where(row => row.Classes.Contains("settings-row")))
                 {
-                    bool pairedText = row.Children[1].GetLogicalDescendants().OfType<TextBox>()
-                        .Any(text => text.Parent is Grid pair && !pair.Classes.Contains("settings-row") && pair.ColumnDefinitions.Count > 1);
-                    double indentation = row.GetLogicalAncestors().OfType<Border>().Where(border => border.Classes.Contains("settings-conditional"))
-                        .Sum(border => border.Margin.Left + border.Padding.Left);
                     double formWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
-                    AssertCompactRow(row, !pairedText && formWidth - indentation >= 760);
+                    AssertCompactRow(row, formWidth >= 560);
                     checkedRows.Add(row);
                 }
             }
@@ -106,32 +106,36 @@ public sealed class SettingsUiH5Tests
     {
         Assert.Equal(2, row.ColumnDefinitions.Count);
         Assert.True(row.ColumnDefinitions[0].Width.IsStar);
-        Assert.Equal(inline ? 340 : 0, row.ColumnDefinitions[1].Width.Value);
+        Assert.Equal(inline ? 280 : 0, row.ColumnDefinitions[1].Width.Value);
         Assert.Equal(inline ? 24 : 0, row.ColumnSpacing);
-        Assert.Equal(2, row.RowDefinitions.Count);
+        Assert.Equal(row.Children.Count > 2 ? 3 : 2, row.RowDefinitions.Count);
         Assert.All(row.RowDefinitions, definition => Assert.True(definition.Height.IsAuto));
         Control input = row.Children[1];
         Assert.Equal(inline ? 1 : 0, Grid.GetColumn(input));
         Assert.Equal(inline ? 0 : 1, Grid.GetRow(input));
         Assert.Equal(inline ? 0 : 8, row.RowSpacing);
         Assert.All(input.GetSelfAndLogicalDescendants().OfType<Control>().Where(control => control is ComboBox or TextBox),
-            control => Assert.InRange(control.MaxWidth, 0, inline ? 340 : 400));
+            control => Assert.InRange(control.MaxWidth, 0, inline ? 280 : 400));
         if (row.IsEffectivelyVisible && row.Bounds.Width > 0)
         {
             Control label = row.Children[0];
             Point labelStart = label.TranslatePoint(default, row)!.Value;
             Point inputStart = input.TranslatePoint(default, row)!.Value;
             if (inline)
-                Assert.InRange(inputStart.X - (labelStart.X + label.Bounds.Width), 23, 25);
+            {
+                Assert.InRange(inputStart.X - (labelStart.X + label.Bounds.Width), 23, 281);
+                Assert.InRange(labelStart.Y + label.Bounds.Height / 2 - inputStart.Y - input.Bounds.Height / 2, -1, 1);
+                Assert.InRange(inputStart.X + input.Bounds.Width, row.Bounds.Width - 1, row.Bounds.Width + 1);
+            }
             else
                 Assert.InRange(inputStart.Y - (labelStart.Y + label.Bounds.Height), 7, 9);
         }
     }
 
     [Theory]
-    [InlineData(759, false)]
-    [InlineData(760, true)]
-    [InlineData(761, true)]
+    [InlineData(559, false)]
+    [InlineData(560, true)]
+    [InlineData(561, true)]
     public void RowsUseTheAvailableWidthAndKeepBothRealRows(double width, bool inline)
     {
         Border border = SettingsRowFactory.Create([new TextBlock { Text = "Label" }], new ToggleSwitch());
@@ -139,7 +143,7 @@ public sealed class SettingsUiH5Tests
         var layout = new SettingsRowFactory.Layout(row);
         layout.Apply(width);
         AssertCompactRow(row, inline);
-        layout.Apply(inline ? 759 : 760);
+        layout.Apply(inline ? 559 : 560);
         AssertCompactRow(row, !inline);
         layout.Apply(width);
         AssertCompactRow(row, inline);
@@ -187,17 +191,16 @@ public sealed class SettingsUiH5Tests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
+            // Collapsed content can remain in the logical tree without an arranged rectangle.
+            Grid[] rows = editor.GetVisualDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
+            double currentFormWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
             Assert.NotEmpty(rows);
-            Assert.All(rows, row => AssertCompactRow(row, row.Bounds.Width >= 760));
+            Assert.All(rows, row => AssertCompactRow(row, currentFormWidth >= 560));
 
             // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
             TextBlock windowMaterialHeading = editor.FindControl<TextBlock>("SettingsWindowMaterialEffectsHeading")!;
-            Expander material = windowMaterialHeading.GetLogicalAncestors().OfType<Expander>().First();
-            Assert.False(material.IsExpanded);
-            material.IsExpanded = true;
-            ContextGestures.Settle(window);
+            Assert.Empty(windowMaterialHeading.GetLogicalAncestors().OfType<Expander>());
             Assert.True(windowMaterialHeading.IsEffectivelyVisible);
             Assert.Equal(editor.WindowMaterialEffectsLabel, windowMaterialHeading.Text);
             TextBlock galleryPlaybackHeading = editor.FindControl<TextBlock>("SettingsGalleryPlaybackHeading")!;
@@ -231,7 +234,7 @@ public sealed class SettingsUiH5Tests
             Assert.Equal(Texts.T("theme.colors.picker.percent", 65), opacityDisplay.Text);
 
             Slider backdropSlider = editor.FindControl<Slider>("ViewerBackdropIntensityPercentInput")!;
-            Grid backdropGrid = Assert.IsType<Grid>(backdropSlider.Parent);
+            Grid backdropGrid = backdropSlider.FindLogicalAncestorOfType<Grid>()!;
             TextBlock backdropDisplay = Assert.Single(backdropGrid.Children.OfType<TextBlock>());
             Assert.Contains("tnum", backdropDisplay.Classes);
         }

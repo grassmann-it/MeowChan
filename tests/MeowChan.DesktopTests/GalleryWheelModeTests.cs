@@ -448,7 +448,7 @@ public sealed class GalleryWheelModeTests : IDisposable
             e => (string?)e.Attribute(x + "Name") == "GalleryBackgroundInput");
         System.Xml.Linq.XElement adjacentRow = adjacentChoice.Ancestors().First(a => a.Name.LocalName == "Grid"
             && ((string?)a.Attribute("Classes"))?.Contains("settings-row") == true);
-        Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
+        Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
         foreach (string layout in new[] { "ColumnDefinitions", "RowDefinitions", "ColumnSpacing" })
             Assert.Equal(adjacentRow.Attribute(layout)!.Value, row.Attribute(layout)!.Value);
         Assert.Equal("settings-divider", (string?)row.Parent!.Attribute("Classes"));

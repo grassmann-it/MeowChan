@@ -2,15 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.LogicalTree;
-using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using Avalonia.VisualTree;
@@ -21,13 +17,32 @@ namespace MeowChan;
 
 public partial class SettingsEditor
 {
-    private sealed record TopicHeading(TextBlock Label);
-    private sealed record SettingsTopic(string Id, string Category, TextBlock Summary, GroupSlot? Draft);
-    private readonly Dictionary<Expander, SettingsTopic> _settingsTopics = new();
+    private readonly List<Expander> _settingsDisclosures = new();
+    private readonly List<GroupSlot> _topicDrafts = new();
     private readonly HashSet<string> _enteredSettingsSections = new(StringComparer.Ordinal);
 
     public bool MarketplaceSettingsAvailable => _marketplaceEnabled;
+    public string BackgroundTopicLabel => Texts.T("settings.topic.background");
+    public string BoardsTopicLabel => Texts.T("settings.topic.boards");
+    public string BooruTopicLabel => Texts.T("settings.topic.booru");
+    public string BooruToolsTopicLabel => Texts.T("settings.topic.booruTools");
+    public string DanbooruTopicLabel => Texts.T("settings.topic.danbooru");
+    public string DestinationTopicLabel => Texts.T("settings.topic.destination");
+    public string GalleryTopicLabel => Texts.T("settings.topic.gallery");
+    public string GeneralTopicLabel => Texts.T("settings.topic.general");
+    public string HeaderTopicLabel => Texts.T("settings.topic.header");
+    public string HistoryTopicLabel => Texts.T("settings.topic.history");
+    public string RetryTopicLabel => Texts.T("settings.topic.retry");
+    public string SessionTopicLabel => Texts.T("settings.topic.session");
+    public string ToastsTopicLabel => Texts.T("settings.topic.toasts");
+    public string TypographyTopicLabel => Texts.T("settings.topic.typography");
+    public string VideoTopicLabel => Texts.T("settings.topic.video");
+    public string VideoPlaybackTopicLabel => Texts.T("settings.topic.videoPlayback");
+    public string WindowOptionsTopicLabel => Texts.T("settings.topic.windowOptions");
     public string MotionTopicLabel => Texts.T("settings.topic.motion");
+    public string ShowMoreSettingsLabel => Texts.T("settings.disclosure.more");
+    public string ShowLessSettingsLabel => Texts.T("settings.disclosure.less");
+    public string MascotModeShortHint => Texts.T("settings.topic.mascotMode");
     public string MascotIndividualLabel => Texts.T("settings.topic.individual");
     public string MascotTrayLabel => Texts.T("settings.topic.tray");
     public string MascotLicenseShortHint => Texts.T("settings.topic.license");
@@ -50,126 +65,65 @@ public partial class SettingsEditor
 
     private void InitializeSettingsTopics()
     {
-        foreach ((string category, Control page) in CategoryPages(includeUnavailable: true))
-            RegisterSettingsTopics(category, page);
-        ConfigureMascotHelp();
-        ResetTopicBaselines();
-        RefreshTopicSummaries();
-        PropertyChanged += OnTopicDraftChanged;
-    }
-
-    private void RegisterSettingsTopics(string category, Control page)
-    {
-        foreach (Expander group in SettingsControls(page).OfType<Expander>())
+        foreach (Expander group in SettingsFormControls().OfType<Expander>()
+            .Union((_groupSlots ?? []).Select(slot => slot.Expander))
+            .Where(group => group.Classes.Contains("settings-disclosure")))
         {
-            if (group.Tag is not string id || !id.StartsWith("settings.topic.", StringComparison.Ordinal)
-                || _settingsTopics.ContainsKey(group)) continue;
-            var summary = new TextBlock { Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            var registration = new SettingsTopic(id, category, summary, CreateSlot(group, id));
-            _settingsTopics.Add(group, registration);
-            if (group.Content is Panel body && body.Children.FirstOrDefault() is TextBlock heading
-                && heading.Classes.Contains("settings-subheading"))
-            {
-                body.Children.RemoveAt(0);
-                heading.DataContext = this;
-                group.Header = new TopicHeading(heading);
-            }
-            else if (group.Header == null && !group.IsSet(HeaderedContentControl.HeaderProperty))
-                group.Header = Texts.T(id);
-
-            group.HeaderTemplate = new FuncDataTemplate<object>((title, _) =>
-            {
-                var label = new TextBlock
-                {
-                    FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                // A header template can be instantiated again while the old presenter still owns its label.
-                if (title is TopicHeading boundHeading)
-                    label.Bind(TextBlock.TextProperty, boundHeading.Label.GetObservable(TextBlock.TextProperty));
-                else
-                    label.Text = title as string;
-                var value = new TextBlock { Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-                value.Bind(TextBlock.TextProperty, summary.GetObservable(TextBlock.TextProperty));
-                var header = new Grid { FlowDirection = FlowDirection.LeftToRight,
-                    ColumnDefinitions = new ColumnDefinitions("*,0"), RowDefinitions = new RowDefinitions("Auto,Auto"),
-                    Children = { label, value } };
-                Grid.SetRow(value, 1);
-                header.SizeChanged += (_, e) =>
-                {
-                    bool inline = e.NewSize.Width >= SettingsRowFactory.Layout.InlineFrom - 24;
-                    header.ColumnDefinitions[1].Width = new GridLength(inline ? 340 : 0);
-                    header.ColumnSpacing = inline ? 24 : 0;
-                    header.RowSpacing = inline ? 0 : 4;
-                    Grid.SetColumn(value, inline ? 1 : 0);
-                    Grid.SetRow(value, inline ? 0 : 1);
-                };
-                return header;
-            });
+            _settingsDisclosures.Add(group);
             group.AddHandler(KeyDownEvent, OnTopicKeyDown, RoutingStrategies.Tunnel);
             group.Collapsed += OnTopicCollapsed;
-            _searchGroups.SetBase(group, group.IsExpanded);
+            if (group.Tag is string id && group != SettingsDownloadsPerformanceGroup && group != SettingsBackgroundPolicyGroup
+                && CreateSlot(group, id) is { } draft)
+                _topicDrafts.Add(draft);
         }
+        ConfigureSettingsHelp();
+        ResetTopicBaselines();
     }
 
     private void EndSettingsTopics()
     {
-        PropertyChanged -= OnTopicDraftChanged;
-        foreach (Expander group in _settingsTopics.Keys)
+        foreach (Expander group in _settingsDisclosures)
         {
             group.RemoveHandler(KeyDownEvent, OnTopicKeyDown);
             group.Collapsed -= OnTopicCollapsed;
         }
-        _settingsTopics.Clear();
+        _settingsDisclosures.Clear();
+        _topicDrafts.Clear();
     }
 
-    private static string TopicTitle(Expander group, SettingsTopic topic) => group.Header is TopicHeading heading ? heading.Label.Text ?? Texts.T(topic.Id) : group.Header as string ?? Texts.T(topic.Id);
-
-    private void OnTopicDraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or nameof(SelectedTheme)
-            or nameof(SelectedMascotMode) or nameof(SelectedWindowMaterial)) RefreshTopicSummaries();
-    }
-
-    private void RefreshTopicLanguage()
-    {
-        Raise([nameof(MotionTopicLabel), nameof(MascotIndividualLabel), nameof(MascotTrayLabel),
-            nameof(MascotLicenseShortHint), nameof(MascotPicturesShortHint)]);
-        foreach ((Expander group, SettingsTopic topic) in _settingsTopics)
-            if (group.Header is string && Texts.T(topic.Id) is { } title && title != topic.Id)
-                group.Header = title;
-        RefreshTopicSummaries();
-    }
-
-    private void RefreshTopicSummaries()
-    {
-        foreach ((Expander group, SettingsTopic topic) in _settingsTopics)
-        {
-            string? lead = topic.Id switch
-            {
-                "settings.topic.general" => string.Join(" / ", new[] { SelectedWorkspaceMode?.Label, SelectedLanguage?.Code?.ToUpperInvariant() }.OfType<string>()),
-                "settings.topic.appearance" => SelectedTheme?.Label,
-                "settings.topic.mascot" => SelectedMascotMode?.Label,
-                "settings.topic.windowMaterial" => SelectedWindowMaterial?.Content as string,
-                "settings.topic.footer" when _footerEditor != null => Texts.T("settings.topic.visible", _footerEditor.ShownNumbering.Count),
-                _ => null
-            };
-            bool error = topic.Draft is { } draft && HasGroupError(draft);
-            int changes = lead == null && !error ? _modifiedRows.Count(row => row.IsModified
-                && row.Category == topic.Category && group.IsLogicalAncestorOf(row.Row)) : 0;
-            string summary = error ? Texts.T("status.error") : lead ?? (changes > 0
-                ? Texts.T("workview.collapsedChanged", changes) : Texts.T("theme.colors.state.default"));
-            topic.Summary.Text = summary;
-            AutomationProperties.SetName(group, TopicTitle(group, topic));
-            AutomationProperties.SetHelpText(group, summary);
-        }
-    }
+    private void RefreshTopicLanguage() =>
+        Raise([
+            nameof(BackgroundTopicLabel),
+            nameof(BoardsTopicLabel),
+            nameof(BooruTopicLabel),
+            nameof(BooruToolsTopicLabel),
+            nameof(DanbooruTopicLabel),
+            nameof(DestinationTopicLabel),
+            nameof(GalleryTopicLabel),
+            nameof(GeneralTopicLabel),
+            nameof(HeaderTopicLabel),
+            nameof(HistoryTopicLabel),
+            nameof(RetryTopicLabel),
+            nameof(SessionTopicLabel),
+            nameof(ToastsTopicLabel),
+            nameof(TypographyTopicLabel),
+            nameof(VideoTopicLabel),
+            nameof(VideoPlaybackTopicLabel),
+            nameof(WindowOptionsTopicLabel),
+            nameof(MotionTopicLabel),
+            nameof(ShowMoreSettingsLabel),
+            nameof(ShowLessSettingsLabel),
+            nameof(MascotModeShortHint),
+            nameof(MascotIndividualLabel),
+            nameof(MascotTrayLabel),
+            nameof(MascotLicenseShortHint),
+            nameof(MascotPicturesShortHint),
+        ]);
 
     private void ResetTopicBaselines()
     {
-        foreach (SettingsTopic topic in _settingsTopics.Values)
+        foreach (GroupSlot slot in _topicDrafts)
         {
-            if (topic.Draft is not { } slot) continue;
             slot.Baseline = slot.Inputs.Select(ValueOf).ToArray();
             slot.LastChanged = 0;
             slot.HadError = HasGroupError(slot);
@@ -178,31 +132,44 @@ public partial class SettingsEditor
 
     private void SweepTopicDrafts()
     {
-        foreach ((Expander group, SettingsTopic topic) in _settingsTopics)
+        foreach (GroupSlot slot in _topicDrafts)
         {
-            if (topic.Draft is not { } slot) continue;
             int changed = ChangedCount(slot);
             bool error = HasGroupError(slot);
             if (SettingsGroupRules.ShouldOpen(slot.LastChanged, changed, slot.HadError, error))
-                OpenSettingsPath(group);
+                OpenSettingsPath(slot.Expander);
             slot.LastChanged = changed;
             slot.HadError = error;
         }
     }
 
-    private void ConfigureMascotHelp()
+    private void ConfigureSettingsHelp()
     {
+        AddHelp(DownloadPathFieldLabel, () => [DestinationScopeHint, DestinationPolicyHint]);
         AddHelp(MascotModeFieldLabel, () => [MascotModeHint, MascotExeHint]);
         AddHelp(MascotLicenseFieldLabel, () => [MascotLicenseHint]);
         AddHelp(MascotPicturesFieldLabel, () => [MascotPicturesHint]);
 
-        static void AddHelp(TextBlock label, Func<IReadOnlyList<string>> details)
+        foreach (Expander group in _settingsDisclosures)
         {
-            if (label.Parent is not StackPanel parent) return;
-            int index = parent.Children.IndexOf(label);
+            if (group.Content is not Panel body || body.Children.FirstOrDefault() is not Grid intro
+                || !intro.Classes.Contains("settings-expander-actions")) continue;
+            if (intro.Children.OfType<TextBlock>().FirstOrDefault(block => block.Classes.Contains("workspace-help")) is not { } text)
+                continue;
+            text.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
+            text.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
+            AddHelp(text, () => [text.Text ?? string.Empty], () => group.Header as string ?? string.Empty);
+        }
+
+        static void AddHelp(TextBlock label, Func<IReadOnlyList<string>> details, Func<string>? title = null)
+        {
+            Control labelPart = label.Parent is DockPanel marker ? marker : label;
+            if (labelPart.Parent is not Panel parent) return;
+            int index = parent.Children.IndexOf(labelPart);
+            using var context = labelPart.SetValue(DataContextProperty, labelPart.DataContext, Avalonia.Data.BindingPriority.Style);
             parent.Children.RemoveAt(index);
-            var help = new HelpButton { Source = () => new HelpContent(label.Text ?? string.Empty, details(), []) };
-            parent.Children.Insert(index, new LabelHelpPanel { Spacing = 8, Children = { label, help } });
+            var help = new HelpButton { Source = () => new HelpContent(title?.Invoke() ?? label.Text ?? string.Empty, details(), []) };
+            parent.Children.Insert(index, new LabelHelpPanel { Spacing = 8, Children = { labelPart, help } });
         }
     }
 

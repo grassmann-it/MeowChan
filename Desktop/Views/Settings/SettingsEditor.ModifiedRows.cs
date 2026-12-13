@@ -30,10 +30,7 @@ public partial class SettingsEditor
         public required DefaultSetting Setting;
         public required Control Input;
         public required Control Row;
-        public required StackPanel LabelHost;
-        public required bool InsertAfterFieldLabel;
-        public StackPanel? Badge;
-        public TextBlock? BadgeText;
+        public Border? Dot;
         public Button? ResetButton;
         public bool IsModified;
         public required bool FeatureEnabled;
@@ -61,6 +58,7 @@ public partial class SettingsEditor
 
     private readonly List<ModifiedRowSlot> _modifiedRows = new();
     private readonly Dictionary<Control, ModifiedRowSlot[]> _modifiedRowsByContainer = new();
+    private readonly Dictionary<TextBlock, Border> _modifiedDots = new();
     private readonly Dictionary<Control, IDisposable> _modifiedFilterHidden = new();
     private readonly List<(Control Control, EventHandler<AvaloniaPropertyChangedEventArgs> Handler)> _modifiedInputSubscriptions = new();
     private ToggleButton? _modifiedOnlyToggle;
@@ -76,7 +74,7 @@ public partial class SettingsEditor
     private readonly record struct IndexedInputMeta(string Category, Control Input, Border? DividerRow, StackPanel? WideRow, bool FeatureEnabled);
 
     private void CollectModifiedRowInputs(string category, ILogical node, Border? dividerRow, StackPanel? wideRow, bool underLocalTagger, bool underMarketplace,
-        Dictionary<string, IndexedInputMeta> inputsByName, Dictionary<Border, StackPanel> dividerLabelHosts)
+        Dictionary<string, IndexedInputMeta> inputsByName, Dictionary<Border, Control> dividerLabelHosts)
     {
         if (node is Control control)
         {
@@ -85,13 +83,10 @@ public partial class SettingsEditor
             if (ReferenceEquals(control, MarketplaceSettingsRow)) underMarketplace = true;
             if (control is Border border && border.Classes.Contains(SettingsRowFactory.DividerClass))
                 dividerRow = border;
-            else if (control is StackPanel panel)
-            {
-                if (dividerRow != null && panel.Classes.Contains(SettingsRowFactory.LabelClass))
-                    dividerLabelHosts.TryAdd(dividerRow, panel);
-                if (panel.Classes.Contains("settings-wide"))
-                    wideRow = panel;
-            }
+            else if (dividerRow != null && control.Classes.Contains(SettingsRowFactory.LabelClass))
+                dividerLabelHosts.TryAdd(dividerRow, control);
+            else if (control is StackPanel panel && panel.Classes.Contains("settings-wide"))
+                wideRow = panel;
             if (!string.IsNullOrEmpty(control.Name) && IsSettingInput(control))
             {
                 bool featureEnabled = (_localTaggerEnabled || !underLocalTagger) && (_marketplaceEnabled || !underMarketplace);
@@ -105,7 +100,7 @@ public partial class SettingsEditor
     private void InitializeModifiedRows()
     {
         Dictionary<string, IndexedInputMeta> inputsByName = new(StringComparer.Ordinal);
-        Dictionary<Border, StackPanel> dividerLabelHosts = new();
+        Dictionary<Border, Control> dividerLabelHosts = new();
         foreach ((string id, Control page) in CategoryPages())
         {
             if (id == "settings.workviews" || page is ShortcutEditor) continue;
@@ -116,8 +111,7 @@ public partial class SettingsEditor
         {
             if (!inputsByName.TryGetValue(setting.Input, out IndexedInputMeta meta)) continue;
             Control? row = meta.DividerRow;
-            StackPanel? labelHost = null;
-            bool insertAfterFieldLabel = false;
+            Control? labelHost = null;
             if (meta.DividerRow != null)
             {
                 dividerLabelHosts.TryGetValue(meta.DividerRow, out labelHost);
@@ -126,7 +120,6 @@ public partial class SettingsEditor
             {
                 row = wideRow;
                 labelHost = wideRow;
-                insertAfterFieldLabel = true;
             }
             if (row == null || labelHost == null) continue;
             var slot = new ModifiedRowSlot
@@ -134,11 +127,10 @@ public partial class SettingsEditor
                 Setting = setting,
                 Input = meta.Input,
                 Row = row,
-                LabelHost = labelHost,
-                InsertAfterFieldLabel = insertAfterFieldLabel,
                 Category = meta.Category,
                 FeatureEnabled = meta.FeatureEnabled
             };
+            AttachModifiedControls(slot, labelHost);
             _modifiedRows.Add(slot);
         }
 
@@ -260,21 +252,18 @@ public partial class SettingsEditor
             slot.IsModified = modified;
             if (modified && slot.FeatureEnabled)
                 count++;
-            if (modified)
+            if (slot.ResetButton != null)
             {
-                EnsureModifiedBadge(slot);
-                slot.Badge!.IsVisible = true;
-                if (slot.ResetButton != null) slot.ResetButton.IsEnabled = IsEditable;
-            }
-            else if (slot.Badge != null)
-            {
-                slot.Badge.IsVisible = false;
+                slot.ResetButton.IsVisible = modified;
+                slot.ResetButton.IsEnabled = IsEditable;
             }
         }
+        foreach (var slots in _modifiedRowsByContainer.Values)
+            foreach (var label in slots.Where(slot => slot.Dot != null).GroupBy(slot => slot.Dot!))
+                label.Key.IsVisible = label.Any(slot => slot.IsModified);
         if (HasModifiedShortcuts())
             count += ShortcutsEditor.Session.CustomCount + (ShortcutsEditor.Draft.SingleKeyShortcuts ? 0 : 1);
         _modifiedCount = count;
-        RefreshTopicSummaries();
         UpdateModifiedTogglePresentation();
         if (_modifiedFilterActive)
             ApplyModifiedFilter();
@@ -283,82 +272,82 @@ public partial class SettingsEditor
     private bool HasModifiedShortcuts() =>
         ShortcutsEditor.Session.CustomCount > 0 || !ShortcutsEditor.Draft.SingleKeyShortcuts;
 
-    private void EnsureModifiedBadge(ModifiedRowSlot slot)
+    private void AttachModifiedControls(ModifiedRowSlot slot, Control labelHost)
     {
-        if (slot.Badge != null) return;
-        var statusText = new TextBlock
+        TextBlock? label = (AutomationProperties.GetLabeledBy(slot.Input) as TextBlock)
+            ?? labelHost.GetSelfAndLogicalDescendants().OfType<TextBlock>()
+                .FirstOrDefault(block => block.Classes.Contains("workspace-field-label"));
+        if (label != null && !_modifiedDots.TryGetValue(label, out slot.Dot) && label.Parent is Panel labels)
         {
-            Name = "SettingModifiedStatus",
-            Classes = { "workspace-meta" },
-            Text = Texts.T("settings.modified.badge"),
-            VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap
-        };
-        var resetButton = new Button
+            var dot = new Border
+            {
+                Name = "SettingModifiedDot", Classes = { "settings-modified-dot" },
+                Width = 5, Height = 5, CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false,
+                VerticalAlignment = VerticalAlignment.Center, IsVisible = false
+            };
+            DockPanel.SetDock(dot, Dock.Left);
+            var marker = new DockPanel { Classes = { "settings-label" } };
+            PlaceAround(labels, label, marker, dot);
+            slot.Dot = dot;
+            _modifiedDots.Add(label, dot);
+        }
+
+        if (slot.Input.Parent is not Panel parent) return;
+        var reset = new Button
         {
-            Name = "SettingModifiedResetButton",
-            Classes = { "subtle" },
-            Content = Texts.T("settings.modified.reset"),
-            IsEnabled = IsEditable,
-            VerticalAlignment = VerticalAlignment.Center
+            Name = "SettingModifiedResetButton", Classes = { "settings-reset-icon" },
+            Width = 28, Height = 28, MinHeight = 28, Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center, IsVisible = false
         };
-        CommandBindings.EnsureIconBeforeText(resetButton, "rotate-ccw");
-        ApplyModifiedResetAccessibility(slot, resetButton);
-        resetButton.Click += (_, _) =>
+        IconButtons.Apply(reset, "rotate-ccw", string.Empty);
+        ApplyModifiedResetAccessibility(slot, reset);
+        reset.Click += (_, _) =>
         {
             if (_isClosed || !IsEditable) return;
+            if (reset.IsKeyboardFocusWithin) slot.Input.Focus();
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             slot.Setting.Apply(ResetDefaults.Values);
             ShowDraftResetStatus();
         };
-        var badge = new StackPanel
+        DockPanel.SetDock(reset, Dock.Left);
+        bool compact = slot.Input is ToggleSwitch or NumericUpDown or CheckBox or RadioButton;
+        var value = new DockPanel
         {
-            Name = "SettingModifiedBadge",
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { statusText, resetButton }
+            Classes = { "settings-reset-value" },
+            HorizontalAlignment = compact ? HorizontalAlignment.Right : slot.Input.HorizontalAlignment,
+            VerticalAlignment = slot.Input.VerticalAlignment
         };
-        if (slot.InsertAfterFieldLabel)
+        if (compact) value.Classes.Add("settings-compact-value");
+        PlaceAround(parent, slot.Input, value, reset);
+        slot.ResetButton = reset;
+
+        static void PlaceAround(Panel parent, Control child, DockPanel wrapper, Control adornment)
         {
-            int labelIndex = -1;
-            for (int index = 0; index < slot.LabelHost.Children.Count; index++)
-            {
-                if (slot.LabelHost.Children[index] is TextBlock block && block.Classes.Contains("workspace-field-label"))
-                {
-                    labelIndex = index;
-                    break;
-                }
-            }
-            if (labelIndex >= 0) slot.LabelHost.Children.Insert(labelIndex + 1, badge);
-            else slot.LabelHost.Children.Add(badge);
+            int index = parent.Children.IndexOf(child);
+            Grid.SetRow(wrapper, Grid.GetRow(child));
+            Grid.SetColumn(wrapper, Grid.GetColumn(child));
+            Grid.SetRowSpan(wrapper, Grid.GetRowSpan(child));
+            Grid.SetColumnSpan(wrapper, Grid.GetColumnSpan(child));
+            using var context = child.SetValue(DataContextProperty, child.DataContext, BindingPriority.Style);
+            parent.Children.RemoveAt(index);
+            wrapper.Children.Add(adornment);
+            wrapper.Children.Add(child);
+            parent.Children.Insert(index, wrapper);
         }
-        else
-        {
-            slot.LabelHost.Children.Add(badge);
-        }
-        slot.Badge = badge;
-        slot.BadgeText = statusText;
-        slot.ResetButton = resetButton;
     }
 
-    private static void ApplyModifiedResetAccessibility(ModifiedRowSlot slot, Button resetButton)
+    private void ApplyModifiedResetAccessibility(ModifiedRowSlot slot, Button resetButton)
     {
-        string rowLabel = RowLabelOf(slot);
-        string resetName = Texts.T("settings.reset.section", rowLabel);
+        string? rowLabel = AutomationProperties.GetName(slot.Input);
+        if (string.IsNullOrWhiteSpace(rowLabel))
+            rowLabel = (AutomationProperties.GetLabeledBy(slot.Input) as TextBlock)?.Text
+                ?? SettingsFieldId.FromInputName(slot.Setting.Input) ?? slot.Setting.Input;
         AutomationProperties.SetAutomationId(resetButton, "SettingModifiedResetButton:" + slot.Setting.Input);
-        AutomationProperties.SetName(resetButton, resetName);
-        ToolTip.SetTip(resetButton, resetName);
-    }
-
-    private static string RowLabelOf(ModifiedRowSlot slot)
-    {
-        string? name = AutomationProperties.GetName(slot.Input);
-        if (!string.IsNullOrWhiteSpace(name)) return name;
-        TextBlock? fieldLabel = slot.LabelHost.GetSelfAndLogicalDescendants().OfType<TextBlock>()
-            .FirstOrDefault(block => block.Classes.Contains("workspace-field-label") && !string.IsNullOrWhiteSpace(block.Text));
-        if (fieldLabel != null) return fieldLabel.Text!;
-        return SettingsFieldId.FromInputName(slot.Setting.Input) ?? slot.Setting.Input;
+        AutomationProperties.SetName(resetButton, Texts.T("settings.reset.section", rowLabel));
+        string value = slot.Setting.DefaultLabel(ResetDefaults.Values);
+        ToolTip.SetTip(resetButton, Texts.T("settings.modified.resetTip",
+            string.IsNullOrEmpty(value) ? Texts.T("settings.modified.emptyValue") : value));
     }
 
     private static bool MatchesModifiedFilter(Control row, ModifiedRowSlot[] slots) =>
@@ -402,7 +391,6 @@ public partial class SettingsEditor
         if (_isClosed) return;
         UpdateModifiedTogglePresentation();
         RefreshModifiedFilter();
-        RefreshTopicSummaries();
     }
 
     private void RefreshModifiedFilter()
@@ -646,17 +634,9 @@ public partial class SettingsEditor
     private void RefreshModifiedRowsLanguage()
     {
         if (_isClosed) return;
-        string badgeLabel = Texts.T("settings.modified.badge");
-        string resetLabel = Texts.T("settings.modified.reset");
         foreach (ModifiedRowSlot slot in _modifiedRows)
-        {
-            if (slot.BadgeText != null) slot.BadgeText.Text = badgeLabel;
             if (slot.ResetButton != null)
-            {
-                slot.ResetButton.Content = resetLabel;
                 ApplyModifiedResetAccessibility(slot, slot.ResetButton);
-            }
-        }
         _modifiedEmptyState?.Show(Texts.T("settings.modified.empty"));
         UpdateModifiedTogglePresentation();
     }
