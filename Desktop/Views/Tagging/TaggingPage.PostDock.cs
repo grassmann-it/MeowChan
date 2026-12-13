@@ -73,12 +73,12 @@ public sealed partial class TaggingPage
         ClearTaggingPost();
         _taggingPostTarget = target;
         if (dock.Replies.Reader is not { } reader) return;
-        var request = _taggingPostRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         OpenActions.Start(async () =>
         {
+            using var request = _taggingPostRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            CancellationToken token = request.Token;
             try
             {
-                CancellationToken token = request.Token;
                 await Task.Delay(MediaPostRepliesView.FollowDelayMs, token);
                 var (count, body, capture) = await Task.Run(() => reader.SummaryAsync(target.Post, options, token), token);
                 if (token.IsCancellationRequested || _taggingPostTarget != target || _panelRow?.Key != target.Key
@@ -89,15 +89,14 @@ public sealed partial class TaggingPage
                 dock.PresentAutomaticText(panel.UsingAutomaticSections, body, capture);
                 UpdateTaggingPostRead();
             }
-            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                if (!request.IsCancellationRequested) Serilog.Log.Debug(error, "Could not read the tagging sidebar post.");
+                if (!token.IsCancellationRequested) Serilog.Log.Debug(error, "Could not read the tagging sidebar post.");
             }
             finally
             {
                 if (ReferenceEquals(_taggingPostRead, request)) _taggingPostRead = null;
-                request.Dispose();
             }
         }, "tagging.sidebar.postSummary");
     }
