@@ -248,10 +248,10 @@ public sealed class ConfigCorruptionTests
         root[nameof(Config.RecheckTimer)] = 120;
         byte[] edited = Encoding.UTF8.GetBytes(root.ToJsonString());
         File.WriteAllBytes(profile.Primary, edited);
-        string[] names = profile.Names();
-
         using var lease = MeowChan.Persistence.ProfileLease.Acquire(profile.Directory);
         using var admission = lease.Admission.EnterStartupWriter();
+        // Lease protocol files are present before the load, which must leave the directory unchanged.
+        string[] names = profile.Names();
         Config config = Config.LoadConfig(profile.Directory, lease);
 
         Assert.Equal(ProfileOrigin.ExistingValid, config.Origin);

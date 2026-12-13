@@ -1530,7 +1530,6 @@ namespace MeowChan
             set => _language = NormalizeLanguage(value);
         }
 
-        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         internal const int SettingsColumnsWidthDefault = 1560;
         internal const int SettingsColumnsWidthMinimum = 1440;
         internal const int SettingsColumnsWidthMaximum = 2200;
@@ -1541,6 +1540,7 @@ namespace MeowChan
             set => _settingsColumnsWidth = Math.Clamp(value, SettingsColumnsWidthMinimum, SettingsColumnsWidthMaximum);
         }
 
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string WorkspaceMode
         {
             get => _workspaceMode;
@@ -1563,7 +1563,7 @@ namespace MeowChan
                     .Where(pair => pair.Value != null)
                     .ToDictionary(pair => pair.Key, pair => NormalizeProfile(pair.Value), StringComparer.Ordinal);
                 foreach (var (mode, profile) in _deserializedLayoutProfiles)
-                    _layoutProfiles[mode] = profile;
+                    _layoutProfiles[mode] = profile.Clone();
             }
         }
 
@@ -1710,6 +1710,13 @@ namespace MeowChan
             TileHoverDelayMilliseconds = Math.Clamp(TileHoverDelayMilliseconds, TileHoverDelayMillisecondsMinimum, TileHoverDelayMillisecondsMaximum);
             TileHoverMaximumEdgePixels = Math.Clamp(TileHoverMaximumEdgePixels, TileHoverMaximumEdgePixelsMinimum, TileHoverMaximumEdgePixelsMaximum);
             ClampAccentEffectsOnDeserialized();
+
+            // These settings were retired before extension data was introduced.
+            if (UnrecognizedSettings is { } unrecognized)
+                foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
+                    "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorPreviewStartup",
+                    "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
+                    unrecognized.Remove(key);
 
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.

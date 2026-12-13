@@ -97,7 +97,7 @@ public sealed class IoStatsSettingsTests
     }
 
     [Fact]
-    public void ReadingAcceptsEveryMinimumAndMaximumAndRejectsOutsideValues()
+    public void ReadingAcceptsEveryBoundaryAndRepairsOutsideValuesWithoutWritingTheFile()
     {
         foreach ((string property, _, int minimum, int maximum) in Numbers)
         {
@@ -118,9 +118,11 @@ public sealed class IoStatsSettingsTests
             string changed = Regex.Replace(text, "(\"" + property + "\"\\s*:\\s*)\\d+", "${1}" + (maximum + 1));
             Assert.NotEqual(text, changed);
             File.WriteAllText(file, changed);
-            // An out-of-range document is a damaged one, like for every other number: the defaults are used and the file is kept.
-            Assert.NotNull(Config.LoadConfig(outside.Path).LoadWarning);
-            Assert.True(File.Exists(file));
+            Config repaired = Config.LoadConfig(outside.Path);
+            Assert.Null(repaired.LoadWarning);
+            Assert.Equal(maximum, Get(repaired, property));
+            Assert.Equal(changed, File.ReadAllText(file));
+            repaired.Validate();
         }
     }
 
