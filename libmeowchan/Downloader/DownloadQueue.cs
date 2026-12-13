@@ -492,6 +492,12 @@ public partial class DownloadQueue : IAsyncDisposable
                 IThread thread = job.Item.Thread;
                 if (counts.TryGetValue(thread, out DownloadCounts previous))
                 {
+                    if (job.Verification != null)
+                    {
+                        if (job.Replacement != null)
+                            counts[thread] = previous with { Queued = previous.Queued + 1 };
+                        continue;
+                    }
                     counts[thread] = job.IsActive
                         ? previous with { Active = previous.Active + 1 }
                         : previous with { Queued = previous.Queued + 1 };
@@ -1577,8 +1583,15 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!repairNeeded)
             {
                 // Optional: without a durable proof, a file measured in this session may wait for its next full read.
-                if (HasSessionVerifiedOriginal(item, owner, next, prepared.Job, now)) return false;
+                if (HasSessionVerifiedOriginal(item, owner, next, prepared.Job, now))
+                {
+                    if (item.Thread is BaseThread verifiedThread && verifiedThread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath))
+                        verifiedThread.MarkMediaAsDownloaded(item.MediaIdentifier, item.DestinationPath, item.Variant);
+                    return false;
+                }
                 ScheduleCompletedMediaVerification(item, owner, next, prepared.Job);
+                if (item.Thread is BaseThread scheduledThread && scheduledThread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath))
+                    scheduledThread.MarkMediaAsDownloaded(item.MediaIdentifier, item.DestinationPath, item.Variant);
                 return false;
             }
         }

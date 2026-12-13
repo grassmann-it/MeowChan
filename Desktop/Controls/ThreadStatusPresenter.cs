@@ -103,14 +103,16 @@ internal static class ThreadStatusPresenter
                 failed > 0 ? Count("failedNote", failed, failed, row.SelectedMedia) : T("attentionNote"),
                 CountLabel: failed > 0 ? failed.ToString(Texts.Culture) : null);
         }
+        bool allSaved = row.SelectedMedia > 0 && row.MissingMedia == 0 && row.CompletedMedia >= row.SelectedMedia;
         bool stopped = work?.Intent == WorkIntent.Suppressed || row.Activity == ThreadActivity.Stopped;
         bool completed = work?.Intent == WorkIntent.Completed
-            || row.Activity == ThreadActivity.Finished && (work?.Intent != WorkIntent.Watching || snapshot.NextCheckAtUtc == null);
+            || (row.Activity == ThreadActivity.Finished || allSaved && row.Activity == ThreadActivity.Downloading)
+                && (work?.Intent != WorkIntent.Watching || snapshot.NextCheckAtUtc == null);
         bool runout = work is { Intent: WorkIntent.Watching, Source: not ThreadSourceStateValue.Active }
             || work == null && row.SourceState != ThreadSourceState.Active;
         if (row.Activity == ThreadActivity.Checking) return Checking(saved);
-        if (row.Active > 0 || row.Activity == ThreadActivity.Downloading && (!row.IsWaitingOnly || row.Queued > 0)
-            || row.MissingMedia > 0 && !row.IsWaitingOnly && !runout && !completed && !stopped)
+        if (!allSaved && (row.Active > 0 || row.Activity == ThreadActivity.Downloading && (!row.IsWaitingOnly || row.Queued > 0)
+            || row.MissingMedia > 0 && !row.IsWaitingOnly && !runout && !completed && !stopped))
         {
             string progress = row.CompletedMedia.ToString(Texts.Culture) + " / " + row.SelectedMedia.ToString(Texts.Culture);
             return new(ThreadStatusKind.Saving, ThreadStatusTone.Active, ProgressRing,

@@ -70,6 +70,23 @@ public sealed class CompletedMediaVerificationBacklogTests
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }
 
+    [Fact]
+    public void AlreadyDownloadedMediaStillTransitionsDownloadingThreadToFinished()
+    {
+        using StubImageBoard board = new();
+        ProbeThread thread = new(board.Board, new Uri(Url));
+        thread.TotalMediaCount = 2;
+        thread.MarkMediaAsDownloaded("m1", "/tmp/m1.bin");
+        thread.MarkMediaAsDownloaded("m2", "/tmp/m2.bin");
+        Assert.Equal(MeowChan.Interfaces.ThreadActivity.Finished, thread.Activity);
+
+        // If a poll or projection left Activity at Downloading even though all media are downloaded,
+        // confirming an already-downloaded item still reconciles the thread back to Finished.
+        thread.Activity = MeowChan.Interfaces.ThreadActivity.Downloading;
+        thread.MarkMediaAsDownloaded("m2", "/tmp/m2.bin");
+        Assert.Equal(MeowChan.Interfaces.ThreadActivity.Finished, thread.Activity);
+    }
+
     private static void Propose(DownloadQueue queue, StubImageBoard board, ProbeThread thread, WorkResource owner,
         string root, int index, int attempts = 0)
     {

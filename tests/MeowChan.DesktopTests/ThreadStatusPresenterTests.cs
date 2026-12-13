@@ -194,6 +194,56 @@ public sealed class ThreadStatusPresenterTests
         Assert.Equal(ThreadStatusKind.LastKnown, ThreadStatusPresenter.Present(historical, true).Kind);
     }
 
+    [Fact]
+    public void AllSelectedMediaSavedReturnsToIdleInsteadOfSavingAll()
+    {
+        DesktopThreadEntry savedAll = Entry(1);
+        using ThreadRow watchingLag = new(savedAll with
+        {
+            Snapshot = savedAll.Snapshot with
+            {
+                Activity = ThreadActivity.Downloading,
+                Downloads = new DownloadCounts(0, 1)
+            }
+        });
+        ThreadStatusPresentation idleWatching = ThreadStatusPresenter.Present(watchingLag, false);
+        Assert.Equal(ThreadStatusKind.Watching, idleWatching.Kind);
+        Assert.Equal(ThreadStatusTone.Quiet, idleWatching.Tone);
+
+        using ThreadRow completedLag = new(savedAll with
+        {
+            Snapshot = savedAll.Snapshot with
+            {
+                Activity = ThreadActivity.Downloading,
+                NextCheckAtUtc = null
+            }
+        });
+        Assert.Equal(ThreadStatusKind.Completed, ThreadStatusPresenter.Present(completedLag, false).Kind);
+
+        using ThreadRow stillChecking = new(savedAll with
+        {
+            Snapshot = savedAll.Snapshot with { Activity = ThreadActivity.Checking }
+        });
+        Assert.Equal(ThreadStatusKind.Checking, ThreadStatusPresenter.Present(stillChecking, false).Kind);
+
+        DesktopThreadEntry partial = Entry(3);
+        MediaWork[] oneMissing = partial.Snapshot.Work!.Media.Select((item, index) =>
+            index < 63 ? item with { Status = MediaWorkStatus.Succeeded } : item with { Status = MediaWorkStatus.Ready }).ToArray();
+        using ThreadRow almostDone = new(partial with
+        {
+            Snapshot = partial.Snapshot with
+            {
+                Activity = ThreadActivity.Downloading,
+                CompletedMedia = 63,
+                Downloads = new DownloadCounts(0, 1),
+                Work = partial.Snapshot.Work! with { Media = oneMissing }
+            }
+        });
+        ThreadStatusPresentation saving = ThreadStatusPresenter.Present(almostDone, false);
+        Assert.Equal(ThreadStatusKind.Saving, saving.Kind);
+        Assert.Equal(Texts.T("reader.status.saving", 63, 64), saving.Label);
+    }
+
     internal static DesktopThreadEntry Entry(int number)
     {
         DesktopThreadEntry entry = DownloadWindowFixture.Thread(1);
