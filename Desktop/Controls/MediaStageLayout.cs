@@ -31,6 +31,113 @@ internal sealed class MediaStageLayout : Panel
     internal Func<bool>? TransportVisible { get; set; }
     internal Control? SideEditor { get; set; }
 
+    private MediaTagDock? _tagDock;
+    private Func<MediaTagDockPreferences>? _tagDockPreferences;
+    private Func<bool?>? _tagDockChoice;
+    private Func<bool>? _tagDockAvailable;
+    private Action<double>? _tagDockPlanChanged;
+    private (Rect Picture, Rect Bar, Rect Sections, Rect Dock)? _sideTagBounds;
+    private bool? _tagDockFit;
+    private double _tagDockFitWidth, _tagDockFitHeight;
+    internal bool CanOpenTagDock { get; private set; }
+    internal double TagDockEditorRoom { get; private set; }
+
+    internal void AttachTagDock(MediaTagDock dock, Func<MediaTagDockPreferences> preferences, Func<bool?> choice,
+        Func<bool> available, Action<double> planChanged)
+    {
+        _tagDock = dock;
+        _tagDockPreferences = preferences;
+        _tagDockChoice = choice;
+        _tagDockAvailable = available;
+        _tagDockPlanChanged = planChanged;
+        Children.Add(dock);
+    }
+
+    internal void ResetTagDockFit()
+    {
+        _tagDockFit = null;
+        InvalidateMeasure();
+    }
+
+    private bool MeasureTagDock(Size size)
+    {
+        if (_tagDock is not { } dock || _sections is not { } sections || Horizontal || Obscured || Protected || Loading || !_bar.IsVisible)
+        {
+            if (_tagDock != null)
+            {
+                _tagDock.SetExpanded(false);
+                _tagDock.IsVisible = false;
+            }
+            _sideTagBounds = null;
+            CanOpenTagDock = false;
+            return false;
+        }
+        MediaTagDockPreferences prefs = _tagDockPreferences!();
+        bool info = sections.SideInfoVisible;
+        bool? choice = _tagDockChoice!();
+        bool writable = _tagDockAvailable!();
+        bool wasExpanded = dock.Expanded;
+        double band = _bar.IsVisible ? DockStageMetrics.BandHeight : 0;
+        double free = Math.Max(0, size.Height - band);
+        double heads = info ? sections.MeasureHeaders(size.Width, out _) : 0;
+        double header = dock.MeasureHeader(size.Width);
+        double inlineWidth = Math.Max(0, size.Width - WorkspaceMetrics.SectionInset * 2);
+        CanOpenTagDock = inlineWidth >= prefs.InlineWidth
+            && free >= prefs.MinimumStage + heads + header + prefs.InlineHeight;
+        bool manual = choice == true && writable;
+        if (manual && !CanOpenTagDock && !wasExpanded) manual = false;
+        bool shown = info || manual;
+        dock.IsVisible = shown;
+        if (!shown)
+        {
+            dock.SetExpanded(false);
+            _sideTagBounds = null;
+            return false;
+        }
+
+        double pictureRoom = Math.Max(0, free - heads - header);
+        double picture = (sections.UsingAutomatic && prefs.FillFreeSpace || !info)
+            ? _pictureAspect is > 0 ? Math.Min(pictureRoom, Math.Ceiling(size.Width / _pictureAspect.Value)) : pictureRoom
+            : _sideAspect > 0 ? DockStageMetrics.SidePictureHeight(size.Width, pictureRoom, _sideAspect)
+            : DockStageMetrics.InfoSlotHeight(pictureRoom);
+        double forced = sections.UsingAutomatic ? sections.MeasureForcedBodies(size.Width) : 0;
+        double budget = Math.Max(0, pictureRoom - picture - forced);
+        bool auto = choice == null && info && sections.UsingAutomatic && prefs.FillFreeSpace
+            && writable && _pictureAspect is > 0;
+        bool resizing = _tagDockFitWidth != size.Width || _tagDockFitHeight != size.Height;
+        double threshold = prefs.InlineHeight + (resizing && _tagDockFit == false ? prefs.ReopenMargin : 0);
+        bool fits = inlineWidth >= prefs.InlineWidth && budget >= threshold;
+        bool expanded = manual || auto && fits || wasExpanded && writable && choice != false && dock.EditorHost.IsKeyboardFocusWithin;
+        _tagDockFit = auto ? fits : null;
+        _tagDockFitWidth = size.Width;
+        _tagDockFitHeight = size.Height;
+        if (expanded && (manual || dock.EditorHost.IsKeyboardFocusWithin) && budget < prefs.InlineHeight)
+        {
+            picture = Math.Min(picture, Math.Max(Math.Min(prefs.MinimumStage, pictureRoom), pictureRoom - prefs.InlineHeight));
+        }
+
+        dock.SetExpanded(expanded);
+        header = dock.MeasureHeader(size.Width);
+        double details = Math.Max(0, free - picture);
+        double reserved = expanded ? Math.Min(Math.Max(0, details - header - heads), prefs.InlineHeight) : 0;
+        Size sectionSlot = new(size.Width, Math.Max(0, details - header - reserved));
+        sections.FitAutomaticSections(sectionSlot, info, prefs.FillFreeSpace ? prefs : null);
+        sections.Measure(sectionSlot);
+        double sectionHeight = Math.Min(sectionSlot.Height, sections.DesiredSize.Height);
+        double dockRoom = Math.Max(0, details - sectionHeight);
+        double editorRoom = expanded ? Math.Max(0, dockRoom - header) : 0;
+        dock.Measure(new Size(size.Width, dockRoom));
+        _sideTagBounds = (new Rect(0, 0, size.Width, picture), new Rect(0, picture, size.Width, band),
+            new Rect(0, picture + band, size.Width, sectionHeight),
+            new Rect(0, picture + band + sectionHeight, size.Width, Math.Min(dockRoom, dock.DesiredSize.Height)));
+        if (wasExpanded != expanded || TagDockEditorRoom != editorRoom)
+        {
+            TagDockEditorRoom = editorRoom;
+            _tagDockPlanChanged?.Invoke(editorRoom);
+        }
+        return true;
+    }
+
     internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null, bool horizontalInfo = false)
     {
         _picture = picture;
@@ -259,7 +366,7 @@ internal sealed class MediaStageLayout : Panel
             if (aspect is double ratio && double.IsFinite(ratio) && ratio > 0)
                 _pictureAspect = ratio;
         }
-        _overlay = _sections != null && !SideOnlySections && size.Height < DockStageMetrics.StageOverlayBelow
+        _overlay = _sections != null && (_tagDock == null || Horizontal) && !SideOnlySections && size.Height < DockStageMetrics.StageOverlayBelow
             && TransportVisible?.Invoke() != true;
         _bar.Classes.Set("stage-overlay", _overlay);
         UpdateOverlay();
@@ -281,6 +388,12 @@ internal sealed class MediaStageLayout : Panel
             if (_sections.IsVisible && _sections.UsingAutomatic && !Loading)
                 _sideHeadersHeight = _sections.MeasureHeaders(size.Width, out _);
         }
+        if (MeasureTagDock(size) && _sideTagBounds is { } tagBounds)
+        {
+            _picture.Measure(tagBounds.Picture.Size);
+            _bar.Measure(tagBounds.Bar.Size);
+            return size;
+        }
         if (SideEditor is { IsVisible: true } editor)
         {
             editor.Measure(new Size(size.Width, double.PositiveInfinity));
@@ -299,6 +412,14 @@ internal sealed class MediaStageLayout : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (_sideTagBounds is { } tagBounds)
+        {
+            _picture.Arrange(tagBounds.Picture);
+            _bar.Arrange(tagBounds.Bar);
+            _sections!.Arrange(tagBounds.Sections);
+            _tagDock!.Arrange(tagBounds.Dock);
+            return finalSize;
+        }
         var bounds = BoundsFor(finalSize);
         _picture.Arrange(bounds.Picture);
         _overlayBackground.Arrange(bounds.Bar);

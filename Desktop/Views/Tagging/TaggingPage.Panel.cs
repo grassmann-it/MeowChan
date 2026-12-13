@@ -87,6 +87,7 @@ public sealed partial class TaggingPage
     internal ReaderMediaSidebar? DetailsPaneFocusTarget => _taggingPanel;
     internal ReaderMediaSidebar? PanelForTests => _taggingPanel;
     internal PanelResizeGrip PanelResizeGrip => _panelHandle;
+    internal bool IsInlinePanelTagSource(object? source) => _taggingPanel?.IsInlineTagSource(source) == true;
     internal bool IsPanelShown => !_queueWork.Ended && _taggingPanel is { IsEffectivelyVisible: true };
     private bool _panelAtTop;
     internal bool IsPanelAtBottom => IsPanelShown && _panelAtBottom && !_panelAtTop;
@@ -464,8 +465,10 @@ public sealed partial class TaggingPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", UseGalleryCursor = true, PixelOwner = PreviewOwner.TaggingSidebar
         };
         panel.UseQuietEmptyState();
+        panel.ReadTagDockPreferences = () => _host.Config.TagDock;
+        panel.EnableSideTagDock();
         // The Tagging editor owns the rating and tag controls.
-        MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false, fileOnly: true);
+        MediaStageBar stageBar = panel.AttachStageBar("TaggingStageBar", _ => ShowPanelStageMenu(), rate: false, fileOnly: true, post: CreateTaggingPostSection(panel));
         panel.ConfigureStageSections(_host.Config.TaggingSections,
             preferences => SavePanelSetting?.Invoke(config => config.TaggingSections = preferences));
         stageBar.Step = StepTaggingStage;

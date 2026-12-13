@@ -35,6 +35,7 @@ internal sealed class MediaColorLabelEditor : Button
     private Func<string?, Task>? _write;
     private string? _color;
     private bool _known;
+    private bool _dotOnly;
     private Func<bool>? _openedAvailable;
     private Func<string?, Task>? _openedWrite;
 
@@ -99,7 +100,7 @@ internal sealed class MediaColorLabelEditor : Button
             for (int i = 0; i < _choices.Count; i++)
                 if (_choices[i].Color is { } colorKey && _dockChoices.Children[i] is ContentControl { Content: Ellipse dot })
                     dot.Fill = MediaLabelText.Brush(this, colorKey);
-        if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
+        _swatch.Fill = _color == null ? Brushes.Transparent : MediaLabelText.Brush(this, _color);
         foreach (var (color, _, _, swatch) in _choices)
         {
             if (color != null && swatch != null)
@@ -136,6 +137,28 @@ internal sealed class MediaColorLabelEditor : Button
         };
         _choices.Add((color, item, label, swatch));
         _menu.Items.Add(item);
+    }
+
+    internal void UseDotOnly(bool dotOnly = true)
+    {
+        if (_dotOnly == dotOnly) return;
+        _dotOnly = dotOnly;
+        Classes.Set("bar-flat", dotOnly);
+        Width = dotOnly ? WorkspaceMetrics.InputHeight : double.NaN;
+        Padding = dotOnly ? default : new Thickness(WorkspaceMetrics.Space8, 0);
+        HorizontalContentAlignment = dotOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        _swatch.Width = _swatch.Height = dotOnly ? WorkspaceMetrics.Space12 : WorkspaceMetrics.Space8;
+        if (dotOnly)
+        {
+            _label.IconSlot.Child = null;
+            Content = _swatch;
+        }
+        else
+        {
+            Content = _label;
+            _label.IconSlot.Child = _swatch;
+        }
+        Localize();
     }
 
     internal Control AsSwatchRow()
@@ -178,10 +201,15 @@ internal sealed class MediaColorLabelEditor : Button
         return _dockChoices;
     }
 
-    internal void Configure(Func<bool>? available, bool known, string? color, Func<string?, Task>? write)
+    internal void Configure(Func<bool>? available, bool known, string? color, Func<string?, Task>? write,
+        Func<Task<bool>>? verify = null)
     {
         _available = available;
-        _write = write;
+        _write = write == null || verify == null ? write : async value =>
+        {
+            if (await verify() && available?.Invoke() == true && this.IsAttachedToVisualTree() && IsEffectivelyVisible)
+                await write(value);
+        };
         _color = color;
         _known = known;
         IsVisible = available != null;
@@ -221,7 +249,7 @@ internal sealed class MediaColorLabelEditor : Button
         string value = !_known ? MediaRatingText.LocalizedUnavailable
             : _color == null ? Texts.T("media.label.none") : MediaLabelText.Name(_color);
         _caption.Text = value;
-        _label.IconSlot.IsVisible = _known && _color != null;
+        _label.IconSlot.IsVisible = _dotOnly || _known && _color != null;
         string label = Texts.T("media.rating.accessibleValue", title, value);
         AutomationProperties.SetName(this, label);
         AutomationProperties.SetHelpText(this, TargetName);

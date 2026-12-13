@@ -118,6 +118,8 @@ internal sealed class MediaPostRepliesView : Grid
     internal int PreviewDelayMs { get; set; } = 300;
     internal int PreviewLines { get; set; } = 4;
     internal MediaPostCapture? Opening => _content?.Post;
+    internal int? VisibleReplies => _content?.Rows.Count;
+    private int? _automaticLimit;
     internal void SetPostNumbersExposed(bool exposed) => _posts.SetPostNumbersExposed(exposed);
     internal Action? Loaded { get; init; }
     internal Task? LoadTask { get; private set; }
@@ -143,13 +145,14 @@ internal sealed class MediaPostRepliesView : Grid
         [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro")
     };
 
-    internal void Select(ArchivePostId? target)
+    internal void Select(ArchivePostId? target, int? automaticLimit = null)
     {
         MediaPostReadingOptions? options = target != null ? Options?.Invoke() : null;
-        if (_target == target && _options == options) return;
+        if (_target == target && _options == options && _automaticLimit == automaticLimit) return;
         Clear();
         if (target == null) return;
         _target = target;
+        _automaticLimit = automaticLimit;
         _options = options;
         if (Reader == null || options == null)
         {
@@ -159,7 +162,7 @@ internal sealed class MediaPostRepliesView : Grid
         _visit = new CancellationTokenSource();
         _skeleton.IsVisible = true;
         CancellationTokenSource request = _request = new();
-        LoadTask = OpenActions.StartObserved(() => LoadAsync(target, options, request), "media.post.load");
+        LoadTask = OpenActions.StartObserved(() => LoadAsync(target, options, request, automaticLimit), "media.post.load");
     }
 
     internal void Clear()
@@ -179,13 +182,13 @@ internal sealed class MediaPostRepliesView : Grid
         _notice.IsVisible = _skeleton.IsVisible = _caption.IsVisible = false;
     }
 
-    private async Task LoadAsync(ArchivePostId id, MediaPostReadingOptions options, CancellationTokenSource request)
+    private async Task LoadAsync(ArchivePostId id, MediaPostReadingOptions options, CancellationTokenSource request, int? automaticLimit)
     {
         CancellationToken token = request.Token;
         try
         {
             await Task.Delay(FollowDelayMs, token);
-            MediaPostReplies? content = await Task.Run(() => Reader!.ReadAsync(id, options, token), token);
+            MediaPostReplies? content = await Task.Run(() => Reader!.ReadAsync(id, options, token, automaticLimit), token);
             if (token.IsCancellationRequested || !ReferenceEquals(_request, request) || Options?.Invoke() != options) return;
             _skeleton.IsVisible = false;
             if (content == null) { Notice("media.post.unavailable"); return; }

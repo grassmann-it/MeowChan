@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -23,9 +25,20 @@ internal sealed class MediaStagePostSection : Decorator
     private string? _number;
     private int? _replyCount;
     private bool _automatic;
+    private double _automaticRoom;
+    private bool _useReplyPreview, _previewEmpty, _roomQueued;
+    private MediaInfoSections? _sections;
     internal MediaPostCapture? AutomaticCapture { get; private set; }
 
     internal MediaStagePostSection(ReaderMediaSidebar sidebar, Control picture, MediaPostRepliesView replies)
+        : this(sidebar, replies)
+    {
+        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
+        Child = layout;
+        AttachSections(layout.Sections);
+    }
+
+    internal MediaStagePostSection(ReaderMediaSidebar sidebar, MediaPostRepliesView replies)
     {
         Replies = replies;
         // The reply list is itself a bounded viewport inside the section.
@@ -33,14 +46,67 @@ internal sealed class MediaStagePostSection : Decorator
         Grid.SetColumn(_boardLink, 1);
         Grid.SetColumn(_threadLink, 2);
         _links.Children.AddRange([_postLink, _boardLink, _threadLink]);
-        _body = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _links, _automaticText, Replies, Read } };
+        _body = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _links, _automaticText, Replies } };
         _build = () => _body;
         _post = sidebar.CreatePostSection();
         _post.Header.Name = "MediaPostDisclosure";
-        Child = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
-        ((MediaStageLayout)Child).Sections.PresentationChanged += () => ExpandedChanged?.Invoke(_post.Expanded);
+        _post.AttachHeaderAction(Read);
+        _post.AutomaticRoomChanged = room =>
+        {
+            if (_automaticRoom == room) return;
+            _automaticRoom = room;
+            if (_roomQueued) return;
+            _roomQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _roomQueued = false;
+                ExpandedChanged?.Invoke(_post.Expanded);
+            }, DispatcherPriority.Background);
+        };
         Localize();
         Clear();
+    }
+
+    internal MediaInfoSection Section => _post;
+    internal void AttachSections(MediaInfoSections sections)
+    {
+        _sections = sections;
+        sections.PresentationChanged += () => ExpandedChanged?.Invoke(_post.Expanded);
+    }
+
+    internal void UpdateReading(ArchivePostId id, bool automatic, MediaTagDockPreferences? preferences)
+    {
+        bool forced = automatic && _sections?.IsForcedOpen(_post) == true;
+        bool preview = preferences != null && automatic && !forced && !_previewEmpty && _replyCount is > 0
+            && (_automaticRoom >= preferences.RepliesHeight || Replies.IsKeyboardFocusWithin);
+        bool showReader = forced || !automatic && IsExpanded || preview;
+        bool modeChanged = _useReplyPreview != preview || _automatic != (automatic && !forced);
+        _automatic = automatic && !forced;
+        _useReplyPreview = preview;
+        Read.Content = Texts.T(preview ? "media.post.allReplies" : "media.post.read");
+        if (preferences != null && showReader)
+            Replies.MaxHeight = preview
+                ? Math.Min(preferences.ReaderHeight, Math.Max(preferences.RepliesHeight, _automaticRoom) - WorkspaceMetrics.Space12)
+                : preferences.ReaderHeight;
+        if (showReader) Replies.Select(id, preview ? preferences!.ReplyLimit : null);
+        else Replies.Clear();
+        Read.IsVisible = Read.IsEnabled = AutomaticCapture != null || Replies.Opening != null;
+        RefreshPostBody();
+        if (modeChanged) _post.InvalidateBodyMeasure();
+        Present();
+    }
+
+    internal void OnRepliesLoaded()
+    {
+        if (_useReplyPreview && Replies.VisibleReplies == 0)
+        {
+            _previewEmpty = true;
+            ExpandedChanged?.Invoke(_post.Expanded);
+            return;
+        }
+        RefreshPostBody();
+        Read.IsVisible = Read.IsEnabled = Replies.Opening != null || AutomaticCapture != null;
+        _post.InvalidateBodyMeasure();
     }
 
     internal MediaStageBar StageBar { get; } = new("MediaPostStageBar", "MediaStage");
@@ -55,7 +121,7 @@ internal sealed class MediaStagePostSection : Decorator
 
     internal void SetExpanded(bool expanded)
     {
-        ((MediaStageLayout)Child!).Sections.Restore(expanded,
+        _sections!.Restore(expanded,
             expanded ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None, horizontalHidden: !expanded);
     }
 
@@ -75,7 +141,7 @@ internal sealed class MediaStagePostSection : Decorator
     internal void PresentAutomaticText(bool automatic, string? text, MediaPostCapture? capture)
     {
         bool bodyChanged = !string.Equals(_automaticText.Text, text, StringComparison.Ordinal);
-        _automatic = automatic;
+        _automatic = automatic && _sections?.IsForcedOpen(_post) != true;
         AutomaticCapture = capture;
         _automaticText.Text = text;
         RefreshPostBody();
@@ -85,16 +151,16 @@ internal sealed class MediaStagePostSection : Decorator
 
     internal void RefreshPostBody()
     {
-        bool summary = !string.IsNullOrWhiteSpace(_automaticText.Text) && (_automatic || Replies.Opening == null);
+        bool summary = !string.IsNullOrWhiteSpace(_automaticText.Text) && (Replies.Opening == null || _automatic && !_useReplyPreview);
         _automaticText.IsVisible = summary;
-        Replies.IsVisible = !_automatic && !summary;
+        Replies.IsVisible = _useReplyPreview && Replies.Opening != null || !_automatic && !summary;
     }
 
     private void Present()
     {
         _post.Present(_build, _replyCount is { } count
             ? "#" + _number + " · " + Texts.Count("media.post.replyCount", count)
-            : "#" + _number, autoReady: _automatic && AutomaticCapture != null);
+            : "#" + _number, autoReady: _automatic && AutomaticCapture != null && (_automaticText.IsVisible || _useReplyPreview && Replies.Opening != null));
     }
 
     internal void PresentLinks(InlineLinkTarget? number, InlineLinkTarget? board, InlineLinkTarget? title)
@@ -110,17 +176,19 @@ internal sealed class MediaStagePostSection : Decorator
         PresentLinks(null, null, null);
         _number = null;
         _replyCount = null;
+        _useReplyPreview = _previewEmpty = false;
+        _automaticRoom = 0;
         _automaticText.Text = null;
         _automaticText.IsVisible = false;
         AutomaticCapture = null;
         _post.Clear();
         Replies.Clear();
-        Read.IsEnabled = false;
+        Read.IsVisible = Read.IsEnabled = false;
     }
 
     internal void Localize()
     {
-        Read.Content = Texts.T("media.post.read");
+        Read.Content = Texts.T(_useReplyPreview ? "media.post.allReplies" : "media.post.read");
         if (_number != null) Present();
     }
 

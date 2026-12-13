@@ -72,8 +72,14 @@ public sealed partial class TaggingPage
     /// "Tag…" and "Tag together…": the quick tag popover over the selected entries (the lead for one), anchored at <paramref name="anchor"/>
     /// (the list by default). "Advanced…" opens the dialog that lists every occurrence.
     /// </summary>
-    internal Task TagSelectionAsync(Control? anchor = null, bool includeRating = false) =>
-        Lead is { } lead ? TagRowsAsync(Selected, lead, anchor, includeRating, CancellationToken.None) : Task.CompletedTask;
+    internal Task TagSelectionAsync(Control? anchor = null, bool includeRating = false)
+    {
+        if (Lead is not { } lead) return Task.CompletedTask;
+        if (Selected.Count == 1 && _taggingPanel is { IsEffectivelyVisible: true, CanExposeStageSections: true } panel
+            && _panelRow?.Key == lead.Key && (PendingPanelCursorKey ?? lead.Key) == lead.Key && RowsAllowed([lead]))
+            return panel.EditTagsFromShortcutAsync();
+        return TagRowsAsync(Selected, lead, anchor, includeRating, CancellationToken.None);
+    }
 
     internal Task TagRowAsync(TaggingQueueRow row, Control anchor, CancellationToken token) =>
         TagRowsAsync([row], row, anchor, false, token, PendingPanelCursorKey);

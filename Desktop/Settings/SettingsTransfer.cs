@@ -801,6 +801,7 @@ public static class SettingsTransfer
             MediaTagListSort = source.MediaTagListSort,
             MediaLayout = source.MediaLayout,
             MediaTileCrop = source.MediaTileCrop,
+            TagDock = source.TagDock,
             MediaSections = source.MediaSections,
             ArchiveSections = source.ArchiveSections,
             ReaderSections = source.ReaderSections,

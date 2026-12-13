@@ -103,7 +103,9 @@ public partial class MainWindow
             SavePanelSetting = update => OpenActions.Start(async () =>
             {
                 bool previous = _config.SidebarFactsVisible;
+                MediaTagDockPreferences previousDock = _config.TagDock;
                 await SaveQuickSettingsAsync(update);
+                if (previousDock != _config.TagDock) RefreshTagDockLayouts();
                 if (previous != _config.SidebarFactsVisible)
                     _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
             }, "media.sidebar.info"),

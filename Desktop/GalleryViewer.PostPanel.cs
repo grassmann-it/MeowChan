@@ -15,15 +15,9 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
-using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
-// Review 15.11. (Tom's decision): the Post segment of the side panel carries what the toolbar's rating button and the rating dialog did.
-// Top to bottom, 12 dip between the sections, 8 inside a section, 4 from a caption to its content (the values the tag panel and the decision
-// row use): where the post is, favourite and stars (a second GalleryDecisionRow, created once and put back on every rebuild), the medium's tags
-// as chips (each a button that opens the Tags segment, like the link) with that link, a rule, then the post itself and the file. R (media.rating.edit,
-// "Rate and tag") opens the Tags segment with its tag field focused (RequestRateAndTag); a medium that cannot be tagged gets this segment's stars instead.
 internal sealed partial class GalleryViewer
 {
     internal const string PostDecisionName = "GalleryPostDecision";
@@ -42,26 +36,19 @@ internal sealed partial class GalleryViewer
         }
     }
 
-    private (int Request, GalleryEntryKey Entry, HashSet<TagId> Tags)? _sectionSeenTags;
-    private MediaInfoSection? _galleryTagsSection, _galleryPostSection, _galleryFileSection;
+    private MediaInfoSection? _galleryPostSection;
     internal MediaSectionPreferences PostSectionPreferences { get; set; } = MediaSectionPreferences.GalleryDefaults;
     internal Action<MediaSectionPreferences>? SavePostSectionPreferences { get; init; }
-    internal MediaSelectionTagServices? PostSectionTagServices { get; init; }
-    internal Func<GalleryEntry, string?, Task>? WritePostSectionLabel { get; init; }
     internal Func<ReaderSpoilerMode>? ReadPostSectionSpoilers { get; init; }
 
-    private MediaInfoSection GallerySection(MediaInfoSectionKind kind, string title, bool expanded)
+    private MediaInfoSection CreateGalleryPostDisclosure()
     {
-        MediaInfoSection section = new(kind, title);
-        section.Restore(expanded);
+        MediaInfoSection section = new(MediaInfoSectionKind.Post, "media.sections.post");
+        section.Restore(PostSectionPreferences.PostExpanded);
         section.ExpandedChanged = open =>
         {
-            PostSectionPreferences = kind switch
-            {
-                MediaInfoSectionKind.Tags => PostSectionPreferences with { TagsExpanded = open },
-                MediaInfoSectionKind.Post => PostSectionPreferences with { PostExpanded = open },
-                _ => PostSectionPreferences with { FileExpanded = open }
-            };
+            if (!open) ClearGalleryPostBody();
+            PostSectionPreferences = PostSectionPreferences with { PostExpanded = open };
             SavePostSectionPreferences?.Invoke(PostSectionPreferences);
         };
         return section;
@@ -70,9 +57,8 @@ internal sealed partial class GalleryViewer
     private void ClearGalleryInfoSections()
     {
         if (_postTagsSlot != null) _postTagsSlot.Content = null;
-        _galleryTagsSection?.Clear();
         _galleryPostSection?.Clear();
-        _galleryFileSection?.Clear();
+        _postLabel?.InvalidateTarget();
     }
 
     private bool CanExposeGallerySections => _interactionAvailable && !_terminalRetirement && !_viewerInteractionStopped
@@ -87,32 +73,6 @@ internal sealed partial class GalleryViewer
             _contextDirty = true;
         }
         else EnsureContextCurrent();
-    }
-
-    private Control GalleryTagsBody(GalleryEntry entry, int generation)
-    {
-        if (PostSectionTagServices is not { } services || PreparedTagsFor(entry) is not { } prepared)
-            return BuildPostTagsSection();
-        long association = AssociationRevision;
-        bool Current() => generation == _contextGeneration && association == AssociationRevision
-            && ReferenceEquals(entry, _entry) && PostContextVisible && CanExposeGallerySections;
-        SectionTagEditor editor = new();
-        async Task<bool> Verify(System.Threading.CancellationToken token)
-        {
-            if (!Current()) return false;
-            try
-            {
-                await using var stream = await GallerySidebarOriginal.OpenAsync(entry, token);
-                return Current();
-            }
-            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException) { return false; }
-        }
-        Control? label = WritePostSectionLabel is { } write
-            ? SectionLabels.Create(this, _mediaDetails?.Label, Current, Verify, color => write(entry, color)) : null;
-        if (_sectionSeenTags is not { } seen || seen.Request != _request || seen.Entry != entry.EntryKey)
-            _sectionSeenTags = (_request, entry.EntryKey, new());
-        editor.Initialize(prepared, services, Current, Verify, "gallery", label, null, _sectionSeenTags.Value.Tags);
-        return editor;
     }
 
     private MediaPostRepliesView? _galleryPostReplies;
@@ -168,6 +128,7 @@ internal sealed partial class GalleryViewer
     }
 
     private GalleryDecisionRow? _postDecision;
+    private MediaColorLabelEditor? _postLabel;
     private StackPanel? _postDecisionSection;
     private ScrollViewer? _postTagsSlot;
     private readonly TextBlock _postRatingError = new() { Name = "GalleryPostRatingError", Classes = { "workspace-error" },
@@ -195,6 +156,32 @@ internal sealed partial class GalleryViewer
             AutomationProperties.SetLiveSetting(_postRatingError, AutomationLiveSetting.Assertive);
             _postDecisionSection = new StackPanel { Name = "GalleryPostDecisionSection", Spacing = 4,
                 Children = { _postDecision, _postRatingError } };
+        }
+        if (LabelSetRequested != null && _entry is { } entry)
+        {
+            if (_postLabel == null)
+            {
+                _postLabel = new("GalleryPostColorLabel");
+                _postLabel.UseDotOnly();
+                _postDecision.AttachLabelButton(_postLabel);
+            }
+            int generation = _contextGeneration;
+            long association = AssociationRevision;
+            bool Current() => generation == _contextGeneration && association == AssociationRevision
+                && ReferenceEquals(entry, _entry) && PostContextVisible && CanExposeGallerySections && CanRequestFavorite;
+            _postLabel.Configure(Current, _hasPresentedDetails || ReadMediaDetails == null, _labelColor,
+                color => { LabelSetRequested?.Invoke(entry, color); return Task.CompletedTask; }, VerifyAsync);
+
+            async Task<bool> VerifyAsync()
+            {
+                try
+                {
+                    await using var stream = await GallerySidebarOriginal.OpenAsync(entry, _sessionCancellation);
+                    return true;
+                }
+                catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException
+                    || error is OperationCanceledException && _sessionCancellation.IsCancellationRequested) { return false; }
+            }
         }
         RefreshPostDecision();
         return _postDecisionSection!;
@@ -269,7 +256,6 @@ internal sealed partial class GalleryViewer
                     TextWrapping = TextWrapping.Wrap });
             return section;
         }
-        Action openTags = () => OnSidePanelSegmentRequested(GallerySidePanelSegment.Tags, focusContent: true);
         if (count == 0)
             section.Children.Add(new TextBlock { Name = "GalleryPostTagsEmpty", Classes = { "workspace-meta" }, Text = Texts.T("tags.quick.assigned.empty"),
                 TextWrapping = TextWrapping.Wrap });
@@ -279,32 +265,24 @@ internal sealed partial class GalleryViewer
             // The chips are decoration of one line: a screen reader reads "Tags: a, b, c" once, not every chip.
             AutomationProperties.SetName(chips, Texts.T("tags.rowLabel", string.Join(", ", names)));
             AutomationProperties.SetAccessibilityView(chips, AccessibilityView.Content);
-            // Dead-affordance review 15.11.: a chip (and "+N more") is a button that opens the Tags segment, as the link below does. The chips stay out
-            // of the Tab order and out of the accessibility tree; the keyboard and a screen reader have the one link.
             int limit = _postTagChipLimit;
-            foreach (string name in names.Take(limit)) chips.Children.Add(TagChip(name, more: false, openTags));
-            if (count > limit) chips.Children.Add(TagChip(Texts.T("gallery.post.tags.more", count - limit), more: true, openTags));
+            foreach (string name in names.Take(limit)) chips.Children.Add(TagChip(name, more: false));
+            if (count > limit) chips.Children.Add(TagChip(Texts.T("gallery.post.tags.more", count - limit), more: true));
             section.Children.Add(chips);
         }
         return section;
     }
 
-    private static Button TagChip(string text, bool more, Action open)
+    private static Border TagChip(string text, bool more)
     {
-        Button chip = new() { Name = more ? "GalleryPostTagsMore" : "GalleryPostTag", Content = new TextBlock { Text = text, Classes = { WorkspaceChips.Label }, MaxLines = 1,
-                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Focusable = false };
-        // An assigned tag rests on the accent tint like the reader's tag bar; "+N more" is the offered (outlined) form.
+        Border chip = WorkspaceChips.CreateBadge(more ? "GalleryPostTagsMore" : "GalleryPostTag", text, compact: true);
+        ((TextBlock)chip.Child!).TextWrapping = TextWrapping.Wrap;
         if (more) WorkspaceChips.MarkTagPill(WorkspaceChips.MarkOffered(chip));
         else WorkspaceChips.MarkTagPill(WorkspaceChips.MarkOwn(chip), WorkspaceChips.TagPillAssigned);
-        if (more) chip.Classes.Add("chip-more");
-        ToolTip.SetTip(chip, Texts.T("gallery.post.tags.edit"));
+        ToolTip.SetTip(chip, text);
         AutomationProperties.SetAccessibilityView(chip, AccessibilityView.Raw);
-        chip.Click += (_, _) => open();
         return chip;
     }
-
-
 
     // ---- R and "Rate and tag…": the Tags segment with the tag field focused -------------------------------------------------------
 

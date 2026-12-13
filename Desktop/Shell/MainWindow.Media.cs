@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
@@ -140,6 +141,12 @@ public partial class MainWindow
     }
 
     // First-visit setup for the newly created media page alone (leaves already-configured sibling pages untouched).
+    private void RefreshTagDockLayouts()
+    {
+        _mediaPage?.RefreshTagDockLayout();
+        _taggingPage?.PanelForTests?.RefreshTagDockLayout();
+    }
+
     private void ConfigureMediaPagePanel(MediaPage page)
     {
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
@@ -277,12 +284,15 @@ public partial class MainWindow
         _mediaPage.RestoreLayout(MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode));
         _mediaPage.RestorePanelDock(_session.Config.MediaPanelPlacement, _session.Config.MediaPanelDockHeight);
         _mediaPage.RestoreLayoutLock(_session.Config.MediaLayoutLocked);
+        _mediaPage.ReadTagDockPreferences = () => _session.Config.TagDock;
         _mediaPage.RestorePanelSections(_session.Config.MediaSections);
         ConfigureMediaPagePanel(_mediaPage);
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
             bool previous = _config.SidebarFactsVisible;
+            MediaTagDockPreferences previousDock = _config.TagDock;
             await SaveQuickSettingsAsync(update);
+            if (previousDock != _config.TagDock) RefreshTagDockLayouts();
             if (previous != _config.SidebarFactsVisible)
                 _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
         }, "media.sidebar.info");

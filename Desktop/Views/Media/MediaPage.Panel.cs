@@ -219,6 +219,9 @@ public sealed partial class MediaPage
         }
     }
 
+    internal Func<MediaTagDockPreferences>? ReadTagDockPreferences { get; set; }
+    internal void RefreshTagDockLayout() => _panel?.RefreshTagDockLayout();
+
     private ReaderMediaSidebar EnsurePanel()
     {
         if (_panel is { } existing) return existing;
@@ -233,6 +236,8 @@ public sealed partial class MediaPage
         };
         panel.EmptyActionKey = "emptyState.media.selectFirst";
         panel.EmptyActionRequested += (_, _) => SelectFirstShownMedium();
+        panel.ReadTagDockPreferences = ReadTagDockPreferences;
+        panel.EnableSideTagDock();
         panel.AttachSectionPostDock(CreatePanelPostDock);
         panel.ConfigureStageSections(CurrentPanelSections, preferences =>
         {
@@ -879,6 +884,13 @@ public sealed partial class MediaPage
             panel.SetTags(state?.CanEditMediaTags == true ? state.MediaTags : null, alternate ? MediaMenuReasons.Unavailable : TagsBlockedReason(entry, state));
             Func<bool> captured = CapturePanelCommandTarget(panel, row);
             panel.SetSectionTagTarget(captured, labelKnown ? rowState?.Label : null);
+            panel.SetBottomTagTarget(!alternate && TagsBlockedReason(entry, state) == null
+                ? MediaTagSubjects.Of(entry) : null, TagServices, () =>
+            {
+                TagContext context = QuickTagPopoverContext.ContextOf(entry, _shown, row.Index);
+                return (TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context)) with
+                { ReadSourceTags = ReadBooruCatalog };
+            }, captured, RefreshUserData);
 
             Func<bool> actionsCurrent = CapturePanelCommandTarget(panel, row);
             Func<Task>? post = entry.PostId != null && ShowInThread is { } show

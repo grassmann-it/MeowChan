@@ -87,6 +87,17 @@ internal sealed class MediaInfoSection : StackPanel
     internal bool Expanded => Header.IsChecked == true;
     internal Action<bool>? ExpandedChanged { get; set; }
     internal event Action? BodyChanged;
+    internal Action<double>? AutomaticRoomChanged { get; set; }
+    private Control? _headerRow;
+    internal void AttachHeaderAction(Control action)
+    {
+        if (_headerRow != null) return;
+        _headerRow = new Grid { ColumnDefinitions = new("*,Auto"), Children = { action } };
+        Grid.SetColumn(action, 1);
+        Children.Remove(Header);
+        ((Grid)_headerRow).Children.Insert(0, Header);
+        Children.Insert(0, _headerRow);
+    }
 
     internal void Restore(bool expanded)
     {
@@ -119,8 +130,9 @@ internal sealed class MediaInfoSection : StackPanel
 
     internal double MeasureHeader(double width)
     {
-        Header.Measure(new Size(width, double.PositiveInfinity));
-        return Header.DesiredSize.Height;
+        Control head = _headerRow ?? Header;
+        head.Measure(new Size(width, double.PositiveInfinity));
+        return head.DesiredSize.Height;
     }
 
     internal double MeasureBody(double width)
@@ -133,7 +145,7 @@ internal sealed class MediaInfoSection : StackPanel
         return Math.Ceiling(_content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
     }
 
-    internal double FittingTagRowsHeight(double width, double available)
+    internal double FittingTagRowsHeight(double width, double available, int minimumRows = 2)
     {
         if (Kind != MediaInfoSectionKind.Tags || _content is not WrapPanel tags) return double.PositiveInfinity;
         double room = Math.Max(0, width - _body.Padding.Left - _body.Padding.Right);
@@ -151,7 +163,7 @@ internal sealed class MediaInfoSection : StackPanel
             height = Math.Max(height, child.DesiredSize.Height);
         }
         TryAddLine();
-        return lines < 2 ? double.PositiveInfinity : Math.Ceiling(used);
+        return lines < minimumRows ? double.PositiveInfinity : Math.Ceiling(used);
 
         bool TryAddLine()
         {
@@ -311,7 +323,7 @@ internal sealed class MediaInfoSections : Panel
         _sections = sections;
         foreach (var section in sections)
             section.BodyChanged += () => { _measuredBodies = _openBodies = 0; InvalidateMeasure(); };
-        _stacks = sections.Select(_ => new StackPanel()).ToArray();
+        _stacks = Enumerable.Range(0, Math.Max(1, sections.Length)).Select(_ => new StackPanel()).ToArray();
         _columns = _stacks.Select(stack => new ScrollViewer
         {
             Content = stack,
@@ -377,10 +389,18 @@ internal sealed class MediaInfoSections : Panel
             if (expanded) _forcedOpenBodies |= bit;
             else _forcedOpenBodies &= ~bit;
             _measuredBodies = _openBodies = 0;
+            PresentationChanged?.Invoke();
             InvalidateMeasure();
             return;
         }
         Restore(true, expanded ? section.Kind : MediaInfoSectionKind.None, HorizontalInfoHidden);
+        PreferencesChanged?.Invoke();
+    }
+
+    internal void SelectSideTags(bool open = true)
+    {
+        if (!SideInfoVisible || SideAutomatic || UsesHorizontalPreference) return;
+        Restore(true, open ? MediaInfoSectionKind.Tags : MediaInfoSectionKind.None, HorizontalInfoHidden);
         PreferencesChanged?.Invoke();
     }
 
@@ -436,7 +456,7 @@ internal sealed class MediaInfoSections : Panel
             section.SetSlotMode(keepSlots, isProtected, isLoading);
     }
 
-    internal void FitAutomaticSections(Size slot, bool canExpose)
+    internal void FitAutomaticSections(Size slot, bool canExpose, MediaTagDockPreferences? dock = null)
     {
         if (!UsingAutomatic) return;
         if (!canExpose || _protected || _loading)
@@ -465,12 +485,20 @@ internal sealed class MediaInfoSections : Panel
             int bit = 1 << index;
             bool expand = false;
             double? tagsHeight = null;
+            if (section.AutomaticRoomChanged != null)
+                section.AutomaticRoomChanged((_overriddenBodies & bit) == 0 ? remaining : 0);
             if ((_overriddenBodies & bit) != 0)
                 expand = (_forcedOpenBodies & bit) != 0 && section.HasContent;
             else if (section.CanMeasureAutomatically && ((_measuredBodies & bit) == 0 || (_openBodies & bit) != 0))
             {
                 _measuredBodies |= bit;
-                if (remaining > 0)
+                double minimum = dock == null ? 0 : section.Kind switch
+                {
+                    MediaInfoSectionKind.Post => dock.ShortPostHeight,
+                    MediaInfoSectionKind.File => dock.FileHeight,
+                    _ => 0
+                };
+                if (remaining > 0 && remaining >= minimum)
                 {
                     double height = section.MeasureBody(slot.Width);
                     if (height <= remaining)
@@ -478,7 +506,7 @@ internal sealed class MediaInfoSections : Panel
                         expand = true;
                         remaining -= height;
                     }
-                    else if (section.FittingTagRowsHeight(slot.Width, remaining) is var rows && rows <= remaining)
+                    else if (section.FittingTagRowsHeight(slot.Width, remaining, dock?.ReadOnlyTagRows ?? 2) is var rows && rows <= remaining)
                     {
                         expand = true;
                         tagsHeight = rows;
@@ -491,6 +519,18 @@ internal sealed class MediaInfoSections : Panel
             section.SetAutomaticBody(true, tagsHeight);
             section.Restore(expand);
         }
+    }
+
+    internal bool IsForcedOpen(MediaInfoSection section) =>
+        (_forcedOpenBodies & (1 << Array.IndexOf(_sections, section))) != 0;
+
+    internal double MeasureForcedBodies(double width)
+    {
+        double height = 0;
+        for (int i = 0; i < _sections.Length; i++)
+            if ((_forcedOpenBodies & (1 << i)) != 0 && _sections[i].HasContent)
+                height += _sections[i].MeasureBody(width);
+        return height;
     }
 
     internal double MeasureHeaders(double width, out double tallest)

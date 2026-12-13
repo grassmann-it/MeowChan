@@ -91,7 +91,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private bool _mediaFocus;
     private readonly TextBlock _quality = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly MediaPanelSections _context = new();
+    private readonly MediaPanelSections _context = new(infoBeforeTags: true);
     private readonly Border _contextPanel = new() { Name = "GalleryContext", Classes = { "workspace-section" }, IsVisible = false };
     // The picture and lower dock share column 0. The splitter separates them from the full-height side panel.
     private readonly Grid _body = new()
@@ -1909,6 +1909,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 Bitmap? previous = decode is GalleryDecodeRequest.Original ? _highBitmap : _fitBitmap;
                 if (decode is GalleryDecodeRequest.Original) _highBitmap = bitmap;
                 else _fitBitmap = bitmap;
+                bool dimensionsChanged = _info?.Width != info.Width || _info?.Height != info.Height;
                 _info = info;
                 _image.Source = _highBitmap ?? bitmap;
                 UpdateSpreadStage();
@@ -1927,6 +1928,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 UpdateBlurredBackdropForCurrentImage();
                 if (decode is GalleryDecodeRequest.Fit) ReleaseDetailAtFit(); // P-065: a fresh fit buffer replaces the detail at fit
                 MarkVisibleImageReady();
+                if (dimensionsChanged && PostContextVisible) UpdateContext();
                 if (_image.Source is Bitmap shownBitmap) NotifyAccentImageReady(entry, shownBitmap);
                 if (_manualZoom && !HasOriginal) _ = EnsureDetailAsync();
             }
@@ -2008,30 +2010,25 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             ClearGalleryPostBody();
             PanelActionStack actions = BuildPostActions(entry, ContextCommand);
             _context.Rating = PostDecisionSection();
-            _galleryTagsSection = GallerySection(MediaInfoSectionKind.Tags, "media.sections.tags", PostSectionPreferences.TagsExpanded);
-            _galleryTagsSection.Present(() => GalleryTagsBody(entry, generation), _tagNames?.Count.ToString("N0", Texts.Culture));
-            _context.Tags = _galleryTagsSection;
-            _galleryPostSection = GallerySection(MediaInfoSectionKind.Post, "media.sections.post", PostSectionPreferences.PostExpanded);
-            var savePost = _galleryPostSection.ExpandedChanged;
-            _galleryPostSection.ExpandedChanged = open =>
-            {
-                if (!open) ClearGalleryPostBody();
-                savePost?.Invoke(open);
-            };
+            StackPanel fileAndPost = new() { Spacing = WorkspaceMetrics.Space8 };
+            StackPanel file = new() { Name = "GalleryPostFileFacts" };
+            string? dimensions = _info is { Width: > 0, Height: > 0 } picture
+                ? MediaFactGrid.FormatDimensions(picture.Width, picture.Height)
+                : entry.Kind == SavedMediaKind.Video && VideoPosterCache.TryGetInfo(entry.Asset, out var video)
+                    && video.Width is > 0 and <= int.MaxValue && video.Height is > 0 and <= int.MaxValue
+                    ? MediaFactGrid.FormatDimensions((int)video.Width, (int)video.Height) : null;
+            AddFileFacts(file, entry, dimensions, showPath: true);
+            fileAndPost.Children.Add(file);
+            _galleryPostSection = CreateGalleryPostDisclosure();
             if (_postFactsVisible || entry.Post != null)
                 _galleryPostSection.Present(() => _postFactsVisible ? BuildPostInfo(entry, ContextCommand, includeFile: false)
                     : (Control?)BuildGalleryPostReplies(entry) ?? new StackPanel(), entry.Post is { } post ? "#" + post.PostId : null);
-            _galleryFileSection = GallerySection(MediaInfoSectionKind.File, "media.fact.file", PostSectionPreferences.FileExpanded);
-            _galleryFileSection.Present(() =>
-            {
-                StackPanel file = new();
-                AddFileFacts(file, entry);
-                return file;
-            });
-            _context.Info = new StackPanel { Children = { _galleryPostSection, _galleryFileSection } };
+            fileAndPost.Children.Add(_galleryPostSection);
+            _context.Info = fileAndPost;
+            _context.Tags = BuildPostTagsSection();
             if (_tagNames != null)
             {
-                Button edit = ContextCommand(actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
+                Button edit = ContextCommand(actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.tagMedia"),
                     () => OnSidePanelSegmentRequested(GallerySidePanelSegment.Tags, focusContent: true));
                 PanelActionStack.Present(edit, CommandCatalog.Get("media.tags.edit").Icon, compactLabel: true, compactSpacing: true, fill: true);
             }
@@ -2140,6 +2137,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         if (entry.Post is { } post)
         {
+            if (!includeFile)
+            {
+                MediaFactGrid origin = new("GalleryPostOriginFacts");
+                AddPostOriginFacts(origin, entry);
+                info.Children.Add(origin);
+            }
             string subject = ArchivePresentation.PlainText(post.Subject);
             if (!string.IsNullOrWhiteSpace(subject)) AddContext(info, subject, "workspace-panel-title", "GalleryPostSubject");
             string text = InspectorPostProjection.VisibleText(post.Html, ReadPostSectionSpoilers?.Invoke() ?? ReaderSpoilerMode.Hide);
@@ -2262,15 +2265,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             : Texts.T("media.fact.locationValue", thread.Source, thread.Board, threadId);
     }
 
-    internal static void AddFileFacts(Panel panel, GalleryEntry entry)
+    internal static void AddFileFacts(Panel panel, GalleryEntry entry, string? dimensions = null, bool showPath = false)
     {
         MediaFactGrid facts = new("GalleryPostFacts");
-        var post = entry.Post;
-        facts.Add(Texts.T("media.fact.location"), FormatLocation(entry), "GalleryPostWhere");
-        facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(post?.Author));
-        facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(post?.PostedAt));
+        if (!showPath) AddPostOriginFacts(facts, entry);
         facts.Add(Texts.T("media.fact.file"), entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, "GalleryPostFile", fileName: true);
         facts.Add(Texts.T("media.fact.saved"), SizeText.Format(entry.Asset.Length), "GalleryPostFileSize");
+        facts.Add(Texts.T("media.fact.dimensions"), dimensions, "GalleryPostDimensions");
+        if (showPath) facts.Add(Texts.T("archive.details.path"), entry.Asset.Path, "GalleryPostFilePath");
         var binding = entry.AttachmentResolution?.Binding;
         if (binding?.Provider.ExpectedSize is long size)
             facts.Add(Texts.T("media.fact.source"), SizeText.Format(size), "GalleryPostSourceSize");
@@ -2281,6 +2283,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");
         if (entry.Historical) AddContext(panel, Texts.T("gallery.viewer8"), "workspace-meta");
+    }
+
+    private static void AddPostOriginFacts(MediaFactGrid facts, GalleryEntry entry)
+    {
+        facts.Add(Texts.T("media.fact.location"), FormatLocation(entry), "GalleryPostWhere");
+        facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(entry.Post?.Author));
+        facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(entry.Post?.PostedAt));
     }
 
     private static SelectableTextBlock AddContext(Panel panel, string text, string style, string? name = null)

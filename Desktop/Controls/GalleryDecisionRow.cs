@@ -52,6 +52,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     private bool _restoreFocus;
     private bool _attached;
     private bool _gallerySidebarChrome;
+    private Control? _labelButton;
     private string? _keyContext;
 
     internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false, bool keyboardInSidebar = false, bool dockChrome = false)
@@ -113,7 +114,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         double labelPadding = _gallerySidebarChrome ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12;
         double favoriteWidth = 2 + 2 * labelPadding + _favoriteContent.SlotWidth + Math.Ceiling(_favoriteContent.MeasureLabelWidth());
         double clearWidthWithGaps = _clear.Width + _group.ColumnDefinitions[1].Width.Value + _group.ColumnDefinitions[3].Width.Value;
-        bool labelFits = availableSize.Width >= width * _stars.Length + clearWidthWithGaps + favoriteWidth;
+        bool labelFits = _labelButton?.IsVisible != true && availableSize.Width >= width * _stars.Length + clearWidthWithGaps + favoriteWidth;
         _favoriteContent.ShowLabel = labelFits;
         _favorite.Width = labelFits ? favoriteWidth : WorkspaceMetrics.InputHeight;
         _favorite.Padding = new Thickness(labelFits ? labelPadding : 0, 0);
@@ -123,6 +124,14 @@ internal sealed class GalleryDecisionRow : StackPanel
             star.Height = height;
         }
         return base.MeasureOverride(availableSize);
+    }
+
+    internal void AttachLabelButton(Control button)
+    {
+        _labelButton = button;
+        _group.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        Grid.SetColumn(button, _group.ColumnDefinitions.Count - 1);
+        _group.Children.Add(button);
     }
 
     internal ToggleButton FavoriteButton => _favorite;

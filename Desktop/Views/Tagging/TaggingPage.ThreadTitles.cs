@@ -31,7 +31,10 @@ public sealed partial class TaggingPage
     {
         ResetTaggingThreadTitle();
         if (_taggingPanel is { } panel && _panelRow is { } row && IsPanelShown)
+        {
             DescribeTaggingThreadTitle(panel, row);
+            RefreshTaggingPost(panel);
+        }
         foreach (Control container in _list.GetRealizedContainers())
             if (container is ContentControl { Presenter.Child: TaggingQueueRowView view }) view.RefreshThreadTitle();
     }

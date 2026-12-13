@@ -87,6 +87,7 @@ public sealed partial class TaggingPage
             shows.Add(ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
                 { Checked = sidebar.InfoVisible, IconKey = "info" }));
             shows.Add(ViewRow.Switch(MediaInfoSections.AutomaticRow(sidebar.AutomaticSections)));
+            shows.Add(ViewRow.Switch(MediaTagDock.FillRow(_host.Config.TagDock.FillFreeSpace)));
         }
         return new(
         [
@@ -110,6 +111,7 @@ public sealed partial class TaggingPage
             case PanelViewId: TogglePanel(); break;
             case MediaInfoSections.InfoKey: EnsureTaggingPanel().ToggleInfoPanel(); break;
             case MediaInfoSections.AutomaticKey: EnsureTaggingPanel().SetAutomaticSections(!row.Checked); break;
+            case MediaTagDock.FillKey: SavePanelSetting?.Invoke(config => config.TagDock = config.TagDock with { FillFreeSpace = !row.Checked }); break;
             case PreviewColumnId: TogglePreviewColumn(); break;
             case MediaLayoutMenu.ResetId:
                 SetPreviewColumnVisible(true);

@@ -70,6 +70,13 @@ public sealed class GalleryPanelPresentationTests
                     p => p.IsEffectivelyVisible && p.Name == "GalleryPostActions");
                 Button[] pair = actions.Children.OfType<Button>().ToArray();
                 Assert.Equal(new[] { "GalleryReadPost", "GalleryPostTagsEdit" }, pair.Select(button => button.Name));
+                Control[] content = viewer.SidePanel.GetVisualDescendants().OfType<Control>()
+                    .Where(control => control.IsEffectivelyVisible && control.Name is
+                        ("GalleryPostDecisionSection" or "GalleryPostFileFacts" or "MediaSectionPost" or "GalleryPostTags")).ToArray();
+                Assert.Equal(new[] { "GalleryPostDecisionSection", "GalleryPostFileFacts", "MediaSectionPost", "GalleryPostTags" },
+                    content.Select(control => control.Name));
+                Assert.DoesNotContain(viewer.SidePanel.GetVisualDescendants().OfType<QuickTagSurface>(), editor => editor.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("gallery.post.tags.tagMedia"), pair[1].Content);
                 double rowWidth = actions.Bounds.Width;
                 bool sideBySide = Math.Abs(pair[0].Bounds.Y - pair[1].Bounds.Y) < 0.5;
                 if (rowWidth < WorkspaceMetrics.MediaFactStackWidth) Assert.False(sideBySide);
@@ -259,13 +266,18 @@ public sealed class GalleryPanelPresentationTests
                 Assert.Contains(chrome.GetVisualAncestors().OfType<Control>(), control => control.Name == "GalleryOverlayFooter");
                 Assert.Equal(footer, ColorOf(chrome.Background));
                 Assert.Equal(footer, ColorOf(info.Background));
-                var facts = Assert.Single(frame.GetVisualDescendants().OfType<MediaFactGrid>(), f => f.IsEffectivelyVisible);
-                var caption = Assert.IsType<TextBlock>(facts.Children[0]);
-                var value = Assert.IsAssignableFrom<TextBlock>(facts.Children[1]);
-                Assert.Equal(1, caption.Opacity);
-                Assert.Equal(1, value.Opacity);
-                Assert.Equal(Token("Workspace.Muted"), ColorOf(caption.Foreground));
-                Assert.Equal(Token("Workspace.Text"), ColorOf(value.Foreground));
+                MediaFactGrid[] facts = frame.GetVisualDescendants().OfType<MediaFactGrid>()
+                    .Where(grid => grid.IsEffectivelyVisible).ToArray();
+                Assert.Equal(new[] { "GalleryPostFacts", "GalleryPostOriginFacts" }, facts.Select(grid => grid.Name));
+                foreach (MediaFactGrid grid in facts)
+                {
+                    var caption = Assert.IsType<TextBlock>(grid.Children[0]);
+                    var value = Assert.IsAssignableFrom<TextBlock>(grid.Children[1]);
+                    Assert.Equal(1, caption.Opacity);
+                    Assert.Equal(1, value.Opacity);
+                    Assert.Equal(Token("Workspace.Muted"), ColorOf(caption.Foreground));
+                    Assert.Equal(Token("Workspace.Text"), ColorOf(value.Foreground));
+                }
                 return ColorOf(frame.Background);
             }
         });
@@ -438,8 +450,10 @@ public sealed class GalleryPanelPresentationTests
 
             void AssertHit(Control control)
             {
+                ContextGestures.CommitRender(window);
                 var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(BoundsIn(control).Center));
-                Assert.Contains(control, hit.GetSelfAndVisualAncestors());
+                Assert.True(hit.GetSelfAndVisualAncestors().Contains(control),
+                    $"{control.Name} at {BoundsIn(control)} hit {hit.GetType().Name} {hit.Name}.");
             }
         }, viewerHeight: 500);
 

@@ -679,37 +679,34 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             Children = { _suggestionsHeading, _suggestionLegend, _more, help } };
     }
 
-    private Button? _showSectionField;
-    private Control FieldFocusTarget => _showSectionField is { IsVisible: true } add ? add : _input;
-    private HashSet<TagId>? _sectionAssigned;
+    private bool _mediaDockCompact;
+    private Control FieldFocusTarget => _input;
+    private readonly StackPanel _mediaDockFieldActions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
 
-    internal void UseMediaSectionLayout(HashSet<TagId>? seenTags)
+    internal void UseMediaDockCompact(bool compact)
     {
-        if (!_inline || Content is not StackPanel stack || _showSectionField != null) return;
-        _sectionAssigned = seenTags ?? new();
-        Control suggestions = stack.Children[2];
-        stack.Children.Remove(_fieldRow!);
-        _showSectionField = new Button
+        if (!_inline || _mediaDockCompact == compact || _suggestionArea.Children[0] is not Grid heading) return;
+        _mediaDockCompact = compact;
+        if (compact)
         {
-            Name = _name + "Add", Classes = { "link" }, Content = Texts.T("tags.filter.add"),
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        _showSectionField.Click += (_, _) =>
-        {
-            NavigationMethod method = WorkspaceFocusInput.ForTransfer(_showSectionField);
-            _showSectionField.IsVisible = false;
-            _fieldRow!.IsVisible = true;
-            FocusField(method);
-        };
-        _fieldRow!.IsVisible = false;
-        stack.Children.Insert(2, _showSectionField);
-        stack.Children.Insert(3, _fieldRow);
-        _assigned.MinHeight = 0;
-        if (suggestions is Grid grid)
-        {
-            grid.Children[0].IsVisible = false;
-            grid.Children.Remove(_stamp);
+            Control help = heading.Children.Single(child => child is HelpButton);
+            heading.Children.Remove(_more);
+            heading.Children.Remove(help);
+            _mediaDockFieldActions.Children.AddRange([_more, help]);
+            _fieldRow!.FieldMinimum = 0;
+            SetFieldTrailing(_mediaDockFieldActions);
         }
+        else
+        {
+            SetFieldTrailing(null);
+            var actions = _mediaDockFieldActions.Children.ToArray();
+            _mediaDockFieldActions.Children.Clear();
+            heading.Children.AddRange(actions);
+            _fieldRow!.FieldMinimum = QuickTagFieldRow.MinimumFieldWidth;
+        }
+        heading.IsVisible = !compact;
+        _assigned.MinHeight = compact ? 0 : SuggestionRowHeight - WorkspaceMetrics.Space8;
+        _statusRow.MinHeight = compact ? 0 : WorkspaceMetrics.InputHeight;
         Refresh();
     }
 
@@ -1213,7 +1210,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _refreshQueued = false;
         (QuickTagFocus zone, TagId? tag, string? key, int index) = CurrentFocus();
         PrivateTagStoreSnapshot? snapshot = _session.Snapshot;
-        IReadOnlySet<TagId> carried = _sectionAssigned is { } seen ? seen.Union(_session.Carried()).ToHashSet() : _session.Carried();
+        IReadOnlySet<TagId> carried = _session.Carried();
         int cap = SuggestionCap;
         _refreshing = true;
         try
@@ -1342,7 +1339,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         }
         TrimItems(count);
         // The rows the strip may take stay reserved, so accepting a chip (which leaves the strip) never moves what lies below it.
-        _strip.MinHeight = count == 0 ? 0 : MaximumSuggestionRows > 0 ? MaximumSuggestionRows * SuggestionRowHeight
+        _strip.MinHeight = count == 0 || _mediaDockCompact ? 0 : MaximumSuggestionRows > 0 ? MaximumSuggestionRows * SuggestionRowHeight
             : !_compactSuggestionStrip ? MinimumSuggestionRows * SuggestionRowHeight : 0;
         _shown = count == _candidates.Count ? _candidates : _candidates.Take(count).ToArray();
         Letters = count == _candidateLetters.Length ? _candidateLetters : _candidateLetters.Take(count).ToArray();
@@ -1479,18 +1476,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _allChips.Children.Clear();
         _someChips.Children.Clear();
         IReadOnlyList<QuickTagAssignment> assignments = _session.Assignments();
-        if (_sectionAssigned is { } seen && _session.Snapshot is { } snapshot)
-        {
-            seen.UnionWith(assignments.Select(assignment => assignment.Tag.Id));
-            var missing = seen.Except(assignments.Select(assignment => assignment.Tag.Id))
-                .Select(snapshot.Find).OfType<PrivateTagDefinition>()
-                .Select(tag => new QuickTagAssignment(tag, TagToggleState.None, 0, 1));
-            assignments = assignments.Concat(missing).ToArray();
-        }
         foreach (QuickTagAssignment assignment in assignments)
         {
-            AssignedChip chip = AssignedChip.Create(_name + "Assigned" + (_assignedChips.Count + 1), assignment, _session.IsSelection,
-                mediaSection: _showSectionField != null);
+            AssignedChip chip = AssignedChip.Create(_name + "Assigned" + (_assignedChips.Count + 1), assignment, _session.IsSelection);
             KeepFocusOnPointer(chip.Button);
             KeepFocusOnPointer(chip.Remove);
             chip.Button.Click += OnAssignedClick;
@@ -1514,7 +1502,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             : _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         bool hasSuggestions = _shown.Count > 0;
-        _stripEmpty.IsVisible = _showSectionField == null && !hasSuggestions && !AwaitingFirstTarget;
+        _stripEmpty.IsVisible = !_mediaDockCompact && !hasSuggestions && !AwaitingFirstTarget;
         _strip.IsVisible = hasSuggestions;
         _more.IsVisible = _session.Snapshot is { Tags.Count: > 0 };
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
@@ -1523,7 +1511,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _allHeading.IsVisible = !_inline && !AwaitingFirstTarget && (_sidebarSections == null || all > 0);
         _allChips.IsVisible = all > 0;
         _someHeading.IsVisible = _someChips.IsVisible = some > 0;
-        _assignedEmpty.IsVisible = _showSectionField == null && _assignedChips.Count == 0 && !AwaitingFirstTarget && _layerHint?.IsVisible != true;
+        _assignedEmpty.IsVisible = !_mediaDockCompact && _assignedChips.Count == 0 && !AwaitingFirstTarget && _layerHint?.IsVisible != true;
         if (_sidebarSuggestionArea != null)
         {
             bool loaded = _session.Snapshot != null;
@@ -1553,6 +1541,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         // Not disabled while a write runs (the session ignores the click), so a focused undo button keeps the focus.
         int extraSteps = _extraUndo?.Steps ?? 0;
         bool canUndo = _session.HasUndoTarget || extraSteps > 0;
+        _statusRow.IsVisible = !_mediaDockCompact || _status.IsVisible || canUndo;
+        _undo.IsVisible = !_mediaDockCompact || canUndo;
+        _assigned.IsVisible = !_mediaDockCompact || _assignedChips.Count > 0;
+        if (_inline) _upper.IsVisible = !_mediaDockCompact || _assigned.IsVisible || _extra.IsVisible;
+        if (_inline) _suggestionArea.IsVisible = _mediaDockCompact ? hasSuggestions || _stamp.IsVisible : InlineSuggestionRows != 0;
         _undo.IsEnabled = canUndo;
         AutomationProperties.SetName(_undo, Texts.T("tags.quick.undoName", _session.UndoSteps.Count + extraSteps));
         _stamp.IsEnabled = _session.Snapshot != null && _session.Stamp.Count > 0;
@@ -1929,7 +1922,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         menu.Opening += (_, e) =>
         {
             ContextMenuBuilder builder = new();
-            IReadOnlyList<MenuItem> stamp = _showSectionField != null ? [] : StampMenuItems(tag);
+            IReadOnlyList<MenuItem> stamp = StampMenuItems(tag);
             if (_session.Snapshot?.Find(tag) is { } definition)
             {
                 builder = OwnTagChipMenu.IdentityActions(chip, definition.Name.Display, tag, FilterMediaByTag);
@@ -2622,6 +2615,7 @@ internal sealed class QuickTagFieldRow : Panel
     }
 
     internal Control? Trailing => _trailing;
+    internal double FieldMinimum { get; set; } = MinimumFieldWidth;
 
     /// <summary>True while the trailing control stands above the field (too little width for one row).</summary>
     internal bool Stacked { get; private set; }
@@ -2654,7 +2648,7 @@ internal sealed class QuickTagFieldRow : Panel
         }
         trailing.Measure(new Size(double.PositiveInfinity, availableSize.Height));
         Size tail = trailing.DesiredSize;
-        Stacked = double.IsFinite(width) && width - tail.Width - Gap < MinimumFieldWidth;
+        Stacked = double.IsFinite(width) && width - tail.Width - Gap < FieldMinimum;
         if (Stacked)
         {
             _field.Measure(new Size(width, double.PositiveInfinity));

@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Persistence;
@@ -13,7 +12,7 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaTagFocusTests
 {
     [Fact]
-    public void MediaChipsReturnToTheVisibleFieldOrItsOpener() => BooruComponentDispatcher.Run(() =>
+    public void CompactDockChipsReturnToTheVisibleField() => BooruComponentDispatcher.Run(() =>
     {
         using var platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -28,39 +27,30 @@ public sealed class MediaTagFocusTests
             Suggestions = new DelegateQuickTagSuggestions(request =>
                 [new QuickTagSuggestion(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Frequent, 4)])
         };
-        HashSet<TagId> seen = [];
-        surface.UseMediaSectionLayout(seen);
+        surface.UseMediaDockCompact(true);
         var window = new Window { Width = 420, Height = 640, Content = surface };
         try
         {
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(window);
-            var add = Assert.Single(surface.GetVisualDescendants().OfType<Button>(), b => b.Name == "QuickTagAdd");
+            Assert.True(surface.Input.IsEffectivelyVisible);
             Button suggestion = Assert.Single(surface.SuggestionButtons);
             Assert.True(suggestion.Focus(NavigationMethod.Tab));
-            add.IsEnabled = false;
+            surface.Input.IsEnabled = false;
             Assert.False(surface.Execute(new(QuickTagKeyAction.FocusField)));
             Assert.True(suggestion.IsFocused);
-            add.IsEnabled = true;
+            surface.Input.IsEnabled = true;
             ContextGestures.KeyStroke(suggestion, Key.Up, PhysicalKey.ArrowUp);
-            Assert.True(add.IsFocused);
-            Assert.Contains(":focus-visible", add.Classes);
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
 
             ContextGestures.KeyStroke(suggestion, Key.Enter, PhysicalKey.Enter);
-            Assert.True(add.IsFocused);
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
             Button assigned = Assert.Single(surface.AssignedButtons).Chip;
+            Assert.True(assigned.Focus(NavigationMethod.Tab));
             ContextGestures.KeyStroke(assigned, Key.Delete, PhysicalKey.Delete);
             Assert.Empty(session.Assignments());
-            // The last remembered chip still exists, but its parent row has collapsed.
-            Assert.False(Assert.Single(surface.AssignedButtons).Chip.IsEffectivelyVisible);
-            Assert.True(add.IsFocused);
-            seen.Clear();
-            surface.Refresh();
             Assert.Empty(surface.AssignedButtons);
-            Assert.True(add.IsFocused);
-
-            ContextGestures.KeyStroke(add, Key.Enter, PhysicalKey.Enter);
             Assert.True(surface.Input.IsKeyboardFocusWithin);
             ContextGestures.KeyStroke(Assert.Single(surface.SuggestionButtons), Key.Up, PhysicalKey.ArrowUp);
             Assert.True(surface.Input.IsKeyboardFocusWithin);
