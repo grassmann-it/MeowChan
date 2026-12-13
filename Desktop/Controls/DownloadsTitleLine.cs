@@ -21,7 +21,7 @@ internal sealed class DownloadsTitleLine : Panel
         metadata.Measure(natural);
         double width = availableSize.Width;
         double gap = metadata.DesiredSize.Width > 0 ? OriginGap : 0;
-        double required = favorite.DesiredSize.Width + title.DesiredSize.Width + gap + metadata.DesiredSize.Width
+        double required = favorite.DesiredSize.Width + 220 + gap + metadata.DesiredSize.Width
             + status.HiddenWatchingWidth;
         if (status.SetWatchingDotOnly(required > width))
             metadata.Measure(natural);

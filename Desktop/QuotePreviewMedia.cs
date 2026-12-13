@@ -353,7 +353,7 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
     private bool CanOpen(GalleryEntry entry) => !_stopping && _frame.IsEffectivelyVisible && _frame.IsAttachedToVisualTree()
         && _medium is { Attachment.IsDeleted: false } row && ReferenceEquals(row.DisplayEntry, entry) && AllowsMedia?.Invoke(entry) != false;
 
-    private void OpenCurrent()
+    internal void OpenCurrent()
     {
         if (_medium?.DisplayEntry is { } entry && CanOpen(entry) && OpenGalleryAsync is { } open)
             OpenActions.Start(() => open(entry, _frame), "reader.quotePreview.gallery");
@@ -707,8 +707,18 @@ internal sealed class QuotePreviewMedia : IReaderInlineVideoOwner
         _note.IsVisible = text.Length > 0;
     }
 
+    internal Size? FixedFrame { get; private set; }
+
+    internal void ResizeFixedFrame(Size size)
+    {
+        FixedFrame = size;
+        _picture.Stretch = Stretch.UniformToFill;
+        SetFrame(size);
+    }
+
     private void SetFrame(Size size)
     {
+        size = FixedFrame ?? size;
         if (size.Width <= 0 || size.Height <= 0) return;
         _frame.Width = size.Width;
         _frame.Height = size.Height;

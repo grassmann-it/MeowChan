@@ -939,7 +939,8 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal(3, fixture.Find<Panel>("InspectorThreadInfo").Children.Count(tile => tile.IsEffectivelyVisible));
             AssertMissing("InspectorInfoLastCheck");
             AssertMissing("InspectorInfoNextCheck");
-            Assert.Equal("Opening post …", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
+            Assert.StartsWith("Opening post", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
+            Assert.DoesNotEndWith("…", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
             Expander opening = fixture.Find<Expander>("InspectorInfoOpening");
             Assert.True(opening.IsEffectivelyVisible);
             Assert.False(opening.IsExpanded);
@@ -1070,7 +1071,8 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.Layout();
         Assert.True(fixture.WindowField<Config>("_config").DownloadsOpeningPostExpanded);
         SelectableTextBlock excerpt = fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt");
-        Assert.Equal(fixture.Find<Grid>("InspectorLayout").Bounds.Height < 260 ? 2 : 4, excerpt.MaxLines);
+        Assert.Equal(0, excerpt.MaxLines);
+        Assert.Equal(TextTrimming.None, excerpt.TextTrimming);
         excerpt.SelectionStart = 0;
         excerpt.SelectionEnd = "Opening".Length;
         Assert.Equal("Opening", excerpt.SelectedText);
@@ -1174,10 +1176,9 @@ public sealed class InspectorMiniReaderHeaderTests
         Grid rightHost = fixture.Find<Grid>("WorkspaceContentGrid");
         StackPanel infoContent = fixture.Find<StackPanel>("InspectorInfoContent");
         Panel metrics = fixture.Find<Panel>("InspectorThreadInfo");
-        EqualWidthWrapPanel actions = fixture.Find<EqualWidthWrapPanel>("InspectorInfoActions");
+        StackPanel actions = fixture.Find<StackPanel>("InspectorInfoActions");
         Border watch = fixture.Find<Border>("InspectorInfoWatchCard");
         Border source = fixture.Find<Border>("InspectorInfoSourceCard");
-        Border times = fixture.Find<Border>("InspectorInfoTimesCard");
         Grid grid = fixture.Find<Grid>("InspectorInfoSections");
         Border quote = fixture.Find<Border>("InspectorInfoExcerptSection");
         Border metricsCard = fixture.Find<Border>("InspectorInfoLead");
@@ -1196,16 +1197,15 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Same(rightHost, inspector.Parent);
             Assert.Equal(bottom ? 2 : 0, Grid.GetRow(inspector));
             double chrome = inspector.Bounds.Width - layout.Bounds.Width;
-            foreach (int width in new[] { 320, 500, 700, 960, 1380, 1740 })
+            foreach (int width in new[] { 324, 783, 784, 1203, 1204, 1740 })
             {
                 if (bottom) inspector.Width = width + chrome;
                 else rightHost.ColumnDefinitions[2].Width = new GridLength(width + chrome);
-                int columns = MainWindow.InspectorInfoCardColumns(width - 24, 4);
+                int columns = MainWindow.InspectorInfoCardColumns(width - 24, 3);
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     fixture.Layout();
-                    return quote.IsEffectivelyVisible && quote.IsArrangeValid
-                        && grid.ColumnDefinitions.Count == columns
+                    return grid.IsArrangeValid && grid.ColumnDefinitions.Count == columns
                         && (Math.Abs(layout.Bounds.Width - width) < 0.5);
                 }, $"the arranged Info content at {width} DIP ({(bottom ? "bottom" : "right")} dock)");
                 Assert.Equal(width, layout.Bounds.Width, 0);
@@ -1213,17 +1213,22 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.Equal(tabs.Margin.Left, At(tabs).X, 0);
                 Assert.Equal(infoContent.Margin.Left, At(metricsCard).X, 0);
                 Assert.Equal(At(tabs).X, At(infoTab).X, 0);
-                Assert.Equal(At(metricsCard).X, At(quote).X, 0);
-                Assert.True(quote.Bounds.Width >= metricsCard.Bounds.Width);
-                Assert.True(At(quote).Y >= At(metrics).Y + metrics.Bounds.Height);
+                Control opening = fixture.Find<Control>("InspectorInfoOpening");
+                Assert.InRange(Math.Abs(At(opening).Y + opening.Bounds.Height - layout.Bounds.Height), 0, 1);
+                if (quote.IsEffectivelyVisible)
+                {
+                    Assert.Equal(At(metricsCard).X, At(quote).X, 0);
+                    Assert.True(quote.Bounds.Width >= metricsCard.Bounds.Width);
+                    Assert.True(At(quote).Y >= At(metrics).Y + metrics.Bounds.Height);
+                }
                 Assert.Equal(At(infoTab).X + infoTab.Bounds.Width, At(postsTab).X, 0);
                 Assert.True(At(mediaTab).X + mediaTab.Bounds.Width <= At(settings).X);
-                Border[] cards = [metricsCard, watch, source, times];
+                Border[] cards = [metricsCard, watch, source];
                 for (int i = 0; i < cards.Length; i++)
                 {
                     Assert.Equal(i % columns, Grid.GetColumn(cards[i]));
                     Assert.Equal(i / columns, Grid.GetRow(cards[i]));
-                    Assert.InRange(Math.Abs(cards[i].Bounds.Width - metricsCard.Bounds.Width), 0, 1);
+                    Assert.Equal(columns == 2 && i == 2 ? 2 : 1, Grid.GetColumnSpan(cards[i]));
                     if (i % columns > 0)
                     {
                         Assert.InRange(At(cards[i]).X - At(cards[i - 1]).X - cards[i - 1].Bounds.Width, 7, 9);
@@ -1238,10 +1243,11 @@ public sealed class InspectorMiniReaderHeaderTests
                 Assert.All(actions.Children, button =>
                 {
                     Assert.True(button.IsEffectivelyVisible);
-                    Assert.Equal(actions.ItemWidth, button.Bounds.Width, 0);
+                    Assert.InRange(Math.Abs(At(button).Y - At(actions.Children[0]).Y), 0, 1);
+                    Assert.Equal(28, button.Bounds.Height, 1);
+                    if (metricsCard.Bounds.Width <= 324) Assert.Equal(28, button.Bounds.Width, 1);
                     Assert.True(At(button).X + button.Bounds.Width <= At(actions).X + actions.Bounds.Width + 1);
                 });
-                Assert.Equal(actions.Children.Count, actions.Columns);
 
                 Control[] counts = metrics.Children.Where(item => item.IsEffectivelyVisible).ToArray();
                 Assert.Equal(3, counts.Length);
@@ -1257,8 +1263,8 @@ public sealed class InspectorMiniReaderHeaderTests
                 TextBlock label = fixture.Find<TextBlock>("InspectorInfoIntervalLabel");
                 TextBlock value = fixture.Find<TextBlock>("InspectorInfoInterval");
                 Assert.Contains(label, watch.GetVisualDescendants());
-                Assert.Contains(fixture.Find<Control>("InspectorInfoLastCheck"), times.GetVisualDescendants());
-                Assert.Contains(fixture.Find<Control>("InspectorInfoNextCheck"), times.GetVisualDescendants());
+                Assert.Contains(fixture.Find<Control>("InspectorInfoLastCheck"), watch.GetVisualDescendants());
+                Assert.Contains(fixture.Find<Control>("InspectorInfoNextCheck"), watch.GetVisualDescendants());
                 Assert.Same(label, AutomationProperties.GetLabeledBy(value));
                 Button settingsAction = fixture.Find<Button>("InspectorInfoWatchSettings");
                 Button rules = fixture.Find<Button>("InspectorInfoRules");

@@ -126,7 +126,7 @@ public partial class MainWindow
         PresentDownloadsHeaderActions(width);
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= DetailsDockRules.SingleLineHeadWidth);
         _inspectorSingleLineHead = singleLine;
-        InspectorHeader.Height = singleLine ? DetailsDockRules.Head : double.NaN;
+        InspectorHeader.Height = singleLine ? 44 : double.NaN;
         Size buttons = InspectorHeaderButtons.Bounds.Size;
         double buttonsWidth = buttons.Width > 0 ? buttons.Width : WorkspaceMetrics.InputHeight;
         Grid.SetColumnSpan(InspectorSelection, singleLine ? 1 : 2);

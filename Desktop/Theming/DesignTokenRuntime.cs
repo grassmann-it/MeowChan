@@ -120,12 +120,12 @@ internal static class DesignTokenRuntime
         resources["Workspace.Size.TableHeader"] = layout.TableHeaderHeight(type);
         double tableRow = layout.TableRowHeight(layout.ActiveRowHeight, type);
         resources["Workspace.Size.TableRow"] = tableRow;
-        // Downloads includes a progress indicator under the text. Restore its 44 DIP standard row.
+        // Downloads includes a progress indicator under the text. Keep the 40 DIP standard row.
         double downloadsRow = layout.Preset switch
         {
             DensityPreset.Compact => WorkspaceMetrics.CompactRowHeight,
             DensityPreset.Comfortable => 52,
-            _ => 44
+            _ => 40
         };
         resources["Workspace.Size.DownloadsTableRow"] = layout.TableRowHeight(layout.Target(downloadsRow), type);
         bool compact = layout.Preset == DensityPreset.Compact;

@@ -28,17 +28,13 @@ public sealed class ScreenshotFixGeometryTests
     }
 
     [Theory]
-    [InlineData(647, 4, 1)]
-    [InlineData(648, 4, 2)]
-    [InlineData(975, 3, 2)]
-    [InlineData(976, 3, 3)]
-    [InlineData(1303, 4, 2)]
-    [InlineData(1304, 4, 4)]
-    [InlineData(912, 4, 2)]
-    [InlineData(1332, 4, 4)]
-    [InlineData(1872, 4, 4)]
-    [InlineData(2512, 4, 4)]
-    public void InfoCardsUseEqualColumnsAtTheirGridBreakpoints(double width, int cards, int columns) =>
+    [InlineData(759, 3, 1)]
+    [InlineData(760, 3, 2)]
+    [InlineData(1179, 3, 2)]
+    [InlineData(1180, 3, 3)]
+    [InlineData(1920, 2, 2)]
+    [InlineData(1920, 1, 1)]
+    public void InfoCardsUseThreeColumnsAtTheirGridBreakpoints(double width, int cards, int columns) =>
         Assert.Equal(columns, MainWindow.InspectorInfoCardColumns(width, cards));
 
     [Fact]
