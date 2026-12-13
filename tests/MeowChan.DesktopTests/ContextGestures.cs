@@ -195,7 +195,7 @@ internal static class ContextGestures
         root.UpdateLayout();
     }
 
-    private static void CommitRender(TopLevel root)
+    internal static void CommitRender(TopLevel root)
     {
         // InputHitTest reads the compositor frame, including the menu's arranged scroll offset.
         BooruComponentDispatcher.DrainJobs();

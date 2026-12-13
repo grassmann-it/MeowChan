@@ -140,11 +140,26 @@ public sealed class MediaSingleFileTagScopeTests
                 }
             }
 
-            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is
-                { IsOpen: true, Surface: { IsEffectivelyVisible: true, Bounds.Width: > 0, Session.Ready: true } },
-                "the tag editor with its loaded write target");
-            QuickTagPopover popover = QuickTagPopover.Current!;
-            QuickTagSurface surface = popover.Surface!;
+            QuickTagSurface? shownEditor = null;
+            if (action == "inspector")
+            {
+                ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    shownEditor = panel.GetVisualDescendants().OfType<MediaTagDock>().SelectMany(dock =>
+                        dock.EditorHost.GetVisualDescendants().OfType<QuickTagSurface>()).SingleOrDefault(editor =>
+                        editor is { IsEffectivelyVisible: true, Bounds.Width: > 0, Session.Ready: true, Input.IsKeyboardFocusWithin: true });
+                    return shownEditor != null;
+                }, "the focused inline tag editor with its loaded occurrence");
+            }
+            else
+            {
+                await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is
+                    { IsOpen: true, Surface: { IsEffectivelyVisible: true, Bounds.Width: > 0, Session.Ready: true } },
+                    "the tag editor with its loaded write target");
+                shownEditor = QuickTagPopover.Current!.Surface;
+            }
+            QuickTagSurface surface = Assert.IsType<QuickTagSurface>(shownEditor);
             Assert.Equal(filtered ? 1 : 2, surface.Session.Target.Coverage().Total);
 
             const string tag = "scope-regression";

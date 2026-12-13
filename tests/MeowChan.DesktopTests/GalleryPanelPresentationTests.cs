@@ -266,13 +266,18 @@ public sealed class GalleryPanelPresentationTests
                 Assert.Contains(chrome.GetVisualAncestors().OfType<Control>(), control => control.Name == "GalleryOverlayFooter");
                 Assert.Equal(footer, ColorOf(chrome.Background));
                 Assert.Equal(footer, ColorOf(info.Background));
-                var facts = Assert.Single(frame.GetVisualDescendants().OfType<MediaFactGrid>(), f => f.IsEffectivelyVisible);
-                var caption = Assert.IsType<TextBlock>(facts.Children[0]);
-                var value = Assert.IsAssignableFrom<TextBlock>(facts.Children[1]);
-                Assert.Equal(1, caption.Opacity);
-                Assert.Equal(1, value.Opacity);
-                Assert.Equal(Token("Workspace.Muted"), ColorOf(caption.Foreground));
-                Assert.Equal(Token("Workspace.Text"), ColorOf(value.Foreground));
+                MediaFactGrid[] facts = frame.GetVisualDescendants().OfType<MediaFactGrid>()
+                    .Where(grid => grid.IsEffectivelyVisible).ToArray();
+                Assert.Equal(new[] { "GalleryPostFacts", "GalleryPostOriginFacts" }, facts.Select(grid => grid.Name));
+                foreach (MediaFactGrid grid in facts)
+                {
+                    var caption = Assert.IsType<TextBlock>(grid.Children[0]);
+                    var value = Assert.IsAssignableFrom<TextBlock>(grid.Children[1]);
+                    Assert.Equal(1, caption.Opacity);
+                    Assert.Equal(1, value.Opacity);
+                    Assert.Equal(Token("Workspace.Muted"), ColorOf(caption.Foreground));
+                    Assert.Equal(Token("Workspace.Text"), ColorOf(value.Foreground));
+                }
                 return ColorOf(frame.Background);
             }
         });
@@ -445,8 +450,10 @@ public sealed class GalleryPanelPresentationTests
 
             void AssertHit(Control control)
             {
+                ContextGestures.CommitRender(window);
                 var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(BoundsIn(control).Center));
-                Assert.Contains(control, hit.GetSelfAndVisualAncestors());
+                Assert.True(hit.GetSelfAndVisualAncestors().Contains(control),
+                    $"{control.Name} at {BoundsIn(control)} hit {hit.GetType().Name} {hit.Name}.");
             }
         }, viewerHeight: 500);
 

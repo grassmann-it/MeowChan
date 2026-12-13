@@ -323,7 +323,7 @@ internal sealed class MediaInfoSections : Panel
         _sections = sections;
         foreach (var section in sections)
             section.BodyChanged += () => { _measuredBodies = _openBodies = 0; InvalidateMeasure(); };
-        _stacks = sections.Select(_ => new StackPanel()).ToArray();
+        _stacks = Enumerable.Range(0, Math.Max(1, sections.Length)).Select(_ => new StackPanel()).ToArray();
         _columns = _stacks.Select(stack => new ScrollViewer
         {
             Content = stack,
