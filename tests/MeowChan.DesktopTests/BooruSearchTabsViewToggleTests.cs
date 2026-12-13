@@ -312,7 +312,7 @@ public sealed class BooruSearchTabsViewToggleTests
             {
                 for (int pass = 0; pass < 3; pass++)
                 {
-                    Dispatcher.UIThread.RunJobs();
+                    BooruComponentDispatcher.DrainJobs();
                     window.UpdateLayout();
                 }
             }
@@ -401,7 +401,7 @@ public sealed class BooruSearchTabsViewToggleTests
         {
             for (int pass = 0; pass < 3; pass++)
             {
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.DrainJobs();
                 window.UpdateLayout();
             }
         }
@@ -459,7 +459,7 @@ public sealed class BooruSearchTabsViewToggleTests
         {
             for (int pass = 0; pass < 3; pass++)
             {
-                Dispatcher.UIThread.RunJobs();
+                BooruComponentDispatcher.DrainJobs();
                 window.UpdateLayout();
             }
         }

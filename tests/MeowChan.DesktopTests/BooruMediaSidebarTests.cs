@@ -1811,7 +1811,7 @@ public sealed class BooruMediaSidebarTests
 
     internal static void Settle(Window window)
     {
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         window.UpdateLayout();
     }
 
