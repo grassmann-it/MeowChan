@@ -84,7 +84,7 @@ internal sealed partial class ReaderMediaSidebar
         bar.AttachDetails(sections, ToggleInfoPanel, () => CanConfigureAutomaticSections);
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
-            SideOnlySections = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
+            SideOnlySections = fileOnly, ClipToBounds = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
             TransportVisible = () => _videoRow.IsVisible
         };
         _sectionLayout.PictureWidthChanged = width =>
