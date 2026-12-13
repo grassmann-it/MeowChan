@@ -29,22 +29,22 @@
         </Setter>
 
         <!--  Pointerover State  -->
-        <Style Selector="^:pointerover">
+        <Style Selector="^:pointerover:not(:disabled)">
             <Setter Property="Foreground" Value="{DynamicResource ListBoxItemPointeroverForeground}" />
             <Setter Property="Background" Value="{DynamicResource ListBoxItemPointeroverBackground}" />
         </Style>
 
         <!--  Pressed State  -->
-        <Style Selector="^:pressed">
+        <Style Selector="^:pressed:not(:disabled)">
             <Setter Property="Foreground" Value="{DynamicResource ListBoxItemPressedForeground}" />
             <Setter Property="Background" Value="{DynamicResource ListBoxItemPressedBackground}" />
         </Style>
 
         <!--  Selected State  -->
-        <Style Selector="^:selected">
+        <Style Selector="^:selected:not(:disabled)">
             <Setter Property="Foreground" Value="{DynamicResource ListBoxItemSelectedForeground}" />
             <Setter Property="Background" Value="{DynamicResource ListBoxItemSelectedBackground}" />
-            <Style Selector="^:pointerover">
+            <Style Selector="^:pointerover:not(:disabled)">
                 <Setter Property="Background" Value="{DynamicResource ListBoxItemSelectedPointeroverBackground}" />
             </Style>
         </Style>

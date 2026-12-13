@@ -68,8 +68,12 @@ public sealed class ListRowsAndConflictCardsTests
             for (int i = 0; i < entries.Length; i++)
             {
                 Control tile = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(i));
-                Assert.Equal(entries[i].OriginalFileName, ToolTip.GetTip(tile));
-                Assert.Equal(entries[i].OriginalFileName, AutomationProperties.GetName(tile));
+                FavoriteEntry entry = entries[i];
+                string thread = ThreadTitlePresentation.WithBoard(entry.Key.Thread,
+                    ThreadTitlePresentation.Display(entry.Key.Thread));
+                string expected = entry.OriginalFileName + " · " + thread;
+                Assert.Equal(expected, ToolTip.GetTip(tile));
+                Assert.Equal(expected, AutomationProperties.GetName(tile));
             }
             list.SelectedIndex = 0;
             ContextGestures.Settle(dialog);

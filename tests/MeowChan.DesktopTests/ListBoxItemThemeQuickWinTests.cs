@@ -85,9 +85,9 @@ public sealed class ListBoxItemThemeQuickWinTests
             .Select(style => (string?)style.Attribute("Selector") ?? string.Empty)
             .ToArray();
 
-        int pointerover = Array.IndexOf(selectors, "^:pointerover");
-        int pressed = Array.IndexOf(selectors, "^:pressed");
-        int selected = Array.IndexOf(selectors, "^:selected");
+        int pointerover = Array.IndexOf(selectors, "^:pointerover:not(:disabled)");
+        int pressed = Array.IndexOf(selectors, "^:pressed:not(:disabled)");
+        int selected = Array.IndexOf(selectors, "^:selected:not(:disabled)");
         int disabled = Array.IndexOf(selectors, "^:disabled, ^:disabled:pointerover, ^:disabled:pressed");
         int selectedDisabled = Array.IndexOf(selectors, "^:selected:disabled, ^:selected:disabled:pointerover");
 

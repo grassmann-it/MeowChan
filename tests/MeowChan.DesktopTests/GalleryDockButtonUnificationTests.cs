@@ -43,7 +43,7 @@ public sealed class GalleryDockButtonUnificationTests
     {
         string[] wideOnly = ["GalleryLayoutButton", "GalleryTags", "GallerySlideshowToggle"];
         string[] alwaysOnBar = ["GalleryModeView", "GalleryModeTag", "GalleryFit", "GalleryActual",
-            "GalleryToggleContext", "GalleryFavorite", "GalleryMore"];
+            "GalleryToggleContext", "GalleryMore"];
         string[] expectedVisible = width >= GalleryChromePlan.CompactWidth
             ? [.. alwaysOnBar, .. wideOnly]
             : alwaysOnBar;
@@ -60,6 +60,11 @@ public sealed class GalleryDockButtonUnificationTests
             Assert.Equal(padding, button.Padding);
             Assert.InRange(button.Bounds.Height, 31.5, 32.5);
         }
+
+        Assert.False(FindLogical<Button>(viewer, "GalleryFavorite").IsEffectivelyVisible);
+        Button favorite = Assert.Single(viewer.OverflowItems, button =>
+            button.Tag is GalleryViewer.OverflowItem { Id: "favorites.toggle" });
+        Assert.True(favorite.IsVisible && favorite.IsEnabled);
 
         // Tagging strip buttons live in the same dock and share gallery-toolbar-action (32 high, 8,0 padding).
         viewer.TaggingStrip.IsVisible = true;
