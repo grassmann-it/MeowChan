@@ -3339,6 +3339,7 @@ namespace MeowChan
                 BooruDetailTagLimitTolerance = BooruDetailTagLimitTolerance,
                 BooruDetailFactStackWidth = BooruDetailFactStackWidth,
                 BooruDetailFactPairWidth = BooruDetailFactPairWidth,
+                BooruDetailVisibleTagRows = BooruDetailVisibleTagRows,
                 BooruDetailHorizontalTagMinimumWidth = BooruDetailHorizontalTagMinimumWidth,
                 BooruDetailInfoColumnWidth = BooruDetailInfoColumnWidth,
                 BooruDetailHorizontalDetailsMinimumWidth = BooruDetailHorizontalDetailsMinimumWidth,
@@ -3971,6 +3972,7 @@ namespace MeowChan
             BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance;
             BooruDetailFactStackWidth = source.BooruDetailFactStackWidth;
             BooruDetailFactPairWidth = source.BooruDetailFactPairWidth;
+            BooruDetailVisibleTagRows = source.BooruDetailVisibleTagRows;
             BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth;
             BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth;
             BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth;
@@ -4474,6 +4476,7 @@ namespace MeowChan
             BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance;
             BooruDetailFactStackWidth = source.BooruDetailFactStackWidth;
             BooruDetailFactPairWidth = source.BooruDetailFactPairWidth;
+            BooruDetailVisibleTagRows = source.BooruDetailVisibleTagRows;
             BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth;
             BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth;
             BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth;
