@@ -7969,6 +7969,7 @@
     "settings.booruDetails.secondaryTagLimit": "Początkowo widoczne tagi inne lub meta na grupę",
     "settings.booruDetails.creditTagLimit": "Początkowo widoczne tagi autora, dzieła lub postaci na grupę",
     "settings.booruDetails.tagLimitTolerance": "Dodatkowe tagi widoczne bez przycisku Więcej",
+    "settings.booruDetails.visibleTagRows": "Minimalna liczba widocznych wierszy tagów",
     "settings.booruDetails.factStackWidth": "Poniżej tej szerokości etykiety są nad wartościami (DIP)",
     "settings.booruDetails.factPairWidth": "Minimalna szerokość do łączenia krótkich informacji w pary (DIP)",
     "settings.booruDetails.horizontalTagMinimumWidth": "Minimalna szerokość tagów obok informacji (DIP)",

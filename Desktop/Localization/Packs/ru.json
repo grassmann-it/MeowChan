@@ -7948,6 +7948,7 @@
     "settings.booruDetails.secondaryTagLimit": "Число видимых вначале прочих тегов или метатегов на группу",
     "settings.booruDetails.creditTagLimit": "Число видимых вначале тегов автора, произведения или персонажа на группу",
     "settings.booruDetails.tagLimitTolerance": "Дополнительные теги, видимые без кнопки «Ещё»",
+    "settings.booruDetails.visibleTagRows": "Минимум видимых строк тегов",
     "settings.booruDetails.factStackWidth": "При меньшей ширине подписи располагаются над значениями (DIP)",
     "settings.booruDetails.factPairWidth": "Минимальная ширина для размещения кратких сведений попарно (DIP)",
     "settings.booruDetails.horizontalTagMinimumWidth": "Минимальная ширина тегов рядом со сведениями (DIP)",

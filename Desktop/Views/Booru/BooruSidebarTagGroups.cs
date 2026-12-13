@@ -19,8 +19,10 @@ internal sealed class BooruSidebarTagGroups : StackPanel
         Children.AddRange([_metadata, _remaining]);
     }
 
+    internal int VisibleRows { get => _remaining.LeadingRows; set => _remaining.LeadingRows = value; }
+
     internal double LeadingHeight => (_metadata.IsVisible ? _metadata.DesiredSize.Height : 0)
-        + (_remaining.IsVisible ? _remaining.FirstRowHeight : _hint?.DesiredSize.Height ?? 0)
+        + (_remaining.IsVisible ? _remaining.LeadingHeight : _hint?.DesiredSize.Height ?? 0)
         + (_metadata.IsVisible && (_remaining.IsVisible || _hint is not null) ? Spacing : 0);
 
     internal void AddGroup(bool metadata, Control heading, IReadOnlyList<Control> chips) =>
@@ -36,7 +38,8 @@ internal sealed class BooruSidebarTagGroups : StackPanel
     {
         private readonly HashSet<int> _headings = [];
 
-        internal double FirstRowHeight { get; private set; }
+        internal int LeadingRows { get; set; } = 3;
+        internal double LeadingHeight { get; private set; }
 
         internal void AddGroup(Control heading, IReadOnlyList<Control> chips)
         {
@@ -62,7 +65,8 @@ internal sealed class BooruSidebarTagGroups : StackPanel
         private Size LayoutRows(double width, bool arrange)
         {
             double left = 0, top = 0, lineHeight = 0, usedWidth = 0;
-            int first = 0;
+            int first = 0, row = 0;
+            LeadingHeight = 0;
             for (int i = 0; i < Children.Count; i++)
             {
                 bool heading = _headings.Contains(i);
@@ -90,7 +94,7 @@ internal sealed class BooruSidebarTagGroups : StackPanel
 
             void FinishLine(int end)
             {
-                if (first == 0) FirstRowHeight = lineHeight;
+                if (++row <= LeadingRows) LeadingHeight = top + lineHeight;
                 usedWidth = Math.Max(usedWidth, left);
                 if (!arrange) return;
                 double x = 0;

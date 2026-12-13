@@ -7746,6 +7746,7 @@
     "settings.booruDetails.secondaryTagLimit": "最初に表示するその他またはメタのグループごとのタグ数",
     "settings.booruDetails.creditTagLimit": "最初に表示する作者・作品・キャラクターのグループごとのタグ数",
     "settings.booruDetails.tagLimitTolerance": "「もっと見る」なしで追加表示するタグ数",
+    "settings.booruDetails.visibleTagRows": "表示するタグ行の最小数",
     "settings.booruDetails.factStackWidth": "情報ラベルを値の上に置く幅の上限（DIP）",
     "settings.booruDetails.factPairWidth": "短い情報項目を並べる最小幅（DIP）",
     "settings.booruDetails.horizontalTagMinimumWidth": "情報欄の隣に置くタグ領域の最小幅（DIP）",

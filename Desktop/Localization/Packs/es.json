@@ -7892,6 +7892,7 @@
     "settings.booruDetails.secondaryTagLimit": "Etiquetas de otros tipos o meta visibles al inicio por grupo",
     "settings.booruDetails.creditTagLimit": "Etiquetas de artista, obra o personaje visibles al inicio por grupo",
     "settings.booruDetails.tagLimitTolerance": "Etiquetas adicionales visibles sin el botón Más",
+    "settings.booruDetails.visibleTagRows": "Mínimo de filas de etiquetas visibles",
     "settings.booruDetails.factStackWidth": "Por debajo de esta anchura, situar los títulos sobre los valores (DIP)",
     "settings.booruDetails.factPairWidth": "Anchura mínima para emparejar datos breves (DIP)",
     "settings.booruDetails.horizontalTagMinimumWidth": "Anchura mínima de las etiquetas junto a Información (DIP)",

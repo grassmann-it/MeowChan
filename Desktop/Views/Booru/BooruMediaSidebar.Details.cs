@@ -38,7 +38,7 @@ internal sealed partial class BooruMediaSidebar
     };
     private readonly Grid _detailsColumn = new() { RowDefinitions = new("Auto,*") };
     private readonly Grid _sections = new();
-    private readonly StackPanel _infoSection = new();
+    private readonly StackPanel _infoSection = new() { Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0) };
     private readonly StackPanel _infoBody = new();
     private readonly Popup _infoPopup = new() { IsLightDismissEnabled = true, Placement = PlacementMode.TopEdgeAlignedLeft };
     private readonly Border _infoPopupSurface = new()
@@ -46,7 +46,7 @@ internal sealed partial class BooruMediaSidebar
         Padding = new Thickness(0, WorkspaceMetrics.Space8), IsVisible = false,
         [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel")
     };
-    private readonly StackPanel _tagsSection = new();
+    private readonly StackPanel _tagsSection = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly StackPanel _archive = new() { IsVisible = false, Margin = new Thickness(12, 4, 12, 0) };
     private readonly TextBlock _archiveCount = SectionHint("BooruMediaArchiveCount");
     private readonly Image _archiveThumbnail = new()
@@ -391,8 +391,8 @@ internal sealed partial class BooruMediaSidebar
             }
             bool inline = _inlineHeadingWidth > 0;
             _heading.Measure(new Size(inline ? _inlineHeadingWidth : availableSize.Width, availableSize.Height));
-            Thickness filterMargin = inline ? new Thickness(0, 0, WorkspaceMetrics.Space12, 0)
-                : new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+            Thickness filterMargin = inline ? new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space12, WorkspaceMetrics.Space4)
+                : new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4, WorkspaceMetrics.Space12, 0);
             if (_filter.Margin != filterMargin) _filter.Margin = filterMargin;
             _filter.Measure(new Size(Math.Max(0, availableSize.Width - _inlineHeadingWidth), availableSize.Height));
             double filterHeight = _filter.IsVisible ? _filter.DesiredSize.Height : 0;
@@ -735,8 +735,13 @@ internal sealed partial class BooruMediaSidebar
     {
         if (!_tagsSection.IsVisible) return 0;
         double headerHeight = Math.Max(TagsHeader.MinHeight, _tagHeadingLayout.DesiredSize.Height);
-        double leadingHeight = Tags.IsVisible && Tags.Content is BooruSidebarTagGroups groups ? groups.LeadingHeight : 0;
-        return headerHeight + leadingHeight;
+        if (!Tags.IsVisible || Tags.Content is not BooruSidebarTagGroups groups) return headerHeight;
+        if (groups.VisibleRows != DetailOptions.VisibleTagRows)
+        {
+            groups.VisibleRows = DetailOptions.VisibleTagRows;
+            groups.InvalidateMeasure();
+        }
+        return headerHeight + _tagsSection.Spacing + groups.LeadingHeight;
     }
 
     private double MeasureInfo(double width, double availableHeight)

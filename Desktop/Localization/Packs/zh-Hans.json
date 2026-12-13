@@ -7746,6 +7746,7 @@
     "settings.booruDetails.secondaryTagLimit": "每组初始显示的其他标签或元标签数量",
     "settings.booruDetails.creditTagLimit": "每组初始显示的作者、作品或角色标签数量",
     "settings.booruDetails.tagLimitTolerance": "无需“更多”按钮即可显示的额外标签数",
+    "settings.booruDetails.visibleTagRows": "可见标签的最少行数",
     "settings.booruDetails.factStackWidth": "宽度低于此值时将信息名称放在值的上方（DIP）",
     "settings.booruDetails.factPairWidth": "并排显示简短信息项所需的最小宽度（DIP）",
     "settings.booruDetails.horizontalTagMinimumWidth": "信息旁的标签区域最小宽度（DIP）",

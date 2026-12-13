@@ -86,6 +86,7 @@ internal static class BooruGalleryCatalog
         ("settings.booruDetails.secondaryTagLimit", "Initially visible Other or Meta tags per group", "Anfangs sichtbare Other- oder Meta-Tags je Gruppe"),
         ("settings.booruDetails.creditTagLimit", "Initially visible Artist, Copyright or Character tags per group", "Anfangs sichtbare Artist-, Copyright- oder Character-Tags je Gruppe"),
         ("settings.booruDetails.tagLimitTolerance", "Extra tags to show without a More button", "Zusätzliche Tags ohne Mehr-Schaltfläche"),
+        ("settings.booruDetails.visibleTagRows", "Minimum visible tag rows", "Mindestens sichtbare Tag-Zeilen"),
         ("settings.booruDetails.factStackWidth", "Stack info labels above values below this width (DIP)", "Info-Labels unterhalb dieser Breite über den Werten anzeigen (DIP)"),
         ("settings.booruDetails.factPairWidth", "Minimum width for pairing short facts (DIP)", "Mindestbreite zum Paaren kurzer Fakten (DIP)"),
         ("settings.booruDetails.horizontalTagMinimumWidth", "Minimum tag area width beside Info (DIP)", "Mindestbreite der Tags neben Info (DIP)"),

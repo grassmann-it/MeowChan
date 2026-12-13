@@ -23,6 +23,7 @@ public partial class Config
     internal const int BooruDetailCreditTagLimitDefault = 12;
     public int BooruDetailTagLimitTolerance { get; set; } = BooruDetailTagLimitToleranceDefault;
     internal const int BooruDetailTagLimitToleranceDefault = 4;
+    public int BooruDetailVisibleTagRows { get; set; } = 3;
     public int BooruDetailFactStackWidth { get; set; } = BooruDetailFactStackWidthDefault;
     internal const int BooruDetailFactStackWidthDefault = 260;
     public int BooruDetailFactPairWidth { get; set; } = BooruDetailFactPairWidthDefault;
@@ -66,6 +67,9 @@ public partial class Config
         new(nameof(BooruDetailTagLimitTolerance), "settings.booruDetails.tagLimitTolerance",
             BooruDetailTagLimitToleranceDefault, 0, 12, "settings.unitCount",
             config => config.BooruDetailTagLimitTolerance, (config, value) => config.BooruDetailTagLimitTolerance = value),
+        new(nameof(BooruDetailVisibleTagRows), "settings.booruDetails.visibleTagRows",
+            3, 2, 8, "settings.unitCount",
+            config => config.BooruDetailVisibleTagRows, (config, value) => config.BooruDetailVisibleTagRows = value),
         new(nameof(BooruDetailFactStackWidth), "settings.booruDetails.factStackWidth",
             BooruDetailFactStackWidthDefault, 180, 480, "settings.unitDip",
             config => config.BooruDetailFactStackWidth, (config, value) => config.BooruDetailFactStackWidth = value),
@@ -93,6 +97,7 @@ public partial class Config
         int SecondaryTagLimit,
         int CreditTagLimit,
         int TagLimitTolerance,
+        int VisibleTagRows,
         int FactStackWidth,
         int FactPairWidth,
         int HorizontalTagMinimumWidth,
@@ -109,6 +114,7 @@ public partial class Config
         config.BooruDetailSecondaryTagLimit,
         config.BooruDetailCreditTagLimit,
         config.BooruDetailTagLimitTolerance,
+        config.BooruDetailVisibleTagRows,
         config.BooruDetailFactStackWidth,
         config.BooruDetailFactPairWidth,
         config.BooruDetailHorizontalTagMinimumWidth,

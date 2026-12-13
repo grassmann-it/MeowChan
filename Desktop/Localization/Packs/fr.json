@@ -7892,6 +7892,7 @@
     "settings.booruDetails.secondaryTagLimit": "Tags divers ou méta visibles au départ par groupe",
     "settings.booruDetails.creditTagLimit": "Tags d’artiste, d’œuvre ou de personnage visibles au départ par groupe",
     "settings.booruDetails.tagLimitTolerance": "Tags supplémentaires affichés sans bouton Plus",
+    "settings.booruDetails.visibleTagRows": "Nombre minimal de lignes de tags visibles",
     "settings.booruDetails.factStackWidth": "Sous cette largeur, placer les libellés au-dessus des valeurs (DIP)",
     "settings.booruDetails.factPairWidth": "Largeur minimale pour grouper les informations courtes par deux (DIP)",
     "settings.booruDetails.horizontalTagMinimumWidth": "Largeur minimale des tags à côté des informations (DIP)",

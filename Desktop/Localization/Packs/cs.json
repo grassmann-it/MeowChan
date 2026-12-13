@@ -7969,6 +7969,7 @@
     "settings.booruDetails.secondaryTagLimit": "Zpočátku viditelné ostatní nebo meta štítky ve skupině",
     "settings.booruDetails.creditTagLimit": "Zpočátku viditelné štítky autora, díla nebo postavy ve skupině",
     "settings.booruDetails.tagLimitTolerance": "Další štítky zobrazené bez tlačítka Více",
+    "settings.booruDetails.visibleTagRows": "Minimální počet viditelných řádků značek",
     "settings.booruDetails.factStackWidth": "Pod touto šířkou zobrazit popisky nad hodnotami (DIP)",
     "settings.booruDetails.factPairWidth": "Minimální šířka pro párování krátkých údajů (DIP)",
     "settings.booruDetails.horizontalTagMinimumWidth": "Minimální šířka štítků vedle informací (DIP)",
