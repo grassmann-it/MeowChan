@@ -244,16 +244,26 @@ public partial class MainWindow
     private static void SetInspectorInfoCount(Button button, TextBlock value, int? count, string key, string tipKey)
     {
         string? text = count is { } known ? Texts.Count(key, known) : null;
-        SetInspectorInfoValue(button, value, text);
-        string? number = count?.ToString("N0", Texts.Culture);
-        int offset = text != null && number != null ? text.IndexOf(number, StringComparison.Ordinal) : -1;
-        if (offset >= 0)
+        if (AutomationProperties.GetName(value) != text)
         {
-            value.Inlines?.Clear();
-            value.Inlines?.Add(new Avalonia.Controls.Documents.Run(text![..offset]));
-            value.Inlines?.Add(new Avalonia.Controls.Documents.Run(number!) { FontSize = 17, FontWeight = Avalonia.Media.FontWeight.SemiBold });
-            value.Inlines?.Add(new Avalonia.Controls.Documents.Run(text[(offset + number!.Length)..]));
+            value.Inlines = null;
+            value.Text = null;
+            string? number = count?.ToString("N0", Texts.Culture);
+            int offset = text != null && number != null ? text.IndexOf(number, StringComparison.Ordinal) : -1;
+            if (offset >= 0)
+            {
+                value.Inlines = new Avalonia.Controls.Documents.InlineCollection
+                {
+                    new Avalonia.Controls.Documents.Run(text![..offset]),
+                    new Avalonia.Controls.Documents.Run(number!) { FontSize = 17, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                    new Avalonia.Controls.Documents.Run(text[(offset + number!.Length)..])
+                };
+            }
+            else value.Text = text;
+            AutomationProperties.SetName(value, text);
+            SetInspectorTip(value, text);
         }
+        button.IsVisible = !string.IsNullOrWhiteSpace(text);
         string tip = Texts.T(tipKey);
         SetInspectorControlText(button, text == null ? tip : tip + " · " + text, tip);
     }

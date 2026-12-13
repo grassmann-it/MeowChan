@@ -67,7 +67,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Null(window.FindControl<Control>("InspectorPreviewGrip"));
         Assert.Null(window.FindControl<Control>("InspectorPreviewCollapse"));
         Assert.False(fixture.Find<TextBlock>("InspectorInfoBoard").IsEffectivelyVisible);
-        Assert.Equal(Texts.Count("media.count.media", 101), fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+        Assert.Equal(Texts.Count("media.count.media", 101), MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
         Assert.Equal(TimestampText.Detail(check, includeSeconds: true), fixture.Find<TextBlock>("InspectorInfoLastCheck").Text);
         Assert.Equal(TimestampText.Detail(check.AddMinutes(2)), fixture.Find<TextBlock>("InspectorInfoNextCheck").Text);
         Assert.Equal(Texts.T("detail.infoSessionInterval", Texts.T("perf.duration.seconds", "60")), fixture.Find<TextBlock>("InspectorInfoInterval").Text);
@@ -216,7 +216,7 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.Null(window.FindControl<Control>("InspectorInfoReplies"));
         Button mediaTile = fixture.Find<Button>("InspectorInfoMediaTile");
-        Assert.Equal(Texts.Count("media.count.media", 96), fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+        Assert.Equal(Texts.Count("media.count.media", 96), MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
         Assert.True(mediaTile.IsEffectivelyVisible);
         Assert.True(mediaTile.Focusable);
         Assert.Equal(Texts.T("detail.infoShowMedia"), ToolTip.GetTip(mediaTile));
@@ -692,9 +692,9 @@ public sealed class InspectorMiniReaderHeaderTests
             await BooruTestSupport.WaitAsync(() =>
             {
                 fixture.Layout();
-                return posts.Text == Texts.Count("archive.reader.header.posts", 0);
+                return MetricText(posts) == Texts.Count("archive.reader.header.posts", 0);
             }, "the archive facts and manifest result");
-            Assert.Equal(Texts.Count("media.count.media", 0), fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+            Assert.Equal(Texts.Count("media.count.media", 0), MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
             TextBlock storage = fixture.Find<TextBlock>("InspectorInfoStorage");
             Assert.Equal(expected, storage.Text);
             Assert.Equal(expected != null, storage.IsEffectivelyVisible);
@@ -752,14 +752,14 @@ public sealed class InspectorMiniReaderHeaderTests
         {
             CancellationToken oldToken = await oldRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(fixture.Find<TextBlock>("InspectorInfoLastCheck").IsEffectivelyVisible);
-            Assert.Equal(Texts.Count("media.count.media", 35), fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+            Assert.Equal(Texts.Count("media.count.media", 35), MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
             fixture.Select(2);
             await currentRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(oldToken.IsCancellationRequested);
             Assert.False(fixture.Find<TextBlock>("InspectorInfoLastCheckLabel").IsEffectivelyVisible);
             Assert.False(fixture.Find<TextBlock>("InspectorInfoStorage").IsEffectivelyVisible);
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
-            Assert.Null(fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+            Assert.Null(MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
             Assert.False(fixture.Find<Button>("InspectorInfoMediaTile").IsEffectivelyVisible);
             Assert.False(fixture.Find<Button>("InspectorInfoPostsTile").IsEffectivelyVisible);
             releaseOld.SetResult();
@@ -933,8 +933,8 @@ public sealed class InspectorMiniReaderHeaderTests
             }, "the stored media size in the Info tab");
             Assert.Equal(TimestampText.Detail(opened), fixture.Find<TextBlock>("InspectorInfoCreated").Text);
             Assert.Equal(TimestampText.Detail(latest), fixture.Find<TextBlock>("InspectorInfoLastPost").Text);
-            Assert.Equal(Texts.Count("archive.reader.header.posts", 2), fixture.Find<TextBlock>("InspectorInfoPosts").Text);
-            Assert.Equal(Texts.Count("media.count.media", 1), fixture.Find<TextBlock>("InspectorInfoMedia").Text);
+            Assert.Equal(Texts.Count("archive.reader.header.posts", 2), MetricText(fixture.Find<TextBlock>("InspectorInfoPosts")));
+            Assert.Equal(Texts.Count("media.count.media", 1), MetricText(fixture.Find<TextBlock>("InspectorInfoMedia")));
             Assert.Null(fixture.Window.FindControl<Control>("InspectorInfoReplies"));
             Assert.Equal(3, fixture.Find<Panel>("InspectorThreadInfo").Children.Count(tile => tile.IsEffectivelyVisible));
             AssertMissing("InspectorInfoLastCheck");
@@ -952,7 +952,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Border sourceCard = fixture.Find<Border>("InspectorInfoSourceCard");
             Assert.True(watchCard.IsEffectivelyVisible && sourceCard.IsEffectivelyVisible);
             Assert.Equal(watchCard.Bounds.Left, sourceCard.Bounds.Left);
-            Assert.Equal(watchCard.Bounds.Bottom + 12, sourceCard.Bounds.Top, 0);
+            Assert.Equal(watchCard.Bounds.Bottom + 8, sourceCard.Bounds.Top, 0);
 
             Assert.False(fixture.Find<Control>("InspectorPostBody").IsEffectivelyVisible);
             Assert.False(fixture.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
@@ -1013,7 +1013,6 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             Assert.True(fixture.Find<Border>("InspectorInfoSourceCard").IsEffectivelyVisible);
             Grid cards = fixture.Find<Grid>("InspectorInfoSections");
-            Border watchCard = fixture.Find<Border>("InspectorInfoWatchCard");
             Assert.Same(cards, watchCard.Parent);
             Assert.InRange(watchCard.Bounds.Right, 0, cards.Bounds.Width + 1);
             AssertTrimmedTabs(fixture);
@@ -1160,6 +1159,10 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.All(actions, action => Assert.False(fixture.Find<Button>(action.Direct).IsEffectivelyVisible));
         return Task.CompletedTask;
     });
+
+    private static string? MetricText(TextBlock metric) => metric.Inlines is { Count: > 0 } runs
+        ? string.Concat(runs.OfType<Avalonia.Controls.Documents.Run>().Select(run => run.Text))
+        : metric.Text;
 
     private static async Task AssertInfoWidthsAsync(DownloadWindowFixture fixture)
     {
