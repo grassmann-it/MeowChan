@@ -62,6 +62,8 @@ public sealed class ReaderSideStageTests
                         sidebar.SetImageVerification(true);
                         sidebar.ShowPicture(picture, _ => { }, playable: false,
                             double.PositiveInfinity, double.PositiveInfinity, sidebar.DescribedMediumKey, pixels);
+                        await BooruTestSupport.WaitAsync(() => sidebar.CanExposeStageSections && !stage.Loading,
+                            "the current picture and sections");
                         ContextGestures.Settle(window);
                         Assert.False(stage.Horizontal);
                         double free = stage.Bounds.Height - DockStageMetrics.BandHeight;

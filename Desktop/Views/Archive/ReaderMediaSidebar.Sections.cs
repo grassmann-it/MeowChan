@@ -151,8 +151,10 @@ internal sealed partial class ReaderMediaSidebar
         else _sections?.ToggleInfo();
     }
 
-    internal Control? SectionFocusTarget => IsStageSectionCovered || IsStageSectionProtected ? null
-        : _sections?.Sections.FirstOrDefault(section => section.IsEffectivelyVisible && section.HasContent)?.Header;
+    internal Control? SectionFocusTarget => IsStageSectionCovered || IsStageSectionProtected
+        || _sections is not { IsEffectivelyVisible: true } sections ? null
+        : sections.Sections.FirstOrDefault(section => section.HasContent && section.Header.IsEffectivelyVisible
+            && section.Header.IsEffectivelyEnabled && section.Header.IsAttachedToVisualTree())?.Header;
     internal Control? SectionFocusScope => _sections;
 
     internal bool IsStageSectionSource(object? source) =>
