@@ -121,7 +121,9 @@ public sealed class DataGridSelectionTests
                     candidate => ReferenceEquals(candidate.DataContext, rows[1]));
                 Border focus = Assert.Single(row.GetVisualDescendants().OfType<Border>(),
                     border => border.Name == "BackgroundBorder" && border.TemplatedParent == row);
-                Assert.Equal(new Thickness(3, 1, 1, 1), focus.BorderThickness);
+                Assert.Equal(Assert.IsType<Thickness>(focus.FindResource(focus.ActualThemeVariant, "Workspace.FocusRing.InsetThickness")),
+                    focus.BorderThickness);
+                Assert.Same(focus.FindResource(focus.ActualThemeVariant, WorkspaceTokens.FocusRing), focus.BorderBrush);
 
                 ContextMenu? columns = null;
                 page.ShowColumnMenu = (menu, _) => columns = menu;

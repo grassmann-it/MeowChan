@@ -368,12 +368,15 @@ public sealed class LightModeMediaContrastTests
         {
             "Desktop/Controls/GalleryFilmstrip.cs",
             "Desktop/Views/Media/SimilarPhotosWindow.cs",
-            "Desktop/Views/Tagging/TaggingThumbnail.cs",
         })
         {
             string source = Read(placeholderFile);
             Assert.Contains("\"Workspace.LoadingPlaceholder\"", source, StringComparison.Ordinal);
             Assert.Contains("\"Workspace.EmptyStateText\"", source, StringComparison.Ordinal);
         }
+
+        string taggingThumbnail = Read("Desktop/Views/Tagging/TaggingThumbnail.cs");
+        Assert.Contains("new TileLoadingSkeleton", taggingThumbnail, StringComparison.Ordinal);
+        Assert.Contains("\"Workspace.EmptyStateText\"", taggingThumbnail, StringComparison.Ordinal);
     }
 }

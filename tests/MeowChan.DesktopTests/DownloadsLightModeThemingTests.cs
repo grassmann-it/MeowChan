@@ -298,10 +298,15 @@ public sealed class DownloadsLightModeThemingTests
         Assert.Contains("Workspace.MediaOverlayBorder", playMark, StringComparison.Ordinal);
 
         string mediaGrid = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/InspectorMediaGrid.cs"));
-        Assert.Contains("Workspace.LoadingPlaceholder", mediaGrid, StringComparison.Ordinal);
+        Assert.Contains("TileLoadingSkeleton _loadingSkeleton", mediaGrid, StringComparison.Ordinal);
+        XElement loaderStyle = Assert.Single(XDocument.Load(ThemePaletteTests.Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(),
+            style => (string?)style.Attribute("Selector") == "Border.tile-loading-skeleton");
+        Assert.Contains(loaderStyle.Elements(), setter => (string?)setter.Attribute("Property") == "Background"
+            && (string?)setter.Attribute("Value") == "{DynamicResource Workspace.Raised}");
         Assert.Contains("Workspace.EmptyStateIcon", mediaGrid, StringComparison.Ordinal);
         Assert.Contains("Workspace.SelectionSurface", mediaGrid, StringComparison.Ordinal);
-        Assert.Contains("Workspace.SelectionBorder", mediaGrid, StringComparison.Ordinal);
+        Assert.Contains("WorkspaceChips.CreateTileFrame()", mediaGrid, StringComparison.Ordinal);
+        Assert.Contains("tile-container-selection", mediaGrid, StringComparison.Ordinal);
 
         string grip = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/Docking/PanelResizeGrip.cs"));
         Assert.Contains("Workspace.FocusRing", grip, StringComparison.Ordinal);
