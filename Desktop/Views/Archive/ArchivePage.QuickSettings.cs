@@ -125,8 +125,9 @@ public partial class ArchivePage
         [
             Toggle(ThreadListViewId, Texts.T("archive.threadList.compact"), !ThreadListHiddenNow, threadReason),
             Toggle(MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey),
-                _mediaSidebar?.InfoVisible ?? ((_largeReader ? ReaderSectionPreferences : ArchiveSectionPreferences) ?? new())
-                    .ShowsInfo(ReaderMedia.SidebarPlacement is MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom), null),
+                _mediaSidebar is { } sidebar ? sidebar.InfoVisible
+                    : ReaderMedia.SidebarPlacement is not (MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom)
+                        && ((_largeReader ? ReaderSectionPreferences : ArchiveSectionPreferences) ?? new()).ShowsInfo(false), null),
             Toggle(MediaSidebarViewId, Texts.T("media.layout.panel"), panelOn,
                 CanToggleMediaSidebar ? null : Texts.T("archive.command.busy"))
         ];

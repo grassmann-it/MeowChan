@@ -176,6 +176,7 @@ internal sealed partial class ReaderMediaSidebar
             FactsFlyout.Hide();
         }
         Open.IsVisible = !withoutMedia;
+        RefreshStageSections();
         PositionBars();
         RevealBars();
     }
@@ -217,12 +218,12 @@ internal sealed partial class ReaderMediaSidebar
     internal void ToggleDetails()
     {
         RevealBars();
-        if (_isBottomDock && _horizontalStageInfo && CanExposeStageSections)
+        if (_isBottomDock && _horizontalStageInfo)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
-            _sections?.ToggleInfo();
             if (_sectionLayout?.HorizontalInfoAvailable == true)
             {
+                _sections?.ToggleInfo();
                 FactsFlyout.Hide();
                 InfoToggle.IsChecked = InfoVisible;
                 return;
@@ -234,13 +235,18 @@ internal sealed partial class ReaderMediaSidebar
             InfoToggle.IsChecked = InfoVisible;
             return;
         }
-        if (!_postWithoutMedia && _fileName.Length > 0)
+        if (!_postWithoutMedia && _fileName.Length > 0 && !_sectionsObscured && !IsStageSectionProtected)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
             FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
                 _infoPreferences.MediaSidebarInfoMaximumShare);
+            InfoToggle.IsChecked = FactsFlyout.IsOpen;
         }
-        else InfoToggle.IsChecked = false;
+        else
+        {
+            FactsFlyout.Hide();
+            InfoToggle.IsChecked = false;
+        }
     }
 
     private void ToggleAutoHide()

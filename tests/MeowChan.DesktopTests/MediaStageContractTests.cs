@@ -363,7 +363,9 @@ public sealed class MediaStageContractTests
                 Assert.Equal(410, picture.Bounds.Height);
 
                 stage.Horizontal = true;
-                ReaderMediaSidebarLayoutTests.Layout(stage, new Size(1900, 382));
+                window.Width = 1900;
+                window.Height = 382;
+                ContextGestures.Settle(window);
                 Assert.Equal(342, picture.Bounds.Height);
                 Assert.Equal(1900, picture.Bounds.Width);
                 Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Top);

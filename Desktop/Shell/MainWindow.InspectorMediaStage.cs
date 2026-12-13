@@ -631,7 +631,8 @@ public partial class MainWindow
         if (target == index) return;
         Button? focusedArrow = position.Previous.IsFocused ? position.Previous : position.Next.IsFocused ? position.Next : null;
         InspectorMediaGrid.SelectAndReveal(target);
-        if (focusedArrow is { IsEnabled: false }) InspectorMediaStage?.Focus(NavigationMethod.Directional);
+        if (focusedArrow is { IsEnabled: false } && !position.IsKeyboardFocusWithin)
+            InspectorMediaStage?.Focus(NavigationMethod.Directional);
     }
 
     private void OpenInspectorStageGallery(Control origin)

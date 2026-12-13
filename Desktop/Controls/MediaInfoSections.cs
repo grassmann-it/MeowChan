@@ -19,15 +19,29 @@ internal sealed class MediaInfoSection : StackPanel
 {
     private readonly string _titleKey;
     private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron();
+    private readonly TextBlock _headerText;
+    private readonly StackPanel _headerContent;
     private readonly Border _body = new() { Padding = new Thickness(12, 0, 12, 10) };
     private Func<Control>? _build;
     private string? _suffix;
     private bool _restoring;
+    private bool _keepSlot, _protected, _loading;
 
     internal MediaInfoSection(MediaInfoSectionKind kind, string titleKey)
     {
         Kind = kind;
         _titleKey = titleKey;
+        _headerText = new TextBlock
+        {
+            [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Small.Size"),
+            Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold,
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted")
+        };
+        _headerContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
+            Children = { _chevron, _headerText }
+        };
         Header = new DisclosureButton
         {
             Name = "MediaSection" + kind,
@@ -81,46 +95,80 @@ internal sealed class MediaInfoSection : StackPanel
         RefreshBody();
     }
 
+    internal void SetSlotMode(bool keepSlot, bool isProtected, bool isLoading)
+    {
+        if (_keepSlot == keepSlot && _protected == isProtected && _loading == isLoading) return;
+        _keepSlot = keepSlot;
+        _protected = isProtected;
+        _loading = isLoading;
+        if (_protected)
+        {
+            ReleaseBody();
+            PresentHeader(null, null);
+            IsVisible = _keepSlot;
+            return;
+        }
+        Localize();
+        RefreshBody();
+    }
+
     internal void Clear()
     {
+        bool keepFocusOnHeader = !_protected && _loading && _body.IsKeyboardFocusWithin
+            && Header.IsEffectivelyVisible && Header.IsEffectivelyEnabled;
+        if (keepFocusOnHeader) Header.Focus(WorkspaceFocusInput.Current);
         ReleaseBody();
         _build = null;
         _suffix = null;
-        Header.Content = null;
-        ToolTip.SetTip(Header, null);
-        AutomationProperties.SetName(Header, null);
-        IsVisible = false;
+        if (!_protected && (_keepSlot || _loading && Header.IsFocused))
+        {
+            PresentHeader(_loading ? Title : null, null);
+            IsVisible = true;
+            return;
+        }
+        PresentHeader(null, null);
+        IsVisible = _keepSlot;
     }
 
     internal void Localize()
     {
-        if (_build == null) return;
+        if (_protected)
+        {
+            PresentHeader(null, null);
+            return;
+        }
+        if (_build == null)
+        {
+            PresentHeader(_loading && (_keepSlot || Header.IsFocused) ? Title : null, null);
+            return;
+        }
         string title = Title;
         string name = _suffix is { Length: > 0 } ? title + " · " + _suffix : title;
-        if (_chevron.Parent is Panel old) old.Children.Remove(_chevron);
-        Header.Content = new StackPanel
+        PresentHeader(name, Texts.T("media.sections.disclosure"));
+    }
+
+    private void PresentHeader(string? name, string? tooltip)
+    {
+        if (name == null)
         {
-            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
-            Children =
-            {
-                _chevron,
-                new TextBlock
-                {
-                    [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Small.Size"),
-                    Text = name, Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold,
-                    [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted")
-                }
-            }
-        };
+            Header.Content = null;
+            ToolTip.SetTip(Header, null);
+            AutomationProperties.SetName(Header, null);
+            return;
+        }
+        _headerText.Text = name;
+        if (!ReferenceEquals(Header.Content, _headerContent))
+            Header.Content = _headerContent;
         AutomationProperties.SetName(Header, name);
-        ToolTip.SetTip(Header, Texts.T("media.sections.disclosure"));
+        ToolTip.SetTip(Header, tooltip);
     }
 
     private void RefreshBody()
     {
-        IsVisible = HasContent;
+        bool exposed = HasContent && !_protected;
+        IsVisible = exposed || _keepSlot || (!_protected && _loading && Header.IsFocused);
         _chevron.Role = Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
-        if (Expanded && _build != null)
+        if (Expanded && exposed && _build != null)
             _body.Child ??= _build();
         else
             ReleaseBody();
@@ -211,6 +259,12 @@ internal sealed class MediaInfoSections : Panel
     }
 
     internal IReadOnlyList<MediaInfoSection> Sections => _sections;
+    internal void SetSlotMode(bool keepSlots, bool isProtected, bool isLoading)
+    {
+        foreach (MediaInfoSection section in _sections)
+            section.SetSlotMode(keepSlots, isProtected, isLoading);
+    }
+
     internal bool Horizontal
     {
         get => _horizontal;

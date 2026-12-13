@@ -310,20 +310,36 @@ internal sealed class MediaStageBar : Panel
     }
 
     /// <summary>Shows the position and keeps its full text available to assistive technology.</summary>
-    internal void SetPosition(int index, int count, string? description, object? target = null)
+    internal void SetPosition(int index, int count, string? description, object? target = null,
+        bool? canPrevious = null, bool? canNext = null)
     {
         bool known = index > 0 && count > 0;
         if ((_index, _count) != (index, count) || !Equals(_positionTarget, target)) EndPositionEdit();
         (_index, _count, _positionTarget) = (index, count, target);
         _positionDescription = known ? description : null;
-        Previous.IsEnabled = known && index > 1;
-        Next.IsEnabled = known && index < count;
+        bool enablePrevious = canPrevious ?? (known && index > 1);
+        bool enableNext = canNext ?? (known && index < count);
+        bool previousFocused = Previous.IsFocused;
+        bool nextFocused = Next.IsFocused;
+        Previous.IsEnabled = enablePrevious;
+        Next.IsEnabled = enableNext;
+        if (previousFocused && !enablePrevious) FocusNavigationFallback(Next);
+        else if (nextFocused && !enableNext) FocusNavigationFallback(Previous);
         string previous = CommandCatalog.Label("gallery.previous"), next = CommandCatalog.Label("gallery.next");
         ToolTip.SetTip(Previous, previous);
         AutomationProperties.SetName(Previous, previous);
         ToolTip.SetTip(Next, next);
         AutomationProperties.SetName(Next, next);
         PresentPosition();
+    }
+
+    private void FocusNavigationFallback(Button sibling)
+    {
+        NavigationMethod method = WorkspaceFocusInput.Current;
+        if (method == NavigationMethod.Unspecified) method = NavigationMethod.Directional;
+        if (sibling.IsEffectivelyVisible && sibling.IsEffectivelyEnabled && sibling.Focus(method)) return;
+        if (Position.IsTabStop && Position.IsEffectivelyVisible && Position.IsEffectivelyEnabled && Position.Focus(method)) return;
+        if (More is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) More.Focus(method);
     }
 
     internal void SetPositionPending(string description)
@@ -591,10 +607,11 @@ internal sealed class MediaStageBar : Panel
         }
         if (_details != null)
         {
+            bool infoChecked = Parent is MediaStageLayout layout ? layout.InfoChecked : _details.InfoVisible;
             MenuItem info = new()
             {
                 Tag = MediaInfoSections.InfoKey, Header = Texts.T(MediaInfoSections.InfoKey),
-                ToggleType = MenuItemToggleType.CheckBox, IsChecked = _details.InfoVisible,
+                ToggleType = MenuItemToggleType.CheckBox, IsChecked = infoChecked,
                 Icon = CommandBindings.NamedIcon("info")
             };
             info.Click += (_, _) => { if (current()) _toggleDetails?.Invoke(); };

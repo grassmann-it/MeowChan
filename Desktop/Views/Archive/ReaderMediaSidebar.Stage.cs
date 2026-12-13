@@ -5,7 +5,6 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
-using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Effects;
 
@@ -19,9 +18,8 @@ internal sealed partial class ReaderMediaSidebar
     private (string? Medium, double Aspect)? _dockPosterAspect;
 
     private double? SideStageAspect() =>
-        _sectionsObscured || LocalPreviewPolicy.Get(this)?.IsActive == true
-            || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur
-            || PictureIsStale || _fileName.Length == 0 ? null
+        _sectionsObscured || IsStageSectionProtected
+            || PictureIsStale || _postWithoutMedia || _fileName.Length == 0 ? null
         : _pictureKind == MediaBadgeKind.Video ? _videoSize is { Height: > 0 } video ? (double)video.Width / video.Height : DockPosterAspect
         : _bitmap is { PixelSize.Height: > 0 } ? BottomPictureAspect() : null;
 

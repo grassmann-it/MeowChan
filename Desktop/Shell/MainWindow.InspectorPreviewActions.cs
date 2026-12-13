@@ -134,12 +134,9 @@ public partial class MainWindow
     private void PresentInspectorSplitPosition()
     {
         int index = InspectorSplitPosition, count = InspectorSplitMediaCount;
-        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null, InspectorSplitCurrent);
-        if (count > 0)
-        {
-            _inspectorSplitBar.Previous.IsEnabled = index > 1 || InspectorRecentList.HasMediaPost(-1);
-            _inspectorSplitBar.Next.IsEnabled = index < count || InspectorRecentList.HasMediaPost(1);
-        }
+        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null, InspectorSplitCurrent,
+            canPrevious: count > 0 && (index > 1 || InspectorRecentList.HasMediaPost(-1)),
+            canNext: count > 0 && (index < count || InspectorRecentList.HasMediaPost(1)));
     }
 
     /// <summary>‹ › and the arrow keys: the next attachment, then the next post with media; list and stage stay in step.</summary>
