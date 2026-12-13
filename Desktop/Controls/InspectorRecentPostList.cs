@@ -52,6 +52,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
     private int _excerptLines = Config.InspectorExcerptLinesDefault;
     // Each open row has its own reply links. The list shows one compact quoted post at a time.
     private readonly HashSet<string> _visibleAutomaticReplies = new(StringComparer.Ordinal);
+    private string? _manuallyExpandedReply;
     private string _replyExpansion = Config.ReaderRepliesFocus;
     private int _automaticReplyLimit = Config.ReaderAutomaticReplyLimitDefault;
 
@@ -74,11 +75,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             _replyViewportQueued = false;
             if (!Classes.Contains("downloads-posts")) return;
-            string[] visible = _replyExpansion == Config.ReaderRepliesAlways && !_paused
-                ? _realized.Where(row => row.InViewport).Select(row => row.DataContext)
-                    .OfType<InspectorRecentPost>().OrderBy(post => FindIndex(post.Id))
-                    .Select(post => post.Id).Take(_automaticReplyLimit).ToArray()
-                : [];
+            string[] visible = !_paused ? _replyExpansion switch
+            {
+                Config.ReaderRepliesAlways => _realized.Where(row => row.InViewport)
+                    .Select(row => row.FindAncestorOfType<ReaderPostItem>()).OfType<ReaderPostItem>()
+                    .OrderBy(item => IndexFromContainer(item)).Select(item => item.DataContext)
+                    .OfType<InspectorRecentPost>().Select(post => post.Id).Take(_automaticReplyLimit).ToArray(),
+                Config.ReaderRepliesFocus when SelectedItem is InspectorRecentPost selected => [selected.Id],
+                _ => []
+            } : [];
             foreach (string id in _visibleAutomaticReplies.Except(visible).ToArray())
             {
                 _visibleAutomaticReplies.Remove(id);
@@ -91,13 +96,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     RefreshHost(id);
                     if (!_replies.ContainsKey(id)) PostOpened?.Invoke(id);
                 }
-            if (_replyExpansion == Config.ReaderRepliesFocus && SelectedItem is InspectorRecentPost selected
-                && IsPostExpanded(selected.Id) && !_replies.ContainsKey(selected.Id)) PostOpened?.Invoke(selected.Id);
         }, DispatcherPriority.Background);
     }
 
-    internal bool CanShowReplies(string id) => _visibleAutomaticReplies.Contains(id)
-        || IsPostExpanded(id) && _replyExpansion != Config.ReaderRepliesOff;
+    internal bool CanShowReplies(string id) => _visibleAutomaticReplies.Contains(id) || _manuallyExpandedReply == id
+        || !Classes.Contains("downloads-posts") && IsPostExpanded(id);
 
     private readonly Dictionary<string, InspectorReplyList> _replies = new(StringComparer.Ordinal);
     private (string HostId, InspectorNestedPost Post)? _nested;
@@ -433,6 +436,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         if (_revealedTarget is { } revealed && !ids.Contains(revealed.PostId)) _revealedTarget = null;
         if (_inlineMediaSelection is { PostId: { } mediaPost } && !ids.Contains(mediaPost)) _inlineMediaSelection = null;
         if (_expandedReply != null && (_expandedReply == _openingPostId || !ids.Contains(_expandedReply))) _expandedReply = null;
+        if (previousOpening != openingPostId || _manuallyExpandedReply != _expandedReply) _manuallyExpandedReply = null;
         // A new read of the thread: who answers and what was opened inside are asked for again.
         _replies.Clear();
         _visibleAutomaticReplies.Clear();
@@ -793,12 +797,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
     /// The one opened reply (null or the opening post folds it). An opened reply is selected too, the rows of the old and new reply are refreshed,
     /// and an opened reply is scrolled to the top of the visible list when it would otherwise reach past an edge.
     /// </summary>
-    private void Expand(InspectorRecentPost? post, bool reveal = false)
+    private void Expand(InspectorRecentPost? post, bool reveal = false, bool manual = false)
     {
         string? previous = _expandedReply;
         string? next = post?.Id == _openingPostId ? null : post?.Id;
         if (next == previous) return;
         _expandedReply = next;
+        _manuallyExpandedReply = manual ? next : null;
         if (previous != null && !_visibleAutomaticReplies.Contains(previous)) _replies.Remove(previous);
         if (_nested is { } nested && nested.HostId == previous) _nested = null;
         HideQuotePreview();
@@ -808,7 +813,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         if (reveal && post != null && ContainerFromItem(post) is ListBoxItem item) RevealOpenPost(item);
         StateChanged?.Invoke();
         if (!SplitMode) Dispatcher.UIThread.Post(UpdatePreload, DispatcherPriority.Loaded);
-        if (next != null) PostOpened?.Invoke(next);
+        if (next != null && CanShowReplies(next)) PostOpened?.Invoke(next);
     }
 
     /// <summary>MR-05: who answers the opened reply arrived. Ignored when another reply is open by now.</summary>
@@ -851,7 +856,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         else
         {
             bool open = !IsPostExpanded(post.Id);
-            Expand(open ? post : null, reveal: open);
+            Expand(open ? post : null, reveal: open, manual: open);
         }
         item.Focus();
     }

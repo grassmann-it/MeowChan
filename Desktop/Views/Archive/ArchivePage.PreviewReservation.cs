@@ -184,7 +184,7 @@ public partial class ArchivePage
             && VisiblePostRange(out first, out last);
         ReaderPreviewReservation.PostWindow window = !visible ? default : posts == 0 ? new(first, last + 1)
             : ReaderPreviewReservation.PrefetchWindow(first, last, rows.Count, posts);
-        RequestInlineReplyCounts(rows, window);
+        RequestInlineReplyCounts(rows, window, visible ? new(first, last + 1) : default);
         if (!visible)
         {
             CancelPreviewSizePass();

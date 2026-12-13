@@ -18,6 +18,7 @@ public partial class ArchivePage
     private CancellationTokenSource? _inlineRepliesCancellation;
     private bool _loadingReplyCounts;
     private ReaderPreviewReservation.PostWindow _inlineReplyWindow;
+    private ReaderPreviewReservation.PostWindow _visibleInlineReplyWindow;
     private ArchivedThreadView? _replyCountSnapshot;
     private IReadOnlyDictionary<string, int>? _legacyReplyCounts;
     internal Task InlineReplyCountsTask { get; private set; } = Task.CompletedTask;
@@ -43,13 +44,16 @@ public partial class ArchivePage
         _inlineRepliesCancellation = null;
         _loadingReplyCounts = false;
         _inlineReplyWindow = default;
+        _visibleInlineReplyWindow = default;
         _replyAutoExpand.UpdateVisible([]);
     }
 
-    private void RequestInlineReplyCounts(ReaderPostRows source, ReaderPreviewReservation.PostWindow window)
+    private void RequestInlineReplyCounts(ReaderPostRows source, ReaderPreviewReservation.PostWindow window,
+        ReaderPreviewReservation.PostWindow visibleWindow)
     {
         _inlineReplyWindow = window;
-        UpdateVisibleReplyExpansions(source, window);
+        _visibleInlineReplyWindow = visibleWindow;
+        UpdateVisibleReplyExpansions(source, visibleWindow);
         if (_loadingReplyCounts || _inlineRepliesCancellation is not { } loading || _thread is not { } snapshot) return;
         List<ArchivePostRow> pending = new();
         // GetBacklinkCountsAsync accepts at most 500 IDs per read. A larger viewport is picked up in the next pass.
@@ -92,7 +96,7 @@ public partial class ArchivePage
             foreach (ArchivePostRow row in applicable)
                 if (row.BacklinkCount == null) row.SetBacklinkCount(counts.GetValueOrDefault(row.Id));
             UpdateFocusedReplies();
-            UpdateVisibleReplyExpansions(source, _inlineReplyWindow);
+            UpdateVisibleReplyExpansions(source, _visibleInlineReplyWindow);
             foreach (ArchivePostRow row in applicable)
                 if (ArchivePosts.ContainerFromItem(row) != null) LoadExpandedReplies(row);
             if (restoreLayout != null) await restoreLayout();
