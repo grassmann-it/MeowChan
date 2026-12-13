@@ -531,6 +531,7 @@ public sealed class SessionPersistenceTests
         ProcessStartInfo start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             UseShellExecute = false,
+            WorkingDirectory = directory.Path,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };

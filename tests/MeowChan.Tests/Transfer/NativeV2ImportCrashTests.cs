@@ -59,8 +59,9 @@ public sealed class NativeV2ImportCrashTests(ITestOutputHelper output)
     {
         using TempDirectory invocation = new();
         string marker = Path.Combine(invocation.Path, "checkpoint");
-        ProcessStartInfo start = new("dotnet")
+        ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
+            WorkingDirectory = invocation.Path,
             ArgumentList =
             {
                 "vstest", typeof(NativeV2ImportCrashTests).Assembly.Location,
