@@ -133,7 +133,13 @@ public partial class MainWindow
                 var choice = filter;
                 var option = _findingFilterOptions[(int)choice];
                 menu.Item("watcher.filter." + choice, option.Summary, () => ChangeWatcherFindingFilter(choice),
-                    available: option.Count != "0");
+                    available: option.Count != "0", icon: choice switch
+                    {
+                        FindingFilter.Found => "search",
+                        FindingFilter.Cancelled => "x",
+                        FindingFilter.Unavailable => "help-circle",
+                        _ => "filter"
+                    });
             }
             return menu;
         }, toggle: true);

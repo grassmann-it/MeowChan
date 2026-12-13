@@ -110,6 +110,7 @@ internal sealed class MediaColorLabelEditor : Button
     private void AddChoice(string? color, string suffix)
     {
         MenuItem item = new() { Name = Name + suffix };
+        if (color == null) item.Icon = CommandBindings.NamedIcon("x");
         TextBlock? label = null;
         Ellipse? swatch = null;
         if (color != null)

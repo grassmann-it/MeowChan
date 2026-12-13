@@ -14,12 +14,12 @@ public sealed partial class ActionToolBar
 {
     private readonly Dictionary<Control, CascadingMenu> _overflowMenus = new();
 
-    internal void UseOverflowChoices(ComboBox choice, Func<string> title)
+    internal void UseOverflowChoices(ComboBox choice, Func<string> title, string icon)
     {
         CascadingMenu menu = RegisterOverflowMenu(choice);
         void Present()
         {
-            menu.Present(title());
+            menu.Present(title(), icon);
             menu.SetChoices(choice.Items.OfType<string>().ToArray(), choice.SelectedIndex);
         }
         void SelectionChanged(object? sender, SelectionChangedEventArgs e) => Present();

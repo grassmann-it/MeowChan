@@ -455,7 +455,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 menu.Command("gallery.open", () => { if (Current()) ActivateSelectedMatch(compare: false); }, availableWhen: Current, showShortcut: false);
             if (_services.CompareEntryAsync != null)
                 menu.Item("phash.action.compare", Texts.T("phash.action.compare"),
-                    () => { if (Current()) ActivateSelectedMatch(compare: true); }, availableWhen: Current);
+                    () => { if (Current()) ActivateSelectedMatch(compare: true); }, availableWhen: Current, icon: "columns");
             return menu.Build();
         }));
         _stageBar.Attach(MediaStageSlot.Enlarge, _stageOpen);

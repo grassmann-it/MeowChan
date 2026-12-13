@@ -260,6 +260,7 @@ internal sealed class ToastHost : Panel
             MenuItem item = new()
             {
                 Header = new TextBlock { Text = label, MaxWidth = _maximumWidth, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
+                Icon = Commands.CommandBindings.NamedIcon("message-square"),
                 Command = new Commands.DelegateCommand(() =>
                 {
                     if (!_active.Contains(notice)) return;
@@ -282,6 +283,7 @@ internal sealed class ToastHost : Panel
         _overflowMenu.Items.Add(new MenuItem
         {
             Header = Texts.T(label),
+            Icon = Commands.CommandBindings.NamedIcon(direction < 0 ? "chevron-left" : "chevron-right"),
             Command = new Commands.DelegateCommand(() =>
             {
                 int next = _overflowPage + direction;

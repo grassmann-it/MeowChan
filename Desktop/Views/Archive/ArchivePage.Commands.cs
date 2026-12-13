@@ -351,6 +351,7 @@ public partial class ArchivePage
         MenuItem? tags = MediaMenuBuilder.MenuItems(menu).FirstOrDefault(item => Equals(item.Tag, "thread.tags"));
         if (tags != null)
         {
+            tags.Classes.Add("menu-choice-icon");
             tags.ToggleType = MenuItemToggleType.CheckBox;
             tags.IsChecked = ShowsThreadTags(lead.Summary.Id);
         }

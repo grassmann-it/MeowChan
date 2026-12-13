@@ -242,6 +242,7 @@ public partial class MainWindow
         _readingHistoryMenu = new MenuItem
         {
             Header = Texts.T("resume.history.menu"), Icon = CommandBindings.Icon(ReadingHistoryMenu.ContinueCommandId),
+            Classes = { "menu-choice-icon" },
             ToggleType = MenuItemToggleType.CheckBox
         };
         _readingHistoryMenu.Click += (_, _) => Dispatcher.UIThread.Post(() => ShowReadingHistoryList(keyboard: false), DispatcherPriority.Input);

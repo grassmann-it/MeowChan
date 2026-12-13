@@ -241,6 +241,8 @@ internal sealed class LocalPreviewPolicy(LocalPreviewScope scope, LocalPreviewAr
         MenuItem item = new()
         {
             Header = Texts.T("mediaPrivacy.session"),
+            Icon = Commands.CommandBindings.NamedIcon("eye-off"),
+            Classes = { "menu-choice-icon" },
             ToggleType = MenuItemToggleType.CheckBox,
             IsChecked = IsActive
         };

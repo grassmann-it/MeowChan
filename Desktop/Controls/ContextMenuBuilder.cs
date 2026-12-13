@@ -346,6 +346,7 @@ internal sealed class ContextMenuBuilder
         }
         else if (entry.Kind == ContextMenuEntryKind.Check)
         {
+            if (entry.CommandId != null) item.Classes.Add("menu-choice-icon");
             item.ToggleType = MenuItemToggleType.CheckBox;
             item.IsChecked = entry.Checked;
         }

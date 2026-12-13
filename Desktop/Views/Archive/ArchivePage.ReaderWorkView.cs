@@ -53,9 +53,9 @@ public partial class ArchivePage
 
     private void InitializeReaderLabelPlan()
     {
-        ReaderMediaTools.UseOverflowChoices(ArchiveRatingFilter, () => Texts.T("media.rating.filter.label"));
-        ReaderMediaTools.UseOverflowChoices(ArchiveMediaSort, () => Texts.T("archive.filter.sort"));
-        ReaderMediaTools.UseOverflowChoices(ArchiveVersionScope, () => Texts.T("gallery.versionScope"));
+        ReaderMediaTools.UseOverflowChoices(ArchiveRatingFilter, () => Texts.T("media.rating.filter.label"), "star");
+        ReaderMediaTools.UseOverflowChoices(ArchiveMediaSort, () => Texts.T("archive.filter.sort"), "list");
+        ReaderMediaTools.UseOverflowChoices(ArchiveVersionScope, () => Texts.T("gallery.versionScope"), "layers");
         InitializeThreadMediaSubmenu();
         ArchiveCurrentThreadFavorite.UseToolbarLabel();
         ReaderSidebarToggles.ShowLabels = false;

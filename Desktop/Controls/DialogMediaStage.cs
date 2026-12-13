@@ -149,7 +149,10 @@ internal sealed class DialogMediaStage : Grid, IDisposable
 
     private ContextMenu BuildMenu(Control origin)
     {
-        MenuItem close = new() { Header = Texts.T("detail.stageClose"), InputGesture = new KeyGesture(Key.Escape) };
+        MenuItem close = new()
+        {
+            Header = Texts.T("detail.stageClose"), Icon = CommandBindings.NamedIcon("x"), InputGesture = new KeyGesture(Key.Escape)
+        };
         AutomationProperties.SetAutomationId(close, Name + "Close");
         close.Click += (_, _) => Dismiss();
         GalleryEntry? entry = _entry;

@@ -601,6 +601,7 @@ internal sealed class FeedbackToastContent : Grid
                     int chosen = index;
                     overflow.Items.Add(new MenuItem
                     {
+                        Icon = CommandBindings.NamedIcon(_actions[chosen].Icon ?? "arrow-right"),
                         Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action"))
                     });
                 }

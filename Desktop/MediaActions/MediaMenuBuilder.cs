@@ -207,6 +207,7 @@ internal static class MediaMenuBuilder
         ToolTip.SetShowOnDisabled(item, true);
         if (entry.Action != MediaMenuAction.Favorite && entry.Checked is { } isChecked)
         {
+            if (item.Icon != null) item.Classes.Add("menu-choice-icon");
             item.ToggleType = MenuItemToggleType.CheckBox;
             item.IsChecked = isChecked;
         }

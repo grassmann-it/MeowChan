@@ -62,7 +62,10 @@ internal static class ToolbarCustomizer
             if (owner is ActionToolBar { More: { IsChecked: true } more }) more.IsChecked = false;
             AutomationProperties.SetName(menu, BarName(key));
             menu.Items.Clear();
-            MenuItem customize = new() { Header = Texts.T("toolbar.customize.menu"), Name = "ToolbarCustomizeMenu" };
+            MenuItem customize = new()
+            {
+                Header = Texts.T("toolbar.customize.menu"), Icon = CommandBindings.NamedIcon("sliders"), Name = "ToolbarCustomizeMenu"
+            };
             AutomationProperties.SetName(customize, Texts.T("toolbar.customize.menu"));
             customize.Click += (_, _) =>
             {
@@ -75,7 +78,7 @@ internal static class ToolbarCustomizer
             if (labelsOffered && layout.Labels == ToolbarLabels.Icons)
             {
                 string text = Texts.T("toolbar.customize.showLabels");
-                MenuItem showLabels = new() { Header = text, Name = "ToolbarCustomizeShowLabels" };
+                MenuItem showLabels = new() { Header = text, Icon = CommandBindings.NamedIcon("type"), Name = "ToolbarCustomizeShowLabels" };
                 AutomationProperties.SetName(showLabels, text);
                 showLabels.Click += (_, _) => OpenActions.Start(() => SaveAsync(key,
                     ToolbarCustomization.Current.For(key) with { Labels = ToolbarLabels.Text }), "toolbar.customize.showLabels");
@@ -83,7 +86,11 @@ internal static class ToolbarCustomizer
             }
             if (!layout.IsDefault)
             {
-                MenuItem reset = new() { Header = Texts.T("toolbar.customize.menuReset"), Name = "ToolbarCustomizeMenuReset" };
+                MenuItem reset = new()
+                {
+                    Header = Texts.T("toolbar.customize.menuReset"), Icon = CommandBindings.NamedIcon("rotate-ccw"),
+                    Name = "ToolbarCustomizeMenuReset"
+                };
                 AutomationProperties.SetName(reset, Texts.T("toolbar.customize.menuReset"));
                 reset.Click += (_, _) => OpenActions.Start(() => SaveAsync(key, ToolbarLayout.Default), "toolbar.customize.reset");
                 menu.Items.Add(reset);

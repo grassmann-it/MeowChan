@@ -1608,7 +1608,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 };
                 AutomationProperties.SetName(button, Texts.T("detail.replyShow", reply.Id));
                 button.Click += OnReplyClicked;
-                MenuItem inline = new() { Header = Texts.T("detail.replyShow", reply.Id) };
+                MenuItem inline = new()
+                {
+                    Header = Texts.T("detail.replyShow", reply.Id), Icon = CommandBindings.NamedIcon("message-square")
+                };
                 inline.Click += (_, _) =>
                 {
                     if (DataContext is InspectorRecentPost post && Item is { } item)

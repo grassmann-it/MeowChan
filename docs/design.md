@@ -248,6 +248,8 @@ let content scroll so the final action remains reachable.
 
 **Context menus.**
 
+Every menu command has a catalog icon. Pure choice rows use the shared check or radio indicator.
+
 1. A context menu acts on the object it was opened on, or on the frozen selection. For a selection it shows the count on top.
 2. Frequently used commands and core workflow commands with their own key have direct rows.
 3. Aim for 12 to 14 rows. The limit is 18 rows excluding separators and notes. The menu must fit at 960 × 700 without scrolling.

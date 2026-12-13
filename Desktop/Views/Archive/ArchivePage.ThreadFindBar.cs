@@ -178,7 +178,10 @@ public partial class ArchivePage
         foreach (string query in _findHistory.Items.ToArray())
         {
             string chosen = query;
-            MenuItem item = new() { Header = chosen.Length > 80 ? chosen[..80] + "…" : chosen };
+            MenuItem item = new()
+            {
+                Header = chosen.Length > 80 ? chosen[..80] + "…" : chosen, Icon = CommandBindings.NamedIcon("search")
+            };
             Avalonia.Automation.AutomationProperties.SetName(item, chosen);
             item.Click += (_, _) =>
             {
@@ -190,7 +193,7 @@ public partial class ArchivePage
         }
         if (flyout.Items.Count == 0) return;
         flyout.Items.Add(new Separator());
-        MenuItem clear = new() { Header = Texts.T("readerFind.historyClear") };
+        MenuItem clear = new() { Header = Texts.T("readerFind.historyClear"), Icon = CommandBindings.NamedIcon("trash-2") };
         clear.Click += (_, _) =>
         {
             _findHistory.Clear();

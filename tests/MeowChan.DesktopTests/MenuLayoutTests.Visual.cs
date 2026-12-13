@@ -28,6 +28,31 @@ namespace MeowChan.DesktopTests;
 public sealed partial class MenuIconLayoutTests
 {
     [Fact]
+    public void AThreadTagsToggleRendersItsCatalogMaskAndThenTheCheckInTheSubmenu() => OnUi(() =>
+    {
+        Button anchor = new() { Content = "Menu" };
+        WithWindow(anchor, window =>
+        {
+            var submenu = new ContextMenuBuilder().Check("thread.tags", false, () => { });
+            ContextMenu menu = new ContextMenuBuilder().Submenu("tags", "Tags", submenu.ToModel(), icon: "tag").Build()!;
+            menu.Open(anchor);
+            try
+            {
+                Item(menu, "tags").IsSubMenuOpen = true;
+                ContextGestures.Settle(window);
+                MenuItem action = Item(Item(menu, "tags"), "thread.tags");
+                MenuStateChip chip = IconSlot(action);
+                AssertMask(action, Assert.IsType<Border>(chip.Content), "tag");
+                Assert.True(Part<Viewbox>(chip, "PART_ChoiceIcon").IsEffectivelyVisible);
+                action.IsChecked = true;
+                ContextGestures.Settle(window);
+                Assert.True(Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
+            }
+            finally { menu.Close(); }
+        });
+    });
+
+    [Fact]
     public void TheMenuMaskUsesTheRowForegroundForNormalDangerAndDisabledActions() => OnUi(() =>
     {
         Button anchor = new() { Content = "Menu" };

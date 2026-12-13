@@ -90,6 +90,7 @@ internal static class ReaderPlaybackMenu
                 MenuItem item = new()
                 {
                     Tag = field, Header = Texts.T(key), Icon = CommandBindings.NamedIcon(icon),
+                    Classes = { "menu-choice-icon" },
                     ToggleType = MenuItemToggleType.CheckBox, IsChecked = value
                 };
                 AutomationProperties.SetAutomationId(item, "ReaderMediaSidebarSettings" + field);
