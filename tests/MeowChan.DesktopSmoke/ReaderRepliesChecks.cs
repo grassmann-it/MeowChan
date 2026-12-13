@@ -49,6 +49,7 @@ internal static class ReaderRepliesChecks
                 if (hold != null) await hold.Task.WaitAsync(token);
                 return await ArchiveReader.OpenAsync(profile, token);
             }, (_, _) => Task.CompletedTask, _ => { });
+            page.ReaderReplyExpansionPreference = Config.ReaderRepliesOff;
             window = new Window { Width = 1120, Height = 820, Content = page, Title = "Private inline replies regression" };
             window.Show(owner);
             page.IsAvailable = true;

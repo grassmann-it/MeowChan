@@ -983,13 +983,13 @@ namespace MeowChan
         internal const int ReaderReplyLinesDefault = ReaderDisplayLimits.ReplyLinesDefault;
         internal const int ReaderReplyLinesMinimum = ReaderDisplayLimits.ReplyLinesMinimum;
         internal const int ReaderReplyLinesMaximum = ReaderDisplayLimits.ReplyLinesMaximum;
-        /// <summary>Expand replies under the selected reader post and fold automatic expansions when selection moves. Defaults to off.</summary>
         internal const string ReaderRepliesFocus = "Focus", ReaderRepliesAlways = "Always", ReaderRepliesOff = "Off";
         internal const int ReaderAutomaticReplyLimitDefault = 8, ReaderAutomaticReplyLimitMinimum = 1, ReaderAutomaticReplyLimitMaximum = 40;
         private string? _readerReplyExpansion;
         private bool? _legacyReaderExpandReplies;
         private int _readerAutomaticReplyLimit = ReaderAutomaticReplyLimitDefault;
 
+        /// <summary>Choose whether reply cards open on focus, for visible posts, or only on request.</summary>
         public string ReaderReplyExpansion
         {
             get => _readerReplyExpansion ?? (_legacyReaderExpandReplies == false ? ReaderRepliesOff : ReaderRepliesFocus);

@@ -757,6 +757,7 @@ public static class SettingsTransfer
             BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance,
             BooruDetailFactStackWidth = source.BooruDetailFactStackWidth,
             BooruDetailFactPairWidth = source.BooruDetailFactPairWidth,
+            BooruDetailVisibleTagRows = source.BooruDetailVisibleTagRows,
             BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth,
             BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth,
             BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth,

@@ -102,7 +102,7 @@ public sealed class SettingsTransferTests
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
         nameof(Config.LastInspectorTab), nameof(Config.LastWatcherInspectorTab), nameof(Config.DownloadsOpeningPostExpanded),
         nameof(Config.InspectorStageRightPercent), nameof(Config.InspectorStageBottomPercent),
-        nameof(Config.InspectorStageStackedPercent),
+        nameof(Config.InspectorStageStackedPercent), nameof(Config.InspectorPostsStageStackedPercent),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
@@ -133,7 +133,7 @@ public sealed class SettingsTransferTests
         {
             ReaderLargeThreadListShown = true, ArchiveThreadListHidden = false,
             ArchiveThreadListEdge = ThreadListEdge.Top, ArchiveThreadStripHeight = 144,
-            MediaTileCrop = true, InspectorStageStackedPercent = 61,
+            MediaTileCrop = true, InspectorStageStackedPercent = 61, InspectorPostsStageStackedPercent = 55,
             MediaSections = new() { TagsExpanded = false, InfoVisible = true, OpenSection = Desktop.Controls.MediaInfoSectionKind.File },
             ReaderSections = new() { PictureWidth = 350 },
             ArchiveSections = new() { PostExpanded = false }, GallerySections = new() { FileExpanded = false },
@@ -149,6 +149,7 @@ public sealed class SettingsTransferTests
         Assert.Equal(144, imported.ArchiveThreadStripHeight);
         Assert.True(imported.MediaTileCrop);
         Assert.Equal(Config.InspectorStageStackedPercentDefault, imported.InspectorStageStackedPercent);
+        Assert.Equal(Config.InspectorPostsStageStackedPercentDefault, imported.InspectorPostsStageStackedPercent);
         Assert.Equal(source.MediaSections, imported.MediaSections);
         Assert.Equal(source.ReaderSections, imported.ReaderSections);
         Assert.Equal(source.ArchiveSections, imported.ArchiveSections);
