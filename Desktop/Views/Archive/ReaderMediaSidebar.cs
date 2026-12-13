@@ -1305,13 +1305,27 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         RefreshStageSections();
         if (_readingMetadata || _presentingMetadata) return;
-        string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
-        bool canEdit = CanUseMediaActions && OpenTagsAsync != null;
-        _infoBar.SetTags(_tags, blocked, canEdit);
-        _rateAndTagButton.IsEnabled = canEdit;
-        if (!UsesTagFlyout && (_expandedRows.IsVisible || _horizontalContentApplied)) PopulateExpandedTags();
+        PresentTagLine();
         UpdateExpansion();
         UpdateBottomTags();
+    }
+
+    private bool _tagLineProtected;
+
+    private void PresentTagLine()
+    {
+        bool protectedTags = _tagLineProtected = _keepInlineEditor && !IsPictureVisiblyExposed;
+        string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
+        bool canEdit = !protectedTags && CanUseMediaActions && OpenTagsAsync != null;
+        if (protectedTags)
+        {
+            if (_live.Text == _sectionTagAnnouncement) _live.Text = null;
+            if (_allTags.IsKeyboardFocusWithin || _infoBar.IsKeyboardFocusWithin) SettingsButton.Focus();
+            _allTags.Children.Clear();
+        }
+        _infoBar.SetTags(protectedTags ? null : _tags, protectedTags ? null : blocked, canEdit);
+        _rateAndTagButton.IsEnabled = canEdit;
+        if (!UsesTagFlyout && (_expandedRows.IsVisible || _horizontalContentApplied)) PopulateExpandedTags();
     }
 
     internal void RefreshFavorite() { RefreshDecisions(); UpdateBadges(); }

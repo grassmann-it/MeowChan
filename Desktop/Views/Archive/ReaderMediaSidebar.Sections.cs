@@ -164,9 +164,9 @@ internal sealed partial class ReaderMediaSidebar
         || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()
         || _postWithoutMedia || _fileName.Length == 0;
 
-    internal bool IsStageSectionProtected => LocalPreviewPolicy.Get(this)?.IsActive == true
-        || !IsPictureVisiblyExposed
-        || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur;
+    internal bool IsStageSectionProtected => !IsPictureVisiblyExposed
+        || !_keepInlineEditor && (LocalPreviewPolicy.Get(this)?.IsActive == true
+            || _booruPicturePresentation?.Treatment is BooruPreviewTreatment.Hide or BooruPreviewTreatment.Blur);
 
     private bool IsStageSectionLoading => !IsStageSectionCovered && !IsStageSectionProtected
         && (!CanExposeStageSections || _readingMetadata || _sectionTargetInvalidated);
@@ -222,6 +222,11 @@ internal sealed partial class ReaderMediaSidebar
     {
         SyncStageLayoutState();
         _sectionLayout?.InvalidateMeasure();
+        if (_keepInlineEditor)
+        {
+            if (_tagLineProtected != !IsPictureVisiblyExposed) PresentTagLine();
+            UpdateBottomTags();
+        }
         if (_sections == null) return;
         if (!CanExposeStageSections)
         {

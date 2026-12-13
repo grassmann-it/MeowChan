@@ -416,7 +416,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         foreach (Tile tile in _realized) tile.RefreshFavoriteBadge();
     }
 
-    private void SetTileName(Control container, int index)
+    private void SetTileName(Control container, int index, Tile? tile = null)
     {
         if ((uint)index >= (uint)_entries.Count) return;
         if (_entries[index] is InspectorKeyedMediaItem item)
@@ -432,10 +432,14 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             return;
         }
         GalleryEntry entry = (GalleryEntry)_entries[index];
-        string fileName = entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path);
+        bool privacy = LocalPreviewPolicy.Get(container)?.IsActive == true;
+        if (privacy) tile ??= container.GetVisualDescendants().OfType<Tile>().FirstOrDefault();
+        bool exposed = !privacy || tile?.LocalPictureExposed == true;
+        string fileName = exposed ? entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path)
+            : TaggingQueueView.KindText(entry.Kind);
         string label = Texts.T(entry.Kind == SavedMediaKind.Video ? "detail.videoTile" : "detail.imageTile", index + 1, _entries.Count, fileName);
         AutomationProperties.SetName(container, label);
-        string? previewHint = ShortcutService.Current.SingleKeyShortcuts && _allowsLargePreview != null && entry.Kind == SavedMediaKind.Image
+        string? previewHint = exposed && ShortcutService.Current.SingleKeyShortcuts && _allowsLargePreview != null && entry.Kind == SavedMediaKind.Image
             ? Texts.T("detail.imagePreviewKeys") : null;
         AutomationProperties.SetHelpText(container, previewHint);
         ToolTip.SetTip(container, previewHint == null ? fileName : fileName + Environment.NewLine + previewHint);
@@ -905,7 +909,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 RefreshBadge();
                 RefreshFavoriteBadge();
             }
-            if (change.Property == LocalPreviewPolicy.ActiveProperty && _lease != null && !_owner.UseKeyedItems)
+            if (change.Property == LocalPreviewPolicy.ActiveProperty && !_owner.UseKeyedItems)
                 RefreshLocalPreview();
         }
 
@@ -920,13 +924,16 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                 : null;
             _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding,
                 _frame, _image, this, this.FindAncestorOfType<ListBoxItem>() ?? (Control)this, BooruPreviewHint.Badge);
-            if (_localPreview is null) return;
-            _localPreview.PictureExposureChanged += OnLocalExposureChanged;
+            if (_localPreview != null) _localPreview.PictureExposureChanged += OnLocalExposureChanged;
             OnLocalExposureChanged();
         }
 
+        internal bool LocalPictureExposed => _localPreview?.IsPictureExposed == true;
+
         private void OnLocalExposureChanged()
         {
+            if (this.FindAncestorOfType<ListBoxItem>() is { } container)
+                _owner.SetTileName(container, _owner.IndexFromContainer(container), this);
             if (_localPreview?.IsPictureExposed != false) return;
             _owner._largePreview.Clear(this);
             _owner.VideoHoverEnded?.Invoke(_frame);

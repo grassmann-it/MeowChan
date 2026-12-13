@@ -54,7 +54,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             if (_booruPicturePresentation is { } old)
             {
-                old.PictureExposureChanged -= _gif.Refresh;
+                old.PictureExposureChanged -= OnBooruPictureExposureChanged;
                 LocalPreviewPresentation.Unwrap(_frame, old, _image);
                 _booruPicturePresentation = null;
             }
@@ -93,6 +93,12 @@ internal sealed partial class ReaderMediaSidebar
         LocalPictureExposureChanged?.Invoke();
     }
 
+    private void OnBooruPictureExposureChanged()
+    {
+        _gif.Refresh();
+        RefreshStageSections();
+    }
+
     internal void SetBooruPictureTreatment(BooruPreviewTreatment treatment, bool resetReveal = false, Func<bool>? canReveal = null)
     {
         _canRevealBooruPicture = canReveal;
@@ -110,7 +116,7 @@ internal sealed partial class ReaderMediaSidebar
             _frame.Children.RemoveAt(index);
             _booruPicturePresentation = new(_image, () => _canRevealBooruPicture?.Invoke() != false, shortcutContext: "reader");
             _booruPicturePresentation.SetTreatment(treatment, resetReveal);
-            _booruPicturePresentation.PictureExposureChanged += _gif.Refresh;
+            _booruPicturePresentation.PictureExposureChanged += OnBooruPictureExposureChanged;
             _frame.Children.Insert(index, _booruPicturePresentation);
         }
         else _booruPicturePresentation?.SetTreatment(treatment, resetReveal);

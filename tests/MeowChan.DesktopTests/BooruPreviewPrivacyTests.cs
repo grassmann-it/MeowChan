@@ -345,6 +345,43 @@ public sealed class BooruPreviewPrivacyTests
         });
 
     [Fact]
+    public void BlurredSidebarKeepsItsHeadingAndWithdrawsAllSourceTagMetadata() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        string[] names = Enumerable.Range(1, 121).Select(index => $"private_fixture_tag_{index:D3}").ToArray();
+        BooruPostView post = BooruPostView.From(BooruUiFixtures.Post("101").Post with
+        {
+            Tags = names.Select(name => new BooruTag(name, BooruTagCategory.General)).ToArray()
+        });
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, post)));
+        using BooruPage page = new(MaskedServices(harness));
+        Window window = new() { Content = page, Width = 1380, Height = 860 };
+        window.Show();
+        try
+        {
+            page.View.RestoreMediaSidebar(open: true);
+            page.View.SetResultView(BooruResultView.Grid, save: false);
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            ContextGestures.Settle(window);
+            var sidebar = page.View.MediaSidebarForTests;
+            Assert.True(sidebar.TagsHeader.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("booru.tags.sourceLabel"), AutomationProperties.GetName(sidebar.TagsHeader));
+            Assert.False(sidebar.TagFilter.IsVisible);
+            Assert.Null(sidebar.Tags.Content);
+            foreach (Control control in sidebar.GetVisualDescendants().OfType<Control>())
+            {
+                string metadata = string.Join(" ", AutomationProperties.GetName(control),
+                    AutomationProperties.GetHelpText(control), ToolTip.GetTip(control) as string);
+                Assert.DoesNotContain(names, metadata.Contains);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void SeparateViewerKeepsSpaceForSelectionAndClearsRevealWhenPictureLosesFocus() =>
         BooruComponentDispatcher.Run(async () =>
         {

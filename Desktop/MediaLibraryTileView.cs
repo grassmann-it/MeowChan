@@ -372,6 +372,10 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
         _threadTitle = new(PresentLoadedThreadTitle);
         DataContextChanged += (_, _) => OnRowChanged();
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == LocalPreviewPolicy.ActiveProperty) RefreshLocalPreviewPrivacy();
+        };
         _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
         {
             visible &= !_thumbnailSuppressed;
@@ -518,23 +522,26 @@ internal sealed partial class MediaLibraryTileView : UserControl
         { return null; }
     }
 
+    private bool ThumbnailMetadataExposed => LocalPreviewPolicy.Get(this)?.IsActive != true
+        || _localThumbnail?.IsPictureExposed == true;
+
     private void Present()
     {
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
-        _tile.Title.Text = row?.Name;
-        _savedIntegrity.Describe(_tile.Title.IsVisible && row?.Entry.IsDifferentSavedVersion == true);
+        _tile.Title.Text = row is null ? null : ThumbnailMetadataExposed ? row.Name : ProtectedTileName(row);
+        _savedIntegrity.Describe(ThumbnailMetadataExposed && _tile.Title.IsVisible && row?.Entry.IsDifferentSavedVersion == true);
         string? thread = PresentThreadLabel(row);
         string? duplicates = null;
         if (_appearance.Shows(MediaTileCaption.Details))
         {
             _detailsPresented = true;
-            _detail.Text = row?.DetailWithState;
-            duplicates = row?.Duplicates ?? string.Empty;
+            _detail.Text = row == null ? null : ThumbnailMetadataExposed ? row.DetailWithState : row.Detail;
+            duplicates = ThumbnailMetadataExposed ? row?.Duplicates ?? string.Empty : string.Empty;
             _duplicates.Text = duplicates;
             _duplicatesLink.IsVisible = duplicates.Length > 0;
-            _favorite.Text = row?.FavoriteLabelShown;
+            _favorite.Text = ThumbnailMetadataExposed ? row?.FavoriteLabelShown : null;
             _favorite.IsVisible = !string.IsNullOrEmpty(_favorite.Text);
-            PresentTags(row);
+            PresentTags(ThumbnailMetadataExposed ? row : null);
             string duplicatesHint = row == null || duplicates.Length == 0 ? string.Empty : Texts.T("media.tile.duplicatesHint", row.Tile.Occurrences.Count);
             ToolTip.SetTip(_duplicatesLink, duplicatesHint);
             AutomationProperties.SetName(_duplicatesLink, duplicatesHint);
@@ -559,7 +566,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     private string? PresentThreadLabel(MediaLibraryTileRow? row)
     {
-        string? thread = row?.GetThreadLabel(_loadedThreadTitle);
+        string? thread = ThumbnailMetadataExposed ? row?.GetThreadLabel(_loadedThreadTitle) : null;
         if (_appearance.Shows(MediaTileCaption.Source))
         {
             _sourcePresented = true;
@@ -599,6 +606,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         string? description;
         if (row == null) description = null;
+        else if (!ThumbnailMetadataExposed) description = ProtectedTileName(row);
         else
         {
             StringBuilder builder = new();
@@ -619,10 +627,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
             ToolTip.SetTip(this, description);
             AutomationProperties.SetName(this, description);
         }
-        if (!string.Equals(_lastHelpText, _sentence, StringComparison.Ordinal))
+        string? help = ThumbnailMetadataExposed ? _sentence : null;
+        if (!string.Equals(_lastHelpText, help, StringComparison.Ordinal))
         {
-            _lastHelpText = _sentence;
-            AutomationProperties.SetHelpText(this, _sentence);
+            _lastHelpText = help;
+            AutomationProperties.SetHelpText(this, help);
         }
 
         static void AppendPart(StringBuilder builder, string? part)
@@ -633,12 +642,15 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
     }
 
+    private static string ProtectedTileName(MediaLibraryTileRow row) =>
+        row.KindLabel is { Length: > 0 } kind ? kind : Texts.T("import.kind.image");
+
     // The badges follow the row. The view is told the picture's size; the letterbox panel repeats that on every layout. Nothing is allocated when
     // the state did not change (the view compares, the sentence is cached). The sentence names every fact, also the ones the Layout menu's caption
     // parts hide from the picture.
     private void UpdateBadges(MediaLibraryTileRow? row)
     {
-        if (row == null) { Badges.Clear(); _sentence = string.Empty; _rejectRow = null; return; }
+        if (row == null || !ThumbnailMetadataExposed) { Badges.Clear(); _sentence = string.Empty; _rejectRow = null; return; }
         MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true, RejectedNow(row));
         _sentence = MediaBadgeSentences.Get(full, Badges.Options);
         _tile.ShowBadges(MediaLibraryBadges.Visible(full, _appearance));
@@ -694,7 +706,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     /// <summary>Sets the favourite toggle (the badges are set by <see cref="UpdateBadges"/>).</summary>
     private void PresentCorners(MediaLibraryTileRow? row)
     {
-        bool canFavorite = FavoriteToggle != null && CanToggleFavorite?.Invoke() != false && row is { Tile.IsGroup: false, State.Favorite: not MediaLibraryFlag.Unknown };
+        bool canFavorite = ThumbnailMetadataExposed && FavoriteToggle != null && CanToggleFavorite?.Invoke() != false && row is { Tile.IsGroup: false, State.Favorite: not MediaLibraryFlag.Unknown };
         bool marked = canFavorite && row!.State!.Favorite == MediaLibraryFlag.Yes;
         _favoriteToggle.IsVisible = canFavorite;
         _favoriteToggle.IsChecked = marked;
@@ -927,6 +939,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (_localThumbnail is not null && treatment != BooruPreviewTreatment.Show)
             RefreshThumbnailTreatment();
         else BindLocalPreviewPrivacy(treatment);
+        Present();
     }
 
     private void BindLocalPreviewPrivacy(BooruPreviewTreatment treatment)
@@ -950,6 +963,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 && CurrentThumbnailTreatment == BooruPreviewTreatment.Show && StillAllowed(row));
         _localThumbnail = LocalPreviewPresentation.Bind(null, policy, binding, slot, picture, slot, focusHost,
             hint: BooruPreviewHint.Badge);
+        if (_localThumbnail != null) _localThumbnail.PictureExposureChanged += Present;
         _localThumbnailRow = row;
         slot.PictureHost = _localThumbnail?.PictureHost ?? _previousPictureHost;
     }
@@ -959,6 +973,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (_localThumbnail is not { } preview) return;
         _localThumbnail = null;
         _localThumbnailRow = null;
+        preview.PictureExposureChanged -= Present;
         preview.Dispose();
         ((LetterboxPanel)_tile.PictureSlot).PictureHost = _previousPictureHost;
         _previousPictureHost = null;

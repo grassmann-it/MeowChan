@@ -216,7 +216,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
             && Treatment?.Invoke(target.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge,
             pointerHost: _previewFrame);
         _gif = new(_image, () => _presentation.IsPictureExposed && !_playbackSuspended);
-        _presentation.PictureExposureChanged += RefreshPlayback;
+        _presentation.PictureExposureChanged += RefreshPictureExposure;
         _openGallerySurface.IsVisible = false;
         _openGallerySurface.ZIndex = OpenGallery.ZIndex - 1;
         _openGallerySurface.HorizontalAlignment = HorizontalAlignment.Right;
@@ -339,7 +339,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         PresentSummary(post);
         AutomationProperties.SetName(_title, _postTitle);
         ToolTip.SetTip(_title, _postTitle);
-        DescribeSections(post);
+        DescribeSections();
         AutomationProperties.SetName(this, Texts.T("action.details"));
         AutomationProperties.SetName(Tags, Texts.T("booru.tags.sourceLabel"));
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _postTitle);
@@ -383,7 +383,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     /// <summary>Rebuilds the fact grid when the post, the shown picture, the sample state or the language changed.</summary>
     private void PresentFacts()
     {
-        if (_row is not { } row || _presentation.Treatment != BooruPreviewTreatment.Show)
+        if (_row is not { } row || !_presentation.IsPictureExposed)
         {
             _factsKey = null;
             Facts.Content = null;
@@ -549,12 +549,25 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         AllowsMedia?.Invoke(post) == false ? BooruPreviewTreatment.Hide
         : Treatment?.Invoke(post) ?? BooruPreviewTreatment.Show;
 
+    internal Action? PictureExposureChanged { get; set; }
+
+    private void RefreshPictureExposure()
+    {
+        if (_row is null) return;
+        UpdateTagsVisibility();
+        DescribeTagsHeader();
+        RefreshPlayback();
+        PresentFacts();
+        PictureExposureChanged?.Invoke();
+    }
+
     internal void RefreshPreviewTreatment()
     {
         if (_disposed || _target is not { } target) return;
         _presentation.SetTreatment(TreatmentFor(target.Post), resetReveal: true);
         RefreshArchiveThumbnail();
         UpdateTagsVisibility();
+        DescribeTagsHeader();
         if (_presentation.Treatment == BooruPreviewTreatment.Hide)
         {
             Tags.Content = null;
@@ -798,7 +811,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _presentation.PictureExposureChanged -= RefreshPlayback;
+        _presentation.PictureExposureChanged -= RefreshPictureExposure;
         _playback?.Dispose();
         StopObservingVisibility();
         Release();

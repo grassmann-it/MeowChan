@@ -640,7 +640,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal MenuItem? ExpandedTagsMenuItem(MediaMenuSession session, Func<Func<Task>, Task> run)
     {
-        if (UsesTagFlyout || _tags is not { Count: > 0 }) return null;
+        if (UsesTagFlyout || _keepInlineEditor && !IsPictureVisiblyExposed || _tags is not { Count: > 0 }) return null;
         const string id = "media.sidebar.showAllTags";
         bool collapse = TagsRequested && !Pinned;
         int revision = _mediumRevision;
@@ -660,7 +660,7 @@ internal sealed partial class ReaderMediaSidebar
     private void PopulateExpandedTags()
     {
         _allTags.Children.Clear();
-        foreach (string tag in _tags ?? Array.Empty<string>())
+        foreach (string tag in (_keepInlineEditor && !IsPictureVisiblyExposed ? null : _tags) ?? Array.Empty<string>())
         {
             Button chip = MediaInfoBar.CreateTagChip("ReaderMediaSidebarExpandedTag", tag);
             InstallTagMenu(chip, tag);

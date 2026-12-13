@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -50,20 +51,25 @@ public sealed class DownloadsLocalPreviewPrivacyTests
                 return FirstTile()?.Source is Bitmap && SecondTile()?.Source is Bitmap;
             }, "both downloads thumbnail leases");
             Assert.False(Masked(FirstTile()));
+            var firstContainer = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
+            string originalName = Assert.IsType<string>(AutomationProperties.GetName(firstContainer));
             Assert.IsAssignableFrom<Bitmap>(stage.Picture.Source);
             Assert.False(Masked(stage.Picture));
 
             privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
             Assert.True(Masked(FirstTile()));
+            Assert.NotEqual(originalName, AutomationProperties.GetName(firstContainer));
             Assert.True(Masked(SecondTile()));
             Assert.True(Masked(stage.Picture));
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.False(Masked(FirstTile()));
+            Assert.Equal(originalName, AutomationProperties.GetName(firstContainer));
             Assert.False(Masked(stage.Picture));
             Assert.True(Masked(SecondTile()));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.True(Masked(FirstTile()));
+            Assert.NotEqual(originalName, AutomationProperties.GetName(firstContainer));
             Assert.True(Masked(stage.Picture));
 
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
@@ -79,6 +85,7 @@ public sealed class DownloadsLocalPreviewPrivacyTests
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.True(Masked(FirstTile()));
+            Assert.NotEqual(originalName, AutomationProperties.GetName(firstContainer));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
 
             stage.SetImageVerification(true, two);
@@ -87,6 +94,8 @@ public sealed class DownloadsLocalPreviewPrivacyTests
             Assert.True(((ListBoxItem)grid.ContainerFromIndex(0)!).Focus());
             window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.None);
             Assert.False(Masked(FirstTile()));
+            var firstContainer = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
+            string originalName = Assert.IsType<string>(AutomationProperties.GetName(firstContainer));
             Assert.True(Masked(stage.Picture));
             window.KeyReleaseQwerty(PhysicalKey.V, RawInputModifiers.None);
         }

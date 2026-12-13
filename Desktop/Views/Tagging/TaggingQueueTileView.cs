@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Tags;
 
@@ -53,6 +54,11 @@ internal sealed class TaggingQueueTileView : Border
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
         _badges.View.PlanChanged += PlaceCheck; // other badge limits can move the badges, and the check keeps clear of them
         _preview.PictureChanged += PlaceBadges;
+        _preview.PreviewExposureChanged += RefreshBadges;
+        _preview.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == LocalPreviewPolicy.ActiveProperty) _preview.RefreshLocalPreviewPrivacy();
+        };
         DockPanel.SetDock(_number, Dock.Right);
         DockPanel.SetDock(_next, Dock.Right);
         DockPanel caption = new() { Children = { _number, _next, _name } };
@@ -99,23 +105,26 @@ internal sealed class TaggingQueueTileView : Border
     {
         Row = row;
         _preview.Item = row?.Item;
-        _name.Text = row?.Name;
         _number.Text = row == null ? null : "#" + row.NumberText;
         _number.FontWeight = row?.Next == true ? FontWeight.SemiBold : FontWeight.Normal;
         _next.Show(row?.Next == true);
-        _group.Text = row?.GroupText;
         RefreshBadges();
     }
 
     internal void RefreshBadges()
     {
         TaggingQueueRow? row = Row;
-        (int? tags, bool favorite, int? rating) = row == null ? default : _readBadges(row.Item);
+        bool exposed = _preview.MetadataExposed;
+        _name.Text = exposed ? row?.Name : row?.KindText;
+        _group.Text = exposed ? row?.GroupText : null;
+        (int? tags, bool favorite, int? rating) = row == null || !exposed ? default : _readBadges(row.Item);
         _badges.Show(row, tags, _preview.PictureSize, _preview.Bounds.Size, favorite, rating);
         // The row's sentence plus the badges' sentence (kept by the badges until the state or the language changes).
         string description = _badges.Description;
         string? name = row == null ? null : description.Length == 0 ? row.AccessibleName : row.AccessibleName + ", " + description;
+        if (!exposed) name = row?.KindText;
         AutomationProperties.SetName(this, name);
+        if (this.FindAncestorOfType<ListBoxItem>() is { } item) AutomationProperties.SetName(item, name);
     }
 
     private void PlaceBadges()

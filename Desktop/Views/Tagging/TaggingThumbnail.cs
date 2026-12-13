@@ -176,11 +176,14 @@ internal sealed class TaggingThumbnail : Border
             _presentation = new BooruPreviewPresentation(_image,
                 () => CurrentTreatment == BooruPreviewTreatment.Blur, shortcutContext: "tagging");
             _presentation.SetTreatment(treatment);
+            _presentation.PictureExposureChanged += OnPreviewExposureChanged;
             _pictureMask.Child = _presentation;
+            OnPreviewExposureChanged();
             return;
         }
         _presentation?.SetTreatment(treatment, resetReveal);
         if (treatment == BooruPreviewTreatment.Show) BindLocalPreviewPrivacy(treatment);
+        PreviewExposureChanged?.Invoke();
     }
 
     internal void RefreshLocalPreviewPrivacy()
@@ -189,6 +192,7 @@ internal sealed class TaggingThumbnail : Border
         if (_localPreview is not null && treatment != BooruPreviewTreatment.Show)
             OnPreviewPresentationChanged();
         else BindLocalPreviewPrivacy(treatment);
+        OnPreviewExposureChanged();
     }
 
     private void BindLocalPreviewPrivacy(BooruPreviewTreatment treatment)
@@ -210,12 +214,14 @@ internal sealed class TaggingThumbnail : Border
             () => _visible && _bitmap != null && ReferenceEquals(_item, item) && CurrentTreatment == BooruPreviewTreatment.Show);
         _localPreview = LocalPreviewPresentation.Bind(null, policy, binding, pictureContainer, picture, this, focusHost,
             hint: BooruPreviewHint.Badge);
+        if (_localPreview != null) _localPreview.PictureExposureChanged += OnPreviewExposureChanged;
         _pictureMask.Child = pictureContainer;
     }
 
     private void ResetLocalPreview()
     {
         if (_localPictureContainer is not { } container) return;
+        if (_localPreview != null) _localPreview.PictureExposureChanged -= OnPreviewExposureChanged;
         _localPreview?.Dispose();
         _localPreview = null;
         _localPictureContainer = null;
@@ -223,6 +229,12 @@ internal sealed class TaggingThumbnail : Border
         container.Children.Clear();
         _pictureMask.Child = picture;
     }
+
+    private void OnPreviewExposureChanged() => PreviewExposureChanged?.Invoke();
+
+    internal event Action? PreviewExposureChanged;
+    internal bool MetadataExposed => (_presentation?.IsPictureExposed != false)
+        && (LocalPreviewPolicy.Get(this)?.IsActive != true || _localPreview?.IsPictureExposed == true);
 
     /// <summary>True while a verified preview or poster is shown.</summary>
     internal bool HasPicture => _bitmap != null;

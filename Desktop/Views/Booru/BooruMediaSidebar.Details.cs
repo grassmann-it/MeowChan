@@ -348,15 +348,13 @@ internal sealed partial class BooruMediaSidebar
         }
     }
 
-    private void DescribeSections(BooruPostView post)
+    private void DescribeSections()
     {
         _infoHeading.Text = _bottomInfoHeading.Text = Texts.T("gallery.toolbar.label.info");
         AdaptiveMediaDockGrip.Localize(_stageGrip, "media.panel.resize");
         AutomationProperties.SetName(Info, _infoHeading.Text);
         ToolTip.SetTip(Info, CommandBindings.Tooltip("media.sidebar.info", visibleLabel: _infoHeading.Text, keyContext: "booru"));
         AutomationProperties.SetHelpText(Info, ToolTip.GetTip(Info) as string);
-        _tagsHeading.Text = SourceTagsAvailable
-            ? Texts.T("booru.tags.sourceCount", post.Tags.Length) : Texts.T("booru.tags.sourceLabel");
         TagFilter.PlaceholderText = Texts.T("media.tags.search");
         UpdateTagsVisibility();
         DescribeTagsHeader();
@@ -393,7 +391,7 @@ internal sealed partial class BooruMediaSidebar
             Info.Focus();
         Info.IsVisible = !_isBottomDock;
         _bottomInfoHeading.IsVisible = _isBottomDock;
-        bool showInfo = _presentation.Treatment == BooruPreviewTreatment.Show;
+        bool showInfo = _presentation.IsPictureExposed;
         Facts.IsVisible = visible && showInfo;
         _archive.IsVisible = visible && showInfo && _archive.Children.Count > 0;
         _archiveCount.IsVisible = !visible && showInfo && _archive.Children.Count > 0;
@@ -411,7 +409,14 @@ internal sealed partial class BooruMediaSidebar
     private void UpdateTagsVisibility()
     {
         _tagsSection.IsVisible = _row is not null && _presentation.Treatment != BooruPreviewTreatment.Hide;
-        Tags.IsVisible = TagsOpen && _tagsSection.IsVisible;
+        bool showTags = TagsOpen && _tagsSection.IsVisible && _presentation.IsPictureExposed;
+        if (!showTags && (Tags.IsKeyboardFocusWithin || TagFilter.IsKeyboardFocusWithin))
+        {
+            if (_tagsSection.IsVisible) TagsHeader.Focus();
+            else Close.Focus();
+        }
+        Tags.IsVisible = showTags;
+        if (!_presentation.IsPictureExposed) Tags.Content = null;
         TagFilter.IsVisible = Tags.IsVisible && _row?.Post.Tags.Length >= TagFilterThreshold;
         if (!TagFilter.IsVisible && (TagFilter.HasText || TagFilter.IsQueryPending)) TagFilter.SetTextSilently(null);
     }
@@ -419,7 +424,8 @@ internal sealed partial class BooruMediaSidebar
     private void DescribeTagsHeader()
     {
         _tagsChevron.Role = TagsOpen ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
-        string label = _tagsHeading.Text ?? Texts.T("booru.tags.sourceLabel");
+        string label = _tagsHeading.Text = _presentation.IsPictureExposed && SourceTagsAvailable && _row is { } row
+            ? Texts.T("booru.tags.sourceCount", row.Post.Tags.Length) : Texts.T("booru.tags.sourceLabel");
         AutomationProperties.SetName(TagsHeader, label);
         string gestures = Texts.T("booru.panel.tagGestures");
         string toggle = Texts.T(TagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");

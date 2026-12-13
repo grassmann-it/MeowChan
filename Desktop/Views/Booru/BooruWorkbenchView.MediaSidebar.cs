@@ -250,6 +250,7 @@ internal sealed partial class BooruWorkbenchView
             SaveSidebarSection(info: false, _mediaSidebar.TagsOpen);
             if (!_closed) RenderMediaSidebar(_model.Search.View);
         };
+        _mediaSidebar.PictureExposureChanged = QueueSidebarRefresh;
         _mediaSidebar.FactsToggled = () => SaveSidebarSection(info: true, _mediaSidebar.Info.IsChecked == true);
         _mediaSidebar.CreateSourceLink = CreateSidebarSourceLink;
         _mediaSidebar.RetrySampleRequested = () =>
