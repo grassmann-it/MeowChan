@@ -157,7 +157,7 @@ public partial class SettingsEditor
     private static string DefaultAndRange(decimal value, decimal minimum, decimal maximum, string? unit = null)
     {
         string Format(decimal number) => number.ToString(Texts.Culture) + (unit == null ? string.Empty : " " + unit);
-        return Texts.T("settings.booruList.default", Format(value)) + " " + Texts.T("settings.reader.range", Format(minimum), Format(maximum));
+        return Texts.T("settings.booruList.default", Format(value)) + " · " + Texts.T("settings.reader.range", Format(minimum), Format(maximum));
     }
 
     public string DownloadPathHelp => FieldHelp(nameof(DownloadPathInput), PathHint);

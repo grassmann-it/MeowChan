@@ -130,7 +130,7 @@ public partial class SettingsEditor
                 Category = meta.Category,
                 FeatureEnabled = meta.FeatureEnabled
             };
-            AttachModifiedControls(slot, labelHost);
+            AttachModifiedControls(slot);
             _modifiedRows.Add(slot);
         }
 
@@ -272,7 +272,7 @@ public partial class SettingsEditor
     private bool HasModifiedShortcuts() =>
         ShortcutsEditor.Session.CustomCount > 0 || !ShortcutsEditor.Draft.SingleKeyShortcuts;
 
-    private void AttachModifiedControls(ModifiedRowSlot slot, Control labelHost)
+    private void AttachModifiedControls(ModifiedRowSlot slot)
     {
         if (!_modifiedMarks.TryGetValue(slot.Row, out slot.Dot) && slot.Row is Border { Child: Grid content } row)
         {

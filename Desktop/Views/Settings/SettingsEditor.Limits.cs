@@ -20,7 +20,7 @@ namespace MeowChan;
 /// <summary>SP5 and scrub-cache settings use the existing raw-text validation and draft commit path.</summary>
 public partial class SettingsEditor
 {
-    private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Tooltip, TextBlock Error,
+    private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Range, TextBlock Tooltip, TextBlock Error,
         string Key, string HintKey, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write, string UnitKey, SettingsResetScope GroupScope);
     private readonly List<LimitRow> _catalogLimitRows = [];
     private sealed record ToggleRow(ToggleSwitch Input, TextBlock Label, TextBlock Hint, TextBlock Tooltip, string Key, bool Default,
@@ -562,7 +562,8 @@ public partial class SettingsEditor
         AutomationProperties.SetLabeledBy(input, label);
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         StackPanel editor = new() { Spacing = 4, Children = { input, error } };
-        Border row = SettingsRowFactory.Create([label, hint], editor);
+        TextBlock range = new() { Classes = { "workspace-help", "settings-limit-range", "tnum" }, TextWrapping = TextWrapping.Wrap };
+        Border row = SettingsRowFactory.Create([label, hint, range], editor);
         if (before != null)
         {
             Controls rows = ((Panel)before.Parent!).Children;
@@ -571,7 +572,7 @@ public partial class SettingsEditor
         else (host ?? SettingsBackgroundPolicyBody).Children.Add(row);
         SettingsResetScope groupScope = scope ?? (before == FolderSourceBackgroundHashingRow
             ? SettingsResetScope.LimitsFolderSources : SettingsResetScope.LimitsBackgroundPolicy);
-        _catalogLimitRows.Add(new(input, label, hint, tooltip, error, key, hintKey ?? key + "Hint", defaultValue, minimum, maximum, read, write, unitKey, groupScope));
+        _catalogLimitRows.Add(new(input, label, hint, range, tooltip, error, key, hintKey ?? key + "Hint", defaultValue, minimum, maximum, read, write, unitKey, groupScope));
     }
 
     private void ResetCatalogRows(SettingsResetScope scope, Config config)
@@ -604,9 +605,10 @@ public partial class SettingsEditor
                 "settings.unitPixels" => "px",
                 _ => null
             };
-            row.Hint.Text = DefaultAndRange(row.Default, row.Minimum, row.Maximum, unit);
-            row.Hint.Classes.Add("settings-limit-range");
-            row.Tooltip.Text = row.Hint.Text;
+            row.Hint.Text = Texts.T(row.HintKey, row.Default, row.Minimum, row.Maximum);
+            row.Hint.IsVisible = row.HintKey is not ("settings.booruDetails.range" or "budgets.themeRange");
+            row.Range.Text = DefaultAndRange(row.Default, row.Minimum, row.Maximum, unit);
+            row.Tooltip.Text = row.Hint.IsVisible ? row.Hint.Text + Environment.NewLine + row.Range.Text : row.Range.Text;
             AutomationProperties.SetName(row.Input, row.Label.Text);
         }
         foreach (ToggleRow row in _catalogToggleRows)
@@ -624,7 +626,7 @@ public partial class SettingsEditor
     {
         foreach (LimitRow row in _catalogLimitRows)
             AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!,
-                row.UnitKey == "settings.unitCount" ? row.Hint.Text! : Texts.T(row.UnitKey) + ". " + row.Hint.Text!));
+                row.UnitKey == "settings.unitCount" ? row.Tooltip.Text! : Texts.T(row.UnitKey) + ". " + row.Tooltip.Text!));
     }
 
     private TextBlock? CatalogLimitError(string name) => _catalogLimitRows.FirstOrDefault(row => row.Error.Name == name)?.Error;
