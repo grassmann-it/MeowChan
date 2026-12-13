@@ -1149,6 +1149,8 @@ public static class SettingsTransfer
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MediaPanelAutoWidthPercent) => rawValue is >= Config.MediaPanelAutoWidthPercentMinimum and <= Config.MediaPanelAutoWidthPercentMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.WindowMaterialOpacity) => rawValue is >= WindowMaterialPreferences.OpacityMinimum and <= WindowMaterialPreferences.OpacityMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.WindowMaterialRestoreDelayMs) => rawValue is >= WindowMaterialPreferences.RestoreDelayMinimum and <= WindowMaterialPreferences.RestoreDelayMaximum

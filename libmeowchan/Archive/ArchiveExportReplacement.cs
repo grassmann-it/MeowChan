@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -129,9 +130,8 @@ internal static class ArchiveExportReplacement
             !current.ModifiedPaths.SequenceEqual(update.Existing.ModifiedPaths) ||
             !current.ExtraPaths.SequenceEqual(update.Existing.ExtraPaths))
             throw new IOException("The selected export changed; inspect it again before updating.");
-        bool reduction = current.Metadata.PostCount > next.PostCount || current.Metadata.Files.Any(old =>
-            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
-            !next.Files.Any(file => file.Path == old.Path));
+        bool reduction = current.Metadata.PostCount > next.PostCount ||
+            HasMissingMediaPaths(current.Metadata.Files, next.Files);
         bool preserve = current.RequiresBackup || reduction || current.Metadata.AdoptedLegacy ||
             await ArchiveExportPageComparison.RequiresBackupAsync(current.Directory, current.Metadata.Files, stage, next.Files,
                 [("index.html", current.Metadata.PostCount, next.PostCount)], "", token).ConfigureAwait(false);
@@ -209,6 +209,26 @@ internal static class ArchiveExportReplacement
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { warning = "The new export is published, but its recovery journal could not be removed: " + ex.Message; }
         return new ArchiveExportPublication(Directory.Exists(backup) ? backup : null, warning);
+    }
+
+    internal static bool HasMissingMediaPaths(IEnumerable<ArchiveExportFile> currentFiles, IEnumerable<ArchiveExportFile> nextFiles) =>
+        HasMissingMediaPaths(currentFiles, nextFiles, out _);
+
+    internal static bool HasMissingMediaPaths(IEnumerable<ArchiveExportFile> currentFiles, IEnumerable<ArchiveExportFile> nextFiles,
+        out int lookupCount)
+    {
+        ArgumentNullException.ThrowIfNull(currentFiles);
+        ArgumentNullException.ThrowIfNull(nextFiles);
+        HashSet<string>? nextPaths = null;
+        lookupCount = 0;
+        foreach (ArchiveExportFile old in currentFiles)
+        {
+            if (!old.Path.StartsWith("media/", StringComparison.Ordinal)) continue;
+            nextPaths ??= nextFiles.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+            lookupCount++;
+            if (!nextPaths.Contains(old.Path)) return true;
+        }
+        return false;
     }
 }
 

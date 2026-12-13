@@ -111,9 +111,8 @@ internal static class ArchiveCollectionExportReplacement
             !current.ModifiedPaths.SequenceEqual(update.Existing.ModifiedPaths) ||
             !current.ExtraPaths.SequenceEqual(update.Existing.ExtraPaths))
             throw new IOException("The selected export changed; inspect it again before updating.");
-        bool reduction = current.Metadata.Members.Any(old => !next.Members.Any(member => member.Thread == old.Thread && member.PostCount >= old.PostCount)) || current.Metadata.Files.Any(old =>
-            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
-            !next.Files.Any(file => file.Path == old.Path));
+        bool reduction = current.Metadata.Members.Any(old => !next.Members.Any(member => member.Thread == old.Thread && member.PostCount >= old.PostCount)) ||
+            ArchiveExportReplacement.HasMissingMediaPaths(current.Metadata.Files, next.Files);
         bool preserve = current.RequiresBackup || reduction ||
             await ArchiveExportPageComparison.RequiresBackupAsync(current.Directory, current.Metadata.Files, stage, next.Files,
                 current.Metadata.Members.Select(old => (old.PagePath, (int?)old.PostCount,

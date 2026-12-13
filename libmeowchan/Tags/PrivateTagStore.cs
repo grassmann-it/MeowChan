@@ -1079,6 +1079,7 @@ internal sealed partial class PrivateTagStore
             model.LocalSet.RemoveWhere(item => targets.Contains(item.TagId));
             model.Aliases.RemoveAll(item => targets.Contains(item.Tag));
             model.Formers.RemoveAll(item => targets.Contains(item.Tag));
+            model.ParentLinks.RemoveAll(link => targets.Contains(link.Child) || targets.Contains(link.Parent));
             return (true, default);
         });
     }
