@@ -70,7 +70,7 @@ public sealed class ListRowsAndConflictCardsTests
                 Control tile = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(i));
                 FavoriteEntry entry = entries[i];
                 string thread = ThreadTitlePresentation.WithBoard(entry.Key.Thread,
-                    ThreadTitlePresentation.Display(entry.Key.Thread));
+                    ThreadTitlePresentation.Display(entry.Key.Thread, null));
                 string expected = entry.OriginalFileName + " · " + thread;
                 Assert.Equal(expected, ToolTip.GetTip(tile));
                 Assert.Equal(expected, AutomationProperties.GetName(tile));
