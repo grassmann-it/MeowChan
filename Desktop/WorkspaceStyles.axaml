@@ -5311,7 +5311,7 @@
     </Style>
     <Style Selector="Button.strip-scope-button">
         <Setter Property="MinWidth" Value="64" />
-        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Padding" Value="7,0" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.strip-scope-button.strip-scope-narrow">
@@ -5359,7 +5359,7 @@
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
-        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="Padding" Value="6,0" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="VerticalAlignment" Value="Stretch" />

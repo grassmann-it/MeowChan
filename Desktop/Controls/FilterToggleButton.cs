@@ -65,7 +65,7 @@ public sealed class FilterToggleButton : ToggleButton
             if (_stripCompactStyle == value) return;
             _stripCompactStyle = value;
             _content.SlotThenCenter = value;
-            _content.LabelGap = value ? 5 : WorkspaceMetrics.IconTextGap;
+            _content.LabelGap = value ? 4 : WorkspaceMetrics.IconTextGap;
             _label.TextAlignment = value ? Avalonia.Media.TextAlignment.Left : Avalonia.Media.TextAlignment.Center;
             HorizontalContentAlignment = value ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
             Classes.Set("thread-strip-filter", value);

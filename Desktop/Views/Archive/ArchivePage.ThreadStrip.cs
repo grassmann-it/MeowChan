@@ -647,7 +647,8 @@ public partial class ArchivePage
         if (!_threadStripApplied || _threadStripHost is not { } host || ArchiveListPane.Parent != host) return;
         int row = Grid.GetRow(ArchiveListPane);
         if (row < 0 || row >= host.RowDefinitions.Count) return;
-        double height = host.RowDefinitions[row].ActualHeight;
+        double bottomInset = _largeReader && !IsThreadListStripAtTop ? ArchiveRoot.Margin.Bottom : 0;
+        double height = host.RowDefinitions[row].ActualHeight - bottomInset;
         if (!double.IsFinite(height) || height <= 0) return;
         height = Config.NormalizeArchiveThreadStripHeight(Math.Round(height));
         if (height == ArchiveThreadStripHeightPreference) return;
@@ -671,7 +672,8 @@ public partial class ArchivePage
         host.ColumnDefinitions[1].Width = host.ColumnDefinitions[2].Width = new GridLength(0);
         host.ColumnSpacing = 0;
         Grid.SetIsSharedSizeScope(host, false);
-        double height = Config.NormalizeArchiveThreadStripHeight(ArchiveThreadStripHeightPreference);
+        double bottomInset = _largeReader && !atTop ? ArchiveRoot.Margin.Bottom : 0;
+        double height = Config.NormalizeArchiveThreadStripHeight(ArchiveThreadStripHeightPreference) + bottomInset;
         double reader = host.Bounds.Height > 0
             ? Math.Min(ThreadStripReaderMinimum, Math.Max(0, host.Bounds.Height - height - ThreadStripGripHeight))
             : ThreadStripReaderMinimum;
@@ -679,8 +681,8 @@ public partial class ArchivePage
         foreach (RowDefinition track in host.RowDefinitions) track.MaxHeight = double.PositiveInfinity;
         HorizontalDockRows tracks = HorizontalDockRows.Apply(host.RowDefinitions, 0, atTop, height, reader);
         host.RowDefinitions[tracks.Grip].Height = new GridLength(ThreadStripGripHeight);
-        host.RowDefinitions[tracks.Dock].MinHeight = ThreadStripHeightMinimum;
-        host.RowDefinitions[tracks.Dock].MaxHeight = ThreadStripHeightMaximum;
+        host.RowDefinitions[tracks.Dock].MinHeight = ThreadStripHeightMinimum + bottomInset;
+        host.RowDefinitions[tracks.Dock].MaxHeight = ThreadStripHeightMaximum + bottomInset;
         if (!ReferenceEquals(grip.Parent, host))
         {
             (grip.Parent as Panel)?.Children.Remove(grip);
