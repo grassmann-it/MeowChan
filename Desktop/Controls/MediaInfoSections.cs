@@ -22,7 +22,10 @@ internal sealed class MediaInfoSection : StackPanel
     private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron();
     private readonly TextBlock _headerText;
     private readonly StackPanel _headerContent;
-    private readonly Border _body = new() { Padding = new Thickness(12, 0, 12, 10) };
+    private readonly Border _body = new()
+    {
+        Padding = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8 + WorkspaceMetrics.Space2)
+    };
     private Func<Control>? _build;
     private Control? _content;
     private ScrollViewer? _tagScroll;

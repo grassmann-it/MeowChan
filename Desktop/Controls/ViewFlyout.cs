@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -314,7 +315,11 @@ internal sealed class ViewFlyout
             {
                 ViewRowKind.Chips => new WrapPanel { ItemSpacing = 4, LineSpacing = 4 },
                 _ when row.Stacked => new Grid { ColumnDefinitions = new(string.Join(",", row.Options.Select(_ => "*"))) },
-                _ => new StackPanel { Orientation = Orientation.Horizontal, Spacing = -1 }
+                _ => new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = -DesignTokenContract.PhysicalHairlineDip(LayoutHelper.GetLayoutScale(Surface))
+                }
             };
             bool segment = row.Kind == ViewRowKind.Segment;
             if (segment) SegmentOperation.Describe(choices);

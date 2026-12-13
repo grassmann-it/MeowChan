@@ -149,13 +149,17 @@ internal sealed partial class BooruMediaSidebar
     private static TextBlock SectionHeading(string name) => new()
     {
         Name = name, Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
-        FontSize = 12, LineHeight = 16, FontWeight = FontWeight.SemiBold,
+        [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Small.Size"),
+        [!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.Type.Small.LineHeight"),
+        FontWeight = FontWeight.SemiBold,
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
 
     private static TextBlock SectionHint(string name) => new()
     {
-        Name = name, Classes = { "muted" }, FontSize = 11, LineHeight = 14,
+        Name = name, Classes = { "muted" },
+        [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Caption.Size"),
+        [!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.Type.Caption.LineHeight"),
         VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right,
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };

@@ -43,12 +43,16 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
 
     private readonly TextBlock _title = new()
     {
-        Name = "BooruMediaTitle", FontSize = 13, LineHeight = 18, FontWeight = FontWeight.SemiBold,
+        Name = "BooruMediaTitle", FontWeight = FontWeight.SemiBold,
+        [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Body.Size"),
+        [!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.Type.Body.LineHeight"),
         VerticalAlignment = VerticalAlignment.Center, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
     };
     private readonly TextBlock _summary = new()
     {
-        Name = "BooruMediaSummary", Classes = { "muted", "tnum" }, FontSize = 11, LineHeight = 14,
+        Name = "BooruMediaSummary", Classes = { "muted", "tnum" },
+        [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Caption.Size"),
+        [!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.Type.Caption.LineHeight"),
         MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
     };
     private readonly Border _summaryRating = new()

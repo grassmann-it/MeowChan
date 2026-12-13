@@ -33,7 +33,7 @@ internal static class SectionLabels
             ToggleButton button = new()
             {
                 Classes = { "ghost" }, Width = 24, Height = 24, MinWidth = 0, MinHeight = 0,
-                Padding = new Thickness(3),
+                Padding = default,
                 Content = new Ellipse { Width = 18, Height = 18, Fill = new SolidColorBrush(MediaLabelText.Of(anchor, color)) },
                 IsChecked = color == selected
             };

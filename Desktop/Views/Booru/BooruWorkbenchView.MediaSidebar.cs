@@ -1302,7 +1302,7 @@ internal sealed partial class BooruWorkbenchView
         string hint = Texts.T("booru.panel.tagGestures");
         bool untyped = row.Post.Tags.All(tag => tag.Category == BooruTagCategory.Unknown);
         StackPanel groups = new() { Name = "BooruMediaTagGroups", Spacing = 8 };
-        WrapPanel credits = new() { Name = "BooruMediaCredits", ItemSpacing = 12, LineSpacing = 6 };
+        WrapPanel credits = new() { Name = "BooruMediaCredits", ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.IconTextGap };
         foreach (BooruTagCategory category in ListTagOrder)
         {
             var tags = states.Where(item => item.Tag.Category == category)
@@ -1319,11 +1319,14 @@ internal sealed partial class BooruWorkbenchView
             TextBlock categoryName = new()
             {
                 Text = tags.Length >= 5 ? Texts.T("booru.panel.tagCategoryCount", label, tags.Length) : label,
-                Classes = { "muted" }, FontSize = 11, LineHeight = 14, VerticalAlignment = VerticalAlignment.Center
+                Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center,
+                [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Caption.Size"),
+                [!TextBlock.LineHeightProperty] = new DynamicResourceExtension("Workspace.Type.Caption.LineHeight")
             };
             var heading = new StackPanel
             {
-                Name = "BooruPanelTagGroup:" + category, VerticalAlignment = VerticalAlignment.Center, Orientation = Orientation.Horizontal, Spacing = 6,
+                Name = "BooruPanelTagGroup:" + category, VerticalAlignment = VerticalAlignment.Center,
+                Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGap,
                 Children = { dot, categoryName }
             };
             int limit = category switch
@@ -1335,7 +1338,7 @@ internal sealed partial class BooruWorkbenchView
             };
             bool pageable = tags.Length - limit > 4;
             bool expanded = _expandedSidebarTagGroups.Contains(category);
-            WrapPanel chips = new() { ItemSpacing = 6, LineSpacing = 6 };
+            WrapPanel chips = new() { ItemSpacing = WorkspaceMetrics.IconTextGap, LineSpacing = WorkspaceMetrics.IconTextGap };
             foreach (var (tag, state) in tags.Take(pageable && !expanded ? limit : tags.Length))
             {
                 ChipOutline outline = WorkspaceChips.CreateSourceTag(tag.Name, category, compact: true);
@@ -1384,7 +1387,7 @@ internal sealed partial class BooruWorkbenchView
                 {
                     Name = "BooruPanelTagLimit:" + category, Classes = { "ghost", "booru-tag-limit" },
                     Content = Texts.T(expanded ? "booru.panel.tagLess" : "booru.panel.tagMore", tags.Length - limit),
-                    Height = 24, MinHeight = 0, Padding = new Thickness(10, 0)
+                    Height = 24, MinHeight = 0, Padding = new Thickness(WorkspaceMetrics.Space8 + WorkspaceMetrics.Space2, 0)
                 };
                 AutomationProperties.SetAutomationId(toggle, toggle.Name);
                 toggle.Click += (_, _) =>

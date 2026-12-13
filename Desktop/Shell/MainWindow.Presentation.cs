@@ -372,7 +372,11 @@ public partial class MainWindow
                 if (grid == ThreadsDataGrid && column.SortMemberPath is nameof(ThreadRow.ThreadNumber) or nameof(ThreadRow.Queued) or nameof(ThreadRow.Active) or nameof(ThreadRow.Completion))
                 {
                     // Reserve both header insets and the sort glyph, even for narrow saved R55 widths.
-                    TextBlock label = new() { Text = column.Header?.ToString(), FontSize = 13 };
+                    TextBlock label = new()
+                    {
+                        Text = column.Header?.ToString(),
+                        FontSize = DesignTokenRuntime.Current(ActualThemeVariant).Typography.Body.SizeDip
+                    };
                     label.Measure(Size.Infinity);
                     double minimum = column.SortMemberPath switch
                     {
