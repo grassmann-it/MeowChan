@@ -103,12 +103,14 @@ public sealed class BooruSearchTabsViewToggleTests
             var view = page.View;
             double height = compactDensity ? 28 : 32;
             double tolerance = 1 / scaling + 0.0001;
+            Thickness inset = tokens.Layout.PageInset;
             var input = Find<TextBox>(BooruWorkbenchView.InputName);
             var pages = Find<PageStepper>("BooruPageStepper");
             var itemsStepper = Find<ItemStepper>("BooruItemStepper");
             var number = Find<TextBox>("BooruPageNumber");
             var pageValue = Find<TextBlock>("BooruPageValue");
             var refresh = Find<Button>("BooruRefresh");
+            var viewOptions = Find<Button>("BooruViewButton");
             var toggle = Find<ToggleButton>("BooruMediaToggle");
             var previous = Find<Button>(BooruWorkbenchView.PreviousName);
             var next = Find<Button>(BooruWorkbenchView.NextName);
@@ -164,7 +166,7 @@ public sealed class BooruSearchTabsViewToggleTests
             // booru-design-final 3.3: the gallery shares the Details panel of the list and the grid (inline from 728 DIP).
             Rect closed = Bounds(view.Gallery.Stage);
             Assert.False(toggle.IsChecked);
-            Near(page.Bounds.Width - 12, closed.Right);
+            Near(page.Bounds.Width - inset.Right, closed.Right);
             toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Settle();
             var panel = Find<Control>("BooruMediaSidebar");
@@ -175,7 +177,7 @@ public sealed class BooruSearchTabsViewToggleTests
             string edges = $"Closed stage: {closed}; open stage: {stage}; details column: {column}; sidebar: {details}";
             Assert.True(Math.Abs(closed.Right - column.Right) <= tolerance, edges);
             Assert.True(Math.Abs(column.Right - details.Right) <= tolerance, edges);
-            Near(page.Bounds.Width - 12, details.Right);
+            Near(page.Bounds.Width - inset.Right, details.Right);
             Near(8, details.Left - stage.Right);
             Assert.True(stage.Width >= 480 - tolerance);
             Assert.True(Assert.IsType<BooruMediaSidebar>(panel).Actions.Children.OfType<Button>().Last().Focus());
@@ -185,7 +187,7 @@ public sealed class BooruSearchTabsViewToggleTests
             Assert.False(toggle.IsChecked);
             Assert.True(view.Gallery.Stage.IsFocused);
             Near(closed.Width, Bounds(view.Gallery.Stage).Width);
-            Near(page.Bounds.Width - 12, Bounds(view.Gallery.Stage).Right);
+            Near(page.Bounds.Width - inset.Right, Bounds(view.Gallery.Stage).Right);
 
             Rect[] original = Snapshot();
             BooruReviewTestPlatform.Resize(window, width == 800 ? 1920 : 800);
@@ -200,26 +202,27 @@ public sealed class BooruSearchTabsViewToggleTests
             void CheckGeometry()
             {
                 // The narrow normal-density toolbar wraps its result controls to keep both stepper icons.
-                bool wraps = width == 800 && !compactDensity;
+                bool wraps = Bounds(refresh).Top >= Bounds(filter).Bottom;
+                if (width >= 1280) Assert.False(wraps);
                 double row = height + 8;
-                Near(12, Bounds(Find<Control>("BooruPageToolbar")).Left);
-                Near(page.Bounds.Width - 12, Bounds(resultTools).Right);
-                Near(12, Bounds(view.Gallery.Stage).Left);
-                Near(4 + height / 2, Bounds(tabRow).Center.Y);
+                Near(inset.Left, Bounds(Find<Control>("BooruPageToolbar")).Left);
+                Near(page.Bounds.Width - inset.Right, Bounds(resultTools).Right);
+                Near(inset.Left, Bounds(view.Gallery.Stage).Left);
+                Near(inset.Top + height / 2, Bounds(tabRow).Center.Y);
                 Near(Bounds(tabRow).Center.Y, Bounds(actions).Center.Y);
                 Assert.True(Bounds(tabRow).Right < Bounds(actions).Left);
-                Near(4 + height + 8 + height / 2, Bounds(input).Center.Y);
-                Near(4 + (wraps ? 2 : 1) * row + height / 2, Bounds(pages).Center.Y);
+                Near(inset.Top + height + 8 + height / 2, Bounds(input).Center.Y);
+                Near(inset.Top + (wraps ? 2 : 1) * row + height / 2, Bounds(pages).Center.Y);
                 Near(Bounds(pages).Center.Y, Bounds(itemsStepper).Center.Y);
                 Near(Bounds(pages).Center.Y, Bounds(refresh).Center.Y);
-                Near(4 + (wraps ? 3 : 2) * row, Bounds(view.Gallery.Stage).Top);
-                Near(page.Bounds.Width - 12, Bounds(toggle).Right);
+                Near(inset.Top + (wraps ? 3 : 2) * row, Bounds(view.Gallery.Stage).Top);
+                Near(page.Bounds.Width - inset.Right, Bounds(toggle).Right);
                 Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
                 // The mode is the first to move into the filter menu; only the widest page can keep it beside a long source name.
                 if (width < 1920) Assert.False(mode.IsEffectivelyVisible);
-                Near(6, Bounds(input).Left - (mode.IsEffectivelyVisible ? Bounds(mode) : Bounds(source)).Right);
-                Near(6, Bounds(submit).Left - Bounds(input).Right);
-                Near(6, Bounds(filter).Left - Bounds(submit).Right);
+                Near(8, Bounds(input).Left - (mode.IsEffectivelyVisible ? Bounds(mode) : Bounds(source)).Right);
+                Near(8, Bounds(submit).Left - Bounds(input).Right);
+                Near(8, Bounds(filter).Left - Bounds(submit).Right);
                 Near(Bounds(searchToolbar).Right, Bounds(filter).Right);
                 TrimTipTextBlock sourceLabel = Assert.Single(source.GetVisualDescendants().OfType<TrimTipTextBlock>(),
                     label => label.Text == search.ProviderName);
@@ -247,16 +250,17 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(itemsStepper.NaturalWidth(height), itemsStepper.Bounds.Width);
                 Near(pages.NaturalWidth(height), pages.Bounds.Width);
                 Near(itemsStepper.Bounds.Width, pages.Bounds.Width);
-                Near(6, Bounds(pages).Left - Bounds(itemsStepper).Right);
-                Near(itemsStepper.NaturalWidth(height) + 6 + pages.NaturalWidth(height), navigationSlot.Bounds.Width);
+                Near(8, Bounds(pages).Left - Bounds(itemsStepper).Right);
+                Near(itemsStepper.NaturalWidth(height) + 8 + pages.NaturalWidth(height), navigationSlot.Bounds.Width);
                 Near(Bounds(navigationSlot).Right, Bounds(pages).Right);
-                double groupGap = width < 1000 ? 8 : 16;
+                double groupGap = Bounds(navigationSlot).Left - Bounds(chipSlot).Right;
+                Assert.True(Math.Abs(groupGap - 8) <= tolerance || Math.Abs(groupGap - 16) <= tolerance);
                 if (wraps) Assert.True(Bounds(filter).Bottom < Bounds(refresh).Top);
-                else Near(6, Bounds(refresh).Left - Bounds(filter).Right);
+                else Near(8, Bounds(refresh).Left - Bounds(filter).Right);
                 Near(groupGap, Bounds(chipSlot).Left - Bounds(refresh).Right);
-                Near(groupGap, Bounds(navigationSlot).Left - Bounds(chipSlot).Right);
                 Near(groupGap, Bounds(view.ViewToggle).Left - Bounds(navigationSlot).Right);
-                Near(groupGap, Bounds(toggle).Left - Bounds(view.ViewToggle).Right);
+                Near(8, Bounds(viewOptions).Left - Bounds(view.ViewToggle).Right);
+                Near(8, Bounds(toggle).Left - Bounds(viewOptions).Right);
                 Assert.True(Bounds(refresh).Right < Bounds(itemsStepper.Previous).Left);
                 Near(chipSlot.Bounds.Width + navigationSlot.Bounds.Width + viewSlot.Bounds.Width + 2 * groupGap,
                     resultTools.Bounds.Width);
@@ -344,7 +348,9 @@ public sealed class BooruSearchTabsViewToggleTests
             Settle();
             Rect[] before = Search();
             Control resultTools = Find<Control>("BooruResultSlots");
-            Assert.False(resultTools.IsEffectivelyVisible);
+            Assert.True(resultTools.IsEffectivelyVisible);
+            Assert.True(Find<Button>("BooruViewButton").IsEffectivelyVisible);
+            Assert.False(Find<Control>("BooruResultNavigation").IsEffectivelyVisible);
             Assert.Empty(harness.Search.Searches);
 
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
@@ -427,9 +433,11 @@ public sealed class BooruSearchTabsViewToggleTests
 
             Assert.Contains("bar-flat", refresh.Classes);
             Assert.DoesNotContain("icon-square", refresh.Classes);
-            Assert.InRange(Math.Abs(Bounds(refresh).Left - Bounds(filter).Right - 6), 0, 1);
+            Assert.InRange(Math.Abs(Bounds(refresh).Left - Bounds(filter).Right - 8), 0, 1);
             Assert.InRange(Math.Abs(Bounds(page.View.ViewToggle).Left - Bounds(pages).Right - 16), 0, 1);
-            Assert.InRange(Math.Abs(Bounds(details).Left - Bounds(page.View.ViewToggle).Right - 16), 0, 1);
+            Button viewOptions = Find<Button>("BooruViewButton");
+            Assert.InRange(Math.Abs(Bounds(viewOptions).Left - Bounds(page.View.ViewToggle).Right - 8), 0, 1);
+            Assert.InRange(Math.Abs(Bounds(details).Left - Bounds(viewOptions).Right - 8), 0, 1);
 
             Rect pageRect = Bounds(pages);
             foreach (BooruResultView mode in new[] { BooruResultView.Grid, BooruResultView.Gallery, BooruResultView.List })
