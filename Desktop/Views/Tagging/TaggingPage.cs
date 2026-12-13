@@ -308,6 +308,18 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private IReadOnlyList<MediaLibraryEntry>? _resolverSource;
     private TagQueueKeyResolver? _keyResolver;
 
+    internal bool HasLegacyArchiveOccurrences => Queue.Items.Any(item =>
+        item.AttachmentRevisionKey == null && item.PostId != null && item.Position != null);
+
+    internal void ArchiveIndexChanged()
+    {
+        if (!_queueWork.Ended && HasLegacyArchiveOccurrences && !ReferenceEquals(_resolverSource, ReadIndexEntries?.Invoke()))
+        {
+            ReleaseKeyResolver();
+            Render(keepScroll: true);
+        }
+    }
+
     private void ReleaseKeyResolver()
     {
         _keyResolver = null;

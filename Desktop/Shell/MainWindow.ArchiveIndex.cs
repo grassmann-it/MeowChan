@@ -51,16 +51,20 @@ public partial class MainWindow
         StartArchiveIndex();
         if (_selectedPage == WorkspacePage.Archive && !ShellHiddenNow)
             OpenActions.Start(WarmArchiveIndexForListAsync, "archive.index.warm");
+        if (_selectedPage == WorkspacePage.Tagging && !ShellHiddenNow)
+            OpenActions.Start(WarmArchiveIndexForTaggingAsync, "tagging.queue.resolve");
     }, DispatcherPriority.Background);
 
     private Task<ArchiveReader> OpenReadableArchiveIndexReaderAsync(CancellationToken token) =>
         _session.CatalogReadable ? _session.OpenArchiveReaderAsync(token)
             : Task.FromException<ArchiveReader>(new IOException("The archive catalog is not readable."));
 
-    private async Task WarmArchiveIndexForListAsync()
+    private Task WarmArchiveIndexForListAsync() => _largeReaderOpen && _archivePage?.IsThreadListVisible != true
+        ? Task.CompletedTask : WarmArchiveIndexAsync();
+
+    private async Task WarmArchiveIndexAsync()
     {
-        if (_isClosing || (_largeReaderOpen && _archivePage?.IsThreadListVisible != true)
-            || !_session.CatalogReadable || _archiveIndex is not { Current: null } index) return;
+        if (_isClosing || !_session.CatalogReadable || _archiveIndex is not { Current: null } index) return;
         try { await index.RefreshAsync(); }
         catch (OperationCanceledException) when (_archiveIndexLifetime.IsCancellationRequested) { }
         catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
@@ -122,6 +126,8 @@ public partial class MainWindow
                 _archivePage?.ArchiveIndexChanged(revoked ? null : snapshot, archiveVisible);
             if (_mediaPage is { } media)
                 media.ArchiveIndexChanged(snapshot, _mediaWorkspaceSelected && !ShellHiddenNow);
+            if (_selectedPage == WorkspacePage.Tagging && !ShellHiddenNow)
+                _taggingPage?.ArchiveIndexChanged();
         }, DispatcherPriority.Background);
     }
 

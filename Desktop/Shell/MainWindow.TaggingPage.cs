@@ -70,7 +70,7 @@ public partial class MainWindow
             DecisionForEntries = DecisionForMediaEntries,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadUserData = ReadMediaLibraryUserData,
-            ReadIndexEntries = () => _mediaPage?.Snapshot?.Entries,
+            ReadIndexEntries = () => _archiveIndex?.Current?.Entries,
             ReadThreadTitleOptions = CurrentMediaPostReadingOptions,
             AllowsThreadTitle = AllowsInspectorThread,
             OpenGallery = OpenTaggingEntriesGalleryAsync,
@@ -204,11 +204,20 @@ public partial class MainWindow
     private void ActivateTaggingPage()
     {
         int visit = _taggingPageVisit;
-        _taggingPage?.ApplyPanelLayout();
-        // The covered page stays visible while the gallery opens. A delayed queue load must leave keyboard focus there.
-        _ = _taggingPage?.ActivateAsync(() => visit == _taggingPageVisit && _selectedPage == WorkspacePage.Tagging
-            && !_largeReaderOpen && TaggingEntryCurrent());
+        if (_taggingPage is not { } page) return;
+        page.ApplyPanelLayout();
+        OpenActions.Start(async () =>
+        {
+            // A delayed queue load must leave keyboard focus in an already opened gallery.
+            await page.ActivateAsync(() => visit == _taggingPageVisit && _selectedPage == WorkspacePage.Tagging
+                && !_largeReaderOpen && TaggingEntryCurrent());
+            if (visit == _taggingPageVisit && _selectedPage == WorkspacePage.Tagging)
+                await WarmArchiveIndexForTaggingAsync();
+        }, "tagging.activate");
     }
+
+    private Task WarmArchiveIndexForTaggingAsync() => _taggingPage?.HasLegacyArchiveOccurrences == true
+        ? WarmArchiveIndexAsync() : Task.CompletedTask;
 
     private void AddToTaggingQueueFromPage()
     {
