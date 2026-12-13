@@ -98,7 +98,7 @@ public partial class SettingsEditor
                 inputsByName.TryAdd(control.Name, new IndexedInputMeta(category, control, dividerRow, wideRow, featureEnabled));
             }
         }
-        foreach (ILogical child in node.GetLogicalChildren())
+        foreach (ILogical child in SettingsChildren(node))
             CollectModifiedRowInputs(category, child, dividerRow, wideRow, underLocalTagger, underMarketplace, inputsByName, dividerLabelHosts);
     }
 

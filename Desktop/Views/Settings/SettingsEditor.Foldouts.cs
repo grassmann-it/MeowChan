@@ -15,12 +15,14 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
 public partial class SettingsEditor
 {
-    private sealed record SettingsTopic(string Id, string Category, TextBlock Summary);
+    private sealed record TopicHeading(TextBlock Label);
+    private sealed record SettingsTopic(string Id, string Category, TextBlock Summary, GroupSlot? Draft);
     private readonly Dictionary<Expander, SettingsTopic> _settingsTopics = new();
     private readonly HashSet<string> _enteredSettingsSections = new(StringComparer.Ordinal);
 
@@ -31,32 +33,63 @@ public partial class SettingsEditor
     public string MascotLicenseShortHint => Texts.T("settings.topic.license");
     public string MascotPicturesShortHint => Texts.T("settings.topic.pictures");
 
+    internal static IEnumerable<ILogical> SettingsChildren(ILogical node) =>
+        node is Expander { Content: Control body } ? [body] : node.GetLogicalChildren();
+
+    internal static IEnumerable<Control> SettingsControls(Control root)
+    {
+        foreach (Control child in SettingsChildren(root).OfType<Control>())
+        {
+            yield return child;
+            foreach (Control descendant in SettingsControls(child)) yield return descendant;
+        }
+    }
+
+    internal IEnumerable<Control> SettingsFormControls() =>
+        CategoryPages(includeUnavailable: true).SelectMany(page => SettingsControls(page.Page));
+
     private void InitializeSettingsTopics()
     {
         foreach ((string category, Control page) in CategoryPages(includeUnavailable: true))
             RegisterSettingsTopics(category, page);
         ConfigureMascotHelp();
+        ResetTopicBaselines();
         RefreshTopicSummaries();
         PropertyChanged += OnTopicDraftChanged;
     }
 
     private void RegisterSettingsTopics(string category, Control page)
     {
-        foreach (Expander group in page.GetLogicalDescendants().OfType<Expander>())
+        foreach (Expander group in SettingsControls(page).OfType<Expander>())
         {
             if (group.Tag is not string id || !id.StartsWith("settings.topic.", StringComparison.Ordinal)
                 || _settingsTopics.ContainsKey(group)) continue;
             var summary = new TextBlock { Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            var registration = new SettingsTopic(id, category, summary);
+            var registration = new SettingsTopic(id, category, summary, CreateSlot(group, id));
             _settingsTopics.Add(group, registration);
-            if (group.Header == null && !group.IsSet(HeaderedContentControl.HeaderProperty)) group.Header = Texts.T(id);
-            group.HeaderTemplate = new FuncDataTemplate<string>((title, _) =>
+            if (group.Content is Panel body && body.Children.FirstOrDefault() is TextBlock heading
+                && heading.Classes.Contains("settings-subheading"))
             {
-                var label = new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+                body.Children.RemoveAt(0);
+                heading.DataContext = this;
+                heading.Margin = default;
+                group.Header = new TopicHeading(heading);
+            }
+            else if (group.Header == null && !group.IsSet(HeaderedContentControl.HeaderProperty))
+                group.Header = Texts.T(id);
+
+            group.HeaderTemplate = new FuncDataTemplate<object>((title, _) =>
+            {
+                var label = (title as TopicHeading)?.Label ?? new TextBlock
+                {
+                    Text = title as string, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
+                };
                 var value = new TextBlock { Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
                 value.Bind(TextBlock.TextProperty, summary.GetObservable(TextBlock.TextProperty));
-                var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,340"), RowDefinitions = new RowDefinitions("Auto,Auto"),
+                var header = new Grid { FlowDirection = FlowDirection.LeftToRight,
+                    ColumnDefinitions = new ColumnDefinitions("*,0"), RowDefinitions = new RowDefinitions("Auto,Auto"),
                     Children = { label, value } };
+                Grid.SetRow(value, 1);
                 header.SizeChanged += (_, e) =>
                 {
                     bool inline = e.NewSize.Width >= SettingsRowFactory.Layout.InlineFrom - 24;
@@ -85,7 +118,7 @@ public partial class SettingsEditor
         _settingsTopics.Clear();
     }
 
-    private static string TopicTitle(Expander group, SettingsTopic topic) => group.Header as string ?? Texts.T(topic.Id);
+    private static string TopicTitle(Expander group, SettingsTopic topic) => group.Header is TopicHeading heading ? heading.Label.Text ?? Texts.T(topic.Id) : group.Header as string ?? Texts.T(topic.Id);
 
     private void OnTopicDraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -98,7 +131,7 @@ public partial class SettingsEditor
         Raise([nameof(MotionTopicLabel), nameof(MascotIndividualLabel), nameof(MascotTrayLabel),
             nameof(MascotLicenseShortHint), nameof(MascotPicturesShortHint)]);
         foreach ((Expander group, SettingsTopic topic) in _settingsTopics)
-            if (Texts.T(topic.Id) is { } title && title != topic.Id)
+            if (group.Header is string && Texts.T(topic.Id) is { } title && title != topic.Id)
                 group.Header = title;
         RefreshTopicSummaries();
     }
@@ -116,8 +149,7 @@ public partial class SettingsEditor
                 "settings.topic.footer" when _footerEditor != null => Texts.T("settings.topic.visible", _footerEditor.ShownNumbering.Count),
                 _ => null
             };
-            bool error = group.GetLogicalDescendants().OfType<TextBlock>()
-                .Any(block => block.Classes.Contains("workspace-error") && block.IsVisible && !string.IsNullOrEmpty(block.Text));
+            bool error = topic.Draft is { } draft && HasGroupError(draft);
             int changes = lead == null && !error ? _modifiedRows.Count(row => row.IsModified
                 && row.Category == topic.Category && group.IsLogicalAncestorOf(row.Row)) : 0;
             string summary = error ? Texts.T("status.error") : lead ?? (changes > 0
@@ -125,6 +157,31 @@ public partial class SettingsEditor
             topic.Summary.Text = summary;
             AutomationProperties.SetName(group, TopicTitle(group, topic));
             AutomationProperties.SetHelpText(group, summary);
+        }
+    }
+
+    private void ResetTopicBaselines()
+    {
+        foreach (SettingsTopic topic in _settingsTopics.Values)
+        {
+            if (topic.Draft is not { } slot) continue;
+            slot.Baseline = slot.Inputs.Select(ValueOf).ToArray();
+            slot.LastChanged = 0;
+            slot.HadError = HasGroupError(slot);
+        }
+    }
+
+    private void SweepTopicDrafts()
+    {
+        foreach ((Expander group, SettingsTopic topic) in _settingsTopics)
+        {
+            if (topic.Draft is not { } slot) continue;
+            int changed = ChangedCount(slot);
+            bool error = HasGroupError(slot);
+            if (SettingsGroupRules.ShouldOpen(slot.LastChanged, changed, slot.HadError, error))
+                OpenSettingsPath(group);
+            slot.LastChanged = changed;
+            slot.HadError = error;
         }
     }
 

@@ -76,7 +76,7 @@ public sealed class SettingsTransferTests
         nameof(Config.WorkViewNoticePending), nameof(Config.WhatsNewSeenVersion), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
-        nameof(Config.LastInspectorTab), nameof(Config.LastWatcherInspectorTab),
+        nameof(Config.LastInspectorTab), nameof(Config.LastWatcherInspectorTab), nameof(Config.DownloadsOpeningPostExpanded),
         nameof(Config.InspectorStageRightPercent), nameof(Config.InspectorStageBottomPercent),
         nameof(Config.InspectorStageStackedPercent),
         nameof(Config.GalleryThreadDockExpanded),

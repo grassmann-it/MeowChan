@@ -95,6 +95,11 @@
         </Style>
         <Style Selector="Expander.settings-topic /template/ ToggleButton#ExpanderHeader">
             <Setter Property="MinHeight" Value="40" />
+            <Setter Property="FlowDirection" Value="RightToLeft" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Expander.settings-topic /template/ PathIcon#PART_PathIcon">
+            <Setter Property="FlowDirection" Value="LeftToRight" />
         </Style>
         <Style Selector="Expander.settings-topic TextBlock.settings-subheading">
             <Setter Property="Margin" Value="0,4,0,0" />

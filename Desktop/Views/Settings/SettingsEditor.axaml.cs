@@ -1519,7 +1519,7 @@ namespace MeowChan
 
             double quietInset = Math.Clamp(width - formTextFieldMinWidth, 0, WorkspaceMetrics.Space24);
             QuietHoursStartRow.Margin = QuietHoursEndRow.Margin = new Thickness(quietInset, 0, 0, 0);
-            foreach (Grid row in page.GetLogicalDescendants().OfType<Grid>()
+            foreach (Grid row in SettingsControls(page).OfType<Grid>()
                 .Where(row => row.Classes.Contains(SettingsRowFactory.RowClass)))
             {
                 double inset = 0;

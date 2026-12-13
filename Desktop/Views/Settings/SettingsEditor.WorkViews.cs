@@ -77,7 +77,7 @@ public partial class SettingsEditor
     // Called once at the end of the constructor, when every input shows the loaded values.
     private void InitializeWorkViews()
     {
-        _groupSlots = this.GetLogicalDescendants().OfType<Expander>()
+        _groupSlots = SettingsFormControls().OfType<Expander>()
             .Where(expander => WorkViewElement.GetId(expander) is { } id && id.StartsWith(WorkViewPolicy.SettingsGroupPrefix, StringComparison.Ordinal))
             .Select(expander => CreateSlot(expander)).OfType<GroupSlot>().ToList();
         _technicalSlots = new[] { SettingsDownloadsPerformanceGroup, SettingsBackgroundPolicyGroup }
@@ -113,7 +113,7 @@ public partial class SettingsEditor
             if (control is TextBlock block && (block.Classes.Contains("workspace-error") || block.Classes.Contains("error")))
                 errors.Add(block);
         }
-        foreach (ILogical child in node.GetLogicalChildren())
+        foreach (ILogical child in SettingsChildren(node))
             CollectSlotControls(child, isShortcuts, inputs, errors);
     }
 
@@ -197,6 +197,7 @@ public partial class SettingsEditor
             slot.LastChanged = 0;
             slot.HadError = HasGroupError(slot);
         }
+        ResetTopicBaselines();
         RefreshGroupHeaders();
     }
 
@@ -263,6 +264,7 @@ public partial class SettingsEditor
             slot.LastChanged = changed;
             slot.HadError = error;
         }
+        SweepTopicDrafts();
         RefreshGroupHeaders();
         RefreshTopicSummaries();
     }

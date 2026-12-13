@@ -1,3 +1,5 @@
+using System;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
@@ -37,7 +39,26 @@ public partial class MainWindow
         DownloadsWatcherInspector.Classes.Set("inspector-info-narrow", narrow);
         InspectorInfoExcerpt.MaxLines = InspectorLayout.Bounds.Height < 260 ? 2 : 4;
         ArrangeInspectorInfoSections(InspectorInfoSections, InspectorInfoLead, InspectorInfoFacts, InspectorInfoUsesColumns);
+        ArrangeInspectorInfoCards();
         ArrangeInspectorInfoSections(DownloadsWatcherInfoSections, DownloadsWatcherInfoLead, DownloadsWatcherInfoFacts, InspectorInfoUsesColumns);
+    }
+
+    private void ArrangeInspectorInfoCards()
+    {
+        bool sideBySide = InspectorLayout.Bounds.Width >= 1280 && InspectorInfoUsesColumns;
+        Border[] cards = [InspectorInfoWatchCard, InspectorInfoSourceCard, InspectorInfoTimesCard];
+        int count = 0;
+        foreach (Border card in cards)
+        {
+            if (!card.IsVisible) continue;
+            Grid.SetColumn(card, sideBySide ? count : 0);
+            Grid.SetRow(card, sideBySide ? 0 : count);
+            count++;
+        }
+        SetInspectorInfoGridSize(InspectorInfoFacts, sideBySide ? Math.Max(1, count) : 1,
+            sideBySide ? 1 : Math.Max(1, count));
+        if (InspectorInfoSections.ColumnDefinitions.Count == 2)
+            InspectorInfoSections.ColumnDefinitions[1].Width = new GridLength(sideBySide ? Math.Max(1, count) : 1, GridUnitType.Star);
     }
 
     private static void ArrangeInspectorInfoSections(Grid grid, Control lead, Control facts, bool wide)

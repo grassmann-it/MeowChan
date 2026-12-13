@@ -626,10 +626,13 @@ public partial class SettingsEditor
         string category = _selectedCategoryId;
         NumericUpDown? numeric = field as NumericUpDown;
         string? rawDraft = numeric?.Text;
+        TopLevel? owner = TopLevel.GetTopLevel(this);
+        IInputElement? focused = owner?.FocusManager?.GetFocusedElement();
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosed || revision != _errorRevealRevision || searchRevision != _searchJumpRevision
-                || category != _selectedCategoryId || !field.IsEffectivelyVisible) return;
+                || category != _selectedCategoryId || !field.IsEffectivelyVisible
+                || !ReferenceEquals(owner?.FocusManager?.GetFocusedElement(), focused)) return;
             TopLevel.GetTopLevel(field)?.UpdateLayout();
             numeric?.ApplyTemplate();
             if (numeric != null && numeric.Text != rawDraft)

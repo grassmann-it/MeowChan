@@ -375,7 +375,6 @@ public partial class MainWindow
         view.LocalPictureExposureChanged = () =>
         {
             PresentInspectorStageBar();
-            UpdateInspectorStagePost();
             if (view.IsLocalPictureExposed) PlayInspectorStageVideo();
         };
 
@@ -562,6 +561,7 @@ public partial class MainWindow
             bar.SetPositionExposed(picture.IsLocalPictureExposed && !picture.IsShowingStalePicture);
             GalleryEntry? entry = _inspectorStagedEntry;
             PresentInspectorRateAndTag(bar, rate, entry, () => entry != null && InspectorStageIsCurrent(entry), picture);
+            UpdateInspectorStagePost();
         }
     }
 

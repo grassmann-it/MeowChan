@@ -1030,7 +1030,7 @@
                                             <TextBlock x:Name="InspectorInfoExcerptHeading" Classes="localized card-title" Tag="detail.infoOpeningPost"
                                                        TextWrapping="Wrap" />
                                         </Expander.Header>
-                                        <Border x:Name="InspectorInfoExcerptSection" Classes="inspector-info-card">
+                                        <Border x:Name="InspectorInfoExcerptSection" Classes="inspector-info-card" IsVisible="{Binding #InspectorInfoOpening.IsExpanded}">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                                                 <ContentControl x:Name="InspectorInfoOpeningMedia" IsVisible="False" VerticalAlignment="Top" />
                                                 <StackPanel Grid.Column="1" Spacing="8">
@@ -1085,7 +1085,8 @@
                                                 </controls:EqualWidthWrapPanel>
                                               </StackPanel>
                                             </Border>
-                                            <StackPanel x:Name="InspectorInfoFacts" Spacing="{StaticResource Workspace.Space.12}" IsVisible="False">
+                                            <Grid x:Name="InspectorInfoFacts" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto"
+                                                  ColumnSpacing="16" RowSpacing="12" IsVisible="False">
                                                 <Border x:Name="InspectorInfoWatchCard" Classes="inspector-info-card" IsVisible="False">
                                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                                         <TextBlock x:Name="InspectorInfoWatchHeading" Classes="localized card-title" Tag="detail.infoWatch" TextWrapping="Wrap" />
@@ -1182,7 +1183,7 @@
                                                         </Grid>
                                                     </StackPanel>
                                                 </Border>
-                                            </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </StackPanel>
                                 </ScrollViewer>

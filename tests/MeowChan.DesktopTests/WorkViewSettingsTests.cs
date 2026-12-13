@@ -90,7 +90,7 @@ public sealed class WorkViewSettingsTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using SettingsEditor editor = new();
-        Control[] inputs = editor.GetLogicalDescendants().OfType<Control>()
+        Control[] inputs = editor.SettingsFormControls()
             .Where(control => control is CheckBox or ToggleSwitch or ComboBox or TextBox or NumericUpDown)
             .Where(control => control.Name?.EndsWith("Input", StringComparison.Ordinal) == true).ToArray();
         Assert.True(inputs.Length > 60);

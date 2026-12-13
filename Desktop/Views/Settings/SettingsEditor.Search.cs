@@ -555,9 +555,12 @@ public partial class SettingsEditor
         }
         // The group may have just become visible: scrolling and focus need its layout.
         long jump = ++_searchJumpRevision;
+        TopLevel? origin = TopLevel.GetTopLevel(this);
+        IInputElement? originFocus = origin?.FocusManager?.GetFocusedElement();
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed || !IsVisible || jump != _searchJumpRevision || _selectedCategoryId != target.CategoryId) return;
+            if (_isClosed || !IsVisible || jump != _searchJumpRevision || _selectedCategoryId != target.CategoryId
+                || !ReferenceEquals(origin?.FocusManager?.GetFocusedElement(), originFocus)) return;
             Reveal();
             TopLevel? owner = TopLevel.GetTopLevel(target.Element);
             IInputElement? focused = owner?.FocusManager?.GetFocusedElement();
@@ -852,7 +855,7 @@ public partial class SettingsEditor
             // The media folder list is a live view of the host (names, paths, counts), not a setting: its heading is the entry.
             if (child.Name is "MediaFoldersHost" or "FooterLayoutHost") continue;
             if ((child == MarketplaceSettingsRow || child == SettingsMarketplaceTopic) && !_marketplaceEnabled) continue;
-            if (child == SettingsDanbooruAgentTopic && !child.IsVisible) continue;
+            if (child == SettingsDanbooruAgentTopic && DanbooruUserAgent == null) continue;
             if (child == SettingsLocalTaggerLimits && !_localTaggerEnabled) continue;
             if (child == MinimizeToTrayRow && !_showMinimizeToTray) continue;
             if (child is Grid actions && actions.Classes.Contains("settings-expander-actions"))

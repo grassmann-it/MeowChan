@@ -14,10 +14,12 @@ namespace MeowChan.DesktopTests;
 public sealed class SettingsUiH5Tests
 {
     [Theory]
-    [InlineData("en")]
-    [InlineData("de")]
-    [InlineData("ru")]
-    public void FormFieldsAndThemeActionsStayCompact(string language) => BooruComponentDispatcher.Run(() =>
+    [InlineData("en", 960)]
+    [InlineData("de", 960)]
+    [InlineData("ru", 960)]
+    [InlineData("en", 1380)]
+    [InlineData("de", 1920)]
+    public void FormFieldsAndThemeActionsStayCompact(string language, int width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -31,7 +33,7 @@ public sealed class SettingsUiH5Tests
         {
             IsAvailable = true
         };
-        Window window = new() { Width = 1100, Height = 800, Content = editor };
+        Window window = new() { Width = width, Height = 800, Content = editor };
         try
         {
             window.Show();
@@ -41,7 +43,7 @@ public sealed class SettingsUiH5Tests
             Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
             Assert.NotEmpty(rows);
-            Assert.All(rows, row => AssertCompactRow(row));
+            Assert.All(rows, row => AssertCompactRow(row, row.Bounds.Width >= 760));
 
             Button colors = editor.FindControl<Button>("ThemeColorsButton")!;
             Button create = editor.FindControl<Button>("CreateThemeButton")!;
@@ -69,11 +71,20 @@ public sealed class SettingsUiH5Tests
             foreach (string category in categoryLinks.Children.OfType<ToggleButton>().Select(button => (string)button.Tag!))
             {
                 editor.SelectCategory(category);
-                foreach (Grid row in pages.Children.Where(page => page.IsVisible)
-                    .SelectMany(page => page.GetLogicalDescendants()).OfType<Grid>()
-                    .Where(row => row.Classes.Contains("settings-row")))
+                Control? currentPage = pages.Children.FirstOrDefault(page => page.IsVisible);
+                if (currentPage == null) continue;
+                Control[] controls = SettingsEditor.SettingsControls(currentPage).ToArray();
+                foreach (Expander group in controls.OfType<Expander>().Where(group => group.IsVisible))
+                    group.IsExpanded = true;
+                ContextGestures.Settle(window);
+                foreach (Grid row in controls.OfType<Grid>().Where(row => row.Classes.Contains("settings-row")))
                 {
-                    AssertCompactRow(row);
+                    bool pairedText = row.Children[1].GetLogicalDescendants().OfType<TextBox>()
+                        .Any(text => text.Parent is Grid pair && !pair.Classes.Contains("settings-row") && pair.ColumnDefinitions.Count > 1);
+                    double indentation = row.GetLogicalAncestors().OfType<Border>().Where(border => border.Classes.Contains("settings-conditional"))
+                        .Sum(border => border.Margin.Left + border.Padding.Left);
+                    double formWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
+                    AssertCompactRow(row, !pairedText && formWidth - indentation >= 760);
                     checkedRows.Add(row);
                 }
             }
@@ -179,7 +190,7 @@ public sealed class SettingsUiH5Tests
             Grid[] rows = editor.GetLogicalDescendants().OfType<Grid>()
                 .Where(row => row.IsEffectivelyVisible && row.Classes.Contains("settings-row")).ToArray();
             Assert.NotEmpty(rows);
-            Assert.All(rows, row => AssertCompactRow(row));
+            Assert.All(rows, row => AssertCompactRow(row, row.Bounds.Width >= 760));
 
             // The three subsection headings use settings-subheading (H3) instead of section-title (H2).
             TextBlock windowMaterialHeading = editor.FindControl<TextBlock>("SettingsWindowMaterialEffectsHeading")!;
