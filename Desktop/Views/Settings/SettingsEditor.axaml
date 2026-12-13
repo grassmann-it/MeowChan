@@ -324,8 +324,8 @@
                                 <TextBlock Text="{Binding AccentColorHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock x:Name="AccentColorContrastText" Text="{Binding AccentColorContrast}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasAccentColorContrast}" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <Grid Grid.Column="1" VerticalAlignment="Center" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <Button x:Name="AccentColorPickerButton" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
+                            <Grid Grid.Column="1" VerticalAlignment="Center" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <Button x:Name="AccentColorPickerButton" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
                                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                         <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Shape.Radius.Micro}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="AccentColorHexLabel" Grid.Column="1" Text="{Binding AccentColorHex}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -333,7 +333,7 @@
                                         <controls:IconGlyph Grid.Column="3" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                                     </Grid>
                                 </Button>
-                                <Button x:Name="AccentColorResetButton" Grid.Column="1" VerticalAlignment="Center" Click="OnResetAccentColorClick" IsEnabled="{Binding CanResetAccentColor}" />
+                                <Button x:Name="AccentColorResetButton" VerticalAlignment="Center" Click="OnResetAccentColorClick" IsEnabled="{Binding CanResetAccentColor}" />
                             </Grid>
                         </Grid>
                     </Border>
@@ -4693,7 +4693,7 @@
                             </Grid>
                         </Border>
                         <Border Classes="settings-divider">
-                            <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="PerfSampleIntervalMsFieldLabel" Text="{Binding PerfSampleIntervalMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding PerfSampleIntervalMsHint}" Classes="workspace-help" TextWrapping="Wrap" />

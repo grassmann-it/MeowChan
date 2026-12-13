@@ -1272,7 +1272,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         {
             Func<bool>? allowed = (!_bottomColorLabelOnly || _horizontalContentApplied || SideTagDockActive) && available != null
                 ? () => !_readingMetadata && CanUseMediaActions && available() : null;
-            ColorLabelEditor?.Configure(allowed, known, color, write);
+            ColorLabelEditor?.Configure(allowed, known, color, write, () => VerifyImageActionAsync());
         }
     }
 

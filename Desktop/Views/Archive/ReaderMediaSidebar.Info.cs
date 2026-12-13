@@ -778,8 +778,8 @@ internal sealed partial class ReaderMediaSidebar
                 _headerFavorite.Focusable = _headerFavorite.IsTabStop = true;
                 _bottomRating.Children.Add(_headerFavorite);
             }
-            _infoBar.MoveDecisionsTo(_bottomRating, _keepInlineEditor ? _bottomRating : _bottomDecisions);
-            if (_keepInlineEditor && ColorLabelEditor is { } label)
+            if (!_keepInlineEditor) _infoBar.MoveDecisionsTo(_bottomRating, _bottomDecisions);
+            if (_keepInlineEditor && StageBar == null && ColorLabelEditor is { } label)
             {
                 label.MinWidth = DecisionLabelMinimumWidth;
                 label.MaxWidth = DecisionLabelMaximumWidth;
@@ -817,8 +817,8 @@ internal sealed partial class ReaderMediaSidebar
                 _bottomRating.Children.Remove(_headerFavorite);
                 _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
             }
-            _infoBar.RestoreDecisions();
-            if (_keepInlineEditor && ColorLabelEditor is { } label)
+            if (!_keepInlineEditor) _infoBar.RestoreDecisions();
+            if (_keepInlineEditor && StageBar == null && ColorLabelEditor is { } label)
             {
                 label.ClearValue(MinWidthProperty);
                 label.ClearValue(MaxWidthProperty);

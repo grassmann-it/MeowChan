@@ -142,6 +142,15 @@ internal sealed partial class ReaderMediaSidebar
             bar.EnableRating();
         }
         else _rateAndTagButton.IsVisible = false;
+        if (_keepInlineEditor)
+        {
+            bar.EnableRating();
+            if (ColorLabelEditor is { } editor)
+            {
+                bar.Attach(MediaStageSlot.ColorLabel, editor);
+                editor.UseDotOnly();
+            }
+        }
         if (favorite) bar.Attach(MediaStageSlot.Favorite, _headerFavorite);
         if (more != null)
         {
@@ -459,7 +468,7 @@ internal sealed partial class ReaderMediaSidebar
         QuickTagSurface? editor = _bottomTagSlot.Content as QuickTagSurface;
         if (editor?.FieldRow != null && _horizontalContentApplied)
         {
-            editor.SetFieldTrailing(_bottomRating);
+            if (!_keepInlineEditor) editor.SetFieldTrailing(_bottomRating);
             _bottomDecisions.IsVisible = false;
             return;
         }

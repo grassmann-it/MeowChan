@@ -34,14 +34,12 @@ public partial class ArchivePage
 
     private void UpdateVisibleReplyExpansions(ReaderPostRows source, ReaderPreviewReservation.PostWindow window)
     {
+        if (_readerReplyExpansion != Config.ReaderRepliesAlways) return;
         List<ArchivePostRow> visible = [];
-        if (_readerReplyExpansion == Config.ReaderRepliesAlways)
+        for (int i = window.Start; i < window.End && visible.Count < ReaderAutomaticReplyLimit; i++)
         {
-            for (int i = window.Start; i < window.End && visible.Count < ReaderAutomaticReplyLimit; i++)
-            {
-                if (source.MaterializedAt(i) is { } row && ArchivePosts.ContainerFromItem(row) != null
-                    && _replyAutoExpand.CanOpenAutomatically(row)) visible.Add(row);
-            }
+            if (source.MaterializedAt(i) is { } row && ArchivePosts.ContainerFromItem(row) != null
+                && _replyAutoExpand.CanOpenAutomatically(row)) visible.Add(row);
         }
         foreach (ArchivePostRow row in _replyAutoExpand.UpdateVisible(visible))
             LoadExpandedReplies(row);

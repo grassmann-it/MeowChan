@@ -105,7 +105,7 @@ public partial class ArchivePage
         ActionToolBar.SetOpensFlyout(ArchiveMediaSelectionTag, true);
         ActionToolBar.SetOpensFlyout(ArchiveReaderPageMenu, true);
         ReaderToolbar.UseOverflowSubmenu(ArchiveReaderPageMenu, () => Texts.T("archive.header.actions"),
-            () => ComposeArchivePageMenu().ComposeItems(), "more-horizontal");
+            () => ComposeArchivePageMenu().ComposeItems(), "archive");
         foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions, ArchiveResultActions })
             ToolbarCustomizer.Attach(toolbar, () => ArchiveWorkView);
     }
@@ -152,9 +152,9 @@ public partial class ArchivePage
     private void ApplyArchivePageMenu()
     {
         string label = Texts.T("archive.header.actions");
-        IconButtons.Apply(ArchivePageMenu, "more-horizontal", label);
+        IconButtons.Apply(ArchivePageMenu, "archive", label);
         AutomationProperties.SetHelpText(ArchivePageMenu, label);
-        CommandBindings.EnsureIconBeforeText(ArchiveReaderPageMenu, "more-horizontal");
+        CommandBindings.EnsureIconBeforeText(ArchiveReaderPageMenu, "archive");
         ArchiveReaderPageMenu.Content = label;
         ToolTip.SetTip(ArchiveReaderPageMenu, label);
         AutomationProperties.SetName(ArchiveReaderPageMenu, label);
@@ -173,10 +173,10 @@ public partial class ArchivePage
         menu.Open(button);
     }
 
-    private Button ArchivePageMenuAnchor => ArchiveReaderPageMenu.IsVisible ? ArchiveReaderPageMenu : ArchivePageMenu;
+    private Button ArchivePageMenuAnchor => ArchiveReaderPageMenu.IsEffectivelyVisible
+        || ReaderToolbar.IsInOverflow(ArchiveReaderPageMenu) ? ArchiveReaderPageMenu : ArchivePageMenu;
 
-    private Button ArchivePageMenuOrigin => ArchiveReaderPageMenu.IsVisible
-        && ReaderToolbar.IsInOverflow(ArchiveReaderPageMenu) && ReaderToolbar.More is { } more
+    private Button ArchivePageMenuOrigin => ReaderToolbar.IsInOverflow(ArchiveReaderPageMenu) && ReaderToolbar.More is { } more
             ? more : ArchivePageMenuAnchor;
 
     private Control ArchivePageActionOrigin(Button action) => !ArchiveReaderPane.IsVisible || ActionToolBar.IsOmitted(action)
@@ -233,6 +233,9 @@ public partial class ArchivePage
         {
             more.IsChecked = false;
             more.Focus(WorkspaceFocusInput.ForTransfer(anchor));
+            // Finish the submenu click before opening a dialog or moving focus to another page.
+            Dispatcher.UIThread.Post(() => { if (!_ended) invoke(); }, DispatcherPriority.Input);
+            return;
         }
         invoke();
     }

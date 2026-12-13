@@ -178,21 +178,6 @@ internal sealed partial class ReaderMediaSidebar
             if (destination == _bottomDetails) destination.Children.Insert(Math.Min(3, destination.Children.Count), _bottomTagSlot);
             else destination.Children.Add(_bottomTagSlot);
         }
-        if (_keepInlineEditor)
-        {
-            if (SideTagDockActive && !_tagDock.Decisions.IsVisible)
-            {
-                _infoBar.MoveDecisionsTo(_tagDock.Decisions, _tagDock.Decisions);
-                ColorLabelEditor?.UseDotOnly();
-                _tagDock.Decisions.IsVisible = true;
-            }
-            else if (!SideTagDockActive && _tagDock.Decisions.IsVisible)
-            {
-                _infoBar.RestoreDecisions();
-                ColorLabelEditor?.UseDotOnly(false);
-                _tagDock.Decisions.IsVisible = false;
-            }
-        }
         if (_bottomTagSlot.Content is QuickTagSurface editor) editor.UseMediaDockCompact(CompactTagDockActive);
         _configureBottomColorLabel?.Invoke();
         PresentSideTagDock();
