@@ -15,6 +15,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Theming;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -1028,14 +1029,16 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             ContextGestures.Click(more);
             ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
             Assert.True(popup.IsOpen);
-            MenuItem[] entries = popup.Items.OfType<MenuItem>().ToArray();
+            MenuItem[] entries = MediaMenuBuilder.MenuItems(popup).ToArray();
             Assert.NotEmpty(entries);
             foreach ((string id, string prefix) in new[] { (BooruWorkbenchView.MenuCopyLink, BooruWorkbenchView.CopyLinkPrefix),
                 (BooruWorkbenchView.MenuOpenPost, BooruWorkbenchView.OpenPostPrefix) })
             {
                 Button link = ById<Button>(sidebar, "BooruPanel" + prefix + "101");
-                MenuItem? entry = entries.SingleOrDefault(item => AutomationProperties.GetAutomationId(item) == id);
-                Assert.True(link.IsEffectivelyVisible ? entry == null && link.IsEnabled : entry is { IsEffectivelyEnabled: true, Focusable: true });
+                MenuItem entry = Assert.Single(entries, item => AutomationProperties.GetAutomationId(item) == id);
+                Assert.True(entry.IsEffectivelyEnabled && entry.Focusable);
+                Assert.NotNull(MenuIcons.KeyOf(entry));
+                if (link.IsEffectivelyVisible) Assert.True(link.IsEnabled);
             }
             popup.Close();
             return shown.Select(button => button.Name + ":" + (button.Content as IconLabel)?.Text).ToArray();
