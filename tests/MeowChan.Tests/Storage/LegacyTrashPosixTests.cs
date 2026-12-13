@@ -225,6 +225,28 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
     }
 
     [LegacyTrashPosixFact]
+    public void CancellationBeforeIntentLeavesPayloadRestorableAndAfterIntentFinishesPurge()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        using CancellationTokenSource early = new(), late = new();
+        LegacyTrashService service = new(lease, backend: new PosixBackend(purgeCheckpoint: late.Cancel));
+        LegacyTrashEntry parked = Park(service, files.Prepare(service), admission);
+
+        Assert.Throws<OperationCanceledException>(() => service.Purge(parked.Id, _ => early.Cancel(), admission, early.Token));
+        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
+        Assert.Equal(parked.Snapshot.Evidence, EvidenceAt(parked.Payload));
+
+        service.Purge(parked.Id, _ => { }, admission, late.Token);
+        Assert.True(late.IsCancellationRequested);
+        Assert.Equal(LegacyTrashPhase.Purged, service.FindByOriginalPath(files.OriginalPath)?.Phase);
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(parked.Payload).Kind);
+    }
+
+    [LegacyTrashPosixFact]
     public void DeletesOnlyTheJournaledPayloadAndRetainsItsTombstone()
     {
         using TempDirectory temp = new();
@@ -690,6 +712,7 @@ public sealed class LegacyTrashPosixTests(ITestOutputHelper output)
             Action<LegacyTrashEntryObservation>? afterDisplacement, Action<LegacyTrashNativeResult>? afterRename) : ILegacyTrashFile
         {
             public LegacyTrashFileEvidence Evidence => file.Evidence;
+            public bool CanParkUnder(string root, string rootIdentity) => file.CanParkUnder(root, rootIdentity);
             public void Purge() => file.Purge();
             public void Dispose() => file.Dispose();
 

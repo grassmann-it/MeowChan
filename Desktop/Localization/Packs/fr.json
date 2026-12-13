@@ -259,6 +259,7 @@
     "mediaTrash.moveReview": "Placer les fichiers sélectionnés dans la corbeille ({0}, {1}) ?",
     "mediaTrash.moveFailed": "Impossible de déplacer la sélection vers la corbeille. {0}",
     "mediaTrash.moveFileFailed": "Impossible de déplacer « {0} » vers la corbeille. {1}",
+    "mediaTrash.differentVolume": "Le fichier et la corbeille doivent se trouver sur le même volume.",
     "mediaTrash.moveAccessDenied": "L’accès au fichier ou à la corbeille a été refusé.",
     "mediaTrash.open": "Ouvrir la corbeille",
     "mediaTrash.shared": "Au moins un fichier est utilisé par plusieurs références enregistrées. Sélectionnez des fichiers associés à une seule référence.",

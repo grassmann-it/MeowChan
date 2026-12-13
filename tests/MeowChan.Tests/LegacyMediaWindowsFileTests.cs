@@ -133,7 +133,10 @@ public sealed class LegacyMediaWindowsFileTests
 
         service.VerifyParkedForPurge(parked, default);
         Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
-        service.Purge(parked.Id, _ => { }, admission, default);
+        using CancellationTokenSource late = new();
+        service.BeforePurgeJournalWriteForTests = phase => { if (phase == LegacyTrashPhase.Purging) late.Cancel(); };
+        service.Purge(parked.Id, _ => { }, admission, late.Token);
+        Assert.True(late.IsCancellationRequested);
         Assert.Equal(LegacyTrashPhase.Purged, service.FindByOriginalPath(original)?.Phase);
         Assert.False(File.Exists(payload));
         Assert.Equal(CrashReplacement, File.ReadAllBytes(original + ".saved"));
@@ -451,6 +454,7 @@ public sealed class LegacyMediaWindowsFileTests
         private sealed class CheckedFile(ILegacyTrashFile file, Action checkpoint) : ILegacyTrashFile
         {
             public LegacyTrashFileEvidence Evidence => file.Evidence;
+            public bool CanParkUnder(string root, string rootIdentity) => file.CanParkUnder(root, rootIdentity);
             public void Purge() => file.Purge();
             public void Dispose() => file.Dispose();
 

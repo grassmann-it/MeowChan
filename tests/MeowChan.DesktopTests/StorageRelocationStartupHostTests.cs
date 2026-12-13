@@ -454,6 +454,23 @@ public sealed class StorageRelocationStartupHostTests
         Assert.Equal(damaged, File.ReadAllBytes(journalPath));
     }
 
+    [Fact]
+    public async Task OpenTransferProtectsDestinationWhenSavingSettingsDirectly()
+    {
+        using TempDirectory temp = new();
+        var (profile, _, target, _) = await SeedCopyCheckpointAsync(temp.Path, StorageRelocationState.Paused, false);
+        await using DesktopSessionHost host = new(profile, providers: []);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Config draft = host.Config.Clone();
+        draft.DownloadPath = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.ApplySettingsAsync(draft));
+        Assert.Equal(Path.GetDirectoryName(target), host.Config.CanonicalDownloadPath);
+        Assert.Equal(StorageRelocationState.Completed, (await host.StorageRelocation!.EndAsync()).State);
+        await host.ApplySettingsAsync(draft);
+        Assert.Equal(draft.CanonicalDownloadPath, host.Config.CanonicalDownloadPath);
+    }
+
     private static async Task<(string Profile, string Source, string Target, ResourceId Thread)> SeedCopyCheckpointAsync(
         string root, StorageRelocationState state, bool switching)
     {

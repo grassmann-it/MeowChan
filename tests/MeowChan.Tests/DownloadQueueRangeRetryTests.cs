@@ -633,6 +633,72 @@ public sealed class DownloadQueueRangeRetryTests
     }
 
     [Fact]
+    public async Task RebindingAnotherProfileCannotSweepAnOldPartWithoutAReceipt()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string copy = Directory.CreateDirectory(Path.Combine(temp.Path, "copy")).FullName;
+        string shared = Path.Combine(temp.Path, "shared");
+        string part;
+        await using (Rig original = new((_, _) =>
+            Task.FromResult(Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0)),
+            persistent: true, profileDirectory: profile, mediaDirectory: shared))
+        {
+            Assert.True(original.Queue.TryEnqueue(original.Item));
+            await original.WaitForAttemptAsync(0, Offset);
+            part = Assert.Single(original.Partials());
+        }
+        File.SetLastWriteTimeUtc(part, DateTime.UtcNow.AddDays(-2));
+        File.Copy(Path.Combine(profile, "work-state.sqlite"), Path.Combine(copy, "work-state.sqlite"));
+        await using Rig other = new((_, _) => throw new InvalidOperationException(), persistent: true,
+            profileDirectory: copy, mediaDirectory: shared,
+            beforeBind: (store, row) => Assert.True(store.CommitMedia(row with { ResumeReceipt = null })));
+        Assert.Equal(Payload[..Offset], File.ReadAllBytes(part));
+    }
+
+    [Theory]
+    [InlineData("orphan")]
+    [InlineData("receipt")]
+    [InlineData("fresh")]
+    [InlineData("wrong-volume")]
+    [InlineData("replacement")]
+    public async Task RebindingCleansOnlyOldOwnedUnreceiptedParts(string state)
+    {
+        MediaStore media = new();
+        await using Rig rig = new((_, _) =>
+            Task.FromResult(Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0)),
+            persistent: true, mediaStore: media);
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        string part = Assert.Single(rig.Partials());
+        string other = Path.Combine(Path.GetDirectoryName(part)!, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        File.WriteAllText(other, "unattributed");
+        DateTime old = DateTime.UtcNow.AddDays(-2);
+        File.SetLastWriteTimeUtc(other, old);
+        if (state != "fresh") File.SetLastWriteTimeUtc(part, old);
+        if (state == "replacement") media.BeforePartialDiscardForTests = path =>
+        {
+            File.Move(path, path + ".saved");
+            File.WriteAllText(path, "replacement");
+        };
+
+        await rig.RestartAsync((store, row) =>
+        {
+            Assert.True(store.CommitMedia(row with
+            {
+                ResumeReceipt = state == "receipt" ? row.ResumeReceipt! with
+                    { Identity = RegularProfileFile.TryGetIdentity(part)!.Value } : null,
+                TargetVolume = state == "wrong-volume" ? "offline" : row.TargetVolume
+            }));
+        });
+
+        Assert.Equal("unattributed", File.ReadAllText(other));
+        if (state == "orphan") Assert.False(File.Exists(part));
+        else if (state == "replacement") Assert.Equal("replacement", File.ReadAllText(part));
+        else Assert.Equal(Payload[..Offset], File.ReadAllBytes(part));
+    }
+
+    [Fact]
     public async Task UnboundLegacyResumeReceiptIsNeitherResumedNorDeleted()
     {
         ConcurrentQueue<string?> ranges = new();

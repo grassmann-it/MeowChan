@@ -19,6 +19,32 @@ internal sealed partial class DesktopSessionHost
     internal StorageRelocationService? StorageRelocation => State == DesktopSessionState.Ready
         ? _storageRelocation : null;
 
+    private void CommitWithRelocationCheck(Config candidate, Action persist)
+    {
+        if (ProfileSnapshot.PathComparer.Equals(Config.CanonicalDownloadPath, candidate.CanonicalDownloadPath))
+        {
+            persist();
+            PublishConfig(candidate);
+            return;
+        }
+
+        // Even without a relocation service, an interrupted operation can still own the destination.
+        if (_storageRelocation is { } service)
+        {
+            lock (service.DestinationGate) Commit();
+        }
+        else Commit();
+
+        void Commit()
+        {
+            if (new StorageRelocationJournal(_profileLease).Read() is { State: not StorageRelocationState.Completed } open
+                && !StorageRelocationPaths.Equal(open.Request.DestinationRoot, candidate.CanonicalDownloadPath))
+                throw new InvalidOperationException(Localization.Texts.T("downloadStorage.destinationBlocked", open.Request.DestinationRoot));
+            persist();
+            PublishConfig(candidate);
+        }
+    }
+
     private sealed record StorageBooruVisibilityCache(
         IReadOnlyList<BooruPostRecord> Posts,
         long LocalRatingRevision,

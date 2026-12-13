@@ -259,6 +259,7 @@
     "mediaTrash.moveReview": "Spostare i file selezionati nel cestino ({0}, {1})?",
     "mediaTrash.moveFailed": "Impossibile spostare la selezione nel cestino. {0}",
     "mediaTrash.moveFileFailed": "Impossibile spostare «{0}» nel cestino. {1}",
+    "mediaTrash.differentVolume": "Il file e il cestino devono trovarsi sullo stesso volume.",
     "mediaTrash.moveAccessDenied": "Accesso al file o al cestino negato.",
     "mediaTrash.open": "Apri il cestino",
     "mediaTrash.shared": "Almeno un file è usato da più occorrenze registrate. Seleziona file con una sola occorrenza.",

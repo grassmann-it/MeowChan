@@ -259,6 +259,7 @@
     "mediaTrash.moveReview": "Mover os arquivos selecionados para a lixeira ({0}, {1})?",
     "mediaTrash.moveFailed": "Não foi possível mover a seleção para a lixeira. {0}",
     "mediaTrash.moveFileFailed": "Não foi possível mover “{0}” para a lixeira. {1}",
+    "mediaTrash.differentVolume": "O arquivo e a lixeira devem estar no mesmo volume.",
     "mediaTrash.moveAccessDenied": "O acesso ao arquivo ou à lixeira foi negado.",
     "mediaTrash.open": "Abrir a lixeira",
     "mediaTrash.shared": "Pelo menos um arquivo é usado em várias ocorrências registradas. Selecione arquivos com uma única ocorrência.",

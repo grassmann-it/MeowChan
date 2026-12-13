@@ -258,6 +258,7 @@
     "mediaTrash.moveReview": "将选中的文件移至回收站（{0}，{1}）？",
     "mediaTrash.moveFailed": "无法将选中项移至回收站。{0}",
     "mediaTrash.moveFileFailed": "无法将“{0}”移至回收站。{1}",
+    "mediaTrash.differentVolume": "文件和回收站必须位于同一卷上。",
     "mediaTrash.moveAccessDenied": "访问文件或回收站时权限不足。",
     "mediaTrash.open": "打开回收站",
     "mediaTrash.shared": "至少有一个文件被多条记录引用。请选择只有一条引用记录的文件。",

@@ -20,6 +20,7 @@ internal sealed record LegacyTrashNativeResult(LegacyTrashNativeOutcome Outcome,
 internal interface ILegacyTrashFile : IDisposable
 {
     LegacyTrashFileEvidence Evidence { get; }
+    bool CanParkUnder(string root, string rootIdentity);
     LegacyTrashNativeResult RenameNoReplace(LegacyTrashLocation target,
         Action<LegacyTrashEntryObservation> recordDisplaced, CancellationToken token);
     void Purge();
@@ -101,6 +102,7 @@ internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, s
     }
 }
 
+internal sealed class LegacyTrashVolumeException() : IOException("The original and trash must be on the same filesystem.");
 internal sealed class LegacyTrashNameConflictException() : IOException("The destination name is occupied.");
 
 internal sealed class LegacyTrashReturnNameException() : ArgumentException("Use a new, valid single filename.");

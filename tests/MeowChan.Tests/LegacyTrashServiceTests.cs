@@ -7,6 +7,22 @@ namespace MeowChan.Tests;
 public sealed class LegacyTrashServiceTests
 {
     [Fact]
+    public void CrossVolumeParkRefusesBeforeReservingOriginalOrCreatingStage() => WithFixture((service, backend, admission) =>
+    {
+        var approved = Prepare(service, backend);
+        int directories = backend.DirectoryCount;
+        backend.RootVolume = "another-volume";
+        Assert.Throws<LegacyTrashVolumeException>(() => Prepare(service, backend));
+        Assert.Throws<LegacyTrashVolumeException>(() => Park(service, approved, admission));
+        Assert.Empty(service.Read());
+        Assert.Equal(directories, backend.DirectoryCount);
+        Assert.Equal(0, backend.MoveCalls);
+        Assert.Equal(Original, backend.Get(backend.OriginalPath));
+        backend.RootVolume = "volume";
+        Assert.Equal(LegacyTrashPhase.Parked, Park(service, approved, admission).Phase);
+    });
+
+    [Fact]
     public void DirectoryMutationPreventsNewParkAndDoesNotReserveOtherDirectories()
         => WithFixture((service, backend, admission, lease) =>
         {
@@ -516,6 +532,8 @@ public sealed class LegacyTrashServiceTests
         internal Action? BeforeRename { get; set; }
         internal bool InterruptAfterStageCreation { get; set; }
         internal string? UnknownIdentityPath { get; set; }
+        internal string RootVolume { get; set; } = "volume";
+        internal int DirectoryCount => _directories.Count;
         internal int MoveCalls { get; private set; }
         internal int PurgeCalls { get; private set; }
 
@@ -580,6 +598,8 @@ public sealed class LegacyTrashServiceTests
         private sealed class FakeFile(FakeBackend owner, string path, LegacyTrashFileEvidence evidence) : ILegacyTrashFile
         {
             public LegacyTrashFileEvidence Evidence => evidence;
+            public bool CanParkUnder(string root, string rootIdentity) =>
+                owner.CaptureDirectoryToken(root) == rootIdentity && owner.RootVolume == Evidence.Identity.VolumeId;
 
             public LegacyTrashNativeResult RenameNoReplace(LegacyTrashLocation target, Action<LegacyTrashEntryObservation> recordDisplaced,
                 CancellationToken token)

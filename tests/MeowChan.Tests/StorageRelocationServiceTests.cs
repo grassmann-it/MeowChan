@@ -628,6 +628,61 @@ public sealed class StorageRelocationServiceTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(f.Target));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutomaticTransferReportsFailureAndCanResume(bool changedRoot)
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.PutWork(First, source, MediaWorkStatus.Waiting);
+        f.CurrentRoot = f.Target;
+        Assert.Equal(StorageRelocationState.WaitingForTransfers, (await f.Service.StartAsync(f.Select(First))).State);
+        var retry = Assert.Single(f.Work.LoadMedia(Url(First), 1));
+        Assert.True(f.Work.CommitMedia(retry with { Status = MediaWorkStatus.Succeeded, DueAt = null }));
+        if (changedRoot) f.CurrentRoot = f.Source;
+        else f.Service.BeforePublishForTests = _ => throw new InvalidOperationException("Injected failure");
+
+        await f.Service.FollowUpOnceAsync();
+        var blocked = new StorageRelocationJournal(f.Lease).Read()!;
+        Assert.Equal(StorageRelocationState.Blocked, blocked.State);
+        Assert.Contains(blocked.Findings, issue => issue.Code == (changedRoot
+            ? StorageRelocationIssueCode.DeviceChanged : StorageRelocationIssueCode.IoFailure));
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+
+        f.CurrentRoot = f.Target;
+        f.Service.BeforePublishForTests = null;
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.ResumeAsync()).State);
+    }
+
+    [Fact]
+    public async Task PauseInterruptsBackgroundCopyBeforePublicationAndResumeFinishesIt()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.PutWork(First, source, MediaWorkStatus.Waiting);
+        f.CurrentRoot = f.Target;
+        Assert.Equal(StorageRelocationState.WaitingForTransfers, (await f.Service.StartAsync(f.Select(First))).State);
+        var retry = Assert.Single(f.Work.LoadMedia(Url(First), 1));
+        Assert.True(f.Work.CommitMedia(retry with { Status = MediaWorkStatus.Succeeded, DueAt = null }));
+
+        Task<StorageRelocationStatus>? pause = null;
+        f.Service.BeforePublishForTests = _ => pause = f.Service.PauseAsync();
+        await f.Service.FollowUpOnceAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.NotNull(pause);
+        Assert.Equal(StorageRelocationState.Paused, (await pause).State);
+        await f.Service.FollowUpOnceAsync();
+        Assert.Equal(StorageRelocationState.Paused, (await f.Service.GetStatusAsync())!.State);
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+        Assert.Empty(Directory.GetDirectories(f.Target, "meowchan-relocated-*"));
+
+        f.Service.BeforePublishForTests = null;
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.ResumeAsync()).State);
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(await f.DirectoryOfAsync(First), "image.bin")));
+    }
+
     [Fact]
     public async Task PendingRetryKeepsOriginalBindingThenJoinsConfirmedMoveAfterRestart()
     {

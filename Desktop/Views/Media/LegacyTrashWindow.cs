@@ -964,6 +964,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             LegacyTrashNameConflictException => "legacyTrash.nameConflict",
             LegacyTrashRecoveryRequiredException => recoveryErrorKey ?? "legacyTrash.recoveryRequired",
             MediaTrashCapacityException => "mediaTrash.capacity",
+            LegacyTrashVolumeException => "mediaTrash.differentVolume",
             _ when DesktopSessionHost.IsMediaTrashFileBusy(error) => "mediaTrash.fileBusy",
             _ => recoveryErrorKey ?? "legacyTrash.failed"
         }));

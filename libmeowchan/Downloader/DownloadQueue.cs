@@ -67,6 +67,7 @@ public partial class DownloadQueue : IAsyncDisposable
     private readonly ConditionalWeakTable<IThread, object> _cancelledThreads = new ConditionalWeakTable<IThread, object>();
     private readonly BandwidthLimiter _bandwidthLimiter;
     private readonly MediaStore _mediaStore;
+    private readonly DateTime _orphanCutoffUtc = DateTime.UtcNow.AddHours(-1);
     internal void SetWriterManifestCacheMiB(int mebibytes) => _mediaStore.SetWriterManifestCacheMiB(mebibytes);
     internal void SetVerificationHistoryLimit(int limit) => _mediaStore.SetVerificationHistoryLimit(limit);
     internal void ReleaseWriterManifests() => _mediaStore.ReleaseWriterManifests();
@@ -664,6 +665,8 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (_mediaStore.RestoreDownloadPartial(item, receipt, mayRetry) is { } partial) partials.Add(partial);
                 else if (mayRetry && item.ContentProfileLease != null && receipt.ProfileIdentity == null) legacyRestarts++;
             }
+            if (restored.Count != 0 && store is WorkStateStore)
+                _mediaStore.CleanupOrphanedParts(restored.Select(work => work.Item), saved, _orphanCutoffUtc);
             lock (_stateLock)
             {
                 if (_stopping || _cancelledThreads.TryGetValue(thread, out _)) return;
