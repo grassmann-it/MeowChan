@@ -6,6 +6,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan;
 

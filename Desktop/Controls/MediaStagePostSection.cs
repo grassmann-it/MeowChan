@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
