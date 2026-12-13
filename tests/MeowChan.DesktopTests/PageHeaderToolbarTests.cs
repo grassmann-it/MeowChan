@@ -191,9 +191,15 @@ public sealed class PageHeaderToolbarTests
             Assert.True(cascade.Row.IsEffectivelyVisible);
             ContextGestures.Click(cascade.Row);
             Assert.True(cascade.Row.IsSubMenuOpen);
+            Assert.Same(window, TopLevel.GetTopLevel(cascade.Row));
+            Assert.Equal("archive", MenuIcons.KeyOf(cascade.Row));
             Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(cascade.Row));
             AssertCommands(cascade.Row, listOnly: false);
-            bar.More.IsChecked = false;
+            var table = Assert.Single(cascade.Row.Items.OfType<MenuItem>(), item => (string?)item.Tag == "archive.view.table");
+            ContextGestures.Click(table);
+            Settle();
+            Assert.False(bar.More.IsChecked == true);
+            Assert.True(Find<Control>("ArchiveThreadTable").IsVisible);
 
             page.ArchiveThreadListHiddenPreference = false;
             BooruReviewTestPlatform.Resize(window, 800);

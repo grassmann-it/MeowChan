@@ -396,7 +396,12 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             more.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
             return;
         }
-        if (more.IsChecked == true) DirectHost?.HoldActionFit();
+        if (more.IsChecked == true)
+        {
+            // A native popup cannot provide the overlay required by a nested menu on X11.
+            _popup.ShouldUseOverlayLayer = OverflowHost?.Children.OfType<CascadingMenu>().Any() == true;
+            DirectHost?.HoldActionFit();
+        }
         _popup.IsOpen = more.IsChecked == true;
     }
 

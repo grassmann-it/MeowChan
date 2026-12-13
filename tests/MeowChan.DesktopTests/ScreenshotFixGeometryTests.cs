@@ -28,6 +28,31 @@ public sealed class ScreenshotFixGeometryTests
     }
 
     [Theory]
+    [InlineData(647, 4, 1)]
+    [InlineData(648, 4, 2)]
+    [InlineData(975, 3, 2)]
+    [InlineData(976, 3, 3)]
+    [InlineData(1303, 4, 2)]
+    [InlineData(1304, 4, 4)]
+    [InlineData(912, 4, 2)]
+    [InlineData(1332, 4, 4)]
+    [InlineData(1872, 4, 4)]
+    [InlineData(2512, 4, 4)]
+    public void InfoCardsUseEqualColumnsAtTheirGridBreakpoints(double width, int cards, int columns) =>
+        Assert.Equal(columns, MainWindow.InspectorInfoCardColumns(width, cards));
+
+    [Fact]
+    public void AStoredStackedShareCarriesOverToMediaAndPostsGetsItsOwnDefault()
+    {
+        Config config = System.Text.Json.JsonSerializer.Deserialize<Config>("""{"InspectorStageStackedPercent": 58}""")!;
+        Assert.Equal(58, config.InspectorStagePercent(false, stacked: true));
+        Assert.Equal(40, config.InspectorStagePercent(false, stacked: true, posts: true));
+        config.SetInspectorStagePercent(false, 50, stacked: true, posts: true);
+        Assert.Equal(50, config.Clone().InspectorStagePercent(false, stacked: true, posts: true));
+        Assert.Equal(58, config.InspectorStagePercent(false, stacked: true));
+    }
+
+    [Theory]
     [InlineData(1380, 480)]
     [InlineData(1920, 1000)]
     public void PostsStageUsesTheDockWidthAndRespectsItsHeightLimit(double windowWidth, double dockWidth)
