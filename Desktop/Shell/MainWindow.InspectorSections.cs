@@ -63,9 +63,14 @@ public partial class MainWindow
                 postSection.Clear();
                 return;
             }
+            string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
+            string? threadTitle = _inspectorPostResult is { } loaded && loaded.Thread.Summary.Id == entry.Key.Thread
+                ? loaded.Thread.Summary.Title : null;
+            bool hasReplies = CachedInspectorReplies(entry, post, () => current() && view.CanExposeStageSections) != null;
+            bool autoReady = hasReplies || MediaStagePostSection.HasAutomaticBodyText(body, entry.Key.Thread.Board, threadTitle, post.PostId, post.Subject);
             postSection.Present(() =>
             {
-                string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
+                string currentBody = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
                 StackPanel content = new();
                 Button number = new() { Content = "#" + post.PostId, Classes = { "link" } };
                 number.Click += (_, _) =>
@@ -75,11 +80,11 @@ public partial class MainWindow
                             "downloads.media.sections.post");
                 };
                 content.Children.Add(number);
-                content.Children.Add(new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-post-body" } });
+                content.Children.Add(new TextBlock { Text = currentBody, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-post-body" } });
                 if (CachedInspectorReplies(entry, post, () => current() && view.CanExposeStageSections) is { } replies)
                     content.Children.Add(replies);
                 return content;
-            }, "#" + post.PostId);
+            }, "#" + post.PostId, autoReady: autoReady);
         });
     }
 

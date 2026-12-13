@@ -115,7 +115,10 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
             SideOnlySections = fileOnly, ClipToBounds = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
-            TransportVisible = () => _videoRow.IsVisible, ReadMinimumStage = () => TagDockPreferences.MinimumStage
+            TransportVisible = () => _videoRow.IsVisible,
+            ReadMinimumStage = () => TagDockPreferences.MinimumStage,
+            ReadMaximumStage = () => TagDockPreferences.MaximumStage,
+            TagDockPriority = _keepInlineEditor
         };
         _sectionLayout.PictureWidthChanged = width =>
         {

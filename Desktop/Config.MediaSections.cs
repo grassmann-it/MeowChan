@@ -71,10 +71,11 @@ namespace MeowChan.Desktop.Controls
         internal const int FlyoutWidthDefault = 400, FlyoutWidthMinimum = 380, FlyoutWidthMaximum = 680;
         internal const int InlineHeightDefault = 148, InlineHeightMinimum = 72, InlineHeightMaximum = 240;
         internal const int MinimumStageDefault = 160, MinimumStageMinimum = 96, MinimumStageMaximum = 480;
+        internal const int MaximumStageDefault = 540, MaximumStageMinimum = 240, MaximumStageMaximum = 1200;
         private int _flyoutWidth = FlyoutWidthDefault;
         private int _inlineWidth = 280, _inlineHeight = InlineHeightDefault, _shortPostHeight = 64, _repliesHeight = 176,
-            _readerHeight = 440, _fileHeight = 48, _minimumStage = MinimumStageDefault, _reopenMargin = 32,
-            _suggestionRows = 4, _replyLimit = 8, _readOnlyTagRows = 2;
+            _readerHeight = 440, _fileHeight = 48, _minimumStage = MinimumStageDefault, _maximumStage = MaximumStageDefault,
+            _reopenMargin = 32, _suggestionRows = 4, _replyLimit = 8, _readOnlyTagRows = 2;
 
         public int InlineWidth { get => _inlineWidth; init => _inlineWidth = Math.Clamp(value, 200, 600); }
         public int InlineHeight { get => _inlineHeight; init => _inlineHeight = Math.Clamp(value, InlineHeightMinimum, InlineHeightMaximum); }
@@ -84,6 +85,7 @@ namespace MeowChan.Desktop.Controls
         public int ReaderHeight { get => _readerHeight; init => _readerHeight = Math.Clamp(value, 176, 1200); }
         public int FileHeight { get => _fileHeight; init => _fileHeight = Math.Clamp(value, 24, 240); }
         public int MinimumStage { get => _minimumStage; init => _minimumStage = Math.Clamp(value, MinimumStageMinimum, MinimumStageMaximum); }
+        public int MaximumStage { get => _maximumStage; init => _maximumStage = Math.Clamp(value, MaximumStageMinimum, MaximumStageMaximum); }
         public int ReopenMargin { get => _reopenMargin; init => _reopenMargin = Math.Clamp(value, 0, 96); }
         public int SuggestionRows { get => _suggestionRows; init => _suggestionRows = Math.Clamp(value, 1, 8); }
         public int ReplyLimit { get => _replyLimit; init => _replyLimit = Math.Clamp(value, 1, 40); }

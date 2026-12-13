@@ -4362,6 +4362,7 @@
     "readerThreadInfo.cal.current": "Aktuální den",
     "settings.reader.dayCalendarWidth": "Šířka denního kalendáře",
     "settings.media.minimumStage": "Minimální výška náhledu",
+    "settings.media.maximumStage": "Maximální výška náhledu",
     "readerThreadInfo.cal.last": "Poslední den",
     "readerThreadInfo.cal.prevActive": "Předchozí den s příspěvky",
     "readerThreadInfo.cal.nextActive": "Další den s příspěvky",

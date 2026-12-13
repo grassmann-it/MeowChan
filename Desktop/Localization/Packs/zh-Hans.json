@@ -1428,6 +1428,7 @@
     "readerThreadInfo.cal.current": "当前日期",
     "settings.reader.dayCalendarWidth": "日期日历宽度",
     "settings.media.minimumStage": "预览区最小高度",
+    "settings.media.maximumStage": "预览区最大高度",
     "readerThreadInfo.cal.last": "最后一天",
     "readerThreadInfo.cal.prevActive": "上一个有帖子的日期",
     "readerThreadInfo.cal.nextActive": "下一个有帖子的日期",

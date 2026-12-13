@@ -4372,7 +4372,13 @@ namespace MeowChan
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             DownloadsInfoLayout = source.DownloadsInfoLayout;
-            TagDock = TagDock with { FlyoutWidth = source.TagDock.FlyoutWidth, InlineHeight = source.TagDock.InlineHeight, MinimumStage = source.TagDock.MinimumStage };
+            TagDock = TagDock with
+            {
+                FlyoutWidth = source.TagDock.FlyoutWidth,
+                InlineHeight = source.TagDock.InlineHeight,
+                MinimumStage = source.TagDock.MinimumStage,
+                MaximumStage = source.TagDock.MaximumStage
+            };
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             StartInTray = source.StartInTray;

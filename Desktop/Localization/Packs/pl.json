@@ -4361,6 +4361,7 @@
     "readerThreadInfo.cal.current": "Bieżący dzień",
     "settings.reader.dayCalendarWidth": "Szerokość kalendarza",
     "settings.media.minimumStage": "Minimalna wysokość podglądu",
+    "settings.media.maximumStage": "Maksymalna wysokość podglądu",
     "readerThreadInfo.cal.last": "Ostatni dzień",
     "readerThreadInfo.cal.prevActive": "Poprzedni dzień z wpisami",
     "readerThreadInfo.cal.nextActive": "Następny dzień z wpisami",

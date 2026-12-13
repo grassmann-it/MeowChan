@@ -407,7 +407,7 @@ internal sealed class MediaInfoSections : Panel
             section.SetSlotMode(keepSlots, isProtected, isLoading);
     }
 
-    internal void FitAutomaticSections(Size slot, bool canExpose)
+    internal void FitAutomaticSections(double width, double autoBodyBudget, bool canExpose)
     {
         if (!UsingAutomatic) return;
         if (!canExpose || _protected || _loading)
@@ -415,10 +415,10 @@ internal sealed class MediaInfoSections : Panel
             foreach (var section in _sections) section.Restore(false);
             return;
         }
-        double remaining = Math.Max(0, slot.Height - MeasureHeaders(slot.Width, out _));
+        double remaining = Math.Max(0, autoBodyBudget);
         foreach (MediaInfoSection section in _sections)
             if (IsForcedOpen(section) && section.HasContent)
-                remaining = Math.Max(0, remaining - section.MeasureBody(slot.Width));
+                remaining = Math.Max(0, remaining - section.MeasureBody(width));
 
         foreach (MediaInfoSection section in _sections)
         {
@@ -428,13 +428,28 @@ internal sealed class MediaInfoSections : Panel
             bool expanded = overridden && IsForcedOpen(section) && section.HasContent;
             if (!overridden && section.CanMeasureAutomatically && remaining > 0)
             {
-                double height = section.MeasureBody(slot.Width);
+                double height = section.MeasureBody(width);
                 expanded = height <= remaining;
                 if (expanded) remaining -= height;
             }
             section.SetAutomaticBody(true);
             section.Restore(expanded);
         }
+    }
+
+    internal double MeasureForcedBodies(double width)
+    {
+        if (!InfoVisible || _protected || _loading) return 0;
+        if (!UsingAutomatic)
+        {
+            return _sections.Where(section => OpenSection == section.Kind && section.HasContent)
+                .Sum(section => section.MeasureBody(width));
+        }
+        double total = 0;
+        foreach (MediaInfoSection section in _sections)
+            if (IsForcedOpen(section) && section.HasContent)
+                total += section.MeasureBody(width);
+        return total;
     }
 
     internal bool IsForcedOpen(MediaInfoSection section) => (_forcedOpenBodies & SectionBit(section)) != 0;

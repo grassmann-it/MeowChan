@@ -97,11 +97,15 @@ public sealed class MediaTagDockTests
     [Fact]
     public void ProfileAppliesDefaultsAndClampsTagDockLimits()
     {
-        Assert.True(new Config().TagDock.FillFreeSpace);
-        Config config = JsonSerializer.Deserialize<Config>("""{"TagDock":{"FillFreeSpace":false,"InlineWidth":180,"InlineHeight":999,"SuggestionRows":0,"ReplyLimit":80}}""")!;
+        Config defaults = new();
+        Assert.True(defaults.TagDock.FillFreeSpace);
+        Assert.Equal(MediaTagDockPreferences.MaximumStageDefault, defaults.TagDock.MaximumStage);
+        Config config = JsonSerializer.Deserialize<Config>("""{"TagDock":{"FillFreeSpace":false,"InlineWidth":180,"InlineHeight":999,"MaximumStage":9999,"SuggestionRows":0,"ReplyLimit":80}}""")!;
         Assert.False(config.TagDock.FillFreeSpace);
         Assert.Equal(200, config.TagDock.InlineWidth);
         Assert.Equal(240, config.TagDock.InlineHeight);
+        Assert.Equal(MediaTagDockPreferences.MaximumStageMaximum, config.TagDock.MaximumStage);
+        Assert.Equal(MediaTagDockPreferences.MaximumStageMinimum, (config.TagDock with { MaximumStage = 10 }).MaximumStage);
         Assert.Equal(1, config.TagDock.SuggestionRows);
         Assert.Equal(40, config.TagDock.ReplyLimit);
     }
